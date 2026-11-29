@@ -833,6 +833,9 @@ func (l *Linux) Exec(ctx context.Context, a api.ExecArgs) api.ExecResult {
 	cctx, cancel := context.WithTimeout(ctx, time.Duration(t)*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, "bash", "-c", a.Command)
+	if len(a.Env) > 0 {
+		cmd.Env = append(os.Environ(), a.Env...)
+	}
 	var out, errb capped
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	t0 := time.Now()

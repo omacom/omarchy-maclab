@@ -70,9 +70,11 @@ const usage = `lab: run kernels and tests on the Macs of Omarchy Mac Lab
                                       (extended) list and omarchy-m-test; per metric better, worse or no change by
                                       its tolerance in the set. Private until published
   lab compare done|publish|show <job> a person is done at the Mac; publish the report; print it
-  lab exec <device> <command...>      run a command on a Mac as root, through lab-agent. It needs your own Lease on
+  lab exec <device> [--with NAME=FILE ..] <command...>
+                                      run a command on a Mac as root, through lab-agent. It needs your own Lease on
                                       the Mac, a Maintainer's too. The command's text is kept in the Exec record
-                                      for 12 months: never put a secret in a command
+                                      for 12 months: never put a secret in a command. --with sends files along,
+                                      checked by sha256, in $LAB_WITH while the command runs
   lab run <device> [--kernel <file|sha256|build-id|github-url>] [--cmdline ".."] [--cmdline-base known-good|default|"<cmdline>"] [--cmdline-strip "glob .."] [--verbose-boot] [--test boot-health] [--gui-test gui-smoke]
                    [--script t.sh] [--gui-script t.sh] [--boot-timeout 240] [--script-timeout 90m] [--publish] [--omt-allow ids] [--no-wait]
   lab crashtest <device>              deliberately panic the Mac and check it recovers by itself
@@ -525,7 +527,7 @@ func dispatch(ctx context.Context, c *client.Client, cmd string, args []string) 
 				spec.Tests = append(spec.Tests, api.TestSpec{Name: name, Script: sha, GUI: i == 1, TimeoutSec: int(scriptTimeout.Seconds())})
 			}
 		}
-		files, err := payloadFiles(ctx, c, payload)
+		files, err := payloadFiles(ctx, c, "--payload", payload)
 		if err != nil {
 			return err
 		}
@@ -652,6 +654,8 @@ func dispatch(ctx context.Context, c *client.Client, cmd string, args []string) 
 
 	case "exec":
 		timeout := fs.Int("timeout", 120, "seconds")
+		var with multi
+		fs.Var(&with, "with", "a file sent with the command, which reads it from $LAB_WITH/NAME: NAME=FILE or NAME=SHA256 (repeatable)")
 		fs.Usage = func() {
 			fmt.Fprintln(fs.Output(), "usage:", execUsage)
 			fs.PrintDefaults()
@@ -660,7 +664,13 @@ func dispatch(ctx context.Context, c *client.Client, cmd string, args []string) 
 		if err := need(pos, 2, execUsage); err != nil {
 			return err
 		}
-		res, err := c.Exec(ctx, pos[0], api.ExecArgs{Command: strings.Join(pos[1:], " "), TimeoutSec: *timeout})
+		up := *c
+		up.UploadFor = pos[0]
+		files, err := payloadFiles(ctx, &up, "--with", with)
+		if err != nil {
+			return err
+		}
+		res, err := c.Exec(ctx, pos[0], api.ExecArgs{Command: strings.Join(pos[1:], " "), TimeoutSec: *timeout, With: files})
 		if err != nil {
 			return err
 		}
@@ -955,16 +965,16 @@ func artifact(ctx context.Context, c *client.Client, v string) (string, error) {
 }
 
 // payloadFiles uploads the files of a --payload list, each NAME=FILE or NAME=SHA256.
-func payloadFiles(ctx context.Context, c *client.Client, list []string) ([]api.PayloadFile, error) {
+func payloadFiles(ctx context.Context, c *client.Client, flag string, list []string) ([]api.PayloadFile, error) {
 	var files []api.PayloadFile
 	for _, p := range list {
 		name, src, ok := strings.Cut(p, "=")
 		if !ok || name == "" || src == "" {
-			return nil, fmt.Errorf("--payload %q: want NAME=FILE or NAME=SHA256", p)
+			return nil, fmt.Errorf("%s %q: want NAME=FILE or NAME=SHA256", flag, p)
 		}
 		sha, err := artifact(ctx, c, src)
 		if err != nil {
-			return nil, fmt.Errorf("--payload %s: %w", name, err)
+			return nil, fmt.Errorf("%s %s: %w", flag, name, err)
 		}
 		files = append(files, api.PayloadFile{Name: name, SHA256: sha})
 	}
@@ -1518,11 +1528,14 @@ func trunc(s string, n int) string {
 }
 
 // execUsage is lab exec's help.
-const execUsage = `lab exec <device> [--timeout 120] <command...>
+const execUsage = `lab exec <device> [--timeout 120] [--with NAME=FILE|NAME=SHA256 ..] <command...>
   Runs the command on the Mac as root, through lab-agent. It needs your own Lease on the Mac
   (lab lease <device>), a Maintainer's too. The command's text, its exit code and how long it ran
   are kept in the Exec record for 12 months, and the text shows on the Mac while it runs:
-  never put a secret in a command.`
+  never put a secret in a command.
+  --with sends a file along: lab-agent fetches it, checks its sha256 and puts it at
+  $LAB_WITH/NAME before the command runs, and removes it after; the Exec record keeps its
+  name and sha256. e.g. lab exec m4pro --with s2=./stage2.img -- 'install -m0644 "$LAB_WITH/s2" /boot/s2.img'`
 
 // retired is what a command the lab no longer has says, nil for any other.
 func retired(cmd string) error {

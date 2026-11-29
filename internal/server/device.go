@@ -41,6 +41,7 @@ type dev struct {
 	target        map[string]string // command ID -> the boot it was issued for
 	grants        map[string]string // artifact sha256 -> the job a command sent it for (see grantLocked)
 	fetchGrant    *fetchGrant       // a Maintainer's explicit grant (see hArtifactGrants)
+	execGrants    map[string]int    // artifact sha256 -> how many lab execs in flight send it (see grantExec)
 	results       map[string]api.CommandResult
 	gaveUp        map[string]time.Time // commands labd stopped waiting for, and when (see forget)
 	taken         map[string]time.Time // results their waiter took, and when (see takeResultLocked)

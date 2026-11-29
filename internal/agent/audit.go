@@ -133,7 +133,7 @@ func describe(c api.Command) string {
 	case api.CmdExec:
 		var a api.ExecArgs
 		_ = json.Unmarshal(c.Args, &a)
-		return fmt.Sprintf("lab exec as root: %q", a.Command)
+		return fmt.Sprintf("lab exec as root: %q", a.Command) + describePayload(a.With)
 	case api.CmdRunTest:
 		var t api.TestSpec
 		_ = json.Unmarshal(c.Args, &t)

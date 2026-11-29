@@ -82,6 +82,7 @@ type Sim struct {
 	TestFiles   func(test, kernel string) map[string][]byte
 	DmesgErrors func(kernel string) string
 	OnExec      func(command string) (stdout string, ok bool) // answers lab exec instead of echoing
+	OnExecArgs  func(a api.ExecArgs) (stdout string, ok bool) // the same, seeing the whole exec, $LAB_WITH included
 	// DefaultKernel, once an installer has run, is what a plain reboot boots
 	// instead of SimKnownGood; RecordedKnownGood is the agent's record.
 	DefaultKernel     string
@@ -1080,6 +1081,11 @@ func (s *Sim) PreviousBoot(since time.Time) string {
 func (s *Sim) CollectPstore(since time.Time, outDir string) ([]string, error) { return nil, nil }
 
 func (s *Sim) Exec(ctx context.Context, a api.ExecArgs) api.ExecResult {
+	if s.OnExecArgs != nil {
+		if out, ok := s.OnExecArgs(a); ok {
+			return api.ExecResult{Stdout: out, Seconds: 0.01, Via: "agent"}
+		}
+	}
 	if s.OnExec != nil {
 		if out, ok := s.OnExec(a.Command); ok {
 			return api.ExecResult{Stdout: out, Seconds: 0.01, Via: "agent"}

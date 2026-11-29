@@ -956,11 +956,15 @@ func (t TestSpec) PayloadError() error {
 	if t.Name == "" || strings.ContainsAny(t.Name, "/ ") {
 		return fmt.Errorf("test name %q must be non-empty with no slashes or spaces", t.Name)
 	}
-	if len(t.Payload) > MaxPayloadFiles {
-		return fmt.Errorf("at most %d payload files per test, got %d", MaxPayloadFiles, len(t.Payload))
+	return payloadListError(t.Payload)
+}
+
+func payloadListError(files []PayloadFile) error {
+	if len(files) > MaxPayloadFiles {
+		return fmt.Errorf("at most %d payload files, got %d", MaxPayloadFiles, len(files))
 	}
 	seen := map[string]bool{}
-	for _, p := range t.Payload {
+	for _, p := range files {
 		switch {
 		case !rePayloadName.MatchString(p.Name):
 			return fmt.Errorf("payload name %q must be a plain file name (letters, digits, . _ + -, no leading dot or slash)", p.Name)
@@ -1741,11 +1745,25 @@ type BuildResult struct {
 	Seconds  float64     `json:"seconds"`
 }
 
-// ExecArgs runs a shell command on the Mac.
+// ExecArgs runs a shell command on the Mac. With are artifacts lab-agent
+// fetches and checks before the command runs, into the directory $LAB_WITH,
+// which goes when it ends.
 type ExecArgs struct {
-	Command    string `json:"command"`
-	TimeoutSec int    `json:"timeout_sec,omitempty"`
+	Command    string        `json:"command"`
+	TimeoutSec int           `json:"timeout_sec,omitempty"`
+	With       []PayloadFile `json:"with,omitempty"`
+	Env        []string      `json:"-"` // lab-agent's own additions to the command's environment
 }
+
+// ExecWithMinAgent is the first lab-agent that fetches an exec's With files.
+const ExecWithMinAgent = "0.13.0"
+
+// ExecWithFetchTimeout is how long lab-agent may take to fetch an exec's
+// With files, apart from the command's own timeout.
+const ExecWithFetchTimeout = 15 * time.Minute
+
+// WithError is why the exec's With files cannot be used, or nil.
+func (a ExecArgs) WithError() error { return payloadListError(a.With) }
 
 type ExecResult struct {
 	ExitCode int     `json:"exit_code"`

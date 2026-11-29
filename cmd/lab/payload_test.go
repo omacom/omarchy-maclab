@@ -24,12 +24,12 @@ import (
 
 func TestPayloadFlagTakesANameAndAnUploadedSha(t *testing.T) {
 	sha := strings.Repeat("ab", 32)
-	got, err := payloadFiles(context.Background(), nil, []string{"mod.ko=" + sha})
+	got, err := payloadFiles(context.Background(), nil, "--payload", []string{"mod.ko=" + sha})
 	if err != nil || len(got) != 1 || got[0] != (api.PayloadFile{Name: "mod.ko", SHA256: sha}) {
 		t.Fatalf("payloadFiles = %+v, %v", got, err)
 	}
 	for _, bad := range []string{"mod.ko", "=" + sha, "mod.ko="} {
-		if _, err := payloadFiles(context.Background(), nil, []string{bad}); err == nil || !strings.Contains(err.Error(), "NAME=FILE") {
+		if _, err := payloadFiles(context.Background(), nil, "--payload", []string{bad}); err == nil || !strings.Contains(err.Error(), "NAME=FILE") {
 			t.Errorf("--payload %q: err = %v, want a NAME=FILE usage error", bad, err)
 		}
 	}
@@ -101,7 +101,7 @@ func TestAPayloadFileOverOnePartGoesInPartsAndTheNextRunResumes(t *testing.T) {
 	if err := os.WriteFile(path, file, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := payloadFiles(ctx, c, []string{"mod.ko=" + path}); err == nil || !strings.Contains(err.Error(), "part 2") {
+	if _, err := payloadFiles(ctx, c, "--payload", []string{"mod.ko=" + path}); err == nil || !strings.Contains(err.Error(), "part 2") {
 		t.Fatalf("the run that lost part 2: %v", err)
 	}
 	if parts.Load() != 2 {
@@ -109,7 +109,7 @@ func TestAPayloadFileOverOnePartGoesInPartsAndTheNextRunResumes(t *testing.T) {
 	}
 	refuse.Store(false)
 	parts.Store(0)
-	got, err := payloadFiles(ctx, c, []string{"mod.ko=" + path})
+	got, err := payloadFiles(ctx, c, "--payload", []string{"mod.ko=" + path})
 	if err != nil || len(got) != 1 || got[0] != (api.PayloadFile{Name: "mod.ko", SHA256: sha}) {
 		t.Fatalf("the next run: %+v, %v", got, err)
 	}
@@ -124,7 +124,7 @@ func TestAPayloadFileOverOnePartGoesInPartsAndTheNextRunResumes(t *testing.T) {
 	bodies.Store(0)
 	small := filepath.Join(t.TempDir(), "probe.bin")
 	os.WriteFile(small, file[:32<<20], 0o600)
-	if _, err := payloadFiles(ctx, c, []string{"probe.bin=" + small}); err != nil || bodies.Load() != 1 {
+	if _, err := payloadFiles(ctx, c, "--payload", []string{"probe.bin=" + small}); err != nil || bodies.Load() != 1 {
 		t.Fatalf("a file of exactly one part: %v after %d requests", err, bodies.Load())
 	}
 }
