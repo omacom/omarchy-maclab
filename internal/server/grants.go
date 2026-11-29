@@ -148,6 +148,9 @@ func (v *dev) mayFetchLocked(sha string, now time.Time) bool {
 	if job := v.grants[sha]; job != "" && job == v.d.ActiveJob {
 		return true
 	}
+	if v.execGrants[sha] > 0 {
+		return true
+	}
 	g := v.fetchGrant
 	return g != nil && g.deviceID == v.d.ID && now.Before(g.expires) && g.shas[sha]
 }
@@ -350,4 +353,27 @@ func (v *dev) ownsActiveJob(j *api.Job) bool {
 // ownsActiveJobLocked is ownsActiveJob for a caller holding v.mu.
 func (v *dev) ownsActiveJobLocked(j *api.Job) bool {
 	return !v.forgotten && j.DeviceID != "" && j.DeviceID == v.d.ID && j.Spec.Device == v.d.Name && v.d.ActiveJob == j.ID
+}
+
+// grantExec lets the Mac fetch an exec's With files while the exec is in
+// flight, and returns what takes the grant back. The exec ends when its
+// command does or its Lease does, so the grant goes with either.
+func (v *dev) grantExec(files []api.PayloadFile) (revoke func()) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.execGrants == nil {
+		v.execGrants = map[string]int{}
+	}
+	for _, f := range files {
+		v.execGrants[f.SHA256]++
+	}
+	return func() {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		for _, f := range files {
+			if v.execGrants[f.SHA256]--; v.execGrants[f.SHA256] <= 0 {
+				delete(v.execGrants, f.SHA256)
+			}
+		}
+	}
 }

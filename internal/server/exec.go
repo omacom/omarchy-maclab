@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
@@ -28,6 +29,7 @@ func (s *Server) hExec(w http.ResponseWriter, r *http.Request) {
 	if a.TimeoutSec <= 0 || a.TimeoutSec > 3600 {
 		a.TimeoutSec = 120
 	}
+	a.Env = nil
 	p := leaser(r)
 	err := s.fence(v, p, fenceExec)
 	if err == nil {
@@ -44,6 +46,9 @@ func (s *Server) hExec(w http.ResponseWriter, r *http.Request) {
 		err = v.updatingRefusalLocked("this command was not sent")
 		v.mu.Unlock()
 	}
+	if err == nil && len(a.With) > 0 {
+		err = s.execWithRefusal(v, a)
+	}
 	// The request is a session of the Lease before the Lease is asked for
 	// again: one that ended since the fence passed either shows here or
 	// cuts the session.
@@ -56,11 +61,11 @@ func (s *Server) hExec(w http.ResponseWriter, r *http.Request) {
 		err = ended()
 	}
 	if err != nil {
-		s.execRefused(v, p, a.Command, err)
+		s.execRefused(v, p, a, err)
 		httpErr(w, statusOf(err), "%v", err)
 		return
 	}
-	record, err := s.execSent(v, p, a.Command)
+	record, err := s.execSent(v, p, a.Command, a.With)
 	if err != nil {
 		httpErr(w, statusOf(err), "%v", err)
 		return
@@ -85,9 +90,14 @@ func (s *Server) hExec(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	}
+	wait := time.Duration(a.TimeoutSec+30) * time.Second
+	if len(a.With) > 0 {
+		wait += api.ExecWithFetchTimeout
+		defer v.grantExec(a.With)()
+	}
 	s.held(w, r, func() (any, error) {
 		res := api.ExecResult{Via: "agent"}
-		if err := v.callIf(session.Context(), api.CmdExec, "", a, time.Duration(a.TimeoutSec+30)*time.Second, &res, stillLeased); err != nil {
+		if err := v.callIf(session.Context(), api.CmdExec, "", a, wait, &res, stillLeased); err != nil {
 			switch {
 			case errors.As(err, new(errNotSent)):
 			case r.Context().Err() != nil:
@@ -111,4 +121,24 @@ func leaseCut(session, r *http.Request, v *dev, err error) error {
 		return refuse(409, "the Lease on %s ended, which cut this session; a command it started may still be running on the Mac", v.snapshot().Name)
 	}
 	return err
+}
+
+// execWithRefusal is why labd won't send an exec's With files to v, or nil:
+// each must be a valid name and an artifact in labd's store, and the Mac's
+// lab-agent must be one that fetches them, since an older one would run the
+// command without them.
+func (s *Server) execWithRefusal(v *dev, a api.ExecArgs) error {
+	if err := a.WithError(); err != nil {
+		return refuse(400, "--with: %v", err)
+	}
+	for _, f := range a.With {
+		if st, err := os.Stat(s.artifactPath(f.SHA256)); err != nil || !st.Mode().IsRegular() {
+			return refuse(404, "--with %s: no artifact %s in labd's store (upload it first)", f.Name, short(f.SHA256))
+		}
+	}
+	d := v.snapshot()
+	if !versionAtLeast(d.Facts.AgentVersion, api.ExecWithMinAgent) {
+		return refuse(409, "%s runs lab-agent %s; lab exec --with needs %s or later", d.Name, orStr(d.Facts.AgentVersion, "(unknown)"), api.ExecWithMinAgent)
+	}
+	return nil
 }

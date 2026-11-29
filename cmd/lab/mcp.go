@@ -247,7 +247,7 @@ func newMCP(c *client.Client) *mcp.Server {
 					spec.Tests = append(spec.Tests, api.TestSpec{Name: strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)), Script: sha, GUI: i == 1, TimeoutSec: min(a.ScriptTimeoutSec, 14400)})
 				}
 			}
-			files, err := payloadFiles(ctx, &up, a.Payload)
+			files, err := payloadFiles(ctx, &up, "payload", a.Payload)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -530,13 +530,20 @@ func newMCP(c *client.Client) *mcp.Server {
 			return text(string(j) + "\n\nlog tail:\n" + strings.Join(lines, "\n")), nil, nil
 		})
 	type execArg struct {
-		Device     string `json:"device"`
-		Command    string `json:"command" jsonschema:"shell command, run as root with bash -c"`
-		TimeoutSec int    `json:"timeout_sec,omitempty"`
+		Device     string   `json:"device"`
+		Command    string   `json:"command" jsonschema:"shell command, run as root with bash -c"`
+		TimeoutSec int      `json:"timeout_sec,omitempty"`
+		With       []string `json:"with,omitempty" jsonschema:"files sent with the command, which reads them from $LAB_WITH/NAME, each NAME=PATH (or NAME=sha256 of an uploaded file); fetched and checked by sha256 before it runs, removed after"`
 	}
 	mcp.AddTool(s, &mcp.Tool{Name: "lab_exec", Description: "Run a shell command on a Mac as root, through lab-agent, and get stdout, stderr and the exit code. Use this instead of ssh. It needs your own Lease on the Mac (lab_lease), a Maintainer's too. The command's text is kept in the Exec record for 12 months: never put a secret in a command."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, a execArg) (*mcp.CallToolResult, any, error) {
-			r, err := c.Exec(ctx, a.Device, api.ExecArgs{Command: a.Command, TimeoutSec: a.TimeoutSec})
+			up := *c
+			up.UploadFor = a.Device
+			files, err := payloadFiles(ctx, &up, "with", a.With)
+			if err != nil {
+				return nil, nil, err
+			}
+			r, err := c.Exec(ctx, a.Device, api.ExecArgs{Command: a.Command, TimeoutSec: a.TimeoutSec, With: files})
 			return text(r), nil, err
 		})
 

@@ -32,7 +32,7 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/labhttp"
 )
 
-const Version = "0.12.0"
+const Version = "0.13.0"
 
 type Config struct {
 	Server   string `json:"server"`
@@ -1131,7 +1131,10 @@ func (a *Agent) exec(ctx context.Context, c api.Command) (any, *afterAck, error)
 	case api.CmdExec:
 		var args api.ExecArgs
 		_ = json.Unmarshal(c.Args, &args)
-		return a.sys.Exec(ctx, args), nil, nil
+		if len(args.With) == 0 {
+			return a.sys.Exec(ctx, args), nil, nil
+		}
+		return a.execWith(ctx, c.ID, args, fetch), nil, nil
 	case api.CmdRecordKnownGood:
 		var args api.RecordKnownGoodArgs
 		if err := json.Unmarshal(c.Args, &args); err != nil {
@@ -1594,4 +1597,27 @@ func budgetFetch(fetch Fetcher, downloads int, start func()) Fetcher {
 		}
 		return err
 	}
+}
+
+// execWith fetches an exec's With files, each checked against its sha256,
+// into a directory of their own, runs the command with $LAB_WITH naming it,
+// and removes it, whatever the command did. A file that can't be fetched
+// means the command never runs.
+func (a *Agent) execWith(ctx context.Context, id string, args api.ExecArgs, fetch Fetcher) api.ExecResult {
+	refused := func(err error) api.ExecResult {
+		return api.ExecResult{ExitCode: 125, Stderr: "lab exec --with: " + err.Error() + "; the command did not run\n", Via: "agent"}
+	}
+	if err := args.WithError(); err != nil {
+		return refused(err)
+	}
+	dir := filepath.Join(a.workDir(), "with", id)
+	defer os.RemoveAll(dir)
+	fctx, cancel := context.WithTimeout(ctx, api.ExecWithFetchTimeout)
+	err := fetchPayload(fctx, fetch, dir, args.With)
+	cancel()
+	if err != nil {
+		return refused(err)
+	}
+	args.Env = append(args.Env, "LAB_WITH="+dir)
+	return a.sys.Exec(ctx, args)
 }

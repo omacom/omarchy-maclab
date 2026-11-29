@@ -21,7 +21,10 @@ type ExecEvent struct {
 	AccountID int64     `json:"account_id,omitempty"`
 	Handle    string    `json:"handle"`
 	Command   string    `json:"command"`
-	State     string    `json:"state"`
+	// With are the files sent with the command (lab exec --with): names and
+	// sha256s, never their content.
+	With  []PayloadFile `json:"with,omitempty"`
+	State string        `json:"state"`
 	// ExitCode and Seconds are the command's own, once it ran. For a
 	// command whose answer never came, Seconds is how long labd waited.
 	ExitCode *int    `json:"exit_code,omitempty"`
@@ -33,6 +36,16 @@ type ExecEvent struct {
 // Line is the event as one line of a record.
 func (e ExecEvent) Line() string {
 	out := "@" + e.Handle + " on " + e.Mac + ": " + e.Command
+	for i, f := range e.With {
+		sep := ", "
+		if i == 0 {
+			sep = " (with "
+		}
+		out += sep + f.Name + "=" + f.SHA256[:min(len(f.SHA256), 12)]
+		if i == len(e.With)-1 {
+			out += ")"
+		}
+	}
 	switch e.State {
 	case ExecRan:
 		if e.ExitCode != nil {
