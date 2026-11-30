@@ -1004,15 +1004,15 @@ form.inline { display: inline; }
 .chip-slot-macs { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 .chip-slot-empty { border: 1px dashed var(--border); border-radius: var(--radius-lg); color: var(--comment); font-size: 0.87em; margin: 0; padding: 1.1rem 0.8rem; text-align: center; }
 
-.mac-tile { background: var(--night); border: 1.5px solid var(--green); border-radius: 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 0.25rem; padding: 0.6rem 0.75rem 0.75rem; position: relative; width: 232px; }
+.mac-tile { background: var(--night); border: 1.5px solid var(--green); border-radius: 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 0.25rem; overflow-wrap: anywhere; padding: 0.6rem 0.75rem 0.75rem; position: relative; width: 232px; }
 .mac-tile-head { display: flex; justify-content: center; position: relative; }
 .mac-pic { color: var(--state-colour, var(--fg-dim)); height: 77px; width: 112px; }
 .mac-tile.state-paused .mac-pic, .mac-tile.state-offline .mac-pic { opacity: 0.6; }
-.mac-tile-name { font-family: var(--mono); font-size: 0.92em; font-weight: 700; overflow-wrap: anywhere; text-decoration: none; }
+.mac-tile-name { font-family: var(--mono); font-size: 0.92em; font-weight: 700; text-decoration: none; }
 .mac-tile .state { font-size: 0.9em; }
 .mac-tile .sub { color: var(--comment); display: block; font-size: 0.82em; }
 .mac-tile-lease { font-size: 0.86em; }
-.mac-tile .mac-handle { flex-wrap: wrap; overflow-wrap: anywhere; white-space: normal; }
+.mac-tile .mac-handle { flex-wrap: wrap; white-space: normal; }
 
 .mac-menu { position: absolute; right: -0.35rem; top: -0.2rem; }
 .mac-menu > summary { align-items: center; border-radius: var(--radius); color: var(--comment); cursor: pointer; display: flex; height: 2.25rem; justify-content: center; list-style: none; width: 2.25rem; }

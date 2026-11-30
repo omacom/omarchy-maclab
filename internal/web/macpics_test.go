@@ -49,7 +49,7 @@ func TestMacPicsKeepToThePolicy(t *testing.T) {
 
 func TestMacPicsHoldEachOnce(t *testing.T) {
 	got := string(MacPics([]string{"pro-14", "studio", "pro-14", "nonesuch"}))
-	if strings.Count(got, `<symbol id="mac-pro-14"`) != 1 || strings.Count(got, `<symbol id="mac-studio"`) != 1 {
+	if strings.Count(got, `<symbol id="macpic-pro-14"`) != 1 || strings.Count(got, `<symbol id="macpic-studio"`) != 1 {
 		t.Errorf("symbols: %s", got[:min(len(got), 300)])
 	}
 	if strings.Contains(got, "nonesuch") || strings.Contains(got, "<svg xmlns") {

@@ -51,7 +51,7 @@
 {{- range .Macs}}
 <article class="mac-tile state-{{.StateClass}}" id="mac-{{.Name}}">
 <div class="mac-tile-head">
-<svg class="mac-pic" viewBox="0 0 160 110" aria-hidden="true" focusable="false"><use href="#mac-{{.Picture}}"></use></svg>
+<svg class="mac-pic" viewBox="0 0 160 110" aria-hidden="true" focusable="false"><use href="#macpic-{{.Picture}}"></use></svg>
 <details class="mac-menu">
 <summary aria-label="Actions for {{.Name}}"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="3" cy="8" r="1.5" fill="currentColor"></circle><circle cx="8" cy="8" r="1.5" fill="currentColor"></circle><circle cx="13" cy="8" r="1.5" fill="currentColor"></circle></svg></summary>
 <div class="mac-menu-list">

@@ -17,7 +17,8 @@ var macPicFiles embed.FS
 
 var svgOpen = regexp.MustCompile(`(?s)^\s*<svg\b[^>]*>`)
 
-// macPicSymbol is a picture as a <symbol>, for <use href="#mac-ID">.
+// macPicSymbol is a picture as a <symbol>, for <use href="#macpic-ID">;
+// "mac-" is a card's, named after its Mac.
 func macPicSymbol(id string) (string, bool) {
 	raw, err := macPicFiles.ReadFile("macpics/" + id + ".svg")
 	if err != nil {
@@ -25,7 +26,7 @@ func macPicSymbol(id string) (string, bool) {
 	}
 	body := svgOpen.ReplaceAllString(string(raw), "")
 	body = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(body), "</svg>"))
-	return `<symbol id="mac-` + id + `" viewBox="0 0 160 110">` + body + `</symbol>`, true
+	return `<symbol id="macpic-` + id + `" viewBox="0 0 160 110">` + body + `</symbol>`, true
 }
 
 // MacPics is the hidden SVG that holds the pictures ids, each once, for the

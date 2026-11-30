@@ -103,11 +103,11 @@ func TestMacsShowsAPictureOfEachMac(t *testing.T) {
 	page := l.lrMember(lrGrace).macsPage("")
 	rows, _ := macRows(page)
 	for mac, picture := range map[string]string{"a": "pro-14", "b": "pro-14", "c": "studio"} {
-		if !strings.Contains(rows[mac], `<use href="#mac-`+picture+`">`) {
+		if !strings.Contains(rows[mac], `<use href="#macpic-`+picture+`">`) {
 			t.Errorf("%s does not show %s", mac, picture)
 		}
 	}
-	if strings.Count(page, `<symbol id="mac-pro-14"`) != 1 || strings.Count(page, `<symbol id="mac-studio"`) != 1 || strings.Contains(page, `<symbol id="mac-imac"`) {
+	if strings.Count(page, `<symbol id="macpic-pro-14"`) != 1 || strings.Count(page, `<symbol id="macpic-studio"`) != 1 || strings.Contains(page, `<symbol id="macpic-imac"`) {
 		t.Error("the page does not hold each picture it shows once, and only those")
 	}
 	if !strings.Contains(page, `<article class="mac-tile state-ready" id="mac-c">`) {
@@ -115,10 +115,33 @@ func TestMacsShowsAPictureOfEachMac(t *testing.T) {
 	}
 }
 
+// A Mac named as its picture is still the one thing on the page with its
+// card's id, so /macs#mac-NAME reaches the card.
+func TestAMacNamedAsItsPictureKeepsItsCardsId(t *testing.T) {
+	l := leaseLab(t)
+	l.lrMac("neo", "j700", nil)
+	l.lrMac("studio", "j375d", nil)
+	page := l.lrMember(lrGrace).macsPage("")
+	seen := map[string]int{}
+	for _, m := range regexp.MustCompile(`\bid="([^"]+)"`).FindAllStringSubmatch(page, -1) {
+		seen[m[1]]++
+	}
+	for id, n := range seen {
+		if n > 1 {
+			t.Errorf("id %q is on the page %d times", id, n)
+		}
+	}
+	for _, mac := range []string{"neo", "studio"} {
+		if !strings.Contains(page, `<article class="mac-tile state-ready" id="mac-`+mac+`">`) {
+			t.Errorf("no card with id mac-%s", mac)
+		}
+	}
+}
+
 // Every picture a board can get is one the site has.
 func TestEveryPictureIsOnTheSite(t *testing.T) {
 	for _, id := range reports.Pictures {
-		if !strings.Contains(string(web.MacPics([]string{id})), `<symbol id="mac-`+id+`"`) {
+		if !strings.Contains(string(web.MacPics([]string{id})), `<symbol id="macpic-`+id+`"`) {
 			t.Errorf("no picture %s", id)
 		}
 	}
