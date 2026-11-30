@@ -415,6 +415,16 @@ a.badge-regression { text-decoration: none; }
 .badge-not-applicable, .badge-not-tested { color: var(--comment); }
 .badge-community { color: var(--cyan); }
 .badge-tester { color: var(--green); }
+
+/* A Mac's handle: an icon and its state in words, the icon in the state's colour. */
+.mac-handle { display: inline-flex; align-items: center; gap: 0.3em; white-space: nowrap; }
+.mac-handle-icon { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.mac-handle-state { color: var(--fg-dim); }
+.mac-handle-validated .mac-handle-icon { color: var(--green); }
+.mac-handle-not-on-team .mac-handle-icon { color: var(--cyan); }
+.mac-handle-not-validated .mac-handle-icon, .mac-handle-none .mac-handle-icon { color: var(--yellow); }
+.mac-handle-retired { color: var(--comment); }
+.mac-handle-retired .mac-handle-state { color: var(--comment); }
 .badge-unconfirmed { background: transparent; border: 1px dashed currentColor; color: var(--comment); }
 
 /* a cell coloured by tester runs */
@@ -1002,6 +1012,7 @@ form.inline { display: inline; }
 .mac-tile .state { font-size: 0.9em; }
 .mac-tile .sub { color: var(--comment); display: block; font-size: 0.82em; }
 .mac-tile-lease { font-size: 0.86em; }
+.mac-tile .mac-handle { flex-wrap: wrap; overflow-wrap: anywhere; white-space: normal; }
 
 .mac-menu { position: absolute; right: -0.35rem; top: -0.2rem; }
 .mac-menu > summary { align-items: center; border-radius: var(--radius); color: var(--comment); cursor: pointer; display: flex; height: 2.25rem; justify-content: center; list-style: none; width: 2.25rem; }
