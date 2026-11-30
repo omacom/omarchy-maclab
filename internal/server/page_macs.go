@@ -237,6 +237,8 @@ func (s *Server) macRow(v *dev, d DeviceView, p Person, mine bool) macRow {
 	}
 	found, err := s.mayLease(v, p, p.Handle)
 	switch {
+	case d.Lease == nil && (d.ActiveJob != "" || d.State == api.StateBusy):
+		row.Why = "running a job; it takes a Lease once the job ends"
 	case err == nil:
 		row.CanLease = true
 		if held, _ := s.heldOfConfiguration(v, p); found.warning != "" && held != "" {

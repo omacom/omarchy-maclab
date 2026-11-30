@@ -153,6 +153,43 @@ func TestAMacsMenuLinksToItsPage(t *testing.T) {
 	}
 }
 
+// A Mac running a job offers no Lease, on its card or its page, saying why;
+// its Lease holder still renews and releases.
+func TestAMacRunningAJobOffersNoLease(t *testing.T) {
+	l := leaseLab(t)
+	l.lrMac("busy", "j316s", func(d *api.Device) { d.State, d.ActiveJob = api.StateBusy, "j-busy" })
+	l.lrMac("held", "j314s", nil)
+	grace, ravi := l.lrMember(lrGrace), l.lrMaintainer()
+	const why = "running a job; it takes a Lease once the job ends"
+	for who, b := range map[string]*browser{"a member": grace, "a Maintainer": ravi} {
+		rows, _ := macRows(b.macsPage(""))
+		card := rows["busy"]
+		if strings.Contains(card, `action="/macs/busy/lease"`) || !strings.Contains(card, `<span class="mac-menu-off">Lease<span class="mac-menu-why">`+why+`</span>`) {
+			t.Errorf("%s's card of a Mac running a job: %s", who, card)
+		}
+		if got := rowText(part(t, card, `<span class="mac-tile-lease">`, "</span></span>")); got != why {
+			t.Errorf("%s's card says of its Lease %q", who, got)
+		}
+		page := b.macPage("busy", "")
+		if strings.Contains(page, `action="/macs/busy/lease"`) || !strings.Contains(page, "It takes no Lease from you: "+why+".") {
+			t.Errorf("%s's page of a Mac running a job offers a Lease, or says no why", who)
+		}
+	}
+	if page := grace.macPage("busy", "live"); strings.Contains(page, `action="/macs/busy/lease"`) || !strings.Contains(page, "It takes none now: "+why+".") {
+		t.Error("Live of a Mac running a job offers a member a Lease, or says no why")
+	}
+
+	grace.mustLease("held", "grace@laptop", 0)
+	v := l.s.dev("held")
+	v.mu.Lock()
+	v.d.State, v.d.ActiveJob = api.StateBusy, "j-held"
+	v.mu.Unlock()
+	rows, _ := macRows(grace.macsPage(""))
+	if !strings.Contains(rows["held"], `action="/macs/held/renew"`) || !strings.Contains(rows["held"], `action="/macs/held/release"`) {
+		t.Errorf("the Lease holder of a Mac running their job cannot renew or release: %s", rows["held"])
+	}
+}
+
 // A card's menu cancels the Mac's job for who may: a Maintainer, or the M
 // team member who asked for it.
 func TestAMacsMenuCancelsItsJob(t *testing.T) {
