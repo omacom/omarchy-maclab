@@ -505,12 +505,14 @@ func neuralEngine(s *session, ctx context.Context) map[string]outcome {
 		Model     string  `json:"model_sha256"`
 	}
 	if err != nil || json.Unmarshal([]byte(lastLine(out)), &j) != nil || j.Model != want {
+		fmt.Fprintf(s.log, "neural-engine: err=%v want_sha=%s got_sha=%s\n", err, want, j.Model)
 		return all([]string{id}, because(Error))
 	}
 	if j.Placement != "neural_engine" {
 		return all([]string{id}, because(FellBack))
 	}
 	if j.Value <= 0 {
+		fmt.Fprintf(s.log, "neural-engine: non-positive value=%v\n", j.Value)
 		return all([]string{id}, because(Error))
 	}
 	return map[string]outcome{id: measured(j.Value)}
