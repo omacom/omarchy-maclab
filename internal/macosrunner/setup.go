@@ -19,7 +19,26 @@ const (
 	sysadminctlPath = "/usr/sbin/sysadminctl"
 	defaultsPath    = "/usr/bin/defaults"
 	loginWindowPref = "/Library/Preferences/com.apple.loginwindow"
+	kcpasswordPath  = "/etc/kcpassword"
 )
+
+// kcpasswordKey is macOS's 11-byte XOR cipher key for /etc/kcpassword.
+var kcpasswordKey = []byte{0x7D, 0x89, 0x52, 0x23, 0xD2, 0xBC, 0xDD, 0xEA, 0xA3, 0xB9, 0x1F}
+
+// encodeKCPassword encodes pw in macOS's /etc/kcpassword format (null-terminated,
+// padded to a 12-byte multiple, XORed with kcpasswordKey).
+func encodeKCPassword(pw string) []byte {
+	n := len(pw) + 1
+	if rem := n % 12; rem != 0 {
+		n += 12 - rem
+	}
+	buf := make([]byte, n)
+	copy(buf, pw)
+	for i := range buf {
+		buf[i] ^= kcpasswordKey[i%len(kcpasswordKey)]
+	}
+	return buf
+}
 
 // Setup is `sudo lab-macos-runner setup`, at the Mac: it asks on the
 // terminal whether to turn FileVault off and whether to log User in
@@ -33,8 +52,8 @@ type Setup struct {
 	Out io.Writer
 	// User is who ran it with sudo (SUDO_USER): the user to log in.
 	User string
-	// The tools; "" is macOS's own.
-	Fdesetup, Sysadminctl, Defaults string
+	// The tools and paths; "" is macOS's own.
+	Fdesetup, Sysadminctl, Defaults, KCPassword string
 }
 
 func or(s, d string) string {
@@ -129,7 +148,8 @@ func (s *Setup) Run(ctx context.Context) error {
 	if s.User == "" || s.User == "root" {
 		return errSetupUser
 	}
-	fdesetup, sysadminctl := or(s.Fdesetup, fdesetupPath), or(s.Sysadminctl, sysadminctlPath)
+	fdesetup, defaults := or(s.Fdesetup, fdesetupPath), or(s.Defaults, defaultsPath)
+	kcPath := or(s.KCPassword, kcpasswordPath)
 	s.say("A macOS run needs nobody at this Mac only when macOS starts and logs %s in by itself. Nothing changes without your yes.", s.User)
 
 	on, err := fileVaultOn(ctx, fdesetup)
@@ -158,16 +178,21 @@ func (s *Setup) Run(ctx context.Context) error {
 	case keptOn:
 		s.say("macOS does not log in automatically while FileVault is on, so this Mac stays Attended: a macOS run waits for a person.")
 		return nil
-	case s.ask(fmt.Sprintf("\nLog %s in automatically at every boot (sysadminctl -autologin set, which asks for %s's password)?", s.User, s.User)):
-		// macOS sysadminctl -autologin set hangs on recent macOS when -password -
-		// or no -adminUser/-adminPassword is given; read the password once on the
-		// terminal without echo and pass both user and admin credentials.
+	case s.ask(fmt.Sprintf("\nLog %s in automatically at every boot (writes /etc/kcpassword and loginwindow autoLoginUser; asks for %s's password)?", s.User, s.User)):
+		// Avoid sysadminctl -autologin set, which deadlocks inside
+		// SecRequiresGracePeriod -> isStorePurchaseEnabled when run under sudo
+		// on macOS 27.2. Write /etc/kcpassword (0600) and set autoLoginUser
+		// directly instead, never putting the password on any process argv.
 		pw, err := s.readPassword(fmt.Sprintf("Password for %s: ", s.User))
 		if err != nil || pw == "" {
-			return fmt.Errorf("sysadminctl -autologin set: no password entered: automatic login is as it was")
+			return fmt.Errorf("automatic login: no password entered: automatic login is as it was")
 		}
-		if err := s.run(ctx, sysadminctl, "-autologin", "set", "-userName", s.User, "-password", pw, "-adminUser", s.User, "-adminPassword", pw); err != nil {
-			return fmt.Errorf("sysadminctl -autologin set: %w: automatic login is as it was", err)
+		if err := os.WriteFile(kcPath, encodeKCPassword(pw), 0o600); err != nil {
+			return fmt.Errorf("write %s: %w: automatic login is as it was", kcPath, err)
+		}
+		if err := s.run(ctx, defaults, "write", loginWindowPref, "autoLoginUser", "-string", s.User); err != nil {
+			os.Remove(kcPath)
+			return fmt.Errorf("defaults write autoLoginUser: %w: automatic login is as it was", err)
 		}
 		s.say("macOS logs %s in automatically from the next boot.", s.User)
 	default:
