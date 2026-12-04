@@ -62,7 +62,10 @@
 <dt>State</dt><dd>{{.Mac.State}}{{if .Facts.Reason}} <span class="dim">{{.Facts.Reason}}</span>{{end}}{{if .Facts.Queued}} <span class="dim">{{.Facts.Queued}} queued</span>{{end}}</dd>
 <dt>Access level</dt><dd>{{.Facts.AccessLevel}}{{if not .Facts.Volunteers}} <span class="dim">a Lab-owned Mac</span>{{end}}</dd>
 {{- if .Facts.Volunteers}}
-<dt>Availability window</dt><dd>{{.Facts.Window}}</dd>
+<dt>Availability window</dt><dd><div class="avail-row"><span>{{.Facts.Window}}</span>{{if .Facts.WindowPending}}<span class="dim">({{.Facts.WindowPending}} pending)</span>{{end}}{{if and .Admin .Facts.SitePaused}}<form class="inline" method="post" action="{{href (print .Path "/window")}}"><input type="hidden" name="csrf_token" value="{{$.Viewer.CSRF}}"><input type="hidden" name="device_id" value="{{.Facts.DeviceID}}"><input type="hidden" name="resume" value="yes"><button class="button button-small button-plain" type="submit">Resume</button></form>{{end}}</div>
+{{- if and .Admin .Facts.Availability}}
+{{template "availability_editor" (.Facts.Availability.WithCSRF $.Viewer.CSRF)}}
+{{- end}}</dd>
 <dt>Performance</dt><dd>{{.Facts.Counted}}
 {{- if .Maintainer}}
 <form class="inline" method="post" action="{{href (print .Path "/counted")}}"><input type="hidden" name="csrf_token" value="{{$.Viewer.CSRF}}"><input type="hidden" name="back" value="mac"><input type="hidden" name="counted" value="{{if .Facts.Marked}}off{{else}}on{{end}}"><button class="button button-small" type="submit">{{if .Facts.Marked}}Take the Counted mark away{{else}}Mark Counted{{end}}</button></form>
