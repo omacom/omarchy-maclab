@@ -67,7 +67,7 @@ func TestSetupAsksTwiceAndChangesOnlyWhatIsAnsweredYes(t *testing.T) {
 	for _, c := range []struct {
 		name, answers, changed string
 	}{
-		{"both yes", "y\nyes\n", "fdesetup disable\nsysadminctl -autologin set -userName ada -password -\n"},
+		{"both yes", "y\nyes\nsecret\n", "fdesetup disable\nsysadminctl -autologin set -userName ada -password secret -adminUser ada -adminPassword secret\n"},
 		{"FileVault only", "Y\nn\n", "fdesetup disable\n"},
 		{"automatic login refused after FileVault", "yes\n\n", "fdesetup disable\n"},
 		{"no to FileVault asks nothing more", "no\ny\n", ""},
@@ -98,14 +98,14 @@ func TestSetupAsksTwiceAndChangesOnlyWhatIsAnsweredYes(t *testing.T) {
 // set for the user too, nothing is asked and nothing changes.
 func TestSetupAsksOnlyWhatIsNotSetYet(t *testing.T) {
 	m := newFakeMac(t, "false", "")
-	out, err := m.setUp(t, "ada", "y\n")
+	out, err := m.setUp(t, "ada", "y\nsecret\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(out, "Turn FileVault off") || !strings.Contains(out, "FileVault is off") {
 		t.Errorf("asked about FileVault while it is off:\n%s", out)
 	}
-	if got := m.changed(t); got != "sysadminctl -autologin set -userName ada -password -\n" {
+	if got := m.changed(t); got != "sysadminctl -autologin set -userName ada -password secret -adminUser ada -adminPassword secret\n" {
 		t.Errorf("changed %q", got)
 	}
 
@@ -141,7 +141,7 @@ func TestSetupStopsWhenAToolFailsAndNeedsTheUserWhoRanSudo(t *testing.T) {
 	}
 
 	m = newFakeMac(t, "false", "", "sysadminctl")
-	if _, err := m.setUp(t, "ada", "y\n"); err == nil || !strings.Contains(err.Error(), "sysadminctl") {
+	if _, err := m.setUp(t, "ada", "y\nsecret\n"); err == nil || !strings.Contains(err.Error(), "sysadminctl") {
 		t.Errorf("a failed sysadminctl: %v", err)
 	}
 

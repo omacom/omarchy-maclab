@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"golang.org/x/term"
 )
 
 // macOS's own tools, and the file that names the user it logs in
@@ -69,6 +71,18 @@ func readLine(r io.Reader) string {
 			return b.String()
 		}
 	}
+}
+
+// readPassword prompts on Out and reads a password from In without echoing when
+// In is a terminal.
+func (s *Setup) readPassword(prompt string) (string, error) {
+	fmt.Fprint(s.Out, prompt)
+	if f, ok := s.In.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		b, err := term.ReadPassword(int(f.Fd()))
+		fmt.Fprintln(s.Out)
+		return string(b), err
+	}
+	return strings.TrimRight(readLine(s.In), "\r\n"), nil
 }
 
 func (s *Setup) output(ctx context.Context, name string, args ...string) (string, error) {
@@ -145,7 +159,14 @@ func (s *Setup) Run(ctx context.Context) error {
 		s.say("macOS does not log in automatically while FileVault is on, so this Mac stays Attended: a macOS run waits for a person.")
 		return nil
 	case s.ask(fmt.Sprintf("\nLog %s in automatically at every boot (sysadminctl -autologin set, which asks for %s's password)?", s.User, s.User)):
-		if err := s.run(ctx, sysadminctl, "-autologin", "set", "-userName", s.User, "-password", "-"); err != nil {
+		// macOS sysadminctl -autologin set hangs on recent macOS when -password -
+		// or no -adminUser/-adminPassword is given; read the password once on the
+		// terminal without echo and pass both user and admin credentials.
+		pw, err := s.readPassword(fmt.Sprintf("Password for %s: ", s.User))
+		if err != nil || pw == "" {
+			return fmt.Errorf("sysadminctl -autologin set: no password entered: automatic login is as it was")
+		}
+		if err := s.run(ctx, sysadminctl, "-autologin", "set", "-userName", s.User, "-password", pw, "-adminUser", s.User, "-adminPassword", pw); err != nil {
 			return fmt.Errorf("sysadminctl -autologin set: %w: automatic login is as it was", err)
 		}
 		s.say("macOS logs %s in automatically from the next boot.", s.User)
