@@ -555,6 +555,16 @@ func (s *session) llama(ctx context.Context, prompt, gen, gpuLayers int) ([]llam
 	return tests, a, b, nil
 }
 
+func hasMetalBackend(backends string) bool {
+	for _, b := range strings.Split(backends, ",") {
+		switch strings.TrimSpace(b) {
+		case "Metal", "MTL":
+			return true
+		}
+	}
+	return strings.Contains(backends, "Metal")
+}
+
 func llamaGPU(s *session, ctx context.Context) map[string]outcome {
 	ids := []string{"llama-prompt-gpu", "llama-gen-gpu"}
 	prompt := int(s.setting(ids[0], "prompt_tokens", 512))
@@ -568,7 +578,7 @@ func llamaGPU(s *session, ctx context.Context) map[string]outcome {
 	}
 	res := map[string]outcome{}
 	for _, t := range tests {
-		if !strings.Contains(t.Backends, "Metal") {
+		if !hasMetalBackend(t.Backends) {
 			return all(ids, because(FellBack))
 		}
 		o := outcome{value: t.TS, spread: spread(t.TSDev)}
