@@ -62,11 +62,16 @@ type lendEnv struct {
 	stateDir   func(getenv func(string) string) string
 	runSetup   func(ctx context.Context, req sudoSetupRequest) error
 	runLabTest func(args []string, keyPath string) error
-	releaseKey string
-	pid        int
-	now        func() time.Time
-	out        io.Writer
-	errw       io.Writer
+	// ask, runAutounlock and reboot let lab lend fix an encrypted disk itself
+	// (offerAutounlock); with ask nil there is no offer.
+	ask           func(prompt string) (string, error)
+	runAutounlock func(ctx context.Context) error
+	reboot        func() error
+	releaseKey    string
+	pid           int
+	now           func() time.Time
+	out           io.Writer
+	errw          io.Writer
 }
 
 func defaultLendEnv() lendEnv {
@@ -96,14 +101,17 @@ func defaultLendEnv() lendEnv {
 			}
 			return labtest.EnsureMachineKey(getenv)
 		},
-		stateDir:   defaultLendStateDir,
-		runSetup:   runSudoSetup,
-		runLabTest: labTestForLend,
-		releaseKey: agent.ReleaseKey,
-		pid:        os.Getpid(),
-		now:        time.Now,
-		out:        os.Stdout,
-		errw:       os.Stderr,
+		stateDir:      defaultLendStateDir,
+		runSetup:      runSudoSetup,
+		runLabTest:    labTestForLend,
+		ask:           askOnTTY,
+		runAutounlock: enableAutounlockForLend,
+		reboot:        func() error { return exec.Command("systemctl", "reboot").Run() },
+		releaseKey:    agent.ReleaseKey,
+		pid:           os.Getpid(),
+		now:           time.Now,
+		out:           os.Stdout,
+		errw:          os.Stderr,
 	}
 }
 
@@ -317,6 +325,11 @@ func runLabLend(ctx context.Context, args []string, env lendEnv) error {
 		fmt.Fprintf(env.out, "Warning: %s\n", w)
 	}
 	pendingFile := pendingLendPath(env, server)
+	if len(pre.Stops) == 1 && pre.Passphrase != "" && env.ask != nil {
+		if handled, err := offerAutounlock(ctx, env, lendAgainCommand(*serverFlag, *caFile, *allowPlain, *andTest)); handled {
+			return err
+		}
+	}
 	if len(pre.Stops) > 0 {
 		alreadyInLab := slices.ContainsFunc(pre.Stops, func(s string) bool { return strings.Contains(s, "already in this lab") })
 		fmt.Fprintf(env.errw, "This Mac cannot be lent to the lab yet:\n  - %s\nNothing was changed, and the lab was told nothing.\n", strings.Join(pre.Stops, "\n  - "))
@@ -748,6 +761,88 @@ set -e
 child_done=1
 exit "$rc"
 `
+
+// offerAutounlock offers lab-only auto-unlock when an encrypted disk is all
+// that stops lending. handled is false when the person said no, so the usual
+// pre-check stop follows; otherwise lending stops here, for a restart.
+// again is the lab lend line to run after the restart.
+func offerAutounlock(ctx context.Context, env lendEnv, again string) (handled bool, err error) {
+	answer, _ := env.ask(`
+This Mac's disk is encrypted: it asks for its password every time it starts.
+The lab restarts the Mac by itself, with no one there to type it.
+
+The lab can set this Mac up to unlock by itself instead. Only do this if the
+Mac is just for the lab: while it is set up this way, anyone who has the Mac
+in their hands can read everything on its disk. It can be turned off again
+(see https://github.com/omacom/omarchy-maclab/blob/main/docs/encrypted-macs.md).
+
+Make this a lab-only Mac that unlocks by itself?
+Type yes and press Enter, or just press Enter to stop: `)
+	if strings.TrimSpace(answer) != "yes" {
+		return false, nil
+	}
+	fmt.Fprintln(env.out, "\nYou'll be asked for your login password first, then for the disk password you type when the Mac starts.")
+	if err := env.runAutounlock(ctx); err != nil {
+		fmt.Fprintf(env.errw, "\nAuto-unlock setup didn't finish (%v). Some changes may remain on this Mac. The lab was told nothing.\nTo turn auto-unlock off or recover, see https://github.com/omacom/omarchy-maclab/blob/main/docs/encrypted-macs.md\nSend a screenshot of the lines above to whoever invited you.\n", err)
+		return true, errors.New("lab-only auto-unlock failed")
+	}
+	fmt.Fprintf(env.out, "\nDone. The Mac needs one restart, and after it, it starts without the disk password.\nOnce it has restarted, open a terminal and run:\n\n    %s\n\n", again)
+	answer, askErr := env.ask("Restart now? Press Enter to restart, or type n to restart later: ")
+	if a := strings.ToLower(strings.TrimSpace(answer)); askErr != nil || a == "n" || a == "no" {
+		fmt.Fprintln(env.out, "Restart the Mac when you're ready, then run the line above.")
+		return true, nil
+	}
+	if env.reboot != nil {
+		if err := env.reboot(); err != nil {
+			fmt.Fprintf(env.out, "The Mac couldn't be restarted from here (%v). Restart it from the menu, then run the line above.\n", err)
+		}
+	}
+	return true, nil
+}
+
+// lendAgainCommand is the lab lend line to run after the restart, with the
+// options the person gave so it reaches the same lab.
+func lendAgainCommand(server, caFile string, allowPlain, andTest bool) string {
+	parts := []string{"lab", "lend"}
+	if server != "" {
+		parts = append(parts, "--server", shellQuote(server))
+	}
+	if caFile != "" {
+		parts = append(parts, "--ca-file", shellQuote(caFile))
+	}
+	if allowPlain {
+		parts = append(parts, "--allow-plain-http")
+	}
+	if andTest {
+		parts = append(parts, "--and-test")
+	}
+	return strings.Join(parts, " ")
+}
+
+// shellQuote single-quotes s for a POSIX shell.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// askOnTTY writes prompt to the terminal and reads one line from it.
+func askOnTTY(prompt string) (string, error) {
+	f, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	if _, err := io.WriteString(f, prompt); err != nil {
+		return "", err
+	}
+	return bufio.NewReader(io.LimitReader(f, 256)).ReadString('\n')
+}
+
+// enableAutounlockForLend runs `lab autounlock enable --yes`. The person
+// already typed yes in the offer; sudo and cryptsetup ask for their passwords
+// on the terminal.
+func enableAutounlockForLend(ctx context.Context) error {
+	return runLabAutounlock(ctx, []string{"enable", "--yes"}, defaultAutounlockEnv())
+}
 
 func runSudoSetup(ctx context.Context, req sudoSetupRequest) error {
 	sudoPath, err := trustedSudoPath()
