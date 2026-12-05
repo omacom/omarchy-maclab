@@ -287,7 +287,22 @@ func TestAMacRunningSomeoneElsesJobTakesNoLease(t *testing.T) {
 		}
 	}
 	ravi.refusedLease("mine", "x@y", 0, http.StatusConflict, "mine is running a job")
-	grace.mustLease("mine", "grace@laptop", 0)
+	if got := grace.mustLease("mine", "grace@laptop", 0); got.Job != "j-grace" {
+		t.Fatalf("the Lease taken over grace's own job is not under it: %+v", got)
+	}
+
+	// Run out, it lasts until her job ends, as a Lease her job ran under.
+	mine := l.s.dev("mine")
+	l.clock.Advance(4*time.Hour + time.Second)
+	l.s.lapse(mine)
+	if q := mine.snapshot(); q.Lease == nil || !q.Lease.Extended || !l.s.leased(mine) {
+		t.Fatalf("the Lease ran out before grace's job ended: %+v", q.Lease)
+	}
+	mine.endJobLocked("j-grace")
+	l.s.lapse(mine)
+	if l.s.leased(mine) {
+		t.Fatal("the Lease outlasted the job it was extended for")
+	}
 }
 
 // A Volunteer's Mac is leased only inside its Availability window, at

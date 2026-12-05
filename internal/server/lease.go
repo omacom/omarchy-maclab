@@ -117,6 +117,8 @@ func (s *Server) holdsLease(v *dev, p Person) bool {
 type leaseAsked struct {
 	renews  bool
 	warning string
+	// running is the job of p's the Mac runs, which a new Lease runs over.
+	running string
 }
 
 // mayLease is the Lease rule for p taking or renewing a Lease on v under
@@ -160,8 +162,9 @@ func (s *Server) mayLease(v *dev, p Person, holder string) (leaseAsked, error) {
 		return found, err
 	}
 	if busy && !s.runsJobOf(running, p) {
-		return found, refuse(409, "%s is running a job; it takes a Lease once the job ends", name)
+		return found, runningRefusal(name)
 	}
+	found.running = running
 	if held, same := s.heldOfConfiguration(v, p); held != "" {
 		if !p.isMaintainer() {
 			return found, refuse(409, "@%s already holds a Lease on %s: one Lease per Configuration for an M team member. Release %s first", p.Handle, same, held)
@@ -169,6 +172,10 @@ func (s *Server) mayLease(v *dev, p Person, holder string) (leaseAsked, error) {
 		found.warning = "you already hold a Lease on " + same + "; an M team member would be refused a second"
 	}
 	return found, nil
+}
+
+func runningRefusal(name string) error {
+	return refuse(409, "%s is running a job; it takes a Lease once the job ends", name)
 }
 
 // runsJobOf is whether job is p's own, so p may lease the Mac it runs on
@@ -233,8 +240,16 @@ func (s *Server) takeLease(v *dev, p Person, holder string, ttl time.Duration) (
 		return api.Lease{}, err
 	}
 	lease := &api.Lease{Holder: holder, Maintainer: p.Handle, By: p.Handle, AccountID: p.AccountID, Expires: s.now().Add(ttl)}
-	if had := v.liveLeaseLocked(); had != nil {
+	switch had, own := v.liveLeaseLocked(), found.running != "" && v.d.ActiveJob == found.running; {
+	case had != nil:
 		lease.Job = had.Job // a renewal keeps the job running under it, and is no longer an extension
+	case own:
+		lease.Job = found.running // so the Lease, run out, lasts until p's job ends
+	case v.d.ActiveJob != "" || v.d.State == api.StateBusy:
+		// a job started since mayLease looked
+		name := v.d.Name
+		v.mu.Unlock()
+		return api.Lease{}, runningRefusal(name)
 	}
 	v.d.Lease, v.leaseCut = lease, ""
 	v.capLeaseLocked()
