@@ -123,7 +123,8 @@ type leaseAsked struct {
 // this holder label: a refusal, or what was found. Only a Maintainer or an
 // M team member; only a Mac that passed its baseline and has not left; a
 // Volunteer's Mac only inside its Availability window, at either Access
-// level; not while someone else holds it; and one Lease per Configuration
+// level; not while someone else holds it; not while it runs a job other
+// than p's own; and one Lease per Configuration
 // for an M team member, where a Maintainer is only warned.
 func (s *Server) mayLease(v *dev, p Person, holder string) (leaseAsked, error) {
 	var found leaseAsked
@@ -134,6 +135,8 @@ func (s *Server) mayLease(v *dev, p Person, holder string) (leaseAsked, error) {
 	v.mu.Lock()
 	name := v.d.Name
 	var err error
+	var running string
+	var busy bool
 	switch l := v.liveLeaseLocked(); {
 	case v.forgotten || v.d.State == api.StateLeft:
 		err = refuse(409, "%s has left the lab", name)
@@ -149,10 +152,15 @@ func (s *Server) mayLease(v *dev, p Person, holder string) (leaseAsked, error) {
 		err = refuse(409, "%s is leased by %s %s", name, l.Who(), until(l))
 	case l != nil:
 		found.renews = true
+	case v.d.ActiveJob != "" || v.d.State == api.StateBusy:
+		running, busy = v.d.ActiveJob, true
 	}
 	v.mu.Unlock()
 	if err != nil || found.renews {
 		return found, err
+	}
+	if busy && !s.runsJobOf(running, p) {
+		return found, refuse(409, "%s is running a job; it takes a Lease once the job ends", name)
 	}
 	if held, same := s.heldOfConfiguration(v, p); held != "" {
 		if !p.isMaintainer() {
@@ -161,6 +169,16 @@ func (s *Server) mayLease(v *dev, p Person, holder string) (leaseAsked, error) {
 		found.warning = "you already hold a Lease on " + same + "; an M team member would be refused a second"
 	}
 	return found, nil
+}
+
+// runsJobOf is whether job is p's own, so p may lease the Mac it runs on
+// and keep it once the job ends.
+func (s *Server) runsJobOf(job string, p Person) bool {
+	if job == "" {
+		return false
+	}
+	j, err := s.store.job(job)
+	return err == nil && j.AccountID != 0 && j.AccountID == p.AccountID
 }
 
 // heldOfConfiguration names a Mac other than v that p leases now and that

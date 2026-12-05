@@ -259,6 +259,37 @@ func TestOnlyAMacThatPassedItsBaselineAndHasNotLeftIsLeased(t *testing.T) {
 	}
 }
 
+// A Mac running a job takes no Lease until the job ends, save from the
+// person whose job it is, who keeps the Mac once it ends.
+func TestAMacRunningSomeoneElsesJobTakesNoLease(t *testing.T) {
+	l := leaseLab(t)
+	running := func(job string) func(*api.Device) {
+		return func(d *api.Device) { d.State, d.ActiveJob = api.StateBusy, job }
+	}
+	l.lrMac("theirs", "j316s", running("j-linus"))
+	l.lrMac("mine", "j314s", running("j-grace"))
+	l.lrMac("labs", "j414c", running("j-lab"))
+	l.lrMac("busy", "j473", running(""))
+	for id, j := range map[string]*api.Job{
+		"j-linus": {Spec: api.JobSpec{Device: "theirs"}, Maintainer: "linus", AccountID: lrLinus},
+		"j-grace": {Spec: api.JobSpec{Device: "mine"}, Maintainer: "grace", AccountID: lrGrace},
+		"j-lab":   {Spec: api.JobSpec{Device: "labs"}},
+	} {
+		j.ID, j.State, j.Created, j.Updated = id, api.JobTesting, l.s.now(), l.s.now()
+		if err := l.s.store.saveJob(j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	grace, ravi := l.lrMember(lrGrace), l.lrMaintainer()
+	for _, b := range []*browser{grace, ravi} {
+		for _, mac := range []string{"theirs", "labs", "busy"} {
+			b.refusedLease(mac, "x@y", 0, http.StatusConflict, mac+" is running a job; it takes a Lease once the job ends")
+		}
+	}
+	ravi.refusedLease("mine", "x@y", 0, http.StatusConflict, "mine is running a job")
+	grace.mustLease("mine", "grace@laptop", 0)
+}
+
 // A Volunteer's Mac is leased only inside its Availability window, at
 // either Access level, and the Lease is cut to the window's end.
 func TestAVolunteersMacIsLeasedInsideItsWindowAtEitherAccessLevel(t *testing.T) {
