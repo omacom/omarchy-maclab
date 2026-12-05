@@ -125,7 +125,7 @@ func (e *endsLab) labLines(want ...string) []string {
 	for {
 		var got []string
 		for _, line := range e.sig.lines() {
-			if line.group == testLabGroup && (strings.Contains(line.text, "Lease") || strings.Contains(line.text, "leased") || strings.Contains(line.text, "released")) {
+			if line.group == testLabGroup && !dailySummary(line.text) && (strings.Contains(line.text, "Lease") || strings.Contains(line.text, "leased") || strings.Contains(line.text, "released")) {
 				got = append(got, line.text)
 			}
 		}
@@ -432,11 +432,17 @@ func (e *endsLab) labLines2() []string {
 	}
 	var got []string
 	for _, line := range e.sig.lines() {
-		if line.group == testLabGroup {
+		if line.group == testLabGroup && !dailySummary(line.text) {
 			got = append(got, line.text)
 		}
 	}
 	return got
+}
+
+// dailySummary is whether a Lab group line is the summary of 08:00
+// Brisbane, which a test on the real clock may run across.
+func dailySummary(text string) bool {
+	return strings.HasPrefix(text, "Omarchy Mac Lab, ")
 }
 
 // A job that ran under a Lease is never queued again by labd itself: not
