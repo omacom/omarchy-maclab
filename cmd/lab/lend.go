@@ -841,7 +841,7 @@ func askOnTTY(prompt string) (string, error) {
 // already typed yes in the offer; sudo and cryptsetup ask for their passwords
 // on the terminal.
 func enableAutounlockForLend(ctx context.Context) error {
-	return runLabAutounlock(ctx, []string{"enable", "--yes"}, defaultAutounlockEnv())
+	return labAutounlock(ctx, []string{"enable", "--yes"})
 }
 
 func runSudoSetup(ctx context.Context, req sudoSetupRequest) error {

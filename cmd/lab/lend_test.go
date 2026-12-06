@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -1063,5 +1064,51 @@ func TestLabLendRejectsSignedBinaryWithoutAgentCapabilityMarker(t *testing.T) {
 	}
 	if ran {
 		t.Fatal("runSetup called for binary missing lend-v1 capability marker")
+	}
+}
+
+// SIGTERM during lend's auto-unlock setup must reach the privileged child
+// through its context, as it does for `lab autounlock enable`.
+func TestLabLendAutounlockSetupStopsOnSIGTERM(t *testing.T) {
+	started := make(chan struct{})
+	prev := newAutounlockEnv
+	newAutounlockEnv = func() autounlockEnv {
+		return autounlockEnv{
+			goos:   "linux",
+			euid:   0,
+			script: []byte("#!/bin/bash\n"),
+			runCommand: func(ctx context.Context, _ string, _ []string, _ io.Reader, _, _ io.Writer) error {
+				close(started)
+				<-ctx.Done()
+				return ctx.Err()
+			},
+			out:  io.Discard,
+			errw: io.Discard,
+		}
+	}
+	t.Cleanup(func() { newAutounlockEnv = prev })
+
+	keepAlive := make(chan os.Signal, 1)
+	signal.Notify(keepAlive, syscall.SIGTERM)
+	defer signal.Stop(keepAlive)
+
+	done := make(chan error, 1)
+	go func() { done <- enableAutounlockForLend(context.Background()) }()
+
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("setup child never started")
+	}
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want it to wrap context.Canceled", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("SIGTERM did not stop the auto-unlock child")
 	}
 }
