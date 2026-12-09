@@ -79,6 +79,36 @@ class CollectTest(unittest.TestCase):
         found = hwread.collect(fake_sysfs(**{f"{path}/of_node/compatible": "apple,t9999-ane\0"}), "engines")
 
         self.assertIsNone(found["ane"][0]["generation"])
+        self.assertIn("generation unknown", engines._status(found)["evidence"][0])
+
+    def test_h17_and_h18_socs_report_their_generation(self):
+        path = "/sys/class/accel/accel0/device"
+        for soc, expected in (("t8140", "H17"), ("t8142", "H17"), ("t6050", "H17"), ("t8152", "H18")):
+            with self.subTest(soc=soc):
+                found = hwread.collect(fake_sysfs(**{f"{path}/of_node/compatible": f"apple,{soc}-ane\0"}), "engines")
+
+                self.assertEqual(found["ane"][0]["generation"], expected)
+                self.assertIn(f"generation {expected}", engines._status(found)["evidence"][0])
+
+    def test_explicit_and_compatible_h17_h18_generations_are_recognized(self):
+        path = "/sys/class/accel/accel0/device"
+        for value, expected in (("H17", "H17"), ("h18", "H18"), ("18", "H18")):
+            with self.subTest(explicit=value):
+                found = hwread.collect(fake_sysfs(**{f"{path}/of_node/compatible": "apple,t9999-ane\0", f"{path}/chip_family": f"{value}\n"}), "engines")
+                self.assertEqual(found["ane"][0]["generation"], expected)
+
+        for compat, expected in (("apple,h17-ane", "H17"), ("apple,h18-ane", "H18")):
+            with self.subTest(compatible=compat):
+                found = hwread.collect(fake_sysfs(**{f"{path}/of_node/compatible": f"{compat}\0"}), "engines")
+                self.assertEqual(found["ane"][0]["generation"], expected)
+
+        for fields in (
+            {f"{path}/of_node/compatible": "apple,t9999-ane\0", f"{path}/chip_family": "19\n"},
+            {f"{path}/of_node/compatible": "apple,h19-ane\0"},
+        ):
+            with self.subTest(out_of_range=fields):
+                found = hwread.collect(fake_sysfs(**fields), "engines")
+                self.assertIsNone(found["ane"][0]["generation"])
 
     def test_nothing_exposed_is_empty(self):
         self.assertEqual(hwread.collect(FakeSysfs({}, {}), "engines"), {"observed": True, "ane": [], "ane_node": False, "encoder": None, "ave_node": False})
