@@ -383,7 +383,8 @@ def _clocks(host: Host) -> dict:
 # -- the Neural Engine and the video encoder -----------------------------------------------------------
 
 ANE_GENERATIONS = {"t8103": "H13", "t6000": "H13", "t6001": "H13", "t6002": "H13", "t8112": "H14", "t6020": "H14", "t6021": "H14", "t6022": "H14",
-                   "t8122": "H15", "t6030": "H15", "t6031": "H15", "t6034": "H15", "t8132": "H16", "t6040": "H16", "t6041": "H16"}
+                   "t8122": "H15", "t6030": "H15", "t6031": "H15", "t6034": "H15", "t8132": "H16", "t6040": "H16", "t6041": "H16",
+                   "t8140": "H17", "t8142": "H17", "t6050": "H17", "t8152": "H18"}
 ANE_ERRORS = ("errors", "error_count", "timeouts", "faults", "resets", "crashes")
 _ANE_COUNTER = re.compile(r"([a-z][a-z0-9_]{0,40})\s*(?:=|:|\s)\s*(\d{1,18})")
 _ANE_ERROR = re.compile(r"error|fault|timeout|reset|crash")
@@ -405,10 +406,10 @@ _ANE_FIRMWARE = re.compile(r"\b(ane[a-z0-9_]{0,32}) [^\s:]+: Direct firmware loa
 
 
 def _ane_generation(explicit: str | None, compatibles: list[str]) -> str | None:
-    if explicit and (match := re.fullmatch(r"[Hh]?(1[3-7])", explicit)):
+    if explicit and (match := re.fullmatch(r"[Hh]?(1[3-8])", explicit)):
         return f"H{match[1]}"
     for compatible in compatibles:
-        if match := re.fullmatch(r"apple,h(1[3-7])-ane", compatible):
+        if match := re.fullmatch(r"apple,h(1[3-8])-ane", compatible):
             return f"H{match[1]}"
         chip = compatible.removeprefix("apple,").removesuffix("-ane")
         if chip in ANE_GENERATIONS:
