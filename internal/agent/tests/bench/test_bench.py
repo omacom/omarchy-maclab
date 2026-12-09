@@ -525,6 +525,34 @@ class Video(Case):
 
 
 class AI(Case):
+    def test_packaged_neural_engine(self):
+        metric = self.metric("neural-engine-mobilenet-v1")
+        metric["omarchy"]["files"] = ["ane-bench", "mobilenet-v1"]
+        for fid in metric["omarchy"]["files"]:
+            self.ctx.files[fid] = {"id": fid, "kind": "tarball"}
+        self.pin("ane-bench", files={"bench-ane-bench/bin/ane-bench": ("runner", 0o755)})
+        self.pin("mobilenet-v1", files={"model/probabilities.f32": ("reference", 0o644)})
+        self.h.write("sys/class/accel/accel0/device/uevent", "DRIVER=apple-ane\n")
+        mid = metric["id"]
+        self.h.tools["ane-bench"] = lambda c: "device: ane\ninferences/s: 1234.5\n"
+        self.assertEqual(self.run1(mid)["value"], 1234.5)
+        self.assertEqual(self.h.argv("ane-bench")[-1],
+                         [str(self.ctx.unpack("ane-bench") / "bench-ane-bench/bin/ane-bench"),
+                          str(self.ctx.unpack("mobilenet-v1") / "model")])
+        first_runner = self.ctx.unpack("ane-bench")
+        first_model = self.ctx.unpack("mobilenet-v1")
+        self.pin("ane-bench", files={"bench-ane-bench/bin/ane-bench": ("new runner", 0o755)})
+        self.assertNotEqual(first_runner, self.ctx.unpack("ane-bench"))
+        self.assertEqual(first_model, self.ctx.unpack("mobilenet-v1"))
+        self.pin("mobilenet-v1", files={"model/probabilities.f32": ("new reference", 0o644)})
+        self.assertNotEqual(first_model, self.ctx.unpack("mobilenet-v1"))
+        self.h.tools["ane-bench"] = lambda c: bench.Ran(3, "unqualified Neural Engine target", 0)
+        self.assertEqual(self.run1(mid)["reason"], "no_build")
+        self.h.tools["ane-bench"] = lambda c: bench.Ran(1, "output validation failed", 0)
+        self.assertEqual(self.run1(mid)["reason"], "error")
+        self.h.tools["ane-bench"] = lambda c: "device: cpu\ninferences/s: 80.0\n"
+        self.assertEqual(self.run1(mid)["reason"], "fell_back")
+
     def test_neural_engine(self):
         self.assertEqual(self.run1("neural-engine-mobilenet-v1")["reason"], "no_driver")
         self.h.write("sys/class/accel/accel0/device/uevent", "DRIVER=apple-ane\nOF_NAME=ane\n")

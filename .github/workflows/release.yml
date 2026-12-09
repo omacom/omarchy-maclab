@@ -88,7 +88,7 @@ jobs:
           CC: clang-18
           CXX: clang++-18
         run: |
-          sudo apt-get install -y --no-install-recommends clang-18 cmake ocl-icd-opencl-dev
+          sudo apt-get install -y --no-install-recommends clang-18 cmake ocl-icd-opencl-dev libdrm-dev
           release/bench.sh linux "$RUNNER_TEMP/bench/linux-arm64"
       - name: Check every file of a Lab release
         run: release/check.sh
