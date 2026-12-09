@@ -449,7 +449,7 @@ def _engines(host: Host) -> dict:
         if name and _ENCODER.search(name) and re.fullmatch(r"video[0-9]{1,3}", video):
             encoder = name
             break
-    found = {"ane": [device for device in devices if device], "ane_node": any(entry.startswith("ane@") for entry in tree),
+    found = {"ane": [device for device in devices if device], "ane_node": any(entry.startswith(("ane@", "neural-processor@")) for entry in tree),
              "encoder": encoder, "ave_node": any(entry.startswith(("ave@", "video-codec@")) for entry in tree)}
     if found["ane_node"] and not found["ane"]:
         found["ane_probe"] = _ane_probe(host)
