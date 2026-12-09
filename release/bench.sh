@@ -138,10 +138,11 @@ fetch() {
 # own NAME: the lab's own source of NAME; its checksum is the sha256 of
 # `shasum -a 256` over its files, as for a model.
 own() {
-  local dir="$repo/tools/bench-macos/$1" sum
-  [[ -d $dir ]] || die "no source for $1 in tools/bench-macos"
+  local path="${2:-tools/bench-macos/$1}" sum
+  local dir="$repo/$path"
+  [[ -d $dir ]] || die "no source for $1 at $path"
   sum="$(cd "$dir" && find . -type f | LC_ALL=C sort | while read -r f; do printf '%s  %s\n' "$(sha256 < "$f")" "$f"; done | sha256)"
-  SOURCES+=("{\"name\":$(json "$1"),\"path\":$(json "tools/bench-macos/$1"),\"sha256\":\"$sum\"}")
+  SOURCES+=("{\"name\":$(json "$1"),\"path\":$(json "$path"),\"sha256\":\"$sum\"}")
 }
 
 first_line() { "$@" 2>&1 | head -1; }
@@ -285,6 +286,18 @@ glibc_only() {
 }
 
 build_ane_bench() {
+  if [[ $system == linux ]]; then
+    own ane-bench tools/bench-linux/ane-bench
+    fetch omarchy-ane
+    local lib
+    lib=$(src omarchy-ane)
+    make -C "$lib/libane" -j"$jobs" >&2
+    "$CC" -std=gnu11 -O2 -I"$lib/libane" -I"$lib/ane/src/uapi/drm" -I/usr/include/libdrm \
+      "$repo/tools/bench-linux/ane-bench/main.c" "$lib/libane/libane.o" -lm -o "$dest/bin/ane-bench"
+    cp "$lib/LICENSE" "$dest/LICENSE-libane"
+    finish ane-bench "-std=gnu11 -O2" "$repo/LICENSE"
+    return
+  fi
   local flags="-O -parse-as-library -target arm64-apple-macos$MACOS_MIN"
   own ane-bench
   # shellcheck disable=SC2086

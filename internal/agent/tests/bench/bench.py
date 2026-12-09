@@ -617,9 +617,9 @@ class Ctx:
         """The file unpacked under work, readable by the GUI user."""
         f = self.files[fid]
         src = self.file(fid)
-        dest = self.work / fid
+        dest = self.work / (fid + "-" + f["sha256"])
         if not dest.exists():
-            tmp = self.work / (fid + ".part")
+            tmp = dest.with_name(dest.name + ".part")
             shutil.rmtree(tmp, ignore_errors=True)
             tmp.mkdir(parents=True)
             if f["kind"] == "zip":
@@ -1349,15 +1349,25 @@ def ane_device(host):
 def neural_engine(ctx, m):
     if not ane_device(ctx.host):
         raise Reason("no_driver", "no Neural engine accelerator device")
-    if "mobilenet-v1" not in ctx.files:
-        raise Reason("no_build", "the set has no MobileNet v1 for libane")
-    model = ctx.file("mobilenet-v1")
-    tool = ctx.host.which(ANE_TOOL)
-    if not tool:
-        raise Reason("no_build", f"no {ANE_TOOL} from libane on this Mac")
     s = m["settings"]
-    r = _ok(ctx.run("ane-bench", [tool, "--model", model, "--precision", s.get("precision", "fp16"),
-                                  "--batch", str(s.get("batch", 1))], timeout=900), "ane-bench")
+    if "ane-bench" in m[SYSTEM]["files"]:
+        tool = ctx.program("ane-bench", "ane-bench")
+        model = ctx.unpack("mobilenet-v1") / "model"
+        if (s.get("precision"), s.get("batch")) != ("fp16", 1):
+            raise Reason("no_build", "the native runner requires fp16 and batch one")
+        run = ctx.run("ane-bench", [tool, model], timeout=900)
+        if run.code == 3:
+            raise Reason("no_build", "no qualified MobileNet program for this Mac")
+        r = _ok(run, "ane-bench")
+    else:
+        if "mobilenet-v1" not in ctx.files:
+            raise Reason("no_build", "the set has no MobileNet v1 for libane")
+        model = ctx.file("mobilenet-v1")
+        tool = ctx.host.which(ANE_TOOL)
+        if not tool:
+            raise Reason("no_build", f"no {ANE_TOOL} from libane on this Mac")
+        r = _ok(ctx.run("ane-bench", [tool, "--model", model, "--precision", s.get("precision", "fp16"),
+                                      "--batch", str(s.get("batch", 1))], timeout=900), "ane-bench")
     dev, v = parse_ane(r.out)
     if dev != "ane":
         raise Reason("fell_back", f"ran on {dev}")
