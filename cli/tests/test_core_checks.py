@@ -432,6 +432,40 @@ class ScriptFailureTest(unittest.TestCase):
         self.assertEqual(found["display.notch-strip"]["evidence"], ["apple-display-check didn't run: apple-display-check: timed out after 300s"])
         self.assertEqual({found[i]["status"] for i in ("audio.speaker-dsp", "display.notch-strip", "input.ambient-light")}, {"skip"})
 
+    def test_mac_checks_aurora_peripherals_pass_passes_vendor_firmware(self):
+        rec = copy.deepcopy(M2_MAX)
+        aurora_line = "PASS  vendor-firmware  aurora-peripherals.service finished in this boot"
+        edit_lines(rec, MAC_CHECK, lambda lines: [
+            aurora_line if " vendor-firmware " in line else line
+            for line in lines])
+
+        _, _, report = run(rec)
+
+        self.assertEqual(errors(SCHEMA, report), [])
+        found = results(report)["setup.vendor-firmware"]
+        self.assertEqual(found["status"], "pass")
+        self.assertEqual(found["classification"]["outcome"], "works")
+        self.assertEqual(found["evidence"], [aurora_line])
+
+    def test_mac_checks_aurora_peripherals_fail_fails_vendor_firmware(self):
+        for aurora_line in (
+            "FAIL  vendor-firmware  aurora-peripherals.service ran but vendor firmware manifest is missing",
+            "FAIL  vendor-firmware  aurora-peripherals.service is failed/exit-code",
+        ):
+            with self.subTest(aurora_line=aurora_line):
+                rec = copy.deepcopy(M2_MAX)
+                edit_lines(rec, MAC_CHECK, lambda lines: [
+                    aurora_line if " vendor-firmware " in line else line
+                    for line in lines])
+
+                _, _, report = run(rec)
+
+                self.assertEqual(errors(SCHEMA, report), [])
+                found = results(report)["setup.vendor-firmware"]
+                self.assertEqual(found["status"], "fail")
+                self.assertEqual(found["classification"]["outcome"], "fails")
+                self.assertEqual(found["evidence"], [aurora_line])
+
 
 class StackDetectionTest(unittest.TestCase):
     def test_a_checkout_without_omarchy_packages_is_legacy_omarchy_mac(self):
