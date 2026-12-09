@@ -30,4 +30,4 @@ mlx 36969c094354086e15d2a327a9c50feb20b9cf11 1319e193d45981aaa8d00e0ba0209b2a1b7
 metal-cpp 26 4df3c078b9aadcb516212e9cb03004cbc5ce9a3e9c068fa3144d021db585a3a4 https://developer.apple.com/metal/cpp/files/metal-cpp_26.zip
 nlohmann-json 3.11.3 d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
 fmt 407c905e45ad75fc29bf0f9bb7c5c2fd3475976f e15e95cc21dba4d62489a959b459c1aa51c483c2cf94d2810a3a1555b43e30ea https://github.com/fmtlib/fmt
-omarchy-ane ba4e88337172506aa4cc926436cf8fcc5371f4cd 07f81afcdee297bf8a91d819af4c67d5617bd52084143e4d22a47afaa366fd0f https://github.com/maralcbr/omarchy-ane
+omarchy-ane cd840c26f35b55eea6d1f151e36e828499ca7c3b 88c33216caa4f3f830ac8622d6c693694e076df9a014f58daba941ff40b8d397 https://github.com/maralcbr/omarchy-ane
