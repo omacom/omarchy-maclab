@@ -7,18 +7,22 @@ kept, recorded or uploaded. It passes when the peak reaches MIC_MIN_PEAK
 input (a USB or Bluetooth headset) skips it.
 
 Speaker tone (human): nothing plays until speaker protection is confirmed
-active, all three of:
+active:
 
-  - speakersafetyd is active (systemctl is-active speakersafetyd), or on
-    the MacBook Neo (J700) speakerguardd, whose feed-forward model replaces
-    it there (speakersafetyd's J700 drop-in skips it); on any other board
-    speakerguardd doesn't count;
-  - this boot's kernel log says "Speaker volumes unlocked", which
-    snd-soc-macaudio logs once the daemon has lifted the amps' -100 dB
-    lock (read as the user, else through sudo -n);
-  - the default output is asahi-audio's DSP filter sink for the speakers
-    (audio_effect.<board>-convolver), so the tone goes through the speaker
-    model, never straight to the amps.
+  - speakersafetyd is active (systemctl is-active speakersafetyd), or
+    speakerguardd-v2 is active on any board with StatusText == "supervising"
+    (proving it holds the kernel Speaker Protection ALSA lock), or on the
+    MacBook Neo (J700) legacy speakerguardd, whose feed-forward model
+    replaces speakersafetyd there (on any other board legacy speakerguardd
+    doesn't count);
+  - for speakersafetyd and legacy speakerguardd, this boot's kernel log says
+    "Speaker volumes unlocked", which snd-soc-macaudio logs once the daemon
+    has lifted the amps' -100 dB lock (read as the user, else through sudo -n);
+    speakerguardd-v2 proves the lock via StatusText == "supervising" instead;
+  - the default output is the protected DSP filter sink matching the active
+    daemon (audio_effect.<board>-convolver for speakersafetyd or legacy
+    speakerguardd, sgv2.voicing.<board> for speakerguardd-v2), so the tone
+    always goes through the active speaker model, never straight to the amps.
 
 Anything else skips the check with the reason, and the volume is never
 touched. Then the default sink is set to 30% (changes.set_volume caps it
@@ -42,8 +46,11 @@ from .inventory import KERNEL_LOG
 from .session import Context
 
 SAFETY_UNIT = ["systemctl", "is-active", "speakersafetyd"]
+GUARD_V2_UNIT = ["systemctl", "is-active", "speakerguardd-v2"]
+GUARD_V2_STATUS = ["systemctl", "show", "-p", "StatusText", "--value", "speakerguardd-v2"]
+GUARD_V2_SUPERVISING = "supervising"
 GUARD_UNIT = ["systemctl", "is-active", "speakerguardd"]
-# Boards whose speakers speakerguardd protects in place of speakersafetyd.
+# Boards whose speakers legacy speakerguardd protects in place of speakersafetyd.
 SPEAKERGUARD_BOARDS = frozenset({"j700"})
 AMPS_UNLOCKED = "Speaker volumes unlocked"
 DEFAULT_SINK = ["pactl", "get-default-sink"]
@@ -51,9 +58,11 @@ DEFAULT_SOURCE = ["pactl", "get-default-source"]
 TONE_VOLUME = 0.30
 MIC_MIN_PEAK = 8
 
-SPEAKER_SINK = re.compile(r"^audio_effect\.[a-z0-9]+-convolver$")
+CONVOLVER_SINK = re.compile(r"^audio_effect\.[a-z0-9]+-convolver$")
+SGV2_SINK = re.compile(r"^sgv2\.voicing\.[a-z0-9]+$")
+SPEAKER_SINK = re.compile(r"^(audio_effect\.[a-z0-9]+-convolver|sgv2\.voicing\.[a-z0-9]+)$")
 HEADPHONE_SINK = re.compile(r"^alsa_output\.platform-[A-Za-z0-9_.-]*Headphones[A-Za-z0-9_.-]*$")
-BUILT_IN_MIC = re.compile(r"^(omarchy_asahi_mic(\.monitor)?|effect_output\.[a-z0-9]+-mic|alsa_input\.platform-[A-Za-z0-9_.-]+)$")
+BUILT_IN_MIC = re.compile(r"^(omarchy_asahi_mic(\.monitor)?|effect_output\.[a-z0-9]+-mic|sgv2\.mic\.[a-z0-9]+|alsa_input\.platform-[A-Za-z0-9_.-]+)$")
 
 # Run as `sh -c SCRIPT sh PROGRAM DEVICE`: the Python program is an argument, never pasted into the script.
 TONE_SCRIPT = 'python3 -c "$1" | pacat --raw --format=s16le --channels=2 --rate=48000 --device="$2"'
@@ -150,23 +159,48 @@ def protection(ctx: Context) -> tuple[str | None, list[str], str | None]:
     unit = ctx.host.run(SAFETY_UNIT)
     active = unit.returncode == 0 and unit.stdout.strip() == "active"
     evidence.append(f"speakersafetyd: {unit.stdout.strip() or _why(unit)}")
+    v2_supervising = False
+    if not active:
+        guard_v2 = ctx.host.run(GUARD_V2_UNIT)
+        v2_active = guard_v2.returncode == 0 and guard_v2.stdout.strip() == "active"
+        evidence.append(f"speakerguardd-v2: {guard_v2.stdout.strip() or _why(guard_v2)}")
+        if v2_active:
+            status = ctx.host.run(GUARD_V2_STATUS)
+            status_text = status.stdout.strip()
+            if status.returncode != 0 or status_text != GUARD_V2_SUPERVISING:
+                reported = _why(status) if status.returncode != 0 else (status_text or "unset")
+                evidence.append(f"speakerguardd-v2 status: {reported}")
+                return (
+                    f"speaker protection isn't confirmed: speakerguardd-v2 status is {reported!r} (expected {GUARD_V2_SUPERVISING!r})",
+                    evidence,
+                    None,
+                )
+            evidence.append(f"speakerguardd-v2 status: {status_text}")
+            active = True
+            v2_supervising = True
     guarded = ctx.machine.board in SPEAKERGUARD_BOARDS
     if not active and guarded:
         guard = ctx.host.run(GUARD_UNIT)
         active = guard.returncode == 0 and guard.stdout.strip() == "active"
         evidence.append(f"speakerguardd: {guard.stdout.strip() or _why(guard)}")
     if not active:
-        running = "neither speakersafetyd nor speakerguardd is running" if guarded else "speakersafetyd isn't running"
+        running = (
+            "none of speakersafetyd, speakerguardd-v2 or speakerguardd is running"
+            if guarded
+            else "neither speakersafetyd nor speakerguardd-v2 is running"
+        )
         return f"speaker protection isn't active: {running}", evidence, None
 
-    unlocked = AMPS_UNLOCKED in ctx.host.run(KERNEL_LOG).stdout or AMPS_UNLOCKED in ctx.host.run(["sudo", "-n", *KERNEL_LOG]).stdout
-    if not unlocked:
-        return f"speaker protection isn't confirmed: this boot's kernel log doesn't say {AMPS_UNLOCKED!r}", evidence, None
-    evidence.append(f"kernel log: {AMPS_UNLOCKED}")
+    if not v2_supervising:
+        unlocked = AMPS_UNLOCKED in ctx.host.run(KERNEL_LOG).stdout or AMPS_UNLOCKED in ctx.host.run(["sudo", "-n", *KERNEL_LOG]).stdout
+        if not unlocked:
+            return f"speaker protection isn't confirmed: this boot's kernel log doesn't say {AMPS_UNLOCKED!r}", evidence, None
+        evidence.append(f"kernel log: {AMPS_UNLOCKED}")
 
     sink = _read_name(ctx, DEFAULT_SINK)
     evidence.append(f"default output: {describe_sink(sink)}")
-    if sink is None or not SPEAKER_SINK.match(sink):
+    expected_sink = SGV2_SINK if v2_supervising else CONVOLVER_SINK
+    if sink is None or not expected_sink.match(sink):
         return "the default output isn't the speakers' protected DSP sink", evidence, None
     return None, evidence, sink
 

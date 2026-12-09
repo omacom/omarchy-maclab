@@ -222,6 +222,30 @@ class MissingPackagesTest(unittest.TestCase):
 
         self.assertEqual(results(report)["packages.hardware"]["evidence"][0], "not installed: mesa or mesa-aurora")
 
+    def test_speakerguardd_v2_satisfies_speaker_protection_package(self):
+        rec = copy.deepcopy(M2_MAX)
+        edit_lines(rec, PACKAGES, lambda lines: [line for line in lines if not line.startswith("speakersafetyd ")])
+        answer(rec, ["pacman", "-Q", "speakerguardd-v2"], 0, stdout="speakerguardd-v2 1.0.0alpha.2-22\n")
+
+        _, _, report = run(rec)
+
+        found = results(report)
+        self.assertEqual(errors(SCHEMA, report), [])
+        self.assertEqual(found["packages.hardware"]["status"], "pass")
+        self.assertIn("speakerguardd-v2 1.0.0alpha.2-22", found["packages.hardware"]["evidence"][0])
+        self.assertIn({"name": "speakerguardd-v2", "version": "1.0.0alpha.2-22"}, report["system"]["packages"])
+
+    def test_missing_both_speaker_protection_packages_fails_and_names_both(self):
+        rec = copy.deepcopy(M2_MAX)
+        edit_lines(rec, PACKAGES, lambda lines: [line for line in lines if not line.startswith("speakersafetyd ")])
+        answer(rec, ["pacman", "-Q", "speakerguardd-v2"], 1, stderr="error: package 'speakerguardd-v2' was not found\n")
+
+        _, _, report = run(rec)
+
+        found = results(report)["packages.hardware"]
+        self.assertEqual(found["status"], "fail")
+        self.assertEqual(found["evidence"][0], "not installed: speakersafetyd or speakerguardd-v2")
+
 
 class RootChecksTest(unittest.TestCase):
     def test_without_passwordless_sudo_root_checks_are_skipped_not_failed(self):
@@ -405,6 +429,32 @@ class ScriptFailureTest(unittest.TestCase):
         found = results(report)["audio.speaker-protection"]
         self.assertEqual(found["status"], "fail")
         self.assertIn("only on the MacBook Neo (J700)", found["evidence"][-1])
+
+    def test_mac_checks_speakerguardd_v2_pass_is_accepted_fleet_wide(self):
+        rec = copy.deepcopy(M2_MAX)
+        line_v2 = "PASS  speakersafetyd   speakerguardd-v2 is active (in-graph speaker protection)"
+        edit_lines(rec, MAC_CHECK, lambda lines: [
+            line_v2 if "speakersafetyd is active" in line else line
+            for line in lines])
+
+        _, _, report = run(rec)
+
+        found = results(report)["audio.speaker-protection"]
+        self.assertEqual(found["status"], "pass")
+        self.assertEqual(found["evidence"], [line_v2])
+
+    def test_mac_checks_speakerguardd_v2_non_supervising_fails_speaker_protection(self):
+        rec = copy.deepcopy(M2_MAX)
+        line_v2 = "FAIL  speakersafetyd   speakerguardd-v2 is active but status is waiting (expected supervising)"
+        edit_lines(rec, MAC_CHECK, lambda lines: [
+            line_v2 if "speakersafetyd is active" in line else line
+            for line in lines])
+
+        _, _, report = run(rec)
+
+        found = results(report)["audio.speaker-protection"]
+        self.assertEqual(found["status"], "fail")
+        self.assertEqual(found["evidence"], [line_v2])
 
     def test_a_failed_boot_file_fails_the_boot_files_check(self):
         rec = copy.deepcopy(M2_MAX)
