@@ -245,6 +245,7 @@ func (s *Server) takeLease(v *dev, p Person, holder string, ttl time.Duration) (
 		lease.Job = had.Job // a renewal keeps the job running under it, and is no longer an extension
 	case own:
 		lease.Job = found.running // so the Lease, run out, lasts until p's job ends
+		v.leasedOver = found.running
 	case v.d.ActiveJob != "" || v.d.State == api.StateBusy:
 		// a job started since mayLease looked
 		name := v.d.Name

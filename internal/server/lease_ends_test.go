@@ -476,6 +476,25 @@ func TestAJobThatRanUnderALeaseIsNeverRetriedByLabd(t *testing.T) {
 	l.wantLeaseEvents("taken", "expired: the Availability window ended")
 }
 
+// A Lease taken over its person's running job makes it a job that ran
+// under a Lease: the window's end that cuts it short does not queue it again.
+func TestAJobLeasedMidRunIsNeverRetriedByLabd(t *testing.T) {
+	l, clock := windowEndLab(t, labConfig{})
+	id, _ := l.longJob("7.2-leased-mid-run")
+	l.takeLease("ada@laptop", time.Hour)
+	end := l.endOpenNowSoon(clock)
+	advanceTo(clock, end.Add(time.Second))
+	j := l.jobAPI(id, 60*time.Second)
+	l.expect(j, api.OutcomeIncomplete)
+	if !j.UnderLease {
+		t.Fatalf("the job does not say it ran under a Lease: %+v", j)
+	}
+	time.Sleep(2 * time.Second)
+	if hasEvent(l.jobAPI(id, time.Second), "retried in a later window") {
+		t.Fatalf("labd queued a job again that ran under a Lease: %v", j.Events)
+	}
+}
+
 // A renewal and an extension are in the record and not in the Lab group; a
 // Volunteer's Mac is named by its Mac name only.
 func TestTheLabGroupHearsOfALeaseTakenAndEndedNotRenewed(t *testing.T) {
