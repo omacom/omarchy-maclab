@@ -653,20 +653,21 @@ func (v *dev) deliver(bootID string) api.CheckinResponse {
 			delete(v.target, c.ID)
 			continue
 		}
+		idleCleanup := v.d.ActiveJob == "" && (c.Kind == api.CmdCleanup && c.JobID == "" || v.cleaning && c.Kind == api.CmdCandidateCleanup)
 		// The idle clean-up, decided or queued before the Mac came to wait
 		// for its Volunteer, is not delivered while it waits: it stays dirty.
-		if v.termsWait && c.Kind == api.CmdCleanup && c.JobID == "" && v.d.ActiveJob == "" {
+		if v.termsWait && idleCleanup {
 			v.results[c.ID] = api.CommandResult{ID: c.ID, Error: termsWaitingLine(v.d.Name)}
 			delete(v.target, c.ID)
 			continue
 		}
 		// Nor while lab agent-update holds it: the agent's restart would cut it.
-		if v.updating != nil && c.Kind == api.CmdCleanup && c.JobID == "" && v.d.ActiveJob == "" {
+		if v.updating != nil && idleCleanup {
 			v.results[c.ID] = api.CommandResult{ID: c.ID, Error: v.d.Name + ": " + agentBeingUpdated + ", so the idle clean-up waits"}
 			delete(v.target, c.ID)
 			continue
 		}
-		if c.Kind == api.CmdCleanup && c.JobID == "" {
+		if idleCleanup {
 			v.cleanupCmd = c.ID
 		}
 		v.inflight[c.ID] = now
@@ -943,16 +944,18 @@ var errAgentRefused = errors.New("the agent returned an error")
 // errWindowClosed matches lab-agent refusing or stopping a command because
 // the Mac's Availability window is closed.
 var errWindowClosed = errors.New("the Mac's Availability window is closed")
+var errStageUnchanged = errors.New("stage refused before modifying the Mac")
 
 type agentError struct {
 	kind, msg    string
 	windowClosed bool
 	accessLevel  bool
+	unchanged    bool
 }
 
 func (e agentError) Error() string { return e.kind + ": " + e.msg }
 func (e agentError) Is(target error) bool {
-	return target == errAgentRefused || (e.windowClosed && target == errWindowClosed) || (e.accessLevel && target == errAccessLevel)
+	return target == errAgentRefused || (e.windowClosed && target == errWindowClosed) || (e.accessLevel && target == errAccessLevel) || (e.unchanged && target == errStageUnchanged)
 }
 
 // call sends a command and waits for its result. It gives up early with
@@ -1129,7 +1132,7 @@ func (v *dev) callWhile(ctx context.Context, boot, kind, job string, args any, t
 		if res.Error == errDeviceLost.Error() {
 			return errDeviceLost
 		}
-		return agentError{kind, res.Error, res.WindowClosed, res.AccessLevel}
+		return agentError{kind, res.Error, res.WindowClosed, res.AccessLevel, res.Unchanged}
 	}
 	if out != nil && len(res.Output) > 0 {
 		return json.Unmarshal(res.Output, out)

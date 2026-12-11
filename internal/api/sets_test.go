@@ -26,22 +26,44 @@ func TestParseSetItem(t *testing.T) {
 }
 
 func TestStackPackage(t *testing.T) {
-	for _, p := range []string{"linux-aurora", "linux-aurora-headers", "m1n1-aurora", "uboot-asahi", "mesa", "mesa-aurora", "vulkan-asahi", "vulkan-icd-loader", "libva-v4l2_request-avd", "libfprint", "asahi-fwextract", "asahi-firmware", "linux-firmware-asahi"} {
+	for _, p := range []string{"linux-aurora", "linux-aurora-headers", "m1n1", "m1n1-aurora", "aura", "aura-git", "uboot-asahi", "mesa", "mesa-aurora", "vulkan-asahi", "vulkan-icd-loader", "libva-v4l2_request-avd", "libfprint", "asahi-fwextract", "asahi-firmware", "linux-firmware-asahi"} {
 		if !StackPackage(p) {
 			t.Errorf("%s is not part of the stack", p)
 		}
 	}
-	for _, p := range []string{"linux", "firefox", "bash", "libva", "linux-firmware", "m1n1x", "omarchy-mlx", "ffmpeg"} {
+	for _, p := range []string{"linux", "firefox", "bash", "libva", "linux-firmware", "m1n1x", "auracle", "aurora-scripts", "aurora-userpages", "omarchy-mlx", "ffmpeg"} {
 		if StackPackage(p) {
 			t.Errorf("%s is part of the stack", p)
 		}
 	}
 }
 
+func TestIsBootLoaderPackageAndChanges(t *testing.T) {
+	for _, p := range []string{"m1n1", "m1n1-aurora", "aura", "aura-git", "aura-stage1", "uboot-asahi", "uboot-aurora", "u-boot-asahi", "asahi-boot"} {
+		if !IsBootLoaderPackage(p) {
+			t.Errorf("%s should be a boot loader package", p)
+		}
+	}
+	for _, p := range []string{"linux-aurora", "mesa-aurora", "aurora-scripts", "aurora-userpages", "auracle", "m1n1x"} {
+		if IsBootLoaderPackage(p) {
+			t.Errorf("%s should not be a boot loader package", p)
+		}
+	}
+	installed := map[string]string{"aura": "1.0.0b18-2"}
+	same := []SetItem{{Package: "aura", Source: SetRepo, Ref: "1.0.0b18-2", Version: "1.0.0b18-2"}}
+	if ch := BootLoaderChanges(same, installed); len(ch) != 0 {
+		t.Errorf("unchanged aura reported changes: %q", ch)
+	}
+	changed := []SetItem{{Package: "aura", Source: SetRepo, Ref: "1.0.0b20-1", Version: "1.0.0b20-1"}}
+	if ch := BootLoaderChanges(changed, installed); len(ch) != 1 || ch[0] != "aura 1.0.0b20-1" {
+		t.Errorf("changed aura = %q, want [aura 1.0.0b20-1]", ch)
+	}
+}
+
 // A Mac reports the stack and, by name, what a Performance run records it
 // booted; capture keeps to the stack.
 func TestBootedPackage(t *testing.T) {
-	for _, p := range []string{"mesa-aurora", "libane", "omarchy-ane", "omarchy-ane-dkms", "mil-hwx-compiler", "omarchy-mlx", "omarchy-mlx-vulkan", "avd-fw", "ffmpeg", "libva", "ocl-icd", "opencl-aurora"} {
+	for _, p := range []string{"aura", "mesa-aurora", "libane", "omarchy-ane", "omarchy-ane-dkms", "mil-hwx-compiler", "omarchy-mlx", "omarchy-mlx-vulkan", "avd-fw", "ffmpeg", "libva", "ocl-icd", "opencl-aurora"} {
 		if !BootedPackage(p) {
 			t.Errorf("%s is not reported", p)
 		}

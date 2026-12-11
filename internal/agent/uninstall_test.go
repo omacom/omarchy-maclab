@@ -990,3 +990,400 @@ func TestUninstallRunsCleanlyAfterLeave(t *testing.T) {
 		}
 	}
 }
+
+func TestUninstallRefusesWhileCandidateRecoveryRecordRemains(t *testing.T) {
+	m := newLabMac(t)
+	statePath := m.u.path(workDir, candidateState)
+	if err := os.WriteFile(statePath, []byte(`{"job":"j-aura","set":"new-aura","boot_loader":true,"boot_ctxr":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := m.u.uninstall()
+	if err == nil || !strings.Contains(err.Error(), "active boot loader swap") {
+		t.Fatalf("uninstall without --force err = %v, want pending boot-loader swap refusal", err)
+	}
+	m.kept(t, workDir+"/"+candidateState, ConfigPath, binPath)
+	if !slices.Contains(m.u.inFlight(), "j-aura") {
+		t.Fatalf("inFlight() = %v, want j-aura included", m.u.inFlight())
+	}
+
+	// Ordinary uninstall must also refuse when an active first stage holds the
+	// workDir flock without touching agent files, units, or calling systemctl.
+	m2 := newLabMac(t)
+	unlock, err := tryLockCandidateDir(m2.u.path(workDir), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if err := m2.u.uninstall(); err == nil || !strings.Contains(err.Error(), "in progress") {
+		t.Fatalf("uninstall during active stage lock err = %v, want in-progress refusal", err)
+	}
+	if len(m2.calls) != 0 {
+		t.Fatalf("uninstall during active stage ran systemctl: %q", m2.calls)
+	}
+	m2.kept(t, ConfigPath, binPath, unitPath)
+
+	// Conversely, while ordinary uninstall runs (between busy() and service()),
+	// its continuous directory flock on workDir blocks a first candidate_stage.
+	m3 := newLabMac(t)
+	baseCmd := m3.u.cmd
+	stageBlocked := false
+	m3.u.cmd = func(name string, args ...string) error {
+		if name == "systemctl" && len(args) >= 3 && args[0] == "disable" && args[2] == labUnitNames[0] {
+			if _, lerr := tryLockCandidateDir(m3.u.path(workDir), true); lerr != nil {
+				stageBlocked = true
+			}
+		}
+		return baseCmd(name, args...)
+	}
+	if err := m3.u.uninstall(); err != nil {
+		t.Fatalf("ordinary uninstall: %v", err)
+	}
+	if !stageBlocked {
+		t.Fatal("ordinary uninstall did not hold workDir candidate lock while stopping lab-agent.service")
+	}
+}
+
+type failLeaveSys struct {
+	*Sim
+	leaveErr   error
+	recordErr  error
+	kgWorkDir  string
+	leaveMu    sync.Mutex
+	leaveCalls []bool
+	onLeave    func(bool)
+	reboots    int
+}
+
+func (f *failLeaveSys) LeaveLab(keepAgent bool) error {
+	f.leaveMu.Lock()
+	f.leaveCalls = append(f.leaveCalls, keepAgent)
+	cb := f.onLeave
+	f.leaveMu.Unlock()
+	if cb != nil {
+		cb(keepAgent)
+	}
+	return f.leaveErr
+}
+func (f *failLeaveSys) Reboot() error {
+	f.reboots++
+	return nil
+}
+func (f *failLeaveSys) RecordLeaveOnKnownGood(srcWorkDir string, rec *left) error {
+	if f.recordErr != nil {
+		return f.recordErr
+	}
+	if f.kgWorkDir == "" {
+		return nil
+	}
+	if err := mergeAuditLog(srcWorkDir, f.kgWorkDir); err != nil {
+		return err
+	}
+	return writeLeft(f.kgWorkDir, rec)
+}
+
+func TestLeaveRestoresSwappedBootCtxrOrPreservesRecoveryRecord(t *testing.T) {
+	m := newLabMac(t)
+	m1n1Dir := filepath.Join(m.u.root, "boot", "efi", "m1n1")
+	if err := os.MkdirAll(m1n1Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(m1n1Dir, "boot.bin"), []byte("cand-boot"), 0o644)
+	os.WriteFile(filepath.Join(m1n1Dir, bootBinPrev), []byte("orig-boot"), 0o644)
+	os.WriteFile(filepath.Join(m1n1Dir, bootCtxr), []byte("cand-ctxr"), 0o644)
+	statePath := m.u.path(workDir, candidateState)
+	if err := os.WriteFile(statePath, []byte(`{"job":"j-aura","set":"new-aura","boot_loader":true,"boot_ctxr":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	subvolDeleted := false
+	subvolErr := errors.New("subvolume busy")
+	layout := leaveLayout{
+		Config:     m.u.path(ConfigPath),
+		LimineConf: m.lim.Conf,
+		Stage:      m.lim.Stage,
+		M1N1Dir:    m1n1Dir,
+		WorkDir:    m.u.path(workDir),
+		DeleteCandidateSubvol: func(context.Context) error {
+			if subvolErr != nil {
+				return subvolErr
+			}
+			subvolDeleted = true
+			return nil
+		},
+	}
+
+	// With boot-ctxr-prev.bin missing, leave must fail and keep both known-good.json and candidate.json.
+	plan, err := leaveCleanup(layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.apply(false); err == nil {
+		t.Fatal("leave succeeded despite missing boot-ctxr-prev.bin")
+	}
+	m.kept(t, workDir+"/known-good.json", workDir+"/"+candidateState, ConfigPath)
+
+	// With backups present but subvolume deletion failing, candidate.json and known-good.json stay preserved.
+	os.WriteFile(filepath.Join(m1n1Dir, bootCtxrPrev), []byte("orig-ctxr"), 0o644)
+	if err := plan.apply(false); err == nil || !strings.Contains(err.Error(), "subvolume busy") {
+		t.Fatalf("leave with failing subvolume delete err = %v, want subvolume busy", err)
+	}
+	m.kept(t, workDir+"/known-good.json", workDir+"/"+candidateState, ConfigPath)
+
+	// Once subvolume deletion succeeds, leave restores both boot files, deletes @lab-candidate, removes candidate.json, and allows uninstall.
+	subvolErr = nil
+	plan, err = leaveCleanup(layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.apply(false); err != nil {
+		t.Fatalf("leave after backup available: %v", err)
+	}
+	if !subvolDeleted {
+		t.Fatal("leave did not delete @lab-candidate subvolume")
+	}
+	if got, _ := os.ReadFile(filepath.Join(m1n1Dir, "boot.bin")); string(got) != "orig-boot" {
+		t.Fatalf("boot.bin = %q, want orig-boot", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(m1n1Dir, bootCtxr)); string(got) != "orig-ctxr" {
+		t.Fatalf("boot-ctxr.bin = %q, want orig-ctxr", got)
+	}
+	m.gone(t, workDir+"/"+candidateState, workDir+"/known-good.json", ConfigPath)
+	if err := m.again(false); err != nil {
+		t.Fatalf("ordinary uninstall after clean leave failed: %v", err)
+	}
+
+	// If candidate_cleanup finishes between leaveCleanup and plan.apply and replaces
+	// live boot images with newer bytes, plan.apply must NOT restore obsolete backups.
+	t.Run("does not restore obsolete backup after cleanup completes before lock", func(t *testing.T) {
+		m2 := newLabMac(t)
+		dir2 := filepath.Join(m2.u.root, "boot", "efi", "m1n1")
+		os.MkdirAll(dir2, 0o755)
+		os.WriteFile(filepath.Join(dir2, "boot.bin"), []byte("cand-boot"), 0o644)
+		os.WriteFile(filepath.Join(dir2, bootBinPrev), []byte("obsolete-boot"), 0o644)
+		os.WriteFile(filepath.Join(dir2, bootCtxr), []byte("cand-ctxr"), 0o644)
+		os.WriteFile(filepath.Join(dir2, bootCtxrPrev), []byte("obsolete-ctxr"), 0o644)
+		sp := m2.u.path(workDir, candidateState)
+		os.WriteFile(sp, []byte(`{"job":"j-old","set":"s","boot_loader":true,"boot_ctxr":true}`), 0o600)
+		plan2, err := leaveCleanup(leaveLayout{
+			Config:     m2.u.path(ConfigPath),
+			LimineConf: m2.lim.Conf,
+			Stage:      m2.lim.Stage,
+			M1N1Dir:    dir2,
+			WorkDir:    m2.u.path(workDir),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Simulate candidate_cleanup finishing and a newer live image installed.
+		os.Remove(sp)
+		os.WriteFile(filepath.Join(dir2, "boot.bin"), []byte("newer-live-boot"), 0o644)
+		os.WriteFile(filepath.Join(dir2, bootCtxr), []byte("newer-live-ctxr"), 0o644)
+		if err := plan2.apply(false); err != nil {
+			t.Fatalf("apply after cleanup finished: %v", err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(dir2, "boot.bin")); string(got) != "newer-live-boot" {
+			t.Fatalf("boot.bin = %q, want newer-live-boot preserved", got)
+		}
+		if got, _ := os.ReadFile(filepath.Join(dir2, bootCtxr)); string(got) != "newer-live-ctxr" {
+			t.Fatalf("boot-ctxr.bin = %q, want newer-live-ctxr preserved", got)
+		}
+	})
+
+	// Leave from a Candidate boot reads/restores candidate.json from Known-good root
+	// and refuses if KnownGoodWorkDir is unavailable.
+	t.Run("candidate boot checks Known-good workDir and restores shared ESP", func(t *testing.T) {
+		candCmdline := "root=UUID=abcd rootflags=subvol=" + api.CandidateSubvolume + " " + labBootMarker + " maclab.job=j-cand"
+		candWork := t.TempDir()
+		kgWork := t.TempDir()
+		espDir := t.TempDir()
+		os.WriteFile(filepath.Join(espDir, "boot.bin"), []byte("cand-boot"), 0o644)
+		os.WriteFile(filepath.Join(espDir, bootBinPrev), []byte("kg-boot"), 0o644)
+		os.WriteFile(filepath.Join(espDir, bootCtxr), []byte("cand-ctxr"), 0o644)
+		os.WriteFile(filepath.Join(espDir, bootCtxrPrev), []byte("kg-ctxr"), 0o644)
+		kgState := filepath.Join(kgWork, candidateState)
+		os.WriteFile(kgState, []byte(`{"job":"j-cand","set":"new-aura","boot_loader":true,"boot_ctxr":true}`), 0o600)
+
+		if _, err := leaveCleanup(leaveLayout{WorkDir: candWork, M1N1Dir: espDir, Cmdline: candCmdline}); err == nil {
+			t.Fatal("candidate boot leave succeeded without KnownGoodWorkDir")
+		}
+		if _, err := leaveCleanup(leaveLayout{WorkDir: candWork, KnownGoodWorkDir: filepath.Join(t.TempDir(), "missing"), M1N1Dir: espDir, Cmdline: candCmdline}); err == nil {
+			t.Fatal("candidate boot leave succeeded with nonexistent KnownGoodWorkDir")
+		}
+		// Seed pre-snapshot audit log on both roots plus a Maintainer enrollment-ended
+		// entry on the Candidate root only, and seed left.json on the Candidate root.
+		baseEntry := api.AuditEntry{Time: time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC), Maintainer: "ada", Action: "staged set"}
+		if err := appendAudit(kgWork, baseEntry); err != nil {
+			t.Fatal(err)
+		}
+		if err := appendAudit(candWork, baseEntry); err != nil {
+			t.Fatal(err)
+		}
+		endedEntry := api.AuditEntry{Time: time.Date(2026, 12, 12, 0, 5, 0, 0, time.UTC), Maintainer: "ada", Action: "ended this Mac's enrollment in the lab; lab-agent removed the lab from this Mac"}
+		if err := appendAudit(candWork, endedEntry); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeLeft(candWork, &left{Server: "http://labd:7770", Name: "m4", Secret: "s3cret", Told: false}); err != nil {
+			t.Fatal(err)
+		}
+		// Even if boot-ctxr-prev.bin is missing and ESP restoration fails, left.json
+		// and the Maintainer's Audit entry are already persisted onto Known-good.
+		os.Remove(filepath.Join(espDir, bootCtxrPrev))
+		pFail, err := leaveCleanup(leaveLayout{WorkDir: candWork, KnownGoodWorkDir: kgWork, M1N1Dir: espDir, Cmdline: candCmdline})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := pFail.apply(true); err == nil {
+			t.Fatal("candidate boot leave succeeded with missing boot-ctxr-prev.bin")
+		}
+		if !HasLeft(kgWork) {
+			t.Fatal("left.json not persisted on Known-good before restore failure")
+		}
+		// Now restore backup and complete leave cleanly.
+		os.WriteFile(filepath.Join(espDir, bootCtxrPrev), []byte("kg-ctxr"), 0o644)
+		p, err := leaveCleanup(leaveLayout{WorkDir: candWork, KnownGoodWorkDir: kgWork, M1N1Dir: espDir, Cmdline: candCmdline})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.apply(true); err != nil {
+			t.Fatalf("candidate boot leave apply: %v", err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(espDir, "boot.bin")); string(got) != "kg-boot" {
+			t.Fatalf("boot.bin = %q, want kg-boot", got)
+		}
+		if got, _ := os.ReadFile(filepath.Join(espDir, bootCtxr)); string(got) != "kg-ctxr" {
+			t.Fatalf("boot-ctxr.bin = %q, want kg-ctxr", got)
+		}
+		if _, err := os.Stat(kgState); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("Known-good candidate.json still present: %v", err)
+		}
+		if !HasLeft(kgWork) {
+			t.Fatal("offline leave from candidate boot did not record left.json on Known-good")
+		}
+		entries, err := readAudit(kgWork, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 2 || !strings.Contains(entries[1].Action, "ended this Mac's enrollment") {
+			t.Fatalf("Known-good audit entries = %+v, want 2 entries with enrollment-ended preserved and no duplicates", entries)
+		}
+	})
+
+	// Known-good leave must still delete an orphan @lab-candidate subvolume
+	// left by an interrupted stage before candidate.json was written.
+	t.Run("known-good leave deletes orphan candidate snapshot without candidate.json", func(t *testing.T) {
+		m3 := newLabMac(t)
+		deleted := false
+		p, err := leaveCleanup(leaveLayout{
+			Config:     m3.u.path(ConfigPath),
+			LimineConf: m3.lim.Conf,
+			Stage:      m3.lim.Stage,
+			WorkDir:    m3.u.path(workDir),
+			DeleteCandidateSubvol: func(context.Context) error {
+				deleted = true
+				return nil
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.apply(false); err != nil {
+			t.Fatalf("apply: %v", err)
+		}
+		if !deleted {
+			t.Fatal("known-good leave skipped DeleteCandidateSubvol when candidate.json was absent")
+		}
+	})
+
+	// leaveMac on a Lab boot must NOT reboot if LeaveLab returns a restore error,
+	// and a subsequent Farewell retry on a Lab/Candidate boot MUST reboot once LeaveLab succeeds.
+	t.Run("leaveMac does not reboot on LeaveLab error and Farewell retry reboots once LeaveLab succeeds", func(t *testing.T) {
+		sim := NewSim(t.TempDir())
+		sim.mu.Lock()
+		sim.cmdline = "root=UUID=abcd rootflags=subvol=" + api.CandidateSubvolume + " " + labBootMarker + " maclab.job=j1"
+		sim.mu.Unlock()
+		fs := &failLeaveSys{Sim: sim, leaveErr: errors.New("putting the known-good boot-ctxr.bin back: missing backup")}
+		work := t.TempDir()
+		cfg := &Config{WorkDir: work, Name: "m4"}
+		rec := &left{Name: "m4", Told: true}
+		if err := leaveMac(context.Background(), cfg, fs, rec); err == nil || !strings.Contains(err.Error(), "boot-ctxr.bin") {
+			t.Fatalf("leaveMac err = %v, want boot-ctxr.bin restore error", err)
+		}
+		if fs.reboots != 0 {
+			t.Fatalf("leaveMac called Reboot() %d times despite LeaveLab restore error", fs.reboots)
+		}
+		// Fault clears: Farewell retry must reboot off the Candidate boot.
+		fs.leaveErr = nil
+		if err := Farewell(context.Background(), work, fs, func(string, ...any) {}); err != nil {
+			t.Fatalf("Farewell retry err = %v", err)
+		}
+		if fs.reboots != 1 {
+			t.Fatalf("Farewell retry called Reboot() %d times, want 1", fs.reboots)
+		}
+	})
+
+	// leaveMac on a Candidate boot records departure on Known-good BEFORE notifying labd.
+	t.Run("leaveMac records departure on Known-good before notifying labd", func(t *testing.T) {
+		labdCalled := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			labdCalled++
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer srv.Close()
+
+		sim := NewSim(t.TempDir())
+		sim.mu.Lock()
+		sim.cmdline = "root=UUID=abcd rootflags=subvol=" + api.CandidateSubvolume + " " + labBootMarker + " maclab.job=j1"
+		sim.mu.Unlock()
+		kgWork := t.TempDir()
+		candWork := t.TempDir()
+
+		// If persisting onto Known-good fails, labd is NEVER notified.
+		fsFail := &failLeaveSys{Sim: sim, recordErr: errors.New("Known-good mount failed")}
+		if err := leaveMac(context.Background(), &Config{WorkDir: candWork, Name: "m4"}, fsFail, &left{Server: srv.URL, Secret: "s3cret", Name: "m4"}); err == nil {
+			t.Fatal("leaveMac succeeded despite Known-good record failure")
+		}
+		if labdCalled != 0 {
+			t.Fatalf("labd was notified %d times despite Known-good persistence failure", labdCalled)
+		}
+
+		// When persisting succeeds but LeaveLab fails, Known-good already holds Told=true left.json.
+		fs := &failLeaveSys{Sim: sim, kgWorkDir: kgWork, leaveErr: errors.New("boot-ctxr-prev.bin missing")}
+		if err := leaveMac(context.Background(), &Config{WorkDir: candWork, Name: "m4"}, fs, &left{Server: srv.URL, Secret: "s3cret", Name: "m4"}); err == nil {
+			t.Fatal("expected LeaveLab failure")
+		}
+		if labdCalled != 1 {
+			t.Fatalf("labdCalled = %d, want 1", labdCalled)
+		}
+		got, err := readLeft(kgWork)
+		if err != nil || got == nil || !got.Told {
+			t.Fatalf("Known-good left.json = %+v (%v), want Told=true recorded before restore failure", got, err)
+		}
+	})
+
+	// Offline finishLeaving performs local cleanup (LeaveLab(true)) immediately without waiting for network recovery.
+	t.Run("finishLeaving runs local cleanup immediately while labd is unreachable", func(t *testing.T) {
+		work := t.TempDir()
+		if err := writeLeft(work, &left{Server: "http://127.0.0.1:1", Secret: "s3cret", Name: "m4", Told: false}); err != nil {
+			t.Fatal(err)
+		}
+		sim := NewSim(t.TempDir())
+		cleaned := make(chan struct{}, 1)
+		fs := &failLeaveSys{Sim: sim, onLeave: func(bool) {
+			select {
+			case cleaned <- struct{}{}:
+			default:
+			}
+		}}
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() {
+			<-cleaned
+			cancel()
+		}()
+		_ = finishLeaving(ctx, WallClock, work, fs, func(string, ...any) {})
+		fs.leaveMu.Lock()
+		calls := slices.Clone(fs.leaveCalls)
+		fs.leaveMu.Unlock()
+		if len(calls) == 0 || !calls[0] {
+			t.Fatalf("offline finishLeaving leaveCalls = %v, want initial LeaveLab(true) local cleanup", calls)
+		}
+	})
+}

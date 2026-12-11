@@ -165,8 +165,9 @@ type Device struct {
 	// Configuration is what labd read of the Mac's core counts from a
 	// kernel log. In a view it is the Configuration as
 	// labd works it out, with the board and the repository's table.
-	Configuration *Configuration `json:"configuration,omitempty"`
-	ActiveJob     string         `json:"active_job,omitempty"`
+	Configuration       *Configuration `json:"configuration,omitempty"`
+	ActiveJob           string         `json:"active_job,omitempty"`
+	PendingCandidateJob string         `json:"pending_candidate_job,omitempty"`
 
 	// VolunteeredBy is the tailnet login whose ./volunteer token enrolled the
 	// Mac, lowercased; empty for a token an admin asked for. It counts toward
@@ -849,6 +850,10 @@ type CommandResult struct {
 	// AccessLevel is lab-agent refusing or stopping the command because the
 	// Mac's Access level doesn't allow it: its Volunteer lowered it.
 	AccessLevel bool `json:"access_level,omitempty"`
+	// Unchanged is lab-agent confirming a command (such as candidate_stage) was
+	// refused without leaving any candidate, ESP, or recovery changes on the Mac,
+	// so labd must not run cleanup for the refused attempt.
+	Unchanged bool `json:"unchanged,omitempty"`
 }
 
 type MesaCapabilities struct {
