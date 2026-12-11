@@ -22,6 +22,7 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -378,7 +379,7 @@ func decodeArgs(clip string, realtime bool) []string {
 	if realtime {
 		a = append(a, "-re")
 	}
-	return append(a, "-hwaccel", "videotoolbox", "-hwaccel_output_format", "videotoolbox_vld", "-i", clip, "-map", "0:v:0", "-f", "null", "-")
+	return append(a, "-hwaccel", "videotoolbox", "-hwaccel_output_format", "videotoolbox_vld", "-i", clip, "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "null", "-")
 }
 
 // allFrames is whether FFmpeg decoded the clip's every frame, by the count
@@ -445,7 +446,7 @@ func decodeStep(metric, clip string) func(*session, context.Context) map[string]
 func modelDigest(root string) (string, error) {
 	var files []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() {
+		if err == nil && d.Type().IsRegular() && !strings.HasPrefix(d.Name(), "._") {
 			rel, _ := filepath.Rel(root, p)
 			files = append(files, rel)
 		}
@@ -505,12 +506,14 @@ func neuralEngine(s *session, ctx context.Context) map[string]outcome {
 		Model     string  `json:"model_sha256"`
 	}
 	if err != nil || json.Unmarshal([]byte(lastLine(out)), &j) != nil || j.Model != want {
+		fmt.Fprintf(s.log, "neural-engine: err=%v want_sha=%s got_sha=%s\n", err, want, j.Model)
 		return all([]string{id}, because(Error))
 	}
 	if j.Placement != "neural_engine" {
 		return all([]string{id}, because(FellBack))
 	}
 	if j.Value <= 0 {
+		fmt.Fprintf(s.log, "neural-engine: non-positive value=%v\n", j.Value)
 		return all([]string{id}, because(Error))
 	}
 	return map[string]outcome{id: measured(j.Value)}
@@ -529,16 +532,35 @@ type llamaTest struct {
 // llamaAllLayers offloads every layer of any model, as on Omarchy.
 const llamaAllLayers = 999
 
-// llama runs llama-bench as Omarchy does (a thread per core, and -v, without
-// which it prints no layer count) with gpuLayers offloaded, and
-// says how many of its layers went to the GPU.
+// perfCPUs returns the performance-core count on heterogeneous Apple Silicon
+// (hw.perflevel0.logicalcpu) so CPU llama-bench does not stall spin barriers on
+// Efficiency cores; falls back to total CPUs.
+func perfCPUs(ctx context.Context, total int) int {
+	if out, err := exec.CommandContext(ctx, "/usr/sbin/sysctl", "-n", "hw.perflevel0.logicalcpu").Output(); err == nil {
+		if n, err := strconv.Atoi(strings.TrimSpace(string(out))); err == nil && n > 0 && n <= total {
+			return n
+		}
+	}
+	return total
+}
+
+// llama runs llama-bench with symmetric flags on both OSes: for GPU runs,
+// -t 4 --poll 0 -fa 1 avoids CPU spin-polling stealing SoC power and pins
+// flash attention; for CPU runs, uses P-core count to avoid E-core barrier stalls.
 func (s *session) llama(ctx context.Context, prompt, gen, gpuLayers int) ([]llamaTest, int, int, error) {
 	exe, err := s.program(ctx, "llama.cpp")
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	out, stderr, err := s.tool(ctx, 30*time.Minute, exe, "-m", s.file("llama-model"), "-p", strconv.Itoa(prompt),
-		"-n", strconv.Itoa(gen), "-ngl", strconv.Itoa(gpuLayers), "-t", strconv.Itoa(s.host().CPUs()), "-o", "json", "-v")
+	args := []string{"-m", s.file("llama-model"), "-p", strconv.Itoa(prompt),
+		"-n", strconv.Itoa(gen), "-ngl", strconv.Itoa(gpuLayers)}
+	if gpuLayers > 0 {
+		args = append(args, "-t", strconv.Itoa(min(4, s.host().CPUs())), "--poll", "0", "-fa", "1")
+	} else {
+		args = append(args, "-t", strconv.Itoa(perfCPUs(ctx, s.host().CPUs())))
+	}
+	args = append(args, "-o", "json", "-v")
+	out, stderr, err := s.tool(ctx, 30*time.Minute, exe, args...)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -555,6 +577,16 @@ func (s *session) llama(ctx context.Context, prompt, gen, gpuLayers int) ([]llam
 	return tests, a, b, nil
 }
 
+func hasMetalBackend(backends string) bool {
+	for _, b := range strings.Split(backends, ",") {
+		switch strings.TrimSpace(b) {
+		case "Metal", "MTL":
+			return true
+		}
+	}
+	return strings.Contains(backends, "Metal")
+}
+
 func llamaGPU(s *session, ctx context.Context) map[string]outcome {
 	ids := []string{"llama-prompt-gpu", "llama-gen-gpu"}
 	prompt := int(s.setting(ids[0], "prompt_tokens", 512))
@@ -568,7 +600,7 @@ func llamaGPU(s *session, ctx context.Context) map[string]outcome {
 	}
 	res := map[string]outcome{}
 	for _, t := range tests {
-		if !strings.Contains(t.Backends, "Metal") {
+		if !hasMetalBackend(t.Backends) {
 			return all(ids, because(FellBack))
 		}
 		o := outcome{value: t.TS, spread: spread(t.TSDev)}

@@ -113,7 +113,7 @@ func (s *Server) queueCompare(p Person, req api.CompareRequest) (*api.Job, error
 	if v == nil {
 		return nil, refuse(404, "no Mac %q", req.Mac)
 	}
-	cs := api.CompareSpec{Before: cmpOr(req.Before, api.CompareCurrent), After: req.After, MacOS: req.MacOS, Tier: cmpOr(req.Tier, api.TierDefault), Hands: req.Hands}
+	cs := api.CompareSpec{Before: cmpOr(req.Before, api.CompareCurrent), After: req.After, MacOS: req.MacOS || req.ForceMacOS, ForceMacOS: req.ForceMacOS, Tier: cmpOr(req.Tier, api.TierDefault), Hands: req.Hands}
 	if cs.Tier != api.TierDefault && cs.Tier != api.TierExtended {
 		return nil, refuse(400, "tier %q: want default or extended", cs.Tier)
 	}
@@ -373,9 +373,9 @@ func (r *jobRun) candidateSide(ctx context.Context, label, name string, set *api
 	r.armedBoot, r.armedAt = oldBoot, t0
 	arm := api.BootOnceArgs{Entry: sr.Entry, BootTimeoutSec: int(r.boot / time.Second), JobSec: int(r.labBootJob() / time.Second), Tests: tests}
 	armTimeout := 2 * time.Minute
-	if d := v.snapshot(); d.IsVolunteer() && r.s.cfg.RebootWarning > 0 {
-		arm.RebootWarningSec = int(r.s.cfg.RebootWarning / time.Second)
-		armTimeout += r.s.cfg.RebootWarning
+	if w := r.rebootWarning(); w > 0 {
+		arm.RebootWarningSec = int(w / time.Second)
+		armTimeout += w
 	}
 	if err := v.call(ctx, api.CmdBootOnce, j.ID, arm, armTimeout, nil); err != nil {
 		if ctx.Err() == nil {
@@ -743,10 +743,12 @@ func (r *jobRun) compareMacOS(ctx context.Context) api.CompareSide {
 	side := api.CompareSide{Side: api.SideMacOS, Set: "macOS"}
 	name := r.v.snapshot().Name
 	bench := j.Spec.Compare.Bench
-	if kept, b := r.s.keptMacOS(name, bench); kept != nil {
-		side.Boot, side.Bench = macOSKept, kept
-		r.ev("macOS: the Mac's macOS result of %s at macOS %s (%s) is kept: macOS is not booted", bench, b.Version, b.Build)
-		return side
+	if !j.Spec.Compare.ForceMacOS {
+		if kept, b := r.s.keptMacOS(name, bench); kept != nil {
+			side.Boot, side.Bench = macOSKept, kept
+			r.ev("macOS: the Mac's macOS result of %s at macOS %s (%s) is kept: macOS is not booted", bench, b.Version, b.Build)
+			return side
+		}
 	}
 	run, err := r.s.compareMacOSRun(name, bench)
 	if err != nil {
