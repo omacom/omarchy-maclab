@@ -322,11 +322,18 @@ func TestBrowsersRunHeadlessOnTheGPUInAFreshProfile(t *testing.T) {
 	if !strings.Contains(string(args), "--user-data-dir="+r.ShareDir) {
 		t.Errorf("the profile is not a fresh one: %s", args)
 	}
-	if !strings.Contains(string(args), "/?startAutomatically&iterationCount=10\n") {
-		t.Errorf("speedometer's page: %s", args)
+	if !strings.Contains(string(args), "about:blank\n") {
+		t.Errorf("chrome did not open about:blank first: %s", args)
 	}
-	pages, _ := os.ReadFile(b.log + ".pages")
-	if !strings.Contains(string(pages), "MotionMark 1.3") || !strings.Contains(string(pages), "Speedometer 3.1") {
+	if strings.Contains(string(args), "http://") {
+		t.Errorf("chrome launched directly with benchmark URL instead of about:blank: %s", args)
+	}
+	nav := strings.Join(b.dt.navigatedURLs(), "\n")
+	if !strings.Contains(nav, "/?startAutomatically&iterationCount=10") {
+		t.Errorf("speedometer's page was not navigated via CDP: %q", nav)
+	}
+	pages := strings.Join(b.dt.servedPages(), "\n")
+	if !strings.Contains(pages, "MotionMark 1.3") || !strings.Contains(pages, "Speedometer 3.1") {
 		t.Errorf("the pages served: %q", pages)
 	}
 	if left, _ := os.ReadDir(r.ShareDir); len(left) != 0 {
@@ -364,6 +371,27 @@ func TestABrowserNotDrawnOnTheGPUAt60HzDoesNotCount(t *testing.T) {
 		if lab.got.State != want {
 			t.Errorf("%q at %v Hz: the run %s, want %s", c.renderer, c.hz, lab.got.State, want)
 		}
+		if len(b.dt.navigatedURLs()) != 0 {
+			t.Errorf("%q at %v Hz: navigated before probe passed: %v", c.renderer, c.hz, b.dt.navigatedURLs())
+		}
+	}
+}
+
+func TestBrowserNavigationErrorFailsImmediately(t *testing.T) {
+	b := newBench(t)
+	b.dt.navErr = "net::ERR_CONNECTION_REFUSED"
+	h := newFakeHost()
+	lab := newFakeLab(t, startedRun(h, "mos-1", api.TierDefault), b.files)
+	r, _ := newRunner(t, lab, h, b)
+	r.Boot(context.Background())
+	m := byMetric(lab.got.Entries)
+	for _, id := range []string{"motionmark", "speedometer"} {
+		if res := m[id]; res.Value != nil || res.Reason != Error {
+			t.Errorf("%s: got %+v, want error", id, res)
+		}
+	}
+	if lab.got.State != Failed {
+		t.Errorf("run state = %s, want failed", lab.got.State)
 	}
 }
 

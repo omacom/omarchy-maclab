@@ -199,11 +199,26 @@ func (h *fakeHost) ConsoleUser(context.Context) string  { return "" }
 // fakeDevtools is Chrome's DevTools as the runner reads it: a page that
 // answers the runner's expressions.
 type fakeDevtools struct {
-	mu       sync.Mutex
-	renderer string
-	hz       float64
-	evals    []string
-	srv      *httptest.Server
+	mu        sync.Mutex
+	renderer  string
+	hz        float64
+	navErr    string
+	evals     []string
+	navigated []string
+	pages     []string
+	srv       *httptest.Server
+}
+
+func (d *fakeDevtools) navigatedURLs() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.navigated...)
+}
+
+func (d *fakeDevtools) servedPages() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.pages...)
 }
 
 func newFakeDevtools(t *testing.T) *fakeDevtools {
@@ -239,10 +254,29 @@ func (d *fakeDevtools) serve(w http.ResponseWriter, r *http.Request) {
 				Method string `json:"method"`
 				Params struct {
 					Expression string `json:"expression"`
+					URL        string `json:"url"`
 				} `json:"params"`
 			}
 			json.Unmarshal(msg, &m)
 			c.write(0x1, []byte(`{"method":"Runtime.consoleAPICalled","params":{"args":[{"value":"/Users/alice"}]}}`))
+			if m.Method == "Page.navigate" {
+				d.mu.Lock()
+				d.navigated = append(d.navigated, m.Params.URL)
+				navErr := d.navErr
+				d.mu.Unlock()
+				if navErr != "" {
+					b, _ := json.Marshal(map[string]any{"id": m.ID, "result": map[string]any{"errorText": navErr}})
+					c.write(0x1, b)
+					continue
+				}
+				if resp, err := http.Get(m.Params.URL); err == nil {
+					body, _ := io.ReadAll(resp.Body)
+					resp.Body.Close()
+					d.mu.Lock()
+					d.pages = append(d.pages, string(body))
+					d.mu.Unlock()
+				}
+			}
 			if m.Method != "Runtime.evaluate" {
 				c.write(0x1, []byte(fmt.Sprintf(`{"id":%d,"result":{}}`, m.ID)))
 				continue
@@ -405,7 +439,7 @@ func fakeChrome(port string) string {
 	return `echo "chrome $*" >> "$FAKE_TOOLS_LOG"
 printf '%s\n' "$@" > "$FAKE_TOOLS_LOG.chrome-args"
 profile=""; url=""; for a in "$@"; do case "$a" in --user-data-dir=*) profile="${a#--user-data-dir=}";; http://*) url="$a";; esac; done
-curl -fsS "$url" >> "$FAKE_TOOLS_LOG.pages" || exit 1
+[ -z "$url" ] || curl -fsS "$url" >> "$FAKE_TOOLS_LOG.pages" || exit 1
 printf '` + port + `\n/devtools/browser/x\n' > "$profile/DevToolsActivePort"
 sleep 30
 `
