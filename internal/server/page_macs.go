@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
+	"github.com/omacom/omarchy-maclab/internal/reports"
 	"github.com/omacom/omarchy-maclab/internal/web"
 )
 
@@ -263,9 +264,9 @@ func (s *Server) macRow(v *dev, d DeviceView, p Person, mine bool) macRow {
 }
 
 // macsByChip groups macs, in their order, by Chip, and names the pictures
-// their cards show. With empty, a row keeps its slots that have no Mac:
-// "No Mac yet" for a Chip the catalogue has, an empty slot for one Apple
-// never made; without, it keeps only slots with a Mac.
+// their cards show. With empty, a row keeps its slots that have no Mac,
+// but for its Ultra: "No Mac yet" for a Chip the catalogue has, an empty
+// slot for one Apple never made; without, it keeps only slots with a Mac.
 func (s *Server) macsByChip(macs []macRow, empty bool) (rows []macsRow, pictures []string) {
 	type at struct {
 		row  string
@@ -291,7 +292,7 @@ func (s *Server) macsByChip(macs []macRow, empty bool) (rows []macsRow, pictures
 		for rank, chip := range r.Slots {
 			in := placed[at{r.Row, rank}]
 			has = has || len(in) > 0
-			if chip == "" || (!r.M && !r.Made[rank]) || (!empty && len(in) == 0) {
+			if chip == "" || (!r.M && !r.Made[rank]) || ((!empty || rank == reports.UltraRank) && len(in) == 0) {
 				continue
 			}
 			row.Slots = append(row.Slots, macsSlot{Chip: chip, Made: r.Made[rank], Wide: !r.M, Macs: in})

@@ -19,6 +19,9 @@ type Chip struct {
 // chipRanks are the words after a generation, by rank.
 var chipRanks = []string{"", "Pro", "Max", "Ultra"}
 
+// UltraRank is the rank of a generation's Ultra.
+const UltraRank = 3
+
 // BoardChip is board's Chip, or false for a board the catalogue lacks. The
 // catalogue keys chips by generation ("m2-pro-max-ultra", named "M2
 // Pro/Max/Ultra"), so a SoC's place in its generation's list picks its name.

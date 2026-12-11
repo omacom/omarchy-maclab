@@ -46,17 +46,17 @@ func TestMacsGroupsTheFleetByChip(t *testing.T) {
 		t.Fatalf("the rows: %q", got)
 	}
 	m2 := chipRow(t, page, "M2")
-	if got := matches(reSlotName, m2); got != "M2, M2 Pro, M2 Max, M2 Ultra" {
+	if got := matches(reSlotName, m2); got != "M2, M2 Pro, M2 Max" {
 		t.Errorf("M2's slots: %q", got)
 	}
-	if strings.Count(m2, "No Mac yet") != 3 || strings.Count(m2, `href="/lend">Lend one</a>`) != 3 {
+	if strings.Count(m2, "No Mac yet") != 2 || strings.Count(m2, `href="/lend">Lend one</a>`) != 2 {
 		t.Errorf("M2's empty slots for a member who may lend: %s", m2)
 	}
 	if !strings.Contains(m2, `id="mac-max"`) {
 		t.Error("max is not in M2's row")
 	}
 	m1 := chipRow(t, page, "M1")
-	if strings.Contains(m1, `chip-slot-none`) || strings.Count(m1, "No Mac yet") != 3 {
+	if strings.Contains(m1, `chip-slot-none`) || strings.Count(m1, "No Mac yet") != 2 {
 		t.Errorf("M1 has a board for each of its Chips: %s", m1)
 	}
 	unknown := chipRow(t, page, "Board unknown")
@@ -67,11 +67,16 @@ func TestMacsGroupsTheFleetByChip(t *testing.T) {
 		t.Error("the Neo is not in its row")
 	}
 
-	// A Chip Apple never made is an empty slot, saying nothing.
+	// An Ultra with no Mac has no slot, whether Apple made it or not; one
+	// with a Mac has.
 	l.lrMac("m4", "j773g", nil)
 	m4 := chipRow(t, grace.macsPage(""), "M4")
-	if strings.Count(m4, `chip-slot-none`) != 1 || strings.Count(m4, "No Mac yet") != 2 {
-		t.Errorf("M4 has no Ultra: %s", m4)
+	if got := matches(reSlotName, m4); got != "M4, M4 Pro, M4 Max" || strings.Contains(m4, `chip-slot-none`) {
+		t.Errorf("M4 has no Ultra: %q %s", got, m4)
+	}
+	l.lrMac("ultra", "j475d", nil)
+	if got := matches(reSlotName, chipRow(t, grace.macsPage(""), "M2")); got != "M2, M2 Pro, M2 Max, M2 Ultra" {
+		t.Errorf("M2's slots with an Ultra: %q", got)
 	}
 
 	// A Maintainer enrolls Lab-owned Macs, and lends from no empty slot.
