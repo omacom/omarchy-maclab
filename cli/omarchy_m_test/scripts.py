@@ -23,10 +23,12 @@ out. A timeout is never a failure.
 
 from __future__ import annotations
 
+import errno
 import re
 from dataclasses import dataclass, field
 
 from .host import SHIM_MARKER, CommandResult, Host
+from .recording import RecordingMiss
 from .system import System
 
 # mac-check id -> check id.
@@ -76,17 +78,27 @@ KEYBOARD_AUTO_UNIT = ["systemctl", "--user", "show", f"{KEYBOARD_AUTO}.service",
 KEYBOARD_AUTO_MISSING = f"{KEYBOARD_AUTO} isn't installed: Omarchy doesn't ship the automatic keyboard light yet"
 
 # apple-display-check reads the strip from appledrm's show_notch parameter. Kernels newer than the parameter drop it
-# ("appledrm: unknown parameter 'show_notch' ignored"): the boot loader decides through /chosen's asahi,show-notch
-# (m1n1). Without the parameter the script's line fails on every Mac, so the strip is judged from what is left:
-# no notch on the board (skipped), /chosen, then the panel's native mode.
+# ("appledrm: unknown parameter 'show_notch' ignored"): runtime policy lives in /sys/class/drm/card*-eDP-*/notch
+# ("shown" or "hidden"), the boot loader's choice in /chosen (aurora,show-notch, falling back to asahi,show-notch),
+# and when neither is present the built-in panel's native mode tells whether the notch rows are included. Without
+# the parameter the script's line fails on every Mac, so the strip is judged from what is left: no notch on the
+# board (skipped), live DRM notch sysfs, /chosen, then the panel's native mode.
 NOTCH_STRIP = "appledrm is showing the notch strip"
 NOTCH_PARAMETER = "/sys/module/appledrm/parameters/show_notch"
-NOTCH_CHOSEN = "/proc/device-tree/chosen/asahi,show-notch"
+NOTCH_CHOSEN_DIR = "/proc/device-tree/chosen"
+NOTCH_CHOSEN_NAMES = ("aurora,show-notch", "asahi,show-notch")
 DRM = "/sys/class/drm"
-# The built-in panels' native modes with the notch rows: 14" and 16" MacBook Pro, 13" and 15" MacBook Air (M2 on).
-# Without the strip each is shorter: 1890, 2160, 1600 and 1800 rows.
-NOTCH_PANEL_MODES = {"3024x1964", "3456x2234", "2560x1664", "2880x1864"}
+# The built-in panels' native modes with the notch rows: 14" and 16" MacBook Pro (including PROLED XDR
+# 3024x1986 and 3472x2266), 13" and 15" MacBook Air (M2 on). Without the strip each is shorter: 1890, 2160,
+# 1600 and 1800 rows.
+NOTCH_PANEL_MODES = {
+    "3024x1964", "3024x1986",
+    "3456x2234", "3472x2266",
+    "2560x1664", "2880x1864",
+}
 _MODE = re.compile(r"^[0-9]+x[0-9]+$")
+_DRM_EDP = re.compile(r"^card(\d+)-eDP-(\d+)$")
+_CHOSEN_FALSE_LABELS = frozenset({b"0", b"n", b"no", b"false", b"off"})
 
 # Lab-only auto-unlock (scripts/lab-only-autounlock, docs/encrypted-macs.md) adds one key slot for a key file
 # the initramfs carries, which omarchy-apple-silicon-boot-check counts as the throwaway provisioning slot. It is
@@ -232,60 +244,202 @@ def _keyboard_auto(host: Host, found: dict[str, list[tuple[str, str]]]) -> dict[
     return adjusted
 
 
-def _chosen_shows_notch(host: Host) -> bool | None:
-    """The boot loader's choice, /chosen's asahi,show-notch (a flag, or a number that isn't 0); None when it isn't set."""
-    value = _read_bytes(host, NOTCH_CHOSEN)
-    if value is None:
+def _edp_sort_key(name: str) -> tuple[int, int, str]:
+    match = _DRM_EDP.match(name)
+    if match:
+        return int(match.group(1)), int(match.group(2)), name
+    return (10**9, 10**9, name)
+
+
+def _read_checked(host: Host, path: str, *, allow_enodev: bool = False) -> tuple[str, bytes | None]:
+    """Read path distinguishing present ('ok'), confirmed absent ('missing'), and unreadable/unrecorded ('error')."""
+    try:
+        return "ok", host.read_file(path)
+    except FileNotFoundError:
+        return "missing", None
+    except OSError as exc:
+        if allow_enodev and exc.errno == errno.ENODEV:
+            return "missing", None
+        return "error", None
+    except RecordingMiss:
+        return "error", None
+
+
+def _parameter_missing(host: Host, path: str) -> bool:
+    """True only when path is absent (FileNotFoundError); unreadable or unrecorded keeps the script's answer."""
+    state, _ = _read_checked(host, path)
+    return state == "missing"
+
+
+def _edp_connectors(host: Host) -> list[str] | None:
+    """eDP connectors under /sys/class/drm, sorted deterministically and preferring connected ones.
+
+    Returns [] when /sys/class/drm is absent, or None when listing fails due to an error/unrecorded dir.
+    """
+    try:
+        names = sorted((name for name in host.list_dir(DRM) if "-eDP-" in name), key=_edp_sort_key)
+    except FileNotFoundError:
+        return []
+    except (OSError, RecordingMiss):
         return None
-    return not value or any(value)
+    connected: list[str] = []
+    unknown: list[str] = []
+    disconnected: list[str] = []
+    for name in names:
+        state, raw = _read_checked(host, f"{DRM}/{name}/status")
+        status = raw.decode("utf-8", "replace").strip() if state == "ok" and raw is not None else ""
+        if status == "connected":
+            connected.append(name)
+        elif status == "disconnected":
+            disconnected.append(name)
+        else:
+            unknown.append(name)
+    return connected or unknown or disconnected
+
+
+def _drm_notch(host: Host) -> tuple[str, str | None, bool | None]:
+    """Live kernel notch state from /sys/class/drm/card*-eDP-*/notch.
+
+    Returns ('ok', connector, shown), ('missing', None, None) when confirmed absent (ENOENT/ENODEV),
+    or ('error', None, None) when an authoritative read failed or returned an unrecognized value.
+    """
+    connectors = _edp_connectors(host)
+    if connectors is None:
+        return "error", None, None
+    for name in connectors:
+        state, raw = _read_checked(host, f"{DRM}/{name}/notch", allow_enodev=True)
+        if state == "error":
+            return "error", None, None
+        if state == "missing":
+            continue
+        assert raw is not None
+        value = raw.decode("utf-8", "replace").strip()
+        if value == "shown":
+            return "ok", name, True
+        if value == "hidden":
+            return "ok", name, False
+        return "error", None, None
+    return "missing", None, None
+
+
+def _chosen_cstr(value: bytes) -> bytes | None:
+    """First non-empty NUL-terminated C string from a /chosen property, matching aurora_chosen_read_string()."""
+    nul = value.find(0)
+    if nul <= 0:
+        return None
+    return value[:nul]
+
+
+def is_notch_chosen_path(path: str) -> bool:
+    return any(path == f"{NOTCH_CHOSEN_DIR}/{name}" for name in NOTCH_CHOSEN_NAMES)
+
+
+def notch_chosen_projection(value: bytes) -> bytes:
+    """Canonical privacy-safe projection of /chosen/*show-notch for recordings, preserving precedence and verdict."""
+    cstr = _chosen_cstr(value)
+    if cstr is None:
+        return b"" if not value else b"\x00"
+    if cstr == b"1":
+        return b"1\x00"
+    lower = cstr.lower()
+    if lower in _CHOSEN_FALSE_LABELS:
+        return lower + b"\x00"
+    return b"other\x00"
+
+
+def _chosen_shows_notch(host: Host) -> tuple[str, bool | None, str]:
+    """The boot loader's choice from /chosen (aurora,show-notch, then asahi,show-notch).
+
+    Returns ('ok', shown, detail), ('missing', None, ''), or ('error', None, '') when reading failed.
+    Matches dcp_boot_show_notch() / aurora_chosen_read_string(): prefers aurora,show-notch and falls back to
+    asahi,show-notch when the preferred property is absent, empty, NUL-only, or unterminated. Only the
+    NUL-terminated string "1" shows the notch; any other present value ("0", "n", "false", "off",
+    empty, NUL-only, unterminated, or binary) hides it.
+    """
+    invalid: tuple[str, bytes] | None = None
+    for name in NOTCH_CHOSEN_NAMES:
+        state, value = _read_checked(host, f"{NOTCH_CHOSEN_DIR}/{name}")
+        if state == "error":
+            return "error", None, ""
+        if state != "ok" or value is None:
+            continue
+        cstr = _chosen_cstr(value)
+        if cstr is None:
+            if invalid is None:
+                invalid = (name, value)
+            continue
+        if cstr == b"1":
+            return "ok", True, f"/chosen {name} is 1"
+        lower = cstr.lower()
+        if lower in _CHOSEN_FALSE_LABELS:
+            return "ok", False, f"/chosen {name} is {lower.decode('ascii')}"
+        return "ok", False, f"/chosen {name} does not enable the notch"
+    if invalid is not None:
+        name, value = invalid
+        detail = f"/chosen {name} is empty" if not value else f"/chosen {name} is not a NUL-terminated '1'"
+        return "ok", False, detail
+    return "missing", None, ""
 
 
 def _panel_mode(host: Host) -> str | None:
     """The built-in panel's first (preferred) mode, as WxH."""
-    try:
-        names = [name for name in host.list_dir(DRM) if "-eDP-" in name]
-    except OSError:
+    connectors = _edp_connectors(host)
+    if not connectors:
         return None
-    for name in names:
-        modes = (_read(host, f"{DRM}/{name}/modes") or "").split()
+    for name in connectors:
+        state, raw = _read_checked(host, f"{DRM}/{name}/modes")
+        if state != "ok" or raw is None:
+            continue
+        modes = raw.decode("utf-8", "replace").split()
         if modes and _MODE.match(modes[0]):
             return modes[0]
     return None
 
 
-def _read_bytes(host: Host, path: str) -> bytes | None:
-    try:
-        return host.read_file(path)
-    except OSError:
-        return None
-
-
 def _notch_strip(host: Host, has_notch: bool | None, found: dict[str, list[tuple[str, str]]]) -> dict[str, list[tuple[str, str]]]:
     """apple-display-check's strip line, judged without show_notch when this kernel has no such parameter.
 
-    A failed line is only looked into when /sys/module/appledrm/parameters/show_notch is missing: with the parameter,
-    the script's answer (Y or not) stands. A Mac the catalogue says has no notch skips the check. On the others
-    /chosen's asahi,show-notch says whether the boot loader keeps the strip, and when it says nothing the panel's
-    native mode does (the full height of a notched panel is the strip shown). With neither the script's failure stands.
+    A failed line is only looked into when /sys/module/appledrm/parameters/show_notch is missing: with the parameter
+    present (or unreadable), the script's answer stands. A Mac the catalogue says has no notch skips the check.
+    On the others, /sys/class/drm/card*-eDP-*/notch gives the live kernel policy first; if absent, /chosen
+    (aurora,show-notch, falling back to asahi,show-notch) gives the boot loader's choice, and when neither is
+    present the panel's native mode does (the full height of a notched panel is the strip shown). If an
+    authoritative probe fails with an I/O or replay error, or none of these apply, the script's failure stands.
     """
     lines = found.get(NOTCH_STRIP, [])
-    if not any(status == "FAIL" for status, _ in lines) or _read_bytes(host, NOTCH_PARAMETER) is not None:
+    if not any(status == "FAIL" for status, _ in lines) or not _parameter_missing(host, NOTCH_PARAMETER):
         return found
     if has_notch is False:
         status, note = "SKIP", "this Mac has no notch; this kernel has no appledrm show_notch parameter"
     elif has_notch is None:
         return found
     else:
-        chosen, mode = _chosen_shows_notch(host), None
-        if chosen is None:
-            mode = _panel_mode(host)
-        if chosen or mode in NOTCH_PANEL_MODES:
-            status = "PASS"
-            note = ("this kernel has no appledrm show_notch parameter; /chosen asahi,show-notch is set" if chosen
-                    else f"this kernel has no appledrm show_notch parameter; the panel runs {mode}, the notch rows included")
+        prefix = "this kernel has no appledrm show_notch parameter"
+        drm_state, connector, drm_shown = _drm_notch(host)
+        if drm_state == "error":
+            return found
+        if drm_state == "ok" and connector is not None and drm_shown is not None:
+            state = "shown" if drm_shown else "hidden"
+            if drm_shown:
+                status, note = "PASS", f"{prefix}; {DRM}/{connector}/notch is {state}"
+            else:
+                return {**found, NOTCH_STRIP: [*lines, ("FAIL", f"{prefix}; {DRM}/{connector}/notch is {state}")]}
         else:
-            seen = "/chosen asahi,show-notch is 0" if chosen is False else f"/chosen asahi,show-notch isn't set and the panel runs {mode or 'an unknown mode'}"
-            return {**found, NOTCH_STRIP: [*lines, ("FAIL", f"this kernel has no appledrm show_notch parameter; {seen}")]}
+            chosen_state, chosen_shown, detail = _chosen_shows_notch(host)
+            if chosen_state == "error":
+                return found
+            if chosen_state == "ok" and chosen_shown is not None:
+                if chosen_shown:
+                    status, note = "PASS", f"{prefix}; {detail}"
+                else:
+                    return {**found, NOTCH_STRIP: [*lines, ("FAIL", f"{prefix}; {detail}")]}
+            else:
+                mode = _panel_mode(host)
+                if mode in NOTCH_PANEL_MODES:
+                    status, note = "PASS", f"{prefix}; the panel runs {mode}, the notch rows included"
+                else:
+                    seen = f"no DRM notch state or /chosen show-notch is set and the panel runs {mode or 'an unknown mode'}"
+                    return {**found, NOTCH_STRIP: [*lines, ("FAIL", f"{prefix}; {seen}")]}
     return {**found, NOTCH_STRIP: [*((status, raw) if st == "FAIL" else (st, raw) for st, raw in lines), (status, note)]}
 
 
