@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -16,8 +17,12 @@ type PackageSet struct {
 	CreatedBy string    `json:"created_by"`
 	Created   time.Time `json:"created"`
 	// CapturedFrom is the Mac a set captured with lab set capture came from.
-	CapturedFrom string    `json:"captured_from,omitempty"`
-	Items        []SetItem `json:"items"`
+	CapturedFrom string `json:"captured_from,omitempty"`
+	// Release and ManifestSHA256 are a Release's set, release-<version>:
+	// its frozen manifest's packages, made from that manifest by its digest.
+	Release        string    `json:"release,omitempty"`
+	ManifestSHA256 string    `json:"manifest_sha256,omitempty"`
+	Items          []SetItem `json:"items"`
 }
 
 // Where a Package set's package comes from.
@@ -108,15 +113,31 @@ func (it SetItem) Check() error {
 
 // stackExact and stackPrefix name the packages of the Omarchy Mac stack that
 // lab-agent reports and lab set capture records: the kernel and its headers,
-// m1n1, U-Boot, Mesa and Vulkan, the AVD video decoder, libfprint, and the
-// Asahi firmware.
+// m1n1, aura, U-Boot, Mesa and Vulkan, the AVD video decoder, libfprint, the
+// Asahi firmware, and the Neural engine's driver and libane, MLX and
+// llama.cpp by the names capture has always known them by. Those last are
+// named one by one: a name holding "ane" or "mlx" is no sign of either.
 var (
-	stackExact  = []string{"m1n1", "mesa", "libva-v4l2_request-avd", "libfprint", "asahi-fwextract"}
-	stackPrefix = []string{"linux-aurora", "m1n1-", "uboot-", "mesa-", "vulkan-", "libfprint-"}
+	stackExact = []string{"m1n1", "aura", "mesa", "libva-v4l2_request-avd", "libfprint", "asahi-fwextract",
+		"ane-dkms", "libane", "python-libane", "mlx", "python-mlx", "llama.cpp", "llama.cpp-vulkan"}
+	stackPrefix = []string{"linux-aurora", "m1n1-", "aura-", "uboot-", "mesa-", "vulkan-", "libfprint-"}
 )
 
-// StackPackage is whether an installed package is part of the stack a Mac
-// reports in its Facts.
+// bootedExact names, one by one, what a Performance run records it booted
+// besides the stack, by Omarchy's own package names: the Neural engine's
+// driver and libane's compiler, MLX, the AVD firmware, FFmpeg and libva,
+// and OpenCL. They are not the stack: lab set capture leaves them out.
+var bootedExact = []string{"omarchy-ane", "omarchy-ane-dkms", "mil-hwx-compiler", "omarchy-mlx", "omarchy-mlx-vulkan",
+	"avd-fw", "ffmpeg", "libva", "ocl-icd", "opencl-aurora"}
+
+// BootedPackage is whether an installed package is one a Mac reports in its
+// Facts: the stack, and what a Performance run records it booted.
+func BootedPackage(name string) bool {
+	return StackPackage(name) || slices.Contains(bootedExact, name)
+}
+
+// StackPackage is whether an installed package is part of the stack lab
+// set capture records.
 func StackPackage(name string) bool {
 	for _, p := range stackExact {
 		if name == p {

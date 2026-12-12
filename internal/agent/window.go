@@ -280,6 +280,10 @@ func windowGated(kind string) bool {
 	switch kind {
 	case api.CmdCollect, api.CmdCollectLost, api.CmdCleanup, api.CmdRecordKnownGood, api.CmdCandidateResult, api.CmdCandidateCleanup:
 		return false
+	case api.CmdSignIn:
+		return false // its Volunteer signs their own Mac in whenever they like
+	case api.CmdBootPutBack:
+		return false // it puts back, and runs nothing new
 	}
 	return true
 }

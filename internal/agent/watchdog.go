@@ -121,6 +121,9 @@ func testBudget(t api.TestSpec) time.Duration {
 	if t.GUI || isBench(t.Builtin) {
 		b += guiSessionWait
 	}
+	if t.GuardsBoot() {
+		b += api.BootSave + api.BootPutBack
+	}
 	return b
 }
 

@@ -77,8 +77,6 @@ done
 [[ -z $from || $from =~ ^(https://|file:///)[A-Za-z0-9._~/:@%+-]*$ ]] || fail "$from is neither https:// nor file:///"
 (( DRY )) || need_root
 
-RELEASES_LATEST="https://api.github.com/repos/omacom/omarchy-maclab/releases/latest"
-[[ -z $SYSROOT ]] || RELEASES_LATEST="${LAB_RELEASES_LATEST:-$RELEASES_LATEST}"
 STATE="$MAINTENANCE/run"
 PLIST="$LAUNCHD_DIR/$MAINTENANCE_LABEL.plist"
 REPORT=""
@@ -240,6 +238,12 @@ first_half() {
   fi
   no_planted_link
   [[ "$(sys fdesetup supportsauthrestart 2>/dev/null)" == true ]] || fail "this Mac cannot restart with no Unlock (fdesetup supportsauthrestart): nothing was changed"
+  # No auto-deploy until the restart, and none while the second half waits:
+  # a Deploy would restart labd under the drain, and the second half
+  # Deploys a newer release itself. Its own set-up may replace the
+  # auto-deploy's daemon all the same.
+  hold_auto_deploy || fail "the auto-deploy runs (pid $(auto_deploy_holder)), maybe a Deploy: start the run again once it has ended. Nothing was changed"
+  export AUTO_DEPLOY_HELD_FOR=$$
 
   mkdir -p "$MAINTENANCE"
   chown "$ROOT_OWNER:$ROOT_GROUP" "$MAINTENANCE"
@@ -453,19 +457,6 @@ tools() {
       failed "tool $name $new failed its check after the upgrade: it was switched back to $old from the previous copy, and $old fails as well ($(tail -n 1 <<<"$why" | sed 's/^check: [^ ]* fails its check: //'))"
     fi
   done
-}
-
-# newer A B: whether the Lab release A is newer than B. A Release candidate
-# is older than the release it is a candidate for.
-newer() {
-  local a="${1#v}" b="${2#v}" ar=99999 br=99999 i x y
-  if [[ $a == *-rc.* ]]; then ar="${a##*-rc.}"; a="${a%%-rc.*}"; fi
-  if [[ $b == *-rc.* ]]; then br="${b##*-rc.}"; b="${b%%-rc.*}"; fi
-  for i in 1 2 3; do
-    x="$(cut -d. -f"$i" <<<"$a")" y="$(cut -d. -f"$i" <<<"$b")"
-    (( 10#$x == 10#$y )) || { (( 10#$x > 10#$y )); return; }
-  done
-  (( 10#$ar > 10#$br ))
 }
 
 lab_release() {

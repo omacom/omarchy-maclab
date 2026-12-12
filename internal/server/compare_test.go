@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -14,7 +16,9 @@ import (
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/agent"
+	"github.com/omacom/omarchy-maclab/internal/agent/tests/bench/sets"
 	"github.com/omacom/omarchy-maclab/internal/api"
+	"github.com/omacom/omarchy-maclab/internal/perf"
 )
 
 // candidateKernel is the release the simulated Mac boots for a set whose
@@ -34,10 +38,12 @@ func compareLab(t *testing.T, mod func(*labConfig)) (*lab, string) {
 		mod(&c)
 	}
 	l := newLabWith(t, c)
+	l.sim.SetBenchAnswer(func(_ int64, metric string) (float64, string) {
+		_, kernel, _ := l.sim.Identity()
+		return simBench(kernel, metric)
+	})
 	l.sim.TestFiles = func(test, kernel string) map[string][]byte {
 		switch {
-		case strings.HasSuffix(test, "-bench"):
-			return map[string][]byte{"bench.json": simBench(kernel)}
 		case strings.HasSuffix(test, "-facts"):
 			units := []string{}
 			if kernel == candidateKernel {
@@ -61,27 +67,40 @@ func compareLab(t *testing.T, mod func(*labConfig)) (*lab, string) {
 	return l, mesa
 }
 
-// simBench is a default-tier bench.json: on the candidate kernel
-// Speedometer is 25% faster, 7-Zip 1% (within its 2% noise), glmark2 20%
-// slower, and boot time (lower is better) 10% shorter.
-func simBench(kernel string) []byte {
+// simBench is what the simulated bench runner measures of bench-1's Quick
+// list on the kernel: on the candidate kernel Speedometer is 25% faster
+// (beyond its 3%), CoreMark 4% (within its 5%), MotionMark 4% slower (beyond
+// its 3%), idle power 10% lower and boot time 10% longer (lower is better
+// for both); STREAM fell back on it, and the Neural engine has no driver on
+// either.
+func simBench(kernel, metric string) (float64, string) {
 	cand := kernel == candidateKernel
-	pick := func(a, b float64) float64 {
+	pick := func(a, b float64) (float64, string) {
 		if cand {
-			return b
+			return b, ""
 		}
-		return a
+		return a, ""
 	}
-	rs := []map[string]any{
-		{"name": "speedometer-chrome", "version": "3.1", "value": pick(20, 25), "unit": "score", "higher_is_better": true, "spread": 0.4, "seconds": 120},
-		{"name": "motionmark-chrome", "version": "1.3", "value": pick(1000, 1010), "unit": "score", "higher_is_better": true, "spread": nil, "seconds": 100},
-		{"name": "7zip", "version": "26.06-1", "value": pick(100, 101), "unit": "MIPS", "higher_is_better": true, "spread": nil, "seconds": 60},
-		{"name": "glmark2", "version": "2023.01-2", "value": pick(5000, 4000), "unit": "score", "higher_is_better": true, "spread": nil, "seconds": 40},
-		{"name": "vkmark", "version": "1:2025.01-2", "value": nil, "unit": nil, "higher_is_better": nil, "spread": nil, "seconds": 0, "skipped": "no Vulkan device"},
-		{"name": "boot", "version": "systemd", "value": pick(10, 9), "unit": "s", "higher_is_better": false, "spread": nil, "seconds": 0},
+	switch metric {
+	case "speedometer":
+		return pick(20, 25)
+	case "coremark-single":
+		return pick(100, 104)
+	case "motionmark":
+		return pick(1000, 960)
+	case "power-idle":
+		return pick(10, 9)
+	case "boot-time":
+		return pick(10, 11)
+	case "stream-triad":
+		if cand {
+			return 0, perf.FellBack
+		}
+		return 100, ""
+	case "neural-engine-mobilenet-v1":
+		return 0, perf.NoDriver
 	}
-	b, _ := json.Marshal(rs)
-	return b
+	return 100, ""
 }
 
 func (l *lab) compare(token string, req api.CompareRequest) (int, *api.Job, string) {
@@ -152,21 +171,57 @@ func TestCompareCurrentAgainstASet(t *testing.T) {
 		t.Errorf("B's failed units: %v", b.FailedUnits)
 	}
 
-	sp := rowOf(t, res, "speedometer-chrome")
-	if !near(sp.A, 20) || !near(sp.B, 25) || !near(sp.Delta, 25) || sp.Verdict != api.VerdictBetter || sp.Noise != 3 || sp.NoiseFrom != "default" {
+	if j.Spec.Compare.Bench != testSet || res.Bench != testSet {
+		t.Errorf("the job's Benchmark set: %q, the report's %q", j.Spec.Compare.Bench, res.Bench)
+	}
+	set, _ := sets.Load(testSet)
+	var ids []string
+	for _, r := range res.Rows {
+		ids = append(ids, r.Name)
+	}
+	var quick []string
+	for _, m := range set.List(sets.Quick) {
+		quick = append(quick, m.ID)
+	}
+	if !slices.Equal(ids, quick) {
+		t.Errorf("rows %v, want bench-1's Quick list %v", ids, quick)
+	}
+	sp := rowOf(t, res, "speedometer")
+	if !near(sp.A, 20) || !near(sp.B, 25) || !near(sp.Delta, 25) || sp.Verdict != api.VerdictBetter || sp.Tolerance != 3 {
 		t.Errorf("Speedometer: %+v", sp)
 	}
-	if z := rowOf(t, res, "7zip"); !near(z.Delta, 1) || z.Verdict != api.VerdictNoChange || z.Noise != 2 {
-		t.Errorf("7-Zip: %+v", z)
+	if c := rowOf(t, res, "coremark-single"); !near(c.Delta, 4) || c.Verdict != api.VerdictNoChange || c.Tolerance != 5 {
+		t.Errorf("CoreMark, within its tolerance: %+v", c)
 	}
-	if g := rowOf(t, res, "glmark2"); !near(g.Delta, -20) || g.Verdict != api.VerdictWorse || g.Noise != 5 {
-		t.Errorf("glmark2: %+v", g)
+	if m := rowOf(t, res, "motionmark"); !near(m.Delta, -4) || m.Verdict != api.VerdictWorse || m.Tolerance != 3 {
+		t.Errorf("MotionMark, beyond its tolerance: %+v", m)
 	}
-	if bt := rowOf(t, res, "boot"); !near(bt.Delta, -10) || bt.Verdict != api.VerdictBetter {
+	if p := rowOf(t, res, "power-idle"); !near(p.Delta, -10) || p.Verdict != api.VerdictBetter || p.HigherIsBetter {
+		t.Errorf("idle power, lower is better: %+v", p)
+	}
+	if bt := rowOf(t, res, "boot-time"); !near(bt.Delta, 10) || bt.Verdict != api.VerdictWorse {
 		t.Errorf("boot time, lower is better: %+v", bt)
 	}
-	if vk := rowOf(t, res, "vkmark"); vk.Verdict != api.VerdictNotCompared || !strings.Contains(vk.Note, "no Vulkan device") {
-		t.Errorf("a skipped benchmark: %+v", vk)
+	if st := rowOf(t, res, "stream-triad"); st.Verdict != api.VerdictNotCompared || st.Delta != nil || !near(st.A, 100) || st.Note != "B: "+perf.FellBack {
+		t.Errorf("a benchmark that fell back on B: %+v", st)
+	}
+	if ne := rowOf(t, res, "neural-engine-mobilenet-v1"); ne.Verdict != api.VerdictNotCompared || ne.Note != "A: no_driver; B: no_driver" {
+		t.Errorf("a benchmark with no driver: %+v", ne)
+	}
+	tests := l.sim.BenchRuns()
+	var omarchy []string
+	for _, m := range set.List(sets.Quick) {
+		if m.Omarchy != nil {
+			omarchy = append(omarchy, m.ID)
+		}
+	}
+	if len(tests) != 2 || !slices.Equal(tests[0], omarchy) || !slices.Equal(tests[1], omarchy) {
+		t.Errorf("each side ran %v, want bench-1's Quick list on Omarchy %v", tests, omarchy)
+	}
+	for _, tr := range j.Result.Tests {
+		if strings.HasSuffix(tr.Name, "-bench") && (tr.Bench != nil || tr.Error != "") {
+			t.Errorf("%s uploaded to a Performance run or failed: %+v", tr.Name, tr)
+		}
 	}
 
 	var wifi *api.CompareCheck
@@ -258,7 +313,7 @@ func TestACompareIsPrivateUntilPublished(t *testing.T) {
 		t.Errorf("an M team member reads a published Compare: %s", r.Status)
 	}
 	r, page := l.as("", "GET", "/compares/"+j.ID, nil)
-	if r.StatusCode != 200 || !strings.Contains(page, "speedometer-chrome") || !strings.Contains(page, "25.0%") || !strings.Contains(page, "better") {
+	if r.StatusCode != 200 || !strings.Contains(page, "speedometer") || !strings.Contains(page, "25.0%") || !strings.Contains(page, "better") {
 		t.Errorf("public page: %s\n%s", r.Status, page)
 	}
 }
@@ -285,7 +340,7 @@ func TestACandidateThatIsNotConfirmedIsBootFailed(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(l.s.jobDir(j.ID), "candidate-b", "journal.txt")); err != nil || !strings.Contains(string(b), "gdm: no session") {
 		t.Errorf("the candidate's journal is not kept with the job: %q %v", b, err)
 	}
-	if sp := rowOf(t, j.Result.Compare, "speedometer-chrome"); sp.Verdict != api.VerdictNotCompared || sp.B != nil {
+	if sp := rowOf(t, j.Result.Compare, "speedometer"); sp.Verdict != api.VerdictNotCompared || sp.B != nil || sp.Note != "B did not run it" {
 		t.Errorf("a row with no B: %+v", sp)
 	}
 	d := l.waitDevice(func(d api.Device) bool { return d.State == api.StateReady })
@@ -399,102 +454,139 @@ func TestCompareWaitsForHandsUntilDone(t *testing.T) {
 	}
 }
 
-// --macos adds the same tier run in macOS, where the macOS runner uploads
-// it: its values sit beside A's, compared where the API is the same.
+// --macos with no macOS result kept boots macOS once for the Mac's macOS
+// run of the job's set: its values sit beside A's by metric id, compared
+// against A by the metric's tolerance, "API differs" marked and compared.
 func TestCompareWithMacOS(t *testing.T) {
 	l, _ := compareLab(t, nil)
-	if _, err := l.s.macOS().enrolSecret(l.name, "mos_test-secret"); err != nil {
-		t.Fatal(err)
-	}
+	macOSResultSet(t, l)
+	secret := enrollRunner(t, l)
+	// An Attended Mac: the scheduler waits for a person, and the Compare
+	// takes the run it queued.
+	reportBuild(t, l, secret, testMacOSVersion, testMacOSBuild)
 	l.sim.MacOSFor = 2 * time.Second
 	l.sim.InMacOS = func() {
-		r, body := l.as("mos_test-secret", "GET", "/api/macos/runner/poll", nil)
-		var poll api.MacOSPoll
-		if r.StatusCode != 200 || json.Unmarshal([]byte(body), &poll) != nil || poll.Run == nil {
-			t.Errorf("poll: %s %s", r.Status, body)
+		run := pollAs(t, l, secret, bootHash(9), l.s.now(), "")
+		if run == nil {
+			t.Error("the lab's boot was handed no run")
 			return
 		}
-		v := func(f float64) *float64 { return &f }
-		up := api.MacOSResults{RunID: poll.Run.ID, Results: []api.BenchResult{
-			{Name: "speedometer/chrome", Version: "3.1", Value: v(30), Unit: "score", HigherIsBetter: true},
-			{Name: "7zip", Version: "26.06", Value: v(90), Unit: "MIPS", HigherIsBetter: true},
-			{Name: "glmark2", Note: api.NoMacOSEquivalent},
-		}}
-		if r, body := l.as("mos_test-secret", "POST", "/api/macos/runner/results", up); r.StatusCode != 200 {
-			t.Errorf("results: %s %s", r.Status, body)
+		up := macOSUpload(t, perf.Succeeded, map[string]float64{"speedometer": 30, "coremark-single": 102, "decode-h264-1080p": 150})
+		up["entries"] = append(up["entries"].([]map[string]any), perfEntry(t, "motionmark", 0, perf.NoBuild))
+		if r, body := l.as(secret, "POST", fmt.Sprintf("/api/macos/runner/performance/%d/results", run.PerfRun), up); r.StatusCode != 200 {
+			t.Errorf("results: %d %s", r.StatusCode, body)
 		}
 	}
 	j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "7.3", MacOS: true})
 	l.expect(j, api.OutcomePass)
 	res := j.Result.Compare
-	if m := res.Side(api.SideMacOS); m == nil || m.Boot != api.MacOSDone || len(m.Bench) != 3 {
+	if m := res.Side(api.SideMacOS); m == nil || m.Boot != api.MacOSDone || len(m.Bench) != 4 {
 		t.Fatalf("macOS: %+v", m)
 	}
-	if sp := rowOf(t, res, "speedometer-chrome"); !near(sp.MacOS, 30) || !near(sp.MacOSDelta, 50) || sp.MacOSVerdict != api.VerdictBetter {
+	if sp := rowOf(t, res, "speedometer"); !near(sp.MacOS, 30) || !near(sp.MacOSDelta, 50) || sp.MacOSVerdict != api.VerdictBetter || sp.MacOSNote != "" {
 		t.Errorf("Speedometer in macOS: %+v", sp)
 	}
-	if g := rowOf(t, res, "glmark2"); g.MacOS != nil || g.MacOSNote != api.NoMacOSEquivalent {
-		t.Errorf("glmark2 in macOS: %+v", g)
+	if c := rowOf(t, res, "coremark-single"); !near(c.MacOSDelta, 2) || c.MacOSVerdict != api.VerdictNoChange {
+		t.Errorf("CoreMark in macOS: %+v", c)
+	}
+	set, _ := sets.Load(testSet)
+	dm, _ := set.Metric("decode-h264-1080p")
+	if d := rowOf(t, res, "decode-h264-1080p"); !near(d.MacOSDelta, 50) || d.MacOSVerdict != api.VerdictBetter ||
+		d.MacOSNote != "API differs: "+dm.Omarchy.API+" on Omarchy, VideoToolbox on macOS" {
+		t.Errorf("H.264 decode in macOS: %+v", d)
+	}
+	if m := rowOf(t, res, "motionmark"); m.MacOS != nil || m.MacOSVerdict != api.VerdictNotCompared || m.MacOSNote != perf.NoBuild {
+		t.Errorf("MotionMark in macOS: %+v", m)
+	}
+	if p := rowOf(t, res, "power-idle"); p.MacOSVerdict != api.VerdictNotCompared || p.MacOSNote != "macOS did not run it" {
+		t.Errorf("idle power in macOS: %+v", p)
+	}
+	if b := rowOf(t, res, "boot-time"); b.MacOSVerdict != "" || b.MacOS != nil {
+		t.Errorf("boot time, Omarchy only, in macOS: %+v", b)
 	}
 	l.waitDevice(func(d api.Device) bool { return d.State == api.StateReady && d.Kernel == agent.SimKnownGood })
 }
 
-// Noise is twice the spread of the Mac's last 3 A-side runs of a
-// benchmark, and its default until 3 exist.
-func TestCompareNoise(t *testing.T) {
-	for _, c := range []struct {
-		name    string
-		history []float64
-		noise   float64
-		from    string
-	}{
-		{"speedometer-chrome", nil, 3, "default"},
-		{"jetstream-chrome", []float64{1, 2}, 3, "default"},
-		{"7zip", nil, 2, "default"},
-		{"vkmark", nil, 5, "default"},
-		{"geekbench-single", nil, 5, "default"},
-		{"speedometer-chrome", []float64{50, 90, 100, 110}, 40, "last 3 A-side runs"},
-		{"7zip", []float64{100, 100, 100}, 0, "last 3 A-side runs"},
-	} {
-		n, from := compareNoise(c.name, c.history)
-		if math.Abs(n-c.noise) > 0.01 || from != c.from {
-			t.Errorf("%s %v: %.2f%% from %s, want %.2f%% from %s", c.name, c.history, n, from, c.noise, c.from)
+// A change within the metric's tolerance in the set is no change; beyond
+// it, better or worse by the set's direction, lower better where it says
+// so: the direction is the set's, whatever a side's entry says.
+func TestCompareVerdictsByTheSetsTolerance(t *testing.T) {
+	set := &sets.Set{Name: "bench-9", N: 9, Metrics: []sets.Metric{
+		{ID: "cpu", Unit: "score", Direction: "higher", Tolerance: 2, List: sets.Quick, Omarchy: &sets.Side{}, MacOS: &sets.Side{}},
+		{ID: "watts", Unit: "W", Direction: "lower", Tolerance: 5, List: sets.Quick, Omarchy: &sets.Side{}, MacOS: &sets.Side{}},
+		{ID: "gpu", Unit: "score", Direction: "higher", Tolerance: 3, List: sets.Full, Omarchy: &sets.Side{}},
+	}}
+	v := func(f float64) *float64 { return &f }
+	side := func(name string, vals map[string]float64) *api.CompareSide {
+		s := &api.CompareSide{Side: name}
+		for id, x := range vals {
+			s.Bench = append(s.Bench, api.BenchResult{Name: id, Value: v(x), HigherIsBetter: true})
 		}
+		return s
 	}
 	for _, c := range []struct {
+		metric string
 		a, b   float64
-		higher bool
-		noise  float64
 		want   string
 	}{
-		{100, 103, true, 2, api.VerdictBetter},
-		{100, 102, true, 2, api.VerdictNoChange},
-		{100, 97, true, 2, api.VerdictWorse},
-		{10, 9, false, 5, api.VerdictBetter},
-		{10, 11, false, 5, api.VerdictWorse},
+		{"cpu", 100, 102, api.VerdictNoChange},
+		{"cpu", 100, 98, api.VerdictNoChange},
+		{"cpu", 100, 103, api.VerdictBetter},
+		{"cpu", 100, 97, api.VerdictWorse},
+		{"watts", 10, 10.5, api.VerdictNoChange},
+		{"watts", 10, 9, api.VerdictBetter},
+		{"watts", 10, 11, api.VerdictWorse},
 	} {
-		d, got := verdict(c.a, c.b, c.higher, c.noise)
-		if got != c.want {
-			t.Errorf("%v→%v (higher better %v, noise %v): %s (%.1f%%), want %s", c.a, c.b, c.higher, c.noise, got, d, c.want)
+		rows := compareRows(set, sets.Quick, side("A", map[string]float64{c.metric: c.a}), side("B", map[string]float64{c.metric: c.b}), nil)
+		var r *api.CompareRow
+		for i := range rows {
+			if rows[i].Name == c.metric {
+				r = &rows[i]
+			}
 		}
+		if len(rows) != 2 || r == nil {
+			t.Fatalf("rows %+v, want the Quick list's two", rows)
+		}
+		if r.Verdict != c.want || r.Delta == nil || r.Tolerance != set.Metrics[slices.IndexFunc(set.Metrics, func(m sets.Metric) bool { return m.ID == c.metric })].Tolerance {
+			t.Errorf("%s %v→%v: %+v, want %s", c.metric, c.a, c.b, r, c.want)
+		}
+	}
+	if _, got := verdict(0, 5, true, 2); got != api.VerdictNotCompared {
+		t.Errorf("against 0: %s", got)
 	}
 }
 
-// Each Compare's A values add to the Mac's history, so the fourth Compare
-// on a Mac judges by its own noise.
-func TestCompareNoiseLearnsFromEarlierCompares(t *testing.T) {
-	l, _ := compareLab(t, nil)
-	for i := 0; i < 3; i++ {
-		l.s.addNoise(l.name, map[string]float64{"speedometer-chrome": 20 + float64(i)})
+// A metric a side did not run, or ran with a reason code, is not compared,
+// with the reason.
+func TestCompareRowsNotComparedSayWhy(t *testing.T) {
+	set, err := sets.Load(testSet)
+	if err != nil {
+		t.Fatal(err)
 	}
-	j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "7.3"})
-	sp := rowOf(t, j.Result.Compare, "speedometer-chrome")
-	// history 21, 22 and this run's 20: spread 2/21, twice it 19.05%
-	if sp.NoiseFrom != "last 3 A-side runs" || math.Abs(sp.Noise-19.05) > 0.01 || sp.Verdict != api.VerdictBetter {
-		t.Errorf("Speedometer: %+v", sp)
+	v := func(f float64) *float64 { return &f }
+	a := &api.CompareSide{Side: api.SideA, Bench: []api.BenchResult{
+		{Name: "speedometer", Value: v(20)}, {Name: "motionmark", Value: v(1000)}, {Name: "stream-triad", Note: perf.DiskTooFull},
+	}}
+	b := &api.CompareSide{Side: api.SideB, Bench: []api.BenchResult{
+		{Name: "speedometer", Note: perf.SoftwareRenderer}, {Name: "stream-triad", Value: v(90)},
+	}}
+	rows := compareRows(set, sets.Quick, a, b, nil)
+	byID := map[string]api.CompareRow{}
+	for _, r := range rows {
+		byID[r.Name] = r
+		if r.Verdict != api.VerdictNotCompared || r.Delta != nil || r.MacOSVerdict != "" {
+			t.Errorf("%s: %+v", r.Name, r)
+		}
 	}
-	if fmt.Sprint(l.s.noiseOf(l.name)["speedometer-chrome"]) != "[20 21 22 20]" {
-		t.Errorf("history %v", l.s.noiseOf(l.name))
+	for id, want := range map[string]string{
+		"speedometer":     "B: software_renderer",
+		"motionmark":      "B did not run it",
+		"stream-triad":    "A: disk_too_full",
+		"coremark-single": "A did not run it; B did not run it",
+	} {
+		if byID[id].Note != want {
+			t.Errorf("%s: note %q, want %q", id, byID[id].Note, want)
+		}
 	}
 }
 
@@ -522,5 +614,510 @@ func TestABootLoaderSetNeedsASightingFromTheStart(t *testing.T) {
 	}
 	if code, _, body := l.compare(harnessToken, api.CompareRequest{Before: "current", After: "own-m1n1"}); code != 200 {
 		t.Errorf("a set at the Mac's own m1n1: %d %s", code, body)
+	}
+}
+
+func TestAnAuraBootLoaderSetRequiresASightingAndIsAcceptedWithOne(t *testing.T) {
+	lNoOOB, _ := compareLab(t, func(c *labConfig) { c.oob = false })
+	lNoOOB.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+	if code, _, body := lNoOOB.set(harnessToken, api.SetRequest{
+		Name:  "new-aura",
+		Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}},
+	}, "/api/sets"); code != 200 {
+		t.Fatalf("set: %d %s", code, body)
+	}
+	if code, _, body := lNoOOB.compare(harnessToken, api.CompareRequest{Before: "current", After: "new-aura"}); code != 409 ||
+		!strings.Contains(body, "set new-aura changes the boot loader (aura 1.0.0b20-1)") || !strings.Contains(body, "no Sighting") {
+		t.Fatalf("without sighting: %d %s", code, body)
+	}
+
+	lSighted, _ := compareLab(t, nil)
+	lSighted.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+	if code, _, body := lSighted.set(harnessToken, api.SetRequest{
+		Name:  "new-aura",
+		Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+	}, "/api/sets"); code != 200 {
+		t.Fatalf("set: %d %s", code, body)
+	}
+	if code, _, body := lSighted.compare(harnessToken, api.CompareRequest{Before: "current", After: "new-aura"}); code != 200 {
+		t.Fatalf("with sighting: %d %s", code, body)
+	}
+}
+
+func TestCompareFailsWhenBootLoaderRestoreFails(t *testing.T) {
+	t.Run("after confirmed boot", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		d := l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		l.sim.SetCandidateCleanupErr(errors.New("putting the known-good boot-ctxr.bin back: EIO"))
+		j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		l.expect(j, api.OutcomeInfra)
+		if !strings.Contains(j.Summary, "restoring the boot loader") || !strings.Contains(j.Summary, "boot-ctxr.bin") {
+			t.Fatalf("summary = %q, want boot-loader restore failure details", j.Summary)
+		}
+		v := l.s.dev(d.Name)
+		v.mu.Lock()
+		dirty := v.dirty
+		pending := v.d.PendingCandidateJob
+		v.mu.Unlock()
+		if !dirty || pending != j.ID {
+			t.Fatalf("dirty=%v pendingCandidateJob=%q, want true and %q while restore is outstanding", dirty, pending, j.ID)
+		}
+
+		// A subsequent job must fail before executing while prior boot-loader restore is still failing.
+		next := l.run(api.JobSpec{Kernel: l.artifact("krel=7.2-review behavior=ok")})
+		l.expect(next, api.OutcomeInfra)
+		if !strings.Contains(next.Summary, j.ID) || !strings.Contains(next.Summary, "boot-ctxr.bin") {
+			t.Fatalf("next job summary = %q, want prior candidate %s restore error", next.Summary, j.ID)
+		}
+		if next.Result.BootKernel == "7.2-review" {
+			t.Fatalf("next job booted 7.2-review despite failing prior boot-loader restore")
+		}
+		v.mu.Lock()
+		dirty, pending = v.dirty, v.d.PendingCandidateJob
+		v.mu.Unlock()
+		if !dirty || pending != j.ID {
+			t.Fatalf("after blocked next job: dirty=%v pending=%q, want true and %q", dirty, pending, j.ID)
+		}
+
+		// Pending candidate owner and dirty flag survive a labd restart against the same DataDir.
+		cfg := l.s.cfg
+		restartDir := t.TempDir()
+		if err := os.CopyFS(restartDir, os.DirFS(cfg.DataDir)); err != nil {
+			t.Fatal(err)
+		}
+		cfg.DataDir = restartDir
+		rctx, rcancel := context.WithCancel(context.Background())
+		again, err := New(rctx, cfg, quietLog())
+		if err != nil {
+			rcancel()
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			rcancel()
+			waitServer(t, again)
+		})
+		rv := again.dev(d.Name)
+		if rv == nil {
+			t.Fatalf("device %s missing after labd restart", d.Name)
+		}
+		rv.mu.Lock()
+		rdirty, rpending := rv.dirty, rv.d.PendingCandidateJob
+		rv.mu.Unlock()
+		if !rdirty || rpending != j.ID {
+			t.Fatalf("after labd restart: dirty=%v pendingCandidateJob=%q, want true and %q", rdirty, rpending, j.ID)
+		}
+	})
+
+	t.Run("idle sweep keeps Mac dirty until pending candidate_cleanup succeeds", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		d := l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		l.sim.SetCandidateCleanupErr(errors.New("putting the known-good boot-ctxr.bin back: EIO"))
+		j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		l.expect(j, api.OutcomeInfra)
+		countCleanups := func() int {
+			n := 0
+			for _, op := range l.sim.CandidateOps() {
+				if op == "cleanup" {
+					n++
+				}
+			}
+			return n
+		}
+		beforeSweep := countCleanups()
+		// Wait for an idle sweep while the restore fault is still active.
+		deadline := time.Now().Add(15 * time.Second)
+		for countCleanups() <= beforeSweep && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if countCleanups() <= beforeSweep {
+			t.Fatalf("idle sweep did not retry candidate_cleanup (count stayed %d)", beforeSweep)
+		}
+		v := l.s.dev(d.Name)
+		// Wait for idle sweep to finish generic cleanup too.
+		deadline = time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			v.mu.Lock()
+			cleaning := v.cleaning
+			v.mu.Unlock()
+			if !cleaning {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		v.mu.Lock()
+		dirty, pending := v.dirty, v.d.PendingCandidateJob
+		v.mu.Unlock()
+		if !dirty || pending != j.ID {
+			t.Fatalf("idle sweep cleared dirty=%v pending=%q despite persistent restore EIO", dirty, pending)
+		}
+		// Now clear the restore fault and let the next idle sweep succeed.
+		l.sim.SetCandidateCleanupErr(nil)
+		deadline = time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
+			v.mu.Lock()
+			dirty, pending = v.dirty, v.d.PendingCandidateJob
+			v.mu.Unlock()
+			if !dirty && pending == "" {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if dirty || pending != "" {
+			t.Fatalf("idle sweep did not clear dirty=%v pending=%q after restore recovered", dirty, pending)
+		}
+	})
+
+	t.Run("transient boot-loader restore failure retries in finalizer", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		d := l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		l.sim.SetCandidateCleanupErrTimes(1, errors.New("putting the known-good boot-ctxr.bin back: transient EIO"))
+		j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		l.expect(j, api.OutcomeInfra)
+		ops := l.sim.CandidateOps()
+		cleanups := 0
+		for _, op := range ops {
+			if op == "cleanup" {
+				cleanups++
+			}
+		}
+		if cleanups < 2 {
+			t.Fatalf("transient restore failure made only %d candidate_cleanup attempt(s) (%v), want finalizer retry", cleanups, ops)
+		}
+		v := l.s.dev(d.Name)
+		v.mu.Lock()
+		dirty := v.dirty
+		v.mu.Unlock()
+		if dirty {
+			t.Fatal("device remained dirty after finalizer retry succeeded")
+		}
+	})
+
+	t.Run("after boot_once failure", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		l.sim.FailArm(func(int) (bool, error) { return false, errors.New("efivars busy") })
+		l.sim.SetCandidateCleanupErr(errors.New("putting the known-good boot-ctxr.bin back: EIO"))
+		j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		l.expect(j, api.OutcomeInfra)
+		if !strings.Contains(j.Summary, "efivars busy") || !strings.Contains(j.Summary, "boot-ctxr.bin") {
+			t.Fatalf("summary = %q, want both arming failure and boot-loader restore failure", j.Summary)
+		}
+	})
+
+	t.Run("partial stage failure followed by cleanup failure surfaces infra_error", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		l.sim.SetCandidateBehavior("7.3", "stage-partial-fail")
+		l.sim.SetCandidateCleanupErr(errors.New("putting the known-good boot-ctxr.bin back: EIO"))
+		j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "7.3"})
+		l.expect(j, api.OutcomeInfra)
+		if !strings.Contains(j.Summary, "partial boot-loader swap failed") || !strings.Contains(j.Summary, "boot-ctxr.bin") {
+			t.Fatalf("summary = %q, want both partial stage failure and cleanup failure", j.Summary)
+		}
+	})
+
+	t.Run("cancel during confirmed candidate test preserves infra_error on boot-loader restore failure", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		inTest := make(chan struct{})
+		releaseTest := make(chan struct{})
+		l.sim.TestFiles = func(test, kernel string) map[string][]byte {
+			if test == "b-facts" {
+				close(inTest)
+				<-releaseTest
+			}
+			return nil
+		}
+		l.sim.SetCandidateCleanupErr(errors.New("putting the known-good boot-ctxr.bin back: EIO"))
+		code, queued, body := l.compare(harnessToken, api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		if code != 200 {
+			t.Fatalf("compare: %d %s", code, body)
+		}
+		<-inTest
+		if r, cbody := l.get("POST", "/api/jobs/"+queued.ID+"/cancel"); r.StatusCode != 200 {
+			close(releaseTest)
+			t.Fatalf("cancel: %s %s", r.Status, cbody)
+		}
+		close(releaseTest)
+		j := l.wait(queued.ID, 60*time.Second)
+		l.expect(j, api.OutcomeInfra)
+		if !strings.Contains(j.Summary, "boot-ctxr.bin") {
+			t.Fatalf("summary = %q, want boot-ctxr.bin restore failure preserved over cancel", j.Summary)
+		}
+	})
+
+	t.Run("cancel during candidate reboot still runs candidate_cleanup on known-good", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		// The candidate reboot stays down until labd has taken the cancel
+		// and waits for that boot before restoring.
+		release := l.sim.HoldBoots()
+		defer release()
+		code, queued, body := l.compare(harnessToken, api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		if code != 200 {
+			t.Fatalf("compare: %d %s", code, body)
+		}
+		l.cancelWhen(queued.ID, "one-shot armed, rebooting into the candidate")
+		l.logged(queued.ID, "to finish rebooting before restoring")
+		release()
+		j := l.wait(queued.ID, 60*time.Second)
+		l.expect(j, api.OutcomeCanceled)
+		ops := l.sim.CandidateOps()
+		idx := slices.Index(ops, "stage new-aura")
+		if idx < 0 || !slices.Contains(ops[idx+1:], "cleanup") {
+			t.Fatalf("cancel during candidate reboot skipped candidate_cleanup: ops=%v", ops)
+		}
+		if n := l.sim.CandidateCleanupsOnCandidate(); n != 0 {
+			t.Fatalf("candidate_cleanup ran %d times on candidate boot, want 0", n)
+		}
+	})
+
+	t.Run("cancel during candidate_check defers candidate_cleanup until known-good boot", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		l.sim.SetCandidateBehavior("new-aura", "unconfirmed")
+		code, queued, body := l.compare(harnessToken, api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		if code != 200 {
+			t.Fatalf("compare: %d %s", code, body)
+		}
+		l.cancelWhen(queued.ID, "checking the candidate")
+		j := l.wait(queued.ID, 60*time.Second)
+		l.expect(j, api.OutcomeCanceled)
+		ops := l.sim.CandidateOps()
+		idx := slices.Index(ops, "stage new-aura")
+		if idx < 0 || !slices.Contains(ops[idx+1:], "cleanup") {
+			t.Fatalf("cancel during candidate_check skipped candidate_cleanup on known-good: ops=%v", ops)
+		}
+		if n := l.sim.CandidateCleanupsOnCandidate(); n != 0 {
+			t.Fatalf("candidate_cleanup ran %d times on candidate boot, want 0", n)
+		}
+	})
+
+	t.Run("cancel during candidate reboot still runs candidate_cleanup when generic cleanup fails", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		// The candidate reboot stays down until labd has taken the cancel
+		// and waits for that boot before restoring.
+		release := l.sim.HoldBoots()
+		defer release()
+		l.sim.SetCleanupErr(errors.New("mesa cleanup failed"))
+		code, queued, body := l.compare(harnessToken, api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		if code != 200 {
+			t.Fatalf("compare: %d %s", code, body)
+		}
+		l.cancelWhen(queued.ID, "one-shot armed, rebooting into the candidate")
+		l.logged(queued.ID, "to finish rebooting before restoring")
+		release()
+		j := l.wait(queued.ID, 60*time.Second)
+		l.expect(j, api.OutcomeInfra)
+		ops := l.sim.CandidateOps()
+		idx := slices.Index(ops, "stage new-aura")
+		if idx < 0 || !slices.Contains(ops[idx+1:], "cleanup") {
+			t.Fatalf("generic cleanup error prevented candidate_cleanup: ops=%v", ops)
+		}
+	})
+
+	t.Run("side B non-bootloader cleanup failure does not inherit side A bootloader flag", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		l.sim.RebootDelay = 300 * time.Millisecond
+		code, queued, body := l.compare(harnessToken, api.CompareRequest{Before: "new-aura", After: "7.3"})
+		if code != 200 {
+			t.Fatalf("compare: %d %s", code, body)
+		}
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			cur, _ := l.s.store.job(queued.ID)
+			if strings.Contains(l.jobEvents(cur), "side B: staged as boot entry") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("side B never staged: %v", cur.Events)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		l.sim.SetCandidateCleanupErr(errors.New("btrfs snapshot busy"))
+		l.cancelWhen(queued.ID, "side B: one-shot armed, rebooting into the candidate")
+		j := l.wait(queued.ID, 60*time.Second)
+		if !strings.Contains(j.Summary, "removing the candidate failed") || strings.Contains(j.Summary, "restoring the boot loader failed") {
+			t.Fatalf("side B summary = %q, want removing-the-candidate error without bootloader wording", j.Summary)
+		}
+	})
+
+	t.Run("staging refuses to dispatch when saving PendingCandidateJob fails", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		d := l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		if _, err := l.s.store.db.Exec(`CREATE TRIGGER block_pending_cand BEFORE UPDATE ON devices WHEN NEW.data LIKE '%pending_candidate_job%' BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+			t.Fatal(err)
+		}
+		j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		l.expect(j, api.OutcomeInfra)
+		if !strings.Contains(j.Summary, "disk full") {
+			t.Fatalf("summary = %q, want persistence error", j.Summary)
+		}
+		if ops := l.sim.CandidateOps(); slices.Contains(ops, "stage new-aura") {
+			t.Fatalf("candidate_stage dispatched despite failed owner write: ops=%v", ops)
+		}
+		v := l.s.dev(d.Name)
+		v.mu.Lock()
+		dirty, pending := v.dirty, v.d.PendingCandidateJob
+		v.mu.Unlock()
+		if dirty || pending != "" {
+			t.Fatalf("dirty=%v pending=%q after failed owner save, want false and empty", dirty, pending)
+		}
+	})
+
+	t.Run("tagged boot startup cleans pending candidate before generic cleanup", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		d := l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		// Stage and boot the simulated Mac onto a tagged entry, then mark a
+		// prior candidate cleanup owner and inject a generic cleanup error.
+		if _, err := l.sim.Stage(context.Background(), "stale-tag", api.StageArgs{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.sim.BootOnce("maclab-stale-tag"); err != nil {
+			t.Fatal(err)
+		}
+		l.sim.Reboot()
+		l.waitDevice(func(d api.Device) bool { return d.Health.JobTag == "stale-tag" })
+		v := l.s.dev(d.Name)
+		v.mu.Lock()
+		v.d.PendingCandidateJob = "prior-cand"
+		v.dirty = true
+		v.saveLocked()
+		v.mu.Unlock()
+		l.sim.SetCleanupErr(errors.New("mesa cleanup failed"))
+
+		next := l.run(api.JobSpec{Kernel: l.artifact("krel=7.2-after behavior=ok")})
+		l.expect(next, api.OutcomeInfra)
+		if !strings.Contains(next.Summary, "mesa cleanup failed") {
+			t.Fatalf("tagged startup generic cleanup error summary = %q, want mesa cleanup failed", next.Summary)
+		}
+		if next.Result.BootKernel == "7.2-after" {
+			t.Fatalf("tagged startup executed incoming job 7.2-after despite generic cleanup failure")
+		}
+		if ops := l.sim.CandidateOps(); !slices.Contains(ops, "cleanup") {
+			t.Fatalf("tagged boot startup skipped prior candidate_cleanup before generic cleanup: ops=%v, outcome=%s summary=%q", ops, next.Outcome, next.Summary)
+		}
+		v.mu.Lock()
+		pending := v.d.PendingCandidateJob
+		v.mu.Unlock()
+		if pending != "" {
+			t.Fatalf("pendingCandidateJob = %q after startup cleanup succeeded, want empty", pending)
+		}
+	})
+}
+
+func TestCompareSkipsCleanupOnConfirmedUnchangedStageRefusal(t *testing.T) {
+	l, _ := compareLab(t, nil)
+	d := l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+	// Even when the device was already dirty before Compare started (and
+	// startup cleanup fails so wasDirty stays true), a confirmed Unchanged
+	// refusal must not send candidate_cleanup or job-specific CmdCleanup.
+	v := l.s.dev(d.Name)
+	v.mu.Lock()
+	v.dirty = true
+	v.mu.Unlock()
+	l.sim.SetCleanupErr(errors.New("startup cleanup failed"))
+	beforeCleanups := len(l.sim.CleanupCalls())
+	l.sim.SetCandidateBehavior("7.3", "stage-refused")
+	j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "7.3"})
+	l.expect(j, api.OutcomeStageFailed)
+	v.mu.Lock()
+	stillDirty := v.dirty
+	v.mu.Unlock()
+	if !stillDirty {
+		t.Fatal("v.dirty was cleared despite pre-existing dirt and failed startup cleanup")
+	}
+	ops := l.sim.CandidateOps()
+	idx := slices.Index(ops, "stage 7.3")
+	if idx < 0 {
+		t.Fatalf("missing stage op: %v", ops)
+	}
+	if slices.Contains(ops[idx+1:], "cleanup") {
+		t.Fatalf("Compare sent candidate_cleanup after confirmed unchanged stage refusal: %v", ops)
+	}
+	if calls := l.sim.CleanupCalls()[beforeCleanups:]; slices.Contains(calls, j.ID+":false") {
+		t.Fatalf("Compare finalizer sent generic cleanup for %s after confirmed unchanged stage refusal: %v", j.ID, calls)
+	}
+	if !errors.Is(agentError{kind: api.CmdCandidateStage, msg: "refused", unchanged: true}, errStageUnchanged) {
+		t.Fatal("agentError{unchanged: true} must match errStageUnchanged")
+	}
+	if errors.Is(agentError{kind: api.CmdCandidateStage, msg: "partial failure", unchanged: false}, errStageUnchanged) {
+		t.Fatal("agentError{unchanged: false} must not match errStageUnchanged")
+	}
+}
+
+// The runner of a Benchmark set writes metric ids and reason codes.
+func TestCompareReadsABenchmarkSetsEntries(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "bench.json")
+	os.WriteFile(p, []byte(`[{"set":"`+testSet+`","metric":"7zip","category":"CPU","version":"26.06","value":50450,"unit":"MIPS","higher_is_better":true,"spread":null,"seconds":60,"cool_down":null,"api":null,"capacity":null,"reason":null},
+{"set":"`+testSet+`","metric":"clpeak-fp32","category":"GPU","version":"3.0.5","value":null,"unit":"GFLOPS","higher_is_better":true,"spread":null,"seconds":2,"cool_down":{"seconds":0,"temp_c":41.0},"api":"Rusticl","capacity":null,"reason":"fell_back"}]`), 0o644)
+	rs := readBench(p)
+	if len(rs) != 2 || rs[0].Name != "7zip" || rs[0].Value == nil || *rs[0].Value != 50450 || rs[0].Note != "" {
+		t.Fatalf("read %+v", rs)
+	}
+	if rs[1].Name != "clpeak-fp32" || rs[1].Value != nil || rs[1].Note != "fell_back" || rs[1].API != "Rusticl" {
+		t.Errorf("read %+v", rs[1])
 	}
 }

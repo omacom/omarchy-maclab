@@ -308,12 +308,13 @@ func TestTheHomePageShowsTheMatrixOrSaysThereAreNoReportsYet(t *testing.T) {
 	if !page.says(t, ".card", "No reports yet") {
 		t.Error("an empty lab does not say so")
 	}
-	if got := page.sole(t, "#install").words(); got != "curl -fsSL "+labAddress+"/install | bash" {
+	// The install line is lab's, which carries the test suite: lab test.
+	if got := page.sole(t, "#install").words(); got != "curl -fsSL "+labAddress+"/install/lab | bash" {
 		t.Errorf("the install command: %q", got)
 	}
 	home := l.do("GET", "/", "").Body.String()
-	offersToCopy(t, home, "the install command", "curl -fsSL "+labAddress+"/install | bash")
-	offersToCopy(t, home, "omarchy-m-test", "omarchy-m-test")
+	offersToCopy(t, home, "the install command", "curl -fsSL "+labAddress+"/install/lab | bash")
+	offersToCopy(t, home, "lab test", "lab test")
 	l.add(goldenDoc(t, "m2-max-image2"), "a")
 	page = l.page("/")
 	if page.count(t, "table.matrix tr.model-summary") != 1 || page.count(t, "tbody.matrix-history tr.build-row") != 1 {
@@ -1042,7 +1043,7 @@ func TestARunOnAnImageNamingItsSetIsOfferedByTheSetsName(t *testing.T) {
 // The public pages need reports.db alone: they render with labd.db gone.
 // laterPages are the public pages that came after the first four, on the
 // production reports: each must do what those do.
-var laterPages = []string{"/reports", "/reports?gen=m1&confirmed=1", "/reports/" + m3ID, "/gaps", "/aurora", "/benchmarks", "/candidates", "/data"}
+var laterPages = []string{"/reports", "/reports?gen=m1&confirmed=1", "/reports/" + m3ID, "/gaps", "/aurora", "/performance", "/candidates", "/data"}
 
 func TestEachPublicPageRendersWithLabdDBAbsent(t *testing.T) {
 	l := newPublicLab(t, nil)
@@ -1121,7 +1122,7 @@ func TestThePublicPagesPolicyIsHostBasedAndTheyCarryNothingInline(t *testing.T) 
 func TestInPreviewThePublicPagesCarryTheBanner(t *testing.T) {
 	l := newPublicLab(t, func(c *Config) { c.Preview = true })
 	l.add(goldenDoc(t, "m2-max-image2"), "a")
-	for _, target := range []string{"/", "/matrix", "/models", "/models/j416c", "/features", "/features/gpu", "/reports", "/gaps", "/aurora", "/benchmarks", "/candidates", "/data"} {
+	for _, target := range []string{"/", "/matrix", "/models", "/models/j416c", "/features", "/features/gpu", "/reports", "/gaps", "/aurora", "/performance", "/candidates", "/data"} {
 		if l.page(target).count(t, "p.preview-banner") != 1 {
 			t.Errorf("%s has no Preview banner", target)
 		}

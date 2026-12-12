@@ -24,6 +24,12 @@
 <form class="form-inline" method="post" action="{{href (print "/compares/" .Hands "/done")}}"><input type="hidden" name="csrf_token" value="{{$.Viewer.CSRF}}"><button class="button button-small" type="submit">Done</button></form>
 </div>
 {{- end}}
+{{- if .MacOSWait}}
+<div class="fence" id="macos-at-mac">
+<p><b>The macOS run of {{.Mac.Name}} waits for a person at the Mac</b> until {{.MacOSWait}}, else it is dropped. Say so when you are at it: the lab then boots macOS once, and you type its password and log in. It comes back to Omarchy by itself.</p>
+<form class="form-inline" method="post" action="{{href (print .Path "/macos/at-mac")}}"><input type="hidden" name="csrf_token" value="{{$.Viewer.CSRF}}"><button class="button button-small" type="submit">I am at the Mac</button></form>
+</div>
+{{- end}}
 <p class="flash" id="mac-changed" hidden>This Mac has changed since this page was made. <a href="">Show it as it is now</a></p>
 {{- if .Fence}}
 <div class="fence" id="live-fence">
@@ -43,13 +49,27 @@
 <dl class="facts">
 <dt>Configuration</dt><dd>{{.Mac.Configuration}}</dd>
 <dt>Kind</dt><dd>{{.Mac.Kind}}{{if .Mac.Volunteer}} of @{{.Mac.Volunteer}}{{end}}</dd>
+<dt>Mac handle</dt><dd id="mac-handle">{{template "mac_handle" .Mac.Handle}}
+{{- if .Maintainer}}
+<form class="form-inline" method="post" action="{{href (print .Path "/handle")}}"><input type="hidden" name="csrf_token" value="{{$.Viewer.CSRF}}"><input type="hidden" name="back" value="mac"><label>GitHub handle <input name="handle" size="16" autocomplete="off" spellcheck="false" required></label> <label><input type="checkbox" name="replace"> Replace a sign-in from the Mac</label> <button class="button button-small" type="submit">Assign</button></form>
+{{- if .Mac.Handle.Handle}}
+<form class="inline" method="post" action="{{href (print .Path "/handle")}}"><input type="hidden" name="csrf_token" value="{{$.Viewer.CSRF}}"><input type="hidden" name="back" value="mac"><input type="hidden" name="do" value="refresh"><button class="button button-small button-plain" type="submit">Refresh from GitHub</button></form>
+{{- end}}
+{{- end}}</dd>
 {{- if .Facts.Cable}}
 <dt>Cable</dt><dd>{{.Facts.Cable}}{{if .Facts.NoHardReset}} <span class="dim">No Hard reset: {{.Facts.NoHardReset}}.</span>{{end}}</dd>
 {{- end}}
 <dt>State</dt><dd>{{.Mac.State}}{{if .Facts.Reason}} <span class="dim">{{.Facts.Reason}}</span>{{end}}{{if .Facts.Queued}} <span class="dim">{{.Facts.Queued}} queued</span>{{end}}</dd>
 <dt>Access level</dt><dd>{{.Facts.AccessLevel}}{{if not .Facts.Volunteers}} <span class="dim">a Lab-owned Mac</span>{{end}}</dd>
 {{- if .Facts.Volunteers}}
-<dt>Availability window</dt><dd>{{.Facts.Window}}</dd>
+<dt>Availability window</dt><dd><div class="avail-row"><span>{{.Facts.Window}}</span>{{if .Facts.WindowPending}}<span class="dim">({{.Facts.WindowPending}} pending)</span>{{end}}{{if and .Admin .Facts.SitePaused}}<form class="inline" method="post" action="{{href (print .Path "/window")}}"><input type="hidden" name="csrf_token" value="{{$.Viewer.CSRF}}"><input type="hidden" name="device_id" value="{{.Facts.DeviceID}}"><input type="hidden" name="resume" value="yes"><button class="button button-small button-plain" type="submit">Resume</button></form>{{end}}</div>
+{{- if and .Admin .Facts.Availability}}
+{{template "availability_editor" (.Facts.Availability.WithCSRF $.Viewer.CSRF)}}
+{{- end}}</dd>
+<dt>Performance</dt><dd>{{.Facts.Counted}}
+{{- if .Maintainer}}
+<form class="inline" method="post" action="{{href (print .Path "/counted")}}"><input type="hidden" name="csrf_token" value="{{$.Viewer.CSRF}}"><input type="hidden" name="back" value="mac"><input type="hidden" name="counted" value="{{if .Facts.Marked}}off{{else}}on{{end}}"><button class="button button-small" type="submit">{{if .Facts.Marked}}Take the Counted mark away{{else}}Mark Counted{{end}}</button></form>
+{{- end}}</dd>
 {{- end}}
 <dt>Known-good kernel</dt><dd>{{if .Facts.KnownGood}}{{.Facts.KnownGood}}{{else}}<span class="dim">none: it has not passed its baseline</span>{{end}}</dd>
 <dt>Running</dt><dd>{{if .Facts.Kernel}}{{.Facts.Kernel}}{{else}}<span class="dim">unknown</span>{{end}}</dd>

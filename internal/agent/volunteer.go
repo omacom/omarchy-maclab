@@ -19,17 +19,18 @@ type volunteerCommand func(ctx context.Context, cfg *Config, sys System, args []
 // volunteerCommands are `sudo lab-agent status`, `window`, `pause` and the
 // rest, by name. The Volunteer tickets add them here.
 var volunteerCommands = map[string]volunteerCommand{
-	"status":  showStatus,
-	"window":  windowCmd,
-	"pause":   pause,
-	"open":    open,
-	"notify":  notifyCmd,
-	"access":  accessCmd,
-	"publish": publishCmd,
-	"log":     logCmd,
-	"jobs":    jobsCmd,
-	"leave":   leaveCmd,
-	"update":  updateCmd,
+	"status":      showStatus,
+	"window":      windowCmd,
+	"pause":       pause,
+	"open":        open,
+	"notify":      notifyCmd,
+	"access":      accessCmd,
+	"publish":     publishCmd,
+	"performance": performanceCmd,
+	"log":         logCmd,
+	"jobs":        jobsCmd,
+	"leave":       leaveCmd,
+	"update":      updateCmd,
 }
 
 // IsVolunteerCommand is whether lab-agent's command line routes name here.
@@ -77,6 +78,7 @@ func showStatus(ctx context.Context, cfg *Config, sys System, args []string, out
 			fmt.Fprintf(out, "  your topic:     refused by the lab, so its Notices are dropped: %s\n", e.NoticeTopicRefused)
 		}
 		fmt.Fprintf(out, "  job notices:    %s (notify --jobs on|off)\n", map[bool]string{true: "on", false: "off"}[e.JobNotices])
+		fmt.Fprintf(out, "  reboot warning: %s (notify --reboot-warning on|off)\n", map[bool]string{true: "off", false: "on"}[e.RebootWarningOff])
 	}
 	if e.Kind != api.KindLabOwned {
 		w, _, err := loadWindow(cfg)
@@ -94,6 +96,7 @@ func showStatus(ctx context.Context, cfg *Config, sys System, args []string, out
 				pub = "on (publish on lists the deletion links)"
 			}
 			fmt.Fprintf(out, "  Publishing:     %s\n", pub)
+			fmt.Fprintf(out, "  Performance:    %s (performance on|off)\n", map[bool]string{true: "on", false: "off"}[ac.Performance])
 		}
 	}
 	if err := sys.SnapshotEligible(); err != nil {

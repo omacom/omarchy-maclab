@@ -27,6 +27,37 @@ func (a agentsLines) MTeamUnmarked(by, handle string) {
 	a.l.post(lineAgents, by+" removed the M team mark from "+handle+".")
 }
 
+// MacHandleAssigned is a Maintainer giving a Mac a handle; was is the
+// handle it had, "" for none.
+func (a agentsLines) MacHandleAssigned(by, mac, handle, was string) {
+	line := by + " made " + handle + " the handle of " + mac
+	if was != "" {
+		line += " (was " + was + ")"
+	}
+	a.l.post(lineAgents, line+".")
+}
+
+// WindowOverridden is an Admin overriding a Volunteer's Mac's weekly
+// Availability window.
+func (a agentsLines) WindowOverridden(by, mac, words string) {
+	a.l.post(lineAgents, by+" overrode the Availability window of "+mac+": "+words+".")
+}
+
+// SitePauseCleared is an Admin clearing a Volunteer's Mac's site Pause.
+func (a agentsLines) SitePauseCleared(by, mac string) {
+	a.l.post(lineAgents, by+" cleared the site Pause of "+mac+".")
+}
+
+// MacSignedIn is a person signing a Mac in from the lab, `lab sign-in`;
+// was is the handle it replaced, "" for none.
+func (a agentsLines) MacSignedIn(handle, mac, was string) {
+	line := handle + " signed " + mac + " in from the lab"
+	if was != "" {
+		line += " (its handle was " + was + ")"
+	}
+	a.l.post(lineAgents, line+".")
+}
+
 func (a agentsLines) MaintainerAdded(by, handle string) {
 	a.l.post(lineAgents, by+" made "+handle+" a Maintainer.")
 }
@@ -123,6 +154,12 @@ func (a agentsLines) NoLongerNeedsHands(key, mac string, now api.DeviceState) {
 		is = "it is " + string(now) + " now"
 	}
 	a.Recovered("needs-hands:"+key, mac+" no longer needs hands: "+is+".")
+}
+
+// IdleRecovered is an idle, offline Lab-owned Mac brought back by an
+// automatic Hard reset without first alerting "Agents".
+func (a agentsLines) IdleRecovered(mac, port string, since time.Time) {
+	a.l.post(lineAgents, mac+" was offline since "+when(since)+" and came back after an automatic Hard reset through the "+port+" port.")
 }
 
 // BackAfterRestart is the lab running again after the mini restarted, with

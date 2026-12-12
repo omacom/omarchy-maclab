@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
@@ -43,8 +44,6 @@ type myMacs struct {
 	// Terms is the banner of changed terms; nil while the terms are the
 	// ones the person accepted.
 	Terms *changedTerms
-	// Unused is the person's unused Join command, without its line.
-	Unused *lendCommand
 	// Leave is whether the person has leave to lend. Lends counts toward
 	// Cap, which is 0 for a Maintainer; AtCap leaves no room for another.
 	Leave      bool
@@ -81,11 +80,14 @@ type macCard struct {
 	// hold yet ("none" for no window).
 	Schedule, Zone, Window string
 	Rules                  []string
+	HasAlways              bool
 	Pending                string
+	Availability           *availabilityEditor
 	// PausedHere and Limited are what the site took and can give back.
 	PausedHere, Limited bool
 	AccessLevel         string
 	Publishing          bool
+	Performance         bool
 	Eligible            bool
 	Topic               string
 	// TopicRefused is why labd refuses the Volunteer's own topic.
@@ -96,11 +98,20 @@ type macCard struct {
 	// Agent is the Mac's lab-agent; LabAgent the lab's when the Mac's is
 	// older, and UpdateLine what its Volunteer runs at the Mac then.
 	Agent, LabAgent, UpdateLine string
-	Jobs                        []macJobRow
-	Reports                     []cardReport
-	Record, Audit, Exec         []recordShownLine
-	Commands                    []cardCommand
-	LeaveSentence               string
+	// AgentChange is the last change of lab-agent on the Mac and how it ended.
+	AgentChange string
+	// MacOS is its macOS side in words; MacOSLine the runner's one-time
+	// line, on the answer to Set up macOS only.
+	MacOS     string
+	MacOSLine *macOSLine
+	// MacOSWait is until when its macOS run waits for its Volunteer at
+	// the Mac, "" when it waits for nobody.
+	MacOSWait           string
+	Jobs                []macJobRow
+	Reports             []cardReport
+	Record, Audit, Exec []recordShownLine
+	Commands            []cardCommand
+	LeaveSentence       string
 }
 
 type cardHands struct {
@@ -150,8 +161,10 @@ var onlyAtTheMac = []cardCommand{
 	{"sudo lab-agent open --until 23:00", "Open now: open to the lab from this moment until that time"},
 	{"sudo lab-agent access full", "raise the Access level to Full: also commands and scripts as root (access qualification lowers it)"},
 	{"sudo lab-agent publish on", "let the lab publish this Mac's reports; it lists each one's deletion link (publish off stops it)"},
+	{"sudo lab-agent performance on", "let the lab use this Mac's window for Performance runs, at Access level Full and on AC power (performance off stops them)"},
 	{"sudo lab-agent notify --topic https://ntfy.sh/a-topic-of-yours", "send this Mac's Notices to a topic of your own"},
 	{"sudo lab-agent notify --jobs on", "a Notice when a job starts here and when it is done"},
+	{"sudo lab-agent notify --reboot-warning off", "skip the pre-reboot desktop warning and its wait for jobs here (on brings it back)"},
 	{"sudo lab-agent update", "take the lab's newest lab-agent: the lab never updates its own software here"},
 	{"sudo lab-agent leave", "leave the lab from the Mac itself, as Leave does here"},
 }
@@ -197,10 +210,7 @@ func (s *Server) myMacsOf(p Person) (*myMacs, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &myMacs{Terms: s.changedTermsFor(p), Leave: p.MayLend(), Lends: l.Count(), Cap: l.Cap, AtCap: l.Cap != 0 && len(l.Macs) >= l.Cap}
-	if l.Unused != nil {
-		m.Unused = &lendCommand{Name: l.Unused.Name, Expires: utcMinute(l.Unused.Expires)}
-	}
+	m := &myMacs{Terms: s.changedTermsFor(p), Leave: p.MayLend(), Lends: len(l.Macs), Cap: l.Cap, AtCap: l.Cap != 0 && len(l.Macs) >= l.Cap}
 	enrolled := map[string]bool{}
 	for _, name := range l.Macs {
 		if v := s.dev(name); v != nil && s.lends(v, p) == nil {
@@ -228,9 +238,16 @@ func (s *Server) myMacsOf(p Person) (*myMacs, error) {
 	return m, nil
 }
 
-// empty is whether there is nothing of the person's to show: no Mac, none
-// that left and no Join command.
-func (m *myMacs) empty() bool { return len(m.Cards) == 0 && len(m.Left) == 0 && m.Unused == nil }
+// show puts each line on its Mac's card.
+func (m *myMacs) show(lines map[string]*macOSLine) {
+	for i := range m.Cards {
+		m.Cards[i].MacOSLine = lines[m.Cards[i].Name]
+	}
+}
+
+// empty is whether there is nothing of the person's to show: no Mac and none
+// that left.
+func (m *myMacs) empty() bool { return len(m.Cards) == 0 && len(m.Left) == 0 }
 
 // macCard is the card of v for p, its Volunteer.
 func (s *Server) macCard(v *dev, p Person) macCard {
@@ -238,9 +255,11 @@ func (s *Server) macCard(v *dev, p Person) macCard {
 	d := s.view(v)
 	row := s.macRow(v, d, p, s.holdsLease(v, p))
 	c := macCard{Name: d.Name, Page: "/macs/" + url.PathEscape(d.Name), Configuration: row.Configuration, State: row.State, Reason: d.StateReason,
-		Limited: d.Limited, Publishing: d.Publish, Eligible: d.SnapshotEligible, Topic: s.macTopicURL(d.Enrollment), TopicRefused: d.NoticeTopicRefused, JobNotices: d.JobNotices,
+		Limited: d.Limited, Publishing: d.Publish, Performance: d.Performance, Eligible: d.SnapshotEligible, Topic: s.macTopicURL(d.Enrollment), TopicRefused: d.NoticeTopicRefused, JobNotices: d.JobNotices,
 		Holder: row.Holder, HolderKind: row.HolderKind, HolderClass: row.HolderClass, Until: row.Until,
-		Agent: d.Facts.AgentVersion, LabAgent: d.LabAgent, UpdateLine: agentUpdateLine(d), Commands: onlyAtTheMac, LeaveSentence: leaveSentence(d.Name)}
+		Agent: d.Facts.AgentVersion, LabAgent: d.LabAgent, UpdateLine: agentUpdateLine(d), AgentChange: agentChangeWords(d.Facts.AgentOutcome), Commands: onlyAtTheMac, LeaveSentence: leaveSentence(d.Name),
+		MacOS: macOSWords(s.macOSSide(d.Name))}
+	c.MacOSWait = s.macOSWaitWords(v, p)
 	// Until its first baseline has passed, the stage says what the Mac
 	// waits for; labd's own note then is a Maintainer's.
 	if d.Arrival != "" && d.Arrival != ArrivalReady {
@@ -264,6 +283,8 @@ func (s *Server) macCard(v *dev, p Person) macCard {
 	}
 	c.Schedule, c.Zone, c.Window, c.PausedHere = s.cardWindow(v)
 	c.Rules, c.Pending = cardRules(d.Device)
+	c.HasAlways = slices.Contains(c.Rules, "always")
+	c.Availability = availabilityEditorFor("my-"+d.Name, "/my-macs/"+url.PathEscape(d.Name)+"/window", "", "", d.Device)
 
 	jobs, err := s.store.jobs(d.Name, 1000, false)
 	if err != nil {
@@ -376,9 +397,15 @@ func (s *Server) pMyMacs(w http.ResponseWriter, r *http.Request) {
 // have them; with a refusal of one of a card's buttons, it is said above
 // them under its own status.
 func (s *Server) renderMyMacs(w http.ResponseWriter, r *http.Request, refused error) {
+	s.renderMyMacsWith(w, r, refused, nil)
+}
+
+// renderMyMacsWith is renderMyMacs with the macOS runner's lines just made,
+// by Mac, each shown on its card.
+func (s *Server) renderMyMacsWith(w http.ResponseWriter, r *http.Request, refused error, lines map[string]*macOSLine) {
 	p := leaser(r)
 	if web.MTeamUp.Allows(p.Role()) {
-		s.renderMacs(w, r, showMine, refused)
+		s.renderMacsWith(w, r, showMine, refused, lines)
 		return
 	}
 	mine, err := s.myMacsOf(p)
@@ -386,6 +413,7 @@ func (s *Server) renderMyMacs(w http.ResponseWriter, r *http.Request, refused er
 		s.pageFailed(w, err)
 		return
 	}
+	mine.show(lines)
 	// Row 2 gives My Macs to who lends a Mac. It is also there for who lent
 	// one, or has a Join command on its way to one.
 	if mine.empty() && refused == nil {

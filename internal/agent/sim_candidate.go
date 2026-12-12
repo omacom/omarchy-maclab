@@ -87,11 +87,61 @@ func (s *Sim) ResolveCandidate(ctx context.Context, a api.CandidateResolveArgs) 
 	return out, nil
 }
 
+// ResolveAdds is the simulated repositories' files for the packages: each
+// package and one it needs, "<package>-lib", as a file of its own; a
+// package the repositories lack fails.
+func (s *Sim) ResolveAdds(ctx context.Context, a api.AddsResolveArgs) (string, []api.AddsFile, error) {
+	if err := checkAdds(a.Packages); err != nil {
+		return "", nil, err
+	}
+	tmp, err := os.MkdirTemp(s.WorkDir, "adds-")
+	if err != nil {
+		return "", nil, err
+	}
+	dir := filepath.Join(tmp, "files")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", nil, err
+	}
+	for _, p := range a.Packages {
+		s.candidateOp("resolve adds " + p)
+		s.mu.Lock()
+		missing := s.repoMissing[p]
+		s.mu.Unlock()
+		if missing {
+			os.RemoveAll(tmp)
+			return "", nil, fmt.Errorf("pacman -Sw %s: error: target not found: %s", p, p)
+		}
+		for _, n := range []string{p, p + "-lib"} {
+			if err := os.WriteFile(filepath.Join(dir, n+"-1.0-1-aarch64.pkg.tar.zst"), []byte(simRepoFile(n, "1.0-1")), 0o644); err != nil {
+				return "", nil, err
+			}
+		}
+	}
+	files, err := addsFiles(dir)
+	if err != nil {
+		os.RemoveAll(tmp)
+	}
+	return dir, files, err
+}
+
 func (s *Sim) StageCandidate(ctx context.Context, job string, a api.CandidateStageArgs, fetch Fetcher) (api.CandidateStageResult, error) {
 	var res api.CandidateStageResult
-	s.candidateOp("stage " + a.Set.Name)
+	if a.Offline {
+		s.candidateOp("stage " + a.Set.Name + " offline")
+	} else {
+		s.candidateOp("stage " + a.Set.Name)
+	}
 	if len(a.Set.Packages) == 0 {
-		return res, errors.New("the set has no packages")
+		return res, stageUnchanged(errors.New("the set has no packages"))
+	}
+	s.mu.Lock()
+	behavior := s.candidateBehavior[a.Set.Name]
+	s.mu.Unlock()
+	if behavior == "stage-refused" {
+		return res, stageUnchanged(errors.New("cannot stage while job still has an active candidate; run candidate_cleanup first"))
+	}
+	if behavior == "stage-partial-fail" {
+		return res, errors.New("partial boot-loader swap failed")
 	}
 	dir := filepath.Join(s.WorkDir, "candidate-files", job)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -127,20 +177,25 @@ func (s *Sim) StageCandidate(ctx context.Context, job string, a api.CandidateSta
 		}
 	}
 	if res.BootLoader && !a.Sighting {
-		return res, errors.New("the set changes the boot loader (m1n1 or U-Boot), and this Mac has no Sighting: refused")
+		return res, stageUnchanged(errors.New("the set changes the boot loader (m1n1, aura or U-Boot), and this Mac has no Sighting: refused"))
 	}
 	s.mu.Lock()
 	if krel == "" {
 		krel = s.knownGoodLocked()
 	}
-	behavior := s.candidateBehavior[a.Set.Name]
+	behavior = s.candidateBehavior[a.Set.Name]
 	if behavior == "" {
 		behavior = "ok"
 	}
 	base := s.cmdline
 	s.mu.Unlock()
 	cmdline := testCmdline(base+" rootflags=subvol="+api.CandidateSubvolume, api.StageArgs{BootTimeoutSec: a.BootTimeoutSec, WatchdogOpenTimeoutSec: a.WatchdogOpenTimeoutSec}, job)
-	e := simEntry{krel: krel, behavior: behavior, cmdline: cmdline}
+	e := simEntry{krel: krel, behavior: behavior, cmdline: cmdline, stack: map[string]string{}}
+	for _, p := range a.Set.Packages {
+		if api.BootedPackage(p.Name) {
+			e.stack[p.Name] = p.Version
+		}
+	}
 	if behavior == "ok" || behavior == "unconfirmed" || behavior == "skipped" {
 		e.behavior = "candidate-" + behavior
 	}
@@ -183,23 +238,66 @@ func (s *Sim) CandidateResult(ctx context.Context) (api.CandidateFailure, error)
 	return api.CandidateFailure{State: api.CandidateBootFailed, Journal: "sim candidate journal: gdm: no session\n"}, nil
 }
 
+func (s *Sim) SetCandidateCleanupErr(err error) {
+	s.mu.Lock()
+	s.candidateCleanupErr = err
+	s.candidateCleanupFailCount = 0
+	s.mu.Unlock()
+}
+
+func (s *Sim) SetCandidateCleanupErrTimes(n int, err error) {
+	s.mu.Lock()
+	s.candidateCleanupErr = err
+	s.candidateCleanupFailCount = n
+	s.mu.Unlock()
+}
+
+func (s *Sim) CandidateCleanupsOnCandidate() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.candidateCleanupOnCandidate
+}
+
 func (s *Sim) CleanupCandidate(ctx context.Context, job string, keep bool) error {
 	s.candidateOp("cleanup")
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if IsCandidateBoot(s.cmdline) {
+		s.candidateCleanupOnCandidate++
+	}
+	if s.candidateCleanupErr != nil {
+		err := s.candidateCleanupErr
+		if s.candidateCleanupFailCount > 0 {
+			s.candidateCleanupFailCount--
+			if s.candidateCleanupFailCount == 0 {
+				s.candidateCleanupErr = nil
+			}
+		}
+		return err
+	}
 	delete(s.staged, job)
 	return nil
 }
 
-// BootMacOS is boot-macos-once on the simulated Mac: labd is told, and the
-// next boot is macOS, for MacOSFor, then the Mac is back on its own system.
+// BootMacOS is boot-macos-once on the simulated Mac: the next boot is
+// macOS, for MacOSFor, then the Mac is back on its own system; labd is told
+// once it is set, and a refusal puts the next boot back.
 func (s *Sim) BootMacOS(ctx context.Context, started func() error) error {
+	s.mu.Lock()
+	fails := s.BlessFails
+	if fails == nil {
+		s.macOSNext = true
+	}
+	s.mu.Unlock()
+	if fails != nil {
+		return fails
+	}
 	if err := started(); err != nil {
+		s.mu.Lock()
+		s.macOSNext = false
+		s.mu.Unlock()
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.macOSNext = true
 	return nil
 }
 

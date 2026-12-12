@@ -52,7 +52,7 @@ func pinnedIn(main *node) []pinnedElement {
 					e.Data[name] = value
 				}
 			}
-			if e.ID != "" || len(e.Data) > 0 {
+			if (e.ID != "" || len(e.Data) > 0) && !macHandleElement(e) {
 				list = append(list, e)
 			}
 			walk(c)
@@ -62,11 +62,45 @@ func pinnedIn(main *node) []pinnedElement {
 	return list
 }
 
+// macHandleElement is an element of the Mac handle, which came after the
+// old site: no page of the old site has one to compare.
+func macHandleElement(e pinnedElement) bool {
+	return e.ID == "mac-handle" || e.Data["data-label"] == "Mac handle"
+}
+
+// reMacHandleColumns are the two columns reports.csv ends with since the
+// Mac handle, which the old site's has not.
+var reMacHandleColumns = regexp.MustCompile(`,"[^"]*","[^"]*"\r\n`)
+
+// oldFieldsOnly is an export with the Mac handle's members and columns left
+// out, as the old site wrote it.
+func oldFieldsOnly(target, export string) string {
+	switch {
+	case strings.HasPrefix(target, "/api/v1/reports.csv"):
+		return reMacHandleColumns.ReplaceAllString(export, "\r\n")
+	case strings.HasPrefix(target, "/api/v1/reports.json"):
+		var body map[string]any
+		if json.Unmarshal([]byte(export), &body) != nil {
+			return export
+		}
+		list, _ := body["reports"].([]any)
+		for _, entry := range list {
+			if report, ok := entry.(map[string]any); ok {
+				delete(report, "mac_handle")
+				delete(report, "mac_handle_state")
+			}
+		}
+		out, _ := json.Marshal(body)
+		return string(out)
+	}
+	return export
+}
+
 // parityPages are the pages page_parity_test.rb asks the old site for.
 var parityPages = []string{"/", "/matrix", "/matrix?group=build", "/matrix?group=release", "/matrix?group=model&confirmed=1", "/matrix?group=build&state=works&layer=aurora",
 	"/models", "/models/j416c", "/models/j613", "/features", "/features?model=j416c", "/features/gpu", "/features/brightness",
 	"/reports", "/reports?gen=m1&confirmed=1", "/reports?runs=tester&set=edge-demo", "/reports/preview-0000000000000016", "/reports/preview-0000000000000019",
-	"/gaps", "/aurora", "/benchmarks", "/candidates", "/candidates/edge-demo", "/candidates/edge-passing", "/candidates/edge-waiting"}
+	"/gaps", "/aurora", "/candidates", "/candidates/edge-demo", "/candidates/edge-passing", "/candidates/edge-waiting"}
 
 // parityExports are the exports page_parity_test.rb asks the old site for.
 var parityExports = []string{"/api/v1/reports.json?model=j613", "/api/v1/reports.json?set=edge-demo", "/api/v1/reports.csv", "/api/v1/reports.csv?confirmed=1&runs=tester",
@@ -119,7 +153,7 @@ func TestTheExportsAreTheOldSites(t *testing.T) {
 	}
 	l := parityLab(t, dir)
 	export := func(target string) string {
-		return strings.ReplaceAll(reMade.ReplaceAllString(l.export(target), `"generated_at":"-"`), labAddress, "http://www.example.com")
+		return oldFieldsOnly(target, strings.ReplaceAll(reMade.ReplaceAllString(l.export(target), `"generated_at":"-"`), labAddress, "http://www.example.com"))
 	}
 	ours := map[string]string{}
 	for _, target := range parityExports {

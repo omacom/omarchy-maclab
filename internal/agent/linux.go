@@ -50,6 +50,8 @@ type Linux struct {
 	// the release key that line must pin; "" is the one this lab-agent pins.
 	Server     string
 	ReleaseKey string
+	stageMu    sync.Mutex // serializes Stage and cleanupKernel against overlapping commands
+	guards     guardRuns  // script tests putting back what they changed of the boot (see bootguard.go)
 }
 
 func (l *Linux) knownGoodPath() string { return filepath.Join(l.WorkDir, "known-good.json") }
@@ -93,24 +95,94 @@ func (l *Linux) Health() api.Health {
 	h.Tainted, _ = strconv.ParseInt(readTrim("/proc/sys/kernel/tainted"), 10, 64)
 	_, _, cmd := l.Identity()
 	h.JobTag = jobTag(cmd)
-	h.OnBattery = onBattery("/sys/class/power_supply")
+	h.OnBattery, h.Power = readPower("/sys/class/power_supply")
 	return h
 }
 
 // onBattery is whether the Mac has an AC adapter (a Mains power supply) and
 // it is unplugged. A Mac with none, a desktop, is never on battery.
 func onBattery(dir string) bool {
-	supplies, _ := os.ReadDir(dir)
-	mains, online := false, false
-	for _, e := range supplies {
-		p := filepath.Join(dir, e.Name())
-		if readTrim(filepath.Join(p, "type")) != "Mains" {
+	on, _ := readPower(dir)
+	return on
+}
+
+const smcBatteryName = "macsmc-battery"
+
+// pickSystemBattery chooses the Mac's own system battery among Battery
+// supplies in dir, preferring macsmc-battery and ignoring peripheral device
+// batteries (scope=Device, such as a wireless mouse or trackpad).
+func pickSystemBattery(dir string, names []string) string {
+	for _, n := range names {
+		if n == smcBatteryName {
+			return n
+		}
+	}
+	var fallback string
+	for _, n := range names {
+		scope := readTrim(filepath.Join(dir, n, "scope"))
+		if scope == "Device" {
 			continue
 		}
-		mains = true
-		online = online || readTrim(filepath.Join(p, "online")) == "1"
+		if scope == "System" {
+			return n
+		}
+		if fallback == "" {
+			fallback = n
+		}
 	}
-	return mains && !online
+	return fallback
+}
+
+// readPower reads AC and system battery telemetry from /sys/class/power_supply.
+// A desktop Mac with no system battery supply returns (false, nil).
+func readPower(dir string) (bool, *api.Power) {
+	supplies, _ := os.ReadDir(dir)
+	mains, online := false, false
+	var inputLimitUW int64
+	var batteries []string
+	for _, e := range supplies {
+		p := filepath.Join(dir, e.Name())
+		switch readTrim(filepath.Join(p, "type")) {
+		case "Mains":
+			mains = true
+			if readTrim(filepath.Join(p, "online")) == "1" {
+				online = true
+				if lim, err := strconv.ParseInt(readTrim(filepath.Join(p, "input_power_limit")), 10, 64); err == nil && lim > inputLimitUW {
+					inputLimitUW = lim
+				}
+			}
+		case "Battery":
+			batteries = append(batteries, e.Name())
+		}
+	}
+	unplugged := mains && !online
+	bat := pickSystemBattery(dir, batteries)
+	if bat == "" {
+		return unplugged, nil
+	}
+	bp := filepath.Join(dir, bat)
+	var capPtr *int
+	if v, err := strconv.Atoi(readTrim(filepath.Join(bp, "capacity"))); err == nil && v >= 0 && v <= 100 {
+		capPtr = &v
+	}
+	var powerPtr *int64
+	if v, err := strconv.ParseInt(readTrim(filepath.Join(bp, "power_now")), 10, 64); err == nil {
+		powerPtr = &v
+	} else if uV, errV := strconv.ParseInt(readTrim(filepath.Join(bp, "voltage_now")), 10, 64); errV == nil {
+		if uA, errA := strconv.ParseInt(readTrim(filepath.Join(bp, "current_now")), 10, 64); errA == nil {
+			w := (uV / 1000) * (uA / 1000) // microwatts without int64 overflow
+			powerPtr = &w
+		}
+	}
+	pw := &api.Power{
+		BatteryPercent:    capPtr,
+		BatteryPowerUW:    powerPtr,
+		InputPowerLimitUW: inputLimitUW,
+	}
+	if online && powerPtr != nil && *powerPtr < 0 && (inputLimitUW == 0 || inputLimitUW < api.UnderpoweredACUW) {
+		pw.Draining = true
+	}
+	return unplugged, pw
 }
 
 func (l *Linux) Facts() api.Facts {
@@ -175,7 +247,11 @@ func (l *Linux) Preflight() (problems, warnings []string) {
 	if note != "" {
 		warnings = append(warnings, note)
 	}
-	if why := stageRoom(b); why != "" {
+	var known string
+	if kg != nil {
+		known = kg.Kernel
+	}
+	if why := stageRoom(b, known); why != "" {
 		p = append(p, why)
 	}
 	return p, warnings
@@ -207,7 +283,9 @@ func missingTools(b bootloader) []string {
 
 // stageRoom says why test kernels have no room where they are staged, ""
 // when they have: 300 MB, or under Limine what a UKI needs on the ESP.
-func stageRoom(b bootloader) string {
+// knownGood is the Known-good kernel ("" for none), which the ESP inventory
+// never names as unneeded.
+func stageRoom(b bootloader, knownGood string) string {
 	const minFree = uint64(300 << 20)
 	var st syscall.Statfs_t
 	stage := stageDir()
@@ -228,7 +306,11 @@ func stageRoom(b bootloader) string {
 	free := st.Bavail*uint64(st.Bsize) + dirSize(stage)
 	if lim != nil {
 		// Under Limine, staging needs what writeUKIWith checks, not just the reserve.
-		return limineStageProblem(lim.ESP.Target, stage, free, uint64(st.Bsize))
+		why := limineStageProblem(lim.ESP.Target, stage, free, uint64(st.Bsize))
+		if why == "" {
+			return ""
+		}
+		return why + liveESPInventory(lim, free, uint64(st.Bsize), knownGood)
 	}
 	if free < minFree {
 		return fmt.Sprintf("less than %d MB free where test kernels are staged (%s)", minFree>>20, stage)
@@ -291,6 +373,7 @@ func (l *Linux) QuiesceBootSync() (resume func()) {
 }
 
 func (l *Linux) Reboot() error {
+	l.guards.settle(settleWait)
 	tool(nil, nil, "sync")
 	return tool(nil, nil, "systemctl", "reboot")
 }
