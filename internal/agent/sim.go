@@ -60,18 +60,22 @@ type Sim struct {
 	mu sync.Mutex
 	// bootStack is what the running boot holds of the stack besides Stack:
 	// a candidate boot's set.
-	bootStack    map[string]string
-	sleepFn      func(bool)
-	bootID       string
-	prevBootID   string
-	kernel       string
-	cmdline      string
-	noAppleWDT   bool // the running kernel was built without apple_wdt
-	alive        bool
-	armed        string
-	staged       map[string]simEntry
-	behavior     string
-	tested       bool // a test has run on this boot
+	bootStack  map[string]string
+	sleepFn    func(bool)
+	bootID     string
+	prevBootID string
+	kernel     string
+	cmdline    string
+	noAppleWDT bool // the running kernel was built without apple_wdt
+	alive      bool
+	armed      string
+	staged     map[string]simEntry
+	behavior   string
+	tested     bool // a test has run on this boot
+	lastScript struct {
+		job  string
+		test api.TestSpec
+	} // the last uploaded script run, for PutBackBoot
 	gen          int
 	kmsg         chan string
 	Boots        int
@@ -155,11 +159,16 @@ type Sim struct {
 	leftLabs  int
 
 	// Candidate boots and macOS boots; see sim_candidate.go.
-	candidateBehavior map[string]string // set name -> how its candidate boot goes
-	candidateSkipped  bool              // the last armed candidate was not booted
-	candidateOps      []string
-	repoMissing       map[string]bool // repo packages the simulated repositories lack
-	macOSNext         bool            // the next boot is macOS, once (asahi-bless --next)
+	candidateBehavior           map[string]string // set name -> how its candidate boot goes
+	candidateCleanupErr         error             // if set, CleanupCandidate returns this error
+	candidateCleanupFailCount   int               // if >0, decrement on each CleanupCandidate failure and clear candidateCleanupErr at 0
+	candidateCleanupOnCandidate int               // how many times CleanupCandidate ran on a candidate boot
+	candidateSkipped            bool              // the last armed candidate was not booted
+	candidateOps                []string
+	cleanupCalls                []string
+	cleanupErr                  error
+	repoMissing                 map[string]bool // repo packages the simulated repositories lack
+	macOSNext                   bool            // the next boot is macOS, once (asahi-bless --next)
 	// MacOSFor is how long a boot into macOS lasts before the Mac is back.
 	MacOSFor time.Duration
 	// InMacOS, when set, is called as the Mac boots into macOS, where the
@@ -171,6 +180,7 @@ type Sim struct {
 
 	testLength time.Duration    // see SetTestLength
 	testHold   chan struct{}    // see HoldTests
+	bootHold   chan struct{}    // see HoldBoots
 	inhibitors map[int][]string // held inhibitors' --what names, by token; a boot clears them
 	inhibitSeq int
 
@@ -575,16 +585,27 @@ func (s *Sim) SetInstalledObs(f func(phase, job, bootID, kernel, cmdline string)
 }
 
 func (s *Sim) Reboot() error {
+	_, err := s.RebootOn("")
+	return err
+}
+
+// RebootOn is Reboot while the Sim is still on boot ("" is any), and nothing
+// once that boot has ended: the check and the reboot are one step, so a boot
+// that comes up meanwhile is never the one rebooted.
+func (s *Sim) RebootOn(boot string) (bool, error) {
 	s.mu.Lock()
+	if boot != "" && s.bootID != boot {
+		s.mu.Unlock()
+		return false, nil
+	}
 	s.bootOps = append(s.bootOps, "reboot")
 	if s.rebootFails > 0 {
 		s.rebootFails--
 		s.mu.Unlock()
-		return errors.New("systemctl reboot: inhibited")
+		return false, errors.New("systemctl reboot: inhibited")
 	}
-	s.mu.Unlock()
-	s.boot("reboot: Restarting system")
-	return nil
+	s.bootLocked("reboot: Restarting system")
+	return true, nil
 }
 
 // OpenWatchdog fails: the Sim has no hardware watchdog.
@@ -603,6 +624,11 @@ func (s *Sim) PowerCycle() { s.boot("") }
 
 func (s *Sim) boot(last string) {
 	s.mu.Lock()
+	s.bootLocked(last)
+}
+
+// bootLocked is boot with s.mu held; it unlocks it.
+func (s *Sim) bootLocked(last string) {
 	s.alive = false
 	s.gen++
 	gen := s.gen
@@ -623,6 +649,12 @@ func (s *Sim) boot(last string) {
 	}
 	go func() {
 		s.Clock.Sleep(s.RebootDelay)
+		s.mu.Lock()
+		hold := s.bootHold
+		s.mu.Unlock()
+		if hold != nil {
+			<-hold
+		}
 		s.macOSBoot(gen)
 		s.mu.Lock()
 		if gen != s.gen {
@@ -851,6 +883,26 @@ func (s *Sim) HoldTests() (release func()) {
 	}
 }
 
+// HoldBoots keeps the Mac down in every reboot it starts until release is
+// called: a job can be canceled while the Mac is provably mid-reboot.
+func (s *Sim) HoldBoots() (release func()) {
+	hold := make(chan struct{})
+	s.mu.Lock()
+	s.bootHold = hold
+	s.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.mu.Lock()
+			if s.bootHold == hold {
+				s.bootHold = nil
+			}
+			s.mu.Unlock()
+			close(hold)
+		})
+	}
+}
+
 // InhibitSuspend takes the inhibitor the real Mac's command line takes.
 func (s *Sim) InhibitSuspend(why string) (func(), error) {
 	var what []string
@@ -895,6 +947,9 @@ func (s *Sim) RunTest(ctx context.Context, job string, t api.TestSpec, fetch Fet
 	s.mu.Lock()
 	b, length, down, hold := s.behavior, s.testLength, s.down, s.testHold
 	s.tested = true
+	if t.GuardsBoot() {
+		s.lastScript.job, s.lastScript.test = job, t
+	}
 	s.mu.Unlock()
 	if hold != nil {
 		select {
@@ -978,7 +1033,29 @@ func (s *Sim) RunTest(ctx context.Context, job string, t api.TestSpec, fetch Fet
 	if !passed {
 		code = 1
 	}
-	return api.TestResult{Name: t.Name, Passed: passed, ExitCode: code, Seconds: 0.01, Tail: "sim test " + t.Name}
+	res := api.TestResult{Name: t.Name, Passed: passed, ExitCode: code, Seconds: 0.01, Tail: "sim test " + t.Name}
+	if simChangesBoot(t) {
+		res.Boot = simBootPutBack
+	}
+	return res
+}
+
+// a script that upgraded a boot package, as the real guard tells it
+const simBootPutBack = "the script changed the Mac's boot (omarchy-mac-boot 20261121-1 to 20261129-3; 1 file under /boot): lab-agent put it back before the restore reboot"
+
+func simChangesBoot(t api.TestSpec) bool {
+	return t.GuardsBoot() && strings.Contains(t.Name, "boot-change")
+}
+
+// PutBackBoot is the real guard's answer for the last script the sim ran
+// for job, finished or stopped.
+func (s *Sim) PutBackBoot(job string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lastScript.job != job || !simChangesBoot(s.lastScript.test) {
+		return ""
+	}
+	return simBootPutBack
 }
 
 func (s *Sim) Collect(ctx context.Context, boot, outDir string) error {
@@ -1045,9 +1122,25 @@ func (s *Sim) Logs(ctx context.Context, a api.LogsArgs) (string, error) {
 	return b.String(), nil
 }
 
+func (s *Sim) CleanupCalls() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.cleanupCalls)
+}
+
+func (s *Sim) SetCleanupErr(err error) {
+	s.mu.Lock()
+	s.cleanupErr = err
+	s.mu.Unlock()
+}
+
 func (s *Sim) Cleanup(job string, all bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.cleanupCalls = append(s.cleanupCalls, fmt.Sprintf("%s:%v", job, all))
+	if s.cleanupErr != nil {
+		return s.cleanupErr
+	}
 	if all {
 		s.mesaSpecs = map[string]api.MesaSpec{}
 		s.staged = map[string]simEntry{}

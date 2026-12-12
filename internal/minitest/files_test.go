@@ -103,8 +103,8 @@ func TestNoLaunchDaemonFileHoldsASecretOrIsHomebrewsOwn(t *testing.T) {
 		}
 		want[label] = account
 	}
-	if len(want) != 11 {
-		t.Errorf("scripts/mini/lib.sh knows %d daemons, want eleven: %v", len(want), want)
+	if len(want) != 12 {
+		t.Errorf("scripts/mini/lib.sh knows %d daemons, want twelve: %v", len(want), want)
 	}
 	for label, account := range want {
 		if labels[label] != account {
@@ -119,7 +119,7 @@ func TestNoLaunchDaemonFileHoldsASecretOrIsHomebrewsOwn(t *testing.T) {
 	// The spec's table, by name.
 	for label, account := range map[string]string{
 		labdLabel: "lab", litestreamLabel: "lab", backupLabel: "lab", deadManLabel: "lab", cloudflaredLabel: "lab",
-		oobdLabel: "root", builderLabel: "root", tailscaledLabel: "root", containerLabel: "root",
+		oobdLabel: "root", builderLabel: "root", tailscaledLabel: "root", containerLabel: "root", autoDeployLabel: "root",
 	} {
 		if want[label] != account {
 			t.Errorf("scripts/mini/lib.sh has %s as %q; the spec's table says %s", label, want[label], account)

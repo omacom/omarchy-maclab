@@ -23,7 +23,7 @@ var keptUp = map[string]string{
 	tailscaledLabel:  "root",
 }
 
-var atTheirTimes = []string{backupLabel, drillLabel, deadManLabel, containerLabel}
+var atTheirTimes = []string{backupLabel, drillLabel, deadManLabel, containerLabel, autoDeployLabel}
 
 // whole is a made-up mini with everything the owner brings to the first
 // set-up: a Deployed build, labd under launchd as Deploy leaves it, a key to
@@ -48,7 +48,7 @@ func wholeMini(t *testing.T) *whole {
 	write(t, m.path("etc/hosts"), hostsBefore, 0o644)
 	m.builderBuild(tag)
 	build := m.path("usr/local/lab/builds/" + tag)
-	for _, name := range []string{"backup", "restore-drill", "dead-man"} {
+	for _, name := range []string{"backup", "restore-drill", "dead-man", "auto-deploy"} {
 		write(t, build+"/scripts/mini/"+name, "#!/bin/bash\n", 0o755)
 	}
 	write(t, build+"/bin/labd", "#!/bin/sh\n", 0o755)

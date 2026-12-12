@@ -193,6 +193,8 @@ func describe(c api.Command) string {
 		return "read the Candidate boot's journal"
 	case api.CmdCandidateCleanup:
 		return "remove the Candidate boot"
+	case api.CmdBootPutBack:
+		return "stop the canceled job's script and put back what it changed of the boot"
 	case api.CmdReboot:
 		return "reboot"
 	case api.CmdCrash:

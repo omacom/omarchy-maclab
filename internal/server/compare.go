@@ -351,19 +351,79 @@ func (r *jobRun) candidateSide(ctx context.Context, label, name string, set *api
 	r.ev("side %s: staging set %s (%d packages) as a Candidate boot", label, set.Name, len(pkgs))
 	var sr api.CandidateStageResult
 	v.mu.Lock()
+	wasDirty := v.dirty
+	wasPendingCand := v.d.PendingCandidateJob
 	v.dirty = true
-	v.mu.Unlock()
-	cleanup := func() {
-		if err := v.call(context.WithoutCancel(ctx), api.CmdCandidateCleanup, j.ID, api.CandidateCleanupArgs{}, 5*time.Minute, nil); err != nil {
-			r.ev("side %s: removing the candidate: %v", label, err)
+	var saveErr error
+	if v.d.PendingCandidateJob == "" {
+		v.d.PendingCandidateJob = j.ID
+		if saveErr = v.storeLocked(); saveErr != nil {
+			v.d.PendingCandidateJob = wasPendingCand
+			v.dirty = wasDirty
 		}
 	}
+	v.mu.Unlock()
+	if saveErr != nil {
+		r.skipRestore = true
+		return fail(api.OutcomeInfra, "saving candidate cleanup owner before staging set "+set.Name+": "+saveErr.Error())
+	}
+	r.skipRestore = false
+	cleanup := func() error {
+		d := v.snapshot()
+		if d.Health.JobTag != "" || d.BootID == "" {
+			return nil
+		}
+		if err := v.callNoteOn(context.WithoutCancel(ctx), d.BootID, api.CmdCandidateCleanup, j.ID, api.CandidateCleanupArgs{}, 5*time.Minute, nil, nil); err != nil {
+			r.ev("side %s: removing the candidate: %v", label, err)
+			return err
+		}
+		r.candidateCleanupPending = false
+		r.candidateBootLoader = false
+		v.mu.Lock()
+		if v.d.PendingCandidateJob == j.ID {
+			v.d.PendingCandidateJob = ""
+			v.saveLocked()
+		}
+		v.mu.Unlock()
+		return nil
+	}
 	if err := v.call(ctx, api.CmdCandidateStage, j.ID, args, r.s.cfg.StageTimeout+15*time.Minute, &sr); err != nil {
-		cleanup()
-		if errors.Is(err, errWindowClosed) {
+		var cerr error
+		if errors.Is(err, errStageUnchanged) {
+			v.mu.Lock()
+			v.dirty = wasDirty
+			if v.d.PendingCandidateJob == j.ID {
+				v.d.PendingCandidateJob = wasPendingCand
+				v.saveLocked()
+			}
+			v.mu.Unlock()
+			r.skipRestore = true
+		} else {
+			r.candidateCleanupPending = true
+			cerr = cleanup()
+		}
+		if cerr != nil {
+			r.bootLoaderRestoreFailed = true
+			return fail(api.OutcomeInfra, "staging set "+set.Name+": "+strings.TrimPrefix(err.Error(), api.CmdCandidateStage+": ")+"; removing the candidate failed: "+cerr.Error())
+		}
+		switch {
+		case errors.Is(err, errWindowClosed):
 			return fail(windowCut("while staging set " + set.Name))
+		case errors.Is(err, errAccessLevel):
+			return fail(accessCut("while staging set " + set.Name))
 		}
 		return fail(api.OutcomeStageFailed, "staging set "+set.Name+": "+strings.TrimPrefix(err.Error(), api.CmdCandidateStage+": "))
+	}
+	r.candidateCleanupPending = true
+	r.candidateBootLoader = sr.BootLoader
+	appendCleanup := func(why string, cerr error) string {
+		if cerr == nil {
+			return why
+		}
+		if sr.BootLoader {
+			return why + "; restoring the boot loader failed: " + cerr.Error()
+		}
+		return why + "; removing the candidate failed: " + cerr.Error()
 	}
 	r.ev("side %s: staged as boot entry %s (kernel %s)", label, sr.Entry, sr.KernelRelease)
 
@@ -381,14 +441,20 @@ func (r *jobRun) candidateSide(ctx context.Context, label, name string, set *api
 		if ctx.Err() == nil {
 			r.armedBoot = ""
 		}
-		cleanup()
+		cerr := cleanup()
+		if cerr != nil && sr.BootLoader {
+			r.bootLoaderRestoreFailed = true
+			return fail(api.OutcomeInfra, appendCleanup("arming the Candidate boot failed: "+err.Error(), cerr))
+		}
 		switch {
 		case errors.Is(err, errWindowClosed):
-			return fail(windowCut("before the Candidate boot (" + err.Error() + ")"))
+			o, why := windowCut("before the Candidate boot (" + err.Error() + ")")
+			return fail(o, appendCleanup(why, cerr))
 		case errors.Is(err, errAccessLevel):
-			return fail(accessCut("before the Candidate boot (" + err.Error() + ")"))
+			o, why := accessCut("before the Candidate boot (" + err.Error() + ")")
+			return fail(o, appendCleanup(why, cerr))
 		}
-		return fail(api.OutcomeInfra, "arming the Candidate boot failed: "+err.Error())
+		return fail(api.OutcomeInfra, appendCleanup("arming the Candidate boot failed: "+err.Error(), cerr))
 	}
 	r.ev("side %s: one-shot armed, rebooting into the candidate", label)
 	steps, ok, _, err := v.waitBack(ctx, oldBoot, t0, t0.Add(r.s.cfg.RebootGrace), r.boot, r.selfRecovery())
@@ -438,15 +504,22 @@ func (r *jobRun) candidateSide(ctx context.Context, label, name string, set *api
 			if v.snapshot().State != api.StateNeedsHands {
 				r.restore(context.WithoutCancel(ctx))
 			}
-			cleanup()
-			return fail(o, why)
+			cerr := cleanup()
+			if cerr != nil && sr.BootLoader {
+				r.bootLoaderRestoreFailed = true
+				return fail(api.OutcomeInfra, appendCleanup(why, cerr))
+			}
+			return fail(o, appendCleanup(why, cerr))
 		}
 	} else {
 		side.Boot = api.CandidateBootFailed
 	}
 	if err := r.restore(ctx); err != nil {
-		cleanup()
-		return fail(api.OutcomeInfra, "back to the known-good system: "+err.Error())
+		cerr := cleanup()
+		if cerr != nil && sr.BootLoader {
+			r.bootLoaderRestoreFailed = true
+		}
+		return fail(api.OutcomeInfra, appendCleanup("back to the known-good system: "+err.Error(), cerr))
 	}
 	var f api.CandidateFailure
 	if !confirmed {
@@ -460,19 +533,28 @@ func (r *jobRun) candidateSide(ctx context.Context, label, name string, set *api
 			}
 		}
 	}
-	cleanup()
+	cerr := cleanup()
+	if cerr != nil {
+		if sr.BootLoader {
+			r.bootLoaderRestoreFailed = true
+			return fail(api.OutcomeInfra, "restoring the boot loader after set "+set.Name+" failed: "+cerr.Error())
+		}
+		if confirmed {
+			return fail(api.OutcomeInfra, "removing the candidate for set "+set.Name+" failed: "+cerr.Error())
+		}
+	}
 	switch {
 	case confirmed:
 		return run
 	case f.NotBooted:
 		side.Boot = api.CandidateNotBooted
-		return fail(api.OutcomeBootFailed, "set "+set.Name+": the candidate entry was not booted: the Mac came back on its known-good system "+
-			"and the candidate never ran (its journal is empty and it noted no Lab boot)")
+		return fail(api.OutcomeBootFailed, appendCleanup("set "+set.Name+": the candidate entry was not booted: the Mac came back on its known-good system "+
+			"and the candidate never ran (its journal is empty and it noted no Lab boot)", cerr))
 	case f.Deadline != "":
-		return fail(api.OutcomeBootFailed, "set "+set.Name+" did not boot to a confirmed candidate (desktop up, no failed units): "+
-			"the candidate's early unit rebooted it at its "+f.Deadline.String()+" deadline: "+api.CandidateBootFailed)
+		return fail(api.OutcomeBootFailed, appendCleanup("set "+set.Name+" did not boot to a confirmed candidate (desktop up, no failed units): "+
+			"the candidate's early unit rebooted it at its "+f.Deadline.String()+" deadline: "+api.CandidateBootFailed, cerr))
 	}
-	return fail(api.OutcomeBootFailed, "set "+set.Name+" did not boot to a confirmed candidate (desktop up, no failed units) in time: "+api.CandidateBootFailed)
+	return fail(api.OutcomeBootFailed, appendCleanup("set "+set.Name+" did not boot to a confirmed candidate (desktop up, no failed units) in time: "+api.CandidateBootFailed, cerr))
 }
 
 // resolveSet is every package of the set as a file with its sha256: a

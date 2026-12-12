@@ -623,6 +623,7 @@ func (l *Linux) removeJobIn(stage, job string) error {
 }
 
 func (l *Linux) Cleanup(job string, all bool) (err error) {
+	l.guards.settle(settleWait)
 	defer flushed(&err)
 	return cleanupAfterMesa(l.cleanupMesa(job, all), func() error { return l.cleanupKernel(job, all) })
 }
@@ -656,12 +657,17 @@ func (l *Linux) cleanupKernel(job string, all bool) error {
 	} else if job != "" {
 		jobs = []string{job}
 	}
+	espChanged := all
 	for _, j := range jobs {
 		if j == current {
 			continue // still running on it
 		}
 		if g.armed() == entryPrefix+j {
 			g.disarm()
+			espChanged = true
+		}
+		if _, err := os.Lstat(filepath.Join(stage, j)); !errors.Is(err, os.ErrNotExist) {
+			espChanged = true
 		}
 		l.removeJobIn(stage, j)
 	}
@@ -673,6 +679,24 @@ func (l *Linux) cleanupKernel(job string, all bool) error {
 	}
 	if gr, ok := g.(*grubLayout); ok {
 		return gr.writeEntriesFrom(stage)
+	}
+	if !espChanged {
+		if lim, ok := g.(*limineLayout); ok {
+			for _, j := range jobs {
+				if j == current {
+					continue
+				}
+				if has, err := lim.hasEntry(j); err != nil || has {
+					espChanged = true
+					break
+				}
+			}
+		} else {
+			espChanged = true
+		}
+	}
+	if !espChanged {
+		return nil
 	}
 	return g.writeEntries()
 }

@@ -416,6 +416,7 @@ func dispatch(ctx context.Context, c *client.Client, cmd string, args []string) 
 			fmt.Printf("Run this in a terminal on the Mac, as yourself; it checks the Mac, shows the lab's terms, and joins once you type yes:\n\n  %s\n\n", t.JoinCommand)
 		}
 		fmt.Printf("Cancel it unused: lab enroll %s --revoke. Then: lab baseline %s\n", pos[0], pos[0])
+		fmt.Printf("Cable it to a port of the lab server. If lab oob %s says it is not sighted once it joins, prove its port: lab reset %s --prove left|middle|right\n", pos[0], pos[0])
 		return nil
 
 	case "device":
@@ -1324,6 +1325,9 @@ func showDevices(ctx context.Context, c *client.Client) error {
 			fmt.Printf("%s is %s, so its runs are Community runs\n", d.Name, d.SignIn)
 		}
 	}
+	if line := unsightedLine(devs); line != "" {
+		fmt.Println(line)
+	}
 	for _, d := range devs {
 		if d.Action != nil {
 			fmt.Printf("\n>>> %s\n%s\n", strings.ToUpper(d.Action.Title), indent(d.Action.Text()))
@@ -1399,6 +1403,26 @@ func newerRelease(out io.Writer, labRelease, address string) {
 	if api.ReleaseOlder(version, labRelease) {
 		fmt.Fprintf(out, "Omarchy Mac Lab runs a newer release, %s. Update lab: curl -fsSL %s/install/lab | bash\n", labRelease, address)
 	}
+}
+
+// unsightedLine asks for a Sighting of every Lab-owned Mac a cable could be
+// the one of: with none, a job's restore that does not come back gets no
+// Hard reset. "" when there is none to ask for.
+func unsightedLine(devs []client.Device) string {
+	var names []string
+	for _, d := range devs {
+		if d.Cable != nil && d.Cable.State == api.CableNotSighted && !d.IsVolunteer() && d.State != api.StateLeft {
+			names = append(names, d.Name)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	which := "its port"
+	if len(names) > 1 {
+		which = "each port"
+	}
+	return fmt.Sprintf("No Sighting of %s: a job's restore that does not come back needs hands. Prove %s: lab reset <mac> --prove left|middle|right", strings.Join(names, ", "), which)
 }
 
 // cableWord is a Mac's cable in the fleet's table: sighted, not sighted or

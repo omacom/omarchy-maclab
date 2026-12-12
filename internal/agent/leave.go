@@ -35,16 +35,25 @@ type leaveLayout struct {
 	LimineConf string   // limine.conf with the lab's marked block ("" if the Mac boots GRUB)
 	Stage      string   // where staged UKIs / entries live
 	GrubDir    string   // /boot/grub ("" if the Mac boots Limine)
-	GrubEnv    string   // the lab's one-shot env file on the ESP
-	WorkDir    string   // the lab's records under it go; the Audit log and Access level stay
+	GrubEnv               string                      // the lab's one-shot env file on the ESP
+	M1N1Dir               string                      // <esp>/m1n1 for restoring swapped candidate boot files
+	WorkDir               string                      // the lab's records under it go; the Audit log and Access level stay
+	Cmdline               string                      // running boot's kernel cmdline (to detect Candidate boot)
+	KnownGoodWorkDir      string                      // work directory on Known-good (@) when booted on a Candidate
+	DeleteCandidateSubvol func(context.Context) error // removes @lab-candidate when candidate.json is cleaned on Known-good
 }
 
 // leavePlan is what leaving does to a Mac.
 type leavePlan struct {
-	Remove  []string          // files and directories deleted
-	Disable []string          // systemd units stopped and disabled
-	Rewrite map[string]string // path -> its new whole content (the file keeps everything that is not the lab's)
-	ByHand  []string          // what is left for the Volunteer to remove
+	Remove                []string                    // files and directories deleted
+	Disable               []string                    // systemd units stopped and disabled
+	Rewrite               map[string]string           // path -> its new whole content (the file keeps everything that is not the lab's)
+	ByHand                []string                    // what is left for the Volunteer to remove
+	WorkDir               string                      // mounted root's work directory (where leaveMac wrote left.json)
+	CandidateWorkDir      string                      // Known-good work directory holding candidate.json and directory lock
+	M1N1Dir               string                      // <esp>/m1n1 when candidate boot loader restoration is required
+	Cmdline               string                      // running boot's kernel cmdline
+	DeleteCandidateSubvol func(context.Context) error // removes @lab-candidate when candidate.json is cleaned on Known-good
 }
 
 const (
@@ -80,6 +89,9 @@ func defaultLeaveLayout() leaveLayout {
 	case *grubLayout:
 		l.GrubDir, l.GrubEnv = b.Dir, b.EnvFile
 	}
+	if esp, err := findESP(); err == nil {
+		l.M1N1Dir = filepath.Join(esp.Target, "m1n1")
+	}
 	return l
 }
 
@@ -100,6 +112,35 @@ func leaveCleanup(l leaveLayout) (leavePlan, error) {
 	remove(l.Units...)
 	remove(l.DropIns...)
 	remove(l.Config, l.Stage)
+	p.WorkDir = l.WorkDir
+	p.M1N1Dir = l.M1N1Dir
+	p.Cmdline = l.Cmdline
+	p.DeleteCandidateSubvol = l.DeleteCandidateSubvol
+	candWorkDir := l.WorkDir
+	if IsCandidateBoot(l.Cmdline) {
+		if l.KnownGoodWorkDir == "" {
+			return p, errors.New("cannot leave from a candidate boot without Known-good work directory")
+		}
+		if fi, err := os.Stat(l.KnownGoodWorkDir); err != nil || !fi.IsDir() {
+			return p, fmt.Errorf("cannot leave from a candidate boot: Known-good work directory %s is not accessible", l.KnownGoodWorkDir)
+		}
+		candWorkDir = l.KnownGoodWorkDir
+	}
+	p.CandidateWorkDir = candWorkDir
+	if candWorkDir != "" {
+		statePath := filepath.Join(candWorkDir, candidateState)
+		if data, err := os.ReadFile(statePath); err == nil {
+			var rec candidateRecord
+			if uerr := json.Unmarshal(data, &rec); uerr != nil || rec.Job == "" {
+				return p, fmt.Errorf("cannot leave while %s is unreadable or incomplete", statePath)
+			}
+			if rec.BootLoader && l.M1N1Dir == "" {
+				return p, fmt.Errorf("cannot leave while candidate job %s has an active boot loader swap and ESP m1n1 directory is unknown", rec.Job)
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return p, fmt.Errorf("reading %s: %w", statePath, err)
+		}
+	}
 	if l.WorkDir != "" {
 		remove(filepath.Join(l.WorkDir, "known-good.json"), filepath.Join(l.WorkDir, "known-good.json.prev"), filepath.Join(l.WorkDir, labBootDir),
 			filepath.Join(l.WorkDir, attemptFile), filepath.Join(l.WorkDir, outcomeFile), filepath.Join(l.WorkDir, lockFile), filepath.Join(l.WorkDir, filepath.Base(prevPath)), filepath.Join(l.WorkDir, serverFile))
@@ -153,6 +194,70 @@ func leftByHand(workDir string) []string {
 // keepAgent leaves lab-agent's unit in place, for when labd has not yet been
 // told: it tells labd at the next chance and then finishes leaving.
 func (p leavePlan) apply(keepAgent bool) error {
+	if IsCandidateBoot(p.Cmdline) {
+		if p.CandidateWorkDir == "" {
+			return errors.New("cannot leave from a candidate boot without Known-good work directory")
+		}
+		if fi, err := os.Stat(p.CandidateWorkDir); err != nil || !fi.IsDir() {
+			return fmt.Errorf("cannot leave from a candidate boot: Known-good work directory %s is not accessible", p.CandidateWorkDir)
+		}
+	}
+	if p.CandidateWorkDir != "" && exists(p.CandidateWorkDir) {
+		unlock, err := lockCandidateDir(context.Background(), p.CandidateWorkDir)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		// On a Candidate boot, persist left.json and any Candidate-boot Audit
+		// entries onto Known-good (@) BEFORE attempting ESP restoration or
+		// rebooting so that even if restoration fails (or after labd already
+		// accepted the leave), Known-good enters Farewell on boot and retains
+		// the Maintainer's Audit entries after @lab-candidate is deleted.
+		if IsCandidateBoot(p.Cmdline) && p.WorkDir != "" && p.WorkDir != p.CandidateWorkDir {
+			if err := mirrorLeaveStateToKnownGood(p.WorkDir, p.CandidateWorkDir); err != nil {
+				return err
+			}
+		}
+		// Derive the restore/cleanup decision strictly from the locked read of
+		// candidate.json so a cleanup that completed before we took the lock
+		// never causes an obsolete backup to overwrite a newer live image.
+		statePath := filepath.Join(p.CandidateWorkDir, candidateState)
+		data, err := os.ReadFile(statePath)
+		hasState := false
+		if err == nil {
+			hasState = true
+			var rec candidateRecord
+			if uerr := json.Unmarshal(data, &rec); uerr != nil || rec.Job == "" {
+				return fmt.Errorf("cannot leave while %s is unreadable or incomplete", statePath)
+			}
+			if rec.BootLoader {
+				if p.M1N1Dir == "" {
+					return fmt.Errorf("cannot leave while candidate job %s has an active boot loader swap and ESP m1n1 directory is unknown", rec.Job)
+				}
+				h := &candidateHost{M1N1Dir: p.M1N1Dir, WorkDir: p.CandidateWorkDir}
+				if rerr := h.restoreBootLoader(rec.BootCtxr); rerr != nil {
+					return rerr
+				}
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("reading %s: %w", statePath, err)
+		}
+		// Always delete any @lab-candidate snapshot on Known-good leave (even
+		// if an interrupted stage created the snapshot before writing candidate.json).
+		if !IsCandidateBoot(p.Cmdline) && p.DeleteCandidateSubvol != nil {
+			if derr := p.DeleteCandidateSubvol(context.Background()); derr != nil {
+				return derr
+			}
+		}
+		if hasState {
+			if rerr := os.Remove(statePath); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+				return rerr
+			}
+			if serr := syncFile(filepath.Dir(statePath)); serr != nil {
+				return serr
+			}
+		}
+	}
 	for _, u := range p.Disable {
 		if u != "lab-agent.service" {
 			exec.Command("systemctl", "disable", "--now", u).Run()
@@ -197,13 +302,193 @@ func rewriteBootFile(path, content string) error {
 	return writeSynced(path, []byte(content))
 }
 
+// mirrorLeaveStateToKnownGood durably copies left.json and appends any new
+// Candidate-boot audit.log entries from srcWorkDir onto Known-good's dstWorkDir.
+func mirrorLeaveStateToKnownGood(srcWorkDir, dstWorkDir string) error {
+	if srcWorkDir == "" || dstWorkDir == "" || srcWorkDir == dstWorkDir {
+		return nil
+	}
+	if err := mergeAuditLog(srcWorkDir, dstWorkDir); err != nil {
+		return fmt.Errorf("merging Audit log onto Known-good: %w", err)
+	}
+	srcLeft := filepath.Join(srcWorkDir, leftFile)
+	if _, lerr := os.Lstat(srcLeft); lerr == nil {
+		dstLeft := filepath.Join(dstWorkDir, leftFile)
+		if cerr := (&candidateHost{}).copyFileSync(srcLeft, dstLeft, leftFile); cerr != nil {
+			return fmt.Errorf("recording departure on Known-good: %w", cerr)
+		}
+	} else if !errors.Is(lerr, os.ErrNotExist) {
+		return fmt.Errorf("checking %s: %w", srcLeft, lerr)
+	}
+	return nil
+}
+
+// mergeAuditLog appends any JSON lines present in srcWorkDir/audit.log that
+// are not already present in dstWorkDir/audit.log, preserving Known-good's
+// existing Audit log while keeping entries written during a Candidate boot.
+func mergeAuditLog(srcWorkDir, dstWorkDir string) error {
+	srcPath := filepath.Join(srcWorkDir, auditFile)
+	srcData, err := os.ReadFile(srcPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	dstPath := filepath.Join(dstWorkDir, auditFile)
+	seen := map[string]bool{}
+	var dstData []byte
+	if d, err := os.ReadFile(dstPath); err == nil {
+		dstData = d
+		for line := range strings.SplitSeq(string(dstData), "\n") {
+			if t := strings.TrimSpace(line); t != "" {
+				seen[t] = true
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	var toAppend []byte
+	if len(dstData) > 0 && dstData[len(dstData)-1] != '\n' {
+		toAppend = append(toAppend, '\n')
+	}
+	for line := range strings.SplitSeq(string(srcData), "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" || seen[t] {
+			continue
+		}
+		seen[t] = true
+		toAppend = append(toAppend, t...)
+		toAppend = append(toAppend, '\n')
+	}
+	if len(toAppend) == 0 || (len(toAppend) == 1 && toAppend[0] == '\n') {
+		return nil
+	}
+	if err := refuseSymlink(dstPath, auditFile); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(toAppend)
+	if serr := f.Sync(); err == nil {
+		err = serr
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return syncFile(dstWorkDir)
+}
+
+type knownGoodLeaver interface {
+	RecordLeaveOnKnownGood(workDir string, rec *left) error
+}
+
+// RecordLeaveOnKnownGood persists the departure record and Candidate-boot
+// Audit log entries onto Known-good (@) before notifying labd or restoring the
+// ESP, so Known-good always enters Farewell after reboot even if restoration fails.
+func (l *Linux) RecordLeaveOnKnownGood(srcWorkDir string, rec *left) error {
+	work := srcWorkDir
+	if work == "" {
+		work = l.WorkDir
+	}
+	if work == "" {
+		work = "/var/lib/maclab"
+	}
+	root, err := findMount("/")
+	if err != nil {
+		return fmt.Errorf("locating root mount: %w", err)
+	}
+	if root.FSType != "btrfs" {
+		return fmt.Errorf("/ is %s, not btrfs", root.FSType)
+	}
+	runCmd := func(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, name, args...)
+		cmd.Env = env
+		return combinedGroup(cmd)
+	}
+	h := &candidateHost{Run: runCmd, Top: "/run/maclab-candidate", RootSource: root.Source}
+	umount, err := h.mountTop(context.Background())
+	if err != nil {
+		return fmt.Errorf("mounting Known-good root: %w", err)
+	}
+	defer umount()
+	kgWorkDir := filepath.Join(h.Top, "@", strings.TrimPrefix(work, "/"))
+	if fi, err := os.Stat(kgWorkDir); err != nil || !fi.IsDir() {
+		return fmt.Errorf("Known-good work directory %s is not accessible", kgWorkDir)
+	}
+	unlock, err := lockCandidateDir(context.Background(), kgWorkDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := mergeAuditLog(work, kgWorkDir); err != nil {
+		return fmt.Errorf("merging Audit log onto Known-good: %w", err)
+	}
+	return (&candidateHost{}).writeJSONAtomicSync(filepath.Join(kgWorkDir, leftFile), rec)
+}
+
 // LeaveLab removes the lab from this Mac (see leaveCleanup). keepAgent keeps
 // lab-agent itself until labd has been told.
 func (l *Linux) LeaveLab(keepAgent bool) error {
 	if b, err := detectBootloader(); err == nil {
 		b.disarm() // no lab entry may be left armed to boot
 	}
-	p, err := leaveCleanup(defaultLeaveLayout())
+	layout := defaultLeaveLayout()
+	if l.WorkDir != "" {
+		layout.WorkDir = l.WorkDir
+	}
+	_, _, cmdline := l.Identity()
+	layout.Cmdline = cmdline
+	runCmd := func(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, name, args...)
+		cmd.Env = env
+		return combinedGroup(cmd)
+	}
+	if IsCandidateBoot(cmdline) {
+		root, err := findMount("/")
+		if err != nil {
+			return fmt.Errorf("leaving from candidate boot: locating root mount: %w", err)
+		}
+		if root.FSType != "btrfs" {
+			return fmt.Errorf("leaving from candidate boot: / is %s, not btrfs", root.FSType)
+		}
+		h := &candidateHost{Run: runCmd, Top: "/run/maclab-candidate", RootSource: root.Source}
+		umount, err := h.mountTop(context.Background())
+		if err != nil {
+			return fmt.Errorf("leaving from candidate boot: mounting Known-good root: %w", err)
+		}
+		defer umount()
+		layout.KnownGoodWorkDir = filepath.Join(h.Top, "@", strings.TrimPrefix(layout.WorkDir, "/"))
+	} else {
+		layout.DeleteCandidateSubvol = func(ctx context.Context) error {
+			root, err := findMount("/")
+			if err != nil || root.FSType != "btrfs" {
+				return err
+			}
+			h := &candidateHost{Run: runCmd, Top: "/run/maclab-candidate", RootSource: root.Source}
+			umount, err := h.mountTop(ctx)
+			if err != nil {
+				return err
+			}
+			defer umount()
+			if _, err := os.Stat(h.cand()); err == nil {
+				return h.run(ctx, nil, "btrfs", "subvolume", "delete", h.cand())
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			return nil
+		}
+	}
+	p, err := leaveCleanup(layout)
 	if err != nil {
 		return err
 	}
@@ -309,13 +594,38 @@ func (r *left) tellLabd(ctx context.Context) bool {
 // until it can, and then removes lab-agent itself. Nothing to do when this
 // Mac has not left.
 func finishLeaving(ctx context.Context, c Clock, workDir string, sys System, logf func(string, ...any)) error {
+	cleanedLocal := false
+	_, _, cmdline := sys.Identity()
+	onCandidate := IsCandidateBoot(cmdline)
 	for {
 		r, err := readLeft(workDir)
 		if err != nil || r == nil {
 			return err
 		}
+		if onCandidate {
+			if kg, ok := sys.(knownGoodLeaver); ok {
+				if err := kg.RecordLeaveOnKnownGood(workDir, r); err != nil {
+					return fmt.Errorf("recording departure on Known-good: %w", err)
+				}
+			}
+		}
 		if !r.Told {
 			if !r.tellLabd(ctx) {
+				if !cleanedLocal {
+					// Perform local cleanup immediately while offline (keeping
+					// lab-agent enabled and left.json intact so it can still
+					// notify labd once the network returns).
+					if lerr := sys.LeaveLab(true); lerr != nil {
+						logf("leaving: local cleanup while offline: %v", lerr)
+					} else {
+						cleanedLocal = true
+						if _, _, curCmd := sys.Identity(); IsLabBoot(curCmd) {
+							if rerr := sys.Reboot(); rerr != nil {
+								logf("leaving: rebooting off Lab boot: %v", rerr)
+							}
+						}
+					}
+				}
 				logf("this Mac has left the lab; labd has not been told yet, trying again")
 				select {
 				case <-ctx.Done():
@@ -328,8 +638,19 @@ func finishLeaving(ctx context.Context, c Clock, workDir string, sys System, log
 			if err := writeLeft(workDir, r); err != nil {
 				return err
 			}
+			if onCandidate {
+				if kg, ok := sys.(knownGoodLeaver); ok {
+					_ = kg.RecordLeaveOnKnownGood(workDir, r)
+				}
+			}
 		}
-		return sys.LeaveLab(false)
+		if err := sys.LeaveLab(false); err != nil {
+			return err
+		}
+		if IsLabBoot(cmdline) {
+			return sys.Reboot()
+		}
+		return nil
 	}
 }
 
@@ -337,17 +658,31 @@ func finishLeaving(ctx context.Context, c Clock, workDir string, sys System, log
 // left, telling labd if it can, removing the lab, and the way back to the
 // Mac's own system from a Lab boot. rec.Told says labd already knows.
 func leaveMac(ctx context.Context, cfg *Config, sys System, rec *left) error {
+	_, _, cmdline := sys.Identity()
+	onCandidate := IsCandidateBoot(cmdline)
+	if onCandidate {
+		if kg, ok := sys.(knownGoodLeaver); ok {
+			if err := kg.RecordLeaveOnKnownGood(cfg.workDir(), rec); err != nil {
+				return fmt.Errorf("lab-agent could not record that this Mac left on Known-good: %w", err)
+			}
+		}
+	}
 	if err := writeLeft(cfg.workDir(), rec); err != nil {
 		return fmt.Errorf("lab-agent could not record that this Mac left: %w", err)
 	}
 	if !rec.Told && rec.tellLabd(ctx) {
 		rec.Told, rec.Secret = true, ""
 		writeLeft(cfg.workDir(), rec)
+		if onCandidate {
+			if kg, ok := sys.(knownGoodLeaver); ok {
+				_ = kg.RecordLeaveOnKnownGood(cfg.workDir(), rec)
+			}
+		}
 	}
 	err := sys.LeaveLab(!rec.Told)
-	if _, _, cmdline := sys.Identity(); IsLabBoot(cmdline) {
-		if rerr := sys.Reboot(); err == nil {
-			err = rerr
+	if err == nil {
+		if IsLabBoot(cmdline) {
+			err = sys.Reboot()
 		}
 	}
 	return err

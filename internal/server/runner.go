@@ -33,6 +33,10 @@ type jobRun struct {
 	testStarted time.Time
 	testLimit   time.Duration
 	serial0     int64
+	// cutScript: the job was canceled during an uploaded script, which
+	// lab-agent puts back what it changed of the boot after, before the
+	// restore reboot it holds until then.
+	cutScript bool
 
 	bootID   string // the test kernel's boot, once it is up
 	bootedAt time.Time
@@ -40,8 +44,12 @@ type jobRun struct {
 	armedBoot string    // the boot that was running when this job armed its one-shot and rebooted
 	armedAt   time.Time // when it did
 
-	mesaManifest string
-	ir           *installedRun // installed-kernel jobs only
+	mesaManifest            string
+	ir                      *installedRun // installed-kernel jobs only
+	skipRestore             bool          // confirmed unchanged refusal: skip finalizer restore/cleanup
+	candidateCleanupPending bool          // candidate staged and not yet cleaned up after cancel/reboot
+	candidateBootLoader     bool          // candidate swapped the boot loader
+	bootLoaderRestoreFailed bool          // restoring/cleaning up a candidate failed; cancel must not hide it
 
 	omtRef           []byte // a known-good run's omarchy-m-test reference, written only if the job passes
 	dmesgBaseline    []byte // a baseline's dmesg-errors.txt, written only if the baseline passes
@@ -116,27 +124,62 @@ func (s *Server) deviceLoop(v *dev) {
 			// it; and one under way keeps lab agent-update off (cleaning).
 			// One whose result labd stopped waiting for may still run there:
 			// it holds cleaning until the agent says it ended (heartbeat).
-			need := !v.cleanupAway && v.dirty && !v.termsWait && v.updating == nil && v.aliveLocked() && (v.d.State == api.StateReady || v.d.State == api.StateNew)
+			need := !v.cleanupAway && (v.dirty || v.d.PendingCandidateJob != "") && !v.termsWait && v.updating == nil && v.aliveLocked() && (v.d.State == api.StateReady || v.d.State == api.StateNew)
+			candJob := ""
+			if need {
+				candJob = v.d.PendingCandidateJob
+			}
 			if !v.cleanupAway {
 				v.cleaning, v.cleanupCmd = need, ""
 			}
 			wait := cmp.Or(v.cleanupWait, 2*time.Minute)
 			v.mu.Unlock()
 			if need {
-				err := v.call(s.ctx, api.CmdCleanup, "", api.CleanupArgs{All: true}, wait, nil)
+				var candErr, genErr, lastErr error
+				candInFlight := false
+				if candJob != "" {
+					if d := v.snapshot(); d.Health.JobTag == "" && d.BootID != "" {
+						candErr = v.callNoteOn(s.ctx, d.BootID, api.CmdCandidateCleanup, candJob, api.CandidateCleanupArgs{}, wait, nil, nil)
+						lastErr = candErr
+						if candErr == nil {
+							v.mu.Lock()
+							if v.d.PendingCandidateJob == candJob {
+								v.d.PendingCandidateJob = ""
+								v.saveLocked()
+							}
+							v.cleanupCmd = ""
+							v.mu.Unlock()
+						} else {
+							var candSaid agentError
+							v.mu.Lock()
+							candInFlight = !errors.As(candErr, &candSaid) && v.cleanupCmd != ""
+							if !candInFlight {
+								v.cleanupCmd = ""
+							}
+							v.mu.Unlock()
+						}
+					} else {
+						candErr = errors.New("still on candidate boot")
+					}
+				}
+				if !candInFlight {
+					genErr = v.call(s.ctx, api.CmdCleanup, "", api.CleanupArgs{All: true}, wait, nil)
+					lastErr = genErr
+				}
 				var said agentError
 				v.mu.Lock()
-				if err == nil || errors.As(err, &said) || v.cleanupCmd == "" {
+				if lastErr == nil || errors.As(lastErr, &said) || v.cleanupCmd == "" {
 					v.cleaning, v.cleanupCmd = false, ""
 				} else {
 					v.cleanupAway = true
 				}
-				if err == nil {
+				clean := candErr == nil && genErr == nil && v.d.PendingCandidateJob == ""
+				if clean {
 					v.dirty = false
 				}
 				name := v.d.Name
 				v.mu.Unlock()
-				if err == nil {
+				if clean {
 					s.log.Printf("%s: removed leftover lab kernels", name)
 				}
 			}
@@ -478,11 +521,36 @@ func (s *Server) runJobAsked(ctx context.Context, v *dev, j *api.Job, c *jobCanc
 	}()
 
 	// A Mac still on a lab entry (an earlier job's restore failed or was cut
-	// short) goes back to its known-good kernel before this job stages anything.
+	// short) goes back to its known-good kernel before this job cleans up any
+	// pending candidate or stages anything.
+	taggedAtStart := false
 	if tag := v.snapshot().Health.JobTag; tag != "" {
+		taggedAtStart = true
 		r.ev("%s is still on lab entry %s; restoring its known-good kernel first", j.Spec.Device, tag)
-		if err := r.restore(ctx); err != nil {
+		if _, err := r.rebootToKnownGood(ctx); err != nil {
 			r.finish(api.OutcomeInfra, "could not restore the known-good kernel before the job: "+err.Error())
+			return
+		}
+	}
+	v.mu.Lock()
+	priorCandJob := v.d.PendingCandidateJob
+	v.mu.Unlock()
+	if priorCandJob != "" {
+		d := v.snapshot()
+		if d.Health.JobTag != "" || d.BootID == "" {
+			r.finish(api.OutcomeInfra, "prior candidate "+priorCandJob+" is still pending cleanup and the Mac is not on its known-good boot")
+			return
+		}
+		if err := v.callNoteOn(ctx, d.BootID, api.CmdCandidateCleanup, priorCandJob, api.CandidateCleanupArgs{}, 5*time.Minute, nil, nil); err == nil {
+			v.mu.Lock()
+			if v.d.PendingCandidateJob == priorCandJob {
+				v.d.PendingCandidateJob = ""
+				v.saveLocked()
+			}
+			v.mu.Unlock()
+		} else {
+			r.ev("removing prior candidate %s: %v", priorCandJob, err)
+			r.finish(api.OutcomeInfra, "could not clean up prior candidate "+priorCandJob+" before the job: "+err.Error())
 			return
 		}
 	}
@@ -491,8 +559,13 @@ func (s *Server) runJobAsked(ctx context.Context, v *dev, j *api.Job, c *jobCanc
 	// survive a restart. Cleanup is cheap when there's nothing to do.
 	if err := v.call(ctx, api.CmdCleanup, "", api.CleanupArgs{All: true}, 2*time.Minute, nil); err == nil {
 		v.mu.Lock()
-		v.dirty = false
+		if v.d.PendingCandidateJob == "" {
+			v.dirty = false
+		}
 		v.mu.Unlock()
+	} else if taggedAtStart {
+		r.finish(api.OutcomeInfra, "could not restore the known-good kernel before the job: cleanup: "+err.Error())
+		return
 	}
 
 	outcome, summary := r.execute(ctx)
@@ -529,15 +602,61 @@ func (s *Server) runJobAsked(ctx context.Context, v *dev, j *api.Job, c *jobCanc
 	case left != "":
 		r.ev("not restoring the known-good kernel: %s", left)
 		summary += "; not restored: lab-agent uninstall clears the lab's one-shot and staged kernels"
+	case r.skipRestore:
+		// candidate_stage was refused without mutating the Mac; do not send generic cleanup
 	case v.snapshot().State != api.StateNeedsHands:
-		if err := r.restore(rctx); err != nil {
-			r.ev("restore: %v", err)
-			if outcome == api.OutcomePass {
+		restoreErr := r.restore(rctx)
+		if restoreErr != nil {
+			r.ev("restore: %v", restoreErr)
+			if outcome == api.OutcomePass || r.candidateBootLoader {
 				outcome = api.OutcomeInfra
 			}
-			summary += "; restore failed: " + err.Error()
+			summary += "; restore failed: " + restoreErr.Error()
+		}
+		if r.candidateCleanupPending {
+			if d := v.snapshot(); d.Health.JobTag == "" && d.BootID != "" && d.State != api.StateNeedsHands {
+				if err := v.callNoteOn(rctx, d.BootID, api.CmdCandidateCleanup, j.ID, api.CandidateCleanupArgs{}, 5*time.Minute, nil, nil); err != nil {
+					r.ev("removing the candidate: %v", err)
+					if outcome == api.OutcomePass || r.candidateBootLoader {
+						outcome = api.OutcomeInfra
+					}
+					if !r.bootLoaderRestoreFailed {
+						if r.candidateBootLoader {
+							summary += "; restoring the boot loader failed: " + err.Error()
+						} else {
+							summary += "; removing the candidate failed: " + err.Error()
+						}
+					}
+				} else {
+					r.candidateCleanupPending = false
+					r.candidateBootLoader = false
+					v.mu.Lock()
+					if v.d.PendingCandidateJob == j.ID {
+						v.d.PendingCandidateJob = ""
+						v.saveLocked()
+					}
+					if restoreErr == nil && v.d.PendingCandidateJob == "" {
+						v.dirty = false
+					}
+					v.mu.Unlock()
+				}
+			}
+			if r.candidateCleanupPending {
+				v.mu.Lock()
+				v.dirty = true
+				v.d.PendingCandidateJob = j.ID
+				v.saveLocked()
+				v.mu.Unlock()
+			}
 		}
 	default:
+		if r.candidateCleanupPending {
+			v.mu.Lock()
+			v.dirty = true
+			v.d.PendingCandidateJob = j.ID
+			v.saveLocked()
+			v.mu.Unlock()
+		}
 		d := v.snapshot()
 		who := "needs a human power cycle"
 		if d.IsVolunteer() {
@@ -564,6 +683,7 @@ func (s *Server) runJobAsked(ctx context.Context, v *dev, j *api.Job, c *jobCanc
 	// For an incomplete job, queue the replacement before finishAt marks this
 	// attempt JobDone so queueFirstBaseline's unfinished scan always observes
 	// either this job or its replacement.
+	r.markLeasedOver()
 	if outcome == api.OutcomeIncomplete && gone == "" {
 		r.retry()
 	}
@@ -584,6 +704,20 @@ const jobsDrained = "jobs are drained for a Deploy or a Maintenance run: it is s
 // lab-agent stopped it by itself.
 func windowCut(what string) (string, string) {
 	return api.OutcomeIncomplete, "the Mac's Availability window closed " + what
+}
+
+// markLeasedOver says the job ran under a Lease when one was taken over it
+// while it ran: its holder, not labd, decides whether it runs again.
+func (r *jobRun) markLeasedOver() {
+	r.v.mu.Lock()
+	over := r.v.leasedOver == r.j.ID
+	if over {
+		r.v.leasedOver = ""
+	}
+	r.v.mu.Unlock()
+	if over && !r.j.UnderLease {
+		r.s.updateJob(r.j, func(j *api.Job) { j.UnderLease = true })
+	}
 }
 
 // retry queues an incomplete job again as a new job; like any job on a
@@ -630,6 +764,10 @@ func (r *jobRun) retry() {
 // summary, so lab gate counts it and a retry's pass doesn't read as clean.
 // Anything else, tests the cancel cut short among it, is the cancel's.
 func (r *jobRun) canceledAfter(outcome, summary string) (string, string) {
+	if r.bootLoaderRestoreFailed {
+		r.ev("canceled, but candidate cleanup/boot-loader restore failed (%s): that stays the outcome", outcome)
+		return outcome, summary
+	}
 	kernel := gateResult(outcome) == api.GateFail
 	if outcome == api.OutcomeTestsFailed && r.failedOwn == 0 {
 		kernel = false // only tests the cancel cut short failed
@@ -902,6 +1040,9 @@ func (r *jobRun) execute(ctx context.Context) (string, string) {
 		}
 		if cut {
 			tr.Error = "the job was canceled during this test"
+			if t.GuardsBoot() {
+				tr.Boot, r.cutScript = r.putBackCut(ctx, v, t.Name)
+			}
 		}
 		if t.Builtin == omtTest && err == nil {
 			r.omtResult(t.Name, &tr)
@@ -935,6 +1076,9 @@ func (r *jobRun) execute(ctx context.Context) (string, string) {
 		}
 		r.s.updateJob(j, func(j *api.Job) { j.Result.Tests = append(j.Result.Tests, tr) })
 		r.ev("test %s: %s", t.Name, testVerdict(tr))
+		if tr.Boot != "" {
+			r.ev("test %s: %s", t.Name, tr.Boot)
+		}
 		if j.Spec.Mesa != nil && t.Builtin == "boot-health" && !tr.Passed {
 			r.ev("boot-health did not pass; remaining Mesa GPU suites/tests were not run")
 			break
@@ -1123,7 +1267,24 @@ func (r *jobRun) testTimeout(t api.TestSpec) time.Duration {
 			timeout = d + r.s.cfg.TestGrace
 		}
 	}
+	if t.GuardsBoot() {
+		timeout += api.BootSave + api.BootPutBack
+	}
 	return timeout + r.s.guiWait(t)
+}
+
+// putBackCut has lab-agent stop the canceled script and put back what it
+// changed of the boot, and is what the put-back said. A lab-agent from before
+// the command leaves it to the restore reboot: still is then true.
+func (r *jobRun) putBackCut(ctx context.Context, v *dev, test string) (said string, still bool) {
+	r.ev("test %s: lab-agent stops the script and puts back what it changed of the boot", test)
+	var res api.BootPutBackResult
+	err := v.callNoteOn(context.WithoutCancel(ctx), r.bootID, api.CmdBootPutBack, r.j.ID, nil, api.BootPutBack+time.Minute, &res, nil)
+	if err != nil {
+		r.ev("test %s: no word from lab-agent on putting back the boot: %v", test, err)
+		return "", true
+	}
+	return res.Boot, false
 }
 
 // labBootJob is how long the job can take from arming its Lab boot: the
@@ -1647,8 +1808,9 @@ func (r *jobRun) rerecordKnownGood(ctx context.Context) (string, string) {
 	return "", ""
 }
 
-// restore gets the Mac back onto its known-good kernel and removes the staged one.
-func (r *jobRun) restore(ctx context.Context) error {
+// rebootToKnownGood waits out any armed reboot and reboots the Mac back onto
+// its known-good kernel without running generic cleanup yet.
+func (r *jobRun) rebootToKnownGood(ctx context.Context) (api.Device, error) {
 	v := r.v
 	r.state(api.JobRestoring)
 	// A job canceled while the Mac reboots into its test kernel must let that
@@ -1663,42 +1825,63 @@ func (r *jobRun) restore(ctx context.Context) error {
 			steps, _, _, err := v.waitBack(ctx, r.armedBoot, r.armedAt, r.armedAt.Add(r.s.cfg.RebootGrace), r.boot, r.selfRecovery())
 			r.addRecovery(steps)
 			if err != nil {
-				return err
+				return api.Device{}, err
 			}
 		}
 	}
 	d := v.snapshot()
 	if d.Health.JobTag != "" {
 		r.ev("rebooting back to the known-good kernel")
+		// lab-agent holds the reboot of a canceled script until it has put
+		// back what the script changed: wait that much longer for the Mac,
+		// while a Mac still heard on the old boot is still putting it back.
+		wait := r.boot
+		if r.cutScript {
+			wait += api.BootPutBack
+			r.ev("lab-agent reboots once it has put back what the canceled script changed of the boot")
+		}
 		t0 := r.s.now()
 		v.send(api.CmdReboot, r.j.ID, nil)
 		// A Lab boot that can't hear the reboot (no network) is reset by
 		// lab-agent's watchdog: give it that before asking for hands.
-		steps, ok, _, err := v.waitBack(ctx, d.BootID, t0, t0.Add(r.s.cfg.RebootGrace), r.boot, r.watchdogRecovery(r.boot))
+		steps, ok, _, err := v.waitBack(ctx, d.BootID, t0, t0.Add(r.s.cfg.RebootGrace), wait, r.watchdogRecovery(r.boot))
 		r.addRecovery(steps)
 		if err != nil {
-			return err
+			return api.Device{}, err
 		}
 		if !ok {
-			return errors.New("did not come back after rebooting to the known-good kernel")
+			return api.Device{}, errors.New("did not come back after rebooting to the known-good kernel")
 		}
 		d = v.snapshot()
 		if d.Health.JobTag != "" {
 			v.setState(api.StateNew, "one-shot boot did not clear")
-			return fmt.Errorf("the one-shot did not clear: a normal reboot came back on lab entry %s. The bootloader did not clear the one-shot (GRUB's ESP env file, or Limine's LoaderEntryOneShot); the Mac is out of the pool until this is fixed", d.Health.JobTag)
+			return api.Device{}, fmt.Errorf("the one-shot did not clear: a normal reboot came back on lab entry %s. The bootloader did not clear the one-shot (GRUB's ESP env file, or Limine's LoaderEntryOneShot); the Mac is out of the pool until this is fixed", d.Health.JobTag)
 		}
 		r.ev("back on %s", d.Kernel)
 	}
-	if err := v.call(ctx, api.CmdCleanup, r.j.ID, api.CleanupArgs{}, 2*time.Minute, nil); err != nil {
-		return fmt.Errorf("cleanup: %w", err)
-	}
 	v.mu.Lock()
-	v.dirty = false
 	kg := v.d.KnownGood
 	v.mu.Unlock()
 	if kg != "" && d.Kernel != kg {
 		r.ev("warning: running %s, but the known-good kernel is %s", d.Kernel, kg)
 	}
+	return d, nil
+}
+
+// restore gets the Mac back onto its known-good kernel and removes the staged one.
+func (r *jobRun) restore(ctx context.Context) error {
+	v := r.v
+	if _, err := r.rebootToKnownGood(ctx); err != nil {
+		return err
+	}
+	if err := v.call(ctx, api.CmdCleanup, r.j.ID, api.CleanupArgs{}, 2*time.Minute, nil); err != nil {
+		return fmt.Errorf("cleanup: %w", err)
+	}
+	v.mu.Lock()
+	if v.d.PendingCandidateJob == "" {
+		v.dirty = false
+	}
+	v.mu.Unlock()
 	return nil
 }
 
