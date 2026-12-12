@@ -67,15 +67,19 @@ DISPLAY_CHECK = {
 }
 
 # The automatic keyboard light (omarchy-brightness-keyboard-auto and its user unit) came with the omarchy-mac line;
-# Omarchy doesn't ship it yet. Without the tool, apple-display-check fails both lines that call it: the light sensor
-# is then judged by its lux reading alone. The loop is left as the script reports it, with the tool's absence noted
-# in its evidence. With the tool installed, both lines are judged as the script reports them.
+# Omarchy doesn't ship it yet, while Aurora images ship aurora-kbd-light.service instead. Without the tool,
+# apple-display-check fails both lines that call it: the light sensor is then judged by its lux reading alone.
+# For the loop, if aurora-kbd-light.service is loaded, its active state decides the result (active passes, any
+# other state fails with that state noted); otherwise the loop stays failed with the tool's absence noted.
+# With omarchy-brightness-keyboard-auto installed, both lines are judged as the script reports them.
 KEYBOARD_AUTO = "omarchy-brightness-keyboard-auto"
 KEYBOARD_AUTO_AVAILABLE = "ALS and keyboard LED are available"
 KEYBOARD_AUTO_LOOP = "the ALS keyboard loop runs"
 KEYBOARD_AUTO_COMMAND = ["sh", "-c", f"command -v {KEYBOARD_AUTO}"]
 KEYBOARD_AUTO_UNIT = ["systemctl", "--user", "show", f"{KEYBOARD_AUTO}.service", "--property=LoadState", "--value"]
 KEYBOARD_AUTO_MISSING = f"{KEYBOARD_AUTO} isn't installed: Omarchy doesn't ship the automatic keyboard light yet"
+AURORA_KBD_LIGHT = "aurora-kbd-light.service"
+AURORA_KBD_LIGHT_UNIT = ["systemctl", "show", AURORA_KBD_LIGHT, "--property=LoadState,ActiveState"]
 
 # apple-display-check reads the strip from appledrm's show_notch parameter. Kernels newer than the parameter drop it
 # ("appledrm: unknown parameter 'show_notch' ignored"): runtime policy lives in /sys/class/drm/card*-eDP-*/notch
@@ -225,12 +229,30 @@ def _keyboard_auto_missing(host: Host) -> bool:
     return unit.returncode == 0 and unit.stdout.strip() == "not-found"
 
 
+def _aurora_kbd_light_state(host: Host) -> str | None:
+    """aurora-kbd-light.service's ActiveState when loaded, or None when not loaded or unreadable."""
+    unit = host.run(AURORA_KBD_LIGHT_UNIT)
+    if unit.returncode != 0:
+        return None
+    props: dict[str, str] = {}
+    for line in unit.stdout.splitlines():
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        props[key.strip()] = value.strip()
+    if props.get("LoadState") != "loaded":
+        return None
+    return props.get("ActiveState") or None
+
+
 def _keyboard_auto(host: Host, found: dict[str, list[tuple[str, str]]]) -> dict[str, list[tuple[str, str]]]:
     """apple-display-check's lines, with the sensor's availability line skipped rather than failed when the
     keyboard-auto tool it calls is missing, so the lux reading alone judges input.ambient-light.
 
-    The loop's lines keep their status: a missing tool is only noted there. Only a failed `--available` line is
-    looked into: when it passed, the tool ran.
+    When omarchy-brightness-keyboard-auto is missing, the system unit aurora-kbd-light.service is checked for
+    a failed loop line: active converts the loop to pass, another loaded state keeps it failed with that state
+    noted, and an unloaded unit leaves the loop failed with the missing tool noted. Only a failed `--available`
+    line is looked into: when it passed, the tool ran.
     """
     if not any(status == "FAIL" for status, _ in found.get(KEYBOARD_AUTO_AVAILABLE, [])):
         return found
@@ -239,8 +261,17 @@ def _keyboard_auto(host: Host, found: dict[str, list[tuple[str, str]]]) -> dict[
     adjusted = dict(found)
     adjusted[KEYBOARD_AUTO_AVAILABLE] = [*(("SKIP", raw) if status == "FAIL" else (status, raw)
                                           for status, raw in found[KEYBOARD_AUTO_AVAILABLE]), ("SKIP", KEYBOARD_AUTO_MISSING)]
-    if KEYBOARD_AUTO_LOOP in found:
-        adjusted[KEYBOARD_AUTO_LOOP] = [*found[KEYBOARD_AUTO_LOOP], ("INFO", KEYBOARD_AUTO_MISSING)]
+    if any(status == "FAIL" for status, _ in found.get(KEYBOARD_AUTO_LOOP, [])):
+        aurora_state = _aurora_kbd_light_state(host)
+        if aurora_state == "active":
+            adjusted[KEYBOARD_AUTO_LOOP] = [
+                *(("SKIP", raw) if status == "FAIL" else (status, raw) for status, raw in found[KEYBOARD_AUTO_LOOP]),
+                ("PASS", f"{AURORA_KBD_LIGHT} is active"),
+            ]
+        elif aurora_state is not None:
+            adjusted[KEYBOARD_AUTO_LOOP] = [*found[KEYBOARD_AUTO_LOOP], ("INFO", f"{AURORA_KBD_LIGHT} is {aurora_state}")]
+        else:
+            adjusted[KEYBOARD_AUTO_LOOP] = [*found[KEYBOARD_AUTO_LOOP], ("INFO", KEYBOARD_AUTO_MISSING)]
     return adjusted
 
 
