@@ -5,6 +5,8 @@ from __future__ import annotations
 import copy
 import json
 import os
+import subprocess
+import tempfile
 import unittest
 
 from omarchy_m_test import bundled, catalogue, compute
@@ -658,3 +660,147 @@ class AneWorksTest(unittest.TestCase):
 
     def test_the_catalogue_knows_the_check(self):
         self.assertEqual(catalogue.parse(bundled.catalogue_text()).feature_for_check("ane.works")["id"], "neural-engine")
+
+
+class NeuralProcessorNodeTest(unittest.TestCase):
+    def make_mac(self, soc: str, addr: str, *, ane: bool = True, bound: bool = True) -> FakeMac:
+        dt_node = f"{compute.DT_BASE}/soc/neural-processor@{addr}"
+        dev = f"{addr}.neural-processor"
+        driver = f"ane_{soc}"
+        smoke_pass = {**SMOKE_PASS, "chip": soc}
+        smoke_ok = CommandResult(0, json.dumps(smoke_pass) + "\n", f"omarchy-ane-smoke: add-fixture on {soc}: 20/20 calls bit-exact\n")
+        log = (
+            f"platform {dev}: Adding to iommu group 0\n"
+            f"{driver} {dev}: loaded {driver} (DRM major 2)\n"
+            f"[drm] Initialized ane 2.0.0 for {dev} on minor 0\n"
+            f"platform {addr}.neural-processor-extra: Adding to iommu group 1\n"
+            f"platform {addr}.neural-engine: Adding to iommu group 2\n"
+            "memlog: free=73747 top=python3:4425M neural-processor:100M\n"
+        )
+
+        class NeuralMac(FakeMac):
+            def run(self, argv):
+                if argv[4] == "find" and argv[5] == compute.DT_BASE:
+                    return CommandResult(0, dt_node + "\n", "")
+                return super().run(argv)
+
+        mac = NeuralMac(ane=ane, log=log, smoke=smoke_ok)
+        mac.files["/proc/device-tree/compatible"] = f"apple,board\0apple,{soc}\0apple,arm-platform\0".encode("ascii")
+        del mac.files[ANE_NODE + "/compatible"]
+        del mac.files[ANE_NODE + "/status"]
+        del mac.dirs[ANE_NODE]
+        mac.files[dt_node + "/compatible"] = f"apple,{soc}-ane\0".encode("ascii")
+        mac.files[dt_node + "/status"] = b"okay\0"
+        mac.dirs[dt_node] = ["compatible", "iommus", "power-domains", "status", "name", "reg"]
+        mac.dirs[compute.IOMMU_GROUPS + "/0/devices"] = [dev]
+        mac.dirs[compute.PLATFORM] = [dev, f"{addr}.neural-processor-extra", f"{addr}.neural-engine", "neural-processor", "406400000.gpu"]
+        if ane:
+            del mac.files[f"{compute.PLATFORM}/284000000.ane/uevent"]
+            del mac.dirs[f"{compute.PLATFORM}/284000000.ane/driver"]
+            del mac.files[f"{compute.MODULES}/ane_t6021/initstate"]
+            del mac.files[f"{compute.MODULES}/ane_t6021/parameters/call_settle_us"]
+            del mac.files[f"{compute.MODULES}/ane_t6021/parameters/stats"]
+            del mac.dirs[compute.MODULES + "/ane_t6021/parameters"]
+            mac.dirs[compute.MODULES] = [driver, "apple_dart", "ext4"]
+            mac.files[f"{compute.MODULES}/{driver}/initstate"] = b"live\n"
+            mac.files[f"{compute.MODULES}/{driver}/parameters/stats"] = b"Y\n"
+            mac.dirs[compute.MODULES + f"/{driver}/parameters"] = ["stats"]
+            if bound:
+                mac.files[f"{compute.PLATFORM}/{dev}/uevent"] = f"DRIVER={driver}\nOF_NAME=neural-processor\n".encode("ascii")
+                mac.dirs[f"{compute.PLATFORM}/{dev}/driver"] = []
+            else:
+                mac.files[f"{compute.PLATFORM}/{dev}/uevent"] = b"OF_NAME=neural-processor\n"
+        else:
+            mac.files[f"{compute.PLATFORM}/{dev}/uevent"] = b"OF_NAME=neural-processor\n"
+        return mac
+
+    def test_ane_node_find_expression_matches_neural_processor_nodes_without_false_positives(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            candidates = (
+                "soc/ane@284000000",
+                "soc/neural-processor@508000000",
+                "soc/neural-processor@418000000",
+                "soc/neural-processor",
+                "soc/neural-processor-extra@508000000",
+                "soc/neural-engine@508000000",
+                "soc/processor@508000000",
+                "soc/gpu@406400000",
+            )
+            for rel in candidates:
+                os.makedirs(os.path.join(tmp, rel), exist_ok=True)
+            done = subprocess.run(["find", tmp, "-maxdepth", "4", "-type", "d", *compute.ANE_NODE], capture_output=True, text=True, check=True)
+            matched = sorted(os.path.relpath(line, tmp) for line in done.stdout.splitlines() if line)
+
+        self.assertEqual(matched, ["soc/ane@284000000", "soc/neural-processor", "soc/neural-processor@418000000", "soc/neural-processor@508000000"])
+
+    def test_ane_device_and_log_patterns_match_neural_processor_without_false_positives(self):
+        for good in ("284000000.ane", "284800000.dart-ane", "508000000.neural-processor", "418000000.neural-processor"):
+            with self.subTest(device_match=good):
+                self.assertIsNotNone(compute.ANE_DEVICE.fullmatch(good))
+        for bad in ("neural-processor", "zzz.neural-processor", "508000000.neural-processor-extra", "508000000.neural-engine", "406400000.gpu"):
+            with self.subTest(device_reject=bad):
+                self.assertIsNone(compute.ANE_DEVICE.fullmatch(bad))
+
+        log = (
+            "platform 508000000.neural-processor: Adding to iommu group 0\n"
+            "platform 418000000.neural-processor: deferred probe pending\n"
+            "ane_t6050 508000000.neural-processor: loaded ane_t6050 (DRM major 2)\n"
+            "[drm] Initialized ane 2.0.0 for 418000000.neural-processor on minor 0\n"
+            "platform 508000000.neural-processor-extra: Adding to iommu group 1\n"
+            "platform 508000000.neural-engine: Adding to iommu group 2\n"
+            "platform neural-processor: unrelated\n"
+            "memlog: free=73747 top=python3:4425M neural-processor:100M\n"
+        )
+        self.assertEqual(
+            compute._kernel_lines(log, compute.LOG_ANE, 14),
+            [
+                "platform 508000000.neural-processor: Adding to iommu group 0",
+                "platform 418000000.neural-processor: deferred probe pending",
+                "ane_t6050 508000000.neural-processor: loaded ane_t6050 (DRM major 2)",
+                "[drm] Initialized ane 2.0.0 for 418000000.neural-processor on minor 0",
+            ],
+        )
+
+    def test_bound_neural_processor_passes_ane_enabled_and_runs_ane_works(self):
+        for soc, addr in (("t6050", "508000000"), ("t8152", "418000000")):
+            with self.subTest(soc=soc, addr=addr):
+                mac = self.make_mac(soc, addr, ane=True, bound=True)
+                found = mac.compute_snapshot()
+
+                self.assertEqual(found["ane"]["nodes"], [{"path": "/soc/neural-processor", "compatible": [f"apple,{soc}-ane"], "status": "okay", "properties": ["iommus", "power-domains"]}])
+                self.assertNotIn(addr, json.dumps(found["ane"]["nodes"]))
+                self.assertEqual(found["ane"]["devices"], [{"name": "neural-processor", "driver": f"ane_{soc}", "bound": True, "iommu_group": "0"}])
+                self.assertEqual(
+                    found["ane"]["log"],
+                    [
+                        f"platform {addr}.neural-processor: Adding to iommu group 0",
+                        f"ane_{soc} {addr}.neural-processor: loaded ane_{soc} (DRM major 2)",
+                        f"[drm] Initialized ane 2.0.0 for {addr}.neural-processor on minor 0",
+                    ],
+                )
+
+                enabled = compute.ane_result(found)
+                works = compute.ane_works_result(found)
+                self.assertEqual(enabled["status"], "pass")
+                self.assertIn(f"platform device neural-processor: driver ane_{soc}, bound yes, IOMMU group 0", enabled["evidence"])
+                self.assertIn(f"device-tree node /soc/neural-processor: compatible apple,{soc}-ane; status okay; properties iommus, power-domains", enabled["evidence"])
+                self.assertEqual(works["status"], "pass")
+                self.assertTrue(any(c[4] == "omarchy-ane-smoke" for c in mac.commands))
+
+    def test_unbound_neural_processor_fails_ane_enabled_and_skips_ane_works(self):
+        for soc, addr in (("t6050", "508000000"), ("t8152", "418000000")):
+            for ane in (False, True):
+                with self.subTest(soc=soc, addr=addr, module_loaded=ane):
+                    mac = self.make_mac(soc, addr, ane=ane, bound=False)
+                    found = mac.compute_snapshot()
+
+                    self.assertEqual(found["ane"]["devices"], [{"name": "neural-processor", "driver": None, "bound": False, "iommu_group": "0"}])
+                    self.assertEqual(found["ane_works"], {"state": "not-enabled"})
+
+                    enabled = compute.ane_result(found)
+                    works = compute.ane_works_result(found)
+                    self.assertEqual(enabled["status"], "fail")
+                    self.assertIn("the ANE platform device has no driver bound", enabled["evidence"][0])
+                    self.assertIn("platform device neural-processor: driver none, bound no, IOMMU group 0", enabled["evidence"])
+                    self.assertEqual(works["status"], "skip")
+                    self.assertFalse(any(c[4] == "omarchy-ane-smoke" for c in mac.commands))
