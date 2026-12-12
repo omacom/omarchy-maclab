@@ -161,7 +161,7 @@ func (h *fakeHost) CPUBusy(context.Context, time.Duration) (float64, error) {
 	}
 	return b, nil
 }
-func (h *fakeHost) LowPowerMode(context.Context) (bool, error)              { return h.lpm, nil }
+func (h *fakeHost) LowPowerMode(context.Context) (bool, error) { return h.lpm, nil }
 func (h *fakeHost) SetLowPowerMode(_ context.Context, on bool) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -199,10 +199,15 @@ func (h *fakeHost) ConsoleUser(context.Context) string  { return "" }
 // fakeDevtools is Chrome's DevTools as the runner reads it: a page that
 // answers the runner's expressions.
 type fakeDevtools struct {
-	mu        sync.Mutex
-	renderer  string
-	hz        float64
-	navErr    string
+	mu       sync.Mutex
+	renderer string
+	hz       float64
+	navErr   string
+	// mmStates, when set, is MotionMark's page as each readiness check
+	// finds it, one entry used per check: "absent" (no controller yet),
+	// "disabled" (calibrating) or "enabled". The page's DOM button is
+	// there and enabled throughout, as it is before calibration ends.
+	mmStates  []string
 	evals     []string
 	navigated []string
 	pages     []string
@@ -213,6 +218,12 @@ func (d *fakeDevtools) navigatedURLs() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return append([]string(nil), d.navigated...)
+}
+
+func (d *fakeDevtools) evaluated() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.evals...)
 }
 
 func (d *fakeDevtools) servedPages() []string {
@@ -305,6 +316,12 @@ func (d *fakeDevtools) value(expr string) any {
 		return map[string]any{"value": 950.25, "spread": 30}
 	case strings.Contains(expr, "geomean"):
 		return map[string]any{"value": 260.75, "spread": nil}
+	case strings.Contains(expr, "benchmarkController._startButton") && len(d.mmStates) > 0:
+		state := d.mmStates[0]
+		if len(d.mmStates) > 1 {
+			d.mmStates = d.mmStates[1:]
+		}
+		return state == "enabled"
 	}
 	return true
 }

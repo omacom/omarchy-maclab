@@ -393,6 +393,42 @@ func TestBrowserNavigationErrorFailsImmediately(t *testing.T) {
 	if lab.got.State != Failed {
 		t.Errorf("run state = %s, want failed", lab.got.State)
 	}
+	for _, e := range b.dt.evaluated() {
+		for id, app := range webApps {
+			if e == app.ready || e == app.start || e == app.done || e == app.result {
+				t.Errorf("%s: the page was polled after Page.navigate failed: %q", id, e)
+			}
+		}
+	}
+}
+
+// MotionMark starts only once its controller's start button is enabled:
+// not while the controller is absent or calibrating, though the page's
+// DOM button is there and enabled all along.
+func TestMotionMarkStartsOnlyAfterCalibration(t *testing.T) {
+	b := newBench(t)
+	b.dt.mmStates = []string{"absent", "disabled", "enabled"}
+	h := newFakeHost()
+	lab := newFakeLab(t, startedRun(h, "mos-1", api.TierDefault), b.files)
+	r, _ := newRunner(t, lab, h, b)
+	r.Boot(context.Background())
+	if res := byMetric(lab.got.Entries)["motionmark"]; res.Value == nil {
+		t.Fatalf("motionmark: got %+v, want a score", res)
+	}
+	mm := webApps["motionmark"]
+	checks := 0
+	for _, e := range b.dt.evaluated() {
+		switch e {
+		case mm.ready:
+			checks++
+		case mm.start:
+			if checks != 3 {
+				t.Errorf("startBenchmark() after %d readiness checks, want 3 (absent, disabled, enabled)", checks)
+			}
+			return
+		}
+	}
+	t.Error("startBenchmark() was never sent")
 }
 
 func TestWorkThatDidNotRunWhereItSaysFellBack(t *testing.T) {
