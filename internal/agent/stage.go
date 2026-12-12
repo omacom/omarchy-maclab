@@ -623,6 +623,7 @@ func (l *Linux) removeJobIn(stage, job string) error {
 }
 
 func (l *Linux) Cleanup(job string, all bool) (err error) {
+	l.guards.settle(settleWait)
 	defer flushed(&err)
 	return cleanupAfterMesa(l.cleanupMesa(job, all), func() error { return l.cleanupKernel(job, all) })
 }

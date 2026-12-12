@@ -19,6 +19,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
 )
@@ -36,9 +38,12 @@ type bootGuard struct {
 	pkgs  map[string]string    // version by package name
 }
 
+// savedFile is a saved regular file (its sha256 and mode) or link (where
+// it points).
 type savedFile struct {
 	sum  [sha256.Size]byte
 	mode fs.FileMode
+	link string
 }
 
 func runPacman(ctx context.Context, args ...string) ([]byte, error) {
@@ -67,6 +72,69 @@ func (l *Linux) guardFor(job string, t api.TestSpec) *bootGuard {
 	return l.newBootGuard(job)
 }
 
+// guardRuns are the script tests whose boot is guarded now. A reboot or a
+// cleanup settles them first: it stops each script and waits for it to put
+// the boot back, so the Mac never restarts on a boot half put back.
+type guardRuns struct {
+	mu   sync.Mutex
+	runs map[*guardRun]bool
+}
+
+type guardRun struct {
+	stop context.CancelFunc
+	done chan struct{}
+}
+
+// start is a guarded script test beginning: its script runs under the
+// context it gives, which settle cancels.
+func (r *guardRuns) start(ctx context.Context) (context.Context, *guardRun) {
+	ctx, cancel := context.WithCancel(ctx)
+	run := &guardRun{stop: cancel, done: make(chan struct{})}
+	r.mu.Lock()
+	if r.runs == nil {
+		r.runs = map[*guardRun]bool{}
+	}
+	r.runs[run] = true
+	r.mu.Unlock()
+	return ctx, run
+}
+
+// end is the test done, the boot put back.
+func (r *guardRuns) end(run *guardRun) {
+	r.mu.Lock()
+	delete(r.runs, run)
+	r.mu.Unlock()
+	run.stop()
+	close(run.done)
+}
+
+// settle stops every guarded script and waits, up to wait in all, for each
+// to put the boot back.
+func (r *guardRuns) settle(wait time.Duration) {
+	r.mu.Lock()
+	var runs []*guardRun
+	for run := range r.runs {
+		runs = append(runs, run)
+	}
+	r.mu.Unlock()
+	if len(runs) == 0 {
+		return
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for _, run := range runs {
+		run.stop()
+		select {
+		case <-run.done:
+		case <-timer.C:
+			return
+		}
+	}
+}
+
+// settleWait is how long a reboot or a cleanup waits for a put-back.
+const settleWait = api.BootPutBack + time.Minute
+
 // within is whether path is dir or under it.
 func within(path, dir string) bool {
 	rel, err := filepath.Rel(dir, path)
@@ -89,7 +157,8 @@ func (g *bootGuard) skipped(path string) bool {
 	return false
 }
 
-// walk calls f for each regular file under the roots, but the skipped trees.
+// walk calls f for each regular file and link under the roots, but the
+// skipped trees. It follows no link.
 func (g *bootGuard) walk(f func(path string, info fs.FileInfo) error) error {
 	for _, root := range g.roots {
 		err := filepath.Walk(root, func(path string, info fs.FileInfo, err error) error {
@@ -105,7 +174,7 @@ func (g *bootGuard) walk(f func(path string, info fs.FileInfo) error) error {
 				}
 				return nil
 			}
-			if !info.Mode().IsRegular() {
+			if !info.Mode().IsRegular() && info.Mode()&fs.ModeSymlink == 0 {
 				return nil
 			}
 			return f(path, info)
@@ -132,7 +201,7 @@ func (g *bootGuard) packages(ctx context.Context) (map[string]string, error) {
 	return pkgs, nil
 }
 
-// take saves the files and the packages' versions as they are now.
+// take saves the files, the links and the packages' versions as they are now.
 func (g *bootGuard) take(ctx context.Context) error {
 	os.RemoveAll(g.save)
 	pkgs, err := g.packages(ctx)
@@ -141,11 +210,16 @@ func (g *bootGuard) take(ctx context.Context) error {
 	}
 	files := map[string]savedFile{}
 	err = g.walk(func(path string, info fs.FileInfo) error {
+		if info.Mode()&fs.ModeSymlink != 0 {
+			to, err := os.Readlink(path)
+			files[path] = savedFile{link: to}
+			return err
+		}
 		sum, err := copyFileSum(path, filepath.Join(g.save, path), info.Mode().Perm())
 		if err != nil {
 			return err
 		}
-		files[path] = savedFile{sum, info.Mode().Perm()}
+		files[path] = savedFile{sum: sum, mode: info.Mode().Perm()}
 		return nil
 	})
 	if err != nil {
@@ -156,7 +230,8 @@ func (g *bootGuard) take(ctx context.Context) error {
 	return nil
 }
 
-// copyFileSum copies src to dst, making dst's dir, and gives src's sha256.
+// copyFileSum copies src to a new file dst, making dst's dir, and gives
+// src's sha256. dst must not exist: nothing is written through a link.
 func copyFileSum(src, dst string, perm fs.FileMode) (sum [sha256.Size]byte, err error) {
 	in, err := os.Open(src)
 	if err != nil {
@@ -166,7 +241,7 @@ func copyFileSum(src, dst string, perm fs.FileMode) (sum [sha256.Size]byte, err 
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return sum, err
 	}
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
 	if err != nil {
 		return sum, err
 	}
@@ -182,25 +257,91 @@ func copyFileSum(src, dst string, perm fs.FileMode) (sum [sha256.Size]byte, err 
 	return sum, err
 }
 
-func fileSum(path string) (sum [sha256.Size]byte, err error) {
-	f, err := os.Open(path)
+// same is whether path is still what f saved: the same link, or a regular
+// file with the same bytes.
+func (f savedFile) same(path string) bool {
+	info, err := os.Lstat(path)
+	switch {
+	case err != nil:
+		return false
+	case f.link != "":
+		to, err := os.Readlink(path)
+		return info.Mode()&fs.ModeSymlink != 0 && err == nil && to == f.link
+	case !info.Mode().IsRegular():
+		return false
+	}
+	file, err := os.Open(path)
 	if err != nil {
-		return sum, err
+		return false
 	}
-	defer f.Close()
+	defer file.Close()
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return sum, err
+	if _, err := io.Copy(h, file); err != nil {
+		return false
 	}
-	copy(sum[:], h.Sum(nil))
-	return sum, nil
+	return bytes.Equal(h.Sum(nil), f.sum[:])
+}
+
+// realDirs makes every dir from root down to dir a real dir: a link, or a
+// file, the script put in the place of one is removed first, so nothing
+// put back lands outside the root.
+func realDirs(root, dir string) error {
+	rel, err := filepath.Rel(root, dir)
+	if err != nil {
+		return err
+	}
+	at := root
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == "." {
+			continue
+		}
+		at = filepath.Join(at, part)
+		info, err := os.Lstat(at)
+		if err == nil && info.IsDir() {
+			continue
+		}
+		if err == nil {
+			if err := os.Remove(at); err != nil {
+				return err
+			}
+		}
+		if err := os.Mkdir(at, 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rootOf is the root path is under.
+func (g *bootGuard) rootOf(path string) string {
+	for _, r := range g.roots {
+		if within(path, r) {
+			return r
+		}
+	}
+	return filepath.Dir(path)
+}
+
+// putOne puts path back as f saved it, replacing whatever is there now.
+func (g *bootGuard) putOne(path string, f savedFile) error {
+	if err := realDirs(g.rootOf(path), filepath.Dir(path)); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(path); err != nil {
+		return err
+	}
+	if f.link != "" {
+		return os.Symlink(f.link, path)
+	}
+	_, err := copyFileSum(filepath.Join(g.save, path), path, f.mode)
+	return err
 }
 
 // putBack puts back what the script changed since take, and says what that
 // was and what could not be put back; "" when it changed nothing. Packages
 // go back first, from pacman's cache, as their hooks rebuild files under
-// /boot; then every saved file goes back as it was, and a file the script
-// added there is removed. A package the script added stays.
+// /boot; then every saved file and link goes back as it was, and a file or
+// link the script added there is removed. A package the script added stays.
 func (g *bootGuard) putBack(ctx context.Context) string {
 	defer os.RemoveAll(g.save)
 	if g.files == nil {
@@ -237,9 +378,7 @@ func (g *bootGuard) putBack(ctx context.Context) string {
 	}
 
 	var files int
-	seen := map[string]bool{}
 	err = g.walk(func(path string, info fs.FileInfo) error {
-		seen[path] = true
 		if _, ok := g.files[path]; !ok {
 			files++
 			if err := os.Remove(path); err != nil {
@@ -253,13 +392,11 @@ func (g *bootGuard) putBack(ctx context.Context) string {
 	}
 	for _, path := range sortedKeys(g.files) {
 		f := g.files[path]
-		if seen[path] {
-			if sum, err := fileSum(path); err == nil && sum == f.sum {
-				continue
-			}
+		if f.same(path) {
+			continue
 		}
 		files++
-		if _, err := copyFileSum(filepath.Join(g.save, path), path, f.mode); err != nil {
+		if err := g.putOne(path, f); err != nil {
 			notBack = append(notBack, err.Error())
 		}
 	}

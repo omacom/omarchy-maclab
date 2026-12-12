@@ -33,6 +33,10 @@ type jobRun struct {
 	testStarted time.Time
 	testLimit   time.Duration
 	serial0     int64
+	// cutScript: the job was canceled during an uploaded script, which
+	// lab-agent puts back what it changed of the boot after, before the
+	// restore reboot it holds until then.
+	cutScript bool
 
 	bootID   string // the test kernel's boot, once it is up
 	bootedAt time.Time
@@ -912,6 +916,7 @@ func (r *jobRun) execute(ctx context.Context) (string, string) {
 			return accessCut("during test " + t.Name + " (" + err.Error() + ")")
 		}
 		cut := err != nil && ctx.Err() != nil // by a cancel
+		r.cutScript = cut && t.GuardsBoot()
 		if err != nil {
 			tr = api.TestResult{Name: t.Name, ExitCode: -1, Error: err.Error()}
 		}
@@ -1691,11 +1696,16 @@ func (r *jobRun) restore(ctx context.Context) error {
 	d := v.snapshot()
 	if d.Health.JobTag != "" {
 		r.ev("rebooting back to the known-good kernel")
+		grace := r.s.cfg.RebootGrace
+		if r.cutScript {
+			grace += api.BootPutBack
+			r.ev("lab-agent reboots once it has put back what the canceled script changed of the boot")
+		}
 		t0 := r.s.now()
 		v.send(api.CmdReboot, r.j.ID, nil)
 		// A Lab boot that can't hear the reboot (no network) is reset by
 		// lab-agent's watchdog: give it that before asking for hands.
-		steps, ok, _, err := v.waitBack(ctx, d.BootID, t0, t0.Add(r.s.cfg.RebootGrace), r.boot, r.watchdogRecovery(r.boot))
+		steps, ok, _, err := v.waitBack(ctx, d.BootID, t0, t0.Add(grace), r.boot, r.watchdogRecovery(r.boot))
 		r.addRecovery(steps)
 		if err != nil {
 			return err

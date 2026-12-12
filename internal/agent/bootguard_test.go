@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakePacman plays pacman over a package list: -Q lists it, -U installs
@@ -155,5 +156,95 @@ func TestAScriptThatChangesNothingSaysNothingAndAnUncachedPackageIsNamed(t *test
 	}
 	if got := readBootFile(t, filepath.Join(boot, "initramfs.img")); got != "known-good" {
 		t.Errorf("the initramfs is %q", got)
+	}
+}
+
+// A script that puts links where saved files and dirs were does not have
+// their targets written through: the links go, the saved files come back
+// in real dirs, and a link /boot had is put back as a link.
+func TestPuttingTheBootBackFollowsNoLink(t *testing.T) {
+	dir := t.TempDir()
+	boot, outside := filepath.Join(dir, "boot"), filepath.Join(dir, "etc")
+	writeBootFile(t, filepath.Join(boot, "initramfs.img"), "known-good")
+	writeBootFile(t, filepath.Join(boot, "EFI", "BOOT", "BOOTAA64.EFI"), "loader")
+	writeBootFile(t, filepath.Join(outside, "passwd"), "keep me")
+	writeBootFile(t, filepath.Join(outside, "BOOT", "BOOTAA64.EFI"), "keep me too")
+	if err := os.Symlink("initramfs.img", filepath.Join(boot, "initramfs-current.img")); err != nil {
+		t.Fatal(err)
+	}
+	pm := &fakePacman{pkgs: map[string]string{}}
+	g := &bootGuard{roots: []string{boot}, save: filepath.Join(dir, "save"), cache: filepath.Join(dir, "cache"), pacman: pm.run}
+	if err := g.take(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	// The script: links in place of a saved file and of a saved dir, and the
+	// saved link pointed elsewhere.
+	os.Remove(filepath.Join(boot, "initramfs.img"))
+	os.Symlink(filepath.Join(outside, "passwd"), filepath.Join(boot, "initramfs.img"))
+	os.RemoveAll(filepath.Join(boot, "EFI"))
+	os.Symlink(outside, filepath.Join(boot, "EFI"))
+	os.Remove(filepath.Join(boot, "initramfs-current.img"))
+	os.Symlink(filepath.Join(outside, "passwd"), filepath.Join(boot, "initramfs-current.img"))
+
+	if said := g.putBack(context.Background()); !strings.Contains(said, "put it back") {
+		t.Fatalf("putBack says %q", said)
+	}
+	if got := readBootFile(t, filepath.Join(outside, "passwd")); got != "keep me" {
+		t.Errorf("a file outside /boot was written through a link: %q", got)
+	}
+	if got := readBootFile(t, filepath.Join(outside, "BOOT", "BOOTAA64.EFI")); got != "keep me too" {
+		t.Errorf("a dir outside /boot was written through a link: %q", got)
+	}
+	for path, want := range map[string]string{"initramfs.img": "known-good", "EFI/BOOT/BOOTAA64.EFI": "loader"} {
+		p := filepath.Join(boot, path)
+		if info, err := os.Lstat(p); err != nil || !info.Mode().IsRegular() {
+			t.Errorf("%s is not a regular file again: %v", path, err)
+		} else if got := readBootFile(t, p); got != want {
+			t.Errorf("%s is %q", path, got)
+		}
+	}
+	if info, err := os.Lstat(filepath.Join(boot, "EFI")); err != nil || !info.IsDir() {
+		t.Errorf("EFI is not a real dir again: %v", err)
+	}
+	if to, err := os.Readlink(filepath.Join(boot, "initramfs-current.img")); err != nil || to != "initramfs.img" {
+		t.Errorf("the saved link points to %q: %v", to, err)
+	}
+}
+
+// A reboot or a cleanup settles the guarded scripts first: each script is
+// stopped, and the reboot waits until its boot is put back.
+func TestARebootWaitsForTheBootToBePutBack(t *testing.T) {
+	var runs guardRuns
+	ctx, run := runs.start(context.Background())
+	settled := make(chan struct{})
+	go func() {
+		runs.settle(time.Minute)
+		close(settled)
+	}()
+	select {
+	case <-ctx.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("settling did not stop the script")
+	}
+	select {
+	case <-settled:
+		t.Fatal("the reboot went ahead before the boot was put back")
+	case <-time.After(50 * time.Millisecond):
+	}
+	runs.end(run)
+	select {
+	case <-settled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the reboot still waits after the boot was put back")
+	}
+
+	// With nothing guarded, a reboot does not wait.
+	done := make(chan struct{})
+	go func() { runs.settle(time.Minute); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a reboot waits with no script running")
 	}
 }

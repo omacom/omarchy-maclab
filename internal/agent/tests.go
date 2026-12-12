@@ -98,14 +98,18 @@ func (l *Linux) RunTest(ctx context.Context, job string, t api.TestSpec, fetch F
 	}
 
 	if g := l.guardFor(job, t); g != nil {
+		// A reboot or a cleanup stops the script and waits for the put-back.
+		var run *guardRun
+		ctx, run = l.guards.start(ctx)
 		if err := g.take(ctx); err != nil {
+			l.guards.end(run)
 			return fail(fmt.Errorf("saving the Mac's boot before the script: %w", err))
 		}
-		// Even for a canceled job: its restore reboot comes after this.
 		defer func() {
 			pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), api.BootPutBack)
 			defer cancel()
 			res.Boot = g.putBack(pctx)
+			l.guards.end(run)
 		}()
 	}
 
