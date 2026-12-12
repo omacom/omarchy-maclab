@@ -459,15 +459,29 @@ auto_deploy_holder() {
   if [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then echo "$pid"; fi
 }
 
-# hold_auto_deploy: this process holds the auto-deploy; 1 when another does.
+# A hold whose pid has ended is taken over by one caller at a time, inside
+# this folder: in /var/run, which a restart empties. One left by a caller
+# killed inside it is old after a minute.
+AUTO_DEPLOY_TAKEOVER="$SYSROOT/var/run/lab-auto-deploy.takeover"
+
+# hold_auto_deploy: this process holds the auto-deploy; 1 when another does,
+# or takes over a hold whose pid has ended at the same time.
 hold_auto_deploy() {
-  local n
-  for n in 1 2; do
-    ! ln -s "$$" "$AUTO_DEPLOY_HOLD" 2>/dev/null || return 0
-    [[ -z "$(auto_deploy_holder)" ]] || return 1
+  local took=1
+  ! ln -s "$$" "$AUTO_DEPLOY_HOLD" 2>/dev/null || return 0
+  [[ -z "$(auto_deploy_holder)" ]] || return 1
+  [[ -z "$(find "$AUTO_DEPLOY_TAKEOVER" -maxdepth 0 -mmin +1 2>/dev/null)" ]] || rmdir "$AUTO_DEPLOY_TAKEOVER" 2>/dev/null || true
+  [[ -z $SYSROOT ]] || mkdir -p "${AUTO_DEPLOY_TAKEOVER%/*}"
+  mkdir "$AUTO_DEPLOY_TAKEOVER" 2>/dev/null || return 1
+  # Looked at again inside: the link the first look saw may be another's now.
+  # While it is there, nobody else makes one; whoever makes one after it
+  # goes holds it, and this caller does not.
+  if [[ -z "$(auto_deploy_holder)" ]]; then
     rm -f "$AUTO_DEPLOY_HOLD"
-  done
-  return 1
+    ! ln -s "$$" "$AUTO_DEPLOY_HOLD" 2>/dev/null || took=0
+  fi
+  rmdir "$AUTO_DEPLOY_TAKEOVER" 2>/dev/null || true
+  return "$took"
 }
 
 # let_auto_deploy_go: what this process held of the auto-deploy, it lets go.

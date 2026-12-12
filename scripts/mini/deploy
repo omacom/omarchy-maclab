@@ -116,6 +116,8 @@ cleanup() {
   rm -rf "$work"
   [[ -z $stage ]] || rm -rf "$stage"
   [[ -z $lock ]] || rmdir "$lock" 2>/dev/null || true
+  # The auto-deploy's hold, when the auto-deploy handed this Deploy its own.
+  (set +e; let_auto_deploy_go) || true
   exit "$status"
 }
 trap cleanup EXIT

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -369,5 +370,43 @@ func TestSetupStartsTheAutoDeployAndRemovesTheScriptItRanBefore(t *testing.T) {
 	}
 	if out := m.ok("setup"); !strings.Contains(out, "setup: nothing to change") {
 		t.Errorf("a second run:\n%s", out)
+	}
+}
+
+// Callers that all find a hold whose pid has ended: one of them takes it
+// over, and none takes it from the one that did.
+func TestOneCallerTakesOverAnEndedHold(t *testing.T) {
+	m := newMini(t)
+	hold := m.path("usr/local/lab/auto-deploy.hold")
+	for round := 0; round < 5; round++ {
+		os.Remove(hold)
+		if err := os.MkdirAll(filepath.Dir(hold), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("999999", hold); err != nil {
+			t.Fatal(err)
+		}
+		script := `. "$1"; if hold_auto_deploy; then echo took; sleep 1; fi`
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		took := 0
+		for i := 0; i < 12; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				cmd := exec.Command("/bin/bash", "-c", script, "hold", filepath.Join(m.tree, "scripts", "mini", "lib.sh"))
+				cmd.Env = m.env
+				out, _ := cmd.CombinedOutput()
+				if strings.Contains(string(out), "took") {
+					mu.Lock()
+					took++
+					mu.Unlock()
+				}
+			}()
+		}
+		wg.Wait()
+		if took != 1 {
+			t.Fatalf("round %d: %d callers took the hold over", round, took)
+		}
 	}
 }
