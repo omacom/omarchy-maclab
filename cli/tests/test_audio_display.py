@@ -117,39 +117,114 @@ class SpeakerToneTest(unittest.TestCase):
         for unit in (CommandResult(3, "inactive\n", ""), CommandResult(3, "failed\n", ""), CommandResult(4, "", "Unit speakersafetyd.service could not be found.\n")):
             with self.subTest(unit=unit):
                 rec = answer(live_recording(), ["systemctl", "is-active", "speakersafetyd"], unit.returncode, unit.stdout, unit.stderr)
+                rec = answer(rec, audio.GUARD_V2_UNIT, 3, "inactive\n", "")
                 host = run("audio", ["s"], rec=rec)
 
-                result = self.assert_not_played(host, "speaker protection isn't active: speakersafetyd isn't running")
+                result = self.assert_not_played(host, "speaker protection isn't active: neither speakersafetyd nor speakerguardd-v2 is running")
                 self.assertEqual(result["evidence"][0], f"speakersafetyd: {unit.stdout.strip() or unit.stderr.strip()}")
+                self.assertEqual(result["evidence"][1], "speakerguardd-v2: inactive")
                 self.assertNotIn(audio.GUARD_UNIT, host.commands_run)
 
     def test_speakerguardd_doesnt_protect_the_speakers_off_the_macbook_neo(self):
         rec = answer(live_recording(), ["systemctl", "is-active", "speakersafetyd"], 3, "inactive\n", "")
+        rec = answer(rec, audio.GUARD_V2_UNIT, 3, "inactive\n", "")
         rec = answer(rec, ["systemctl", "is-active", "speakerguardd"], 0, "active\n", "")
         host = run("audio", ["s"], rec=rec)
 
-        self.assert_not_played(host, "speakersafetyd isn't running")
+        self.assert_not_played(host, "neither speakersafetyd nor speakerguardd-v2 is running")
         self.assertNotIn(audio.GUARD_UNIT, host.commands_run)
 
     def test_on_the_macbook_neo_without_speakerguardd_no_tone_is_played(self):
         rec = answer(neo(live_recording()), ["systemctl", "is-active", "speakersafetyd"], 3, "inactive\n", "")
+        rec = answer(rec, audio.GUARD_V2_UNIT, 3, "inactive\n", "")
         rec = answer(rec, ["systemctl", "is-active", "speakerguardd"], 4, "", "Unit speakerguardd.service could not be found.\n")
         host = run("audio", ["s"], rec=rec)
 
-        result = self.assert_not_played(host, "neither speakersafetyd nor speakerguardd is running")
-        self.assertEqual(result["evidence"][1], "speakerguardd: Unit speakerguardd.service could not be found.")
+        result = self.assert_not_played(host, "none of speakersafetyd, speakerguardd-v2 or speakerguardd is running")
+        self.assertEqual(result["evidence"][1], "speakerguardd-v2: inactive")
+        self.assertEqual(result["evidence"][2], "speakerguardd: Unit speakerguardd.service could not be found.")
 
     def test_on_the_macbook_neo_speakerguardd_protects_the_speakers(self):
         # J700: speakersafetyd's drop-in skips it and speakerguardd's feed-forward model protects the speakers.
         rec = answer(neo(live_recording()), ["systemctl", "is-active", "speakersafetyd"], 3, "inactive\n", "")
+        rec = answer(rec, audio.GUARD_V2_UNIT, 3, "inactive\n", "")
         rec = answer(rec, ["systemctl", "is-active", "speakerguardd"], 0, "active\n", "")
         host = run("audio", ["y", "s"], rec=rec)
 
         self.assertIn(TONE, host.commands_run)
         result = check(host, "audio.speaker-tone")
         self.assertEqual((result["kind"], result["status"]), ("human", "pass"))
-        self.assertEqual(result["evidence"][:3], [
-            "speakersafetyd: inactive", "speakerguardd: active", "kernel log: Speaker volumes unlocked"])
+        self.assertEqual(result["evidence"][:4], [
+            "speakersafetyd: inactive", "speakerguardd-v2: inactive", "speakerguardd: active", "kernel log: Speaker volumes unlocked"])
+
+    def test_speakerguardd_v2_supervising_protects_the_speakers_fleet_wide_with_sgv2_sink(self):
+        sgv2_sink = "sgv2.voicing.j416c"
+        sgv2_tone = audio.tone_argv(sgv2_sink)
+        rec = answer(live_recording(), ["systemctl", "is-active", "speakersafetyd"], 3, "inactive\n", "")
+        rec = answer(rec, audio.GUARD_V2_UNIT, 0, "active\n", "")
+        rec = answer(rec, audio.GUARD_V2_STATUS, 0, "supervising\n", "")
+        rec = answer(rec, KERNEL_LOG, stdout="-- No entries --\n")
+        rec = answer(rec, audio.DEFAULT_SINK, stdout=sgv2_sink + "\n")
+        rec = answer(rec, sgv2_tone, 0, "", "")
+        host = run("audio", ["y", "s"], rec=rec)
+
+        self.assertIn(sgv2_tone, host.commands_run)
+        self.assertNotIn(KERNEL_LOG, host.commands_run)
+        self.assertNotIn(audio.GUARD_UNIT, host.commands_run)
+        result = check(host, "audio.speaker-tone")
+        self.assertEqual((result["kind"], result["status"]), ("human", "pass"))
+        self.assertEqual(result["evidence"][:5], [
+            "speakersafetyd: inactive",
+            "speakerguardd-v2: active",
+            "speakerguardd-v2 status: supervising",
+            f"default output: {sgv2_sink} (the speakers' DSP sink)",
+            f"played a 2 s 440 Hz tone at 30% volume on {sgv2_sink}",
+        ])
+
+    def test_speakerguardd_v2_not_supervising_plays_no_tone(self):
+        for status_res, shown in (
+            (CommandResult(0, "waiting\n", ""), "waiting"),
+            (CommandResult(0, "\n", ""), "unset"),
+            (CommandResult(1, "", "Failed to get properties\n"), "Failed to get properties"),
+            (CommandResult(1, "supervising\n", "Connection timed out\n"), "Connection timed out"),
+        ):
+            with self.subTest(shown=shown):
+                rec = answer(live_recording(), ["systemctl", "is-active", "speakersafetyd"], 3, "inactive\n", "")
+                rec = answer(rec, audio.GUARD_V2_UNIT, 0, "active\n", "")
+                rec = answer(rec, audio.GUARD_V2_STATUS, status_res.returncode, status_res.stdout, status_res.stderr)
+                host = run("audio", ["s"], rec=rec)
+
+                result = self.assert_not_played(host, f"speakerguardd-v2 status is {shown!r} (expected 'supervising')")
+                self.assertEqual(result["evidence"][:3], [
+                    "speakersafetyd: inactive",
+                    "speakerguardd-v2: active",
+                    f"speakerguardd-v2 status: {shown}",
+                ])
+                self.assertNotIn(audio.GUARD_UNIT, host.commands_run)
+
+    def test_speakerguardd_v2_does_not_play_on_convolver_sink(self):
+        rec = answer(live_recording(), ["systemctl", "is-active", "speakersafetyd"], 3, "inactive\n", "")
+        rec = answer(rec, audio.GUARD_V2_UNIT, 0, "active\n", "")
+        rec = answer(rec, audio.GUARD_V2_STATUS, 0, "supervising\n", "")
+        rec = answer(rec, audio.DEFAULT_SINK, stdout=SINK + "\n")
+        host = run("audio", ["s"], rec=rec)
+
+        self.assert_not_played(host, "the default output isn't the speakers' protected DSP sink")
+
+    def test_speakersafetyd_does_not_play_on_sgv2_sink(self):
+        sgv2_sink = "sgv2.voicing.j416c"
+        rec = answer(live_recording(), audio.DEFAULT_SINK, stdout=sgv2_sink + "\n")
+        host = run("audio", ["s"], rec=rec)
+
+        self.assert_not_played(host, "the default output isn't the speakers' protected DSP sink")
+        self.assertNotIn(audio.tone_argv(sgv2_sink), host.commands_run)
+
+    def test_describe_sink_recognises_sgv2_voicing_and_hides_arbitrary_names(self):
+        self.assertEqual(audio.describe_sink("audio_effect.j416-convolver"), "audio_effect.j416-convolver (the speakers' DSP sink)")
+        self.assertEqual(audio.describe_sink("sgv2.voicing.j704"), "sgv2.voicing.j704 (the speakers' DSP sink)")
+        for other in ("sgv2.voicing.", "sgv2.voicing.j704-extra", "sgv2.voicing.J704", "bluez_output.F0_C0_7B_98_E6_D4.1"):
+            with self.subTest(other=other):
+                self.assertEqual(audio.describe_sink(other), "another output (its name isn't recorded)")
 
     def test_when_the_kernel_log_doesnt_say_the_amps_are_unlocked_no_tone_is_played(self):
         rec = answer(live_recording(), KERNEL_LOG, stdout="-- No entries --\n")
@@ -196,6 +271,8 @@ class SpeakerToneTest(unittest.TestCase):
 
         self.assertIsNone(refusal(TONE))
         self.assertIsNone(refusal(audio.mic_argv(SOURCE)))
+        self.assertIsNone(refusal(audio.GUARD_V2_UNIT))
+        self.assertIsNone(refusal(audio.GUARD_V2_STATUS))
 
 
 # -- the microphone and the headphone jack ----------------------------------------------------
@@ -233,6 +310,24 @@ class MicrophoneTest(unittest.TestCase):
         self.assertIn("isn't the built-in microphone", result["evidence"][0])
         self.assertFalse(any(argv[:2] == ["sh", "-c"] and "parec" in argv[2] for argv in host.commands_run))
         self.assertNotIn("Yeti", json.dumps(report(host)))
+
+    def test_sgv2_built_in_microphone_carries_signal(self):
+        sgv2_mic = "sgv2.mic.j704"
+        rec = answer(live_recording(), audio.DEFAULT_SOURCE, stdout=sgv2_mic + "\n")
+        rec = answer(rec, audio.mic_argv(sgv2_mic), stdout="samples 144000 peak 178 rms 39.4\n")
+        host = run("audio", ["s", "s"], rec=rec)
+
+        result = check(host, "audio.microphone-signal")
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["evidence"], [f"default input: {sgv2_mic}", "captured 144000 samples: peak 178, rms 39.4 (16-bit)"])
+
+    def test_malformed_sgv2_mic_name_is_rejected_and_not_recorded(self):
+        for bad in ("sgv2.mic.", "sgv2.mic.j704-user", "sgv2.mic.J704"):
+            with self.subTest(bad=bad):
+                host = run("audio", ["s", "s"], rec=answer(live_recording(), audio.DEFAULT_SOURCE, stdout=bad + "\n"))
+                result = check(host, "audio.microphone-signal")
+                self.assertEqual(result["status"], "skip")
+                self.assertNotIn(bad, json.dumps(report(host)))
 
 
 class HeadphoneTest(unittest.TestCase):

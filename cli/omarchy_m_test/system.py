@@ -48,10 +48,11 @@ BOOT_PACKAGES = ("linux-aurora", "linux-asahi", "m1n1", "m1n1-aurora", "uboot-as
 # What Omarchy's hardware setup installs for the GPU and the speakers.
 HARDWARE_PACKAGES = ("mesa", "vulkan-asahi", "asahi-audio", "speakersafetyd", "alsa-ucm-conf-asahi")
 # Aurora images ship their own builds of four of them (mesa-aurora, vulkan-aurora, aurora-audio,
-# alsa-ucm-conf-aurora). Each provides the Asahi name, so pacman -Q answers that name with the Aurora package:
-# either name of an entry counts.
+# alsa-ucm-conf-aurora). Each provides the Asahi name, so pacman -Q answers that name with the Aurora package.
+# speakerguardd-v2 replaces speakersafetyd in-graph; either name of an entry counts.
 HARDWARE_REQUIREMENTS = (
-    ("mesa", "mesa-aurora"), ("vulkan-asahi", "vulkan-aurora"), ("asahi-audio", "aurora-audio"), ("speakersafetyd",),
+    ("mesa", "mesa-aurora"), ("vulkan-asahi", "vulkan-aurora"), ("asahi-audio", "aurora-audio"),
+    ("speakersafetyd", "speakerguardd-v2"),
     ("alsa-ucm-conf-asahi", "alsa-ucm-conf-aurora"),
 )
 PACKAGES = STACK_PACKAGES + BOOT_PACKAGES + HARDWARE_PACKAGES
@@ -60,6 +61,7 @@ BOOT_PROVIDERS = ("aura", "uboot-aurora")
 # The names pacman -Q can answer the query with.
 ANSWERED = PACKAGES + tuple(name for names in HARDWARE_REQUIREMENTS for name in names[1:]) + BOOT_PROVIDERS
 PACKAGE_QUERY = ["pacman", "-Q", *PACKAGES]
+SPEAKERGUARD_V2_QUERY = ["pacman", "-Q", "speakerguardd-v2"]
 OMARCHY_VERSION = ["omarchy-version"]
 ROOT_SOURCE = ["findmnt", "--noheadings", "--output", "SOURCE", "/"]
 
@@ -195,6 +197,12 @@ def detect(host: Host) -> System:
         parts = line.split()
         if len(parts) == 2 and parts[0] in ANSWERED:
             installed[parts[0]] = parts[1]
+    if has_pacman and "speakersafetyd" not in installed and "speakerguardd-v2" not in installed:
+        v2 = host.run(SPEAKERGUARD_V2_QUERY)
+        for line in v2.stdout.splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[0] in ANSWERED:
+                installed[parts[0]] = parts[1]
     packages = {name: installed[name] for name in ANSWERED if name in installed}
 
     if "omarchy-mac" in packages or "omarchy" in packages:
