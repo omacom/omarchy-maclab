@@ -46,8 +46,11 @@ type savedFile struct {
 	link string
 }
 
+// runPacman runs pacman in its own process group: at the put-back's
+// deadline its hooks (mkinitcpio) end with it, and nothing they leave
+// holds the output open.
 func runPacman(ctx context.Context, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, "pacman", args...).CombinedOutput()
+	return combinedGroup(exec.CommandContext(ctx, "pacman", args...))
 }
 
 // newBootGuard is the guard of a script test of job on this Mac: /boot and
