@@ -33,6 +33,10 @@ type jobRun struct {
 	testStarted time.Time
 	testLimit   time.Duration
 	serial0     int64
+	// cutScript: the job was canceled during an uploaded script, which
+	// lab-agent puts back what it changed of the boot after, before the
+	// restore reboot it holds until then.
+	cutScript bool
 
 	bootID   string // the test kernel's boot, once it is up
 	bootedAt time.Time
@@ -1036,6 +1040,9 @@ func (r *jobRun) execute(ctx context.Context) (string, string) {
 		}
 		if cut {
 			tr.Error = "the job was canceled during this test"
+			if t.GuardsBoot() {
+				tr.Boot, r.cutScript = r.putBackCut(ctx, v, t.Name)
+			}
 		}
 		if t.Builtin == omtTest && err == nil {
 			r.omtResult(t.Name, &tr)
@@ -1069,6 +1076,9 @@ func (r *jobRun) execute(ctx context.Context) (string, string) {
 		}
 		r.s.updateJob(j, func(j *api.Job) { j.Result.Tests = append(j.Result.Tests, tr) })
 		r.ev("test %s: %s", t.Name, testVerdict(tr))
+		if tr.Boot != "" {
+			r.ev("test %s: %s", t.Name, tr.Boot)
+		}
 		if j.Spec.Mesa != nil && t.Builtin == "boot-health" && !tr.Passed {
 			r.ev("boot-health did not pass; remaining Mesa GPU suites/tests were not run")
 			break
@@ -1257,7 +1267,24 @@ func (r *jobRun) testTimeout(t api.TestSpec) time.Duration {
 			timeout = d + r.s.cfg.TestGrace
 		}
 	}
+	if t.GuardsBoot() {
+		timeout += api.BootSave + api.BootPutBack
+	}
 	return timeout + r.s.guiWait(t)
+}
+
+// putBackCut has lab-agent stop the canceled script and put back what it
+// changed of the boot, and is what the put-back said. A lab-agent from before
+// the command leaves it to the restore reboot: still is then true.
+func (r *jobRun) putBackCut(ctx context.Context, v *dev, test string) (said string, still bool) {
+	r.ev("test %s: lab-agent stops the script and puts back what it changed of the boot", test)
+	var res api.BootPutBackResult
+	err := v.callNoteOn(context.WithoutCancel(ctx), r.bootID, api.CmdBootPutBack, r.j.ID, nil, api.BootPutBack+time.Minute, &res, nil)
+	if err != nil {
+		r.ev("test %s: no word from lab-agent on putting back the boot: %v", test, err)
+		return "", true
+	}
+	return res.Boot, false
 }
 
 // labBootJob is how long the job can take from arming its Lab boot: the
@@ -1805,11 +1832,19 @@ func (r *jobRun) rebootToKnownGood(ctx context.Context) (api.Device, error) {
 	d := v.snapshot()
 	if d.Health.JobTag != "" {
 		r.ev("rebooting back to the known-good kernel")
+		// lab-agent holds the reboot of a canceled script until it has put
+		// back what the script changed: wait that much longer for the Mac,
+		// while a Mac still heard on the old boot is still putting it back.
+		wait := r.boot
+		if r.cutScript {
+			wait += api.BootPutBack
+			r.ev("lab-agent reboots once it has put back what the canceled script changed of the boot")
+		}
 		t0 := r.s.now()
 		v.send(api.CmdReboot, r.j.ID, nil)
 		// A Lab boot that can't hear the reboot (no network) is reset by
 		// lab-agent's watchdog: give it that before asking for hands.
-		steps, ok, _, err := v.waitBack(ctx, d.BootID, t0, t0.Add(r.s.cfg.RebootGrace), r.boot, r.watchdogRecovery(r.boot))
+		steps, ok, _, err := v.waitBack(ctx, d.BootID, t0, t0.Add(r.s.cfg.RebootGrace), wait, r.watchdogRecovery(r.boot))
 		r.addRecovery(steps)
 		if err != nil {
 			return api.Device{}, err

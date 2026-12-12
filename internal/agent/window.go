@@ -282,6 +282,8 @@ func windowGated(kind string) bool {
 		return false
 	case api.CmdSignIn:
 		return false // its Volunteer signs their own Mac in whenever they like
+	case api.CmdBootPutBack:
+		return false // it puts back, and runs nothing new
 	}
 	return true
 }

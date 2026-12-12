@@ -146,6 +146,9 @@ func TestStatusAndOOBSaySightedNotSightedOrNoCable(t *testing.T) {
 			header = fields
 			continue
 		}
+		if len(fields) < 4 {
+			break // the table ends; the lines under it say what needs doing
+		}
 		cable[fields[0]] = fields[3]
 	}
 	if len(header) < 4 || header[3] != "CABLE" {
@@ -155,6 +158,12 @@ func TestStatusAndOOBSaySightedNotSightedOrNoCable(t *testing.T) {
 		if cable[mac] != want {
 			t.Errorf("lab status says %q for %s, want %q\n%s", cable[mac], mac, want, out)
 		}
+	}
+	// One line asks for a Sighting of each Lab-owned Mac a cable could be
+	// the one of: not m3, which no cable can be, nor a Volunteer's Mac.
+	const ask = "No Sighting of m2-max: a job's restore that does not come back needs hands. Prove its port: lab reset <mac> --prove left|middle|right\n"
+	if !strings.Contains(out, ask) {
+		t.Errorf("lab status does not ask for a Sighting of m2-max alone:\n%s", out)
 	}
 
 	for mac, want := range map[string][]string{

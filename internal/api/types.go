@@ -1018,6 +1018,28 @@ type CrashArgs struct {
 	Mode string `json:"mode"` // "panic"
 }
 
+// BootSave is how long lab-agent may take to save the Mac's boot before an
+// uploaded script, and BootPutBack how long, after it, to put back what the
+// script changed (issue 89). lab-agent's watchdog and labd's wait for the
+// test both allow them, beyond the script's own timeout.
+const (
+	BootSave    = 5 * time.Minute
+	BootPutBack = 10 * time.Minute
+)
+
+// CmdBootPutBack is labd, after canceling a job during an uploaded script,
+// having lab-agent stop the script and put back what it changed of the boot
+// before the restore reboot; its result is a BootPutBackResult.
+const CmdBootPutBack = "boot_put_back"
+
+type BootPutBackResult struct {
+	Boot string `json:"boot,omitempty"` // as TestResult.Boot
+}
+
+// GuardsBoot is whether lab-agent saves the Mac's boot around t and puts it
+// back after: t is an uploaded script.
+func (t TestSpec) GuardsBoot() bool { return t.Script != "" && t.Builtin == "" && t.Identity == nil }
+
 type TestSpec struct {
 	Name            string `json:"name"`
 	Builtin         string `json:"builtin,omitempty"` // name of a test embedded in the agent
@@ -1116,6 +1138,10 @@ type TestResult struct {
 	Error   string   `json:"error,omitempty"`
 	// Bench is a Performance run's upload, for a test with TestSpec.Bench.
 	Bench *BenchUpload `json:"bench,omitempty"`
+	// Boot is what an uploaded script changed of the Mac's boot (/boot,
+	// the ESP, its packages) and what lab-agent put back before the restore
+	// reboot; "" when it changed nothing.
+	Boot string `json:"boot,omitempty"`
 }
 
 type JobState string

@@ -51,6 +51,7 @@ type Linux struct {
 	Server     string
 	ReleaseKey string
 	stageMu    sync.Mutex // serializes Stage and cleanupKernel against overlapping commands
+	guards     guardRuns  // script tests putting back what they changed of the boot (see bootguard.go)
 }
 
 func (l *Linux) knownGoodPath() string { return filepath.Join(l.WorkDir, "known-good.json") }
@@ -372,6 +373,7 @@ func (l *Linux) QuiesceBootSync() (resume func()) {
 }
 
 func (l *Linux) Reboot() error {
+	l.guards.settle(settleWait)
 	tool(nil, nil, "sync")
 	return tool(nil, nil, "systemctl", "reboot")
 }

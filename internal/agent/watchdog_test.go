@@ -164,6 +164,7 @@ func TestTestBudget(t *testing.T) {
 		{api.TestSpec{Name: "default"}, 5*time.Minute + 20*time.Second},
 		{api.TestSpec{Name: "short", TimeoutSec: 60}, 80 * time.Second},
 		{api.TestSpec{Name: "gui", TimeoutSec: 900, GUI: true}, 17*time.Minute + 20*time.Second},
+		{api.TestSpec{Name: "script", Script: "sha", TimeoutSec: 60}, 80*time.Second + api.BootSave + api.BootPutBack},
 	} {
 		if got := testBudget(c.test); got != c.want {
 			t.Errorf("%s: budget %s, want %s", c.test.Name, got, c.want)
@@ -664,10 +665,11 @@ func TestWatchdogBudgetAfterDownload(t *testing.T) {
 	if !downloading.Load() {
 		t.Fatal("not fed 5 minutes into downloading the script of a test with an 80 s budget")
 	}
-	h.at(70 * time.Second)
-	h.fed(true, "70 s into a test with an 80 s budget, after a 5-minute download")
+	// A script's budget also holds putting back what it changed of the boot.
+	h.at(70*time.Second + api.BootSave + api.BootPutBack)
+	h.fed(true, "70 s into a script test with an 80 s budget and the put-back's, after a 5-minute download")
 	h.at(15 * time.Second)
-	h.fed(false, "85 s into a test with an 80 s budget")
+	h.fed(false, "85 s into a script test with an 80 s budget and the put-back's")
 	h.sys.finish <- struct{}{}
 	h.finished(test)
 }
@@ -736,11 +738,11 @@ func TestWatchdogOpenedMidDownload(t *testing.T) {
 	}
 	test := h.command(api.CmdRunTest, api.TestSpec{Name: "short", Script: hex.EncodeToString(sum[:]), TimeoutSec: 60})
 	<-h.sys.running
-	h.at(70 * time.Second)
-	h.fed(true, "70 s into a test with an 80 s budget, after a 5-minute download")
+	h.at(70*time.Second + api.BootSave + api.BootPutBack)
+	h.fed(true, "70 s into a script test with an 80 s budget and the put-back's, after a 5-minute download")
 	h.at(15 * time.Second)
 	h.checkin()
-	h.fed(false, "85 s into a test with an 80 s budget")
+	h.fed(false, "85 s into a script test with an 80 s budget and the put-back's")
 	h.sys.finish <- struct{}{}
 	h.finished(test)
 }

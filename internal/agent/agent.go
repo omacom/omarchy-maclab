@@ -1186,6 +1186,12 @@ func (a *Agent) exec(ctx context.Context, c api.Command) (any, *afterAck, error)
 	case api.CmdSignIn:
 		res, err := a.signIn(ctx, c)
 		return res, nil, err
+	case api.CmdBootPutBack:
+		var res api.BootPutBackResult
+		if pb, ok := a.sys.(interface{ PutBackBoot(job string) string }); ok {
+			res.Boot = pb.PutBackBoot(c.JobID)
+		}
+		return res, nil, nil
 	}
 	return nil, nil, fmt.Errorf("unknown command %q", c.Kind)
 }
