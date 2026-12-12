@@ -119,6 +119,9 @@ func TestEnrollMakesAJoinCommandForALabOwnedMac(t *testing.T) {
 	if !strings.Contains(out, "enr_fixture_token") || !strings.Contains(out, "a Lab-owned Mac") {
 		t.Fatalf("the token or the Mac's kind is not printed:\n%s", out)
 	}
+	if !strings.Contains(out, "prove its port: lab reset rack-mac --prove left|middle|right") {
+		t.Fatalf("lab enroll does not say to prove the Mac's port:\n%s", out)
+	}
 }
 
 // With no signed lab-agent to hand out labd makes no Join command, and lab

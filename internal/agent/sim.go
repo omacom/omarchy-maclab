@@ -978,7 +978,12 @@ func (s *Sim) RunTest(ctx context.Context, job string, t api.TestSpec, fetch Fet
 	if !passed {
 		code = 1
 	}
-	return api.TestResult{Name: t.Name, Passed: passed, ExitCode: code, Seconds: 0.01, Tail: "sim test " + t.Name}
+	res := api.TestResult{Name: t.Name, Passed: passed, ExitCode: code, Seconds: 0.01, Tail: "sim test " + t.Name}
+	if t.Script != "" && strings.HasPrefix(t.Name, "boot-change") {
+		// a script that upgraded a boot package, as the real guard tells it
+		res.Boot = "the script changed the Mac's boot (omarchy-mac-boot 20261121-1 to 20261129-3; 1 file under /boot): lab-agent put it back before the restore reboot"
+	}
+	return res
 }
 
 func (s *Sim) Collect(ctx context.Context, boot, outDir string) error {

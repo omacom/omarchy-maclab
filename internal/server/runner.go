@@ -950,6 +950,9 @@ func (r *jobRun) execute(ctx context.Context) (string, string) {
 		}
 		r.s.updateJob(j, func(j *api.Job) { j.Result.Tests = append(j.Result.Tests, tr) })
 		r.ev("test %s: %s", t.Name, testVerdict(tr))
+		if tr.Boot != "" {
+			r.ev("test %s: %s", t.Name, tr.Boot)
+		}
 		if j.Spec.Mesa != nil && t.Builtin == "boot-health" && !tr.Passed {
 			r.ev("boot-health did not pass; remaining Mesa GPU suites/tests were not run")
 			break
@@ -1137,6 +1140,9 @@ func (r *jobRun) testTimeout(t api.TestSpec) time.Duration {
 		if d, ok := bench.Timeout(t.Builtin); ok {
 			timeout = d + r.s.cfg.TestGrace
 		}
+	}
+	if t.GuardsBoot() {
+		timeout += api.BootPutBack
 	}
 	return timeout + r.s.guiWait(t)
 }

@@ -45,8 +45,8 @@ func testTimeout(t api.TestSpec) time.Duration {
 	return 5 * time.Minute
 }
 
-func (l *Linux) RunTest(ctx context.Context, job string, t api.TestSpec, fetch Fetcher, quiet Quieter, outDir string) api.TestResult {
-	res := api.TestResult{Name: t.Name}
+func (l *Linux) RunTest(ctx context.Context, job string, t api.TestSpec, fetch Fetcher, quiet Quieter, outDir string) (res api.TestResult) {
+	res = api.TestResult{Name: t.Name}
 	fail := func(err error) api.TestResult { res.Error = err.Error(); res.ExitCode = -1; return res }
 	if err := l.awaitLabBootLock(ctx); err != nil {
 		return fail(err)
@@ -95,6 +95,18 @@ func (l *Linux) RunTest(ctx context.Context, job string, t api.TestSpec, fetch F
 		}
 	default:
 		return fail(errors.New("test has neither builtin nor script"))
+	}
+
+	if g := l.guardFor(job, t); g != nil {
+		if err := g.take(ctx); err != nil {
+			return fail(fmt.Errorf("saving the Mac's boot before the script: %w", err))
+		}
+		// Even for a canceled job: its restore reboot comes after this.
+		defer func() {
+			pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), api.BootPutBack)
+			defer cancel()
+			res.Boot = g.putBack(pctx)
+		}()
 	}
 
 	tctx, cancel := context.WithTimeout(ctx, testTimeout(t))
