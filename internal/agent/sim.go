@@ -585,16 +585,27 @@ func (s *Sim) SetInstalledObs(f func(phase, job, bootID, kernel, cmdline string)
 }
 
 func (s *Sim) Reboot() error {
+	_, err := s.RebootOn("")
+	return err
+}
+
+// RebootOn is Reboot while the Sim is still on boot ("" is any), and nothing
+// once that boot has ended: the check and the reboot are one step, so a boot
+// that comes up meanwhile is never the one rebooted.
+func (s *Sim) RebootOn(boot string) (bool, error) {
 	s.mu.Lock()
+	if boot != "" && s.bootID != boot {
+		s.mu.Unlock()
+		return false, nil
+	}
 	s.bootOps = append(s.bootOps, "reboot")
 	if s.rebootFails > 0 {
 		s.rebootFails--
 		s.mu.Unlock()
-		return errors.New("systemctl reboot: inhibited")
+		return false, errors.New("systemctl reboot: inhibited")
 	}
-	s.mu.Unlock()
-	s.boot("reboot: Restarting system")
-	return nil
+	s.bootLocked("reboot: Restarting system")
+	return true, nil
 }
 
 // OpenWatchdog fails: the Sim has no hardware watchdog.
@@ -613,6 +624,11 @@ func (s *Sim) PowerCycle() { s.boot("") }
 
 func (s *Sim) boot(last string) {
 	s.mu.Lock()
+	s.bootLocked(last)
+}
+
+// bootLocked is boot with s.mu held; it unlocks it.
+func (s *Sim) bootLocked(last string) {
 	s.alive = false
 	s.gen++
 	gen := s.gen

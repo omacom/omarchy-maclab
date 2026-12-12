@@ -1405,11 +1405,16 @@ func (a *Agent) labBootAfterAck(entry string) *afterAck {
 // asked of. The Sim's lab-agent outlives its boots, as a real one never does:
 // a reboot it heard just as the Sim went down must not reboot the next boot.
 func (a *Agent) rebootOn(boot string) {
-	if now, _, _ := a.sys.Identity(); now != boot {
-		a.log.Printf("not rebooting: boot %s, which asked for it, has ended", boot)
+	if s, ok := a.sys.(*Sim); ok {
+		a.log.Printf("rebooting")
+		if did, err := s.RebootOn(boot); err != nil {
+			a.log.Printf("reboot: %v", err)
+		} else if !did {
+			a.log.Printf("not rebooting: boot %s, which asked for it, has ended", boot)
+		}
 		return
 	}
-	a.rebootLater()
+	a.rebootLater() // a real lab-agent ends with its boot
 }
 
 func (a *Agent) rebootLater() {
