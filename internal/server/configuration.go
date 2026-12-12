@@ -27,11 +27,12 @@ func (s *Server) configuration(v *dev) api.Configuration {
 	if !look {
 		return c
 	}
-	cpu, gpu := s.coreCountsFromJobs(v)
+	cpu, gpu, anyKernel := s.coreCountsFromJobs(v)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.coresLooked = true
-	// A count the latest log lacks keeps the one an earlier log gave.
+	// A count the latest log lacks keeps the one an earlier log gave, and a
+	// GPU count from any kernel's log never replaces one labd kept.
 	kept, read := v.d.Configuration, api.Configuration{}
 	if kept != nil {
 		read = *kept
@@ -39,7 +40,7 @@ func (s *Server) configuration(v *dev) api.Configuration {
 	if cpu > 0 {
 		read.CPU = cpu
 	}
-	if gpu > 0 {
+	if gpu > 0 && (!anyKernel || read.GPU == 0) {
 		read.GPU = gpu
 	}
 	if read.CPU+read.GPU > 0 && (kept == nil || *kept != read) {
@@ -75,13 +76,13 @@ const kernelLogsRead = 10
 // carries it: a count that log lacks comes from an older one. A GPU count
 // none of those logs has comes from a log of any kernel the Mac booted:
 // the GPU's active cores are the chip's, where a test kernel's command
-// line can bring up fewer CPUs.
-func (s *Server) coreCountsFromJobs(v *dev) (cpu, gpu int) {
+// line can bring up fewer CPUs; anyKernel says the GPU count came so.
+func (s *Server) coreCountsFromJobs(v *dev) (cpu, gpu int, anyKernel bool) {
 	d := v.snapshot()
 	jobs, err := s.store.jobs(d.Name, 200, false)
 	if err != nil {
 		s.log.Printf("%s: its Configuration: %v", d.Name, err)
-		return 0, 0
+		return 0, 0, false
 	}
 	read := func(knownGood bool, done func() bool, take func(c, g int)) {
 		n := 0
@@ -113,8 +114,11 @@ func (s *Server) coreCountsFromJobs(v *dev) (cpu, gpu int) {
 			gpu = g
 		}
 	})
+	if gpu > 0 {
+		return cpu, gpu, false
+	}
 	read(false, func() bool { return gpu > 0 }, func(_, g int) { gpu = g })
-	return cpu, gpu
+	return cpu, gpu, gpu > 0
 }
 
 // forgetCoreCounts has labd look through v's jobs again the next time its
