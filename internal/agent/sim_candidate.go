@@ -132,7 +132,16 @@ func (s *Sim) StageCandidate(ctx context.Context, job string, a api.CandidateSta
 		s.candidateOp("stage " + a.Set.Name)
 	}
 	if len(a.Set.Packages) == 0 {
-		return res, errors.New("the set has no packages")
+		return res, stageUnchanged(errors.New("the set has no packages"))
+	}
+	s.mu.Lock()
+	behavior := s.candidateBehavior[a.Set.Name]
+	s.mu.Unlock()
+	if behavior == "stage-refused" {
+		return res, stageUnchanged(errors.New("cannot stage while job still has an active candidate; run candidate_cleanup first"))
+	}
+	if behavior == "stage-partial-fail" {
+		return res, errors.New("partial boot-loader swap failed")
 	}
 	dir := filepath.Join(s.WorkDir, "candidate-files", job)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -168,13 +177,13 @@ func (s *Sim) StageCandidate(ctx context.Context, job string, a api.CandidateSta
 		}
 	}
 	if res.BootLoader && !a.Sighting {
-		return res, errors.New("the set changes the boot loader (m1n1 or U-Boot), and this Mac has no Sighting: refused")
+		return res, stageUnchanged(errors.New("the set changes the boot loader (m1n1, aura or U-Boot), and this Mac has no Sighting: refused"))
 	}
 	s.mu.Lock()
 	if krel == "" {
 		krel = s.knownGoodLocked()
 	}
-	behavior := s.candidateBehavior[a.Set.Name]
+	behavior = s.candidateBehavior[a.Set.Name]
 	if behavior == "" {
 		behavior = "ok"
 	}
@@ -229,10 +238,43 @@ func (s *Sim) CandidateResult(ctx context.Context) (api.CandidateFailure, error)
 	return api.CandidateFailure{State: api.CandidateBootFailed, Journal: "sim candidate journal: gdm: no session\n"}, nil
 }
 
+func (s *Sim) SetCandidateCleanupErr(err error) {
+	s.mu.Lock()
+	s.candidateCleanupErr = err
+	s.candidateCleanupFailCount = 0
+	s.mu.Unlock()
+}
+
+func (s *Sim) SetCandidateCleanupErrTimes(n int, err error) {
+	s.mu.Lock()
+	s.candidateCleanupErr = err
+	s.candidateCleanupFailCount = n
+	s.mu.Unlock()
+}
+
+func (s *Sim) CandidateCleanupsOnCandidate() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.candidateCleanupOnCandidate
+}
+
 func (s *Sim) CleanupCandidate(ctx context.Context, job string, keep bool) error {
 	s.candidateOp("cleanup")
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if IsCandidateBoot(s.cmdline) {
+		s.candidateCleanupOnCandidate++
+	}
+	if s.candidateCleanupErr != nil {
+		err := s.candidateCleanupErr
+		if s.candidateCleanupFailCount > 0 {
+			s.candidateCleanupFailCount--
+			if s.candidateCleanupFailCount == 0 {
+				s.candidateCleanupErr = nil
+			}
+		}
+		return err
+	}
 	delete(s.staged, job)
 	return nil
 }

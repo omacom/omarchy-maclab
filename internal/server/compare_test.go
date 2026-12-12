@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -612,6 +614,487 @@ func TestABootLoaderSetNeedsASightingFromTheStart(t *testing.T) {
 	}
 	if code, _, body := l.compare(harnessToken, api.CompareRequest{Before: "current", After: "own-m1n1"}); code != 200 {
 		t.Errorf("a set at the Mac's own m1n1: %d %s", code, body)
+	}
+}
+
+func TestAnAuraBootLoaderSetRequiresASightingAndIsAcceptedWithOne(t *testing.T) {
+	lNoOOB, _ := compareLab(t, func(c *labConfig) { c.oob = false })
+	lNoOOB.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+	if code, _, body := lNoOOB.set(harnessToken, api.SetRequest{
+		Name:  "new-aura",
+		Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}},
+	}, "/api/sets"); code != 200 {
+		t.Fatalf("set: %d %s", code, body)
+	}
+	if code, _, body := lNoOOB.compare(harnessToken, api.CompareRequest{Before: "current", After: "new-aura"}); code != 409 ||
+		!strings.Contains(body, "set new-aura changes the boot loader (aura 1.0.0b20-1)") || !strings.Contains(body, "no Sighting") {
+		t.Fatalf("without sighting: %d %s", code, body)
+	}
+
+	lSighted, _ := compareLab(t, nil)
+	lSighted.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+	if code, _, body := lSighted.set(harnessToken, api.SetRequest{
+		Name:  "new-aura",
+		Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+	}, "/api/sets"); code != 200 {
+		t.Fatalf("set: %d %s", code, body)
+	}
+	if code, _, body := lSighted.compare(harnessToken, api.CompareRequest{Before: "current", After: "new-aura"}); code != 200 {
+		t.Fatalf("with sighting: %d %s", code, body)
+	}
+}
+
+func TestCompareFailsWhenBootLoaderRestoreFails(t *testing.T) {
+	t.Run("after confirmed boot", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		d := l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		l.sim.SetCandidateCleanupErr(errors.New("putting the known-good boot-ctxr.bin back: EIO"))
+		j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		l.expect(j, api.OutcomeInfra)
+		if !strings.Contains(j.Summary, "restoring the boot loader") || !strings.Contains(j.Summary, "boot-ctxr.bin") {
+			t.Fatalf("summary = %q, want boot-loader restore failure details", j.Summary)
+		}
+		v := l.s.dev(d.Name)
+		v.mu.Lock()
+		dirty := v.dirty
+		pending := v.d.PendingCandidateJob
+		v.mu.Unlock()
+		if !dirty || pending != j.ID {
+			t.Fatalf("dirty=%v pendingCandidateJob=%q, want true and %q while restore is outstanding", dirty, pending, j.ID)
+		}
+
+		// A subsequent job must fail before executing while prior boot-loader restore is still failing.
+		next := l.run(api.JobSpec{Kernel: l.artifact("krel=7.2-review behavior=ok")})
+		l.expect(next, api.OutcomeInfra)
+		if !strings.Contains(next.Summary, j.ID) || !strings.Contains(next.Summary, "boot-ctxr.bin") {
+			t.Fatalf("next job summary = %q, want prior candidate %s restore error", next.Summary, j.ID)
+		}
+		if next.Result.BootKernel == "7.2-review" {
+			t.Fatalf("next job booted 7.2-review despite failing prior boot-loader restore")
+		}
+		v.mu.Lock()
+		dirty, pending = v.dirty, v.d.PendingCandidateJob
+		v.mu.Unlock()
+		if !dirty || pending != j.ID {
+			t.Fatalf("after blocked next job: dirty=%v pending=%q, want true and %q", dirty, pending, j.ID)
+		}
+
+		// Pending candidate owner and dirty flag survive a labd restart against the same DataDir.
+		cfg := l.s.cfg
+		restartDir := t.TempDir()
+		if err := os.CopyFS(restartDir, os.DirFS(cfg.DataDir)); err != nil {
+			t.Fatal(err)
+		}
+		cfg.DataDir = restartDir
+		rctx, rcancel := context.WithCancel(context.Background())
+		again, err := New(rctx, cfg, quietLog())
+		if err != nil {
+			rcancel()
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			rcancel()
+			waitServer(t, again)
+		})
+		rv := again.dev(d.Name)
+		if rv == nil {
+			t.Fatalf("device %s missing after labd restart", d.Name)
+		}
+		rv.mu.Lock()
+		rdirty, rpending := rv.dirty, rv.d.PendingCandidateJob
+		rv.mu.Unlock()
+		if !rdirty || rpending != j.ID {
+			t.Fatalf("after labd restart: dirty=%v pendingCandidateJob=%q, want true and %q", rdirty, rpending, j.ID)
+		}
+	})
+
+	t.Run("idle sweep keeps Mac dirty until pending candidate_cleanup succeeds", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		d := l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		l.sim.SetCandidateCleanupErr(errors.New("putting the known-good boot-ctxr.bin back: EIO"))
+		j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		l.expect(j, api.OutcomeInfra)
+		countCleanups := func() int {
+			n := 0
+			for _, op := range l.sim.CandidateOps() {
+				if op == "cleanup" {
+					n++
+				}
+			}
+			return n
+		}
+		beforeSweep := countCleanups()
+		// Wait for an idle sweep while the restore fault is still active.
+		deadline := time.Now().Add(15 * time.Second)
+		for countCleanups() <= beforeSweep && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if countCleanups() <= beforeSweep {
+			t.Fatalf("idle sweep did not retry candidate_cleanup (count stayed %d)", beforeSweep)
+		}
+		v := l.s.dev(d.Name)
+		// Wait for idle sweep to finish generic cleanup too.
+		deadline = time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			v.mu.Lock()
+			cleaning := v.cleaning
+			v.mu.Unlock()
+			if !cleaning {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		v.mu.Lock()
+		dirty, pending := v.dirty, v.d.PendingCandidateJob
+		v.mu.Unlock()
+		if !dirty || pending != j.ID {
+			t.Fatalf("idle sweep cleared dirty=%v pending=%q despite persistent restore EIO", dirty, pending)
+		}
+		// Now clear the restore fault and let the next idle sweep succeed.
+		l.sim.SetCandidateCleanupErr(nil)
+		deadline = time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
+			v.mu.Lock()
+			dirty, pending = v.dirty, v.d.PendingCandidateJob
+			v.mu.Unlock()
+			if !dirty && pending == "" {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if dirty || pending != "" {
+			t.Fatalf("idle sweep did not clear dirty=%v pending=%q after restore recovered", dirty, pending)
+		}
+	})
+
+	t.Run("transient boot-loader restore failure retries in finalizer", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		d := l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		l.sim.SetCandidateCleanupErrTimes(1, errors.New("putting the known-good boot-ctxr.bin back: transient EIO"))
+		j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		l.expect(j, api.OutcomeInfra)
+		ops := l.sim.CandidateOps()
+		cleanups := 0
+		for _, op := range ops {
+			if op == "cleanup" {
+				cleanups++
+			}
+		}
+		if cleanups < 2 {
+			t.Fatalf("transient restore failure made only %d candidate_cleanup attempt(s) (%v), want finalizer retry", cleanups, ops)
+		}
+		v := l.s.dev(d.Name)
+		v.mu.Lock()
+		dirty := v.dirty
+		v.mu.Unlock()
+		if dirty {
+			t.Fatal("device remained dirty after finalizer retry succeeded")
+		}
+	})
+
+	t.Run("after boot_once failure", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		l.sim.FailArm(func(int) (bool, error) { return false, errors.New("efivars busy") })
+		l.sim.SetCandidateCleanupErr(errors.New("putting the known-good boot-ctxr.bin back: EIO"))
+		j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		l.expect(j, api.OutcomeInfra)
+		if !strings.Contains(j.Summary, "efivars busy") || !strings.Contains(j.Summary, "boot-ctxr.bin") {
+			t.Fatalf("summary = %q, want both arming failure and boot-loader restore failure", j.Summary)
+		}
+	})
+
+	t.Run("partial stage failure followed by cleanup failure surfaces infra_error", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		l.sim.SetCandidateBehavior("7.3", "stage-partial-fail")
+		l.sim.SetCandidateCleanupErr(errors.New("putting the known-good boot-ctxr.bin back: EIO"))
+		j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "7.3"})
+		l.expect(j, api.OutcomeInfra)
+		if !strings.Contains(j.Summary, "partial boot-loader swap failed") || !strings.Contains(j.Summary, "boot-ctxr.bin") {
+			t.Fatalf("summary = %q, want both partial stage failure and cleanup failure", j.Summary)
+		}
+	})
+
+	t.Run("cancel during confirmed candidate test preserves infra_error on boot-loader restore failure", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		inTest := make(chan struct{})
+		releaseTest := make(chan struct{})
+		l.sim.TestFiles = func(test, kernel string) map[string][]byte {
+			if test == "b-facts" {
+				close(inTest)
+				<-releaseTest
+			}
+			return nil
+		}
+		l.sim.SetCandidateCleanupErr(errors.New("putting the known-good boot-ctxr.bin back: EIO"))
+		code, queued, body := l.compare(harnessToken, api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		if code != 200 {
+			t.Fatalf("compare: %d %s", code, body)
+		}
+		<-inTest
+		if r, cbody := l.get("POST", "/api/jobs/"+queued.ID+"/cancel"); r.StatusCode != 200 {
+			close(releaseTest)
+			t.Fatalf("cancel: %s %s", r.Status, cbody)
+		}
+		close(releaseTest)
+		j := l.wait(queued.ID, 60*time.Second)
+		l.expect(j, api.OutcomeInfra)
+		if !strings.Contains(j.Summary, "boot-ctxr.bin") {
+			t.Fatalf("summary = %q, want boot-ctxr.bin restore failure preserved over cancel", j.Summary)
+		}
+	})
+
+	t.Run("cancel during candidate reboot still runs candidate_cleanup on known-good", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		l.sim.RebootDelay = 400 * time.Millisecond
+		code, queued, body := l.compare(harnessToken, api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		if code != 200 {
+			t.Fatalf("compare: %d %s", code, body)
+		}
+		l.cancelWhen(queued.ID, "one-shot armed, rebooting into the candidate")
+		j := l.wait(queued.ID, 60*time.Second)
+		l.expect(j, api.OutcomeCanceled)
+		ops := l.sim.CandidateOps()
+		idx := slices.Index(ops, "stage new-aura")
+		if idx < 0 || !slices.Contains(ops[idx+1:], "cleanup") {
+			t.Fatalf("cancel during candidate reboot skipped candidate_cleanup: ops=%v", ops)
+		}
+		if n := l.sim.CandidateCleanupsOnCandidate(); n != 0 {
+			t.Fatalf("candidate_cleanup ran %d times on candidate boot, want 0", n)
+		}
+	})
+
+	t.Run("cancel during candidate_check defers candidate_cleanup until known-good boot", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		l.sim.SetCandidateBehavior("new-aura", "unconfirmed")
+		code, queued, body := l.compare(harnessToken, api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		if code != 200 {
+			t.Fatalf("compare: %d %s", code, body)
+		}
+		l.cancelWhen(queued.ID, "checking the candidate")
+		j := l.wait(queued.ID, 60*time.Second)
+		l.expect(j, api.OutcomeCanceled)
+		ops := l.sim.CandidateOps()
+		idx := slices.Index(ops, "stage new-aura")
+		if idx < 0 || !slices.Contains(ops[idx+1:], "cleanup") {
+			t.Fatalf("cancel during candidate_check skipped candidate_cleanup on known-good: ops=%v", ops)
+		}
+		if n := l.sim.CandidateCleanupsOnCandidate(); n != 0 {
+			t.Fatalf("candidate_cleanup ran %d times on candidate boot, want 0", n)
+		}
+	})
+
+	t.Run("cancel during candidate reboot still runs candidate_cleanup when generic cleanup fails", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		l.sim.RebootDelay = 400 * time.Millisecond
+		l.sim.SetCleanupErr(errors.New("mesa cleanup failed"))
+		code, queued, body := l.compare(harnessToken, api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		if code != 200 {
+			t.Fatalf("compare: %d %s", code, body)
+		}
+		l.cancelWhen(queued.ID, "one-shot armed, rebooting into the candidate")
+		j := l.wait(queued.ID, 60*time.Second)
+		l.expect(j, api.OutcomeInfra)
+		ops := l.sim.CandidateOps()
+		idx := slices.Index(ops, "stage new-aura")
+		if idx < 0 || !slices.Contains(ops[idx+1:], "cleanup") {
+			t.Fatalf("generic cleanup error prevented candidate_cleanup: ops=%v", ops)
+		}
+	})
+
+	t.Run("side B non-bootloader cleanup failure does not inherit side A bootloader flag", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		l.sim.RebootDelay = 300 * time.Millisecond
+		code, queued, body := l.compare(harnessToken, api.CompareRequest{Before: "new-aura", After: "7.3"})
+		if code != 200 {
+			t.Fatalf("compare: %d %s", code, body)
+		}
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			cur, _ := l.s.store.job(queued.ID)
+			if strings.Contains(l.jobEvents(cur), "side B: staged as boot entry") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("side B never staged: %v", cur.Events)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		l.sim.SetCandidateCleanupErr(errors.New("btrfs snapshot busy"))
+		l.cancelWhen(queued.ID, "side B: one-shot armed, rebooting into the candidate")
+		j := l.wait(queued.ID, 60*time.Second)
+		if !strings.Contains(j.Summary, "removing the candidate failed") || strings.Contains(j.Summary, "restoring the boot loader failed") {
+			t.Fatalf("side B summary = %q, want removing-the-candidate error without bootloader wording", j.Summary)
+		}
+	})
+
+	t.Run("staging refuses to dispatch when saving PendingCandidateJob fails", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		d := l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		if code, _, body := l.set(harnessToken, api.SetRequest{
+			Name:  "new-aura",
+			Items: []api.SetItem{{Package: "aura", Source: api.SetRepo, Ref: "1.0.0b20-1"}, {Package: "linux-aurora", Source: api.SetRepo, Ref: candidateKernel}},
+		}, "/api/sets"); code != 200 {
+			t.Fatalf("set: %d %s", code, body)
+		}
+		if _, err := l.s.store.db.Exec(`CREATE TRIGGER block_pending_cand BEFORE UPDATE ON devices WHEN NEW.data LIKE '%pending_candidate_job%' BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+			t.Fatal(err)
+		}
+		j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "new-aura"})
+		l.expect(j, api.OutcomeInfra)
+		if !strings.Contains(j.Summary, "disk full") {
+			t.Fatalf("summary = %q, want persistence error", j.Summary)
+		}
+		if ops := l.sim.CandidateOps(); slices.Contains(ops, "stage new-aura") {
+			t.Fatalf("candidate_stage dispatched despite failed owner write: ops=%v", ops)
+		}
+		v := l.s.dev(d.Name)
+		v.mu.Lock()
+		dirty, pending := v.dirty, v.d.PendingCandidateJob
+		v.mu.Unlock()
+		if dirty || pending != "" {
+			t.Fatalf("dirty=%v pending=%q after failed owner save, want false and empty", dirty, pending)
+		}
+	})
+
+	t.Run("tagged boot startup cleans pending candidate before generic cleanup", func(t *testing.T) {
+		l, _ := compareLab(t, nil)
+		d := l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+		// Stage and boot the simulated Mac onto a tagged entry, then mark a
+		// prior candidate cleanup owner and inject a generic cleanup error.
+		if _, err := l.sim.Stage(context.Background(), "stale-tag", api.StageArgs{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.sim.BootOnce("maclab-stale-tag"); err != nil {
+			t.Fatal(err)
+		}
+		l.sim.Reboot()
+		l.waitDevice(func(d api.Device) bool { return d.Health.JobTag == "stale-tag" })
+		v := l.s.dev(d.Name)
+		v.mu.Lock()
+		v.d.PendingCandidateJob = "prior-cand"
+		v.dirty = true
+		v.saveLocked()
+		v.mu.Unlock()
+		l.sim.SetCleanupErr(errors.New("mesa cleanup failed"))
+
+		next := l.run(api.JobSpec{Kernel: l.artifact("krel=7.2-after behavior=ok")})
+		l.expect(next, api.OutcomeInfra)
+		if !strings.Contains(next.Summary, "mesa cleanup failed") {
+			t.Fatalf("tagged startup generic cleanup error summary = %q, want mesa cleanup failed", next.Summary)
+		}
+		if next.Result.BootKernel == "7.2-after" {
+			t.Fatalf("tagged startup executed incoming job 7.2-after despite generic cleanup failure")
+		}
+		if ops := l.sim.CandidateOps(); !slices.Contains(ops, "cleanup") {
+			t.Fatalf("tagged boot startup skipped prior candidate_cleanup before generic cleanup: ops=%v, outcome=%s summary=%q", ops, next.Outcome, next.Summary)
+		}
+		v.mu.Lock()
+		pending := v.d.PendingCandidateJob
+		v.mu.Unlock()
+		if pending != "" {
+			t.Fatalf("pendingCandidateJob = %q after startup cleanup succeeded, want empty", pending)
+		}
+	})
+}
+
+func TestCompareSkipsCleanupOnConfirmedUnchangedStageRefusal(t *testing.T) {
+	l, _ := compareLab(t, nil)
+	d := l.waitDevice(func(d api.Device) bool { return len(d.Facts.Stack) > 0 })
+	// Even when the device was already dirty before Compare started (and
+	// startup cleanup fails so wasDirty stays true), a confirmed Unchanged
+	// refusal must not send candidate_cleanup or job-specific CmdCleanup.
+	v := l.s.dev(d.Name)
+	v.mu.Lock()
+	v.dirty = true
+	v.mu.Unlock()
+	l.sim.SetCleanupErr(errors.New("startup cleanup failed"))
+	beforeCleanups := len(l.sim.CleanupCalls())
+	l.sim.SetCandidateBehavior("7.3", "stage-refused")
+	j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "7.3"})
+	l.expect(j, api.OutcomeStageFailed)
+	v.mu.Lock()
+	stillDirty := v.dirty
+	v.mu.Unlock()
+	if !stillDirty {
+		t.Fatal("v.dirty was cleared despite pre-existing dirt and failed startup cleanup")
+	}
+	ops := l.sim.CandidateOps()
+	idx := slices.Index(ops, "stage 7.3")
+	if idx < 0 {
+		t.Fatalf("missing stage op: %v", ops)
+	}
+	if slices.Contains(ops[idx+1:], "cleanup") {
+		t.Fatalf("Compare sent candidate_cleanup after confirmed unchanged stage refusal: %v", ops)
+	}
+	if calls := l.sim.CleanupCalls()[beforeCleanups:]; slices.Contains(calls, j.ID+":false") {
+		t.Fatalf("Compare finalizer sent generic cleanup for %s after confirmed unchanged stage refusal: %v", j.ID, calls)
+	}
+	if !errors.Is(agentError{kind: api.CmdCandidateStage, msg: "refused", unchanged: true}, errStageUnchanged) {
+		t.Fatal("agentError{unchanged: true} must match errStageUnchanged")
+	}
+	if errors.Is(agentError{kind: api.CmdCandidateStage, msg: "partial failure", unchanged: false}, errStageUnchanged) {
+		t.Fatal("agentError{unchanged: false} must not match errStageUnchanged")
 	}
 }
 

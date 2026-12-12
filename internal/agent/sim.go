@@ -155,10 +155,15 @@ type Sim struct {
 	leftLabs  int
 
 	// Candidate boots and macOS boots; see sim_candidate.go.
-	candidateBehavior map[string]string // set name -> how its candidate boot goes
-	candidateSkipped  bool              // the last armed candidate was not booted
-	candidateOps      []string
-	repoMissing       map[string]bool // repo packages the simulated repositories lack
+	candidateBehavior           map[string]string // set name -> how its candidate boot goes
+	candidateCleanupErr         error             // if set, CleanupCandidate returns this error
+	candidateCleanupFailCount   int               // if >0, decrement on each CleanupCandidate failure and clear candidateCleanupErr at 0
+	candidateCleanupOnCandidate int               // how many times CleanupCandidate ran on a candidate boot
+	candidateSkipped            bool              // the last armed candidate was not booted
+	candidateOps        []string
+	cleanupCalls        []string
+	cleanupErr          error
+	repoMissing         map[string]bool // repo packages the simulated repositories lack
 	macOSNext         bool            // the next boot is macOS, once (asahi-bless --next)
 	// MacOSFor is how long a boot into macOS lasts before the Mac is back.
 	MacOSFor time.Duration
@@ -1050,9 +1055,25 @@ func (s *Sim) Logs(ctx context.Context, a api.LogsArgs) (string, error) {
 	return b.String(), nil
 }
 
+func (s *Sim) CleanupCalls() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.cleanupCalls)
+}
+
+func (s *Sim) SetCleanupErr(err error) {
+	s.mu.Lock()
+	s.cleanupErr = err
+	s.mu.Unlock()
+}
+
 func (s *Sim) Cleanup(job string, all bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.cleanupCalls = append(s.cleanupCalls, fmt.Sprintf("%s:%v", job, all))
+	if s.cleanupErr != nil {
+		return s.cleanupErr
+	}
 	if all {
 		s.mesaSpecs = map[string]api.MesaSpec{}
 		s.staged = map[string]simEntry{}

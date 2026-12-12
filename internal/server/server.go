@@ -775,7 +775,7 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 			d.State = api.StateOffline
 		}
 		v := newDev(s, d, row.secretHash)
-		v.dirty = !unused // labd may have stopped mid-job
+		v.dirty = !unused || d.PendingCandidateJob != "" // labd may have stopped mid-job or with candidate restore outstanding
 		if d.BootID == "" {
 			v.enrolledWith = st.enrolledTokenFor(d.ID, d.Name)
 		}

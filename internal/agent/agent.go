@@ -937,12 +937,16 @@ func (a *Agent) start(ctx context.Context, c api.Command) {
 		out, after, err := a.exec(ctx, c)
 		// ending is not a sign of labd: a command whose uploads can't reach it
 		// mustn't keep a test boot fed
-		// A command refused outside the window stays refused: the window's
-		// watcher may stop it while the refusal is being written down.
-		if cause := context.Cause(ctx); err != nil && errors.Is(cause, errStoppedAtWindowClose) && !errors.Is(err, errRefusedOutsideWindow) {
+		unchanged := errors.Is(err, errStageUnchanged)
+		// A command refused outside the window or by access level stays
+		// refused: the watchers may stop it while the refusal is being
+		// written down. Otherwise a watcher stopping an in-flight command
+		// reports the watcher's cause while preserving whether rollback left
+		// the Mac unchanged.
+		if cause := context.Cause(ctx); err != nil && errors.Is(cause, errStoppedAtWindowClose) && !errors.Is(err, errRefusedOutsideWindow) && !errors.Is(err, errAccessLevel) {
 			err = cause // whatever the command made of being stopped
 		}
-		if cause := context.Cause(ctx); errors.Is(cause, errAccessLevel) {
+		if cause := context.Cause(ctx); errors.Is(cause, errAccessLevel) && !errors.Is(err, errRefusedOutsideWindow) && !errors.Is(err, errAccessLevel) {
 			if err == nil && c.Kind == api.CmdBootOnce {
 				// It armed, but labd hears it failed: cancel, as a failed arm does.
 				if cerr := a.sys.CancelBootOnce(); cerr != nil {
@@ -953,7 +957,8 @@ func (a *Agent) start(ctx context.Context, c api.Command) {
 		}
 		r := api.CommandResult{ID: c.ID, OK: err == nil,
 			WindowClosed: errors.Is(err, errRefusedOutsideWindow) || errors.Is(err, errStoppedAtWindowClose),
-			AccessLevel:  errors.Is(err, errAccessLevel)}
+			AccessLevel:  errors.Is(err, errAccessLevel),
+			Unchanged:    unchanged}
 		if err != nil {
 			r.Error = err.Error()
 			a.log.Printf("command %s failed: %v", c.ID, err)
@@ -1000,10 +1005,13 @@ func (a *Agent) exec(ctx context.Context, c api.Command) (any, *afterAck, error)
 		refused = a.refuseByAccess(c)
 	}
 	if err := a.audit(ctx, c, refused); err != nil {
-		return nil, nil, err
+		if refused != nil {
+			return nil, nil, stageUnchanged(errors.Join(err, refused))
+		}
+		return nil, nil, stageUnchanged(err)
 	}
 	if refused != nil {
-		return nil, nil, refused
+		return nil, nil, stageUnchanged(refused)
 	}
 	fetch := a.fetch
 	switch c.Kind {
