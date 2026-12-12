@@ -8,6 +8,9 @@ RELEASE_NAMESPACE="omarchy-m-test-release"
 RELEASE_BUNDLE="lab-server-darwin-arm64.tar.gz"
 RELEASE_TAG='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'
 RELEASE_URL="https://github.com/omacom/omarchy-maclab/releases/download"
+# The newest Lab release, as GitHub's API says it: never a draft or a
+# Release candidate.
+RELEASES_LATEST="https://api.github.com/repos/omacom/omarchy-maclab/releases/latest"
 
 LAB_HOST="lab.omarchy-mac.org"
 LABD_LABEL="org.omarchy-mac.lab.labd"
@@ -22,6 +25,7 @@ LITESTREAM_LABEL="org.omarchy-mac.lab.litestream"
 BACKUP_LABEL="org.omarchy-mac.lab.backup"
 DRILL_LABEL="org.omarchy-mac.lab.restore-drill"
 DEAD_MAN_LABEL="org.omarchy-mac.lab.dead-man"
+AUTO_DEPLOY_LABEL="org.omarchy-mac.lab.auto-deploy"
 # tailscaled, the open-source daemon, in place of the Standalone app; the
 # tag the mini joins the tailnet under, so that its key does not expire.
 TAILSCALED_LABEL="org.omarchy-mac.lab.tailscaled"
@@ -70,6 +74,7 @@ if [[ -n $SYSROOT ]]; then
   TUNNEL_READY="${LAB_TUNNEL_READY:-$TUNNEL_READY}"
   FORMULA_LIST="${LAB_FORMULA_LIST:-$FORMULA_LIST}"
   TAP_FILES="${LAB_TAP_FILES:-$TAP_FILES}"
+  RELEASES_LATEST="${LAB_RELEASES_LATEST:-$RELEASES_LATEST}"
 else
   PATH=/usr/bin:/bin:/usr/sbin:/sbin
   export PATH
@@ -167,7 +172,7 @@ TAILSCALE_APP="$SYSROOT/Applications/Tailscale.app"
 SSHD_KEYS_ONLY="$SYSROOT/etc/ssh/sshd_config.d/000-lab.conf"
 UPDATE_PREFS="$SYSROOT/Library/Preferences/com.apple.SoftwareUpdate"
 # Every daemon of the lab and the account it runs as (the spec's table).
-LAB_DAEMONS="$LABD_LABEL:lab $LITESTREAM_LABEL:lab $BACKUP_LABEL:lab $DRILL_LABEL:lab $DEAD_MAN_LABEL:lab $CLOUDFLARED_LABEL:lab $SIGNAL_LABEL:lab $OOBD_LABEL:root $CONTAINER_LABEL:root $BUILDER_LABEL:root $TAILSCALED_LABEL:root"
+LAB_DAEMONS="$LABD_LABEL:lab $LITESTREAM_LABEL:lab $BACKUP_LABEL:lab $DRILL_LABEL:lab $DEAD_MAN_LABEL:lab $CLOUDFLARED_LABEL:lab $SIGNAL_LABEL:lab $OOBD_LABEL:root $CONTAINER_LABEL:root $BUILDER_LABEL:root $TAILSCALED_LABEL:root $AUTO_DEPLOY_LABEL:root"
 
 umask 022
 ME="$(basename "$0")"
@@ -438,6 +443,19 @@ lab_file() {
   # shellcheck disable=SC2016
   as_lab /bin/sh -c 'umask 077; set -C; rm -f "$1.new" && cat > "$1.new" && chmod "$2" "$1.new" && mv -f "$1.new" "$1"' lab-file "$1" "${2:-600}" ||
     fail "$LAB_OWNER could not write $1"
+}
+
+# newer A B: whether the Lab release A is newer than B. A Release candidate
+# is older than the release it is a candidate for.
+newer() {
+  local a="${1#v}" b="${2#v}" ar=99999 br=99999 i x y
+  if [[ $a == *-rc.* ]]; then ar="${a##*-rc.}"; a="${a%%-rc.*}"; fi
+  if [[ $b == *-rc.* ]]; then br="${b##*-rc.}"; b="${b%%-rc.*}"; fi
+  for i in 1 2 3; do
+    x="$(cut -d. -f"$i" <<<"$a")" y="$(cut -d. -f"$i" <<<"$b")"
+    (( 10#$x == 10#$y )) || { (( 10#$x > 10#$y )); return; }
+  done
+  (( 10#$ar > 10#$br ))
 }
 
 # fetch URL FILE: https, or a file on this machine.

@@ -226,7 +226,7 @@ A job that ran under a Lease is never retried by labd itself. Jobs others queued
 | Runs as | Processes |
 |---|---|
 | the unprivileged `lab` account | labd, Litestream, the backup job, the Dead-man switch's ping, `cloudflared` |
-| root | the Out-of-band controller (`oobd`), the Builder (`lab-builder`), `tailscaled`, and one LaunchDaemon that starts `container` before the Builder polls |
+| root | the Out-of-band controller (`oobd`), the Builder (`lab-builder`), `tailscaled`, one LaunchDaemon that starts `container` before the Builder polls, and the auto-deploy, which Deploys each new Lab release (every five minutes it asks GitHub with the last answer's ETag, so a release that has not changed costs none of the 60 questions an hour GitHub allows) |
 
 ("Operations bar"; "`container` without a login session")
 
