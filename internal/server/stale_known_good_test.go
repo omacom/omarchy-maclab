@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,19 +12,20 @@ import (
 )
 
 // upgradeKernel is a distro update on the lab's Mac (pacman -Syu replacing its
-// kernel package), optionally followed by the reboot onto it. labd hears the
-// Mac's preflight at once, as it would from a restarted agent.
+// kernel package), optionally followed by the reboot onto it. It returns once
+// labd has heard the Mac's preflight find the known-good kernel gone. That
+// must come from the agent: Facts written into labd here would be overwritten
+// by a check-in the agent read before the update and had not yet sent, such as
+// the one that follows the last job's cleanup.
 func (l *lab) upgradeKernel(krel string, reboot bool) {
 	l.t.Helper()
 	l.sim.UpgradeKernel(krel)
 	if reboot {
 		l.sim.Reboot()
-		l.waitDevice(func(d api.Device) bool { return d.Kernel == krel })
 	}
-	v := l.s.dev(l.name)
-	v.mu.Lock()
-	v.d.Facts = l.sim.Facts()
-	v.mu.Unlock()
+	l.waitDevice(func(d api.Device) bool {
+		return (!reboot || d.Kernel == krel) && slices.ContainsFunc(d.Facts.Problems, api.StaleKnownGood)
+	})
 }
 
 func (l *lab) jobEvents(j *api.Job) string {
