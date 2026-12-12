@@ -179,7 +179,29 @@ func (u *uninstaller) busy() []string {
 			b = append(b, fmt.Sprintf("%d job work dirs from this boot in %s", n, u.path(workDir, sub)))
 		}
 	}
+	if reason := u.pendingCandidateReason(); reason != "" {
+		b = append(b, reason)
+	}
 	return b
+}
+
+func (u *uninstaller) pendingCandidateReason() string {
+	statePath := u.path(workDir, candidateState)
+	data, err := os.ReadFile(statePath)
+	if errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+	if err != nil {
+		return fmt.Sprintf("candidate state %s cannot be read (%v)", statePath, err)
+	}
+	var rec candidateRecord
+	if uerr := json.Unmarshal(data, &rec); uerr != nil || rec.Job == "" {
+		return fmt.Sprintf("candidate state %s is unreadable or incomplete", statePath)
+	}
+	if rec.BootLoader {
+		return fmt.Sprintf("candidate job %s still has an active boot loader swap in %s", rec.Job, statePath)
+	}
+	return fmt.Sprintf("candidate job %s is still pending cleanup in %s", rec.Job, statePath)
 }
 
 // inFlight lists the jobs busy finds signs of, by ID.
@@ -200,6 +222,12 @@ func (u *uninstaller) inFlight() []string {
 	for _, e := range ents {
 		if info, err := e.Info(); err == nil && info.ModTime().After(u.bootTime) {
 			ids = append(ids, e.Name())
+		}
+	}
+	if data, err := os.ReadFile(u.path(workDir, candidateState)); err == nil {
+		var rec candidateRecord
+		if json.Unmarshal(data, &rec) == nil && rec.Job != "" {
+			ids = append(ids, rec.Job)
 		}
 	}
 	slices.Sort(ids)
@@ -347,6 +375,18 @@ func (u *uninstaller) uninstall() error {
 	if u.bootErr != nil && !u.force {
 		return fmt.Errorf("bootloader: %w; fix that (is the ESP mounted?), or pass --force to leave the bootloader alone", u.bootErr)
 	}
+	unlockCand := func() {}
+	if !u.force && exists(u.path(workDir)) {
+		var err error
+		// Hold an exclusive directory flock on workDir across busy(), service stop,
+		// and cleanup so no concurrent candidate_stage (even the first) can race in,
+		// without creating any files on disk if uninstall refuses.
+		unlockCand, err = tryLockCandidateDir(u.path(workDir), false)
+		if err != nil {
+			return fmt.Errorf("a job is in flight (%v); wait for it to end, or pass --force to remove it too", err)
+		}
+		defer unlockCand()
+	}
 	if b := u.busy(); len(b) > 0 && !u.force {
 		return fmt.Errorf("a job is in flight (%s); wait for it to end, or pass --force to remove it too", strings.Join(b, "; "))
 	}
@@ -378,6 +418,11 @@ func (u *uninstaller) uninstall() error {
 			u.stopFailed(cfg, err)
 		}
 		return fmt.Errorf("%w; uninstall stopped there and left the rest: run it again once lab-agent.service is stopped", err)
+	}
+	if !u.force {
+		if reason := u.pendingCandidateReason(); reason != "" {
+			return fmt.Errorf("a job is in flight (%s); uninstall stopped before removing agent files or config", reason)
+		}
 	}
 	var errs []error
 	// Each step stops at its first failure; the next still runs.
@@ -418,6 +463,12 @@ func (u *uninstaller) uninstall() error {
 	}
 	// The records the steps above read go last, and only once they all
 	// worked, so running uninstall again can finish the job.
+	if !u.force {
+		if reason := u.pendingCandidateReason(); reason != "" {
+			errs = append(errs, errors.New(reason))
+		}
+	}
+	unlockCand()
 	if len(errs) > 0 {
 		u.say("keep %s until the errors below are fixed: run uninstall again then", u.path(workDir))
 	} else if err := u.remove(u.path(workDir), ""); err != nil {
