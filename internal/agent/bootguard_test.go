@@ -213,10 +213,12 @@ func TestPuttingTheBootBackFollowsNoLink(t *testing.T) {
 }
 
 // A reboot or a cleanup settles the guarded scripts first: each script is
-// stopped, and the reboot waits until its boot is put back.
+// stopped, and the reboot waits until its boot is put back. labd, having
+// canceled the job, hears what the put-back said.
 func TestARebootWaitsForTheBootToBePutBack(t *testing.T) {
-	var runs guardRuns
-	ctx, run := runs.start(context.Background())
+	l := &Linux{}
+	runs := &l.guards
+	ctx, run := runs.start(context.Background(), "j1")
 	settled := make(chan struct{})
 	go func() {
 		runs.settle(time.Minute)
@@ -232,11 +234,17 @@ func TestARebootWaitsForTheBootToBePutBack(t *testing.T) {
 		t.Fatal("the reboot went ahead before the boot was put back")
 	case <-time.After(50 * time.Millisecond):
 	}
-	runs.end(run)
+	runs.end(run, "the script changed the Mac's boot")
 	select {
 	case <-settled:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the reboot still waits after the boot was put back")
+	}
+	if got := l.PutBackBoot("j1"); got != "the script changed the Mac's boot" {
+		t.Errorf("labd hears %q of the canceled job's put-back", got)
+	}
+	if got := l.PutBackBoot("j2"); got != "" {
+		t.Errorf("another job hears %q", got)
 	}
 
 	// With nothing guarded, a reboot does not wait.

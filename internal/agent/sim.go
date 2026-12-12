@@ -60,18 +60,22 @@ type Sim struct {
 	mu sync.Mutex
 	// bootStack is what the running boot holds of the stack besides Stack:
 	// a candidate boot's set.
-	bootStack    map[string]string
-	sleepFn      func(bool)
-	bootID       string
-	prevBootID   string
-	kernel       string
-	cmdline      string
-	noAppleWDT   bool // the running kernel was built without apple_wdt
-	alive        bool
-	armed        string
-	staged       map[string]simEntry
-	behavior     string
-	tested       bool // a test has run on this boot
+	bootStack  map[string]string
+	sleepFn    func(bool)
+	bootID     string
+	prevBootID string
+	kernel     string
+	cmdline    string
+	noAppleWDT bool // the running kernel was built without apple_wdt
+	alive      bool
+	armed      string
+	staged     map[string]simEntry
+	behavior   string
+	tested     bool // a test has run on this boot
+	lastScript struct {
+		job  string
+		test api.TestSpec
+	} // the last uploaded script run, for PutBackBoot
 	gen          int
 	kmsg         chan string
 	Boots        int
@@ -160,11 +164,11 @@ type Sim struct {
 	candidateCleanupFailCount   int               // if >0, decrement on each CleanupCandidate failure and clear candidateCleanupErr at 0
 	candidateCleanupOnCandidate int               // how many times CleanupCandidate ran on a candidate boot
 	candidateSkipped            bool              // the last armed candidate was not booted
-	candidateOps        []string
-	cleanupCalls        []string
-	cleanupErr          error
-	repoMissing         map[string]bool // repo packages the simulated repositories lack
-	macOSNext         bool            // the next boot is macOS, once (asahi-bless --next)
+	candidateOps                []string
+	cleanupCalls                []string
+	cleanupErr                  error
+	repoMissing                 map[string]bool // repo packages the simulated repositories lack
+	macOSNext                   bool            // the next boot is macOS, once (asahi-bless --next)
 	// MacOSFor is how long a boot into macOS lasts before the Mac is back.
 	MacOSFor time.Duration
 	// InMacOS, when set, is called as the Mac boots into macOS, where the
@@ -900,6 +904,9 @@ func (s *Sim) RunTest(ctx context.Context, job string, t api.TestSpec, fetch Fet
 	s.mu.Lock()
 	b, length, down, hold := s.behavior, s.testLength, s.down, s.testHold
 	s.tested = true
+	if t.GuardsBoot() {
+		s.lastScript.job, s.lastScript.test = job, t
+	}
 	s.mu.Unlock()
 	if hold != nil {
 		select {
@@ -984,11 +991,28 @@ func (s *Sim) RunTest(ctx context.Context, job string, t api.TestSpec, fetch Fet
 		code = 1
 	}
 	res := api.TestResult{Name: t.Name, Passed: passed, ExitCode: code, Seconds: 0.01, Tail: "sim test " + t.Name}
-	if t.Script != "" && strings.HasPrefix(t.Name, "boot-change") {
-		// a script that upgraded a boot package, as the real guard tells it
-		res.Boot = "the script changed the Mac's boot (omarchy-mac-boot 20261121-1 to 20261129-3; 1 file under /boot): lab-agent put it back before the restore reboot"
+	if simChangesBoot(t) {
+		res.Boot = simBootPutBack
 	}
 	return res
+}
+
+// a script that upgraded a boot package, as the real guard tells it
+const simBootPutBack = "the script changed the Mac's boot (omarchy-mac-boot 20261121-1 to 20261129-3; 1 file under /boot): lab-agent put it back before the restore reboot"
+
+func simChangesBoot(t api.TestSpec) bool {
+	return t.GuardsBoot() && strings.Contains(t.Name, "boot-change")
+}
+
+// PutBackBoot is the real guard's answer for the last script the sim ran
+// for job, finished or stopped.
+func (s *Sim) PutBackBoot(job string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lastScript.job != job || !simChangesBoot(s.lastScript.test) {
+		return ""
+	}
+	return simBootPutBack
 }
 
 func (s *Sim) Collect(ctx context.Context, boot, outDir string) error {

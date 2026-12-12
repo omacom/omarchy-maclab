@@ -122,7 +122,7 @@ func testBudget(t api.TestSpec) time.Duration {
 		b += guiSessionWait
 	}
 	if t.GuardsBoot() {
-		b += api.BootPutBack
+		b += api.BootSave + api.BootPutBack
 	}
 	return b
 }

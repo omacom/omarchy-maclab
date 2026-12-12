@@ -1035,12 +1035,14 @@ func (r *jobRun) execute(ctx context.Context) (string, string) {
 			return accessCut("during test " + t.Name + " (" + err.Error() + ")")
 		}
 		cut := err != nil && ctx.Err() != nil // by a cancel
-		r.cutScript = cut && t.GuardsBoot()
 		if err != nil {
 			tr = api.TestResult{Name: t.Name, ExitCode: -1, Error: err.Error()}
 		}
 		if cut {
 			tr.Error = "the job was canceled during this test"
+			if t.GuardsBoot() {
+				tr.Boot, r.cutScript = r.putBackCut(ctx, v, t.Name)
+			}
 		}
 		if t.Builtin == omtTest && err == nil {
 			r.omtResult(t.Name, &tr)
@@ -1266,9 +1268,23 @@ func (r *jobRun) testTimeout(t api.TestSpec) time.Duration {
 		}
 	}
 	if t.GuardsBoot() {
-		timeout += api.BootPutBack
+		timeout += api.BootSave + api.BootPutBack
 	}
 	return timeout + r.s.guiWait(t)
+}
+
+// putBackCut has lab-agent stop the canceled script and put back what it
+// changed of the boot, and is what the put-back said. A lab-agent from before
+// the command leaves it to the restore reboot: still is then true.
+func (r *jobRun) putBackCut(ctx context.Context, v *dev, test string) (said string, still bool) {
+	r.ev("test %s: lab-agent stops the script and puts back what it changed of the boot", test)
+	var res api.BootPutBackResult
+	err := v.callNoteOn(context.WithoutCancel(ctx), r.bootID, api.CmdBootPutBack, r.j.ID, nil, api.BootPutBack+time.Minute, &res, nil)
+	if err != nil {
+		r.ev("test %s: no word from lab-agent on putting back the boot: %v", test, err)
+		return "", true
+	}
+	return res.Boot, false
 }
 
 // labBootJob is how long the job can take from arming its Lab boot: the

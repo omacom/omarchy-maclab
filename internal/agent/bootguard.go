@@ -81,18 +81,22 @@ func (l *Linux) guardFor(job string, t api.TestSpec) *bootGuard {
 type guardRuns struct {
 	mu   sync.Mutex
 	runs map[*guardRun]bool
+	// the last put-back's job and what it said, for labd to ask after a
+	// cancel took the test's own result
+	lastJob, lastSaid string
 }
 
 type guardRun struct {
+	job  string
 	stop context.CancelFunc
 	done chan struct{}
 }
 
 // start is a guarded script test beginning: its script runs under the
 // context it gives, which settle cancels.
-func (r *guardRuns) start(ctx context.Context) (context.Context, *guardRun) {
+func (r *guardRuns) start(ctx context.Context, job string) (context.Context, *guardRun) {
 	ctx, cancel := context.WithCancel(ctx)
-	run := &guardRun{stop: cancel, done: make(chan struct{})}
+	run := &guardRun{job: job, stop: cancel, done: make(chan struct{})}
 	r.mu.Lock()
 	if r.runs == nil {
 		r.runs = map[*guardRun]bool{}
@@ -102,10 +106,11 @@ func (r *guardRuns) start(ctx context.Context) (context.Context, *guardRun) {
 	return ctx, run
 }
 
-// end is the test done, the boot put back.
-func (r *guardRuns) end(run *guardRun) {
+// end is the test done, the boot put back; said is what the put-back said.
+func (r *guardRuns) end(run *guardRun, said string) {
 	r.mu.Lock()
 	delete(r.runs, run)
+	r.lastJob, r.lastSaid = run.job, said
 	r.mu.Unlock()
 	run.stop()
 	close(run.done)
@@ -133,6 +138,19 @@ func (r *guardRuns) settle(wait time.Duration) {
 			return
 		}
 	}
+}
+
+// PutBackBoot stops job's guarded script, waits for it to put the boot
+// back, and says what the put-back said: labd asks it of a job canceled
+// during a script, whose test result it no longer waits for.
+func (l *Linux) PutBackBoot(job string) string {
+	l.guards.settle(settleWait)
+	l.guards.mu.Lock()
+	defer l.guards.mu.Unlock()
+	if l.guards.lastJob != job {
+		return ""
+	}
+	return l.guards.lastSaid
 }
 
 // settleWait is how long a reboot or a cleanup waits for a put-back.
