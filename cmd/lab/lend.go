@@ -62,11 +62,18 @@ type lendEnv struct {
 	stateDir   func(getenv func(string) string) string
 	runSetup   func(ctx context.Context, req sudoSetupRequest) error
 	runLabTest func(args []string, keyPath string) error
-	releaseKey string
-	pid        int
-	now        func() time.Time
-	out        io.Writer
-	errw       io.Writer
+	// ask, runAutounlock and reboot let lab lend fix an encrypted disk itself
+	// (offerAutounlock); with ask nil there is no offer.
+	ask           func(prompt string) (string, error)
+	runAutounlock func(ctx context.Context) error
+	reboot        func() error
+	executable    func() (string, error)
+	lookPath      func(string) (string, error)
+	releaseKey    string
+	pid           int
+	now           func() time.Time
+	out           io.Writer
+	errw          io.Writer
 }
 
 func defaultLendEnv() lendEnv {
@@ -96,14 +103,25 @@ func defaultLendEnv() lendEnv {
 			}
 			return labtest.EnsureMachineKey(getenv)
 		},
-		stateDir:   defaultLendStateDir,
-		runSetup:   runSudoSetup,
-		runLabTest: labTestForLend,
+		stateDir:      defaultLendStateDir,
+		runSetup:      runSudoSetup,
+		runLabTest:    labTestForLend,
+		ask:           askOnTTY,
+		runAutounlock: enableAutounlockForLend,
+		reboot: func() error {
+			p, err := trustedSystemctlPath()
+			if err != nil {
+				return err
+			}
+			return exec.Command(p, "reboot").Run()
+		},
+		executable: os.Executable,
+		lookPath:   exec.LookPath,
 		releaseKey: agent.ReleaseKey,
-		pid:        os.Getpid(),
-		now:        time.Now,
-		out:        os.Stdout,
-		errw:       os.Stderr,
+		pid:           os.Getpid(),
+		now:           time.Now,
+		out:           os.Stdout,
+		errw:          os.Stderr,
 	}
 }
 
@@ -133,6 +151,21 @@ func trustedSudoPath() (string, error) {
 		}
 	}
 	return "", errors.New("sudo was not found in /usr/bin, /bin, or /usr/local/bin")
+}
+
+// trustedSystemctlPath locates systemctl only in trusted system directories,
+// never from the caller's PATH.
+func trustedSystemctlPath() (string, error) {
+	for _, p := range []string{"/usr/bin/systemctl", "/bin/systemctl"} {
+		st, err := os.Lstat(p)
+		if err != nil {
+			continue
+		}
+		if st.Mode().IsRegular() && st.Mode().Perm()&0o111 != 0 {
+			return p, nil
+		}
+	}
+	return "", errors.New("systemctl was not found in /usr/bin or /bin")
 }
 
 func checkLendInteractive(needTTY bool) error {
@@ -317,6 +350,12 @@ func runLabLend(ctx context.Context, args []string, env lendEnv) error {
 		fmt.Fprintf(env.out, "Warning: %s\n", w)
 	}
 	pendingFile := pendingLendPath(env, server)
+	if len(pre.Stops) == 1 && pre.Passphrase != "" && env.ask != nil {
+		again := lendAgainCommand(lendLabBinary(env.executable, env.lookPath), server, *caFile, *allowPlain, *andTest)
+		if handled, err := offerAutounlock(ctx, env, again); handled {
+			return err
+		}
+	}
 	if len(pre.Stops) > 0 {
 		alreadyInLab := slices.ContainsFunc(pre.Stops, func(s string) bool { return strings.Contains(s, "already in this lab") })
 		fmt.Fprintf(env.errw, "This Mac cannot be lent to the lab yet:\n  - %s\nNothing was changed, and the lab was told nothing.\n", strings.Join(pre.Stops, "\n  - "))
@@ -748,6 +787,153 @@ set -e
 child_done=1
 exit "$rc"
 `
+
+// offerAutounlock offers lab-only auto-unlock when an encrypted disk is all
+// that stops lending. handled is false when the person said no, so the usual
+// pre-check stop follows; otherwise lending stops here, for a restart.
+// again is the lab lend line to run after the restart.
+func offerAutounlock(ctx context.Context, env lendEnv, again string) (handled bool, err error) {
+	answer, askErr := env.ask(`
+This Mac's disk is encrypted: it asks for its password every time it starts.
+The lab restarts the Mac by itself, with no one there to type it.
+
+The lab can set this Mac up to unlock by itself instead:
+  - Never use this on an install you use for anything of your own. While it is
+    enabled, anyone who has the Mac in their hands can read everything on its
+    disk (the disk key sits in the boot images on the unencrypted EFI
+    partition).
+  - Keep the EFI partition readable by root only (lab jobs run tools as the
+    GUI user).
+  - Restoring a Snapper snapshot taken while this is enabled brings the key
+    file back; run ` + "`lab autounlock disable`" + ` again after such a restore.
+
+Lending still needs sign-in and, the first time, a Maintainer's OK. If the lab
+can't take this Mac, or when it leaves the lab, turn auto-unlock off with
+` + "`lab autounlock disable`" + ` (see https://github.com/omacom/omarchy-maclab/blob/main/docs/encrypted-macs.md).
+
+Make this a lab-only Mac that unlocks by itself?
+Type yes and press Enter, or just press Enter to stop: `)
+	if askErr != nil || strings.TrimSpace(answer) != "yes" {
+		return false, nil
+	}
+	fmt.Fprintln(env.out, "\nYou'll be asked for your login password first, then for the disk password you type when the Mac starts.")
+	if err := env.runAutounlock(ctx); err != nil {
+		fmt.Fprintf(env.errw, "\nAuto-unlock setup didn't finish (%v). Some changes may remain on this Mac. The lab was told nothing.\nTo turn auto-unlock off or recover, run `lab autounlock disable` or see https://github.com/omacom/omarchy-maclab/blob/main/docs/encrypted-macs.md\nSend a screenshot of the lines above to whoever invited you.\n", err)
+		return true, errors.New("lab-only auto-unlock failed")
+	}
+	fmt.Fprintf(env.out, "\nDone. The Mac needs one restart, and after it, it starts without the disk password.\nOnce it has restarted, open a terminal and run:\n\n    %s\n\n", again)
+	answer, askErr = env.ask("Restart now? Press Enter to restart, or type n to restart later: ")
+	if a := strings.ToLower(strings.TrimSpace(answer)); askErr != nil || a == "n" || a == "no" {
+		fmt.Fprintln(env.out, "Restart the Mac when you're ready, then run the line above.")
+		return true, nil
+	}
+	if env.reboot != nil {
+		if err := env.reboot(); err != nil {
+			fmt.Fprintf(env.out, "The Mac couldn't be restarted from here (%v). Restart it from the menu, then run the line above.\n", err)
+		}
+	}
+	return true, nil
+}
+
+// lendLabBinary returns "lab" when `lab` on PATH resolves to the running
+// executable, and the shell-quoted executable path otherwise.
+func lendLabBinary(executable func() (string, error), lookPath func(string) (string, error)) string {
+	if executable == nil {
+		return "lab"
+	}
+	exe, err := executable()
+	if err != nil || exe == "" {
+		return "lab"
+	}
+	if lookPath != nil {
+		if onPath, err := lookPath("lab"); err == nil {
+			exeInfo, err1 := os.Stat(exe)
+			pathInfo, err2 := os.Stat(onPath)
+			if err1 == nil && err2 == nil && os.SameFile(exeInfo, pathInfo) {
+				return "lab"
+			}
+		}
+	}
+	return shellQuote(exe)
+}
+
+// lendAgainCommand is the lab lend line to run after the restart, with the
+// resolved binary and options so it reaches the same lab.
+func lendAgainCommand(labBin, server, caFile string, allowPlain, andTest bool) string {
+	if labBin == "" {
+		labBin = "lab"
+	}
+	parts := []string{labBin, "lend"}
+	if server != "" && server != defaultLendServer {
+		parts = append(parts, "--server", shellQuote(server))
+	}
+	if caFile != "" {
+		if abs, err := filepath.Abs(caFile); err == nil {
+			caFile = abs
+		}
+		parts = append(parts, "--ca-file", shellQuote(caFile))
+	}
+	if allowPlain {
+		parts = append(parts, "--allow-plain-http")
+	}
+	if andTest {
+		parts = append(parts, "--and-test")
+	}
+	return strings.Join(parts, " ")
+}
+
+// shellQuote single-quotes s for a POSIX shell.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+const maxPromptLine = 256
+
+// askOnTTY writes prompt to the terminal and reads one newline-terminated line
+// from it.
+func askOnTTY(prompt string) (string, error) {
+	f, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	return askOnRW(f, prompt)
+}
+
+func askOnRW(rw io.ReadWriter, prompt string) (string, error) {
+	if _, err := io.WriteString(rw, prompt); err != nil {
+		return "", err
+	}
+	var buf []byte
+	var b [1]byte
+	overlong := false
+	for {
+		n, err := rw.Read(b[:])
+		if n > 0 {
+			if b[0] == '\n' {
+				if overlong {
+					return "", errors.New("input line too long")
+				}
+				return string(buf), nil
+			}
+			if len(buf) < maxPromptLine {
+				buf = append(buf, b[0])
+			} else {
+				overlong = true
+			}
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+}
+
+// enableAutounlockForLend runs `lab autounlock enable --yes`. The person
+// already typed yes in the offer; sudo and cryptsetup ask for their passwords
+// on the terminal.
+func enableAutounlockForLend(ctx context.Context) error {
+	return labAutounlock(ctx, []string{"enable", "--yes"})
+}
 
 func runSudoSetup(ctx context.Context, req sudoSetupRequest) error {
 	sudoPath, err := trustedSudoPath()

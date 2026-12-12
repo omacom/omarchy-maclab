@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -98,6 +99,295 @@ func TestLabLendStopsOnPrecheckBeforeServerAndContinuesWithAndTest(t *testing.T)
 	}
 	if calledServer || !tested {
 		t.Fatalf("server called=%v tested=%v, want false/true", calledServer, tested)
+	}
+}
+
+// An encrypted disk is the one stop lab lend can fix itself: it offers
+// lab-only auto-unlock, says plainly what that gives up, takes only a typed
+// "yes", and then needs one restart before lending.
+func TestLabLendOffersLabOnlyAutounlockForAnEncryptedDisk(t *testing.T) {
+	_, releasePub := testKeyPair(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("server reached: %s", r.URL)
+	}))
+	defer srv.Close()
+
+	const why = "/ is on dm-crypt: root unlocks with a passphrase"
+	passphraseStop := "the disk waits for a passphrase at every start (" + why + ")"
+	const readError = "<read error>"
+	type result struct {
+		err                error
+		prompts, out, errw string
+		enabled, rebooted  int
+	}
+	run := func(answers []string, stops []string, enableErr error, args ...string) result {
+		t.Helper()
+		var out, errw, prompts bytes.Buffer
+		var r result
+		env := lendEnv{
+			getenv: func(string) string { return "" },
+			precheck: func(string) agent.UnprivilegedCheck {
+				return agent.UnprivilegedCheck{Stops: stops, Passphrase: why}
+			},
+			ask: func(prompt string) (string, error) {
+				prompts.WriteString(prompt)
+				if len(answers) == 0 {
+					return "", io.EOF
+				}
+				a := answers[0]
+				answers = answers[1:]
+				if a == readError {
+					return "", errors.New("open /dev/tty: device not configured")
+				}
+				return a, nil
+			},
+			runAutounlock: func(context.Context) error { r.enabled++; return enableErr },
+			reboot:        func() error { r.rebooted++; return nil },
+			runLabTest:    func([]string, string) error { return nil },
+			releaseKey:    releasePub,
+			out:           &out,
+			errw:          &errw,
+		}
+		r.err = runLabLend(context.Background(), append([]string{"--server", srv.URL}, args...), env)
+		r.prompts, r.out, r.errw = prompts.String(), out.String(), errw.String()
+		return r
+	}
+	only := []string{passphraseStop}
+
+	// yes, then Enter to restart: enabled once, restarted, told what to run after.
+	r := run([]string{"yes", ""}, only, nil)
+	if r.err != nil || r.enabled != 1 || r.rebooted != 1 {
+		t.Fatalf("yes + Enter: err=%v enabled=%d rebooted=%d errw=%q", r.err, r.enabled, r.rebooted, r.errw)
+	}
+	for _, want := range []string{
+		"anyone",
+		"anything of your own",
+		"EFI partition readable by root only",
+		"Snapper snapshot",
+		"sign-in",
+		"Maintainer's OK",
+		"lab autounlock disable",
+		"Type yes",
+	} {
+		if !strings.Contains(r.prompts, want) {
+			t.Fatalf("offer missing %q: %q", want, r.prompts)
+		}
+	}
+	if !strings.Contains(r.out, "lab lend") {
+		t.Fatalf("should say what to run after the restart: %q", r.out)
+	}
+
+	// Only a typed yes counts: Enter, "y" and EOF leave the Mac alone.
+	for _, a := range [][]string{{""}, {"y"}, nil} {
+		r = run(a, only, nil)
+		if r.enabled != 0 || r.rebooted != 0 || r.err == nil || !strings.Contains(r.err.Error(), "pre-check failed") {
+			t.Fatalf("answer %q: err=%v enabled=%d rebooted=%d", a, r.err, r.enabled, r.rebooted)
+		}
+	}
+
+	// Partial data paired with a read error ("yes" + io.EOF) must fail closed.
+	{
+		var out, errw bytes.Buffer
+		enabled := 0
+		env := lendEnv{
+			getenv: func(string) string { return "" },
+			precheck: func(string) agent.UnprivilegedCheck {
+				return agent.UnprivilegedCheck{Stops: only, Passphrase: why}
+			},
+			ask: func(string) (string, error) {
+				return "yes", io.EOF
+			},
+			runAutounlock: func(context.Context) error { enabled++; return nil },
+			reboot:        func() error { return nil },
+			releaseKey:    releasePub,
+			out:           &out,
+			errw:          &errw,
+		}
+		err := runLabLend(context.Background(), []string{"--server", srv.URL}, env)
+		if enabled != 0 || err == nil || !strings.Contains(err.Error(), "pre-check failed") {
+			t.Fatalf("yes + io.EOF: err=%v enabled=%d", err, enabled)
+		}
+	}
+
+	// MACLAB_URL is preserved in the follow-up command when --server is omitted.
+	{
+		var out, errw bytes.Buffer
+		answers := []string{"yes", "n"}
+		env := lendEnv{
+			getenv: func(k string) string {
+				if k == "MACLAB_URL" {
+					return srv.URL
+				}
+				return ""
+			},
+			precheck: func(string) agent.UnprivilegedCheck {
+				return agent.UnprivilegedCheck{Stops: only, Passphrase: why}
+			},
+			ask: func(string) (string, error) {
+				a := answers[0]
+				answers = answers[1:]
+				return a, nil
+			},
+			runAutounlock: func(context.Context) error { return nil },
+			reboot:        func() error { return nil },
+			releaseKey:    releasePub,
+			out:           &out,
+			errw:          &errw,
+		}
+		if err := runLabLend(context.Background(), nil, env); err != nil {
+			t.Fatalf("MACLAB_URL lend: %v", err)
+		}
+		if !strings.Contains(out.String(), "lab lend --server '"+srv.URL+"'\n") {
+			t.Fatalf("MACLAB_URL not preserved in follow-up: %q", out.String())
+		}
+	}
+
+	// yes, then n: enabled, not restarted, told to restart.
+	r = run([]string{"yes", "n"}, only, nil)
+	if r.err != nil || r.enabled != 1 || r.rebooted != 0 || !strings.Contains(r.out, "Restart") {
+		t.Fatalf("yes + n: err=%v enabled=%d rebooted=%d out=%q", r.err, r.enabled, r.rebooted, r.out)
+	}
+
+	// The restart question failing to read (Ctrl-D, or no terminal) is not an
+	// Enter: the Mac is not restarted, and the person is told to do it.
+	for _, a := range [][]string{{"yes"}, {"yes", readError}} {
+		r = run(a, only, nil)
+		if r.err != nil || r.enabled != 1 || r.rebooted != 0 || !strings.Contains(r.out, "Restart the Mac when you're ready") {
+			t.Fatalf("answers %q: err=%v enabled=%d rebooted=%d out=%q", a, r.err, r.enabled, r.rebooted, r.out)
+		}
+	}
+
+	// The script failing stops lending, offers no restart, and says that some
+	// changes may remain and where to read how to turn it off.
+	r = run([]string{"yes", ""}, only, errors.New("exit status 1"))
+	if r.err == nil || r.rebooted != 0 || !strings.Contains(r.errw, "didn't finish") ||
+		!strings.Contains(r.errw, "Some changes may remain") || !strings.Contains(r.errw, "lab autounlock disable") ||
+		!strings.Contains(r.errw, "docs/encrypted-macs.md") || strings.Contains(r.errw, "was not turned on") {
+		t.Fatalf("failed enable: err=%v rebooted=%d errw=%q", r.err, r.rebooted, r.errw)
+	}
+
+	// Another stop besides the disk: no offer, since lending would still stop.
+	r = run([]string{"yes", ""}, []string{passphraseStop, "missing tar"}, nil)
+	if r.enabled != 0 || r.prompts != "" || r.err == nil {
+		t.Fatalf("other stops: err=%v enabled=%d prompts=%q", r.err, r.enabled, r.prompts)
+	}
+
+	// --and-test: after enabling, the restart comes first, so no test yet.
+	r = run([]string{"yes", "n"}, only, nil, "--and-test")
+	if r.err != nil || r.enabled != 1 || !strings.Contains(r.out, "lab lend --server '"+srv.URL+"' --and-test") {
+		t.Fatalf("--and-test: err=%v enabled=%d out=%q", r.err, r.enabled, r.out)
+	}
+
+	// The line to run again keeps the options the person gave.
+	r = run([]string{"yes", "n"}, only, nil, "--allow-plain-http")
+	if !strings.Contains(r.out, "lab lend --server '"+srv.URL+"' --allow-plain-http\n") {
+		t.Fatalf("--allow-plain-http: out=%q", r.out)
+	}
+}
+
+func TestLendAgainCommandKeepsOptionsQuoted(t *testing.T) {
+	for _, c := range []struct {
+		bin, server, ca string
+		plain, andTest  bool
+		want            string
+	}{
+		{"", "", "", false, false, "lab lend"},
+		{"lab", defaultLendServer, "", false, false, "lab lend"},
+		{"lab", "", "", false, true, "lab lend --and-test"},
+		{"'/opt/my lab/bin/lab'", "https://lab.example", "/etc/lab ca.pem", true, true, "'/opt/my lab/bin/lab' lend --server 'https://lab.example' --ca-file '/etc/lab ca.pem' --allow-plain-http --and-test"},
+		{"lab", "http://x/'; reboot; '", "", false, false, `lab lend --server 'http://x/'\''; reboot; '\'''`},
+	} {
+		if got := lendAgainCommand(c.bin, c.server, c.ca, c.plain, c.andTest); got != c.want {
+			t.Errorf("lendAgainCommand(%q, %q, %q, %v, %v) = %q, want %q", c.bin, c.server, c.ca, c.plain, c.andTest, got, c.want)
+		}
+	}
+
+	// Relative --ca-file is resolved to an absolute path.
+	rel := filepath.Join("certs", "ca.pem")
+	wantAbs, err := filepath.Abs(rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := lendAgainCommand("lab", "", rel, false, false), "lab lend --ca-file "+shellQuote(wantAbs); got != want {
+		t.Errorf("relative --ca-file: got %q, want %q", got, want)
+	}
+}
+
+func TestLendLabBinary(t *testing.T) {
+	dir := t.TempDir()
+	binA := filepath.Join(dir, "lab")
+	binB := filepath.Join(dir, "other-lab")
+	linkA := filepath.Join(dir, "lab-link")
+	if err := os.WriteFile(binA, []byte("a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binB, []byte("b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(binA, linkA); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := lendLabBinary(func() (string, error) { return binA, nil }, func(string) (string, error) { return binA, nil }); got != "lab" {
+		t.Errorf("same file: got %q, want %q", got, "lab")
+	}
+	if got := lendLabBinary(func() (string, error) { return binA, nil }, func(string) (string, error) { return linkA, nil }); got != "lab" {
+		t.Errorf("symlink to same file: got %q, want %q", got, "lab")
+	}
+	if got, want := lendLabBinary(func() (string, error) { return binA, nil }, func(string) (string, error) { return binB, nil }), shellQuote(binA); got != want {
+		t.Errorf("different file on PATH: got %q, want %q", got, want)
+	}
+	if got, want := lendLabBinary(func() (string, error) { return binA, nil }, func(string) (string, error) { return "", exec.ErrNotFound }), shellQuote(binA); got != want {
+		t.Errorf("not on PATH: got %q, want %q", got, want)
+	}
+	if got := lendLabBinary(func() (string, error) { return "", errors.New("boom") }, func(string) (string, error) { return binA, nil }); got != "lab" {
+		t.Errorf("executable error: got %q, want %q", got, "lab")
+	}
+}
+
+type rwPair struct {
+	r io.Reader
+	w io.Writer
+}
+
+func (p rwPair) Read(b []byte) (int, error)  { return p.r.Read(b) }
+func (p rwPair) Write(b []byte) (int, error) { return p.w.Write(b) }
+
+func TestAskOnRW(t *testing.T) {
+	// Normal yes/no lines.
+	for _, tc := range []struct {
+		in, want string
+	}{
+		{"yes\n", "yes"},
+		{"no\n", "no"},
+		{"\n", ""},
+	} {
+		var out bytes.Buffer
+		got, err := askOnRW(rwPair{r: strings.NewReader(tc.in), w: &out}, "Q: ")
+		if err != nil || got != tc.want || out.String() != "Q: " {
+			t.Errorf("input %q: got (%q, %v) prompt=%q, want (%q, nil)", tc.in, got, err, out.String(), tc.want)
+		}
+	}
+
+	// Partial data without newline returns an error (io.EOF).
+	var out bytes.Buffer
+	got, err := askOnRW(rwPair{r: strings.NewReader("yes"), w: &out}, "Q: ")
+	if !errors.Is(err, io.EOF) || got != "" {
+		t.Errorf("EOF without newline: got (%q, %v), want (\"\", io.EOF)", got, err)
+	}
+
+	// Overlong line (>256 bytes) is rejected and the rest of the line is
+	// discarded so nothing leaks into the next prompt.
+	overlong := "yes" + strings.Repeat(" ", 300) + "no\nsecond\n"
+	stream := strings.NewReader(overlong)
+	out.Reset()
+	got, err = askOnRW(rwPair{r: stream, w: &out}, "First: ")
+	if err == nil || got != "" {
+		t.Fatalf("overlong line: got (%q, %v), want error", got, err)
+	}
+	got, err = askOnRW(rwPair{r: stream, w: &out}, "Second: ")
+	if err != nil || got != "second" {
+		t.Fatalf("after overlong line: got (%q, %v), want (\"second\", nil)", got, err)
 	}
 }
 
@@ -931,5 +1221,51 @@ func TestLabLendRejectsSignedBinaryWithoutAgentCapabilityMarker(t *testing.T) {
 	}
 	if ran {
 		t.Fatal("runSetup called for binary missing lend-v1 capability marker")
+	}
+}
+
+// SIGTERM during lend's auto-unlock setup must reach the privileged child
+// through its context, as it does for `lab autounlock enable`.
+func TestLabLendAutounlockSetupStopsOnSIGTERM(t *testing.T) {
+	started := make(chan struct{})
+	prev := newAutounlockEnv
+	newAutounlockEnv = func() autounlockEnv {
+		return autounlockEnv{
+			goos:   "linux",
+			euid:   0,
+			script: []byte("#!/bin/bash\n"),
+			runCommand: func(ctx context.Context, _ string, _ []string, _ io.Reader, _, _ io.Writer) error {
+				close(started)
+				<-ctx.Done()
+				return ctx.Err()
+			},
+			out:  io.Discard,
+			errw: io.Discard,
+		}
+	}
+	t.Cleanup(func() { newAutounlockEnv = prev })
+
+	keepAlive := make(chan os.Signal, 1)
+	signal.Notify(keepAlive, syscall.SIGTERM)
+	defer signal.Stop(keepAlive)
+
+	done := make(chan error, 1)
+	go func() { done <- enableAutounlockForLend(context.Background()) }()
+
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("setup child never started")
+	}
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want it to wrap context.Canceled", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("SIGTERM did not stop the auto-unlock child")
 	}
 }
