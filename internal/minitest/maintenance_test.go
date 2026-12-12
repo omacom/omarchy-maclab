@@ -209,6 +209,10 @@ func TestTheMaintenanceRunBeforeTheRestartStepByStep(t *testing.T) {
 
 	out := r.went()
 
+	// Held until the restart; the second half waits in maintenance/run.
+	if _, err := os.Readlink(r.path("usr/local/lab/auto-deploy.hold")); err != nil {
+		t.Errorf("the first half let the auto-deploy go before the restart: %v", err)
+	}
 	launchd := r.path("Library/LaunchDaemons/")
 	order(t, r.calls(),
 		"fdesetup supportsauthrestart",
@@ -523,6 +527,15 @@ func TestTheMaintenanceRunRefusesBeforeItTellsAnyone(t *testing.T) {
 		t.Errorf("with root's Homebrew:\n%s", out)
 	}
 	os.Remove(r.bin + "/ls")
+	// While the auto-deploy runs, maybe a Deploy.
+	hold := r.path("usr/local/lab/auto-deploy.hold")
+	if err := os.Symlink(fmt.Sprint(os.Getpid()), hold); err != nil {
+		t.Fatal(err)
+	}
+	if out := r.stopped(); !strings.Contains(out, fmt.Sprintf("the auto-deploy runs (pid %d)", os.Getpid())) {
+		t.Errorf("while the auto-deploy runs:\n%s", out)
+	}
+	os.Remove(hold)
 	for _, args := range [][]string{{"--deploy", "latest"}, {"--deploy", "v0.2"}, {"--from", "https://example.org/x"}, {"--deploy", "v0.2.0", "--from", "http://example.org/x"}, {"--wait"}, {"--restart"}} {
 		r.stopped(args...)
 	}
