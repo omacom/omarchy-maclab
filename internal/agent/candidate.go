@@ -449,7 +449,7 @@ func (h *candidateHost) writeJSONAtomicSync(path string, v any) error {
 	}
 	tmp := f.Name()
 	if _, err = f.Write(b); err == nil {
-		err = f.Chmod(0o644)
+		err = f.Chmod(0o600)
 	}
 	if err == nil {
 		err = f.Sync()

@@ -619,8 +619,10 @@ func finishLeaving(ctx context.Context, c Clock, workDir string, sys System, log
 						logf("leaving: local cleanup while offline: %v", lerr)
 					} else {
 						cleanedLocal = true
-						if IsLabBoot(cmdline) {
-							return sys.Reboot()
+						if _, _, curCmd := sys.Identity(); IsLabBoot(curCmd) {
+							if rerr := sys.Reboot(); rerr != nil {
+								logf("leaving: rebooting off Lab boot: %v", rerr)
+							}
 						}
 					}
 				}
