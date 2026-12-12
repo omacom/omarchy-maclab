@@ -180,6 +180,7 @@ type Sim struct {
 
 	testLength time.Duration    // see SetTestLength
 	testHold   chan struct{}    // see HoldTests
+	bootHold   chan struct{}    // see HoldBoots
 	inhibitors map[int][]string // held inhibitors' --what names, by token; a boot clears them
 	inhibitSeq int
 
@@ -632,6 +633,12 @@ func (s *Sim) boot(last string) {
 	}
 	go func() {
 		s.Clock.Sleep(s.RebootDelay)
+		s.mu.Lock()
+		hold := s.bootHold
+		s.mu.Unlock()
+		if hold != nil {
+			<-hold
+		}
 		s.macOSBoot(gen)
 		s.mu.Lock()
 		if gen != s.gen {
@@ -853,6 +860,26 @@ func (s *Sim) HoldTests() (release func()) {
 			s.mu.Lock()
 			if s.testHold == hold {
 				s.testHold = nil
+			}
+			s.mu.Unlock()
+			close(hold)
+		})
+	}
+}
+
+// HoldBoots keeps the Mac down in every reboot it starts until release is
+// called: a job can be canceled while the Mac is provably mid-reboot.
+func (s *Sim) HoldBoots() (release func()) {
+	hold := make(chan struct{})
+	s.mu.Lock()
+	s.bootHold = hold
+	s.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.mu.Lock()
+			if s.bootHold == hold {
+				s.bootHold = nil
 			}
 			s.mu.Unlock()
 			close(hold)
