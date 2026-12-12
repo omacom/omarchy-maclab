@@ -1696,16 +1696,19 @@ func (r *jobRun) restore(ctx context.Context) error {
 	d := v.snapshot()
 	if d.Health.JobTag != "" {
 		r.ev("rebooting back to the known-good kernel")
-		grace := r.s.cfg.RebootGrace
+		// lab-agent holds the reboot of a canceled script until it has put
+		// back what the script changed: wait that much longer for the Mac,
+		// while a Mac still heard on the old boot is still putting it back.
+		wait := r.boot
 		if r.cutScript {
-			grace += api.BootPutBack
+			wait += api.BootPutBack
 			r.ev("lab-agent reboots once it has put back what the canceled script changed of the boot")
 		}
 		t0 := r.s.now()
 		v.send(api.CmdReboot, r.j.ID, nil)
 		// A Lab boot that can't hear the reboot (no network) is reset by
 		// lab-agent's watchdog: give it that before asking for hands.
-		steps, ok, _, err := v.waitBack(ctx, d.BootID, t0, t0.Add(grace), r.boot, r.watchdogRecovery(r.boot))
+		steps, ok, _, err := v.waitBack(ctx, d.BootID, t0, t0.Add(r.s.cfg.RebootGrace), wait, r.watchdogRecovery(r.boot))
 		r.addRecovery(steps)
 		if err != nil {
 			return err
