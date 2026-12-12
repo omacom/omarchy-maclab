@@ -15,7 +15,7 @@ const autoDeployLabel = "org.omarchy-mac.lab.auto-deploy"
 
 // github plays GitHub's answer for the latest Lab release, as it answers a
 // caller that does not sign in: an ETag on each 200, 304 to an If-None-Match
-// that names it, and 403 once the hour's questions are spent.
+// that names it, and 403 to every question once the hour's are spent.
 type github struct {
 	mu       sync.Mutex
 	tag      string
@@ -57,10 +57,12 @@ func autoDeployed(t *testing.T) (*mini, *github) {
 		switch {
 		case r.URL.Path != "/repos/omacom/omarchy-maclab/releases/latest":
 			status = http.StatusNotFound
-		case r.Header.Get("If-None-Match") == g.etag:
-			status = http.StatusNotModified
+		// Without signing in, a 304 counts like any other answer: once the
+		// hour's questions are spent, a question with the ETag gets 403 too.
 		case g.limited:
 			status = http.StatusForbidden
+		case r.Header.Get("If-None-Match") == g.etag:
+			status = http.StatusNotModified
 		}
 		g.answered = append(g.answered, status)
 		switch status {
@@ -108,7 +110,7 @@ func TestTheAutoDeployDeploysANewReleaseAndAsksWithItsETag(t *testing.T) {
 	g.set(func(g *github) { g.tag, g.etag = "v0.2.23", `W/"two"` })
 
 	out := m.ok("auto-deploy")
-	if !strings.Contains(out, "Deploying v0.2.23 over v0.2.22") || !same(m.autoDeploys(), []string{"v0.2.23"}) {
+	if !strings.Contains(out, "Deploying v0.2.23 over v0.2.22") || !same(m.autoDeploys(), []string{"--if-newer v0.2.23"}) {
 		t.Fatalf("a new release was not Deployed (%v):\n%s", m.autoDeploys(), out)
 	}
 	if got := read(t, m.path("usr/local/lab/auto-deploy.seen")); got != "v0.2.23\nW/\"two\"\n" {
@@ -129,7 +131,7 @@ func TestTheAutoDeployDeploysANewReleaseAndAsksWithItsETag(t *testing.T) {
 	if !same(asked, []string{"", `W/"two"`}) || fmt.Sprint(answered) != "[200 304]" {
 		t.Errorf("GitHub was asked %q and answered %v", asked, answered)
 	}
-	if !same(m.autoDeploys(), []string{"v0.2.23"}) {
+	if !same(m.autoDeploys(), []string{"--if-newer v0.2.23"}) {
 		t.Errorf("Deployed %v", m.autoDeploys())
 	}
 }
@@ -163,7 +165,7 @@ func TestTheAutoDeployTriesANewReleaseAgainAfterA304(t *testing.T) {
 	g.set(func(g *github) { g.tag, g.etag = "v0.2.23", `W/"two"` })
 	m.ok("auto-deploy")
 	m.ok("auto-deploy")
-	if _, answered := g.log(); fmt.Sprint(answered) != "[200 304]" || !same(m.autoDeploys(), []string{"v0.2.23", "v0.2.23"}) {
+	if _, answered := g.log(); fmt.Sprint(answered) != "[200 304]" || !same(m.autoDeploys(), []string{"--if-newer v0.2.23", "--if-newer v0.2.23"}) {
 		t.Errorf("GitHub answered %v; Deployed %v", answered, m.autoDeploys())
 	}
 }
@@ -181,7 +183,22 @@ func TestTheAutoDeploySaysOneLineForA403(t *testing.T) {
 		t.Error("a 403 Deployed something, or was kept")
 	}
 
+	// The same once an answer is kept: the ETag spares no question.
+	g.set(func(g *github) { g.limited = false })
+	m.ok("auto-deploy")
+	g.set(func(g *github) { g.limited = true })
+	if out := m.ok("auto-deploy"); lines(out) != 1 || !strings.Contains(out, "GitHub answered 403") {
+		t.Errorf("a 403 to a question with the ETag:\n%s", out)
+	}
+	if asked, answered := g.log(); asked[len(asked)-1] != `W/"two"` || answered[len(answered)-1] != 403 {
+		t.Errorf("GitHub was asked %q and answered %v", asked, answered)
+	}
+	if !same(m.autoDeploys(), []string{"--if-newer v0.2.23"}) {
+		t.Errorf("Deployed %v", m.autoDeploys())
+	}
+
 	// A 200 that is not JSON, and GitHub not reached at all: one line each.
+	os.Remove(m.path("usr/local/lab/auto-deploy.seen"))
 	g.set(func(g *github) { g.limited, g.notJSON = false, true })
 	if out := m.ok("auto-deploy"); lines(out) != 1 || !strings.Contains(out, "GitHub answered 200 for the latest release with what is not JSON") {
 		t.Errorf("a 200 that is not JSON:\n%s", out)
@@ -190,7 +207,7 @@ func TestTheAutoDeploySaysOneLineForA403(t *testing.T) {
 	if out := m.ok("auto-deploy"); lines(out) != 1 || !strings.Contains(out, "GitHub was not reached for the latest release") {
 		t.Errorf("GitHub not reached:\n%s", out)
 	}
-	if len(m.autoDeploys()) != 0 {
+	if !same(m.autoDeploys(), []string{"--if-newer v0.2.23"}) {
 		t.Errorf("Deployed %v", m.autoDeploys())
 	}
 }
@@ -203,6 +220,56 @@ func TestTheAutoDeployAsksNothingWhileADeployRuns(t *testing.T) {
 	out := m.ok("auto-deploy")
 	if asked, _ := g.log(); len(asked) != 0 || !strings.Contains(out, "a Deploy is running") {
 		t.Errorf("GitHub was asked %d times while a Deploy ran:\n%s", len(asked), out)
+	}
+}
+
+// The hold: a link to the pid of what holds it. A run lets go when it ends,
+// and keeps it through the Deploy it hands over to, the same process.
+func TestTheAutoDeployAsksNothingWhileSomethingElseHoldsIt(t *testing.T) {
+	m, g := autoDeployed(t)
+	hold := m.path("usr/local/lab/auto-deploy.hold")
+	if err := os.Symlink(fmt.Sprint(os.Getpid()), hold); err != nil {
+		t.Fatal(err)
+	}
+	out := m.ok("auto-deploy")
+	if asked, _ := g.log(); len(asked) != 0 || !strings.Contains(out, fmt.Sprintf("pid %d holds the auto-deploy", os.Getpid())) {
+		t.Errorf("GitHub was asked %d times while the auto-deploy was held:\n%s", len(asked), out)
+	}
+
+	// A pid that has ended holds nothing.
+	os.Remove(hold)
+	if err := os.Symlink("999999", hold); err != nil {
+		t.Fatal(err)
+	}
+	m.ok("auto-deploy")
+	if asked, _ := g.log(); len(asked) != 1 || exists(hold) {
+		t.Errorf("a hold left by an ended pid: GitHub asked %d times; the hold is left: %v", len(asked), exists(hold))
+	}
+
+	// Through a Deploy: the hold names the Deploy's own pid.
+	tmp := t.TempDir()
+	m.env = append(m.env, "TMPDIR="+tmp)
+	write(t, m.path("usr/local/lab/builds/v0.2.22/scripts/mini/deploy"), "#!/bin/bash\necho \"deploy $* held by $(readlink \"$LAB_SYSROOT/usr/local/lab/auto-deploy.hold\") as $$\" >> \"$STUB_LOG\"\n", 0o755)
+	g.set(func(g *github) { g.tag, g.etag = "v0.2.23", `W/"two"` })
+	m.ok("auto-deploy")
+	d := m.autoDeploys()
+	if len(d) != 1 || !strings.HasPrefix(d[0], "--if-newer v0.2.23 held by ") || strings.Fields(d[0])[4] != strings.Fields(d[0])[6] {
+		t.Errorf("the Deploy did not run under the auto-deploy's hold: %v", d)
+	}
+	// Its scratch folder is gone before the Deploy: exec runs no EXIT trap.
+	if left, _ := filepath.Glob(filepath.Join(tmp, "auto-deploy.*")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+// From a Maintenance run's start to the end of its second half: its first
+// half holds the auto-deploy, and its second half waits in maintenance/run.
+func TestTheAutoDeployAsksNothingWhileAMaintenanceRunWaits(t *testing.T) {
+	m, g := autoDeployed(t)
+	write(t, m.path("usr/local/lab/maintenance/run"), "deploy -\n", 0o600)
+	out := m.ok("auto-deploy")
+	if asked, _ := g.log(); len(asked) != 0 || !strings.Contains(out, "a Maintenance run waits for its second half") {
+		t.Errorf("GitHub was asked %d times while a Maintenance run waited:\n%s", len(asked), out)
 	}
 }
 
@@ -259,11 +326,41 @@ func TestSetupStartsTheAutoDeployAndRemovesTheScriptItRanBefore(t *testing.T) {
 	}
 
 	os.Remove(filepath.Join(state, "pid."+autoDeployLabel))
+
+	// Nor while the script before it runs, which keeps a folder in /var/lab/run.
+	write(t, m.path("var/lab/run/auto-deploy.lock/.keep"), "", 0o644)
+	out = m.ok("setup")
+	if !strings.Contains(out, "the auto-deploy is not replaced now: it runs ("+old+")") || strings.Contains(m.calls(), "bootout system/"+autoDeployLabel) {
+		t.Fatalf("while the script before it runs:\n%s", out)
+	}
+	os.RemoveAll(m.path("var/lab/run/auto-deploy.lock"))
+
+	// Nor while anything else holds it, but a Maintenance run that started the set-up.
+	hold := m.path("usr/local/lab/auto-deploy.hold")
+	if err := os.Symlink(fmt.Sprint(os.Getpid()), hold); err != nil {
+		t.Fatal(err)
+	}
+	out = m.ok("setup")
+	if !strings.Contains(out, fmt.Sprintf("the auto-deploy is not replaced now: pid %d holds it", os.Getpid())) || strings.Contains(m.calls(), "bootout system/"+autoDeployLabel) {
+		t.Fatalf("while another holds it:\n%s", out)
+	}
+	held := append([]string{}, m.env...)
+	m.env = append(m.env, fmt.Sprintf("AUTO_DEPLOY_HELD_FOR=%d", os.Getpid()))
+	out = m.ok("setup", "--dry-run")
+	if !strings.Contains(out, "would start the auto-deploy") {
+		t.Errorf("held for the Maintenance run that started the set-up:\n%s", out)
+	}
+	m.env = held
+	os.Remove(hold)
+
 	out = m.ok("setup", "--dry-run")
 	if !strings.Contains(out, "would start the auto-deploy ("+autoDeployLabel+")") || !strings.Contains(out, "would remove "+old) || !exists(old) {
 		t.Errorf("the dry run:\n%s", out)
 	}
 	out = m.ok("setup")
+	if exists(hold) {
+		t.Error("the set-up left the auto-deploy held")
+	}
 	if !m.daemonLoaded(autoDeployLabel) || exists(old) {
 		t.Errorf("the auto-deploy is not started, or its old script is left:\n%s", out)
 	}

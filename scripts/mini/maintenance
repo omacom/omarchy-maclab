@@ -238,6 +238,12 @@ first_half() {
   fi
   no_planted_link
   [[ "$(sys fdesetup supportsauthrestart 2>/dev/null)" == true ]] || fail "this Mac cannot restart with no Unlock (fdesetup supportsauthrestart): nothing was changed"
+  # No auto-deploy until the restart, and none while the second half waits:
+  # a Deploy would restart labd under the drain, and the second half
+  # Deploys a newer release itself. Its own set-up may replace the
+  # auto-deploy's daemon all the same.
+  hold_auto_deploy || fail "the auto-deploy runs (pid $(auto_deploy_holder)), maybe a Deploy: start the run again once it has ended. Nothing was changed"
+  export AUTO_DEPLOY_HELD_FOR=$$
 
   mkdir -p "$MAINTENANCE"
   chown "$ROOT_OWNER:$ROOT_GROUP" "$MAINTENANCE"

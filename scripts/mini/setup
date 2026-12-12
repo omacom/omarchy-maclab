@@ -960,13 +960,17 @@ dead_man() {
 }
 
 # The auto-deploy Deploys each new Lab release by itself. launchd ends what a
-# daemon runs when it is stopped, a Deploy among it, so it is not replaced
-# while it runs. The script it ran from before it came with the build goes.
+# daemon runs when it is stopped, a Deploy among it, so it is replaced only
+# while the set-up holds it (a Maintenance run that started the set-up may
+# hold it in its place) and no run of it is left. The script it ran from
+# before it came with the build goes; while that one ran it kept the folder
+# /var/lab/run/auto-deploy.lock.
 
 OLD_AUTO_DEPLOY="$LAB_ROOT/auto-deploy.sh"
+OLD_AUTO_DEPLOY_LOCK="$LAB_HOME/run/auto-deploy.lock"
 
 auto_deploy() {
-  local plist="$LAUNCHD_DIR/$AUTO_DEPLOY_LABEL.plist" pid ours=1
+  local plist="$LAUNCHD_DIR/$AUTO_DEPLOY_LABEL.plist" pid holder ours=1
   [[ -f $deploy/$AUTO_DEPLOY_LABEL.plist ]] || fail "no deploy/$AUTO_DEPLOY_LABEL.plist beside scripts/"
   if [[ ! -d $LAB_CURRENT/ ]]; then
     say "the auto-deploy is not started: no build is Deployed yet for it to run from. Deploy, then run the set-up again"
@@ -976,12 +980,25 @@ auto_deploy() {
     return 0
   fi
   if ! cmp -s "$deploy/$AUTO_DEPLOY_LABEL.plist" "$plist" || ! loaded "$AUTO_DEPLOY_LABEL"; then
-    pid="$(launchctl print "system/$AUTO_DEPLOY_LABEL" 2>/dev/null | awk '$1 == "pid" && $2 == "=" { print $3; exit }' || true)"
-    if [[ -n $pid ]]; then
-      say "the auto-deploy is not replaced now: it runs (pid $pid), maybe a Deploy, which would end half-way. Run the set-up again once it has ended"
+    holder="$(auto_deploy_holder)"
+    if [[ -n $holder && $holder != "${AUTO_DEPLOY_HELD_FOR:-}" ]] || { (( ! DRY )) && [[ -z $holder ]] && ! hold_auto_deploy; }; then
+      say "the auto-deploy is not replaced now: pid $(auto_deploy_holder) holds it, maybe a Deploy, which would end half-way. Run the set-up again once it has ended"
       ours=0
     else
-      change "start the auto-deploy ($AUTO_DEPLOY_LABEL) under $plist" start_daemon "$AUTO_DEPLOY_LABEL"
+      # A run that started before the hold was taken, or one of the script before.
+      pid="$(launchctl print "system/$AUTO_DEPLOY_LABEL" 2>/dev/null | awk '$1 == "pid" && $2 == "=" { print $3; exit }' || true)"
+      if [[ -n $pid ]]; then
+        pid="pid $pid"
+      elif [[ -d $OLD_AUTO_DEPLOY_LOCK ]]; then
+        pid="$OLD_AUTO_DEPLOY"
+      fi
+      if [[ -n $pid ]]; then
+        say "the auto-deploy is not replaced now: it runs ($pid), maybe a Deploy, which would end half-way. Run the set-up again once it has ended"
+        ours=0
+      else
+        change "start the auto-deploy ($AUTO_DEPLOY_LABEL) under $plist" start_daemon "$AUTO_DEPLOY_LABEL"
+      fi
+      let_auto_deploy_go
     fi
   fi
   if (( ours )) && [[ -e $OLD_AUTO_DEPLOY ]]; then

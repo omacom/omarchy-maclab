@@ -445,6 +445,36 @@ lab_file() {
     fail "$LAB_OWNER could not write $1"
 }
 
+# The auto-deploy's hold: a link to the pid of what holds it. The auto-deploy
+# holds it while it runs, and through the Deploy it hands over to, which is
+# the same process; the set-up while it replaces the auto-deploy's daemon,
+# and a Maintenance run until its restart. A pid that has ended holds
+# nothing.
+AUTO_DEPLOY_HOLD="$LAB_ROOT/auto-deploy.hold"
+
+# auto_deploy_holder: the pid that holds the auto-deploy, or nothing.
+auto_deploy_holder() {
+  local pid
+  pid="$(readlink "$AUTO_DEPLOY_HOLD" 2>/dev/null || true)"
+  if [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then echo "$pid"; fi
+}
+
+# hold_auto_deploy: this process holds the auto-deploy; 1 when another does.
+hold_auto_deploy() {
+  local n
+  for n in 1 2; do
+    ! ln -s "$$" "$AUTO_DEPLOY_HOLD" 2>/dev/null || return 0
+    [[ -z "$(auto_deploy_holder)" ]] || return 1
+    rm -f "$AUTO_DEPLOY_HOLD"
+  done
+  return 1
+}
+
+# let_auto_deploy_go: what this process held of the auto-deploy, it lets go.
+let_auto_deploy_go() {
+  [[ "$(readlink "$AUTO_DEPLOY_HOLD" 2>/dev/null || true)" != "$$" ]] || rm -f "$AUTO_DEPLOY_HOLD"
+}
+
 # newer A B: whether the Lab release A is newer than B. A Release candidate
 # is older than the release it is a candidate for.
 newer() {

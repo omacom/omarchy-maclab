@@ -5,13 +5,15 @@
 #
 # Asks GitHub for the latest Lab release and, when it is newer than the
 # build that runs, Deploys it (scripts/mini/deploy, which waits for running
-# jobs to end first). GitHub allows 60 questions an hour to a caller that
-# does not sign in. Each question carries the ETag of the last answer, and an
-# answer of "not modified" (304) counts against none of them: so at most one
-# question in an hour counts, the one after a new release. Any other answer
-# than 200 or 304 is one line in the log, and nothing more is done until the
-# next run. A Deploy that is already running, by hand or started here, is
-# not disturbed: nothing is asked while it runs. Needs only what macOS has.
+# jobs to end first, and never goes back to an older release). GitHub
+# allows 60 questions an hour to a caller that does not sign in, from the
+# house's address: this asks 12. Each question carries the ETag of the last
+# answer, so an unchanged release is not sent again; without signing in a
+# 304 still counts. Any other answer than 200 or 304 is one line in the log,
+# and nothing more is done until the next run. Nothing is asked while a
+# Deploy runs, by hand or started here, while the set-up replaces this
+# daemon, or from the start of a Maintenance run to the end of its second
+# half. Needs only what macOS has.
 #
 #   --dry-run   ask GitHub and say what would be Deployed; Deploy nothing and
 #               keep nothing of the answer
@@ -23,7 +25,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/mini/lib.sh
 . "$here/lib.sh"
 
-usage() { sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 while (( $# )); do
   case "$1" in
@@ -42,8 +44,18 @@ ETAG_SHAPE='^(W/)?"[!#-~]*"$'
 # launchd's log has no times of its own.
 log() { say "$(date -u +%Y-%m-%dT%H:%M:%SZ) $1"; }
 
+if (( ! DRY )) && ! hold_auto_deploy; then
+  log "pid $(auto_deploy_holder) holds the auto-deploy (another run of it, the set-up or a Maintenance run): GitHub was not asked"
+  exit 0
+fi
+work=""
+trap 'let_auto_deploy_go; [[ -z $work ]] || rm -rf "$work"' EXIT
 if [[ -d $LAB_ROOT/.deploying ]]; then
   log "a Deploy is running ($LAB_ROOT/.deploying): GitHub was not asked"
+  exit 0
+fi
+if [[ -e $MAINTENANCE/run ]]; then
+  log "a Maintenance run waits for its second half ($MAINTENANCE/run): GitHub was not asked"
   exit 0
 fi
 runs="$(basename "$(readlink "$LAB_CURRENT" 2>/dev/null || true)")"
@@ -57,7 +69,6 @@ if [[ -f $SEEN ]]; then
 fi
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/auto-deploy.XXXXXX")"
-trap 'rm -rf "$work"' EXIT
 asked=(curl -sS --max-time 30 -A omarchy-mac-lab-auto-deploy -D "$work/headers" -o "$work/answer" -w '%{http_code}'
   -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28')
 [[ -z $etag ]] || asked+=(-H "If-None-Match: $etag")
@@ -102,4 +113,7 @@ if (( DRY )); then
   exit 0
 fi
 log "Deploying $latest over $runs"
-exec "$LAB_CURRENT/scripts/mini/deploy" "$latest"
+# The Deploy is this same process, so the hold stays held until it ends;
+# exec runs no EXIT trap.
+rm -rf "$work"
+exec "$LAB_CURRENT/scripts/mini/deploy" --if-newer "$latest"

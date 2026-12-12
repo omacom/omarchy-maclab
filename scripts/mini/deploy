@@ -39,22 +39,26 @@
 #                   Release: https://..., or file:///a/folder on this machine
 #   --wait MINUTES  how long to wait for running jobs to end (30). After
 #                   that the Deploy stops, with nothing switched
+#   --if-newer      only over an older release, as it runs once this Deploy
+#                   holds the mini: the auto-deploy's, which never goes back
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/mini/lib.sh
 . "$here/lib.sh"
 
-usage() { sed -n '2,41p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,43p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 from=""
 tag=""
 wait=30
+if_newer=0
 while (( $# )); do
   case "$1" in
     --dry-run) DRY=1 ;;
     --from) [[ $# -ge 2 ]] || usage; from="$2"; shift ;;
     --wait) [[ $# -ge 2 && $2 =~ ^[0-9]{1,4}$ ]] || usage; wait="$2"; shift ;;
+    --if-newer) if_newer=1 ;;
     -h | --help) usage ;;
     -*) usage ;;
     *) [[ -z $tag ]] || usage; tag="$1" ;;
@@ -421,6 +425,11 @@ if [[ $previous == "$tag" ]]; then
   fi
   fail "$tag is already the running build, and labd does not answer: Deploy another version"
 fi
+# not_newer: with --if-newer, refuse a tag no newer than what runs.
+not_newer() {
+  (( if_newer )) && [[ -n $previous ]] && ! newer "$tag" "$previous"
+}
+! not_newer || fail "$previous runs, and $tag is not newer: nothing was changed (--if-newer)"
 
 fetch "$from/$RELEASE_BUNDLE" "$work/$RELEASE_BUNDLE" || fail "could not download $from/$RELEASE_BUNDLE"
 fetch "$from/$RELEASE_BUNDLE.sig" "$work/$RELEASE_BUNDLE.sig" || fail "could not download $from/$RELEASE_BUNDLE.sig: a bundle with no signature is not installed"
@@ -438,6 +447,7 @@ else
   # Another Deploy may have ended since the first look.
   decide
   [[ $previous != "$tag" ]] || fail "$tag became the running build while this Deploy downloaded it: nothing was changed"
+  ! not_newer || fail "$previous became the running build while this Deploy downloaded $tag, which is not newer: nothing was changed (--if-newer)"
   if loaded "$LITESTREAM_LABEL"; then litestream_ran=1; fi
   rm -rf "$LAB_BUILDS"/.incoming.*
   stage="$LAB_BUILDS/.incoming.$$"
