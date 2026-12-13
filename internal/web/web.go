@@ -1,7 +1,7 @@
 // Package web is the lab's interface: one header and one footer around
-// every page, the files those pages load, and the two texts of /terms and
-// /privacy. It is compiled into labd whole and knows nothing of labd's
-// data: the server says who is looking and hands each page its facts.
+// every page, the files those pages load, and the text of /terms. It is
+// compiled into labd whole and knows nothing of labd's data: the server
+// says who is looking and hands each page its facts.
 //
 // A page is one file under templates/ that defines "main" and, if it wants
 // something in the document's head, "head"; it is named by its path there
@@ -190,7 +190,7 @@ func New(base string) (*Site, error) {
 	if err := s.loadAssets(); err != nil {
 		return nil, err
 	}
-	funcs := template.FuncMap{"href": s.Href, "asset": s.Asset, "copy": copyOf}
+	funcs := template.FuncMap{"href": s.Href, "asset": s.Asset, "copy": copyOf, "macpics": MacPics}
 	shared := template.New("shared").Funcs(funcs)
 	var pages []string
 	err := fs.WalkDir(templateFiles, "templates", func(f string, d fs.DirEntry, err error) error {

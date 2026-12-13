@@ -165,8 +165,9 @@ type Device struct {
 	// Configuration is what labd read of the Mac's core counts from a
 	// kernel log. In a view it is the Configuration as
 	// labd works it out, with the board and the repository's table.
-	Configuration *Configuration `json:"configuration,omitempty"`
-	ActiveJob     string         `json:"active_job,omitempty"`
+	Configuration       *Configuration `json:"configuration,omitempty"`
+	ActiveJob           string         `json:"active_job,omitempty"`
+	PendingCandidateJob string         `json:"pending_candidate_job,omitempty"`
 
 	// VolunteeredBy is the tailnet login whose ./volunteer token enrolled the
 	// Mac, lowercased; empty for a token an admin asked for. It counts toward
@@ -208,6 +209,9 @@ type Device struct {
 	// PerfKey is the opaque key the Mac's published performance values go
 	// by in reports.db, never its name. labd keeps it and shows it to nobody.
 	PerfKey string `json:"perf_key,omitempty"`
+	// DeviceKey is the opaque key the Mac's handle and Machine keys go by in
+	// reports.db, never its name. labd keeps it and shows it to nobody.
+	DeviceKey string `json:"device_key,omitempty"`
 	// UpdateNoticed is the number of the lab's lab-agent the Mac's Volunteer
 	// was last sent a Notice about. labd keeps it and shows it to nobody.
 	UpdateNoticed string `json:"update_noticed,omitempty"`
@@ -304,6 +308,10 @@ type Enrollment struct {
 	// JobNotices is whether the Volunteer asked, with `notify --jobs on`, to be told on the Mac's topic
 	// when a job starts on it and when it is done. Off until they do.
 	JobNotices bool `json:"job_notices,omitempty"`
+	// RebootWarningOff is whether the Volunteer turned the Reboot warning off
+	// with `notify --reboot-warning off`: none of the jobs on this Mac then
+	// wait for one. On until they do.
+	RebootWarningOff bool `json:"reboot_warning_off,omitempty"`
 }
 
 func (e Enrollment) IsVolunteer() bool { return e.Kind == KindVolunteer }
@@ -351,12 +359,137 @@ func StaleKnownGoodFix(name, kernel string) string {
 	return fmt.Sprintf("run `lab baseline %s` to make the running kernel %s its known-good", name, kernel)
 }
 
+// Power thresholds used by lab-agent and labd to spot underpowered AC
+// (such as a host USB-C port supplying 7.5-15 W) and low batteries before
+// upowerd suspends a Lab-owned Mac.
+const (
+	// UnderpoweredACUW is the mains input power limit (20 W) below which
+	// a net-discharging battery counts as losing charge on underpowered AC.
+	UnderpoweredACUW int64 = 20_000_000
+	// LowBatteryPercent is the charge percentage at or below which a
+	// non-charging battery raises a power alert.
+	LowBatteryPercent = 25
+)
+
+// Power is the Mac's AC and battery state from /sys/class/power_supply.
+// Nil for a desktop Mac with no battery or an older lab-agent.
+type Power struct {
+	// BatteryPercent is the charge percentage (0..100), nil when unreadable.
+	BatteryPercent *int `json:"battery_percent,omitempty"`
+	// BatteryPowerUW is net battery power in microwatts (negative while
+	// discharging, positive while charging), nil when unreadable.
+	BatteryPowerUW *int64 `json:"battery_power_uw,omitempty"`
+	// InputPowerLimitUW is the online mains adapter's input power limit
+	// in microwatts (0 when unreadable or offline).
+	InputPowerLimitUW int64 `json:"input_power_limit_uw,omitempty"`
+	// Draining is whether AC reports online while the battery is still
+	// net-discharging on an underpowered supply.
+	Draining bool `json:"draining,omitempty"`
+}
+
 type Health struct {
 	Uptime      float64 `json:"uptime"`
 	SystemState string  `json:"system_state"` // systemctl is-system-running
 	Tainted     int64   `json:"tainted"`
 	JobTag      string  `json:"job_tag,omitempty"`    // maclab.job= from the running cmdline
 	OnBattery   bool    `json:"on_battery,omitempty"` // unplugged from AC power
+	Power       *Power  `json:"power,omitempty"`
+}
+
+// PowerTrouble reports whether the Mac's power state risks an unplanned
+// suspend or shutdown, and a short human-readable description.
+func (h Health) PowerTrouble() (bool, string) {
+	p := h.Power
+	switch {
+	case h.OnBattery:
+		return true, "on battery" + powerDetail(p, false) + ": plug in its charger"
+	case p != nil && p.Draining:
+		return true, "losing charge on underpowered AC" + powerDetail(p, true) + ": plug in its charger"
+	case p != nil && p.BatteryPercent != nil && *p.BatteryPercent <= LowBatteryPercent && (p.BatteryPowerUW == nil || *p.BatteryPowerUW <= 0):
+		return true, fmt.Sprintf("battery low at %d%% and not charging%s: check its charger", *p.BatteryPercent, powerLimitDetail(p))
+	}
+	return false, ""
+}
+
+// PowerSummary is a one-line power description for `lab status <mac>`, or
+// "" when neither battery readings nor on-battery state were reported.
+func (h Health) PowerSummary() string {
+	p := h.Power
+	if p == nil {
+		if h.OnBattery {
+			return "on battery"
+		}
+		return ""
+	}
+	var src string
+	switch {
+	case h.OnBattery:
+		src = "on battery"
+	case p.Draining:
+		src = "underpowered AC"
+	default:
+		src = "AC"
+	}
+	if !h.OnBattery && p.InputPowerLimitUW > 0 {
+		src += fmt.Sprintf(" (%s limit)", formatWatts(p.InputPowerLimitUW))
+	}
+	var parts []string
+	if p.BatteryPercent != nil {
+		parts = append(parts, fmt.Sprintf("battery %d%%", *p.BatteryPercent))
+	}
+	if p.BatteryPowerUW != nil && *p.BatteryPowerUW != 0 {
+		parts = append(parts, formatSignedWatts(*p.BatteryPowerUW))
+	}
+	if p.Draining {
+		parts = append(parts, "draining")
+	}
+	if len(parts) == 0 {
+		return src
+	}
+	return src + ", " + strings.Join(parts, ", ")
+}
+
+func powerDetail(p *Power, withLimit bool) string {
+	if p == nil {
+		return ""
+	}
+	var parts []string
+	if p.BatteryPercent != nil {
+		parts = append(parts, fmt.Sprintf("%d%%", *p.BatteryPercent))
+	}
+	if p.BatteryPowerUW != nil && *p.BatteryPowerUW != 0 {
+		parts = append(parts, formatSignedWatts(*p.BatteryPowerUW))
+	}
+	if withLimit && p.InputPowerLimitUW > 0 {
+		parts = append(parts, formatWatts(p.InputPowerLimitUW)+" limit")
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(parts, ", ") + ")"
+}
+
+func powerLimitDetail(p *Power) string {
+	if p == nil || p.InputPowerLimitUW <= 0 {
+		return ""
+	}
+	return " (" + formatWatts(p.InputPowerLimitUW) + " limit)"
+}
+
+func formatWatts(uw int64) string {
+	w := float64(uw) / 1_000_000
+	if w >= 20 || w == float64(int64(w)) {
+		return fmt.Sprintf("%.0f W", w)
+	}
+	return fmt.Sprintf("%.1f W", w)
+}
+
+func formatSignedWatts(uw int64) string {
+	w := float64(uw) / 1_000_000
+	if w >= 0 {
+		return fmt.Sprintf("+%.1f W", w)
+	}
+	return fmt.Sprintf("%.1f W", w)
 }
 
 // KernelEvent is a classified kernel log line, from the agent's /dev/kmsg or from serial.
@@ -387,6 +520,8 @@ type Checkin struct {
 	NtfyOwnURL string `json:"ntfy_own_url,omitempty"`
 	// JobNotices is the Volunteer's `notify --jobs` choice; nil when the Mac could not read it, so labd keeps its copy.
 	JobNotices *bool `json:"job_notices,omitempty"`
+	// RebootWarningOff is the Volunteer's `notify --reboot-warning` choice, as JobNotices is.
+	RebootWarningOff *bool `json:"reboot_warning_off,omitempty"`
 	// AccessLevel and Publish are a Volunteer's Mac's Access level and
 	// publishing opt-in; a Lab-owned Mac sends no AccessLevel.
 	AccessLevel string `json:"access_level,omitempty"`
@@ -509,8 +644,12 @@ type WindowWanted struct {
 // labd's API: a window to add or one to remove, in `window add` syntax,
 // "mon-fri 19:00-07:00" or "always".
 type WindowChange struct {
-	Add    string `json:"add,omitempty"`
-	Remove string `json:"remove,omitempty"`
+	Add           string   `json:"add,omitempty"`
+	Remove        string   `json:"remove,omitempty"`
+	Rules         []string `json:"rules,omitempty"`
+	ReplaceAlways bool     `json:"replace_always,omitempty"`
+	Replace       bool     `json:"replace,omitempty"`
+	Resume        bool     `json:"resume,omitempty"`
 }
 
 // Command kinds sent to the agent.
@@ -543,6 +682,99 @@ const (
 	// `sudo lab-agent update` does at the Mac: `lab agent-update`. A
 	// Volunteer's Mac refuses it: nothing pushes an agent to one.
 	CmdAgentUpdate = "agent_update"
+	// CmdSignIn has lab-agent sign labd's challenge with the Machine key of
+	// the Mac's desktop user, for `lab sign-in <mac>`: no job, no Lease, no
+	// token on the Mac. A Volunteer's Mac signs only when its Volunteer asked.
+	CmdSignIn = "sign_in"
+)
+
+// SignInNamespace is the SSHSIG namespace of what lab-agent signs for
+// `lab sign-in`: labd's challenge, and nothing else.
+const SignInNamespace = "omarchy-mac-lab-sign-in"
+
+// SignInChallenge is what CmdSignIn signs: labd's Challenge, 64 hex digits
+// made for this sign-in alone. Handle is the account the Mac is signed in as
+// once labd checks the signature, for the Mac's Audit log.
+type SignInChallenge struct {
+	Challenge string `json:"challenge"`
+	Handle    string `json:"handle"`
+}
+
+// SignInProof is lab-agent's answer to a SignInChallenge: the Machine
+// public key ("ssh-ed25519 <base64>") and its armored SSH signature over
+// the challenge, under the namespace "omarchy-mac-lab-sign-in".
+type SignInProof struct {
+	PublicKey string `json:"public_key"`
+	Signature string `json:"signature"`
+}
+
+// MacSignInRequest starts `lab sign-in <mac>`. Replace makes the account
+// that signs in the Mac's handle when the Mac has another's.
+type MacSignInRequest struct {
+	Replace bool `json:"replace,omitempty"`
+}
+
+// MacSignIn is a `lab sign-in` under way: the address the person opens in
+// their browser to sign in with GitHub, and, once it ends, how.
+type MacSignIn struct {
+	ID      string    `json:"id"`
+	URL     string    `json:"url,omitempty"`
+	Expires time.Time `json:"expires"`
+	// State is MacSignInWaiting until the person has signed in with GitHub
+	// and the Mac answered, then MacSignInDone or MacSignInRefused.
+	State   string `json:"state"`
+	Message string `json:"message,omitempty"`
+	Handle  string `json:"handle,omitempty"`
+	// Verified is whether the Mac's runs are Verified runs now.
+	Verified bool `json:"verified,omitempty"`
+}
+
+const (
+	MacSignInWaiting = "waiting"
+	MacSignInDone    = "done"
+	MacSignInRefused = "refused"
+)
+
+// LendStartRequest starts `lab lend` on a Mac (POST /api/lend/start).
+// Compatible is the board compatible strings from /proc/device-tree/compatible;
+// MachinePublicKey is the desktop user's Machine public key ("ssh-ed25519 <base64>");
+// Portable is whether the Mac has a battery (used when the board is not yet in
+// the catalogue).
+type LendStartRequest struct {
+	Compatible       []string `json:"compatible,omitempty"`
+	MachinePublicKey string   `json:"machine_public_key"`
+	Portable         bool     `json:"portable,omitempty"`
+}
+
+// LendStart is labd's answer to POST /api/lend/start: a secret session id for
+// waiting, a short code the person types on ConfirmURL, a challenge the
+// Machine key signs, and when the code expires.
+type LendStart struct {
+	ID         string    `json:"id"`
+	Code       string    `json:"code"`
+	ConfirmURL string    `json:"confirm_url"`
+	Challenge  string    `json:"challenge"`
+	Expires    time.Time `json:"expires"`
+}
+
+// LendStatus is how a `lab lend` session stands (GET /api/lend/sessions/{id}).
+type LendStatus struct {
+	ID          string    `json:"id"`
+	Expires     time.Time `json:"expires"`
+	State       string    `json:"state"`
+	Message     string    `json:"message,omitempty"`
+	Name        string    `json:"name,omitempty"`
+	Token       string    `json:"token,omitempty"`
+	TermsSHA256 string    `json:"terms_sha256,omitempty"`
+	Handle      string    `json:"handle,omitempty"`
+	Verified    bool      `json:"verified,omitempty"`
+}
+
+const (
+	LendStateWaiting       = "waiting"
+	LendStateApproved      = "approved"
+	LendStateRefused       = "refused"
+	LendStateRequestNeeded = "request_needed"
 )
 
 // AgentUpdate is what an update of lab-agent did on a Mac.
@@ -618,6 +850,10 @@ type CommandResult struct {
 	// AccessLevel is lab-agent refusing or stopping the command because the
 	// Mac's Access level doesn't allow it: its Volunteer lowered it.
 	AccessLevel bool `json:"access_level,omitempty"`
+	// Unchanged is lab-agent confirming a command (such as candidate_stage) was
+	// refused without leaving any candidate, ESP, or recovery changes on the Mac,
+	// so labd must not run cleanup for the refused attempt.
+	Unchanged bool `json:"unchanged,omitempty"`
 }
 
 type MesaCapabilities struct {
@@ -782,6 +1018,28 @@ type CrashArgs struct {
 	Mode string `json:"mode"` // "panic"
 }
 
+// BootSave is how long lab-agent may take to save the Mac's boot before an
+// uploaded script, and BootPutBack how long, after it, to put back what the
+// script changed (issue 89). lab-agent's watchdog and labd's wait for the
+// test both allow them, beyond the script's own timeout.
+const (
+	BootSave    = 5 * time.Minute
+	BootPutBack = 10 * time.Minute
+)
+
+// CmdBootPutBack is labd, after canceling a job during an uploaded script,
+// having lab-agent stop the script and put back what it changed of the boot
+// before the restore reboot; its result is a BootPutBackResult.
+const CmdBootPutBack = "boot_put_back"
+
+type BootPutBackResult struct {
+	Boot string `json:"boot,omitempty"` // as TestResult.Boot
+}
+
+// GuardsBoot is whether lab-agent saves the Mac's boot around t and puts it
+// back after: t is an uploaded script.
+func (t TestSpec) GuardsBoot() bool { return t.Script != "" && t.Builtin == "" && t.Identity == nil }
+
 type TestSpec struct {
 	Name            string `json:"name"`
 	Builtin         string `json:"builtin,omitempty"` // name of a test embedded in the agent
@@ -880,6 +1138,10 @@ type TestResult struct {
 	Error   string   `json:"error,omitempty"`
 	// Bench is a Performance run's upload, for a test with TestSpec.Bench.
 	Bench *BenchUpload `json:"bench,omitempty"`
+	// Boot is what an uploaded script changed of the Mac's boot (/boot,
+	// the ESP, its packages) and what lab-agent put back before the restore
+	// reboot; "" when it changed nothing.
+	Boot string `json:"boot,omitempty"`
 }
 
 type JobState string
@@ -1289,6 +1551,10 @@ type EnrollRequest struct {
 	// TermsSHA256 is the sha256 of the participation terms the Mac's owner
 	// accepted (GET /api/join/terms). labd takes only its current terms.
 	TermsSHA256 string `json:"terms_sha256,omitempty"`
+	// SignIn is the desktop user's Machine key signing the lend session's
+	// challenge (SignInNamespace), sent by `lab lend` so enrollment and Mac
+	// sign-in complete together in hEnroll.
+	SignIn *SignInProof `json:"sign_in,omitempty"`
 }
 
 // JoinTerms are labd's participation terms, which a Mac's owner accepts
@@ -1305,7 +1571,8 @@ type JoinTerms struct {
 // header). ActivationKey is the key the Mac will enroll with: the first Mac
 // to ask binds the token, and no other Mac uses it after that.
 type JoinCheckRequest struct {
-	ActivationKey string `json:"activation_key"`
+	ActivationKey string       `json:"activation_key"`
+	SignIn        *SignInProof `json:"sign_in,omitempty"`
 }
 
 // JoinCheck is the lab's answer to a token it takes: the name the Mac
@@ -1325,6 +1592,10 @@ type EnrollResponse struct {
 	DeviceID string `json:"device_id"`
 	Name     string `json:"name"`
 	Secret   string `json:"secret"`
+	// Handle and HandleState are the Mac's Mac handle and its state when
+	// enrollment also completed Mac sign-in (`lab lend`).
+	Handle      string `json:"handle,omitempty"`
+	HandleState string `json:"handle_state,omitempty"`
 	AgentEnrollment
 }
 
@@ -1394,6 +1665,13 @@ type CountedRequest struct {
 }
 
 type DevicePatch struct {
+	// Handle is the GitHub handle a Maintainer assigns the Mac; Replace
+	// overwrites one the Mac signed in as from the Mac. Refresh reads the
+	// handle's account's handle from GitHub again.
+	Handle  *string `json:"handle,omitempty"`
+	Replace bool    `json:"replace,omitempty"`
+	Refresh bool    `json:"refresh,omitempty"`
+
 	Label *string    `json:"label,omitempty"`
 	Model *string    `json:"model,omitempty"`
 	OOB   *OOBConfig `json:"oob,omitempty"`
@@ -1401,6 +1679,26 @@ type DevicePatch struct {
 	// VolunteerLogin links a Volunteer's Mac to that tailnet login (see
 	// Device.LinkedLogin); "" unlinks it.
 	VolunteerLogin *string `json:"volunteer_login,omitempty"`
+}
+
+// MacHandle is a Mac's GitHub handle as everyone sees it: the handle, ""
+// for none, and its state (validated, not-on-team, not-validated, retired
+// or none) with the state in words.
+type MacHandle struct {
+	Handle string `json:"handle,omitempty"`
+	State  string `json:"state"`
+	Words  string `json:"words"`
+}
+
+// String is the handle and its state, as a terminal says them.
+func (h *MacHandle) String() string {
+	if h == nil {
+		return "no handle"
+	}
+	if h.Handle == "" {
+		return h.Words
+	}
+	return "@" + h.Handle + " (" + h.Words + ")"
 }
 
 // LeaveRequest is lab-agent uninstall telling labd, before it undoes

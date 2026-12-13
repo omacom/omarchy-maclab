@@ -45,8 +45,8 @@ func testTimeout(t api.TestSpec) time.Duration {
 	return 5 * time.Minute
 }
 
-func (l *Linux) RunTest(ctx context.Context, job string, t api.TestSpec, fetch Fetcher, quiet Quieter, outDir string) api.TestResult {
-	res := api.TestResult{Name: t.Name}
+func (l *Linux) RunTest(ctx context.Context, job string, t api.TestSpec, fetch Fetcher, quiet Quieter, outDir string) (res api.TestResult) {
+	res = api.TestResult{Name: t.Name}
 	fail := func(err error) api.TestResult { res.Error = err.Error(); res.ExitCode = -1; return res }
 	if err := l.awaitLabBootLock(ctx); err != nil {
 		return fail(err)
@@ -95,6 +95,25 @@ func (l *Linux) RunTest(ctx context.Context, job string, t api.TestSpec, fetch F
 		}
 	default:
 		return fail(errors.New("test has neither builtin nor script"))
+	}
+
+	if g := l.guardFor(job, t); g != nil {
+		// A reboot or a cleanup stops the script and waits for the put-back.
+		var run *guardRun
+		ctx, run = l.guards.start(ctx, job)
+		sctx, cancel := context.WithTimeout(ctx, api.BootSave)
+		err := g.take(sctx)
+		cancel()
+		if err != nil {
+			l.guards.end(run, "")
+			return fail(fmt.Errorf("saving the Mac's boot before the script: %w", err))
+		}
+		defer func() {
+			pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), api.BootPutBack)
+			defer cancel()
+			res.Boot = g.putBack(pctx)
+			l.guards.end(run, res.Boot)
+		}()
 	}
 
 	tctx, cancel := context.WithTimeout(ctx, testTimeout(t))

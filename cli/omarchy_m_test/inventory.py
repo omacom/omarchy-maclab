@@ -33,7 +33,8 @@ register-block containers (simple-bus, simple-mfd, syscon: their children are
 the hardware, e.g. the power manager's power domains) usually have no driver
 of their own and are never unclaimed. Nor are the nodes no driver ever binds
 by design: the CPU frequency clusters (apple-soc-cpufreq drives them through
-the CPUs' performance domains; the CPU section checks it works), the
+the CPUs' performance domains; the CPU section checks it works), the DRAM OPP
+table (operating-points-v2-apple-dram, consumed via phandle), the
 architected timer (the kernel core sets it up) and U-Boot's SMBIOS node
 (the boot loader's, nothing for Linux). Nor is a node whose driver the
 running kernel builds as a module that loads only on request: the SEP
@@ -56,6 +57,7 @@ from . import bundled
 from .catalogue import Catalogue
 from .host import Host
 from .machine import Machine
+from .recording import RecordingMiss
 
 DT_BASE = "/sys/firmware/devicetree/base"
 NODE_PROPERTIES = ["grep", "-r", "-a", "-H", "", "--include=compatible", "--include=status", DT_BASE]
@@ -70,8 +72,14 @@ DEFERRED = ["sudo", "-n", "cat", "/sys/kernel/debug/devices_deferred"]
 SKIPPED_SUBTREES = ("/cpus", "/chosen", "/reserved-memory")
 # Containers: their children are the hardware; simple-pm-bus binds them only when this is their first compatible.
 CONTAINERS = frozenset({"simple-bus", "simple-mfd", "simple-pm-bus", "syscon"})
-# Nodes whose device no driver binds by design (seen unbound on the M1 Pro, 2026-09-27).
-UNBOUND_BY_DESIGN = frozenset({"apple,cluster-cpufreq", "arm,armv8-timer", "u-boot,sysinfo-smbios"})
+# Nodes whose device no driver binds by design (seen unbound on the M1 Pro, 2026-09-27;
+# expanded for Linux 7.3 Apple DRAM OPP table /opp-table-dram, consumed via phandle).
+UNBOUND_BY_DESIGN = frozenset({
+    "apple,cluster-cpufreq",
+    "arm,armv8-timer",
+    "operating-points-v2-apple-dram",
+    "u-boot,sysinfo-smbios",
+})
 # Apple's CPU frequency clusters by SoC: newer device trees name only the SoC's own cluster compatible (the
 # MacBook Neo's t8140) or an older SoC's, without apple,cluster-cpufreq.
 UNBOUND_BY_DESIGN_PATTERN = re.compile(r"apple,t[0-9]{4}-cluster-cpufreq")
@@ -286,7 +294,7 @@ def take(host: Host, catalogue: Catalogue, machine: Machine) -> Inventory:
     found.nodes, found.missing, found.bound_devices, found.deferrals_read = _nodes(host)
     found.log = _kernel_log(host)
     found.config, found.config_missing = _kernel_config(host)
-    found.nodes = _mark_opt_in(found.nodes, found.config)
+    found.nodes = _mark_opt_in(found.nodes, found.config, host)
     found.classify(catalogue, machine)
     if found.config is not None:
         found.reference, problem = _reference()
@@ -308,7 +316,7 @@ def _deferrals(host: Host) -> tuple[dict[str, str], bool]:
         device, _, reason = line.partition("\t")
         reason = _DEFERRAL_UNSAFE.sub("", _NODE_PATH.sub(r"\1", reason)).strip()
         if device.strip():
-            reasons[device.strip()] = reason[:DEFERRAL_CHARS]
+            reasons[device.strip()] = reason[:DEFERRAL_CHARS] or "probe deferred"
     return reasons, True
 
 
@@ -412,10 +420,28 @@ def _state(node: Node) -> str:
     return node.driver
 
 
-def _mark_opt_in(nodes: list[Node] | None, config: dict[str, str] | None) -> list[Node] | None:
-    """Mark the nodes whose driver the running kernel builds as a module that loads only on request."""
+def _mark_opt_in(nodes: list[Node] | None, config: dict[str, str] | None, host: Host) -> list[Node] | None:
+    """Account for drivers deliberately loaded when Touch ID is turned on."""
     if nodes is None or config is None:
         return nodes
-    return [replace(node, opt_in=True)
-            if any(config.get(OPT_IN_DRIVERS[c]) == "m" for c in node.compatibles if c in OPT_IN_DRIVERS) else node
-            for node in nodes]
+    marked = [replace(node, opt_in=True)
+              if not node.deferred and any(config.get(OPT_IN_DRIVERS.get(c)) == "m" for c in node.compatibles) else node
+              for node in nodes]
+    # The SPI driver's match table is in apple-sep and has no module alias.
+    # Older SEP modules lacked the sensor driver. Its own module parameter
+    # lets us establish support on disk without loading it or touching the SEP.
+    if not any(node.opt_in and node.status == "okay" and node.driver == "unbound" for node in marked):
+        return marked
+    sensors = [node for node in marked if "apple,mesa-fingerprint" in node.compatibles and node.unclaimed and not node.deferred]
+    if not sensors:
+        return marked
+    try:
+        for path in ("/etc/omarchy-mac/touchid-on", "/sys/module/apple_sep"):
+            if host.run(["test", "!", "-e", path]).returncode != 0:
+                return marked
+        parameters = host.run(["modinfo", "-F", "parmtype", "apple-sep"])
+    except RecordingMiss:
+        return marked  # earlier recordings did not ask for this evidence
+    if parameters.returncode != 0 or "sensor_spi_mode:uint" not in parameters.stdout.splitlines():
+        return marked
+    return [replace(node, opt_in=True) if node in sensors else node for node in marked]

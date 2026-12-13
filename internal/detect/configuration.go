@@ -1,6 +1,8 @@
 package detect
 
 import (
+	"math"
+	"math/bits"
 	"regexp"
 	"strconv"
 	"strings"
@@ -68,6 +70,17 @@ var (
 	reGPUCores = regexp.MustCompile(`(?m)\basahi [0-9a-f]+\.gpu:\s+Active cores: (\d+)\s*$`)
 	// aurora is the M3's GPU driver: "(10 active / 10 slots)".
 	reAuroraCores = regexp.MustCompile(`(?m)\baurora [0-9a-f]+\.gpu: .*\((\d+) active / \d+ slots\)\s*$`)
+	// aurora-g15 is the M3 Pro/Max GPU driver: "cores enabled per cluster: [9, 9]".
+	reAuroraG15Cores = regexp.MustCompile(`(?m)\baurora-g15 [0-9a-f]+\.gpu: [^\n]*cores enabled per cluster: \[(\d+(?:[ \t]*,[ \t]*\d+)*)\][ \t]*$`)
+	// aurora-g16 is the M4-family GPU driver: "M4 G16G: 10 cores enabled".
+	reAuroraG16Cores = regexp.MustCompile(`(?m)\baurora-g16 [0-9a-f]+\.gpu: [^\n]*:[ \t]+(\d+) cores enabled[ \t]*$`)
+	// aurora (7.3+) logs a per-cluster Core masks block:
+	//   aurora 28a600000.gpu: Core masks: [
+	//       0xfffff,
+	//       0x0,
+	//       0x0,
+	//   ]
+	reAuroraCoreMasks = regexp.MustCompile(`(?m)\baurora [0-9a-f]+\.gpu: [^\n]*Core masks:[ \t]*\[\s*(0[xX][0-9a-fA-F]+(?:\s*,\s*0[xX][0-9a-fA-F]+)*\s*,?)\s*\][ \t\r]*$`)
 )
 
 // CoreCounts reads a Mac's CPU and GPU core counts from the kernel log of
@@ -75,12 +88,69 @@ var (
 // only where the asahi or aurora driver is bound.
 func CoreCounts(kernelLog string) (cpu, gpu int) {
 	if m := reCPUs.FindStringSubmatch(kernelLog); m != nil {
-		cpu, _ = strconv.Atoi(m[1])
+		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
+			cpu = n
+		}
 	}
 	if m := reGPUCores.FindStringSubmatch(kernelLog); m != nil {
-		gpu, _ = strconv.Atoi(m[1])
+		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
+			gpu = n
+		}
 	} else if m := reAuroraCores.FindStringSubmatch(kernelLog); m != nil {
-		gpu, _ = strconv.Atoi(m[1])
+		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
+			gpu = n
+		}
+	} else if m := reAuroraG15Cores.FindStringSubmatch(kernelLog); m != nil {
+		total := 0
+		ok := true
+		for _, part := range strings.Split(m[1], ",") {
+			n, err := strconv.Atoi(strings.TrimSpace(part))
+			if err != nil || n <= 0 || n > math.MaxInt-total {
+				ok = false
+				break
+			}
+			total += n
+		}
+		if ok {
+			gpu = total
+		}
+	} else if m := reAuroraG16Cores.FindStringSubmatch(kernelLog); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
+			gpu = n
+		}
+	} else if m := reAuroraCoreMasks.FindStringSubmatch(kernelLog); m != nil {
+		gpu = sumCoreMaskBits(m[1])
 	}
 	return cpu, gpu
+}
+
+// sumCoreMaskBits counts set bits across a comma-separated list of 0x-prefixed
+// 64-bit hex cluster masks, returning 0 on invalid/overflowing masks or when
+// no cores are enabled.
+func sumCoreMaskBits(maskList string) int {
+	trimmed := strings.TrimSuffix(strings.TrimSpace(maskList), ",")
+	if trimmed == "" {
+		return 0
+	}
+	total := 0
+	for _, part := range strings.Split(trimmed, ",") {
+		s := strings.TrimSpace(part)
+		hexDigits, ok := strings.CutPrefix(s, "0x")
+		if !ok {
+			hexDigits, ok = strings.CutPrefix(s, "0X")
+		}
+		if !ok || hexDigits == "" {
+			return 0
+		}
+		mask, err := strconv.ParseUint(hexDigits, 16, 64)
+		if err != nil {
+			return 0
+		}
+		ones := bits.OnesCount64(mask)
+		if ones > math.MaxInt-total {
+			return 0
+		}
+		total += ones
+	}
+	return total
 }

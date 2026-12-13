@@ -244,3 +244,20 @@ func TestDeployNeedsThePinnedKey(t *testing.T) {
 		t.Errorf("the refusal doesn't name the set-up:\n%s", out)
 	}
 }
+
+// The auto-deploy's Deploy never goes back: --if-newer refuses a release no
+// newer than the one that runs.
+func TestDeployIfNewerRefusesAnOlderRelease(t *testing.T) {
+	m, k, r := deployed(t)
+	for _, tag := range []string{"v0.2.0", "v0.2.1"} {
+		bundle(t, k, filepath.Join(r.dir, tag), tag, true)
+	}
+	m.ok("deploy", "--if-newer", "--from", r.from("v0.2.1"), "v0.2.1")
+	out := m.refused("deploy", "--if-newer", "--from", r.from("v0.2.0"), "v0.2.0")
+	if m.current() != "v0.2.1" || !strings.Contains(out, "v0.2.1 runs, and v0.2.0 is not newer: nothing was changed (--if-newer)") {
+		t.Errorf("the mini runs %s:\n%s", m.current(), out)
+	}
+	if !reflect.DeepEqual(m.builds(), []string{"v0.2.1"}) {
+		t.Errorf("builds: %v", m.builds())
+	}
+}

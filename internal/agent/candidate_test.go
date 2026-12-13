@@ -359,7 +359,7 @@ func TestAFailedInstallLeavesNoCandidateBehind(t *testing.T) {
 }
 
 func TestABootLoaderInASetNeedsASighting(t *testing.T) {
-	for _, name := range []string{"m1n1", "m1n1-aurora", "uboot-asahi", "uboot-aurora"} {
+	for _, name := range []string{"m1n1", "m1n1-aurora", "aura", "aura-git", "uboot-asahi", "uboot-aurora"} {
 		f := newCandidateMac(t)
 		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, name, "b"))
 		_, err := f.h.stage(context.Background(), "j1", a)
@@ -398,8 +398,8 @@ func TestABootLoaderSwapKeepsTheOldBootBinAndSaysHowToRestoreIt(t *testing.T) {
 			t.Errorf("update-m1n1 env has no %s: %q", w, env)
 		}
 	}
-	if c := f.ran("update-m1n1"); len(c) != 2 || c[1] != filepath.Join(f.h.M1N1Dir, "boot-candidate.bin") {
-		t.Errorf("update-m1n1 ran as %q: it builds beside boot.bin, never over it", c)
+	if c := f.ran("update-m1n1"); len(c) != 2 || c[1] != filepath.Join(f.h.WorkDir, "candidate-boot", "j1.bin") {
+		t.Errorf("update-m1n1 ran as %q: it builds in WorkDir, never over boot.bin", c)
 	}
 	if err := f.h.cleanup(context.Background(), "j1", false); err != nil {
 		t.Fatal(err)
@@ -702,16 +702,893 @@ func TestCandidateResultKeepsTheJournalWithTheJob(t *testing.T) {
 }
 
 func TestASetAtTheInstalledBootLoaderVersionDoesNotChangeTheBootLoader(t *testing.T) {
+	for _, name := range []string{"m1n1-aurora", "aura"} {
+		t.Run(name, func(t *testing.T) {
+			f := newCandidateMac(t)
+			os.MkdirAll(filepath.Join(f.h.PacmanDB, name+"-1"), 0o755)
+			os.WriteFile(filepath.Join(f.h.PacmanDB, name+"-1", "desc"), []byte("%NAME%\n"+name+"\n"), 0o644)
+			a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, name, "b"))
+			res, err := f.h.stage(context.Background(), "j1", a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.BootLoader || f.ran("update-m1n1") != nil {
+				t.Fatalf("a captured set's own %s changed the boot loader: %+v", name, res)
+			}
+		})
+	}
+}
+
+func TestBootCtxrSwapBackupAndRestore(t *testing.T) {
 	f := newCandidateMac(t)
-	os.MkdirAll(filepath.Join(f.h.PacmanDB, "m1n1-aurora-1"), 0o755)
-	os.WriteFile(filepath.Join(f.h.PacmanDB, "m1n1-aurora-1", "desc"), []byte("%NAME%\nm1n1-aurora\n"), 0o644)
-	a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "m1n1-aurora", "b"))
+	if err := os.WriteFile(filepath.Join(f.h.M1N1Dir, bootCtxr), []byte("old boot-ctxr.bin"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+	a.Sighting = true
 	res, err := f.h.stage(context.Background(), "j1", a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.BootLoader || f.ran("update-m1n1") != nil {
-		t.Fatalf("a captured set's own m1n1 changed the boot loader: %+v", res)
+	want := testBootBin(testM1N1, append(testDTB(64), testDTB(100)...), testUBoot, "chosen.foo=1\n")
+	for name, expected := range map[string][]byte{
+		"boot.bin":    want,
+		bootCtxr:      want,
+		bootBinPrev:   []byte("old boot.bin"),
+		bootCtxrPrev:  []byte("old boot-ctxr.bin"),
+	} {
+		got, err := os.ReadFile(filepath.Join(f.h.M1N1Dir, name))
+		if err != nil || !bytes.Equal(got, expected) {
+			t.Fatalf("%s: err=%v, got %d bytes, want %d", name, err, len(got), len(expected))
+		}
+	}
+	for _, leftover := range []string{bootBinStaged, bootCtxrStaged} {
+		if _, err := os.Stat(filepath.Join(f.h.M1N1Dir, leftover)); err == nil {
+			t.Errorf("staged leftover %s remained after swap", leftover)
+		}
+	}
+	if !res.BootLoader || !strings.Contains(res.RestoreSteps, "cp boot-prev.bin boot.bin") ||
+		!strings.Contains(res.RestoreSteps, "cp boot-ctxr-prev.bin boot-ctxr.bin") {
+		t.Fatalf("RestoreSteps missing dual-file restore: %+v", res)
+	}
+
+	if err := f.h.cleanup(context.Background(), "j1", false); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, "boot.bin")); string(got) != "old boot.bin" {
+		t.Errorf("boot.bin not restored: %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, bootCtxr)); string(got) != "old boot-ctxr.bin" {
+		t.Errorf("boot-ctxr.bin not restored: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(f.h.WorkDir, candidateState)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("candidate state left behind after cleanup: %v", err)
+	}
+}
+
+func sizedBootBin(target int) func(m, d, u []byte) []byte {
+	return func(m, d, u []byte) []byte {
+		base := testBootBin(m, d, u, "")
+		pad := target - len(base)
+		if pad < 0 {
+			panic("target smaller than base boot image")
+		}
+		if pad == 0 {
+			return base
+		}
+		// Pad with valid m1n1.conf chosen.* option line ending in '\n'.
+		prefix := "chosen.pad="
+		if pad <= len(prefix) {
+			panic("pad too small for valid option line")
+		}
+		return append(base, []byte(prefix+strings.Repeat("a", pad-len(prefix)-1)+"\n")...)
+	}
+}
+
+func TestBootCtxrAllowsExact16MiBAndRefusesOversizeWithoutESPMutation(t *testing.T) {
+	t.Run("exact 16 MiB succeeds", func(t *testing.T) {
+		f := newCandidateMac(t)
+		os.WriteFile(filepath.Join(f.h.M1N1Dir, bootCtxr), []byte("old boot-ctxr.bin"), 0o644)
+		f.bootBin = sizedBootBin(maxBootCtxrBytes)
+		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+		a.Sighting = true
+		if _, err := f.h.stage(context.Background(), "j1", a); err != nil {
+			t.Fatalf("exact 16 MiB refused: %v", err)
+		}
+		if st, err := os.Stat(filepath.Join(f.h.M1N1Dir, bootCtxr)); err != nil || st.Size() != maxBootCtxrBytes {
+			t.Fatalf("boot-ctxr.bin stat = %v %v", st, err)
+		}
+		if err := f.h.cleanup(context.Background(), "j1", false); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, bootCtxr)); string(got) != "old boot-ctxr.bin" {
+			t.Fatalf("boot-ctxr.bin not restored after exact 16 MiB swap")
+		}
+	})
+
+	t.Run("1 byte over 16 MiB refused with no ESP mutation", func(t *testing.T) {
+		f := newCandidateMac(t)
+		os.WriteFile(filepath.Join(f.h.M1N1Dir, bootCtxr), []byte("old boot-ctxr.bin"), 0o644)
+		// Pre-existing staged files from an interrupted run must also remain untouched.
+		os.WriteFile(filepath.Join(f.h.M1N1Dir, bootBinStaged), []byte("prior staged boot"), 0o644)
+		os.WriteFile(filepath.Join(f.h.M1N1Dir, bootCtxrStaged), []byte("prior staged ctxr"), 0o644)
+		limBefore, _ := os.ReadFile(f.h.Lim.Conf)
+		f.bootBin = sizedBootBin(maxBootCtxrBytes + 1)
+		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+		a.Sighting = true
+		_, err := f.h.stage(context.Background(), "j1", a)
+		if err == nil || !strings.Contains(err.Error(), "16 MiB") || !strings.Contains(err.Error(), "boot-ctxr.bin") || !errors.Is(err, errStageUnchanged) {
+			t.Fatalf("err = %v, want unchanged 16 MiB boot-ctxr.bin refusal", err)
+		}
+		// Server calls cleanup after every staging error; it must also leave limine.conf untouched.
+		if cerr := f.h.cleanup(context.Background(), "j1", false); cerr != nil {
+			t.Fatalf("cleanup after oversize refusal: %v", cerr)
+		}
+		if f.ran("mkinitcpio") != nil {
+			t.Errorf("mkinitcpio should not run when boot image exceeds 16 MiB")
+		}
+		if limAfter, _ := os.ReadFile(f.h.Lim.Conf); !bytes.Equal(limAfter, limBefore) {
+			t.Errorf("limine.conf changed on oversize refusal or post-refusal cleanup")
+		}
+		if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, "boot.bin")); string(got) != "old boot.bin" {
+			t.Errorf("boot.bin mutated on oversize refusal")
+		}
+		if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, bootCtxr)); string(got) != "old boot-ctxr.bin" {
+			t.Errorf("boot-ctxr.bin mutated on oversize refusal")
+		}
+		if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, bootBinStaged)); string(got) != "prior staged boot" {
+			t.Errorf("prior %s altered on oversize refusal: %q", bootBinStaged, got)
+		}
+		if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, bootCtxrStaged)); string(got) != "prior staged ctxr" {
+			t.Errorf("prior %s altered on oversize refusal: %q", bootCtxrStaged, got)
+		}
+		for _, absent := range []string{bootBinPrev, bootCtxrPrev} {
+			if _, err := os.Stat(filepath.Join(f.h.M1N1Dir, absent)); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("%s created on oversize refusal: %v", absent, err)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(f.h.WorkDir, candidateState)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("candidate state created on oversize refusal: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(f.h.Lim.Stage, "j1")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("staged limine dir left behind on oversize refusal: %v", err)
+		}
+	})
+
+	t.Run("oversize refusal after deleting orphan subvolume does not claim unchanged", func(t *testing.T) {
+		f := newCandidateMac(t)
+		os.WriteFile(filepath.Join(f.h.M1N1Dir, bootCtxr), []byte("old boot-ctxr.bin"), 0o644)
+		// Seed an orphan @lab-candidate subvolume with no candidate.json.
+		if err := os.MkdirAll(f.h.cand(), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f.bootBin = sizedBootBin(maxBootCtxrBytes + 1)
+		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+		a.Sighting = true
+		_, err := f.h.stage(context.Background(), "j1", a)
+		if err == nil || !strings.Contains(err.Error(), "16 MiB") {
+			t.Fatalf("err = %v, want 16 MiB refusal", err)
+		}
+		if errors.Is(err, errStageUnchanged) {
+			t.Fatalf("oversize refusal falsely claimed errStageUnchanged after deleting orphan @lab-candidate")
+		}
+	})
+
+	t.Run("oversize retry after interrupted stage with pre-existing UKI and Limine entry preserves ESP", func(t *testing.T) {
+		f := newCandidateMac(t)
+		os.WriteFile(filepath.Join(f.h.M1N1Dir, bootCtxr), []byte("old boot-ctxr.bin"), 0o644)
+		if err := os.MkdirAll(f.h.cand(), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		bootDir := filepath.Join(f.h.Lim.Stage, "j1")
+		if err := os.MkdirAll(bootDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(bootDir, "uki.efi"), []byte("prior-uki"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(bootDir, limineEntry), []byte(f.h.Lim.entryText("j1", "prior")), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.h.Lim.writeEntries(); err != nil {
+			t.Fatal(err)
+		}
+		confBefore, _ := os.ReadFile(f.h.Lim.Conf)
+		f.bootBin = sizedBootBin(maxBootCtxrBytes + 1)
+		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+		a.Sighting = true
+		_, err := f.h.stage(context.Background(), "j1", a)
+		if err == nil || !errors.Is(err, errStageUnchanged) {
+			t.Fatalf("err = %v, want errStageUnchanged refusal", err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(bootDir, "uki.efi")); string(got) != "prior-uki" {
+			t.Errorf("prior UKI changed: %q", got)
+		}
+		if got, _ := os.ReadFile(f.h.Lim.Conf); !bytes.Equal(got, confBefore) {
+			t.Errorf("limine.conf mutated on refused retry")
+		}
+		if _, err := os.Stat(f.h.cand()); err != nil {
+			t.Errorf("orphan subvolume deleted before preflight refusal: %v", err)
+		}
+	})
+}
+
+func TestOverlappingStagesPreserveKnownGoodBackup(t *testing.T) {
+	f := newCandidateMac(t)
+	os.WriteFile(filepath.Join(f.h.M1N1Dir, bootCtxr), []byte("original known-good ctxr"), 0o644)
+	a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+	a.Sighting = true
+	bySHA := map[string]string{}
+	for i := range a.Set.Packages {
+		bySHA[a.Set.Packages[i].SHA256] = a.Set.Packages[i].URL
+		a.Set.Packages[i].URL = ""
+	}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	f.h.Fetch = func(ctx context.Context, sha, dst string) error {
+		once.Do(func() {
+			close(entered)
+			<-release
+		})
+		return copyFile(bySHA[sha], dst)
+	}
+
+	errA := make(chan error, 1)
+	go func() {
+		_, err := f.h.stage(context.Background(), "jA", a)
+		errA <- err
+	}()
+	<-entered
+
+	_, errB := f.h.stage(context.Background(), "jB", a)
+	if errB == nil || !errors.Is(errB, errStageUnchanged) {
+		close(release)
+		t.Fatalf("overlapping stage B err = %v, want errStageUnchanged refusal", errB)
+	}
+	close(release)
+	if err := <-errA; err != nil {
+		t.Fatalf("stage A failed: %v", err)
+	}
+	if err := f.h.cleanup(context.Background(), "jA", false); err != nil {
+		t.Fatalf("cleanup jA: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, bootCtxr)); string(got) != "original known-good ctxr" {
+		t.Fatalf("restored boot-ctxr.bin = %q, want original known-good ctxr", got)
+	}
+}
+
+func TestVolunteerPreflightRefusalsMarkStageUnchanged(t *testing.T) {
+	// Closed Availability window refuses candidate_stage with both WindowClosed and Unchanged.
+	workClosed := t.TempDir()
+	aClosed := New(&Config{Server: "http://127.0.0.1:1", Secret: "test", WorkDir: workClosed, Enrollment: api.AgentEnrollment{Kind: api.KindVolunteer}}, NewSim(t.TempDir()), log.New(io.Discard, "", 0))
+	if _, _, err := aClosed.exec(context.Background(), api.Command{ID: "c1", Kind: api.CmdCandidateStage, JobID: "j1"}); !errors.Is(err, errRefusedOutsideWindow) || !errors.Is(err, errStageUnchanged) {
+		t.Fatalf("closed window err = %v, want both errRefusedOutsideWindow and errStageUnchanged", err)
+	}
+
+	// Open Availability window at Qualification access refuses candidate_stage with both AccessLevel and Unchanged.
+	workQual := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workQual, windowFile), []byte(`{"open_until":"2099-01-01T00:00:00Z"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	aQual := New(&Config{Server: "http://127.0.0.1:1", Secret: "test", WorkDir: workQual, Enrollment: api.AgentEnrollment{Kind: api.KindVolunteer}}, NewSim(t.TempDir()), log.New(io.Discard, "", 0))
+	if _, _, err := aQual.exec(context.Background(), api.Command{ID: "c2", Kind: api.CmdCandidateStage, JobID: "j1"}); !errors.Is(err, errAccessLevel) || !errors.Is(err, errStageUnchanged) {
+		t.Fatalf("qualification err = %v, want both errAccessLevel and errStageUnchanged", err)
+	}
+
+	// Audit write failure during preflight still preserves both the refusal flag and Unchanged, including through Agent.start.
+	workBadAudit := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workBadAudit, windowFile), []byte(`{"open_until":"2099-01-01T00:00:00Z"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(workBadAudit, "audit.log"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	aAudit := New(&Config{Server: "http://127.0.0.1:1", Secret: "test", WorkDir: workBadAudit, Enrollment: api.AgentEnrollment{Kind: api.KindVolunteer}}, NewSim(t.TempDir()), log.New(io.Discard, "", 0))
+	aAudit.start(context.Background(), api.Command{ID: "c3", Kind: api.CmdCandidateStage, JobID: "j1"})
+	aAudit.commands.Wait()
+	if len(aAudit.results) != 1 {
+		t.Fatalf("audit-failure dispatched results = %+v, want 1", aAudit.results)
+	}
+	if res := aAudit.results[0]; res.OK || !res.AccessLevel || !res.Unchanged {
+		t.Fatalf("audit failure during qualification dispatched = %+v, want OK=false AccessLevel=true Unchanged=true", res)
+	}
+
+	// Dispatcher-level CommandResult keeps AccessLevel=true and Unchanged=true even if access watcher cancels ctx before exec.
+	workDispatch := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workDispatch, windowFile), []byte(`{"open_until":"2099-01-01T00:00:00Z"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	aDisp := New(&Config{Server: "http://127.0.0.1:1", Secret: "test", WorkDir: workDispatch, Enrollment: api.AgentEnrollment{Kind: api.KindVolunteer}}, NewSim(t.TempDir()), log.New(io.Discard, "", 0))
+	cmdCtx, cancel := context.WithCancelCause(context.Background())
+	cancel(errAccessLevel)
+	aDisp.start(cmdCtx, api.Command{ID: "c4", Kind: api.CmdCandidateStage, JobID: "j1"})
+	aDisp.commands.Wait()
+	if len(aDisp.results) != 1 {
+		t.Fatalf("dispatched results = %+v, want 1", aDisp.results)
+	}
+	if res := aDisp.results[0]; res.OK || !res.AccessLevel || !res.Unchanged {
+		t.Fatalf("dispatched preflight refusal = %+v, want OK=false AccessLevel=true Unchanged=true", res)
+	}
+}
+
+type blockingStageSys struct {
+	*Sim
+	h *candidateHost
+}
+
+func (b *blockingStageSys) StageCandidate(ctx context.Context, job string, a api.CandidateStageArgs, _ Fetcher) (api.CandidateStageResult, error) {
+	return b.h.stage(ctx, job, a)
+}
+
+func TestWatcherStoppingActiveStagePreservesReasonAndUnchanged(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		cause            error
+		wantWindowClosed bool
+		wantAccessLevel  bool
+	}{
+		{"window close during pacman", errStoppedAtWindowClose, true, false},
+		{"access downgrade during pacman", errAccessLevel, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCandidateMac(t)
+			baseRun := f.h.Run
+			inPacman := make(chan struct{})
+			f.h.Run = func(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
+				if name == "pacman" {
+					close(inPacman)
+					<-ctx.Done()
+					return []byte("killed"), ctx.Err()
+				}
+				return baseRun(ctx, env, name, args...)
+			}
+			work := t.TempDir()
+			if err := os.WriteFile(filepath.Join(work, windowFile), []byte(`{"open_until":"2099-01-01T00:00:00Z"}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(work, accessFile), []byte(`{"access_level":"full"}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			sys := &blockingStageSys{Sim: NewSim(t.TempDir()), h: f.h}
+			a := New(&Config{Server: "http://127.0.0.1:1", Secret: "test", WorkDir: work, Enrollment: api.AgentEnrollment{Kind: api.KindVolunteer}}, sys, log.New(io.Discard, "", 0))
+			rawArgs, err := json.Marshal(candidateArgs(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmdCtx, cancel := context.WithCancelCause(context.Background())
+			a.start(cmdCtx, api.Command{ID: "c-stop", Kind: api.CmdCandidateStage, JobID: "j1", Args: rawArgs})
+			select {
+			case <-inPacman:
+			case <-time.After(5 * time.Second):
+				cancel(errors.New("timeout waiting for pacman"))
+				a.commands.Wait()
+				t.Fatalf("stage did not reach pacman; results=%+v", a.results)
+			}
+			cancel(tc.cause)
+			a.commands.Wait()
+			if len(a.results) != 1 {
+				t.Fatalf("results = %+v, want 1", a.results)
+			}
+			res := a.results[0]
+			if res.OK || !res.Unchanged || res.WindowClosed != tc.wantWindowClosed || res.AccessLevel != tc.wantAccessLevel {
+				t.Fatalf("result = %+v, want OK=false Unchanged=true WindowClosed=%v AccessLevel=%v", res, tc.wantWindowClosed, tc.wantAccessLevel)
+			}
+		})
+	}
+}
+
+func TestBootBinOnlyMacUnaffectedWhenBootCtxrAbsent(t *testing.T) {
+	f := newCandidateMac(t)
+	f.bootBin = sizedBootBin(maxBootCtxrBytes + 1)
+	a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+	a.Sighting = true
+	res, err := f.h.stage(context.Background(), "j1", a)
+	if err != nil {
+		t.Fatalf("boot.bin-only Mac failed when boot-ctxr.bin absent: %v", err)
+	}
+	if strings.Contains(res.RestoreSteps, bootCtxrPrev) {
+		t.Errorf("boot.bin-only RestoreSteps mentioned %s", bootCtxrPrev)
+	}
+	for _, absent := range []string{bootCtxr, bootCtxrPrev, bootCtxrStaged} {
+		if _, err := os.Stat(filepath.Join(f.h.M1N1Dir, absent)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s created on boot.bin-only Mac: %v", absent, err)
+		}
+	}
+	if err := f.h.cleanup(context.Background(), "j1", false); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, "boot.bin")); string(got) != "old boot.bin" {
+		t.Errorf("boot.bin not restored")
+	}
+	if _, err := os.Stat(filepath.Join(f.h.M1N1Dir, bootCtxr)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("boot-ctxr.bin appeared after cleanup")
+	}
+
+	t.Run("backup failure on boot.bin-only Mac preserves pre-existing boot-ctxr-candidate.bin", func(t *testing.T) {
+		f := newCandidateMac(t)
+		preexisting := filepath.Join(f.h.M1N1Dir, bootCtxrStaged)
+		if err := os.WriteFile(preexisting, []byte("keep-me"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// Force boot-prev.bin backup to fail via a directory at boot-prev.bin.
+		if err := os.Mkdir(filepath.Join(f.h.M1N1Dir, bootBinPrev), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+		a.Sighting = true
+		if _, err := f.h.stage(context.Background(), "j1", a); err == nil {
+			t.Fatal("expected boot-prev.bin backup failure")
+		}
+		if got, err := os.ReadFile(preexisting); err != nil || string(got) != "keep-me" {
+			t.Fatalf("pre-existing %s = %q (%v), want keep-me", bootCtxrStaged, got, err)
+		}
+	})
+}
+
+func TestBootCtxrSymlinkRefusedWithoutESPMutation(t *testing.T) {
+	t.Run("live boot-ctxr.bin symlink", func(t *testing.T) {
+		f := newCandidateMac(t)
+		if err := os.Symlink("boot.bin", filepath.Join(f.h.M1N1Dir, bootCtxr)); err != nil {
+			t.Fatal(err)
+		}
+		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+		a.Sighting = true
+		_, err := f.h.stage(context.Background(), "j1", a)
+		if err == nil || !strings.Contains(err.Error(), "not a regular file") || f.ran("update-m1n1") != nil {
+			t.Fatalf("err = %v, update-m1n1 = %q", err, f.ran("update-m1n1"))
+		}
+		if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, "boot.bin")); string(got) != "old boot.bin" {
+			t.Errorf("boot.bin changed when boot-ctxr.bin was a symlink")
+		}
+	})
+
+	t.Run("backup destination symlink refused", func(t *testing.T) {
+		f := newCandidateMac(t)
+		target := filepath.Join(t.TempDir(), "victim")
+		os.WriteFile(target, []byte("keep"), 0o644)
+		os.Symlink(target, filepath.Join(f.h.M1N1Dir, bootBinPrev))
+		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+		a.Sighting = true
+		if _, err := f.h.stage(context.Background(), "j1", a); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Fatalf("expected symlink refusal for boot-prev.bin, got %v", err)
+		}
+		if got, _ := os.ReadFile(target); string(got) != "keep" {
+			t.Errorf("symlink target overwritten: %q", got)
+		}
+	})
+
+	t.Run("restore source symlink refused", func(t *testing.T) {
+		f := newCandidateMac(t)
+		os.WriteFile(filepath.Join(f.h.M1N1Dir, bootCtxr), []byte("old boot-ctxr.bin"), 0o644)
+		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+		a.Sighting = true
+		if _, err := f.h.stage(context.Background(), "j1", a); err != nil {
+			t.Fatal(err)
+		}
+		outside := filepath.Join(t.TempDir(), "outside")
+		os.WriteFile(outside, []byte("evil"), 0o644)
+		os.Remove(filepath.Join(f.h.M1N1Dir, bootCtxrPrev))
+		os.Symlink(outside, filepath.Join(f.h.M1N1Dir, bootCtxrPrev))
+		if err := f.h.cleanup(context.Background(), "j1", false); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Fatalf("expected symlink refusal on restore, got %v", err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, bootCtxr)); string(got) == "evil" {
+			t.Errorf("restore followed symlink into %s", bootCtxr)
+		}
+	})
+}
+
+func TestBootCtxrSyncDurabilityAndPartialSwapRollback(t *testing.T) {
+	t.Run("syncs files and parent directories on swap", func(t *testing.T) {
+		f := newCandidateMac(t)
+		os.WriteFile(filepath.Join(f.h.M1N1Dir, bootCtxr), []byte("old boot-ctxr.bin"), 0o644)
+		var synced []string
+		f.h.Sync = func(p string) error {
+			synced = append(synced, p)
+			return syncFile(p)
+		}
+		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+		a.Sighting = true
+		if _, err := f.h.stage(context.Background(), "j1", a); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			filepath.Join(f.h.WorkDir, candidateState),
+			f.h.WorkDir,
+			filepath.Join(f.h.M1N1Dir, bootBinPrev),
+			filepath.Join(f.h.M1N1Dir, bootCtxrPrev),
+			filepath.Join(f.h.M1N1Dir, "boot.bin"),
+			filepath.Join(f.h.M1N1Dir, bootCtxr),
+			f.h.M1N1Dir,
+		} {
+			if !slices.Contains(synced, want) {
+				t.Errorf("missing fsync on %s; synced=%q", want, synced)
+			}
+		}
+	})
+
+	t.Run("sync failure after boot.bin rename rolls back boot.bin immediately", func(t *testing.T) {
+		f := newCandidateMac(t)
+		os.WriteFile(filepath.Join(f.h.M1N1Dir, bootCtxr), []byte("old boot-ctxr.bin"), 0o644)
+		bootBinPath := filepath.Join(f.h.M1N1Dir, "boot.bin")
+		failedOnce := false
+		f.h.Sync = func(p string) error {
+			if p == bootBinPath && !failedOnce {
+				failedOnce = true
+				return errors.New("injected sync failure")
+			}
+			return syncFile(p)
+		}
+		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+		a.Sighting = true
+		_, err := f.h.stage(context.Background(), "j1", a)
+		if err == nil || !strings.Contains(err.Error(), "injected sync failure") || !strings.Contains(err.Error(), "boot.bin restored") {
+			t.Fatalf("err = %v, want rollback after sync failure", err)
+		}
+		if got, _ := os.ReadFile(bootBinPath); string(got) != "old boot.bin" {
+			t.Errorf("boot.bin not rolled back: %q", got)
+		}
+		if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, bootCtxr)); string(got) != "old boot-ctxr.bin" {
+			t.Errorf("boot-ctxr.bin unexpectedly mutated: %q", got)
+		}
+		if _, err := os.Stat(filepath.Join(f.h.M1N1Dir, bootCtxrStaged)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s left behind after rollback", bootCtxrStaged)
+		}
+		if _, err := os.Stat(filepath.Join(f.h.WorkDir, candidateState)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("candidate state left behind after full rollback: %v", err)
+		}
+	})
+
+	t.Run("rollback reports WorkDir sync durability error on single and dual restore", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			failKey string
+		}{
+			{"boot.bin rollback", "boot.bin"},
+			{"boot-ctxr.bin dual rollback", bootCtxr},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f := newCandidateMac(t)
+				os.WriteFile(filepath.Join(f.h.M1N1Dir, bootCtxr), []byte("old boot-ctxr.bin"), 0o644)
+				target := filepath.Join(f.h.M1N1Dir, tc.failKey)
+				failedTarget := false
+				f.h.Sync = func(p string) error {
+					if p == target && !failedTarget {
+						failedTarget = true
+						return errors.New("injected live sync failure")
+					}
+					if failedTarget && p == f.h.WorkDir {
+						return errors.New("injected workdir sync failure")
+					}
+					return syncFile(p)
+				}
+				a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+				a.Sighting = true
+				_, err := f.h.stage(context.Background(), "j1", a)
+				if err == nil || !strings.Contains(err.Error(), "injected live sync failure") || !strings.Contains(err.Error(), "injected workdir sync failure") {
+					t.Fatalf("err = %v, want both live sync failure and workdir sync durability failure", err)
+				}
+			})
+		}
+	})
+
+	t.Run("failed subvolume deletion keeps candidate.json so another job cannot delete surviving snapshot", func(t *testing.T) {
+		f := newCandidateMac(t)
+		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"))
+		if _, err := f.h.stage(context.Background(), "jA", a); err != nil {
+			t.Fatal(err)
+		}
+		baseRun := f.h.Run
+		failDelete := true
+		f.h.Run = func(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
+			if failDelete && name == "btrfs" && len(args) >= 2 && args[0] == "subvolume" && args[1] == "delete" {
+				return []byte("busy"), errors.New("subvolume busy")
+			}
+			return baseRun(ctx, env, name, args...)
+		}
+		if err := f.h.cleanup(context.Background(), "jA", false); err == nil || !strings.Contains(err.Error(), "subvolume busy") {
+			t.Fatalf("cleanup jA err = %v, want subvolume delete failure", err)
+		}
+		if _, err := os.Stat(filepath.Join(f.h.WorkDir, candidateState)); err != nil {
+			t.Fatalf("candidate.json removed despite failed subvolume delete: %v", err)
+		}
+		// Now deleting succeeds if called, so verify cleanup for a different job jB respects jA's ownership.
+		failDelete = false
+		if err := f.h.cleanup(context.Background(), "jB", false); err != nil {
+			t.Fatalf("cleanup jB err = %v", err)
+		}
+		if _, err := os.Stat(f.h.cand()); err != nil {
+			t.Fatalf("cleanup jB deleted jA's surviving @lab-candidate subvolume: %v", err)
+		}
+		// Cleanup for jA now deletes the snapshot and removes candidate.json.
+		if err := f.h.cleanup(context.Background(), "jA", false); err != nil {
+			t.Fatalf("retry cleanup jA err = %v", err)
+		}
+		if _, err := os.Stat(f.h.cand()); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("jA snapshot still present after retry cleanup: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(f.h.WorkDir, candidateState)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("candidate.json still present after retry cleanup: %v", err)
+		}
+	})
+
+	t.Run("cleanup retry still fails until WorkDir sync confirms candidate.json deletion durable", func(t *testing.T) {
+		f := newCandidateMac(t)
+		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"))
+		if _, err := f.h.stage(context.Background(), "j1", a); err != nil {
+			t.Fatal(err)
+		}
+		workDirSyncFails := true
+		workDirSyncCalls := 0
+		f.h.Sync = func(p string) error {
+			if p == f.h.WorkDir {
+				workDirSyncCalls++
+				if workDirSyncFails {
+					return errors.New("workdir sync EIO")
+				}
+			}
+			return syncFile(p)
+		}
+		if err := f.h.cleanup(context.Background(), "j1", false); err == nil || !strings.Contains(err.Error(), "workdir sync EIO") {
+			t.Fatalf("first cleanup err = %v, want workdir sync EIO", err)
+		}
+		callsAfterFirst := workDirSyncCalls
+		if err := f.h.cleanup(context.Background(), "j1", false); err == nil || !strings.Contains(err.Error(), "workdir sync EIO") {
+			t.Fatalf("retry cleanup err = %v, want workdir sync EIO until confirmed durable", err)
+		}
+		if workDirSyncCalls <= callsAfterFirst {
+			t.Fatalf("retry cleanup skipped WorkDir sync (%d -> %d)", callsAfterFirst, workDirSyncCalls)
+		}
+		workDirSyncFails = false
+		if err := f.h.cleanup(context.Background(), "j1", false); err != nil {
+			t.Fatalf("cleanup after sync recovers err = %v", err)
+		}
+	})
+
+	t.Run("cleanup refuses to run while booted on candidate", func(t *testing.T) {
+		f := newCandidateMac(t)
+		os.WriteFile(filepath.Join(f.h.M1N1Dir, bootCtxr), []byte("old boot-ctxr.bin"), 0o644)
+		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+		a.Sighting = true
+		if _, err := f.h.stage(context.Background(), "j1", a); err != nil {
+			t.Fatal(err)
+		}
+		f.h.Cmdline = "root=UUID=abcd rootflags=subvol=" + api.CandidateSubvolume + " maclab.job=j1"
+		if err := f.h.cleanup(context.Background(), "j1", false); err == nil || !strings.Contains(err.Error(), "booted on a candidate") {
+			t.Fatalf("cleanup on candidate err = %v, want candidate refusal", err)
+		}
+		if _, err := os.Stat(filepath.Join(f.h.WorkDir, candidateState)); err != nil {
+			t.Fatalf("candidate.json removed while on candidate boot: %v", err)
+		}
+	})
+
+	t.Run("linux host discovery and bad stage JSON report errStageUnchanged", func(t *testing.T) {
+		// Linux.StageCandidate failing before stage() starts marks errStageUnchanged.
+		l := &Linux{WorkDir: t.TempDir()}
+		if _, err := l.StageCandidate(context.Background(), "j1", api.CandidateStageArgs{}, nil); err == nil || !errors.Is(err, errStageUnchanged) {
+			t.Fatalf("Linux.StageCandidate host-discovery err = %v, want errStageUnchanged", err)
+		}
+		// Malformed CmdCandidateStage JSON marks errStageUnchanged.
+		a := New(&Config{Server: "http://127.0.0.1:1", Secret: "test", WorkDir: t.TempDir()}, NewSim(t.TempDir()), log.New(io.Discard, "", 0))
+		if _, err := a.candidate(context.Background(), api.Command{ID: "c-bad", Kind: api.CmdCandidateStage, JobID: "j1", Args: []byte("{bad")}); err == nil || !errors.Is(err, errStageUnchanged) {
+			t.Fatalf("malformed CmdCandidateStage err = %v, want errStageUnchanged", err)
+		}
+	})
+}
+
+func TestCleanupRespectsJobOwnershipAndPreservesCorruptState(t *testing.T) {
+	t.Run("cleanup for another job leaves active record and ESP alone", func(t *testing.T) {
+		f := newCandidateMac(t)
+		os.WriteFile(filepath.Join(f.h.M1N1Dir, bootCtxr), []byte("old boot-ctxr.bin"), 0o644)
+		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+		a.Sighting = true
+		if _, err := f.h.stage(context.Background(), "j1", a); err != nil {
+			t.Fatal(err)
+		}
+		candBoot, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, "boot.bin"))
+		candCtxr, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, bootCtxr))
+
+		if err := f.h.cleanup(context.Background(), "j2", false); err != nil {
+			t.Fatalf("cleanup for j2: %v", err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, "boot.bin")); !bytes.Equal(got, candBoot) {
+			t.Errorf("cleanup(j2) clobbered j1's boot.bin")
+		}
+		if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, bootCtxr)); !bytes.Equal(got, candCtxr) {
+			t.Errorf("cleanup(j2) clobbered j1's boot-ctxr.bin")
+		}
+		if _, err := os.Stat(filepath.Join(f.h.WorkDir, candidateState)); err != nil {
+			t.Errorf("cleanup(j2) deleted j1's candidate.json: %v", err)
+		}
+		if _, err := os.Stat(f.h.cand()); err != nil {
+			t.Errorf("cleanup(j2) deleted j1's candidate subvolume: %v", err)
+		}
+		// Now j1's own cleanup restores both and clears candidate.json.
+		if err := f.h.cleanup(context.Background(), "j1", false); err != nil {
+			t.Fatalf("cleanup(j1): %v", err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, bootCtxr)); string(got) != "old boot-ctxr.bin" {
+			t.Errorf("cleanup(j1) did not restore boot-ctxr.bin")
+		}
+	})
+
+	t.Run("malformed or incomplete candidate.json returns error and is not deleted", func(t *testing.T) {
+		for name, body := range map[string]string{
+			"malformed":  "{corrupt",
+			"incomplete": "{}",
+		} {
+			t.Run(name, func(t *testing.T) {
+				f := newCandidateMac(t)
+				os.MkdirAll(f.h.WorkDir, 0o755)
+				statePath := filepath.Join(f.h.WorkDir, candidateState)
+				os.WriteFile(statePath, []byte(body), 0o644)
+				if err := f.h.cleanup(context.Background(), "j1", false); err == nil {
+					t.Fatalf("expected error for %s candidate.json", name)
+				}
+				if _, err := os.Stat(statePath); err != nil {
+					t.Errorf("%s candidate.json was deleted: %v", name, err)
+				}
+			})
+		}
+	})
+
+	t.Run("restaging while a prior boot loader swap is pending is refused before mutating backups", func(t *testing.T) {
+		f := newCandidateMac(t)
+		os.WriteFile(filepath.Join(f.h.M1N1Dir, bootCtxr), []byte("old boot-ctxr.bin"), 0o644)
+		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+		a.Sighting = true
+		if _, err := f.h.stage(context.Background(), "j1", a); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.h.stage(context.Background(), "j2", a); err == nil || !strings.Contains(err.Error(), "active boot loader swap") {
+			t.Fatalf("expected active boot loader swap refusal on j2, got %v", err)
+		}
+		if prev, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, bootCtxrPrev)); string(prev) != "old boot-ctxr.bin" {
+			t.Errorf("known-good backup overwritten on refused restage: %d bytes", len(prev))
+		}
+		if err := f.h.cleanup(context.Background(), "j1", false); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, bootCtxr)); string(got) != "old boot-ctxr.bin" {
+			t.Errorf("known-good boot-ctxr.bin lost after j1 cleanup: %q", got)
+		}
+	})
+
+	t.Run("restaging while a prior non-bootloader candidate is active is refused before mutating subvolume", func(t *testing.T) {
+		f := newCandidateMac(t)
+		if _, err := f.h.stage(context.Background(), "j1", candidateArgs(t)); err != nil {
+			t.Fatal(err)
+		}
+		f.bootBin = sizedBootBin(maxBootCtxrBytes + 1)
+		a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+		a.Sighting = true
+		f.calls = nil
+		if _, err := f.h.stage(context.Background(), "j1", a); err == nil || !strings.Contains(err.Error(), "active candidate") || !errors.Is(err, errStageUnchanged) {
+			t.Fatalf("expected active candidate unchanged refusal, got %v", err)
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("refused restage ran commands: %q", f.calls)
+		}
+		if _, err := os.Stat(f.h.cand()); err != nil {
+			t.Errorf("prior candidate subvolume deleted on refused restage: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(f.h.Lim.Stage, "j1")); err != nil {
+			t.Errorf("prior limine stage dir deleted on refused restage: %v", err)
+		}
+	})
+
+	t.Run("cleanup retry removes stale limine entry after transient limine.conf error", func(t *testing.T) {
+		f := newCandidateMac(t)
+		if _, err := f.h.stage(context.Background(), "j1", candidateArgs(t)); err != nil {
+			t.Fatal(err)
+		}
+		confBefore, err := os.ReadFile(f.h.Lim.Conf)
+		if err != nil || !bytes.Contains(confBefore, []byte("/maclab-j1\n")) {
+			t.Fatalf("expected /maclab-j1 in limine.conf, err=%v", err)
+		}
+		// Make limine.conf temporarily unavailable during first cleanup.
+		savedConf := f.h.Lim.Conf + ".gone"
+		if err := os.Rename(f.h.Lim.Conf, savedConf); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.h.cleanup(context.Background(), "j1", false); err == nil {
+			t.Fatal("expected cleanup error when limine.conf is missing")
+		}
+		if _, err := os.Stat(filepath.Join(f.h.WorkDir, candidateState)); err != nil {
+			t.Errorf("candidate.json should remain after failed limine.conf update: %v", err)
+		}
+		// Restore limine.conf and retry cleanup: stale /maclab-j1 must be removed.
+		if err := os.Rename(savedConf, f.h.Lim.Conf); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.h.cleanup(context.Background(), "j1", false); err != nil {
+			t.Fatalf("cleanup retry failed: %v", err)
+		}
+		confAfter, err := os.ReadFile(f.h.Lim.Conf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(confAfter, []byte("/maclab-j1\n")) {
+			t.Errorf("stale /maclab-j1 remained in limine.conf after cleanup retry:\n%s", confAfter)
+		}
+		if _, err := os.Stat(filepath.Join(f.h.WorkDir, candidateState)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("candidate.json should be removed after successful cleanup retry: %v", err)
+		}
+	})
+
+	t.Run("cleanup retry keeps failing until limine.conf parent directory sync succeeds", func(t *testing.T) {
+		f := newCandidateMac(t)
+		if _, err := f.h.stage(context.Background(), "j1", candidateArgs(t)); err != nil {
+			t.Fatal(err)
+		}
+		limDir := filepath.Dir(f.h.Lim.Conf)
+		failLimDir := true
+		f.h.Sync = func(p string) error {
+			if p == limDir && failLimDir {
+				return errors.New("limine dir sync failed")
+			}
+			return syncFile(p)
+		}
+		// First cleanup removes stage dir and rewrites limine.conf, then fails dir sync.
+		if err := f.h.cleanup(context.Background(), "j1", false); err == nil || !strings.Contains(err.Error(), "limine dir sync failed") {
+			t.Fatalf("expected limine dir sync failure on first cleanup, got %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(f.h.WorkDir, candidateState)); err != nil {
+			t.Errorf("candidate.json removed before limine dir sync succeeded: %v", err)
+		}
+		// Retry while dir sync still fails: entry is already gone, yet cleanup must still fail and keep candidate.json.
+		if err := f.h.cleanup(context.Background(), "j1", false); err == nil || !strings.Contains(err.Error(), "limine dir sync failed") {
+			t.Fatalf("expected limine dir sync failure on retry, got %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(f.h.WorkDir, candidateState)); err != nil {
+			t.Errorf("candidate.json removed on failed retry: %v", err)
+		}
+		// Once dir sync succeeds, cleanup completes and removes candidate.json.
+		failLimDir = false
+		if err := f.h.cleanup(context.Background(), "j1", false); err != nil {
+			t.Fatalf("cleanup after dir sync recovery failed: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(f.h.WorkDir, candidateState)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("candidate.json left behind after successful dir sync: %v", err)
+		}
+	})
+
+	t.Run("cleanup propagates WorkDir sync error after unlinking candidate.json", func(t *testing.T) {
+		f := newCandidateMac(t)
+		if _, err := f.h.stage(context.Background(), "j1", candidateArgs(t)); err != nil {
+			t.Fatal(err)
+		}
+		f.h.Sync = func(p string) error {
+			if p == f.h.WorkDir {
+				return errors.New("workdir sync failed")
+			}
+			return syncFile(p)
+		}
+		if err := f.h.cleanup(context.Background(), "j1", false); err == nil || !strings.Contains(err.Error(), "workdir sync failed") {
+			t.Fatalf("expected workdir sync error from cleanup, got %v", err)
+		}
+	})
+}
+
+func TestBootCtxrCleanupRestoresBootBinWhenCtxrBackupMissing(t *testing.T) {
+	f := newCandidateMac(t)
+	os.WriteFile(filepath.Join(f.h.M1N1Dir, bootCtxr), []byte("old boot-ctxr.bin"), 0o644)
+	a := candidateArgs(t, candidatePkg(t, "linux-asahi", "k"), candidatePkg(t, "aura", "b"))
+	a.Sighting = true
+	if _, err := f.h.stage(context.Background(), "j1", a); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(filepath.Join(f.h.M1N1Dir, bootCtxrPrev))
+	err := f.h.cleanup(context.Background(), "j1", false)
+	if err == nil || !strings.Contains(err.Error(), bootCtxr) {
+		t.Fatalf("expected error restoring missing %s backup, got %v", bootCtxr, err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(f.h.M1N1Dir, "boot.bin")); string(got) != "old boot.bin" {
+		t.Errorf("boot.bin was not restored when %s backup was missing", bootCtxr)
+	}
+	if _, err := os.Stat(filepath.Join(f.h.WorkDir, candidateState)); err != nil {
+		t.Errorf("candidate state should remain when restore partially failed: %v", err)
 	}
 }
 

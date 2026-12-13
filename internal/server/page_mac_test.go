@@ -104,7 +104,7 @@ func TestAMacsPageIsForWhoeverSeesTheMac(t *testing.T) {
 		t.Errorf("a Volunteer's page does not lead back to My Macs: %s", own)
 	}
 	// Macs names each Mac as the link to its page.
-	if rows, _ := macRows(grace.macsPage("")); !strings.Contains(rows["m1-pro"], `<a href="/macs/m1-pro">m1-pro</a>`) {
+	if rows, _ := macRows(grace.macsPage("")); !strings.Contains(rows["m1-pro"], `href="/macs/m1-pro">m1-pro</a>`) {
 		t.Errorf("Macs does not link a Mac's page: %s", rows["m1-pro"])
 	}
 }
@@ -164,7 +164,7 @@ func TestOverviewHasTheFactsTheLeaseItsButtonsTheJobsAndBootAKernel(t *testing.T
 	}
 	// A Maintainer sees whose it is, no button to take it, and where a Lease is ended.
 	facts = part(t, ravi.macPage("m1-pro", ""), `id="mac-facts"`, "</section>")
-	if got := buttons(facts); got != "" || !strings.Contains(rowText(facts), "leased by @grace until") || !strings.Contains(facts, `href="/people"`) {
+	if got := buttons(facts); got != "Assign" || !strings.Contains(rowText(facts), "leased by @grace until") || !strings.Contains(facts, `href="/people"`) {
 		t.Errorf("a Maintainer on a Mac grace holds: buttons %q: %s", got, rowText(facts))
 	}
 	if w := ravi.form("/macs/m1-pro/lease", "back", "mac"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `role="alert"`) ||

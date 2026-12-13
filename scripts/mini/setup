@@ -17,9 +17,10 @@
 #      deploy/pins names, by its checksum.
 #   1. The LaunchDaemons, each under its account: the Out-of-band controller
 #      and its token, the tunnel, the Signal sender, Litestream, the nightly
-#      backup and the Restore drill, the Dead-man switch's ping, container's
-#      server and the Builder. Each starts once it has what it needs, a
-#      Deployed build among it, and the run says what is still missing.
+#      backup and the Restore drill, the Dead-man switch's ping, the
+#      auto-deploy, container's server and the Builder. Each starts once it
+#      has what it needs, a Deployed build among it, and the run says what
+#      is still missing.
 #      While the Deployed route file puts the tunnel under QUIC, the UDP
 #      buffer limit is raised first to what cloudflared asks for.
 #   2. tailscaled, from the copy and under the lab's own LaunchDaemon file,
@@ -95,7 +96,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 deploy="$(cd "$here/../.." && pwd)/deploy"
 
-usage() { sed -n '2,90p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,91p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 ACCOUNT=lab
 key=""
@@ -958,6 +959,53 @@ dead_man() {
   fi
 }
 
+# The auto-deploy Deploys each new Lab release by itself. launchd ends what a
+# daemon runs when it is stopped, a Deploy among it, so it is replaced only
+# while the set-up holds it (a Maintenance run that started the set-up may
+# hold it in its place) and no run of it is left. The script it ran from
+# before it came with the build goes; while that one ran it kept the folder
+# /var/lab/run/auto-deploy.lock.
+
+OLD_AUTO_DEPLOY="$LAB_ROOT/auto-deploy.sh"
+OLD_AUTO_DEPLOY_LOCK="$LAB_HOME/run/auto-deploy.lock"
+
+auto_deploy() {
+  local plist="$LAUNCHD_DIR/$AUTO_DEPLOY_LABEL.plist" pid holder ours=1
+  [[ -f $deploy/$AUTO_DEPLOY_LABEL.plist ]] || fail "no deploy/$AUTO_DEPLOY_LABEL.plist beside scripts/"
+  if [[ ! -d $LAB_CURRENT/ ]]; then
+    say "the auto-deploy is not started: no build is Deployed yet for it to run from. Deploy, then run the set-up again"
+    return 0
+  elif [[ ! -x $LAB_CURRENT/scripts/mini/auto-deploy ]]; then
+    say "the auto-deploy is not started: the Deployed build has no scripts/mini/auto-deploy. Deploy one that has, then run the set-up again"
+    return 0
+  fi
+  if ! cmp -s "$deploy/$AUTO_DEPLOY_LABEL.plist" "$plist" || ! loaded "$AUTO_DEPLOY_LABEL"; then
+    holder="$(auto_deploy_holder)"
+    if [[ -n $holder && $holder != "${AUTO_DEPLOY_HELD_FOR:-}" ]] || { (( ! DRY )) && [[ -z $holder ]] && ! hold_auto_deploy; }; then
+      say "the auto-deploy is not replaced now: pid $(auto_deploy_holder) holds it, maybe a Deploy, which would end half-way. Run the set-up again once it has ended"
+      ours=0
+    else
+      # A run that started before the hold was taken, or one of the script before.
+      pid="$(launchctl print "system/$AUTO_DEPLOY_LABEL" 2>/dev/null | awk '$1 == "pid" && $2 == "=" { print $3; exit }' || true)"
+      if [[ -n $pid ]]; then
+        pid="pid $pid"
+      elif [[ -d $OLD_AUTO_DEPLOY_LOCK ]]; then
+        pid="$OLD_AUTO_DEPLOY"
+      fi
+      if [[ -n $pid ]]; then
+        say "the auto-deploy is not replaced now: it runs ($pid), maybe a Deploy, which would end half-way. Run the set-up again once it has ended"
+        ours=0
+      else
+        change "start the auto-deploy ($AUTO_DEPLOY_LABEL) under $plist" start_daemon "$AUTO_DEPLOY_LABEL"
+      fi
+      let_auto_deploy_go
+    fi
+  fi
+  if (( ours )) && [[ -e $OLD_AUTO_DEPLOY ]]; then
+    change "remove $OLD_AUTO_DEPLOY: the auto-deploy runs from the Deployed build" rm -f "$OLD_AUTO_DEPLOY"
+  fi
+}
+
 # The Builder. container's server runs in the session of the account that
 # owns container's state; root starts it there, at boot and whenever it is
 # found stopped, and the Builder waits for it. The Builder's token is made by
@@ -1337,6 +1385,7 @@ tunnel
 sender
 backups
 dead_man
+auto_deploy
 builder
 tailnet
 wifi

@@ -114,6 +114,7 @@ type fakeHost struct {
 	slept      time.Duration
 	power      Power
 	busy       float64
+	busies     []float64 // one per look; empty uses busy
 	lpm        bool
 	lpmSets    []bool
 	bright     float64
@@ -147,9 +148,20 @@ func (h *fakeHost) SWVers(context.Context) (string, string, error) { return h.ve
 func (h *fakeHost) Boot(context.Context) (string, time.Time, error) {
 	return h.session, h.booted, nil
 }
-func (h *fakeHost) Power(context.Context) (Power, error)                    { return h.power, nil }
-func (h *fakeHost) CPUBusy(context.Context, time.Duration) (float64, error) { return h.busy, nil }
-func (h *fakeHost) LowPowerMode(context.Context) (bool, error)              { return h.lpm, nil }
+func (h *fakeHost) Power(context.Context) (Power, error) { return h.power, nil }
+func (h *fakeHost) CPUBusy(context.Context, time.Duration) (float64, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.busies) == 0 {
+		return h.busy, nil
+	}
+	b := h.busies[0]
+	if len(h.busies) > 1 {
+		h.busies = h.busies[1:]
+	}
+	return b, nil
+}
+func (h *fakeHost) LowPowerMode(context.Context) (bool, error) { return h.lpm, nil }
 func (h *fakeHost) SetLowPowerMode(_ context.Context, on bool) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -191,10 +203,34 @@ type fakeDevtools struct {
 	renderer string
 	hz       float64
 	drawHz   float64
-	evals    []string
-	methods  []string
-	opened   []string
-	srv      *httptest.Server
+	navErr   string
+	// mmStates, when set, is MotionMark's page as each readiness check
+	// finds it, one entry used per check: "absent" (no controller yet),
+	// "disabled" (calibrating) or "enabled". The page's DOM button is
+	// there and enabled throughout, as it is before calibration ends.
+	mmStates  []string
+	evals     []string
+	navigated []string
+	pages     []string
+	srv       *httptest.Server
+}
+
+func (d *fakeDevtools) navigatedURLs() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.navigated...)
+}
+
+func (d *fakeDevtools) evaluated() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.evals...)
+}
+
+func (d *fakeDevtools) servedPages() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.pages...)
 }
 
 func newFakeDevtools(t *testing.T) *fakeDevtools {
@@ -234,13 +270,25 @@ func (d *fakeDevtools) serve(w http.ResponseWriter, r *http.Request) {
 				} `json:"params"`
 			}
 			json.Unmarshal(msg, &m)
-			d.mu.Lock()
-			d.methods = append(d.methods, m.Method)
-			if m.Method == "Page.navigate" {
-				d.opened = append(d.opened, m.Params.URL)
-			}
-			d.mu.Unlock()
 			c.write(0x1, []byte(`{"method":"Runtime.consoleAPICalled","params":{"args":[{"value":"/Users/alice"}]}}`))
+			if m.Method == "Page.navigate" {
+				d.mu.Lock()
+				d.navigated = append(d.navigated, m.Params.URL)
+				navErr := d.navErr
+				d.mu.Unlock()
+				if navErr != "" {
+					b, _ := json.Marshal(map[string]any{"id": m.ID, "result": map[string]any{"errorText": navErr}})
+					c.write(0x1, b)
+					continue
+				}
+				if resp, err := http.Get(m.Params.URL); err == nil {
+					body, _ := io.ReadAll(resp.Body)
+					resp.Body.Close()
+					d.mu.Lock()
+					d.pages = append(d.pages, string(body))
+					d.mu.Unlock()
+				}
+			}
 			if m.Method != "Runtime.evaluate" {
 				c.write(0x1, []byte(fmt.Sprintf(`{"id":%d,"result":{}}`, m.ID)))
 				continue
@@ -271,6 +319,12 @@ func (d *fakeDevtools) value(expr string) any {
 		return map[string]any{"value": 950.25, "spread": 30}
 	case strings.Contains(expr, "geomean"):
 		return map[string]any{"value": 260.75, "spread": nil}
+	case strings.Contains(expr, "benchmarkController._startButton") && len(d.mmStates) > 0:
+		state := d.mmStates[0]
+		if len(d.mmStates) > 1 {
+			d.mmStates = d.mmStates[1:]
+		}
+		return state == "enabled"
 	}
 	return true
 }

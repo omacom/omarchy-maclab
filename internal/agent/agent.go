@@ -32,7 +32,7 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/labhttp"
 )
 
-const Version = "0.12.0"
+const Version = "0.13.0"
 
 type Config struct {
 	Server   string `json:"server"`
@@ -213,7 +213,7 @@ func EnrollWith(ctx context.Context, server, token string, facts api.Facts, p la
 	}
 	var resp api.EnrollResponse
 	err = postJSON(ctx, c, strings.TrimRight(server, "/")+"/api/agent/enroll", "",
-		api.EnrollRequest{Token: token, Facts: facts, ActivationKey: act.Key, TermsSHA256: act.TermsSHA256}, &resp)
+		api.EnrollRequest{Token: token, Facts: facts, ActivationKey: act.Key, TermsSHA256: act.TermsSHA256, SignIn: act.SignIn}, &resp)
 	return &resp, err
 }
 
@@ -225,6 +225,10 @@ func EnrollWith(ctx context.Context, server, token string, facts api.Facts, p la
 func (a *Agent) Run(ctx context.Context) error {
 	ctx, a.stop = context.WithCancel(ctx)
 	defer a.commands.Wait()
+	// The report loop runs what a result's acknowledgement leaves to do
+	// (putting a new lab-agent in place): Run waits for it too.
+	var loops sync.WaitGroup
+	defer loops.Wait()
 	defer a.stop()
 	a.life = ctx
 	a.holdWatchdog(ctx)
@@ -240,7 +244,11 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 	})
 	go a.sys.WatchSleep(ctx, a.sleeping)
-	go a.reportLoop(ctx)
+	loops.Add(1)
+	go func() {
+		defer loops.Done()
+		a.reportLoop(ctx)
+	}()
 	go a.watchWindow(ctx)
 	a.selfSHA, _ = fileSHA256(a.cfg.self().Path)
 	started := a.clock().Now()
@@ -273,6 +281,17 @@ func (a *Agent) Run(ctx context.Context) error {
 				a.log.Printf("Lab boot deadlines: %v", err)
 			}
 		})
+	}
+	if l, ok := a.sys.(*Linux); ok {
+		// Honor any wait-for-test gate BEFORE backfilling the server marker or
+		// polling labd so `lab test` completes before first check-in.
+		waitForTestPID(ctx, waitPIDFile, a.cfg.DeviceID, a.clock(), a.log.Printf)
+		// Backfill the non-secret server marker for existing Macs that upgraded
+		// from an older lab-agent before `lab lend` introduced it, and repair
+		// /var/lib/maclab permissions if an earlier `lab lend` created it 0700.
+		if a.cfg.Server != "" && !HasLeft(l.WorkDir) {
+			ensureServerMarker(l.WorkDir, a.cfg.Server)
+		}
 	}
 	for ctx.Err() == nil {
 		if a.hasLeft.Load() {
@@ -539,6 +558,11 @@ func (a *Agent) poll(ctx context.Context) error {
 		} else {
 			ci.JobNotices = &on
 		}
+		if off, err := loadRebootWarningOff(a.cfg); err != nil {
+			a.log.Printf("reboot warning choice: %v", err)
+		} else {
+			ci.RebootWarningOff = &off
+		}
 		if ac, err := loadAccess(a.workDir()); err != nil {
 			a.log.Printf("Access level: %v", err) // labd keeps its last copy; the agent reads it as Qualification
 		} else {
@@ -589,7 +613,7 @@ func (a *Agent) poll(ctx context.Context) error {
 		a.takeWindow(*resp.Window)
 	}
 	for _, c := range resp.Commands {
-		a.start(a.life, c)
+		a.startOn(a.life, c, bootID) // labd sends a command only to the boot that checked in
 	}
 	return nil
 }
@@ -893,6 +917,12 @@ type runningCmd struct {
 }
 
 func (a *Agent) start(ctx context.Context, c api.Command) {
+	bootID, _, _ := a.sys.Identity()
+	a.startOn(ctx, c, bootID)
+}
+
+// startOn starts c, sent to the boot bootID.
+func (a *Agent) startOn(ctx context.Context, c api.Command, bootID string) {
 	a.mu.Lock()
 	if a.seen[c.ID] {
 		a.mu.Unlock()
@@ -900,7 +930,6 @@ func (a *Agent) start(ctx context.Context, c api.Command) {
 	}
 	a.seen[c.ID] = true
 	ctx, stop := context.WithCancelCause(ctx)
-	bootID, _, _ := a.sys.Identity()
 	a.running[c.ID] = runningCmd{c: c, stop: stop, bootID: bootID}
 	a.mu.Unlock()
 	a.keepAwake()
@@ -913,10 +942,16 @@ func (a *Agent) start(ctx context.Context, c api.Command) {
 		out, after, err := a.exec(ctx, c)
 		// ending is not a sign of labd: a command whose uploads can't reach it
 		// mustn't keep a test boot fed
-		if cause := context.Cause(ctx); err != nil && errors.Is(cause, errStoppedAtWindowClose) {
+		unchanged := errors.Is(err, errStageUnchanged)
+		// A command refused outside the window or by access level stays
+		// refused: the watchers may stop it while the refusal is being
+		// written down. Otherwise a watcher stopping an in-flight command
+		// reports the watcher's cause while preserving whether rollback left
+		// the Mac unchanged.
+		if cause := context.Cause(ctx); err != nil && errors.Is(cause, errStoppedAtWindowClose) && !errors.Is(err, errRefusedOutsideWindow) && !errors.Is(err, errAccessLevel) {
 			err = cause // whatever the command made of being stopped
 		}
-		if cause := context.Cause(ctx); errors.Is(cause, errAccessLevel) {
+		if cause := context.Cause(ctx); errors.Is(cause, errAccessLevel) && !errors.Is(err, errRefusedOutsideWindow) && !errors.Is(err, errAccessLevel) {
 			if err == nil && c.Kind == api.CmdBootOnce {
 				// It armed, but labd hears it failed: cancel, as a failed arm does.
 				if cerr := a.sys.CancelBootOnce(); cerr != nil {
@@ -927,7 +962,8 @@ func (a *Agent) start(ctx context.Context, c api.Command) {
 		}
 		r := api.CommandResult{ID: c.ID, OK: err == nil,
 			WindowClosed: errors.Is(err, errRefusedOutsideWindow) || errors.Is(err, errStoppedAtWindowClose),
-			AccessLevel:  errors.Is(err, errAccessLevel)}
+			AccessLevel:  errors.Is(err, errAccessLevel),
+			Unchanged:    unchanged}
 		if err != nil {
 			r.Error = err.Error()
 			a.log.Printf("command %s failed: %v", c.ID, err)
@@ -974,10 +1010,13 @@ func (a *Agent) exec(ctx context.Context, c api.Command) (any, *afterAck, error)
 		refused = a.refuseByAccess(c)
 	}
 	if err := a.audit(ctx, c, refused); err != nil {
-		return nil, nil, err
+		if refused != nil {
+			return nil, nil, stageUnchanged(errors.Join(err, refused))
+		}
+		return nil, nil, stageUnchanged(err)
 	}
 	if refused != nil {
-		return nil, nil, refused
+		return nil, nil, stageUnchanged(refused)
 	}
 	fetch := a.fetch
 	switch c.Kind {
@@ -1031,7 +1070,10 @@ func (a *Agent) exec(ctx context.Context, c api.Command) (any, *afterAck, error)
 		}
 		return nil, a.labBootAfterAck(args.Entry), nil
 	case api.CmdReboot:
-		return nil, &afterAck{run: a.rebootLater}, nil
+		a.mu.Lock()
+		boot := a.running[c.ID].bootID
+		a.mu.Unlock()
+		return nil, &afterAck{run: func() { a.rebootOn(boot) }}, nil
 	case api.CmdCrash:
 		var args api.CrashArgs
 		if err := json.Unmarshal(c.Args, &args); err != nil {
@@ -1063,7 +1105,7 @@ func (a *Agent) exec(ctx context.Context, c api.Command) (any, *afterAck, error)
 		if t.Builtin != "" || t.Script == "" {
 			a.startBudget(tr)
 		}
-		res := a.sys.RunTest(ctx, c.JobID, t, budgetFetch(fetch, 1+len(t.Payload), func() { a.startBudget(tr) }), a.quiet, dir)
+		res := a.runTest(ctx, c.JobID, t, budgetFetch(fetch, 1+len(t.Payload), func() { a.startBudget(tr) }), dir)
 		a.endTest(tr)
 		if t.Bench != nil && t.Bench.Run > 0 && isBench(t.Builtin) {
 			benchUploaded(&res, a.benchUpload(ctx, t.Bench, dir))
@@ -1149,6 +1191,15 @@ func (a *Agent) exec(ctx context.Context, c api.Command) (any, *afterAck, error)
 		return out, nil, err
 	case api.CmdAgentUpdate:
 		return a.updateSelf(ctx, c)
+	case api.CmdSignIn:
+		res, err := a.signIn(ctx, c)
+		return res, nil, err
+	case api.CmdBootPutBack:
+		var res api.BootPutBackResult
+		if pb, ok := a.sys.(interface{ PutBackBoot(job string) string }); ok {
+			res.Boot = pb.PutBackBoot(c.JobID)
+		}
+		return res, nil, nil
 	}
 	return nil, nil, fmt.Errorf("unknown command %q", c.Kind)
 }
@@ -1350,6 +1401,22 @@ func (a *Agent) labBootAfterAck(entry string) *afterAck {
 	}}
 }
 
+// rebootOn reboots the Mac if it is still on boot, the one the reboot was
+// asked of. The Sim's lab-agent outlives its boots, as a real one never does:
+// a reboot it heard just as the Sim went down must not reboot the next boot.
+func (a *Agent) rebootOn(boot string) {
+	if s, ok := a.sys.(*Sim); ok {
+		a.log.Printf("rebooting")
+		if did, err := s.RebootOn(boot); err != nil {
+			a.log.Printf("reboot: %v", err)
+		} else if !did {
+			a.log.Printf("not rebooting: boot %s, which asked for it, has ended", boot)
+		}
+		return
+	}
+	a.rebootLater() // a real lab-agent ends with its boot
+}
+
 func (a *Agent) rebootLater() {
 	a.log.Printf("rebooting")
 	if err := a.sys.Reboot(); err != nil {
@@ -1358,6 +1425,15 @@ func (a *Agent) rebootLater() {
 }
 
 func (a *Agent) workDir() string { return a.cfg.workDir() }
+
+// runTest runs t on the Mac. The suspend test runs without the job's suspend
+// hold, which would refuse its suspend.
+func (a *Agent) runTest(ctx context.Context, job string, t api.TestSpec, fetch Fetcher, dir string) api.TestResult {
+	if t.Builtin == suspendDevicesTest {
+		defer a.pauseAwake()()
+	}
+	return a.sys.RunTest(ctx, job, t, fetch, a.quiet, dir)
+}
 
 func (a *Agent) outDir(c api.Command) (string, error) {
 	dir := filepath.Join(a.workDir(), "out", c.ID)

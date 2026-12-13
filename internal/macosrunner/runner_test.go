@@ -3,7 +3,10 @@ package macosrunner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -320,11 +323,18 @@ func TestBrowsersRunHeadlessOnTheGPUInAFreshProfile(t *testing.T) {
 	if !strings.Contains(string(args), "--user-data-dir="+r.ShareDir) {
 		t.Errorf("the profile is not a fresh one: %s", args)
 	}
-	if !strings.Contains(string(args), "/?startAutomatically&iterationCount=10\n") {
-		t.Errorf("speedometer's page: %s", args)
+	if !strings.Contains(string(args), "about:blank\n") {
+		t.Errorf("chrome did not open about:blank first: %s", args)
 	}
-	pages, _ := os.ReadFile(b.log + ".pages")
-	if !strings.Contains(string(pages), "MotionMark 1.3") || !strings.Contains(string(pages), "Speedometer 3.1") {
+	if strings.Contains(string(args), "http://") {
+		t.Errorf("chrome launched directly with benchmark URL instead of about:blank: %s", args)
+	}
+	nav := strings.Join(b.dt.navigatedURLs(), "\n")
+	if !strings.Contains(nav, "/?startAutomatically&iterationCount=10") {
+		t.Errorf("speedometer's page was not navigated via CDP: %q", nav)
+	}
+	pages := strings.Join(b.dt.servedPages(), "\n")
+	if !strings.Contains(pages, "MotionMark 1.3") || !strings.Contains(pages, "Speedometer 3.1") {
 		t.Errorf("the pages served: %q", pages)
 	}
 	if left, _ := os.ReadDir(r.ShareDir); len(left) != 0 {
@@ -362,7 +372,64 @@ func TestABrowserNotDrawnOnTheGPUAt60HzDoesNotCount(t *testing.T) {
 		if lab.got.State != want {
 			t.Errorf("%q at %v Hz: the run %s, want %s", c.renderer, c.hz, lab.got.State, want)
 		}
+		if len(b.dt.navigatedURLs()) != 0 {
+			t.Errorf("%q at %v Hz: navigated before probe passed: %v", c.renderer, c.hz, b.dt.navigatedURLs())
+		}
 	}
+}
+
+func TestBrowserNavigationErrorFailsImmediately(t *testing.T) {
+	b := newBench(t)
+	b.dt.navErr = "net::ERR_CONNECTION_REFUSED"
+	h := newFakeHost()
+	lab := newFakeLab(t, startedRun(h, "mos-1", api.TierDefault), b.files)
+	r, _ := newRunner(t, lab, h, b)
+	r.Boot(context.Background())
+	m := byMetric(lab.got.Entries)
+	for _, id := range []string{"motionmark", "speedometer"} {
+		if res := m[id]; res.Value != nil || res.Reason != Error {
+			t.Errorf("%s: got %+v, want error", id, res)
+		}
+	}
+	if lab.got.State != Failed {
+		t.Errorf("run state = %s, want failed", lab.got.State)
+	}
+	for _, e := range b.dt.evaluated() {
+		for id, app := range webApps {
+			if e == app.ready || e == app.start || e == app.done || e == app.result {
+				t.Errorf("%s: the page was polled after Page.navigate failed: %q", id, e)
+			}
+		}
+	}
+}
+
+// MotionMark starts only once its controller's start button is enabled:
+// not while the controller is absent or calibrating, though the page's
+// DOM button is there and enabled all along.
+func TestMotionMarkStartsOnlyAfterCalibration(t *testing.T) {
+	b := newBench(t)
+	b.dt.mmStates = []string{"absent", "disabled", "enabled"}
+	h := newFakeHost()
+	lab := newFakeLab(t, startedRun(h, "mos-1", api.TierDefault), b.files)
+	r, _ := newRunner(t, lab, h, b)
+	r.Boot(context.Background())
+	if res := byMetric(lab.got.Entries)["motionmark"]; res.Value == nil {
+		t.Fatalf("motionmark: got %+v, want a score", res)
+	}
+	mm := webApps["motionmark"]
+	checks := 0
+	for _, e := range b.dt.evaluated() {
+		switch e {
+		case mm.ready:
+			checks++
+		case mm.start:
+			if checks != 3 {
+				t.Errorf("startBenchmark() after %d readiness checks, want 3 (absent, disabled, enabled)", checks)
+			}
+			return
+		}
+	}
+	t.Error("startBenchmark() was never sent")
 }
 
 func TestFromBench4MotionMarkAndSpeedometerCountTheDrawProbesFrameRate(t *testing.T) {
@@ -390,19 +457,6 @@ func TestFromBench4MotionMarkAndSpeedometerCountTheDrawProbesFrameRate(t *testin
 			if res := m[id]; (c.want == "") != (res.Value != nil) || res.Reason != c.want {
 				t.Errorf("draw probe at %v Hz: %s %+v, want %q", c.drawHz, id, res, c.want)
 			}
-		}
-		args, _ := os.ReadFile(b.log + ".chrome-args")
-		if !strings.Contains(string(args), "about:blank") {
-			t.Errorf("draw probe at %v Hz: Chrome opened %q, want about:blank", c.drawHz, args)
-		}
-		navigated := 0
-		for _, u := range b.dt.opened {
-			if strings.HasPrefix(u, "http://127.0.0.1:") {
-				navigated++
-			}
-		}
-		if want := map[Reason]int{FellBack: 0, "": 2}[c.want]; navigated != want {
-			t.Errorf("draw probe at %v Hz: %d navigations, want %d", c.drawHz, navigated, want)
 		}
 	}
 }
@@ -604,6 +658,24 @@ func TestLowPowerModeIsTurnedOffAndPutBack(t *testing.T) {
 	}
 	if c := lab.got.Conditions; c.LowPowerMode {
 		t.Errorf("measured with Low Power Mode on: %+v", c)
+	}
+}
+
+func TestConditionsWaitsForBootCPUToSettle(t *testing.T) {
+	h := newFakeHost()
+	h.busies = []float64{62.0, 38.5, 2.5}
+	s := &session{r: &Runner{Host: h}}
+	var c Conditions
+	restore, refused := s.conditions(context.Background(), &c)
+	if refused != "" {
+		t.Fatalf("refused %q, want empty after CPU settles", refused)
+	}
+	defer restore()
+	if c.CPUBusy != 2.5 {
+		t.Errorf("CPUBusy = %v, want 2.5", c.CPUBusy)
+	}
+	if want := 2 * busyStep; h.slept != want {
+		t.Errorf("waited %v, want %v", h.slept, want)
 	}
 }
 
@@ -872,5 +944,112 @@ func TestMacOSOwnWordsAreRead(t *testing.T) {
 	}
 	if rates := parseStream("Copy:   110000.5  0.1\nTriad:   121000.4 0.1\n"); rates["copy"] != 110000.5 || rates["triad"] != 121000.4 {
 		t.Errorf("stream %v", rates)
+	}
+}
+
+func TestPollStopsImmediatelyWhenCancelled(t *testing.T) {
+	t.Run("already cancelled before Boot", func(t *testing.T) {
+		h := newFakeHost()
+		lab := newFakeLab(t, nil, nil)
+		r, _ := newRunner(t, lab, h, newBench(t))
+		r.NetworkWait = 5 * time.Minute
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		start := time.Now()
+		err := r.Boot(ctx)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Boot(canceled) = %v, want context.Canceled", err)
+		}
+		if time.Since(start) > time.Second {
+			t.Errorf("Boot(canceled) took %v", time.Since(start))
+		}
+		if len(lab.polls) != 0 {
+			t.Errorf("polled %d times with already-cancelled context", len(lab.polls))
+		}
+	})
+
+	t.Run("cancelled while retrying unreachable labd", func(t *testing.T) {
+		// Closed test server refuses connections immediately so poll enters retry sleep.
+		closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		url := closed.URL
+		closed.Close()
+
+		var logs int
+		h := newFakeHost()
+		r := &Runner{
+			Config:      Config{Server: url, Mac: "m2-max", Secret: "mos_secret"},
+			Dir:         t.TempDir(),
+			Host:        h,
+			Reboot:      func() error { t.Error("rebooted on cancelled boot"); return nil },
+			NetworkWait: 5 * time.Minute,
+			Log:         func(string, ...any) { logs++ },
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			cancel()
+		}()
+		start := time.Now()
+		err := r.Boot(ctx)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Boot() = %v, want context.Canceled", err)
+		}
+		if elapsed := time.Since(start); elapsed > 2*time.Second {
+			t.Errorf("poll did not stop on cancel: took %v", elapsed)
+		}
+		if logs > 2 {
+			t.Errorf("poll spun on cancel: logged %d times", logs)
+		}
+	})
+}
+
+func TestAppleDoubleIgnoredInUntarAndModelDigest(t *testing.T) {
+	// AppleDouble sidecar files (._*) packed by macOS tar must be ignored on unpack
+	// and excluded from modelDigest so Go matches ane-bench's FileManager walk.
+	clean := t.TempDir()
+	withSidecar := t.TempDir()
+	tgzClean := filepath.Join(t.TempDir(), "clean.tar.gz")
+	tgzSidecar := filepath.Join(t.TempDir(), "sidecar.tar.gz")
+	if err := os.WriteFile(tgzClean, tarGz(map[string]string{
+		"m.mlmodelc/metadata.json": `{"ok":true}`,
+	}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tgzSidecar, tarGz(map[string]string{
+		"m.mlmodelc/metadata.json":   `{"ok":true}`,
+		"m.mlmodelc/._metadata.json": "appledouble",
+	}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := unpack(context.Background(), tgzClean, clean); err != nil {
+		t.Fatal(err)
+	}
+	if err := unpack(context.Background(), tgzSidecar, withSidecar); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(withSidecar, "m.mlmodelc", "._metadata.json")); !os.IsNotExist(err) {
+		t.Errorf("._metadata.json was unpacked: err=%v", err)
+	}
+	d1, err := modelDigest(filepath.Join(clean, "m.mlmodelc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Also write a stray ._ file directly to verify modelDigest skips it too.
+	if err := os.WriteFile(filepath.Join(withSidecar, "m.mlmodelc", "._stray"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d2, err := modelDigest(filepath.Join(withSidecar, "m.mlmodelc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d1 != d2 {
+		t.Errorf("modelDigest mismatch: clean=%s withSidecar=%s", d1, d2)
+	}
+}
+
+func TestBrowserFlagsIncludeMockKeychain(t *testing.T) {
+	if !slices.Contains(browserFlags, "--use-mock-keychain") {
+		t.Errorf("browserFlags missing --use-mock-keychain: %v", browserFlags)
 	}
 }

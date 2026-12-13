@@ -130,6 +130,10 @@ func describe(c api.Command) string {
 	switch c.Kind {
 	case api.CmdAgentUpdate:
 		return "update lab-agent"
+	case api.CmdSignIn:
+		var a api.SignInChallenge
+		_ = json.Unmarshal(c.Args, &a)
+		return fmt.Sprintf("sign this Mac in as @%s (lab sign-in: its Machine key signs labd's challenge)", a.Handle)
 	case api.CmdExec:
 		var a api.ExecArgs
 		_ = json.Unmarshal(c.Args, &a)
@@ -189,6 +193,8 @@ func describe(c api.Command) string {
 		return "read the Candidate boot's journal"
 	case api.CmdCandidateCleanup:
 		return "remove the Candidate boot"
+	case api.CmdBootPutBack:
+		return "stop the canceled job's script and put back what it changed of the boot"
 	case api.CmdReboot:
 		return "reboot"
 	case api.CmdCrash:

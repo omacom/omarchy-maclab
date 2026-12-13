@@ -42,7 +42,7 @@ var webApps = map[string]webApp{
 		timeout: 15 * time.Minute,
 	},
 	"motionmark": {
-		ready:   "!!(document.getElementById('start-button') && !document.getElementById('start-button').disabled)",
+		ready:   "!!(globalThis.benchmarkController && benchmarkController._startButton && !benchmarkController._startButton.disabled)",
 		start:   "benchmarkController.startBenchmark(); true",
 		done:    "document.body.classList.contains('showing-results')",
 		result:  "(() => { const r = benchmarkRunnerClient.results; return {value: r.score, spread: r.score - r.scoreLowerBound}; })()",
@@ -61,6 +61,7 @@ var webApps = map[string]webApp{
 // pixel ratio 2, so the two systems' browser rows compare like for like.
 var browserFlags = []string{
 	"--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-extensions",
+	"--use-mock-keychain",
 	"--disable-background-timer-throttling", "--disable-renderer-backgrounding",
 	"--headless", "--enable-gpu", "--window-size=1920,1080",
 	"--screen-info={0,0 3840x2160 devicePixelRatio=2}",
@@ -134,14 +135,11 @@ func (s *session) browser(ctx context.Context, page string) outcome {
 		return because(Error)
 	}
 	defer os.RemoveAll(profile)
-	// The folder, not its index.html, which Go's file server redirects.
+	// Open about:blank first so the WebGL and 60 Hz rAF probes run without the
+	// benchmark page's JS/DOM load (e.g. Speedometer ?startAutomatically)
+	// competing with requestAnimationFrame, matching Omarchy's bench.py.
 	u := fmt.Sprintf("http://%s/%s%s", ln.Addr(), strings.TrimSuffix(or(f.Entry, "index.html"), "index.html"), app.query)
-	drawn := s.drawProbe(page)
-	first := u
-	if drawn {
-		first = "about:blank"
-	}
-	args := asUser(s.user, append(append([]string{exe, "--user-data-dir=" + profile}, browserFlags...), first))
+	args := asUser(s.user, append(append([]string{exe, "--user-data-dir=" + profile}, browserFlags...), "about:blank"))
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdout, cmd.Stderr = s.log, s.log
@@ -161,7 +159,7 @@ func (s *session) browser(ctx context.Context, page string) outcome {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	o, err := s.drive(ctx, page, app, profile, exited, drawn, u)
+	o, err := s.drive(ctx, page, app, u, profile, exited)
 	if err != nil {
 		fmt.Fprintf(s.log, "%s: %v\n", page, err)
 	}
@@ -174,9 +172,7 @@ func (s *session) drawProbe(metric string) bool {
 	return ok && m.Settings["refresh_measured_on"] == "draw_probe"
 }
 
-// drive measures the frame rate, on the page it opened or, drawn, with the
-// draw probe before going to u, and runs the benchmark.
-func (s *session) drive(ctx context.Context, page string, app webApp, profile string, exited <-chan struct{}, drawn bool, u string) (outcome, error) {
+func (s *session) drive(ctx context.Context, page string, app webApp, pageURL, profile string, exited <-chan struct{}) (outcome, error) {
 	wait := func(what string, step time.Duration, fn func() bool) error {
 		for !fn() {
 			select {
@@ -215,7 +211,7 @@ func (s *session) drive(ctx context.Context, page string, app webApp, profile st
 		return because(SoftwareRenderer), errors.New("the page is not drawn on the GPU")
 	}
 	rate := frameRate
-	if drawn {
+	if s.drawProbe(page) {
 		rate = drawRate
 	}
 	var hz float64
@@ -228,10 +224,15 @@ func (s *session) drive(ctx context.Context, page string, app webApp, profile st
 	if hz < hzWanted*(1-hzSlack) || hz > hzWanted*(1+hzSlack) {
 		return because(FellBack), fmt.Errorf("the page draws at %.1f Hz", hz)
 	}
-	if drawn {
-		if _, err := c.call("Page.navigate", map[string]any{"url": u}); err != nil {
-			return because(Error), err
-		}
+	raw, err := c.call("Page.navigate", map[string]any{"url": pageURL})
+	if err != nil {
+		return because(Error), err
+	}
+	var nav struct {
+		ErrorText string `json:"errorText"`
+	}
+	if json.Unmarshal(raw, &nav) == nil && nav.ErrorText != "" {
+		return because(Error), fmt.Errorf("Page.navigate: %s", nav.ErrorText)
 	}
 	truthy := func(expr string) func() bool {
 		return func() bool {

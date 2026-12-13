@@ -265,6 +265,21 @@ func (l *limineLayout) writeEntries() error {
 	return l.writeEntriesLocked()
 }
 
+// hasEntry reports whether limine.conf currently lists the staged entry for job.
+func (l *limineLayout) hasEntry(job string) (bool, error) {
+	conf, err := os.ReadFile(l.Conf)
+	if err != nil {
+		return false, err
+	}
+	want := "/" + entryPrefix + job
+	for line := range strings.SplitSeq(string(conf), "\n") {
+		if strings.TrimRight(line, "\r") == want {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (l *limineLayout) writeEntriesLocked() error {
 	conf, err := os.ReadFile(l.Conf)
 	if err != nil {

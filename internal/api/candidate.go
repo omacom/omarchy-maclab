@@ -52,8 +52,8 @@ type CandidateSet struct {
 type CandidateStageArgs struct {
 	Set CandidateSet `json:"set"`
 	// Sighting is labd's word that the Mac has a Sighting (cabled to a
-	// controller). Without it a set carrying m1n1 or U-Boot is refused.
-	Sighting               bool `json:"sighting,omitempty"`
+	// controller). Without it a set carrying m1n1, aura or U-Boot is refused.
+	Sighting bool `json:"sighting,omitempty"`
 	BootTimeoutSec         int  `json:"boot_timeout_sec,omitempty"`
 	WatchdogOpenTimeoutSec int  `json:"watchdog_open_timeout_sec,omitempty"`
 	// Offline is labd's word that the set is the whole of what is
@@ -66,8 +66,9 @@ type CandidateStageResult struct {
 	Entry         string `json:"entry"`
 	KernelRelease string `json:"kernel_release"`
 	Cmdline       string `json:"cmdline"`
-	// BootLoader is a set that changed boot.bin; the old one is kept beside
-	// it as boot-prev.bin, and RestoreSteps are what a person does at the Mac
+	// BootLoader is a set that changed boot.bin (and boot-ctxr.bin where
+	// present); the old files are kept beside them as boot-prev.bin (and
+	// boot-ctxr-prev.bin), and RestoreSteps are what a person does at the Mac
 	// when the boot does not come back (labd marks it Needs hands).
 	BootLoader   bool   `json:"boot_loader,omitempty"`
 	RestoreSteps string `json:"restore_steps,omitempty"`
@@ -113,10 +114,10 @@ type CandidateCleanupArgs struct {
 	Keep bool `json:"keep,omitempty"`
 }
 
-// bootLoaderPackage matches the packages that put m1n1 or U-Boot on a Mac.
-var bootLoaderPackage = regexp.MustCompile(`^(m1n1(-.+)?|uboot-.+|u-boot.*|asahi-boot)$`)
+// bootLoaderPackage matches the packages that put m1n1, aura or U-Boot on a Mac.
+var bootLoaderPackage = regexp.MustCompile(`^(m1n1(-.+)?|aura(-.+)?|uboot-.+|u-boot.*|asahi-boot)$`)
 
-// IsBootLoaderPackage is a package that puts m1n1 or U-Boot on the Mac.
+// IsBootLoaderPackage is a package that puts m1n1, aura or U-Boot on the Mac.
 func IsBootLoaderPackage(name string) bool { return bootLoaderPackage.MatchString(name) }
 
 // BootLoaderChanges are the set's boot loader packages at another version
