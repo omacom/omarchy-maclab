@@ -543,6 +543,66 @@ func TestCompareWithMacOS(t *testing.T) {
 	l.waitDevice(func(d api.Device) bool { return d.State == api.StateReady && d.Kernel == agent.SimKnownGood })
 }
 
+// A Compare of a set other than the current one, such as a set on trial,
+// sets aside the Mac's queued macOS run of the current set, which no job
+// has taken, and runs its own: the macOS side is the named set's, and the
+// run set aside is cancelled, no try, for the scheduler to queue again.
+func TestACompareOfAnotherSetSetsAsideAQueuedMacOSRun(t *testing.T) {
+	const named = "bench-1"
+	if testSet == named {
+		t.Skip("the current set is bench-1")
+	}
+	l, _ := compareLab(t, nil)
+	macOSResultSet(t, l)
+	trial, err := sets.Load(named)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range trial.FilesFor(sets.MacOS, trial.List(sets.Full)) {
+		if f.Pinned() {
+			p := l.s.artifactPath(f.SHA256)
+			os.MkdirAll(filepath.Dir(p), 0o755)
+			os.WriteFile(p, []byte(f.ID), 0o644)
+		}
+	}
+	secret := enrollRunner(t, l)
+	reportBuild(t, l, secret, testMacOSVersion, testMacOSBuild)
+	queued := l.s.macOS().run(l.name)
+	if queued == nil || queued.State != api.MacOSQueued || queued.Set != testSet {
+		t.Fatalf("the scheduler's run of the current set: %+v", queued)
+	}
+	l.sim.MacOSFor = 2 * time.Second
+	l.sim.InMacOS = func() {
+		run := pollAs(t, l, secret, bootHash(9), l.s.now(), "")
+		if run == nil || run.Set != named {
+			t.Errorf("the lab's boot was handed %+v, want a run of %s", run, named)
+			return
+		}
+		m, _ := trial.Metric("coremark-single")
+		e := map[string]any{"set": named, "metric": m.ID, "category": m.Category, "version": m.Version,
+			"value": 101.0, "unit": m.Unit, "higher_is_better": true, "spread": 0.5, "seconds": 30.0, "cool_down": 5.0, "reason": nil}
+		up := map[string]any{"entries": []map[string]any{e}, "state": perf.Succeeded}
+		if r, body := l.as(secret, "POST", fmt.Sprintf("/api/macos/runner/performance/%d/results", run.PerfRun), up); r.StatusCode != 200 {
+			t.Errorf("results: %d %s", r.StatusCode, body)
+		}
+	}
+	j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "7.3", MacOS: true, Bench: named})
+	l.expect(j, api.OutcomePass)
+	if m := j.Result.Compare.Side(api.SideMacOS); m == nil || m.Boot != api.MacOSDone || len(m.Bench) != 1 {
+		t.Fatalf("macOS: %+v", m)
+	}
+	if c := rowOf(t, j.Result.Compare, "coremark-single"); !near(c.MacOS, 101) {
+		t.Errorf("CoreMark in macOS: %+v", c)
+	}
+	if r := l.perfRunOf(queued.PerfRun); r.State != perf.Cancelled || r.Set != testSet {
+		t.Errorf("the attempt set aside: %+v", r)
+	}
+	enrollment, _ := l.s.enrollmentOf(l.name)
+	if n, err := l.s.store.macOSTries(l.name, enrollment, testSet, testMacOSBuild); err != nil || n != 0 {
+		t.Errorf("the run set aside counts as %d tries (%v), want none", n, err)
+	}
+}
+
 // A change within the metric's tolerance in the set is no change; beyond
 // it, better or worse by the set's direction, lower better where it says
 // so: the direction is the set's, whatever a side's entry says.

@@ -559,6 +559,7 @@ func (s *Server) compareMacOSRun(mac, setName string) (*api.MacOSRun, error) {
 	if run := s.macOS().run(mac); run != nil && run.State == api.MacOSQueued && run.PerfRun > 0 && run.Set == setName {
 		return run, nil
 	}
+	s.setAsideMacOSRun(mac, setName)
 	set, err := s.currentMacOSSet()
 	if err != nil || set.Name != setName {
 		if set, err = perfSet(setName); err != nil {
@@ -581,6 +582,31 @@ func (s *Server) compareMacOSRun(mac, setName string) (*api.MacOSRun, error) {
 		err = errors.New("another macOS run of this Mac is queued or running")
 	}
 	return run, err
+}
+
+// setAsideMacOSRun cancels the Mac's queued macOS run of another set, one
+// no job has taken and nobody is at the Mac for, so that a Compare of a set
+// on trial can run its own: its attempt is cancelled, which is no try, and
+// the scheduler queues it again after the Mac's next Omarchy side.
+func (s *Server) setAsideMacOSRun(mac, setName string) {
+	queued := s.macOS().run(mac)
+	if queued == nil || queued.State != api.MacOSQueued || queued.Set == setName || queued.AtMac != nil || s.macOSJobOpen(queued) {
+		return
+	}
+	now := s.now()
+	run, err := s.macOS().change(mac, func(m *api.MacOSRun) error {
+		if m.ID != queued.ID || m.State != api.MacOSQueued || m.AtMac != nil {
+			return errNoRun
+		}
+		m.State, m.Done, m.Error = api.MacOSCancelled, &now, "set aside for a Compare of "+setName+": queued again after the Mac's next Omarchy side"
+		return nil
+	})
+	if err != nil {
+		return
+	}
+	s.macOS().stopTimer(mac)
+	s.endMacOSPerfRun(run, perf.Cancelled)
+	s.log.Printf("%s: macOS run %s of %s set aside for a Compare of %s", mac, run.ID, run.Set, setName)
 }
 
 // ---- the store ----
