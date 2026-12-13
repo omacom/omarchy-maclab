@@ -415,6 +415,7 @@ func TestCompareRefusals(t *testing.T) {
 		{harnessToken, api.CompareRequest{Before: "current", After: "kernel-only"}, 400, "lab package"},
 		{harnessToken, api.CompareRequest{Before: "current", After: "7.3", MacOS: true}, 409, "lab macos enroll"},
 		{harnessToken, api.CompareRequest{Mac: "nowhere", Before: "current", After: "7.3"}, 404, "nowhere"},
+		{harnessToken, api.CompareRequest{Before: "current", After: "7.3", Bench: "bench-999"}, 400, "--bench"},
 	} {
 		code, _, body := l.compare(c.token, c.req)
 		if code != c.code || !strings.Contains(body, c.says) {
@@ -425,6 +426,41 @@ func TestCompareRefusals(t *testing.T) {
 
 // --hands pauses the Compare on B's candidate boot for a person, until they
 // press Done (or run lab compare done).
+// A Compare runs the Benchmark set it names, one on trial too, kept in the
+// job as the set it runs on both sides.
+func TestACompareRunsTheSetItNamesOnTrialToo(t *testing.T) {
+	all, err := sets.All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := all[0].Name
+	sets.Trial[named] = true
+	t.Cleanup(func() { delete(sets.Trial, named) })
+	l, _ := compareLab(t, nil)
+	j := l.mustCompare(api.CompareRequest{Before: api.CompareCurrent, After: "7.3", Bench: named})
+	if j.Spec.Compare.Bench != named {
+		t.Fatalf("the job's Benchmark set %q, want %q", j.Spec.Compare.Bench, named)
+	}
+	for _, side := range []string{api.SideA, api.SideB} {
+		ran := false
+		for _, ts := range compareTests(side, j.Spec.Compare, false) {
+			if ts.Bench != nil {
+				ran = true
+				if ts.Bench.Set != named {
+					t.Errorf("%s runs %q, want %q", ts.Name, ts.Bench.Set, named)
+				}
+			}
+		}
+		if !ran {
+			t.Errorf("side %s runs no benchmark", side)
+		}
+	}
+	l.expect(j, api.OutcomePass)
+	if res := j.Result.Compare; res == nil || res.Bench != named {
+		t.Errorf("the report's Benchmark set: %+v, want %q", res, named)
+	}
+}
+
 func TestCompareWaitsForHandsUntilDone(t *testing.T) {
 	l, _ := compareLab(t, nil)
 	code, j, body := l.compare(harnessToken, api.CompareRequest{Before: api.CompareCurrent, After: "7.3", Hands: true})
