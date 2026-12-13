@@ -99,6 +99,14 @@ func (s *Server) queueMacOSSideOf(mac string, set *sets.Set) (*api.MacOSRun, err
 			}
 		}
 	}
+	if aside, ok := s.macOS().asideOf(mac); ok && aside.Set == set.Name {
+		if n, err := s.store.omarchySidesEnded(mac, aside.At); err != nil || n == 0 {
+			return nil, err
+		}
+		if err := s.macOS().takeBack(mac); err != nil {
+			return nil, err
+		}
+	}
 	if n, err := s.store.macOSTries(mac, enrollment, set.Name, b.Build); err != nil || n >= macOSTriesMax {
 		return nil, err
 	}
@@ -606,6 +614,9 @@ func (s *Server) setAsideMacOSRun(mac, setName string) {
 	}
 	s.macOS().stopTimer(mac)
 	s.endMacOSPerfRun(run, perf.Cancelled)
+	if err := s.macOS().putAside(mac, run.Set, now); err != nil {
+		s.log.Printf("%s: keeping macOS run %s set aside: %v", mac, run.ID, err)
+	}
 	s.log.Printf("%s: macOS run %s of %s set aside for a Compare of %s", mac, run.ID, run.Set, setName)
 }
 
