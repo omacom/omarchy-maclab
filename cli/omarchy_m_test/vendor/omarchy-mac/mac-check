@@ -195,16 +195,25 @@ else
   report FAIL vendor-firmware "omarchy-vendor-firmware.service is $firmware_state"
 fi
 
-# Speaker protection: speakersafetyd, or on the MacBook Neo (J700) speakerguardd, whose
-# feed-forward model replaces it there (speakersafetyd's J700 drop-in then skips it).
+# Speaker protection: speakersafetyd, speakerguardd-v2 (in-graph protection, fleet-wide,
+# confirmed supervising), or on the MacBook Neo (J700) legacy speakerguardd, whose
+# feed-forward model replaces speakersafetyd there.
 speaker_state=$(systemctl is-active speakersafetyd.service 2>/dev/null)
+guard_v2_state=$(systemctl is-active speakerguardd-v2.service 2>/dev/null)
 guard_state=$(systemctl is-active speakerguardd.service 2>/dev/null)
 if [[ $speaker_state == "active" ]]; then
   report PASS speakersafetyd "speakersafetyd is active"
+elif [[ $guard_v2_state == "active" ]]; then
+  guard_v2_status=$(unit_property speakerguardd-v2.service StatusText)
+  if [[ $guard_v2_status == "supervising" ]]; then
+    report PASS speakersafetyd "speakerguardd-v2 is active (in-graph speaker protection)"
+  else
+    report FAIL speakersafetyd "speakerguardd-v2 is active but status is ${guard_v2_status:-unknown} (expected supervising)"
+  fi
 elif [[ $guard_state == "active" ]]; then
   report PASS speakersafetyd "speakerguardd is active (feed-forward speaker protection)"
 else
-  report FAIL speakersafetyd "speakersafetyd is ${speaker_state:-unknown}, speakerguardd is ${guard_state:-unknown}"
+  report FAIL speakersafetyd "speakersafetyd is ${speaker_state:-unknown}, speakerguardd-v2 is ${guard_v2_state:-unknown}, speakerguardd is ${guard_state:-unknown}"
 fi
 
 # Displays and audio, read from the logged-in user's session
