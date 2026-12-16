@@ -179,6 +179,28 @@ class MacCheckAuroraBootTest(unittest.TestCase):
         lines = self.run_mac_check()
         self.assertIn("FAIL  boot-check       missing boot-ctxr.bin", lines)
 
+    def test_omarchy_boot_check_takes_precedence_over_aurora_boot(self):
+        sentinel = os.path.join(self.tmp, "aurora-called")
+        self.write_stub(
+            "omarchy-apple-silicon-boot-check",
+            'printf "Apple Silicon boot check: canonical ok\\n"\n',
+        )
+        self.write_root_file(
+            "usr/lib/omarchy/aurora-boot/update-verify",
+            f"#!{BASH}\nprintf called >'{sentinel}'\nexit 1\n",
+            executable=True,
+        )
+        lines = self.run_mac_check()
+        self.assertIn("PASS  boot-check       canonical ok", lines)
+        self.assertFalse(os.path.exists(sentinel))
+
+    def test_omarchy_limine_active_nonzero_overrides_limine_gate_files(self):
+        self.write_stub("omarchy-mac-limine-active", "exit 1\n")
+        self.write_root_file("var/lib/omarchy/limine.enabled", "")
+        self.write_root_file("etc/default/limine", 'KERNEL_CMDLINE[default]="root=UUID=test"\n')
+        lines = self.run_mac_check()
+        self.assertIn(f"INFO  boot-loader      GRUB, ESP {self.root_dir}/boot/efi", lines)
+
 
 if __name__ == "__main__":
     unittest.main()
