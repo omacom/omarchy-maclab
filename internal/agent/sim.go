@@ -660,6 +660,9 @@ func (s *Sim) bootLocked(last string) {
 			<-hold
 		}
 		s.macOSBoot(gen)
+		if s.slotBBoot(gen) {
+			return
+		}
 		s.mu.Lock()
 		if gen != s.gen {
 			s.mu.Unlock()
