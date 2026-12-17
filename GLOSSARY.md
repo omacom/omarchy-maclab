@@ -249,8 +249,12 @@ _Avoid_: Alert (what the lab raises to its owner in "Agents"), notification, pus
 ### Addresses
 
 **Lab address**:
-The one address of the lab that Macs, commands and sign-in use, and the only one the lab itself ever names.
+The one address of the lab that Macs, commands and sign-in use. The Docs address is the only other one the lab names, and it takes no sign-in.
 _Avoid_: Canonical host, public URL, primary domain
+
+**Docs address**:
+`docs.omarchy-mac.org`, where the lab's knowledge base for contributors is read. Nothing is signed in, enrolled or uploaded there; it is not a second Lab address (ADR 0007).
+_Avoid_: Wiki, docs site, knowledge-base host
 
 **Alias**:
 A name that only forwards people to the Lab address. Nothing is enrolled, signed in or stored against it.
