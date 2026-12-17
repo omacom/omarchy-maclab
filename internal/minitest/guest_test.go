@@ -479,6 +479,26 @@ func TestTheGuestKeepsTheHouseCopyToTheRetention(t *testing.T) {
 	if s := g.status("prune"); len(s) != 3 || s[0] != "ok" {
 		t.Errorf("the clean-up wrote over the pruning's line: %v", s)
 	}
+
+	// When find supports -ignore_readdir_race (GNU find on Debian), trim probes
+	// it and passes it to the real scan.
+	stubDir := t.TempDir()
+	findLog := filepath.Join(stubDir, "find.log")
+	write(t, filepath.Join(stubDir, "find"), "#!/bin/sh\necho \"$*\" >> \""+findLog+"\"\nexit 0\n", 0o755)
+	savedEnv := g.env
+	g.env = append([]string{}, savedEnv...)
+	for i, kv := range g.env {
+		if strings.HasPrefix(kv, "PATH=") {
+			g.env[i] = "PATH=" + stubDir + ":" + strings.TrimPrefix(kv, "PATH=")
+		}
+	}
+	g.ok("trim")
+	g.env = savedEnv
+	wantFind := "/dev/null -maxdepth 0 -ignore_readdir_race\n" +
+		g.path("srv/lab-backup/sftp/db") + " -ignore_readdir_race -type f -mtime +183 -delete\n"
+	if got := read(t, findLog); got != wantFind {
+		t.Errorf("trim with GNU find ran\n%s\nwant\n%s", got, wantFind)
+	}
 	account := strings.TrimSpace(must(t, nil, "id", "-un"))
 	if unit := read(t, g.path("etc/systemd/system/lab-backup-trim.service")); !strings.Contains(unit, "\nUser="+account+"\nExecStart=/usr/local/lib/lab-backup/trim\n") {
 		t.Errorf("the clean-up does not run as the SFTP account:\n%s", unit)
@@ -522,6 +542,7 @@ type hub struct {
 	srv       *httptest.Server
 	mu        sync.Mutex
 	releases  []map[string]any
+	pages     [][]map[string]any
 	fetched   map[string]int
 	down      bool
 	emptyBody bool
@@ -541,6 +562,16 @@ func newHub(t *testing.T, g *guest) *hub {
 			http.Error(w, "no", http.StatusBadGateway)
 		case r.URL.Path == "/api":
 			if h.emptyBody {
+				return
+			}
+			if len(h.pages) > 0 {
+				var p int
+				fmt.Sscanf(r.URL.Query().Get("page"), "%d", &p)
+				if p >= 1 && p <= len(h.pages) {
+					json.NewEncoder(w).Encode(h.pages[p-1])
+				} else {
+					w.Write([]byte("[]"))
+				}
 				return
 			}
 			if r.URL.Query().Get("page") != "1" {
@@ -691,14 +722,55 @@ func TestTheOwnersCopyIsAMirrorOfTheRepositoryAndNewestReleases(t *testing.T) {
 	h.releases = saved
 	h.mu.Unlock()
 
+	// Multi-page pagination: a full 100-item page 1 with older releases plus a
+	// newer release on page 2 accumulates both pages and selects the newest 10.
+	h.commit("rel-11")
+	h.release("v0.3.11", "lab-server-darwin-arm64.tar.gz")
+	page1 := make([]map[string]any, 100)
+	for i := range page1 {
+		ts := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(i) * 24 * time.Hour).Format(time.RFC3339)
+		page1[i] = map[string]any{
+			"tag_name":     fmt.Sprintf("v0.1.%d", i),
+			"published_at": ts,
+			"assets":       []any{},
+		}
+	}
+	h.mu.Lock()
+	page2 := append([]map[string]any{}, h.releases...)
+	h.pages = [][]map[string]any{page1, page2}
+	h.mu.Unlock()
+	g.ok("mirror")
+	if !exists(mirror+"/releases/v0.3.11/lab-server-darwin-arm64.tar.gz") || exists(mirror+"/releases/v0.3.1") {
+		t.Error("multi-page mirror did not select v0.3.11 from page 2 and prune v0.3.1")
+	}
+
+	// Exhausting all 20 full pages fails before pruning any existing releases.
+	fullPages := make([][]map[string]any, 20)
+	for i := range fullPages {
+		fullPages[i] = page1
+	}
+	h.mu.Lock()
+	h.pages = fullPages
+	h.mu.Unlock()
+	out, code := g.run("mirror")
+	if s := strings.Join(g.status("mirror"), " "); code == 0 || !strings.HasPrefix(s, "failed ") || !strings.HasSuffix(s, " the list of Lab releases") {
+		t.Errorf("20 full pages: %q\n%s", s, out)
+	}
+	if !exists(mirror + "/releases/v0.3.2/lab-server-darwin-arm64.tar.gz") {
+		t.Error("20 full pages pruned existing releases")
+	}
+	h.mu.Lock()
+	h.pages = nil
+	h.mu.Unlock()
+
 	// A file whose name would leave the mirror's folder stops the run
 	// without pruning existing mirrored releases.
 	h.release("v0.4.0", "../../../../etc/cron.d/x")
-	out, code := g.run("mirror")
+	out, code = g.run("mirror")
 	if s := strings.Join(g.status("mirror"), " "); code == 0 || !strings.HasPrefix(s, "failed ") || !strings.HasSuffix(s, " a release file whose name is no file name") {
 		t.Errorf("a release file named ../..: %q\n%s", s, out)
 	}
-	if !exists(mirror + "/releases/v0.3.1/lab-server-darwin-arm64.tar.gz") {
+	if !exists(mirror + "/releases/v0.3.2/lab-server-darwin-arm64.tar.gz") {
 		t.Error("a failed mirror pruned existing releases")
 	}
 }
