@@ -337,17 +337,30 @@ class KeyboardAutoTest(unittest.TestCase):
     DISPLAY_CHECK = ["bundled:apple-display-check", "--read-only"]
     COMMAND = ["sh", "-c", "command -v omarchy-brightness-keyboard-auto"]
     UNIT = ["systemctl", "--user", "show", "omarchy-brightness-keyboard-auto.service", "--property=LoadState", "--value"]
+    AURORA_UNIT = ["systemctl", "show", "aurora-kbd-light.service", "--property=LoadState,ActiveState"]
     MISSING = "omarchy-brightness-keyboard-auto isn't installed: Omarchy doesn't ship the automatic keyboard light yet"
 
-    def display_check(self, lux="ok", available="FAIL", loop="FAIL", command=False, unit=False) -> tuple[RecordedHost, dict]:
+    def display_check(self, lux="ok", available="FAIL", loop="FAIL", command=False, unit=False,
+                      aurora: tuple[str, str] | str | None = ("not-found", "inactive"),
+                      aurora_rc: int = 0, als_lines: list[str] | None = None) -> tuple[RecordedHost, dict]:
         """The display check's ALS lines as the current script prints them, on a Mac with or without the tool's command and unit."""
         rec = copy.deepcopy(M2_MAX)
-        als = [f"{lux} - the ambient light sensor reads lux", f"{available} - ALS and keyboard LED are available",
-               f"{loop} - the ALS keyboard loop runs"]
+        als = als_lines if als_lines is not None else [
+            f"{lux} - the ambient light sensor reads lux",
+            f"{available} - ALS and keyboard LED are available",
+            f"{loop} - the ALS keyboard loop runs",
+        ]
         edit_lines(rec, self.DISPLAY_CHECK, lambda lines: [new for l in lines if "the ALS keyboard loop runs" not in l
                                                            for new in (als if "ALS and keyboard LED" in l else [l])])
         answer(rec, self.COMMAND, *((0, "/usr/bin/omarchy-brightness-keyboard-auto\n") if command else (1, "")))
         answer(rec, self.UNIT, 0, "loaded\n" if unit else "not-found\n")
+        if aurora is None:
+            aurora_stdout = ""
+        elif isinstance(aurora, str):
+            aurora_stdout = aurora
+        else:
+            aurora_stdout = f"LoadState={aurora[0]}\nActiveState={aurora[1]}\n"
+        answer(rec, self.AURORA_UNIT, aurora_rc, aurora_stdout)
 
         _, mac, report = run(rec)
 
@@ -372,9 +385,10 @@ class KeyboardAutoTest(unittest.TestCase):
                          ("fail", "fails"))
 
     def test_with_the_tool_installed_a_loop_that_isnt_running_still_fails(self):
-        _, found = self.display_check(available="ok", command=True, unit=True)
+        mac, found = self.display_check(available="ok", command=True, unit=True, aurora=("loaded", "active"))
 
         loop = found["input.auto-keyboard-light"]
+        self.assertNotIn(self.AURORA_UNIT, mac.commands_run)
         self.assertEqual((loop["status"], loop["classification"]["outcome"]), ("fail", "fails"))
         self.assertEqual(loop["evidence"], ["FAIL - the ALS keyboard loop runs"])
         self.assertEqual(found["input.ambient-light"]["status"], "pass")
@@ -382,8 +396,9 @@ class KeyboardAutoTest(unittest.TestCase):
     def test_either_the_command_or_the_unit_counts_as_installed(self):
         for command, unit in ((True, False), (False, True)):
             with self.subTest(command=command, unit=unit):
-                _, found = self.display_check(command=command, unit=unit)
+                mac, found = self.display_check(command=command, unit=unit, aurora=("loaded", "active"))
 
+                self.assertNotIn(self.AURORA_UNIT, mac.commands_run)
                 self.assertEqual(found["input.ambient-light"]["status"], "fail")
                 self.assertEqual(found["input.auto-keyboard-light"]["evidence"], ["FAIL - the ALS keyboard loop runs"])
 
@@ -391,7 +406,73 @@ class KeyboardAutoTest(unittest.TestCase):
         mac, found = self.display_check(available="ok", loop="ok")
 
         self.assertNotIn(self.COMMAND, mac.commands_run)
+        self.assertNotIn(self.AURORA_UNIT, mac.commands_run)
         self.assertEqual(found["input.auto-keyboard-light"]["status"], "pass")
+
+    def test_aurora_kbd_light_active_passes_when_omarchy_tool_is_missing(self):
+        _, found = self.display_check(aurora=("loaded", "active"))
+
+        light, loop = found["input.ambient-light"], found["input.auto-keyboard-light"]
+        self.assertEqual((light["status"], light["classification"]["outcome"]), ("pass", "works"))
+        self.assertEqual(light["evidence"], ["FAIL - ALS and keyboard LED are available", self.MISSING, "ok - the ambient light sensor reads lux"])
+        self.assertEqual((loop["status"], loop["classification"]["outcome"]), ("pass", "works"))
+        self.assertEqual(loop["evidence"], ["FAIL - the ALS keyboard loop runs", "aurora-kbd-light.service is active"])
+
+    def test_aurora_kbd_light_property_order_does_not_matter(self):
+        _, found = self.display_check(aurora="ActiveState=active\nLoadState=loaded\n")
+
+        loop = found["input.auto-keyboard-light"]
+        self.assertEqual((loop["status"], loop["classification"]["outcome"]), ("pass", "works"))
+        self.assertEqual(loop["evidence"], ["FAIL - the ALS keyboard loop runs", "aurora-kbd-light.service is active"])
+
+    def test_aurora_kbd_light_loaded_but_not_active_fails_with_state(self):
+        for state in ("inactive", "failed"):
+            with self.subTest(state=state):
+                _, found = self.display_check(aurora=("loaded", state))
+
+                light, loop = found["input.ambient-light"], found["input.auto-keyboard-light"]
+                self.assertEqual((light["status"], light["classification"]["outcome"]), ("pass", "works"))
+                self.assertEqual((loop["status"], loop["classification"]["outcome"]), ("fail", "fails"))
+                self.assertEqual(loop["evidence"], ["FAIL - the ALS keyboard loop runs", f"aurora-kbd-light.service is {state}"])
+
+    def test_aurora_kbd_light_probe_error_preserves_missing_message(self):
+        _, found = self.display_check(aurora=None, aurora_rc=1)
+
+        loop = found["input.auto-keyboard-light"]
+        self.assertEqual((loop["status"], loop["classification"]["outcome"]), ("fail", "fails"))
+        self.assertEqual(loop["evidence"], ["FAIL - the ALS keyboard loop runs", self.MISSING])
+
+    def test_macbook_neo_without_keyboard_backlight_skips_loop_without_probing_aurora(self):
+        mac, found = self.display_check(
+            aurora=("loaded", "active"),
+            als_lines=[
+                "ok - the ambient light sensor reads lux",
+                "  lux 42",
+                "  no keyboard backlight (MacBook Neo); skipped the ALS keyboard checks",
+            ],
+        )
+
+        self.assertNotIn(self.COMMAND, mac.commands_run)
+        self.assertNotIn(self.AURORA_UNIT, mac.commands_run)
+        self.assertEqual(found["input.ambient-light"]["status"], "pass")
+        self.assertEqual(found["input.auto-keyboard-light"]["status"], "skip")
+
+    def test_timed_out_loop_stays_skipped_without_probing_aurora(self):
+        mac, found = self.display_check(
+            aurora=("loaded", "active"),
+            als_lines=[
+                "ok - the ambient light sensor reads lux",
+                "FAIL - ALS and keyboard LED are available",
+                "TIMEOUT systemctl 20",
+                "FAIL - the ALS keyboard loop runs",
+            ],
+        )
+
+        self.assertNotIn(self.AURORA_UNIT, mac.commands_run)
+        self.assertEqual(found["input.ambient-light"]["status"], "pass")
+        self.assertEqual(found["input.auto-keyboard-light"]["status"], "skip")
+        self.assertEqual(found["input.auto-keyboard-light"]["evidence"],
+                         ["skip: systemctl timed out after 20s (FAIL - the ALS keyboard loop runs)"])
 
 
 class NotchStripTest(unittest.TestCase):
