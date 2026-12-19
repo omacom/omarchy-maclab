@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,6 +38,17 @@ func routeReaches(s *Server) map[string]any {
 		reaches[p.pattern] = p.who
 	}
 	return reaches
+}
+
+// outOfTheLab is the pattern of each route the serial console's 410 serves.
+func outOfTheLab(s *Server) map[string]bool {
+	gone, no := map[string]bool{}, reflect.ValueOf(s.hNoConsole).Pointer()
+	for _, rt := range s.apiRoutes() {
+		if reflect.ValueOf(rt.h).Pointer() == no {
+			gone[rt.pattern] = true
+		}
+	}
+	return gone
 }
 
 // allPatterns is the pattern of every route labd serves.
@@ -97,19 +109,45 @@ var noActOnAMac = map[string]string{
 }
 
 // noActHolds is what a reason of noActOnAMac asks of each route listed
-// under it, by the reason's first words: its method, or who may reach it.
-var noActHolds = map[string]func(pattern string, reach any) bool{
-	"it only reads": func(pattern string, _ any) bool { return strings.HasPrefix(pattern, "GET ") },
-	"its reach is the whole decision": func(_ string, reach any) bool {
+// under it, by the reason's first words: its method, who may reach it, or
+// that the serial console's 410 is what serves it (gone).
+var noActHolds = map[string]func(pattern string, reach any, gone bool) bool{
+	"it only reads": func(pattern string, _ any, _ bool) bool { return strings.HasPrefix(pattern, "GET ") },
+	"its reach is the whole decision": func(_ string, reach any, _ bool) bool {
 		return reach == maintainers || reach == roles.Maintainers
 	},
-	"the Mac's own agent": func(_ string, reach any) bool {
+	"the Mac's own agent": func(_ string, reach any, _ bool) bool {
 		return reach == anyone || reach == ownMac || reach == builder || reach == invited
 	},
-	"the serial console": func(pattern string, _ any) bool {
-		return strings.HasSuffix(pattern, "/serial") || strings.HasSuffix(pattern, "/console") || strings.HasSuffix(pattern, "/console/arm")
-	},
-	"it asks nothing of a": func(pattern string, _ any) bool { return !namesAMac(pattern) },
+	"the serial console":   func(_ string, reach any, gone bool) bool { return gone && reach == team },
+	"it asks nothing of a": func(pattern string, _ any, _ bool) bool { return !namesAMac(pattern) },
+}
+
+// A reason excuses only the routes it is true of: a route that acts on a
+// Mac, listed under one to skip may, is told.
+func TestNoReasonExcusesARouteThatActsOnAMac(t *testing.T) {
+	const wipe = "POST /api/devices/{name}/wipe"
+	for _, c := range []struct {
+		reason, pattern string
+		reach           any
+		gone            bool
+	}{
+		{"it only reads", wipe, team, false},
+		{"its reach is the whole decision", wipe, team, false},
+		{"its reach is the whole decision", "GET /api/devices/{name}/wipe", scoped, false},
+		{"the Mac's own agent", wipe, team, false},
+		// Another method on the console's path is not the console's 410, and
+		// the 410 under another reach is not the route the lab closed.
+		{"the serial console", "PUT /api/devices/{name}/console", team, false},
+		{"the serial console", wipe, team, false},
+		{"the serial console", "POST /api/devices/{name}/console", maintainers, true},
+		{"it asks nothing of a", wipe, team, false},
+		{"it asks nothing of a", "POST /macs/{name}/wipe", roles.MTeamUp, false},
+	} {
+		if noActHolds[c.reason](c.pattern, c.reach, c.gone) {
+			t.Errorf("%s is excused as %q", c.pattern, c.reason)
+		}
+	}
 }
 
 // namesAMac is whether a route's pattern names a Mac of the lab.
@@ -128,10 +166,10 @@ func TestEveryRouteSaysWhatItAsksOfAMac(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { waitServer(t, s) })
-	reaches := routeReaches(s)
+	reaches, gone := routeReaches(s), outOfTheLab(s)
 	why := map[string]string{}
 	for reason, patterns := range noActOnAMac {
-		var holds func(string, any) bool
+		var holds func(string, any, bool) bool
 		for words, check := range noActHolds {
 			if strings.HasPrefix(reason, words) {
 				holds = check
@@ -147,7 +185,7 @@ func TestEveryRouteSaysWhatItAsksOfAMac(t *testing.T) {
 				t.Errorf("%s is listed twice as no act on a Mac", pattern)
 			}
 			why[pattern] = reason
-			if reach, served := reaches[pattern]; served && !holds(pattern, reach) {
+			if reach, served := reaches[pattern]; served && !holds(pattern, reach, gone[pattern]) {
 				t.Errorf("%s is listed under %q, which is not so of it", pattern, reason)
 			}
 		}
@@ -519,7 +557,11 @@ func TestEveryActHasARule(t *testing.T) {
 				if !ok {
 					continue
 				}
-				if tag, ok := sw.Tag.(*ast.SelectorExpr); !ok || tag.Sel.Name != "kind" {
+				tag, ok := sw.Tag.(*ast.SelectorExpr)
+				if !ok || tag.Sel.Name != "kind" {
+					continue
+				}
+				if of, ok := tag.X.(*ast.Ident); !ok || of.Name != "a" {
 					continue
 				}
 				for _, c := range sw.Body.List {
