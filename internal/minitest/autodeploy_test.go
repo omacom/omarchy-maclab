@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 const autoDeployLabel = "org.omarchy-mac.lab.auto-deploy"
@@ -446,4 +447,161 @@ func TestOneCallerTakesOverAnEndedHold(t *testing.T) {
 			t.Fatalf("round %d: %d callers took the hold over", round, took)
 		}
 	}
+}
+
+// A caller inside the take-over that finds no link there only tries to make
+// its own: the link another caller makes meanwhile is that caller's hold.
+func TestATakeOverThatFindsNoLinkRemovesNoneMadeMeanwhile(t *testing.T) {
+	m := newMini(t)
+	hold := m.path("usr/local/lab/auto-deploy.hold")
+	write(t, filepath.Join(filepath.Dir(hold), ".keep"), "", 0o644)
+	if err := os.Symlink(strconv.Itoa(os.Getpid()), hold); err != nil {
+		t.Fatal(err)
+	}
+	// The first look comes after the holder's link is there, the second
+	// inside the take-over.
+	a := m.holdCaller(t, "readlink", "1b 2a")
+	a.reached(t, 1)
+	os.Remove(hold) // its holder lets go
+	a.goOn(1)
+	if !a.reached(t, 2) {
+		t.Fatalf("the caller did not look inside the take-over: %s", a.result(t))
+	}
+	c := m.holdCaller(t, "", "")
+	if got := c.result(t); got != "took" {
+		t.Fatalf("the caller that came meanwhile: %s", got)
+	}
+	a.goOn(2)
+
+	if got := a.result(t); got != "refused" {
+		t.Errorf("the caller inside the take-over %s the hold too", got)
+	}
+	if pid, _ := os.Readlink(hold); pid != strconv.Itoa(c.pid()) {
+		t.Errorf("the hold names %q, not the caller that took it (%d)", pid, c.pid())
+	}
+}
+
+// A take-over folder left by a caller killed inside it: of two callers that
+// both find it old, one goes in, and the other does not take the folder the
+// first is in for an old one.
+func TestTwoCallersThatFindAnOldTakeOverGoInOneAtATime(t *testing.T) {
+	oneMakesAFolder(t)
+	m := newMini(t)
+	hold := m.path("usr/local/lab/auto-deploy.hold")
+	write(t, filepath.Join(filepath.Dir(hold), ".keep"), "", 0o644)
+	if err := os.Symlink("999999", hold); err != nil {
+		t.Fatal(err)
+	}
+	left := m.path("var/run/lab-auto-deploy.takeover")
+	if err := os.MkdirAll(left, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-3 * time.Minute)
+	if err := os.Chtimes(left, old, old); err != nil {
+		t.Fatal(err)
+	}
+	// b stops once it has found the folder old; a stops inside, before it
+	// removes the ended hold.
+	b := m.holdCaller(t, "find", "1a")
+	b.reached(t, 1)
+	a := m.holdCaller(t, "rm", "1b")
+	if !a.reached(t, 1) {
+		t.Fatalf("no caller went in: %s", a.result(t))
+	}
+	b.goOn(1)
+	got := b.result(t)
+	a.goOn(1)
+
+	if got != "refused" || a.result(t) != "took" {
+		t.Errorf("the one that waited %s the hold, the one inside %s it", got, a.result(t))
+	}
+}
+
+// holder is a caller of hold_auto_deploy that stops at the calls of one tool
+// it is told: "2b" before the second call, "1a" after the first.
+type holder struct {
+	dir  string
+	cmd  *exec.Cmd
+	exit chan struct{}
+}
+
+func (m *mini) holdCaller(t *testing.T, tool, at string) *holder {
+	t.Helper()
+	h := &holder{dir: t.TempDir(), exit: make(chan struct{})}
+	env := append([]string(nil), m.env...)
+	if tool != "" {
+		real, err := exec.LookPath(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(h.dir, "bin", tool), `#!/bin/bash
+d=$PAUSE_DIR
+c=$(( $(cat "$d/calls" 2>/dev/null || echo 0) + 1 ))
+echo "$c" > "$d/calls"
+here() { touch "$d/there.$c"; while [[ ! -e $d/go-on.$c ]]; do /bin/sleep 0.01; done; }
+case " $PAUSE_AT " in
+*" ${c}b "*) here; exec `+real+` "$@" ;;
+*" ${c}a "*) out="$(`+real+` "$@")"; s=$?; here; [[ -z $out ]] || printf '%s\n' "$out"; exit "$s" ;;
+esac
+exec `+real+` "$@"
+`, 0o755)
+		env = append(env, "PATH="+filepath.Join(h.dir, "bin")+":"+m.bin+":"+os.Getenv("PATH"))
+	}
+	env = append(env, "PAUSE_DIR="+h.dir, "PAUSE_AT="+at)
+	script := `. "$1"; if hold_auto_deploy; then r=took; else r=refused; fi
+echo "$r" > "$PAUSE_DIR/result"
+[[ $r == refused ]] || while [[ ! -e $PAUSE_DIR/end ]]; do /bin/sleep 0.05; done`
+	h.cmd = exec.Command("/bin/bash", "-c", script, "hold", filepath.Join(m.tree, "scripts", "mini", "lib.sh"))
+	h.cmd.Env = env
+	if err := h.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { h.cmd.Wait(); close(h.exit) }()
+	t.Cleanup(func() {
+		write(t, filepath.Join(h.dir, "end"), "", 0o644)
+		for i := 1; i < 9; i++ {
+			write(t, filepath.Join(h.dir, fmt.Sprintf("go-on.%d", i)), "", 0o644)
+		}
+		<-h.exit
+	})
+	return h
+}
+
+func (h *holder) pid() int { return h.cmd.Process.Pid }
+
+// reached waits until the caller stops before or after the call; false when
+// it got its answer without coming there.
+func (h *holder) reached(t *testing.T, call int) bool {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if exists(filepath.Join(h.dir, fmt.Sprintf("there.%d", call))) {
+			return true
+		}
+		if exists(filepath.Join(h.dir, "result")) {
+			return false
+		}
+	}
+	t.Fatalf("the caller neither came to call %d nor got an answer", call)
+	return false
+}
+
+func (h *holder) goOn(call int) {
+	os.WriteFile(filepath.Join(h.dir, fmt.Sprintf("go-on.%d", call)), nil, 0o644)
+}
+
+// result waits for what hold_auto_deploy answered: took or refused.
+func (h *holder) result(t *testing.T) string {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if b, err := os.ReadFile(filepath.Join(h.dir, "result")); err == nil && len(b) > 0 {
+			return strings.TrimSpace(string(b))
+		}
+		select {
+		case <-h.exit:
+			t.Fatalf("the caller ended without an answer")
+		default:
+		}
+	}
+	t.Fatal("the caller gave no answer")
+	return ""
 }

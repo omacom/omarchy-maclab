@@ -789,6 +789,28 @@ exec `+curl+` "$@"
 	}
 }
 
+// A lift of the drain that labd takes neither time is not told as done:
+// labd still starts no job, and "Agents" hears what clears it.
+func TestALiftOfTheDrainThatLabdNeverTakesIsToldSo(t *testing.T) {
+	m, o, _, old, _ := twoDeployed(t)
+	o.set(func(o *ops) { o.drain = []string{"2 1"} })
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Skip("no curl")
+	}
+	write(t, m.bin+"/curl", `#!/bin/bash
+[[ "$*" != *"-X DELETE "*"/drain" ]] || exit 7
+exec `+curl+` "$@"
+`, 0o755)
+
+	m.refused("deploy", "--wait", "0", "--rollback", old)
+
+	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], "did not go on") || strings.Contains(got[1], "jobs start again") ||
+		!strings.Contains(got[1], "labd did not take the lift of the drain: it starts no job until it restarts") || !strings.Contains(got[1], "kickstart -k system/"+labdLabel) {
+		t.Errorf("\"Agents\" was told %q", got)
+	}
+}
+
 // A lift of the drain that a stop cuts off on its way is done again before
 // the Deploy ends: labd is not left starting no job.
 func TestALiftOfTheDrainThatAStopCutsOffIsDoneAgain(t *testing.T) {

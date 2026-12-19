@@ -197,12 +197,12 @@ first_half_ended() {
   trap '' HUP INT TERM
   (( DRAINING && ! RESTARTING )) || return 0
   lift_drain
-  tell "Maintenance run on the mini stopped before its restart (exit $status): the mini was not restarted, and jobs start again.${REPORT:+ The report is $REPORT on the mini.}"
+  tell "Maintenance run on the mini stopped before its restart (exit $status): the mini was not restarted$(jobs_again).${REPORT:+ The report is $REPORT on the mini.}"
 }
 
 stopped_early() {
   lift_drain
-  tell "Maintenance run on the mini stopped: $1. The mini was not restarted, and jobs start again."
+  tell "Maintenance run on the mini stopped: $1. The mini was not restarted$(jobs_again)."
   fail "$1"
 }
 
@@ -260,7 +260,7 @@ first_half() {
   trap 'exit 129' HUP
   trap 'exit 130' INT TERM
   if ! drain_jobs "$wait"; then
-    tell "Maintenance run on the mini did not go on: $NOT_DRAINED. Nothing was changed, and jobs start again."
+    tell "Maintenance run on the mini did not go on: $NOT_DRAINED. Nothing was changed$(jobs_again)."
     fail "$NOT_DRAINED. Nothing was changed"
   fi
 
