@@ -1054,11 +1054,11 @@ func TestBrowserFlagsIncludeMockKeychain(t *testing.T) {
 	}
 }
 
-// A tool cancelled just as it starts a program of its own is stopped with
-// it, however the kill and the start fall: macOS signals the processes of a
+// A tool cancelled just as it starts a program of its own does not hold the
+// run, however the kill and the start fall: macOS signals the processes of a
 // group as they are at that moment, and one being started then would live
 // on and hold the tool's output open until it ended.
-func TestACancelledToolStopsWhatItWasStarting(t *testing.T) {
+func TestACancelledToolDoesNotWaitForWhatItWasStarting(t *testing.T) {
 	dir := t.TempDir()
 	tool, log := filepath.Join(dir, "tool"), filepath.Join(dir, "log")
 	if err := os.WriteFile(tool, []byte("#!/bin/sh\necho started >> \"$1\"\nsleep 30\n"), 0o755); err != nil {
@@ -1068,19 +1068,25 @@ func TestACancelledToolStopsWhatItWasStarting(t *testing.T) {
 	for i := range 40 {
 		os.Remove(log)
 		ctx, cancel := context.WithCancel(context.Background())
+		seen := make(chan bool)
 		go func() {
-			for {
+			for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
 				if b, _ := os.ReadFile(log); len(b) > 0 {
 					cancel()
+					seen <- true
 					return
 				}
-				time.Sleep(time.Millisecond)
 			}
+			seen <- false
 		}()
 		start := time.Now()
-		s.tool(ctx, time.Minute, tool, log)
+		_, _, err := s.tool(ctx, time.Minute, tool, log)
+		d := time.Since(start)
 		cancel()
-		if d := time.Since(start); d > 5*time.Second {
+		if !<-seen || err == nil {
+			t.Fatalf("cancel %d: the tool was not seen started and stopped: %v", i, err)
+		}
+		if d > 5*time.Second {
 			t.Fatalf("cancel %d: the tool held the run %v", i, d.Round(time.Second))
 		}
 	}
