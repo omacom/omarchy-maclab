@@ -10,11 +10,13 @@ import (
 	"context"
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -43,6 +45,7 @@ func main() {
 	home, _ := os.UserHomeDir()
 	listen := flag.String("listen", envOr("MACLAB_LISTEN", "127.0.0.1:7770"), "the loopback port, for callers on this machine (the Builder, the Out-of-band controller's client side, break-glass): it believes nothing a caller forwards, and labd listens on no other network address")
 	socket := flag.String("socket", "", "the tunnel's Unix socket, which cloudflared dials: made for the account labd runs as alone, and the only place the edge's CF-Connecting-IP and forwarded headers are believed (needs --public-url)")
+	webSocket := flag.String("web-socket", "", "the web's Unix socket, which the lab's web dials: made for the account labd runs as and for the group of the folder it is in, which the mini's set-up makes the web's. The only place the web's X-Lab-Client-IP is believed, and a request on it is one for the Lab address (needs --public-url). While its folder is not there, labd opens none and serves without it")
 	publicURL := flag.String("public-url", "", "the Lab address people and Macs reach labd at, e.g. https://lab.omarchy-mac.org: every link labd builds names it, and through the tunnel labd answers to no other name but --alias")
 	alias := flag.String("alias", "", "the Alias, e.g. maclab.omarchy.org: the one other name the tunnel carries. A page request on it gets a 308 to the same path at the Lab address; anything under /api/ is refused")
 	preview := flag.Bool("preview", false, "the lab is in Preview: answering at the Lab address, closed, before it opens. Every answer tells crawlers not to index it")
@@ -118,6 +121,9 @@ func main() {
 	if *socket != "" && pub == nil {
 		log.Fatal("--socket needs --public-url: through the tunnel labd answers to its Lab address")
 	}
+	if *webSocket != "" && pub == nil {
+		log.Fatal("--web-socket needs --public-url: what the lab's web asks labd, it asks for the Lab address")
+	}
 	if *githubURL != "" && *socket != "" {
 		log.Fatal("--github-url is for a lab under development: a labd behind the tunnel (--socket) signs people in with GitHub itself")
 	}
@@ -133,12 +139,15 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	lc := server.ListenConfig{Addr: *listen, Socket: *socket}
+	lc := server.ListenConfig{Addr: *listen, Socket: *socket, WebSocket: *webSocket}
 	if err := lc.Check(); err != nil {
 		log.Fatal(err)
 	}
 	if *opsSocket != "" && *opsSocket == *socket {
 		log.Fatal("--ops-socket and --socket are two sockets: what comes through the tunnel's is from the internet")
+	}
+	if *opsSocket != "" && *opsSocket == *webSocket {
+		log.Fatal("--ops-socket and --web-socket are two sockets: the ops socket is for the account labd runs as alone")
 	}
 	watch := &server.Watch{Marks: *opsMarks}
 	if *opsScripts != "" {
@@ -206,6 +215,10 @@ func main() {
 	if *socket != "" {
 		where += " and the tunnel's socket " + *socket
 	}
+	web := slices.ContainsFunc(lns[1:], func(ln net.Listener) bool { return ln.Addr().String() == *webSocket })
+	if web {
+		where += " and the web's socket " + *webSocket
+	}
 	switch {
 	case pub != nil && s.Preview():
 		log.Printf("labd listening on %s, served as %s, in Preview, data in %s", where, pub, *data)
@@ -230,6 +243,9 @@ func main() {
 	}
 	if sender == nil {
 		log.Printf("no Signal sender (--signal-socket): lines for the Lab group and \"Agents\" are recorded and not posted")
+	}
+	if *webSocket != "" && !web {
+		log.Printf("no web's socket: its folder %s is not there. The mini's set-up makes it when the mini is set up for the web; until then labd serves without one", filepath.Dir(*webSocket))
 	}
 	if err := server.Serve(hs, lns...); err != http.ErrServerClosed {
 		log.Fatal(err)
