@@ -1,8 +1,8 @@
 {
   "name": "omarchy-maclab",
   "private": true,
-  "packageManager": "pnpm@11.29.1+sha512.c13adfdbf6ba9addb9714ca4dc9538819d49c16ed3f142ff1d509c259df825378f6884aa6c673b0c67ded5d08e7ca5e052393a4d638f72ef3981472989836c73",
   "scripts": {
     "docs": "echo 'The docs pages of docs/site: http://127.0.0.1:3000/docs' && NEXT_TELEMETRY_DISABLED=1 pnpm --filter web exec next dev --hostname 127.0.0.1 --port 3000"
-  }
+  },
+  "packageManager": "pnpm@11.29.1+sha512.c13adfdbf6ba9addb9714ca4dc9538819d49c16ed3f142ff1d509c259df825378f6884aa6c673b0c67ded5d08e7ca5e052393a4d638f72ef3981472989836c73"
 }
