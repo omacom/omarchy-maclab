@@ -599,13 +599,22 @@ func TestARollbackCutOffOnItsWayBackLeavesThingsAsTheyWere(t *testing.T) {
 
 // A stop that comes between the two databases' going back, on the way back
 // over a release that says "No way back.", does not leave one of each: both
-// are as that release had them, and it runs again.
+// are as that release had them, and it runs again. No more does a terminal
+// that closes there.
 func TestAStopBetweenTheDatabasesGoingBackLeavesBothAsTheyWere(t *testing.T) {
-	m, o, _, old, mark := marked(t)
-	m.sql("reports.db", "INSERT INTO seen VALUES('after')")
-	m.unwell(old)
-	// The copies this Deploy made are renamed back, labd.db first.
-	write(t, m.bin+"/as-lab", `#!/bin/bash
+	for _, c := range []struct {
+		name string
+		cut  func(*mini, ...string) (string, int)
+	}{
+		{"a stop", (*mini).stoppedThere},
+		{"its terminal closes", (*mini).leftThere},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m, o, _, old, mark := marked(t)
+			m.sql("reports.db", "INSERT INTO seen VALUES('after')")
+			m.unwell(old)
+			// The copies this Deploy made are renamed back, labd.db first.
+			write(t, m.bin+"/as-lab", `#!/bin/bash
 echo "as-lab $*" >> "$STUB_LOG"
 if [[ "$*" == *" into-place "*"/before-deploy/`+old+`/labd.db "* ]]; then
   `+waitsThere+`
@@ -613,21 +622,23 @@ fi
 exec "$@"
 `, 0o755)
 
-	out, code := m.stoppedThere("--rollback", old)
+			out, code := c.cut(m, "--rollback", old)
 
-	if code != 1 || m.current() != mark || !m.loaded() {
-		t.Fatalf("exit %d; the mini runs %q (loaded %v), not %s\n%s", code, m.current(), m.loaded(), mark, out)
-	}
-	for _, db := range []string{"labd.db", "reports.db"} {
-		if got := m.sql(db, "SELECT group_concat(what, ', ') FROM seen"); got != "before, after" {
-			t.Errorf("%s holds %q, want what %s had\n%s", db, got, mark, out)
-		}
-	}
-	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], mark+" is back and answers. The databases are as "+mark+" had them.") {
-		t.Errorf("\"Agents\" was told %q\n%s", got, out)
-	}
-	if exists(m.path("usr/local/lab/.deploying")) {
-		t.Error("the Deploy's lock was left behind")
+			if code != 1 || m.current() != mark || !m.loaded() {
+				t.Fatalf("exit %d; the mini runs %q (loaded %v), not %s\n%s", code, m.current(), m.loaded(), mark, out)
+			}
+			for _, db := range []string{"labd.db", "reports.db"} {
+				if got := m.sql(db, "SELECT group_concat(what, ', ') FROM seen"); got != "before, after" {
+					t.Errorf("%s holds %q, want what %s had\n%s", db, got, mark, out)
+				}
+			}
+			if got := o.told(); len(got) != 2 || !strings.Contains(got[1], mark+" is back and answers. The databases are as "+mark+" had them.") {
+				t.Errorf("\"Agents\" was told %q\n%s", got, out)
+			}
+			if exists(m.path("usr/local/lab/.deploying")) {
+				t.Error("the Deploy's lock was left behind")
+			}
+		})
 	}
 }
 
@@ -710,36 +721,37 @@ func TestARollbackThatFailsLeavesTheEarlierBuildTheFirstToGo(t *testing.T) {
 	}
 }
 
-// A lift of the drain that did not reach labd, as one cut off on its way,
-// is tried again before the Deploy ends: labd is not left starting no job.
-func TestALiftOfTheDrainThatDidNotReachLabdIsTriedAgain(t *testing.T) {
+// A lift of the drain that a stop cuts off on its way is done again before
+// the Deploy ends: labd is not left starting no job.
+func TestALiftOfTheDrainThatAStopCutsOffIsDoneAgain(t *testing.T) {
 	m, o, _, old, next := twoDeployed(t)
 	o.set(func(o *ops) { o.drain = []string{"2 1"} })
 	curl, err := exec.LookPath("curl")
 	if err != nil {
 		t.Skip("no curl")
 	}
+	// The first lift never reaches labd, as one the stop ended as well.
 	write(t, m.bin+"/curl", `#!/bin/bash
-if [[ "$*" == *"-X DELETE "*"/drain" && ! -f $STUB_STATE/lift-cut-off ]]; then
-  touch "$STUB_STATE/lift-cut-off"
+if [[ "$*" == *"-X DELETE "*"/drain" && ! -e $STUB_STATE/there ]]; then
+  `+waitsThere+`
   exit 7
 fi
 exec `+curl+` "$@"
 `, 0o755)
 
-	out := m.refused("deploy", "--wait", "0", "--rollback", old)
+	out, code := m.stoppedThere("--wait", "0", "--rollback", old)
 
-	if !exists(filepath.Join(filepath.Dir(m.root), "state", "lift-cut-off")) {
-		t.Fatalf("the drain was never lifted\n%s", out)
+	if code != 143 || m.current() != next || !m.loaded() {
+		t.Fatalf("exit %d; the mini runs %q (loaded %v)\n%s", code, m.current(), m.loaded(), out)
 	}
-	if n := strings.Count(m.calls(), "ops DELETE /drain"); n != 1 {
-		t.Errorf("labd took the lift of the drain %d times, want once\n%s", n, m.calls())
+	if !strings.Contains(m.calls(), "ops DELETE /drain") {
+		t.Errorf("labd never took the lift of the drain\n%s", m.calls())
 	}
-	if m.current() != next || !m.loaded() {
-		t.Errorf("the mini runs %q (loaded %v)\n%s", m.current(), m.loaded(), out)
-	}
-	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], "did not go on") {
+	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], "stopped before anything was switched") {
 		t.Errorf("\"Agents\" was told %q", got)
+	}
+	if exists(m.path("usr/local/lab/.deploying")) {
+		t.Error("the Deploy's lock was left behind")
 	}
 }
 
@@ -750,6 +762,40 @@ func TestARollbackWhoseTerminalClosesLeavesThingsAsTheyWere(t *testing.T) {
 	m.onSwitch(old, waitsThere)
 
 	out, code := m.leftThere("--rollback", old)
+
+	if code == 0 || m.current() != next || !m.loaded() {
+		t.Fatalf("exit %d; the mini runs %q (loaded %v), not %s\n%s", code, m.current(), m.loaded(), next, out)
+	}
+	if !reflect.DeepEqual(m.builds(), []string{old, next}) {
+		t.Errorf("builds kept: %v", m.builds())
+	}
+	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], next+" is back and answers") {
+		t.Errorf("\"Agents\" was told %q\n%s", got, out)
+	}
+	if holds := m.holds(); !strings.Contains(holds, noHold) {
+		t.Errorf("the holds after it:\n%s", holds)
+	}
+	if exists(m.path("usr/local/lab/.deploying")) {
+		t.Error("the Deploy's lock was left behind")
+	}
+}
+
+// Going back that says what it does into a pipe, as over ssh with no
+// terminal, is not ended where it stands when the pipe closes, with labd
+// stopped and its lock left to refuse every Deploy after: it leaves things
+// as they were then too.
+func TestARollbackNobodyReadsAnyMoreLeavesThingsAsTheyWere(t *testing.T) {
+	m, o, _, old, next := twoDeployed(t)
+	// labd is stopped by then, and each database's copy is said next.
+	write(t, m.bin+"/as-lab", `#!/bin/bash
+echo "as-lab $*" >> "$STUB_LOG"
+if [[ "$*" == "rm -rf "*"/before-deploy/`+old+`" ]]; then
+  `+waitsThere+`
+fi
+exec "$@"
+`, 0o755)
+
+	out, code := m.unreadThere("--rollback", old)
 
 	if code == 0 || m.current() != next || !m.loaded() {
 		t.Fatalf("exit %d; the mini runs %q (loaded %v), not %s\n%s", code, m.current(), m.loaded(), next, out)

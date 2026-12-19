@@ -507,6 +507,35 @@ func TestTheMaintenanceRunStopsWhenHomebrewOrTheSetUpFails(t *testing.T) {
 	}
 }
 
+// A lift of the drain that labd does not take leaves the run's way out as
+// it was: "Agents" is told once that the run stopped.
+func TestARunWhoseLiftOfTheDrainFailsTellsAgentsOnce(t *testing.T) {
+	t.Parallel()
+	r := maintained(t)
+	r.newer("cloudflared", "2.0", "")
+	write(t, r.path("opt/homebrew/upgrade.fails"), "", 0o644)
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Skip("no curl")
+	}
+	write(t, r.bin+"/curl", `#!/bin/bash
+if [[ "$*" == *"-X DELETE "*"/drain" && ! -e $STUB_STATE/lift-failed ]]; then
+  touch "$STUB_STATE/lift-failed"
+  exit 7
+fi
+exec `+curl+` "$@"
+`, 0o755)
+
+	out := r.stopped()
+
+	if !exists(filepath.Join(filepath.Dir(r.root), "state", "lift-failed")) {
+		t.Fatalf("the drain was never lifted\n%s", out)
+	}
+	if got := r.ops.told(); len(got) != 2 || !strings.Contains(got[1], "stopped: Homebrew could not upgrade") {
+		t.Errorf("\"Agents\" was told %q", got)
+	}
+}
+
 func TestTheMaintenanceRunRefusesBeforeItTellsAnyone(t *testing.T) {
 	t.Parallel()
 	r := maintained(t)

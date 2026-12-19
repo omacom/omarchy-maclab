@@ -216,15 +216,32 @@ exec /bin/ls "$@"
 // status.
 func (m *mini) leftThere(args ...string) (string, int) {
 	m.t.Helper()
+	return m.unheardThere(true, args...)
+}
+
+// unreadThere is leftThere for a Deploy that says what it does into a pipe,
+// as one run over ssh with no terminal is, or one whose words another
+// program reads: the reader ends, and nothing tells the Deploy but the
+// signal its next write into the pipe brings.
+func (m *mini) unreadThere(args ...string) (string, int) {
+	m.t.Helper()
+	return m.unheardThere(false, args...)
+}
+
+func (m *mini) unheardThere(terminal bool, args ...string) (string, int) {
+	m.t.Helper()
 	state := filepath.Join(filepath.Dir(m.root), "state")
 	r, w, err := os.Pipe()
 	if err != nil {
 		m.t.Fatal(err)
 	}
-	// With SIGPIPE ignored from its start, a write with nobody to read it
-	// fails as one to a terminal that is gone does: with an error, and no
-	// signal.
-	cmd := exec.Command("/bin/sh", append([]string{"-c", `trap '' PIPE; exec "$0" "$@"`, filepath.Join(m.tree, "scripts", "mini", "deploy")}, args...)...)
+	cmd := exec.Command(filepath.Join(m.tree, "scripts", "mini", "deploy"), args...)
+	if terminal {
+		// With SIGPIPE ignored from its start, a write with nobody to read
+		// it fails as one to a terminal that is gone does: with an error,
+		// and no signal.
+		cmd = exec.Command("/bin/sh", append([]string{"-c", `trap '' PIPE; exec "$0" "$@"`, cmd.Path}, args...)...)
+	}
 	cmd.Env = m.env
 	cmd.Dir = filepath.Dir(m.tree)
 	cmd.Stdout, cmd.Stderr = w, w
@@ -248,7 +265,9 @@ func (m *mini) leftThere(args ...string) (string, int) {
 	}
 	r.Close()
 	<-copied
-	cmd.Process.Signal(syscall.SIGHUP)
+	if terminal {
+		cmd.Process.Signal(syscall.SIGHUP)
+	}
 	write(m.t, filepath.Join(state, "go-on"), "", 0o644)
 	cmd.Wait()
 	return out.String(), cmd.ProcessState.ExitCode()
@@ -304,6 +323,49 @@ exec /bin/mv "$@"
 	out, code := m.leftThere("--from", r.from(bad), bad)
 
 	if code != 1 || m.current() != good || !m.loaded() {
+		t.Fatalf("exit %d; the mini runs %q (loaded %v), not %s\n%s", code, m.current(), m.loaded(), good, out)
+	}
+	if !reflect.DeepEqual(m.builds(), []string{good}) {
+		t.Errorf("builds kept: %v", m.builds())
+	}
+	got := o.told()
+	if len(got) != 2 || !strings.Contains(got[1], "failed its check: "+good+" is back and answers") || !strings.Contains(got[1], bad+" is held") {
+		t.Errorf("\"Agents\" was told %q\n%s", got, out)
+	}
+	if holds := m.holds(); !strings.Contains(holds, bad+" is held") {
+		t.Errorf("the holds after it:\n%s", holds)
+	}
+	if exists(m.path("usr/local/lab/.deploying")) {
+		t.Error("the Deploy's lock was left behind")
+	}
+}
+
+// A release that fails its check is held though nobody reads what the
+// Deploy says any more: the check's first word of why goes into a closed
+// pipe, and the hold is not lost with it.
+func TestAReleaseThatFailsItsCheckIsHeldThoughNobodyReadsTheDeploy(t *testing.T) {
+	m, k, r := deployed(t)
+	o := m.ops()
+	good, bad := "v0.2.0", "v0.2.1"
+	bundle(t, k, filepath.Join(r.dir, good), good, true)
+	bundle(t, k, filepath.Join(r.dir, bad), bad, false)
+	m.ok("deploy", "--from", r.from(good), good)
+	o.set(func(o *ops) { o.lines = nil })
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Skip("no curl")
+	}
+	// The check asks labd how it is, and says nothing until it knows.
+	write(t, m.bin+"/curl", `#!/bin/bash
+if [[ "$*" == *"-A lab-deploy "*"/healthz" ]]; then
+  `+waitsThere+`
+fi
+exec `+curl+` "$@"
+`, 0o755)
+
+	out, code := m.unreadThere("--from", r.from(bad), bad)
+
+	if code == 0 || m.current() != good || !m.loaded() {
 		t.Fatalf("exit %d; the mini runs %q (loaded %v), not %s\n%s", code, m.current(), m.loaded(), good, out)
 	}
 	if !reflect.DeepEqual(m.builds(), []string{good}) {

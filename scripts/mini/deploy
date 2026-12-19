@@ -159,15 +159,19 @@ lost=""
 # How the Deploy ended, for "Agents", when it goes the way back.
 ended="failed its check"
 
+# unheard_is_lost: from here on, what the Deploy says is lost with a terminal
+# or a pipe that is gone, and no more than that. Until then the first thing
+# it cannot say cuts it off, as a stop does.
+UNHEARD_IS_LOST=0
+unheard_is_lost() {
+  UNHEARD_IS_LOST=1
+  echo -n 2>/dev/null || gone
+}
 # to_the_end: from here on the Deploy runs to its end. A stop is not heeded,
-# and what it says is lost with a terminal or a pipe that is gone, and no
-# more than that: under set -e a write that failed would end the Deploy
-# where it stood, half-way.
-TO_THE_END=0
+# and nothing it cannot say ends it where it stands, half-way.
 to_the_end() {
   trap '' HUP INT TERM PIPE
-  TO_THE_END=1
-  echo -n 2>/dev/null || gone
+  unheard_is_lost
 }
 # gone: what the Deploy says goes nowhere from here on. The bash of macOS
 # keeps what it could not write and sends it with the output of what it
@@ -177,10 +181,10 @@ gone() {
   echo -n
 }
 say() {
-  if (( TO_THE_END )); then
+  if (( UNHEARD_IS_LOST )); then
     echo "$ME: $*" 2>/dev/null || gone
   else
-    echo "$ME: $*"
+    echo "$ME: $*" || exit 141
   fi
 }
 # shellcheck disable=SC2317,SC2329
@@ -223,11 +227,16 @@ trap cleanup EXIT
 # A Deploy cut off (the owner's terminal closes, Ctrl-C, a kill) exits
 # through cleanup by a trap of its own: left to bash, a signal taken while it
 # waits on a command around the switch can end it with no EXIT trap run, and
-# cleanup read the last command's 0 as the status.
+# cleanup read the last command's 0 as the status. A pipe it says into that
+# nobody reads any more (ssh with no terminal that drops, a reader that
+# ends) cuts it off as well, at the next thing it says, and say sees to
+# that: the signal such a write brings is not taken, since it ends a bash
+# newer than the one of macOS where it stands, with no EXIT trap run.
 cut_off_ends_it() {
   trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  trap '' PIPE
 }
 cut_off_ends_it
 
@@ -732,6 +741,9 @@ if (( going_back )); then
   lost=" $previous says \"No way back.\": the databases are as they were before $previous, and what arrived since is lost."
 fi
 switch_to "$tag"
+# The check's first word of why a release failed would cut the Deploy off
+# before the release is noted as unwell, and it would not be held.
+unheard_is_lost
 if verify; then
   # The Deploy is done but for its last steps.
   to_the_end
