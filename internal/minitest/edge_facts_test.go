@@ -154,13 +154,23 @@ func TestEdgeFactsNamesLabdsSocketForTheWeb(t *testing.T) {
 		said("missing", "with a symbolic link at /"+at)
 		os.Remove(m.path(at))
 
-		// The folder above the socket's own, and nothing in it: labd finds
-		// no folder for its socket and opens none.
+		// The folder above the socket's own, as the set-up makes it, and
+		// nothing in it: labd finds no folder for its socket and opens none.
 		if err := os.MkdirAll(m.path("var/lab-web"), 0o755); err != nil {
 			t.Fatal(err)
 		}
+		m.give("var/lab-web", 0o755, os.Getgid())
 		said("none", "with /var/lab-web and no folder for the socket in it")
 	}
+
+	// /var/lab-web is there and not as the set-up makes it: labd, which is
+	// not root, may not get to look in it, and does not start then.
+	for _, mode := range []os.FileMode{0o700, 0o750, 0o775} {
+		m.give("var/lab-web", mode, os.Getgid())
+		said("open", "with no folder for the socket in a /var/lab-web at "+mode.String())
+	}
+	m.give("var/lab-web", 0o755, os.Getgid())
+	said("none", "with /var/lab-web as the set-up makes it and no folder for the socket in it")
 
 	// Set up for the web, and labd has not opened its socket there.
 	m.webFolders(web)

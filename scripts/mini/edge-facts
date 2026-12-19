@@ -72,7 +72,8 @@ web_socket() {
   local shared="$LAB_OWNER:$WEB_GROUP" lab_s="$LAB_OWNER:" d
   # labd opens no socket for the web while its folder is not there, and
   # does not start with anything else in the way: a file or a link where
-  # one of the folders goes is not a mini left as it was.
+  # one of the folders goes is not a mini left as it was, and neither is a
+  # /var/lab-web that labd, which is not root, may not get to look in.
   for d in "$LAB_WEB" "$folder"; do
     if [[ ! -e $d && ! -L $d ]]; then
       echo none
@@ -80,12 +81,13 @@ web_socket() {
     elif [[ -L $d || ! -d $d ]]; then
       echo missing
       return
+    elif [[ $d == "$LAB_WEB" && "$(looks "$d")" != "$root_s" ]]; then
+      echo open
+      return
     fi
   done
   if [[ -L $WEB_LABD_SOCKET || ! -S $WEB_LABD_SOCKET ]]; then
     echo missing
-  elif [[ "$(looks "$LAB_WEB")" != "$root_s" ]]; then
-    echo open
   else
     case "$(looks "$folder")|$(looks "$WEB_LABD_SOCKET")" in
       "drwxr-x--- $shared|srw-rw---- $shared") echo ok ;;
