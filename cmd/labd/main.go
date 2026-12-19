@@ -52,6 +52,8 @@ func main() {
 	signIn := flag.String("sign-in", "", "the folder with the lab's sign-in configuration: github-client-id and github-client-secret (the OAuth app; the secret readable by labd's account alone) and admins (the Admins' GitHub account ids, one a line). Without the app's two files sign-in is off")
 	machineIDKey := flag.String("machine-id-key", "", "the file with the machine-id key, which tells one Mac's reports from another's: 64 bytes as 128 hex digits, readable by labd's account alone. Without the file labd takes no reports")
 	githubURL := flag.String("github-url", "", "a stand-in for GitHub on this machine, for a lab under development, e.g. http://127.0.0.1:7791 (tools/fake-github): a loopback address only, and never beside --socket")
+	docs := flag.String("docs", "", "the folder the docs pages are published in, which the lab's web reads, e.g. /var/lab-web/docs: the docs hook (POST /api/docs/hook) and lab docs sync put each commit's docs/site/ there. While it is not there, they fetch nothing and say so in the log")
+	docsSecret := flag.String("docs-hook-secret", "", "the file with the docs hook's secret, the one GitHub's webhook signs each delivery with: readable by labd's account alone. With none, every delivery is refused")
 	data := flag.String("data", filepath.Join(home, ".local/share/maclab"), "data directory")
 	ntfy := flag.String("ntfy", os.Getenv("MACLAB_NTFY"), "the notice server's address, https://ntfy.sh: each Volunteer's Mac has its own topic there, which labd keeps, and a Notice goes only to it. No topic here: a topic is a secret, and labd posts nothing else")
 	notifyCmd := flag.String("notify-cmd", os.Getenv("MACLAB_NOTIFY_CMD"), `shell command run per notification with $MACLAB_TITLE/$MACLAB_BODY, e.g. 'notify-send "$MACLAB_TITLE" "$MACLAB_BODY"'`)
@@ -171,7 +173,12 @@ func main() {
 	defer stop()
 	// The Join command downloads the lab-agent built alongside labd.
 	exe, _ := os.Executable()
-	s, err := server.New(ctx, server.Config{DataDir: *data, Clock: labClock(),
+	// The docs hook asks GitHub, or the stand-in for it under --github-url.
+	docsConfig := server.DocsConfig{Dir: *docs, Secret: *docsSecret}
+	if app != nil {
+		docsConfig.API = app.APIURL
+	}
+	s, err := server.New(ctx, server.Config{DataDir: *data, Clock: labClock(), Docs: docsConfig,
 		PublicURL: pub, Alias: *alias, Preview: *preview, Release: version, GitHub: app, Admins: admins, OOB: controller, MachineIDKey: idKey, Signal: sender, SignalDir: *signalDir, Watch: watch,
 		OMT: *omt, OMTPublish: *omtPublish, OMTEvery: *omtEvery,
 		BootTimeout: *bootTimeout, OfflineAfter: *offlineAfter, AliveWindow: *aliveWindow, QuietGrace: *quietGrace, StageTimeout: *stageTimeout, WatchdogOpenTimeout: *watchdogOpenTimeout, RebootWarning: *rebootWarning, NtfyURL: *ntfy, NotifyCmd: *notifyCmd,

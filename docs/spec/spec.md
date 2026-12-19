@@ -256,6 +256,10 @@ A job that ran under a Lease is never retried by labd itself. Jobs others queued
 
 ("The front door"; "Out-of-band wiring"; ADR 0007)
 
+### The docs pages
+
+From the plan's step 1.5 (`docs/plans/lab-web.md`) labd fetches the docs pages, `docs/site/` of this repository, when a change merges into main, with no Lab release: GitHub's webhook calls `POST /api/docs/hook` through the tunnel. Before anything else labd checks the delivery's HMAC-SHA256 signature under the webhook's secret, a file only labd's account reads, then the exact repository and `refs/heads/main`, then that its delivery id was never taken before (kept 7 days in `labd.db`); with no secret it refuses every delivery. It answers at once and fetches the commit's tarball in the background, one fetch at a time, and publishes only forward: just before the swap GitHub's compare must say the commit is ahead of the one published. Extraction is bounded: only `docs/site/`, regular files and folders, no link and no `..`, at most 20 MB and 2,000 files, or the tarball is refused whole. Each set goes to `/var/lab-web/docs/<commit>/`, which labd writes and the web's group reads, and the link `current` is swapped to it in one step; the last 5 are kept. While that folder is not there labd says so in its log and fetches nothing. `lab docs sync` does the same for main as it is now, for an Admin. (ADR 0007)
+
 ### Stores
 
 - Two SQLite files in one process, WAL, `fullfsync`, a read pool and numbered migrations; no atomic commit across the two. In the port: the old site's row lock becomes a write transaction or upsert, timestamps are integer microseconds, ids are `AUTOINCREMENT`; its four JSON queries run unchanged. ("SQLite consolidation and replication")
@@ -644,6 +648,7 @@ A first sign-in makes the lab know the person; it gives no browser session, no L
 | `compare done <job>`, `compare publish <job>`, `compare show <job>` | added | a person at the Mac is done; publish the report; print it |
 | `bench mirror` | added | downloads every Benchmark set's files, checks each sha256 and stores them in the artifact store; Maintainers only (Performance) |
 | `perf rerun <mac> <release>` | added | runs a Performance run again, its result replacing the last; a Maintainer or the Mac's Lease holder (Performance) |
+| `docs sync` | added | publishes the docs pages of main now, as the docs hook does when a change merges (section 5, "The docs pages"); Admins only, no MCP tool |
 | every command | changed | names itself in `User-Agent`; meets the minimum release; says "Omarchy Mac Lab"; while Dark says it cannot be reached and that no reset is possible until it returns; never prints an error page |
 | `login` | changed | as above; the Blocked sentence; an expired token gets a line naming the person's own page; at the Alias it fails plainly and stores nothing |
 | `exec` | changed | answered as a stream; never sent again after a cut; no serial path; needs the caller's own Lease; kept in the Exec record, its text for 12 months, and the help says never to put a secret in one |

@@ -6,6 +6,11 @@
 //	go run ./tools/fake-github --files /tmp/lab/sign-in --user ada:1001 --user grace:1002
 //	labd --sign-in /tmp/lab/sign-in --github-url http://127.0.0.1:7791 ...
 //
+// --docs-site makes a commit of this repository on the stand-in's main whose
+// tarball holds the folder as docs/site/, for labd's docs hook and lab docs
+// sync to fetch: repeated, each commit follows the one before, and main is
+// at the last. Each commit's id is logged.
+//
 // --files writes the two files labd's --sign-in reads for the OAuth app
 // (github-client-id, github-client-secret); the admins file beside them is
 // yours to write, one account id a line. It is not GitHub and signs anyone in
@@ -14,8 +19,12 @@
 package main
 
 import (
+	"archive/tar"
+	"crypto/sha1"
+	"encoding/hex"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -28,6 +37,45 @@ import (
 
 	"github.com/omacom/omarchy-maclab/internal/githubtest"
 )
+
+type folders []string
+
+func (f *folders) String() string     { return strings.Join(*f, ",") }
+func (f *folders) Set(v string) error { *f = append(*f, v); return nil }
+
+// docsCommit makes a commit whose tarball holds the regular files of dir
+// as docs/site/, following parent.
+func docsCommit(g *githubtest.Server, n int, dir, parent string) (string, error) {
+	sum := sha1.Sum(fmt.Appendf(nil, "fake-github docs commit %d of %s", n, dir))
+	sha := hex.EncodeToString(sum[:])
+	entries := []githubtest.TarEntry{{Name: "docs/", Type: tar.TypeDir}, {Name: "docs/site/", Type: tar.TypeDir}}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || path == dir {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, path)
+		switch {
+		case d.IsDir():
+			entries = append(entries, githubtest.TarEntry{Name: "docs/site/" + filepath.ToSlash(rel) + "/", Type: tar.TypeDir})
+		case d.Type().IsRegular():
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			entries = append(entries, githubtest.TarEntry{Name: "docs/site/" + filepath.ToSlash(rel), Body: string(b), Size: int64(len(b))})
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	var parents []string
+	if parent != "" {
+		parents = []string{parent}
+	}
+	g.AddCommit(sha, githubtest.Tar("omacom-omarchy-maclab-"+sha[:7], sha, entries...), parents...)
+	return sha, nil
+}
 
 type users []githubtest.User
 
@@ -48,6 +96,8 @@ func main() {
 	files := flag.String("files", "", "a folder to write github-client-id and github-client-secret into, for labd --sign-in")
 	var us users
 	flag.Var(&us, "user", "an account as handle:account-id; repeat for more (default ada:1001)")
+	var sites folders
+	flag.Var(&sites, "docs-site", "a folder of docs pages, made a commit on main as docs/site/; repeat for more, each following the one before")
 	flag.Parse()
 	if len(us) == 0 {
 		us = users{{ID: 1001, Login: "ada"}}
@@ -59,6 +109,18 @@ func main() {
 	g := githubtest.New("fake-client-id", "fake-client-secret")
 	for _, u := range us {
 		g.AddUser(u.ID, u.Login)
+	}
+	main := ""
+	for i, dir := range sites {
+		sha, err := docsCommit(g, i, dir, main)
+		if err != nil {
+			log.Fatal(err)
+		}
+		main = sha
+		log.Printf("commit %s: %s as docs/site/", sha, dir)
+	}
+	if main != "" {
+		g.SetBranch("main", main)
 	}
 	if *files != "" {
 		if err := os.MkdirAll(*files, 0o700); err != nil {

@@ -3,7 +3,9 @@
 // GET /user, GET /users/{handle}, which says whose a handle is, GET
 // /user/{id}, which says an account's handle now, and what a
 // Mac sign-in needs: the device flow omarchy-m-test runs (a code to type,
-// then the token), and the app's own check and revocation of a token. Tests
+// then the token), and the app's own check and revocation of a token; and
+// of this repository, what the docs hook asks: a commit's tarball, how two
+// commits compare and where a branch is (repo.go). Tests
 // sign people in against it, and tools/fake-github serves it on a loopback
 // port for a labd under development. It knows the accounts it was given and
 // nothing else, and it signs anyone in as any of them: it must never stand
@@ -64,6 +66,10 @@ type Server struct {
 	asked     []url.Values
 	looked    []string
 	broken    int
+	// The repository (repo.go).
+	commits  map[string]commit
+	branches map[string]string
+	fetched  []string
 }
 
 // New is a fake GitHub with one OAuth app and no accounts.
@@ -157,6 +163,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	if broken != 0 {
 		http.Error(w, "unavailable", broken)
+		return
+	}
+	if s.repo(w, r) {
 		return
 	}
 	if handle, ok := strings.CutPrefix(r.URL.Path, "/users/"); ok && r.Method == http.MethodGet {
