@@ -58,11 +58,14 @@ MLX_PYTHONS = ("python3", OMARCHY_MLX_PYTHON)
 MLX_INFO = ("device_name", "marketing_name", "driver", "driver_info", "gpu_cores")
 VULKAN_FIELDS = ("deviceName", "deviceType", "driverID", "driverName", "driverInfo", "apiVersion", "conformanceVersion")
 ANE_MODULE = re.compile(r"(?:apple_)?ane(?:_[a-z0-9]+)*")
-ANE_NODE = ["(", "-iname", "ane", "-o", "-iname", "ane@*", "-o", "-iname", "*-ane", "-o", "-iname", "*-ane@*", "-o", "-iname", "ane-*", ")"]
-ANE_DEVICE = re.compile(r"[0-9a-f]+\.([A-Za-z0-9_-]*ane[A-Za-z0-9_-]*)")
+ANE_NODE = [
+    "(", "-iname", "ane", "-o", "-iname", "ane@*", "-o", "-iname", "*-ane", "-o", "-iname", "*-ane@*", "-o", "-iname", "ane-*",
+    "-o", "-iname", "neural-processor", "-o", "-iname", "neural-processor@*", ")",
+]
+ANE_DEVICE = re.compile(r"[0-9a-f]+\.([A-Za-z0-9_-]*ane[A-Za-z0-9_-]*|neural-processor)")
 CONFIG_OPTION = re.compile(r"(?:# )?CONFIG_(?:DRM_ACCEL\w*|\w*_ANE\w*|APPLE_(?:DART|SART|RTKIT\w*|MBOX)|RUST_APPLE_RTKIT)\b")
-# A driver's own line ("ane_t6021 284000000.ane: ..."), a line about its device ("platform 284000000.ane: ...") or the DRM registration.
-LOG_ANE = re.compile(r"(?i)^(?:apple[-_])?ane\w*\s|\b[0-9a-f]+\.(?:dart-)?ane\b|\bInitialized ane\b|dart-ane")
+# A driver's own line ("ane_t6021 284000000.ane: ..."), a line about its device ("platform 284000000.ane: ...", "platform 508000000.neural-processor: ...") or the DRM registration.
+LOG_ANE = re.compile(r"(?i)^(?:apple[-_])?ane\w*\s|\b[0-9a-f]+\.(?:(?:dart-)?ane|neural-processor)(?![\w-])|\bInitialized ane\b|dart-ane")
 LOG_GPU = re.compile(r"(?i)\b(?:asahi|agx|honeykrisp)\b")
 # The GPU driver's page-table and register-map lines are noise for this check.
 LOG_GPU_NOISE = re.compile(r"IO map|MMU:|page table")
