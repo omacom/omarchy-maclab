@@ -8,10 +8,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1061,7 +1063,7 @@ func TestBrowserFlagsIncludeMockKeychain(t *testing.T) {
 func TestACancelledToolDoesNotWaitForWhatItWasStarting(t *testing.T) {
 	dir := t.TempDir()
 	tool, log := filepath.Join(dir, "tool"), filepath.Join(dir, "log")
-	if err := os.WriteFile(tool, []byte("#!/bin/sh\necho started >> \"$1\"\nsleep 30\n"), 0o755); err != nil {
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\necho started >> \"$1\"\n/bin/sleep 30\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	s := &session{log: new(strings.Builder)}
@@ -1083,8 +1085,10 @@ func TestACancelledToolDoesNotWaitForWhatItWasStarting(t *testing.T) {
 		_, _, err := s.tool(ctx, time.Minute, tool, log)
 		d := time.Since(start)
 		cancel()
-		if !<-seen || err == nil {
-			t.Fatalf("cancel %d: the tool was not seen started and stopped: %v", i, err)
+		var exit *exec.ExitError
+		killed := errors.As(err, &exit) && exit.Sys().(syscall.WaitStatus).Signal() == syscall.SIGKILL
+		if !<-seen || !killed {
+			t.Fatalf("cancel %d: the tool was not seen started and stopped by the cancel: %v", i, err)
 		}
 		if d > 5*time.Second {
 			t.Fatalf("cancel %d: the tool held the run %v", i, d.Round(time.Second))

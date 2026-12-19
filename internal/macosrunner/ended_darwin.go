@@ -1,24 +1,33 @@
 package macosrunner
 
-import (
-	"time"
+import "golang.org/x/sys/unix"
 
-	"golang.org/x/sys/unix"
-)
-
-// ended waits until process pid has ended, without reaping it: macOS has no
-// waitid WNOWAIT that Go can call, so it looks for the zombie. It reports
+// ended waits until process pid, a child not yet reaped, has ended, without
+// reaping it: kqueue tells of its exit the moment it comes. It reports
 // false when it cannot tell.
 func ended(pid int) bool {
-	const zombie = 5 // SZOMB
+	kq, err := unix.Kqueue()
+	if err != nil {
+		return false
+	}
+	defer unix.Close(kq)
+	var ev unix.Kevent_t
+	unix.SetKevent(&ev, pid, unix.EVFILT_PROC, unix.EV_ADD|unix.EV_ONESHOT)
+	ev.Fflags = unix.NOTE_EXIT
+	changes, got := []unix.Kevent_t{ev}, make([]unix.Kevent_t, 1)
 	for {
-		p, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
-		if err != nil || p.Proc.P_pid != int32(pid) {
+		n, err := unix.Kevent(kq, changes, got, nil)
+		switch {
+		case err == unix.EINTR:
+			changes = nil // the watch is in place
+		case err == unix.ESRCH:
+			return true // it had ended already
+		case err != nil:
 			return false
-		}
-		if p.Proc.P_stat == zombie {
+		case n == 1 && got[0].Flags&unix.EV_ERROR != 0:
+			return got[0].Data == int64(unix.ESRCH)
+		case n == 1:
 			return true
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
