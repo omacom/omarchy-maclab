@@ -3,6 +3,8 @@ package cutovertest
 import (
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -367,6 +369,70 @@ func TestFD09TheTunnelRestartedMidStream(t *testing.T) {
 		"the probe's stream was cut after", "the Exec record holds lab's command once", "was checking in again", "a new lab exec on it worked")
 }
 
+// Test 9 asks the mini where the tunnel leads and whose labd's sockets
+// are, each by its name. Here the mini's answers are made up, and the run
+// stops at its next step, where it finds no Lease to take: what is read is
+// the record's line for the mini's answer.
+func TestFD09ReadsLabdsSocketsByName(t *testing.T) {
+	t.Parallel()
+	lab := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(lab.Close)
+	for _, c := range []struct {
+		name, facts string
+		line        string
+	}{
+		{"a mini that is not set up for the web", "tunnel_origin=socket\ntunnel_socket=ok\nweb_socket=none",
+			"- every name of the tunnel's route file leads to labd's socket for the tunnel, which is the lab account's alone; labd has no socket for the web: the mini is not set up for it"},
+		{"labd's socket for the web is there", "tunnel_origin=socket\ntunnel_socket=ok\nweb_socket=ok",
+			"- every name of the tunnel's route file leads to labd's socket for the tunnel, which is the lab account's alone; labd's socket for the web is the lab account's and the web's group's, and nobody else's"},
+		{"set up for the web, and no socket for it", "tunnel_origin=socket\ntunnel_socket=ok\nweb_socket=missing",
+			`- FAIL: the tunnel's route file leads to "socket", labd's socket for the tunnel is "ok" and its socket for the web is "missing"`},
+		{"a socket for the web that others open", "tunnel_origin=socket\ntunnel_socket=ok\nweb_socket=open",
+			`- FAIL: the tunnel's route file leads to "socket", labd's socket for the tunnel is "ok" and its socket for the web is "open"`},
+		{"a socket for the web that the web cannot open", "tunnel_origin=socket\ntunnel_socket=ok\nweb_socket=closed",
+			`- FAIL: the tunnel's route file leads to "socket", labd's socket for the tunnel is "ok" and its socket for the web is "closed"`},
+		{"a socket for the tunnel that others open", "tunnel_origin=socket\ntunnel_socket=open\nweb_socket=ok",
+			`- FAIL: the tunnel's route file leads to "socket", labd's socket for the tunnel is "open" and its socket for the web is "ok"`},
+		{"a route that leads elsewhere", "tunnel_origin=other\ntunnel_socket=ok\nweb_socket=none",
+			`- FAIL: the tunnel's route file leads to "other", labd's socket for the tunnel is "ok" and its socket for the web is "none"`},
+		{"a Deployed build that names no socket", "tunnel_origin=socket\nsocket=ok",
+			`- FAIL: the tunnel's route file leads to "socket", labd's socket for the tunnel is "" and its socket for the web is ""`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			stubs, bin, records := t.TempDir(), t.TempDir(), t.TempDir()
+			write := func(file, body string) {
+				if err := os.WriteFile(file, []byte(body), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(filepath.Join(stubs, "ssh"), "#!/bin/bash\ncase \"$*\" in\n  *edge-facts\\ origin*callers*) printf '"+c.facts+
+				"\\nlab_listeners=3\\nbeyond_loopback=0\\nbeyond_loopback_ports=\\nlines=1\\nwith_ray=1\\nforged=0\\naddresses=1\\nas_expected=0\\n' ;;\n  *) exit 1 ;;\nesac\n")
+			write(filepath.Join(stubs, "lab"), "#!/bin/bash\ncase \"$1\" in\n  status) exit 0 ;;\n  lease) echo 'no Lease in this test' >&2; exit 1 ;;\nesac\nexit 1\n")
+			write(filepath.Join(bin, "front-door-probe"), "#!/bin/bash\nexit 1\n")
+
+			out, code := run(t, []string{"PATH=" + stubs + ":" + os.Getenv("PATH"), "LAB_COMMAND=" + filepath.Join(stubs, "lab"), "LAB_ADDRESS=" + lab.URL}, "",
+				frontDoor(t, "fd09-tunnel-restart"), "--lab", "--mini", "owner@mini.example", "--bin", bin, "--records", records)
+
+			files, _ := filepath.Glob(filepath.Join(records, "*-front-door-09.md"))
+			if len(files) != 1 {
+				t.Fatalf("no record: exit %d\n%s", code, out)
+			}
+			record := read(t, files[0])
+			if code != 1 || !strings.Contains(out, "no Lease on m1-pro: no Lease in this test") {
+				t.Fatalf("the run did not stop where it takes its Lease: exit %d\n%s", code, out)
+			}
+			if !strings.Contains(record, "\n"+c.line+"\n") {
+				t.Errorf("the record's line for the mini's answer is not %q:\n%s", c.line, record)
+			}
+			if failed := strings.Contains(record, "FAIL"); failed != strings.HasPrefix(c.line, "- FAIL") {
+				t.Errorf("the record fails: %v\n%s", failed, record)
+			}
+			noAddress(t, "fd09-tunnel-restart", record)
+		})
+	}
+}
+
 func TestFD10NothingAnswersBeyondLoopback(t *testing.T) {
 	t.Parallel()
 	passes(t, "fd10-origin-closed", "labd refuses to listen beyond loopback", "local: no router is asked")
@@ -390,8 +456,22 @@ func TestFD10NothingAnswersBeyondLoopback(t *testing.T) {
 // An address the mini shares with the machine asking it, such as the
 // bridge Apple's container gives both Macs, reaches the asker itself: it is
 // not asked, and the record says why without naming it.
+//
+// The mini answers as scripts/mini/edge-facts origin does, with labd's
+// sockets named: the test passes the same on a mini that is not set up for
+// the web and on one where labd has its socket for the web, since a socket
+// is no TCP port.
 func TestFD10DoesNotAskAnAddressThatIsAlsoThisMachines(t *testing.T) {
 	t.Parallel()
+	for _, web := range []string{"none", "ok"} {
+		t.Run("the web's socket: "+web, func(t *testing.T) {
+			t.Parallel()
+			fd10SharedAddress(t, web)
+		})
+	}
+}
+
+func fd10SharedAddress(t *testing.T, web string) {
 	stubs, bin, records := t.TempDir(), t.TempDir(), t.TempDir()
 	calls := filepath.Join(stubs, "calls")
 	write := func(file, body string) {
@@ -401,7 +481,7 @@ func TestFD10DoesNotAskAnAddressThatIsAlsoThisMachines(t *testing.T) {
 	}
 	write(filepath.Join(stubs, "ssh"), `#!/bin/bash
 case "$*" in
-  *edge-facts\ origin*) printf 'lab_listeners=3\nbeyond_loopback=0\nbeyond_loopback_ports=\n' ;;
+  *edge-facts\ origin*) printf 'tunnel_origin=socket\ntunnel_socket=ok\nweb_socket=`+web+`\nlab_listeners=3\nbeyond_loopback=0\nbeyond_loopback_ports=\n' ;;
   */sbin/ifconfig*) printf 'lo0: flags=8049\n\tinet 127.0.0.1 netmask 0xff000000\nen0: flags=8863\n\tinet 198.51.100.7 netmask 0xffffff00\nbridge100: flags=8863\n\tinet 192.0.2.1 netmask 0xffffff00\nutun4: flags=8051\n\tinet 203.0.113.77 --> 203.0.113.77\n' ;;
   *) exit 1 ;;
 esac

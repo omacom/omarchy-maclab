@@ -136,6 +136,10 @@ case "$1" in
 esac
 `
 
+// dscl keeps one folder for each record and in it one file for each value.
+// dscl.stops names a record and a value, as "/Users/name Key": the -create
+// that would write it fails and writes nothing, as for a run that is stopped
+// there.
 const dsclStub = `#!/bin/bash
 echo "dscl $*" >> "$STUB_LOG"
 shift
@@ -143,7 +147,9 @@ verb="$1" path="$2" key="${3:-}" value="${4:-}"
 file="$STUB_STATE/dscl$path"
 case "$verb" in
   -read) [[ -d $file ]] || exit 56; [[ -z $key ]] || { [[ -f $file/$key ]] && echo "$key: $(<"$file/$key")"; } ;;
-  -create) mkdir -p "$file"; [[ -z $key ]] || printf '%s' "$value" > "$file/$key" ;;
+  -create)
+    [[ ! -f $STUB_STATE/dscl.stops || "$path $key" != "$(<"$STUB_STATE/dscl.stops")" ]] || exit 1
+    mkdir -p "$file"; [[ -z $key ]] || printf '%s' "$value" > "$file/$key" ;;
   -list)
     echo "root 0"
     for d in "$file"/*/; do

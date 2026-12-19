@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- labd on the mini, as the unprivileged lab account. It runs from the build
      Deploy switched to and listens on this machine only: the tunnel's socket,
-     which only lab can open, and a loopback port. scripts/mini/deploy installs
+     which only lab can open, and a loopback port. The web's socket is named
+     here and opened only once its folder is there: scripts/mini/setup makes
+     that folder when it is asked to set the mini up for the web, and no
+     Deploy does. Until then labd says at its start that it serves without
+     one, and serves as before. scripts/mini/deploy installs
      this file and starts it; nothing here is a secret: the Out-of-band
      controller's token is in the file named, which only lab reads. How many
      parts of an upload go at once is settle parts' to set
@@ -20,6 +24,7 @@
     <string>/usr/local/lab/current/bin/labd</string>
     <string>--listen</string><string>127.0.0.1:7770</string>
     <string>--socket</string><string>/var/lab/run/labd.sock</string>
+    <string>--web-socket</string><string>/var/lab-web/run/labd.sock</string>
     <string>--public-url</string><string>https://lab.omarchy-mac.org</string>
     <string>--alias</string><string>maclab.omarchy.org</string>
     <string>--preview</string>
