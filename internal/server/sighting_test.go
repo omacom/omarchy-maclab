@@ -66,7 +66,7 @@ func TestANameOnAPortOfExactlyOneLabOwnedMacMakesASighting(t *testing.T) {
 	}
 	l.wantCable(l.name, api.CableNotSighted, "belongs to 2 Lab-owned Macs' records")
 	l.wantCable("m2-max", api.CableNotSighted, "belongs to 2 Lab-owned Macs' records")
-	if r, body := l.resetAs(harnessToken, l.name, ""); r.StatusCode != http.StatusConflict || !strings.Contains(body, "no Hard reset was sent") {
+	if r, body := l.adminReset(l.name, ""); r.StatusCode != http.StatusConflict || !strings.Contains(body, "no Hard reset was sent") {
 		t.Fatalf("a Hard reset with no Sighting: %s %s", r.Status, body)
 	}
 	l.wantResets("nothing was sighted for sure")
@@ -83,7 +83,7 @@ func TestAHardResetGoesOutOnlyWhileThePortIsAsItWasSighted(t *testing.T) {
 	l.sight()
 	refused := func(why, state string, saying ...string) {
 		t.Helper()
-		r, body := l.resetAs(harnessToken, l.name, "")
+		r, body := l.adminReset(l.name, "")
 		if r.StatusCode != http.StatusConflict {
 			t.Fatalf("%s: %s %s", why, r.Status, body)
 		}
@@ -110,7 +110,7 @@ func TestAHardResetGoesOutOnlyWhileThePortIsAsItWasSighted(t *testing.T) {
 	// the lab can tell that from a restart, and the name it shows sights it
 	// again.
 	l.oob.plug(portRight, l.sim, l.name, productM1Pro)
-	if r, body := l.resetAs(harnessToken, l.name, ""); r.StatusCode != http.StatusConflict ||
+	if r, body := l.adminReset(l.name, ""); r.StatusCode != http.StatusConflict ||
 		!strings.Contains(body, "the right port has plug count 42, not the 41 it was seen with, and "+l.name+" is up on the boot it had") {
 		t.Fatalf("the plug count moved: %s %s", r.Status, body)
 	}
@@ -146,7 +146,7 @@ func TestAHardResetGoesOutOnlyWhileThePortIsAsItWasSighted(t *testing.T) {
 
 	// As it was sighted: the reset goes out, to that port.
 	boot := l.bootOf(l.name)
-	r, body := l.resetAs(harnessToken, l.name, "")
+	r, body := l.adminReset(l.name, "")
 	if r.StatusCode != http.StatusOK || !strings.Contains(body, "Hard reset sent to "+l.name+" through the right port") {
 		t.Fatalf("a Hard reset of a sighted Mac: %s %s", r.Status, body)
 	}
@@ -169,7 +169,7 @@ func TestAnyConflictDropsTheSightingsInvolved(t *testing.T) {
 	l.sight()
 	l.wantCable("m2-max", api.CableNotSighted, "its name is on left and middle ports at once")
 	l.wantCable(l.name, api.CableSighted)
-	if r, body := l.resetAs(harnessToken, "m2-max", ""); r.StatusCode != http.StatusConflict || !strings.Contains(body, "left and middle ports at once") {
+	if r, body := l.adminReset("m2-max", ""); r.StatusCode != http.StatusConflict || !strings.Contains(body, "left and middle ports at once") {
 		t.Fatalf("a Hard reset of a Mac whose name is on two ports: %s %s", r.Status, body)
 	}
 	l.wantResets("its name was on two ports")
@@ -268,12 +268,17 @@ func TestAVolunteersMacNeverGetsAHardReset(t *testing.T) {
 	if d["cable"] != nil || d["tier"] == float64(2) {
 		t.Fatalf("a Volunteer's Mac is shown with a cable or a Hard reset: cable %v, tier %v", d["cable"], d["tier"])
 	}
+	if r, body := l.adminReset(l.name, ""); r.StatusCode != http.StatusForbidden || !strings.Contains(body, never) {
+		t.Fatalf("Admin's Hard reset: %s %s", r.Status, body)
+	}
+	l.leased()
 	if r, body := l.resetAs(harnessToken, l.name, ""); r.StatusCode != http.StatusForbidden || !strings.Contains(body, never) {
-		t.Fatalf("a Maintainer's Hard reset: %s %s", r.Status, body)
+		t.Fatalf("its Lease holder's, a Maintainer's, Hard reset: %s %s", r.Status, body)
 	}
 	if r, body := l.resetAs(harnessToken, l.name, "right"); r.StatusCode != http.StatusForbidden || !strings.Contains(body, never) {
 		t.Fatalf("a Proving reset of its port, naming it: %s %s", r.Status, body)
 	}
+	l.giveBack()
 	grace := l.member("grace")
 	l.leaseAs(grace, 0)
 	if r, body := l.resetAs(grace.Token, l.name, ""); r.StatusCode != http.StatusForbidden || !strings.Contains(body, never) {
@@ -302,9 +307,9 @@ func TestAVolunteersMacNeverGetsAHardReset(t *testing.T) {
 	l.wantResets("a Volunteer's Mac")
 }
 
-// A Hard reset is allowed to a Maintainer and to a Lease holder on the
-// Lab-owned Mac they hold; a Proving reset is a Maintainer's only.
-func TestAHardResetIsAMaintainersOrTheLeaseHoldersAndAProvingResetAMaintainersOnly(t *testing.T) {
+// A Hard reset of a Lab-owned Mac is its Lease holder's, or Admin's on a
+// free Mac; a Proving reset is a Maintainer's only.
+func TestAHardResetIsTheLeaseHoldersOrAdminsAndAProvingResetAMaintainersOnly(t *testing.T) {
 	l := sightLab(t, labConfig{})
 	l.baseline()
 	grace, linus := l.member("grace"), l.member("linus")
@@ -344,11 +349,15 @@ func TestAHardResetIsAMaintainersOrTheLeaseHoldersAndAProvingResetAMaintainersOn
 	if r, body := l.as(grace.Token, "DELETE", "/api/devices/"+l.name+"/lease", nil); r.StatusCode != http.StatusOK {
 		t.Fatalf("grace releasing: %s %s", r.Status, body)
 	}
-	boot = l.bootOf(l.name)
-	if r, body := l.resetAs(harnessToken, l.name, ""); r.StatusCode != http.StatusOK {
+	if r, body := l.resetAs(harnessToken, l.name, ""); r.StatusCode != http.StatusForbidden || !strings.Contains(body, "`lab lease "+l.name+"`") {
 		t.Fatalf("a Maintainer's Hard reset of a free Mac: %s %s", r.Status, body)
 	}
-	l.wantResets("a Maintainer's", portRight, portRight)
+	l.wantResets("a Maintainer's with no Lease", portRight)
+	boot = l.bootOf(l.name)
+	if r, body := l.adminReset(l.name, ""); r.StatusCode != http.StatusOK {
+		t.Fatalf("Admin's Hard reset of a free Mac: %s %s", r.Status, body)
+	}
+	l.wantResets("Admin's", portRight, portRight)
 	back(boot)
 }
 
@@ -364,7 +373,7 @@ func TestAProvingResetCountsOnlyIfThatMacReturnsAndEveryOtherKeepsItsBootID(t *t
 	l.oob.plug(portLeft, third, "", productM2Max)
 	l.sight()
 	l.wantCable("m2-max", api.CableNotSighted, "`lab reset m2-max --prove left|middle`")
-	if r, body := l.resetAs(harnessToken, "m2-max", ""); r.StatusCode != http.StatusConflict || !strings.Contains(body, "the lab has no Sighting of m2-max") {
+	if r, body := l.adminReset("m2-max", ""); r.StatusCode != http.StatusConflict || !strings.Contains(body, "the lab has no Sighting of m2-max") {
 		t.Fatalf("a Hard reset of a Mac the lab cannot place: %s %s", r.Status, body)
 	}
 
@@ -377,12 +386,12 @@ func TestAProvingResetCountsOnlyIfThatMacReturnsAndEveryOtherKeepsItsBootID(t *t
 		{"the port of a sighted Mac", "m2-max", "right", http.StatusConflict, "the right port is the cable of " + l.name},
 		{"a Mac the lab has a Sighting of", l.name, "middle", http.StatusConflict, l.name + " is sighted on the right port"},
 	} {
-		if r, body := l.resetAs(harnessToken, c.mac, c.port); r.StatusCode != c.status || !strings.Contains(body, c.saying) {
+		if r, body := l.adminReset(c.mac, c.port); r.StatusCode != c.status || !strings.Contains(body, c.saying) {
 			t.Fatalf("%s: %s %s", c.why, r.Status, body)
 		}
 	}
 	l.oob.unplug(portLeft)
-	if r, body := l.resetAs(harnessToken, "m2-max", "left"); r.StatusCode != http.StatusConflict || !strings.Contains(body, "nothing is connected to the left port") {
+	if r, body := l.adminReset("m2-max", "left"); r.StatusCode != http.StatusConflict || !strings.Contains(body, "nothing is connected to the left port") {
 		t.Fatalf("a port with nothing on it: %s %s", r.Status, body)
 	}
 	l.oob.plug(portLeft, third, "", productM2Max)
@@ -390,7 +399,7 @@ func TestAProvingResetCountsOnlyIfThatMacReturnsAndEveryOtherKeepsItsBootID(t *t
 
 	// The wrong port: another Mac restarts and this one does not return.
 	boots := map[string]string{l.name: l.bootOf(l.name), "m2-max": l.bootOf("m2-max"), "m3": l.bootOf("m3")}
-	r, body := l.resetAs(harnessToken, "m2-max", "left")
+	r, body := l.adminReset("m2-max", "left")
 	if r.StatusCode != http.StatusConflict || !strings.Contains(body, "did not count") || !strings.Contains(body, "m2-max did not return on a new boot") ||
 		!strings.Contains(body, "m3 restarted") || !strings.Contains(body, "m2-max is not placed") {
 		t.Fatalf("a Proving reset of another Mac's port: %s %s", r.Status, body)
@@ -413,7 +422,7 @@ func TestAProvingResetCountsOnlyIfThatMacReturnsAndEveryOtherKeepsItsBootID(t *t
 		}
 		third.PowerCycle()
 	}()
-	r, body = l.resetAs(harnessToken, "m2-max", "middle")
+	r, body = l.adminReset("m2-max", "middle")
 	if r.StatusCode != http.StatusConflict || !strings.Contains(body, "did not count") || !strings.Contains(body, "m3 restarted too") {
 		t.Fatalf("a Proving reset while another Mac restarted: %s %s", r.Status, body)
 	}
@@ -427,7 +436,7 @@ func TestAProvingResetCountsOnlyIfThatMacReturnsAndEveryOtherKeepsItsBootID(t *t
 	// The right port and a quiet fleet: that Mac returns, every other Mac
 	// keeps its boot id, and the Mac is placed.
 	boots = map[string]string{l.name: l.bootOf(l.name), "m2-max": l.bootOf("m2-max"), "m3": l.bootOf("m3")}
-	r, body = l.resetAs(harnessToken, "m2-max", "middle")
+	r, body = l.adminReset("m2-max", "middle")
 	var proved api.Proving
 	if r.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &proved) != nil || proved.Device != "m2-max" || proved.Port != "middle" || !proved.Cable.Proved {
 		t.Fatalf("a Proving reset of its own port: %s %s", r.Status, body)
@@ -453,7 +462,7 @@ func TestAProvingResetCountsOnlyIfThatMacReturnsAndEveryOtherKeepsItsBootID(t *t
 	// Now a Hard reset reaches it, and only it.
 	l.waitDeviceJSON("m2-max", func(m map[string]any) bool { return m["alive"] == true && m["state"] != string(api.StateRecovering) })
 	boot := l.bootOf("m2-max")
-	if r, body := l.resetAs(harnessToken, "m2-max", ""); r.StatusCode != http.StatusOK || !strings.Contains(body, "through the middle port") {
+	if r, body := l.adminReset("m2-max", ""); r.StatusCode != http.StatusOK || !strings.Contains(body, "through the middle port") {
 		t.Fatalf("a Hard reset of the placed Mac: %s %s", r.Status, body)
 	}
 	l.wantResets("the placed Mac", portLeft, portMiddle, portMiddle, portMiddle)
@@ -500,11 +509,11 @@ func TestWithTheControllerUnhealthyNoMacGetsAHardResetAndJobsStillRun(t *testing
 	if tier := l.deviceJSON(l.name)["tier"]; tier == float64(2) {
 		t.Fatal("the Mac is still shown as having a Hard reset")
 	}
-	if r, body := l.resetAs(harnessToken, l.name, ""); r.StatusCode != http.StatusServiceUnavailable ||
+	if r, body := l.adminReset(l.name, ""); r.StatusCode != http.StatusServiceUnavailable ||
 		!strings.Contains(body, "no Hard reset was sent: the Out-of-band controller is not healthy") {
 		t.Fatalf("a Hard reset with the controller stopped: %s %s", r.Status, body)
 	}
-	if r, body := l.resetAs(harnessToken, l.name, "left"); r.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "not healthy") {
+	if r, body := l.adminReset(l.name, "left"); r.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "not healthy") {
 		t.Fatalf("a Proving reset with the controller stopped: %s %s", r.Status, body)
 	}
 
@@ -553,10 +562,10 @@ func TestALabWithNoControllerSendsNoHardResetAndSaysWhy(t *testing.T) {
 	l := newLab(t, false)
 	l.baseline()
 	l.wantCable(l.name, api.CableNone, "labd was given no Out-of-band controller")
-	if r, body := l.resetAs(harnessToken, l.name, ""); r.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "labd was given no Out-of-band controller") {
+	if r, body := l.adminReset(l.name, ""); r.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "labd was given no Out-of-band controller") {
 		t.Fatalf("a Hard reset: %s %s", r.Status, body)
 	}
-	if r, body := l.resetAs(harnessToken, l.name, "left"); r.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "no Proving reset was sent") {
+	if r, body := l.adminReset(l.name, "left"); r.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "no Proving reset was sent") {
 		t.Fatalf("a Proving reset: %s %s", r.Status, body)
 	}
 
@@ -567,7 +576,7 @@ func TestALabWithNoControllerSendsNoHardResetAndSaysWhy(t *testing.T) {
 	mini.plug(portRight, set.sim, set.name, productM1Pro)
 	set.sight()
 	set.wantCable(set.name, api.CableNotSighted, "the Out-of-band controller is not set up", "its token is not at")
-	if r, body := set.resetAs(harnessToken, set.name, ""); r.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "is not set up") {
+	if r, body := set.adminReset(set.name, ""); r.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "is not set up") {
 		t.Fatalf("a Hard reset before the controller is set up: %s %s", r.Status, body)
 	}
 	if lines := set.agentsLines(); has(lines, "Out-of-band controller") {
@@ -639,7 +648,7 @@ func TestAControllerNamedInAMacsRecordIsNeverAsked(t *testing.T) {
 	if d := l.deviceJSON(l.name); d["oob"] != nil || d["tier"] == float64(2) {
 		t.Fatalf("the Mac as shown: oob %v, tier %v", d["oob"], d["tier"])
 	}
-	if r, body := l.resetAs(harnessToken, l.name, ""); r.StatusCode != http.StatusServiceUnavailable {
+	if r, body := l.adminReset(l.name, ""); r.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("a Hard reset: %s %s", r.Status, body)
 	}
 	go l.sim.Quiet(time.Minute)
@@ -671,14 +680,14 @@ func TestAResetThatGetsItsTurnLateIsSentAndTheLadderRuns(t *testing.T) {
 	l.oob.slow(800 * time.Millisecond)
 
 	first := make(chan string, 1)
-	go func() { r, body := l.resetAs(harnessToken, "m2-max", ""); first <- r.Status + " " + body }()
+	go func() { r, body := l.adminReset("m2-max", ""); first <- r.Status + " " + body }()
 	for end := time.Now().Add(5 * time.Second); len(l.oob.resetsBegun()) == 0; time.Sleep(time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("the first reset never reached the tool")
 		}
 	}
 	boot := l.bootOf(l.name)
-	r, body := l.resetAs(harnessToken, l.name, "")
+	r, body := l.adminReset(l.name, "")
 	if r.StatusCode != http.StatusOK || !strings.Contains(body, "Hard reset sent to "+l.name+" through the right port") {
 		t.Fatalf("a Hard reset that got its turn 0.8 s into a 1 s wait: %s %s", r.Status, body)
 	}
@@ -686,7 +695,7 @@ func TestAResetThatGetsItsTurnLateIsSentAndTheLadderRuns(t *testing.T) {
 		t.Fatalf("the first reset: %s", got)
 	}
 	l.waitDevice(func(d api.Device) bool { return d.BootID != boot && d.State == api.StateReady })
-	for end := time.Now().Add(5 * time.Second); !strings.Contains(l.logs.String(), l.name+": Hard reset by "+harnessMaintainer+": ok=true"); time.Sleep(10 * time.Millisecond) {
+	for end := time.Now().Add(5 * time.Second); !strings.Contains(l.logs.String(), l.name+": Hard reset by "+harnessAdmin+": ok=true"); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatalf("the ladder did not see %s back:\n%s", l.name, l.logs.String())
 		}
@@ -743,6 +752,7 @@ func TestAHardResetIsByWhoeverAskedNotByAName(t *testing.T) {
 	l := sightLab(t, labConfig{})
 	l.baseline()
 	boot := l.bootOf(l.name)
+	l.leased()
 	r, body := l.as(harnessToken, "POST", "/api/devices/"+l.name+"/reset?by=mallory", nil)
 	if r.StatusCode != http.StatusOK {
 		t.Fatalf("a Hard reset: %s %s", r.Status, body)
@@ -790,7 +800,7 @@ func TestAProvingResetOfAPortThatChangesMeanwhileIsNotSent(t *testing.T) {
 			l.oob.plug(portMiddle, max, "", productM2Max)
 		}
 	})
-	r, body := l.resetAs(harnessToken, "m2-max", "middle")
+	r, body := l.adminReset("m2-max", "middle")
 	l.oob.onRead(nil)
 	if r.StatusCode != http.StatusConflict || !strings.Contains(body, "no Proving reset was sent") || !strings.Contains(body, "plug count") {
 		t.Fatalf("a Proving reset of a port that changed after labd looked: %s %s", r.Status, body)
@@ -819,11 +829,11 @@ func (l *lab) waitResetting() {
 	}
 }
 
-// ladderSaid waits for the line labd logs when the ladder after a
-// person's Hard reset ends, and returns it.
+// ladderSaid waits for the line labd logs when the ladder after Admin's
+// Hard reset ends, and returns it.
 func (l *lab) ladderSaid() string {
 	l.t.Helper()
-	want := l.name + ": Hard reset by " + harnessMaintainer + ": ok="
+	want := l.name + ": Hard reset by " + harnessAdmin + ": ok="
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		for _, line := range strings.Split(l.logs.String(), "\n") {
 			if strings.Contains(line, want) {
@@ -849,7 +859,7 @@ func TestAMacThatRestartsWhileItsResetWaitsIsNotTakenAsRecovered(t *testing.T) {
 	go func() { _, err := l.oob.client.Probe(context.Background(), portLeft); probed <- err }()
 	<-probing
 	answer := make(chan string, 1)
-	go func() { r, body := l.resetAs(harnessToken, l.name, ""); answer <- r.Status + " " + body }()
+	go func() { r, body := l.adminReset(l.name, ""); answer <- r.Status + " " + body }()
 	l.waitResetting()
 
 	before := l.bootOf(l.name)
@@ -882,7 +892,7 @@ func TestAResetCalledOffAsTheControllerBeginsItIsWatchedAsSent(t *testing.T) {
 	l.oob.onLook = func(int) { time.Sleep(800 * time.Millisecond) } // past labd's wait
 	l.oob.mu.Unlock()
 	before := l.bootOf(l.name)
-	r, body := l.resetAs(harnessToken, l.name, "")
+	r, body := l.adminReset(l.name, "")
 	if r.StatusCode == http.StatusOK {
 		t.Fatalf("a reset whose wait ended first: %s %s", r.Status, body)
 	}
@@ -905,7 +915,7 @@ func TestAResetThatFailsAfterItWentOutIsWatchedAsSent(t *testing.T) {
 	l.oob.rebootFails = errors.New("exit status 1: lost the port's partner")
 	l.oob.mu.Unlock()
 	before := l.bootOf(l.name)
-	r, body := l.resetAs(harnessToken, l.name, "")
+	r, body := l.adminReset(l.name, "")
 	if r.StatusCode == http.StatusOK || !strings.Contains(body, "may have gone out") {
 		t.Fatalf("a reset whose tool failed after it began: %s %s", r.Status, body)
 	}
@@ -925,7 +935,7 @@ func TestAResetThatMayHaveGoneOutAndDidNotEndsWithTheMacUp(t *testing.T) {
 	probed := make(chan error, 1)
 	go func() { _, err := l.oob.client.Probe(context.Background(), portLeft); probed <- err }()
 	<-probing
-	r, body := l.resetAs(harnessToken, l.name, "")
+	r, body := l.adminReset(l.name, "")
 	if r.StatusCode == http.StatusOK || !strings.Contains(body, "no Hard reset was sent") {
 		t.Fatalf("a reset whose turn did not come: %s %s", r.Status, body)
 	}
@@ -999,7 +1009,7 @@ func TestARetirementDuringAWaitingProvingResetSendsNoReset(t *testing.T) {
 	<-probing
 	v := l.s.dev("m2-max")
 	proved := make(chan error, 1)
-	go func() { _, err := l.s.prove(v, portMiddle, harnessMaintainer); proved <- err }()
+	go func() { _, err := l.s.prove(v, portMiddle, harnessMaintainer, nil); proved <- err }()
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
 		l.oob.mu.Lock()
 		asked := l.oob.resetsAsked
@@ -1061,7 +1071,7 @@ func TestAJobQueuedWhileAProvingResetReadsThePortsWaitsForIt(t *testing.T) {
 	})
 	v := l.s.dev("m2-max")
 	proved := make(chan error, 1)
-	go func() { _, err := l.s.prove(v, portMiddle, harnessMaintainer); proved <- err }()
+	go func() { _, err := l.s.prove(v, portMiddle, harnessMaintainer, nil); proved <- err }()
 	select {
 	case <-reached:
 	case <-time.After(10 * time.Second):
@@ -1095,7 +1105,7 @@ func (l *lab) placeOnMiddle(name string) *agent.Sim {
 	sim := l.addMac(name)
 	l.oob.plug(portMiddle, sim, "", productM2Max)
 	l.sight()
-	if r, body := l.resetAs(harnessToken, name, "middle"); r.StatusCode != http.StatusOK {
+	if r, body := l.adminReset(name, "middle"); r.StatusCode != http.StatusOK {
 		l.t.Fatalf("the Proving reset of %s: %s %s", name, r.Status, body)
 	}
 	l.waitDeviceJSON(name, func(m map[string]any) bool { return m["alive"] == true && m["state"] != string(api.StateRecovering) })
@@ -1164,7 +1174,7 @@ func TestASightingHoldsAcrossTheMacsOwnRestarts(t *testing.T) {
 	// A Hard reset reaches it, and the plugs the reset counts do not end the
 	// Sighting either.
 	boot = l.bootOf("m2-max")
-	if r, body := l.resetAs(harnessToken, "m2-max", ""); r.StatusCode != http.StatusOK || !strings.Contains(body, "through the middle port") {
+	if r, body := l.adminReset("m2-max", ""); r.StatusCode != http.StatusOK || !strings.Contains(body, "through the middle port") {
 		t.Fatalf("a Hard reset after the Mac's own restarts: %s %s", r.Status, body)
 	}
 	l.wantResets("the Proving reset and the Hard reset", portMiddle, portMiddle)
@@ -1188,7 +1198,7 @@ func TestAMacHungAfterItsRestartStillGetsItsHardReset(t *testing.T) {
 	if _, ok := l.s.cables.of("m2-max"); !ok {
 		t.Fatal("the look dropped the Sighting of a Mac that restarted and went silent")
 	}
-	if r, body := l.resetAs(harnessToken, "m2-max", ""); r.StatusCode != http.StatusOK || !strings.Contains(body, "through the middle port") {
+	if r, body := l.adminReset("m2-max", ""); r.StatusCode != http.StatusOK || !strings.Contains(body, "through the middle port") {
 		t.Fatalf("a Hard reset of the hung Mac: %s %s", r.Status, body)
 	}
 	l.wantResets("the Proving reset and the Hard reset", portMiddle, portMiddle)
@@ -1218,7 +1228,7 @@ func TestAPlaceholderNameIsNoOtherMac(t *testing.T) {
 	}
 	l.oob.shows(portRight, "unknown_xd_device")
 	boot := l.bootOf(l.name)
-	if r, body := l.resetAs(harnessToken, l.name, ""); r.StatusCode != http.StatusOK || !strings.Contains(body, "through the right port") {
+	if r, body := l.adminReset(l.name, ""); r.StatusCode != http.StatusOK || !strings.Contains(body, "through the right port") {
 		t.Fatalf("a Hard reset of a Mac showing a placeholder name: %s %s", r.Status, body)
 	}
 	l.wantResets("the Mac showing a placeholder name", portRight)
@@ -1229,7 +1239,7 @@ func TestAPlaceholderNameIsNoOtherMac(t *testing.T) {
 	l.oob.plug(portMiddle, max, "unknown_xd_device", productM2Max)
 	l.sight()
 	l.wantCable("m2-max", api.CableNotSighted, "`lab reset m2-max --prove middle`")
-	if r, body := l.resetAs(harnessToken, "m2-max", "middle"); r.StatusCode != http.StatusOK {
+	if r, body := l.adminReset("m2-max", "middle"); r.StatusCode != http.StatusOK {
 		t.Fatalf("the Proving reset of a port showing a placeholder name: %s %s", r.Status, body)
 	}
 	l.wantResets("the Hard reset and the Proving reset", portRight, portMiddle)
@@ -1256,7 +1266,7 @@ func TestACablePulledWhileItsMacStaysUpEndsItsSighting(t *testing.T) {
 	boot := l.bootOf("m2-max")
 	sg, _ := l.s.cables.of("m2-max")
 	l.oob.plug(portMiddle, max, "", productM2Max)
-	r, body := l.resetAs(harnessToken, "m2-max", "")
+	r, body := l.adminReset("m2-max", "")
 	if r.StatusCode != http.StatusConflict || !strings.Contains(body, "no Hard reset was sent") ||
 		!strings.Contains(body, fmt.Sprintf("the middle port has plug count %d, not the %d it was seen with", sg.seen.PlugCount+1, sg.seen.PlugCount)) ||
 		!strings.Contains(body, "m2-max is up on the boot it had") {

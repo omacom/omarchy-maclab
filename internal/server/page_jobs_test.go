@@ -189,6 +189,7 @@ func TestAJobsPageShowsTheJobAndItsButtons(t *testing.T) {
 			Tests:    []api.TestResult{{Name: "boot-health", Passed: true, Seconds: 2}, {Name: "gui-smoke", ExitCode: 1, Tail: "no monitor <is> up", Files: []string{"gui-smoke/screen.png"}}},
 			Recovery: []string{"watchdog reset"}, NewErrorLines: []string{"apple-dcp: timeout"}}
 	})
+	grace.mustLease("m1-pro", "grace@laptop", 0)
 	page := grace.page("/jobs/j-done")
 	offersToCopy(t, page, "the job id", "j-done")
 	offersToCopy(t, page, "the kernel", strings.Repeat("c", 64))
@@ -215,7 +216,6 @@ func TestAJobsPageShowsTheJobAndItsButtons(t *testing.T) {
 		t.Error("a finished job's page reloads itself")
 	}
 
-	grace.mustLease("m1-pro", "grace@laptop", 0)
 	queued, code, err := l.s.submit(actorFor(*l.personOf(lrGrace)), api.JobSpec{Device: "m1-pro", Holder: "grace"}, "")
 	if err != nil {
 		t.Fatalf("grace's job: %d %v", code, err)
@@ -332,7 +332,8 @@ func TestBootAKernelIsReachedFromJobsAndFromAMacsPage(t *testing.T) {
 	if strings.Contains(page, `name="source"`) || strings.Contains(page, "Crash test") || !strings.Contains(page, "M team builds are not open yet") {
 		t.Error("a member's form: a build from source and a Crash test are a Maintainer's")
 	}
-	// A Maintainer: any free Mac that passed its baseline, or one they hold.
+	// A Maintainer, too, boots only on a Mac they lease.
+	ravi.mustLease("m1-pro", "ravi@desk", 0)
 	page = ravi.page("/boot?mac=m1-pro")
 	if offered, chosen := bootMacs(page); strings.Join(offered, " ") != "m1-pro" || chosen != "m1-pro" {
 		t.Errorf("a Maintainer is offered %q, %q chosen", offered, chosen)
@@ -347,6 +348,7 @@ func TestBootAKernelIsReachedFromJobsAndFromAMacsPage(t *testing.T) {
 	}
 	// From a Mac's page the Mac is chosen; one the person may not use is said.
 	l.s.releaseLease(l.s.dev("m4-mini"), *l.personOf(lrLinus), "", false, "")
+	ravi.mustLease("m4-mini", "ravi@desk", 0)
 	if page := ravi.page("/macs/m4-mini"); !regexp.MustCompile(`<a [^>]*href="/boot\?mac=m4-mini"[^>]*>Boot a kernel</a>`).MatchString(page) {
 		t.Error("m4-mini's page does not lead to Boot a kernel with it chosen")
 	}
@@ -564,6 +566,7 @@ func TestAJobsBuildRecordsWhoAskedForTheJob(t *testing.T) {
 	builds := 0
 	go l.fakeBuilder(ctx, &builds)
 
+	l.leased()
 	j := l.jobAPI(l.submitJob(api.JobSpec{Source: gitRepo(t)}), 60*time.Second)
 	l.expect(j, api.OutcomePass)
 	b, err := l.s.getBuild(j.Spec.Build)

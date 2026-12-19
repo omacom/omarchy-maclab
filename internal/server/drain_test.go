@@ -44,6 +44,7 @@ func TestADrainLetsTheRunningJobFinishAndStartsNoOther(t *testing.T) {
 	l := newLabWith(t, labConfig{wrap: h.wrap})
 	l.baseline()
 	h.armed.Store(true)
+	l.leased()
 	first := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-drain-a behavior=ok")})
 	select {
 	case <-h.held:
@@ -280,7 +281,9 @@ func TestAStopWhileASourceJobPreparesKeepsItQueued(t *testing.T) {
 	v := l.lrMac("desk-mac", "j313", nil)
 	l.s.startBg(func() { l.s.deviceLoop(v) })
 	spec, _ := json.Marshal(api.JobSpec{Device: "desk-mac", Source: gitRepo(t)})
-	w := l.signedIn(maintainerID).write("POST", "/api/jobs", string(spec), "Content-Type", "application/json")
+	ravi := l.signedIn(maintainerID)
+	ravi.mustLease("desk-mac", "ravi@desk", 0)
+	w := ravi.write("POST", "/api/jobs", string(spec), "Content-Type", "application/json")
 	var j api.Job
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &j) != nil {
 		t.Fatalf("submit: %d %s", w.Code, w.Body)
@@ -319,6 +322,7 @@ func TestACancelAnsweredBeforeAStopIsNeverUndone(t *testing.T) {
 		<-release
 	}
 	v.mu.Unlock()
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-canceled behavior=ok")})
 	select {
 	case <-reached:
@@ -366,6 +370,7 @@ func TestACancelThenACrashDuringTheFirstCleanUpNeverRunsTheJob(t *testing.T) {
 		l.sim.Sleep() // the clean-up stays on its way
 	}
 	v.mu.Unlock()
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-crashed behavior=ok")})
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		v.mu.Lock()
@@ -455,6 +460,7 @@ func TestAJobQueuedAgainBuildsTheCommitItRecorded(t *testing.T) {
 	l := newLab(t, false)
 	l.baseline()
 	src := gitRepo(t)
+	l.leased()
 	id := l.submitJob(api.JobSpec{Source: src})
 	jobSaid(t, l.s, id, "no builder host is connected")
 	j, _ := l.s.store.job(id)
@@ -494,6 +500,7 @@ func TestAJobWaitsWhileAHardResetIsOnItsWay(t *testing.T) {
 	v.mu.Lock()
 	v.resetting = true
 	v.mu.Unlock()
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-resetting behavior=ok")})
 	jobSaid(t, l.s, id, "a Hard reset of "+l.name+" is on its way")
 	l.staysQueued(id, 1500*time.Millisecond, "a Hard reset is on its way")
@@ -561,6 +568,7 @@ func TestADrainHoldsASourceJobBeforeItsPreparation(t *testing.T) {
 	if w := opsOf(l.s, "POST", "/drain"); w.Body.String() != "0 0\n" {
 		t.Fatalf("draining: %q", w.Body)
 	}
+	l.leased()
 	id := l.submitJob(api.JobSpec{Source: "https://github.com/o/r/commit/" + strings.Repeat("b", 40)})
 	jobSaid(t, l.s, id, jobsDrained)
 	l.staysQueued(id, 1500*time.Millisecond, "jobs are drained")
@@ -666,9 +674,10 @@ func TestAJobEndedByALeaveIsNotWrittenBackByACopyReadBefore(t *testing.T) {
 	}
 }
 
-// A job set aside behind another's Lease, ended by a Leave between the run
-// reading it and setting it aside, stays ended: the Mac's loop has let it
-// go, so a Queued written back would leave it queued for good.
+// A job of the lab's own set aside behind a person's Lease, ended by a Leave
+// between the run reading it and setting it aside, stays ended: the Mac's
+// loop has let it go, so a Queued written back would leave it queued for
+// good.
 func TestAJobEndedByALeaveAsItParksStaysDone(t *testing.T) {
 	l := newLab(t, false)
 	l.baseline()
@@ -676,7 +685,7 @@ func TestAJobEndedByALeaveAsItParksStaysDone(t *testing.T) {
 	v.mu.Lock()
 	v.d.Lease = &api.Lease{Holder: "lender", Maintainer: "lender", Expires: l.s.now().Add(time.Hour)}
 	v.mu.Unlock()
-	j := &api.Job{ID: "j-parks", Spec: api.JobSpec{Device: l.name, Baseline: true}, Maintainer: "other", State: api.JobQueued, Created: time.Now()}
+	j := &api.Job{ID: "j-parks", Spec: api.JobSpec{Device: l.name, Baseline: true}, State: api.JobQueued, Created: time.Now()}
 	l.s.store.saveJob(j)
 	held, _ := l.s.store.job(j.ID) // the run's copy
 	l.s.updateJobByID(j.ID, func(j *api.Job) {

@@ -1251,7 +1251,8 @@ func TestForgettingSomeoneTheKernelLogNamesLeavesTheRunPromotable(t *testing.T) 
 	if after := evidence(); !maps.Equal(before, after) {
 		t.Error("the forgetting rewrote the run's compared evidence")
 	}
-	if _, err := l.s.promotion(context.Background(), by, "9.9", promoteReq{Device: "sim-mac", Job: j.ID}); err != nil {
+	holder := Person{AccountID: testAccount(harnessMaintainer), Handle: harnessMaintainer, Maintainer: true}
+	if _, err := l.s.promotion(context.Background(), holder, "9.9", promoteReq{Device: "sim-mac", Job: j.ID}); err != nil {
 		t.Errorf("a Promotion after the forgetting: %v", err)
 	}
 }

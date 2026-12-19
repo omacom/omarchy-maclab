@@ -50,14 +50,14 @@ func TestHardResetsGoToTheControllerThatSeesTheMac(t *testing.T) {
 		t.Fatalf("the mini's Mac: %v", c)
 	}
 
-	if r, body := l.resetAs(harnessToken, "m2-max", ""); r.StatusCode != http.StatusOK {
+	if r, body := l.adminReset("m2-max", ""); r.StatusCode != http.StatusOK {
 		t.Fatalf("Hard reset of m2-max: %d %s", r.StatusCode, body)
 	}
 	if _, sent := studio.resetsSent(); len(sent) != 1 || sent[0] != 1 {
 		t.Fatalf("the studio sent resets to %v, want its port 1", sent)
 	}
 	l.wantResets("m2-max is on the studio")
-	if r, body := l.resetAs(harnessToken, l.name, ""); r.StatusCode != http.StatusOK {
+	if r, body := l.adminReset(l.name, ""); r.StatusCode != http.StatusOK {
 		t.Fatalf("Hard reset of %s: %d %s", l.name, r.StatusCode, body)
 	}
 	l.wantResets("the mini's Mac", portRight)

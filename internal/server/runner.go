@@ -346,9 +346,11 @@ func (s *Server) runJobAsked(ctx context.Context, v *dev, j *api.Job, c *jobCanc
 
 	// Queued jobs wait for the Mac, including for a human to power cycle it,
 	// and on a Volunteer's Mac for its Availability window, but not for one
-	// that left the lab. A lease someone else takes meanwhile sets the job
-	// aside instead (see park). While jobs are drained, or a Hard reset is
-	// on its way, none is sent.
+	// that left the lab. A person's job waits for no Lease: the start rule is
+	// asked at each turn, and one it refuses is ended (withoutItsLease). A
+	// lease someone takes meanwhile sets the lab's own job aside instead (see
+	// park). While jobs are drained, or a Hard reset is on its way, none is
+	// sent.
 	needs := needsFull(j.Spec)
 	holdLocked := func() string {
 		if v.d.State == api.StateLeft {
@@ -386,20 +388,29 @@ func (s *Server) runJobAsked(ctx context.Context, v *dev, j *api.Job, c *jobCanc
 		return ""
 	}
 	// wait returns true once nothing holds the job back, or false once it has ended.
+	said := ""
 	wait := func() bool {
 		for {
+			if why := r.withoutItsLease(); why != "" {
+				r.finish(api.OutcomeCanceled, "not run: "+why)
+				return false
+			}
 			if r.park() {
 				return false
 			}
 			v.mu.Lock()
-			why := holdLocked()
+			why, live := holdLocked(), v.liveLeaseLocked()
 			v.mu.Unlock()
 			if why == "" {
 				break
 			}
 			r.state(api.JobQueued) // a job built from source waits as queued, too
-			r.ev("%s", why)
-			err := v.waitFor(ctx, 0, func() bool { return holdLocked() != why })
+			if why != said {
+				r.ev("%s", why)
+				said = why
+			}
+			// A Lease taken or ended meanwhile has the start rule asked again.
+			err := v.waitFor(ctx, 0, func() bool { return holdLocked() != why || v.liveLeaseLocked() != live })
 			if r.kept() {
 				return false
 			}

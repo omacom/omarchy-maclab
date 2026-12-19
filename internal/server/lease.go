@@ -338,49 +338,7 @@ func leaseWhy(raw string) (string, error) {
 	return why, nil
 }
 
-// ---- what a Lease fences ----
-
-// fenced is something a Lease fences on its Mac.
-type fenced struct {
-	what string
-	// own: nobody does it without their own Lease, a Maintainer included.
-	own bool
-}
-
-var (
-	fenceJobs  = fenced{what: "jobs"}
-	fenceReset = fenced{what: "a reset"}
-	// fenceExec is lab exec: the one exception to "a Maintainer may do
-	// everything on any Mac".
-	fenceExec = fenced{what: "lab exec", own: true}
-)
-
-// fenceLocked is why p may not do f on v now, or nil. An M team member needs
-// their own Lease on the Mac. A Maintainer acts on a free Mac, and under
-// another person's Lease waits or ends it. A Lease extended for its running
-// job passes nothing new, its holder's either. Screenshots and the live
-// journal are fenced in mayDo, where a Volunteer's Mac's rules for them are.
-// Caller holds v.mu.
-func (s *Server) fenceLocked(v *dev, p Person, f fenced) error {
-	if !p.OnMTeam() {
-		return refuse(403, "%s on a Mac is for the M team and Maintainers", f.what)
-	}
-	l, name := v.liveLeaseLocked(), v.d.Name
-	switch {
-	case l != nil && leaseIsOf(l, p):
-		if l.Extended {
-			return refuse(409, "%s", extendedOnly(l, name, f.what))
-		}
-		return nil
-	case !p.isMaintainer():
-		return refuse(403, "@%s needs their own Lease on %s for %s: `lab lease %s`%s", p.Handle, name, f.what, name, leasedBy(l))
-	case l != nil:
-		return refuse(409, "%s is leased by %s %s; its holder does that, or a Maintainer ends the Lease first (`lab release %s --force`)", name, l.Who(), until(l), name)
-	case f.own:
-		return refuse(409, "%s needs your own Lease on %s, a Maintainer's too: `lab lease %s`", f.what, name, name)
-	}
-	return nil
-}
+// ---- the words of a Lease's refusals ----
 
 // extendedOnly is what the holder of l, a Lease extended for its running
 // job, is told when they ask for something new under it: the extension is
@@ -717,7 +675,8 @@ func (s *Server) cutSessions(mac string, l *api.Lease) {
 
 // cutHolder cancels the queued jobs on v of the holder of l and cuts the
 // sessions they have open under it; running too cancels their job that is
-// on the Mac now. why is said on each job.
+// on the Mac now. why is said on each job, and a queued one says how to run
+// it again.
 func (s *Server) cutHolder(v *dev, l *api.Lease, why string, running bool) {
 	name := v.snapshot().Name
 	s.cutSessions(name, l)
@@ -730,10 +689,12 @@ func (s *Server) cutHolder(v *dev, l *api.Lease, why string, running bool) {
 		if !leaseCovers(l, ownerOf(j)) {
 			continue
 		}
-		if v.snapshot().ActiveJob == j.ID && !running {
-			continue
+		switch {
+		case v.snapshot().ActiveJob != j.ID:
+			s.cancelJob(j.ID, why+"; take one (`lab lease "+name+"`) and submit the job again")
+		case running:
+			s.cancelJob(j.ID, why)
 		}
-		s.cancelJob(j.ID, why)
 	}
 }
 

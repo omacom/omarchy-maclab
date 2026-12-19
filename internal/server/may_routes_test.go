@@ -110,17 +110,54 @@ var noActOnAMac = map[string]string{
 
 // noActHolds is what a reason of noActOnAMac asks of each route listed
 // under it, by the reason's first words: its method, who may reach it, or
-// that the serial console's 410 is what serves it (gone).
+// that the serial console's 410 is what serves it (gone). A route that names
+// a Mac is excused as only reading, or as a Maintainer's on any Mac, only
+// once it was looked at and found so (readsOfAMac, recordsOfAMac); a Mac's
+// own secret asks only on its own paths (asksBySecret).
 var noActHolds = map[string]func(pattern string, reach any, gone bool) bool{
-	"it only reads": func(pattern string, _ any, _ bool) bool { return strings.HasPrefix(pattern, "GET ") },
-	"its reach is the whole decision": func(_ string, reach any, _ bool) bool {
-		return reach == maintainers || reach == roles.Maintainers
+	"it only reads": func(pattern string, _ any, _ bool) bool {
+		return strings.HasPrefix(pattern, "GET ") && (!namesAMac(pattern) || readsOfAMac[pattern])
 	},
-	"the Mac's own agent": func(_ string, reach any, _ bool) bool {
-		return reach == anyone || reach == ownMac || reach == builder || reach == invited
+	"its reach is the whole decision": func(pattern string, reach any, _ bool) bool {
+		return (reach == maintainers || reach == roles.Maintainers) && (!namesAMac(pattern) || recordsOfAMac[pattern])
+	},
+	"the Mac's own agent": func(pattern string, reach any, _ bool) bool {
+		for _, prefix := range asksBySecret[reach] {
+			if strings.HasPrefix(pattern, prefix) {
+				return true
+			}
+		}
+		return false
 	},
 	"the serial console":   func(_ string, reach any, gone bool) bool { return gone && reach == team },
 	"it asks nothing of a": func(pattern string, _ any, _ bool) bool { return !namesAMac(pattern) },
+}
+
+// readsOfAMac are the routes that name a Mac and only read what Scope shows
+// of it: none reaches the Mac itself, as its live views do.
+var readsOfAMac = map[string]bool{
+	"GET /api/devices/{name}": true, "GET /api/devices/{name}/leases": true, "GET /api/devices/{name}/oob": true,
+	"GET /api/devices/{name}/audit": true, "GET /api/devices/{name}/execs": true, "GET /api/devices/{name}/macos": true,
+	"GET /api/devices/{name}/macos-runs": true, "GET /api/devices/{name}/sign-in/{id}": true,
+}
+
+// recordsOfAMac are the routes of a Maintainer's that name a Mac or a job and
+// change only the lab's record of it, never the Mac: its settings, its
+// enrollment and handle, what its runs are compared with and published as.
+var recordsOfAMac = map[string]bool{
+	"PATCH /api/devices/{name}": true, "DELETE /api/devices/{name}": true, "POST /api/devices/{name}/end-enrollment": true,
+	"POST /people/{id}/enrollments/{mac}/end": true, "POST /api/devices/{name}/artifact-grants": true, "POST /macs/{name}/handle": true,
+	"POST /api/jobs/{id}/exclude": true, "DELETE /api/jobs/{id}/exclude": true,
+	"POST /api/compares/{id}/done": true, "POST /api/compares/{id}/publish": true, "POST /compares/{id}/publish": true,
+}
+
+// asksBySecret is, for each reach that a secret of a Mac, the Builder, a
+// macOS runner or a Mac joining passes, the paths that are theirs.
+var asksBySecret = map[any][]string{
+	ownMac:  {"POST /api/agent/", "GET /api/agent/"},
+	builder: {"POST /api/builder/", "PUT /api/builder/", "GET /api/builder/"},
+	invited: {"POST /api/join/", "GET /api/join/"},
+	anyone:  {"POST /api/agent/enroll", "POST /api/lend/", "GET /api/lend/", "POST /api/macos/runner/", "GET /api/macos/runner/"},
 }
 
 // A reason excuses only the routes it is true of: a route that acts on a
@@ -133,9 +170,13 @@ func TestNoReasonExcusesARouteThatActsOnAMac(t *testing.T) {
 		gone            bool
 	}{
 		{"it only reads", wipe, team, false},
+		{"it only reads", "GET /api/devices/{name}/logs", macNamed, false},
 		{"its reach is the whole decision", wipe, team, false},
 		{"its reach is the whole decision", "GET /api/devices/{name}/wipe", scoped, false},
+		{"its reach is the whole decision", "POST /api/devices/{name}/recovery-mode", maintainers, false},
 		{"the Mac's own agent", wipe, team, false},
+		{"the Mac's own agent", "POST /api/agent/upload", anyone, false},
+		{"the Mac's own agent", "POST /api/builder/poll", ownMac, false},
 		// Another method on the console's path is not the console's 410, and
 		// the 410 under another reach is not the route the lab closed.
 		{"the serial console", "PUT /api/devices/{name}/console", team, false},
@@ -143,6 +184,8 @@ func TestNoReasonExcusesARouteThatActsOnAMac(t *testing.T) {
 		{"the serial console", "POST /api/devices/{name}/console", maintainers, true},
 		{"it asks nothing of a", wipe, team, false},
 		{"it asks nothing of a", "POST /macs/{name}/wipe", roles.MTeamUp, false},
+		{"it asks nothing of a", "POST /api/jobs/{id}/restart", team, false},
+		{"it asks nothing of a", "POST /compares/{id}/rerun", roles.MTeamUp, false},
 	} {
 		if noActHolds[c.reason](c.pattern, c.reach, c.gone) {
 			t.Errorf("%s is excused as %q", c.pattern, c.reason)
@@ -150,14 +193,16 @@ func TestNoReasonExcusesARouteThatActsOnAMac(t *testing.T) {
 	}
 }
 
-// namesAMac is whether a route's pattern names a Mac of the lab.
+// namesAMac is whether a route's pattern names a Mac of the lab: a route
+// that changes something of a job, a Compare's too, names the job's Mac.
 func namesAMac(pattern string) bool {
 	for _, named := range []string{"/devices/{name}", "/macs/{name}", "{device}", "{mac}"} {
 		if strings.Contains(pattern, named) {
 			return true
 		}
 	}
-	return false
+	changes := !strings.HasPrefix(pattern, "GET ")
+	return changes && (strings.Contains(pattern, "/jobs/{id}") || strings.Contains(pattern, "/compares/{id}"))
 }
 
 func TestEveryRouteSaysWhatItAsksOfAMac(t *testing.T) {
@@ -428,6 +473,7 @@ func TestTheEndOfALabSignInAsksMay(t *testing.T) {
 	heard.hear(l)
 	heard.about(v)
 
+	ravi.mustLease("m2-max", "ravi@laptop", 0)
 	ticket := ravi.mustStartSignIn("m2-max", false)
 	l.browser().gitHubAt(ticket.URL, maintainerID)
 	if !heard.did("GET /auth/github/callback", signInAct) {
@@ -479,11 +525,12 @@ func TestAnInstalledRunAsksMayAgainAsItRuns(t *testing.T) {
 }
 
 // A job asks may again in the step that gives it the Mac, what it asked
-// when labd took it: a person who left the Maintainers for the M team once
-// its wait was over, and holds no Lease, has it not run.
+// when labd took it: a Maintainer whose Lease ended once its wait was over
+// has it not run.
 func TestAJobAsksMayAgainInTheStepThatGivesItTheMac(t *testing.T) {
 	l := newEndsLab(t)
 	joshua := l.addMaintainer(harnessToken, "joshua")
+	l.leaseAs(joshua, time.Hour)
 	v := l.s.dev(l.name)
 	var mu sync.Mutex
 	waited, asked := false, false
@@ -500,11 +547,8 @@ func TestAJobAsksMayAgainInTheStepThatGivesItTheMac(t *testing.T) {
 		v.mu.Lock()
 		v.beforeSend = nil
 		v.mu.Unlock()
-		if err := l.s.store.setMaintainer(testAccount("joshua"), false); err != nil {
-			t.Error(err)
-		}
-		if err := l.s.store.setMark(testAccount("joshua"), "m_team", true); err != nil {
-			t.Error(err)
+		if r, body := l.as(joshua.Token, "DELETE", "/api/devices/"+l.name+"/lease", nil); r.StatusCode != 200 {
+			t.Errorf("joshua's release: %s %s", r.Status, body)
 		}
 		mu.Lock()
 		waited = true
@@ -642,7 +686,7 @@ func TestOnlyMayAppliesTheRulesOfAccessToAMac(t *testing.T) {
 // and people.go say what the roles are.
 var readsWhoAsks = map[string]string{
 	"a rule may applies: only may calls it (TestOnlyMayAppliesTheRulesOfAccessToAMac)": `
-		builders.go leasesMac 1, compare.go mayHands 1, installed.go mayFreeze 2, lab_signin.go maySignIn 1, lease.go fenceLocked 3,
+		builders.go leasesMac 1, compare.go mayHands 1, installed.go mayFreeze 2, lab_signin.go maySignIn 1,
 		lease.go mayCancel 2, lease.go mayLease 3, macos_side.go mayAtMac 2, omt.go mayPublish 2, scope.go mayDoLocked 2`,
 	"the fact itself, which may and its rules read": `
 		lease.go holdsLease 1, lease.go heldOfConfiguration 1, lease.go leaseCovers 1`,

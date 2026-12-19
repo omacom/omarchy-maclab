@@ -812,8 +812,8 @@ func (v *dev) leavingLab() bool {
 // prove is a Proving reset: a Maintainer names the port of a Mac that
 // shows no name, the lab resets that port, and the Mac is placed there only
 // if it returns on a new boot and every other Lab-owned Mac keeps its boot
-// id.
-func (s *Server) prove(v *dev, rid int, by string) (*api.Proving, error) {
+// id. out, when not nil, is called once the reset has gone out.
+func (s *Server) prove(v *dev, rid int, by string, out func()) (*api.Proving, error) {
 	d := v.snapshot()
 	name, port := d.Name, "the "+s.oob.PortName(rid)+" port"
 	switch {
@@ -905,6 +905,9 @@ func (s *Server) prove(v *dev, rid int, by string) (*api.Proving, error) {
 		return nil, refuse(http.StatusConflict, "no Proving reset was sent: %s", moved.Reason)
 	case err != nil:
 		return nil, refuse(http.StatusServiceUnavailable, "no Proving reset reached %s: %v", port, err)
+	}
+	if out != nil {
+		out()
 	}
 	restarted := func() []string {
 		var out []string

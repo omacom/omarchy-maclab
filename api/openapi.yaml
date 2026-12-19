@@ -2213,6 +2213,8 @@ components:
           type: number
         why:
           type: string
+        without_lease:
+          type: boolean
       required:
         - time
         - mac

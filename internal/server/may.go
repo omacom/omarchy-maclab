@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
@@ -13,8 +15,10 @@ import (
 
 // may.go is the one place that says whether someone may act on a Mac: who
 // asks, which Mac, which kind of act. Handlers, pages and the runner ask
-// may; the rules it applies stay beside what they guard (the fence and the
-// Lease rule in lease.go, Scope's Access levels in scope.go).
+// may. A person acts on a Mac under their own Lease, a Maintainer too, and
+// Admin also on a free Mac (ADR 0008): the fence, below. The rules it also
+// applies stay beside what they guard (the Lease rule in lease.go, Scope's
+// Access levels in scope.go).
 
 // actor is who asks to act on a Mac: a person, or one of the lab's own
 // actors, which carry no person.
@@ -101,6 +105,15 @@ type act struct {
 	// Volunteer's window, a Maintainer the holder of a Lease.
 	found    *leaseAsked
 	override *bool
+	// unleased is where the fence says it let Admin act on a free Mac
+	// without a Lease: what the Lab group is told of (noting).
+	unleased *bool
+}
+
+// noting is a, with where the fence says that Admin acts without a Lease.
+func (a act) noting(unleased *bool) act {
+	a.unleased = unleased
+	return a
 }
 
 // actKind names an act: what a route for a Mac is registered with (macActs).
@@ -121,7 +134,6 @@ const (
 	sourceOfferAct    actKind = "a build from source, offered on the boot form"
 	retryOfferAct     actKind = "a retry, offered on the job's page"
 	resetAct          actKind = "a Hard reset"
-	resetOfferAct     actKind = "a Hard reset, offered on Macs"
 	proveAct          actKind = "a Proving reset"
 	watchAct          actKind = "the live screen and journal"
 	streamLiveAct     actKind = "a Mac's kernel events and new screens, on the stream"
@@ -156,10 +168,8 @@ const (
 )
 
 var (
-	// toExec is lab exec, and toSendExec the last look, as its command is
-	// queued for the Mac.
-	toExec     = act{kind: execAct}
-	toSendExec = act{kind: execSentAct}
+	// toExec is lab exec.
+	toExec = act{kind: execAct}
 	// toRunJob is a job on the Mac as labd takes it, and toStartJob the
 	// same job as it starts: one act, asked at both moments.
 	toRunJob = act{kind: jobAct}
@@ -224,8 +234,10 @@ var (
 func toAskJob(spec *api.JobSpec) act { return act{kind: jobAskedAct, spec: spec} }
 
 // toKeepExec is lab exec once its request is, or is not, a session of the
-// person's Lease, cut when the Lease ends.
+// person's Lease, cut when the Lease ends; toSendExec the last look, as its
+// command is queued for the Mac.
 func toKeepExec(session bool) act { return act{kind: execHeldAct, mine: session} }
+func toSendExec(session bool) act { return act{kind: execSentAct, mine: session} }
 
 // toRunScript is a job that needs Access level Full, and why says for what.
 func toRunScript(why string) act { return act{kind: jobScriptAct, why: why} }
@@ -243,12 +255,8 @@ func toStartJob(j *api.Job) act { return act{kind: jobAct, job: j} }
 // whose the job is, whoever asks.
 func toTakeTurn(o jobOwner) act { return act{kind: turnAct, owner: o} }
 
-// toBeOfferedRetry is Retry on j's page.
+// toBeOfferedRetry is Retry on j's page: the retry's own rule.
 func toBeOfferedRetry(j *api.Job) act { return act{kind: retryOfferAct, job: j} }
-
-// toBeOfferedReset is the Hard reset in the Mac's menu on Macs; mine is
-// whether the page found the person holds the Mac's Lease.
-func toBeOfferedReset(mine bool) act { return act{kind: resetOfferAct, mine: mine} }
 
 // toLease is a Lease taken or renewed under this holder label; found is
 // what the Lease rule found.
@@ -380,16 +388,6 @@ func (s *Server) may(who actor, v *dev, a act) error {
 		(*heard)(who, v, a)
 	}
 	switch a.kind {
-	case execHeldAct:
-		if !a.mine || !s.holdsLease(v, who.Person) {
-			return errNoLease
-		}
-	case streamLiveAct:
-		// Only an M team member is asked whether they may watch: the
-		// stream carries them to everyone else Scope shows the Mac.
-		if who.as.team != "" {
-			return s.mayDo(who.as, v, actWatch)
-		}
 	case installedHereAct:
 		if d := v.snapshot(); d.IsVolunteer() {
 			return refusedOnVolunteers("an Installed run", d.Name)
@@ -406,18 +404,31 @@ func (s *Server) may(who actor, v *dev, a act) error {
 		if !who.isMaintainer() {
 			return refuse(403, "a Crash test is a Maintainer's")
 		}
-	case sourceOfferAct, updateOfferAct:
+	case sourceOfferAct:
 		if !who.isMaintainer() {
+			return errNotTheirs
+		}
+	case updateOfferAct:
+		if !who.Admin || who.Blocked {
 			return errNotTheirs
 		}
 	case retryOfferAct:
 		if !who.OnMTeam() || a.job.Spec.Compare != nil && !who.isMaintainer() {
 			return errNotTheirs
 		}
-	case resetOfferAct:
-		if !who.isMaintainer() && !a.mine {
-			return errNotTheirs
+		if v == nil {
+			return nil
 		}
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		if a.job.Spec.Compare != nil {
+			// A Compare takes the Lease itself on a free Mac.
+			if l := v.liveLeaseLocked(); l != nil && !leaseIsOf(l, who.Person) {
+				return errLeased
+			}
+			return nil
+		}
+		return s.fenceLocked(v, who.Person, fenceJobs, nil)
 	case proveAct:
 		if !who.isMaintainer() {
 			return refuse(http.StatusForbidden, "a Proving reset is a Maintainer's: it is aimed at a port, not at a Mac")
@@ -460,9 +471,15 @@ func (s *Server) may(who actor, v *dev, a act) error {
 		if !who.isMaintainer() {
 			return refuse(403, "Promotion stays with Maintainers")
 		}
-		if v != nil && v.snapshot().IsVolunteer() {
+		if v == nil {
+			return nil
+		}
+		if v.snapshot().IsVolunteer() {
 			return refusedOnVolunteers("a Promotion", v.snapshot().Name)
 		}
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		return s.fenceLocked(v, who.Person, fencePromote, a.unleased)
 	case recoveryModeAct:
 		// The Maintainer's own Lease by account, as every fence asks; the
 		// holder label is checked apart.
@@ -479,7 +496,13 @@ func (s *Server) may(who actor, v *dev, a act) error {
 			return refuse(403, "a Performance rerun is a Maintainer's, or the Lease holder's of %s: `lab lease %s` first", name, name)
 		}
 	case signInAct:
-		return s.maySignIn(v, &who.Person)
+		if err := s.maySignIn(v, &who.Person); err != nil || v.snapshot().IsVolunteer() {
+			// A Volunteer's Mac is its Volunteer's to sign in, with no Lease.
+			return err
+		}
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		return s.fenceLocked(v, who.Person, fenceSignIn, a.unleased)
 	case atMacAct:
 		if d := v.snapshot(); !mayAtMac(who.Person, d) {
 			return refuse(403, "only %s's Volunteer or a Maintainer says they are at it", d.Name)
@@ -541,25 +564,44 @@ func (s *Server) mayLocked(who actor, v *dev, a act) error {
 func (s *Server) underLock(who actor, v *dev, a act) error {
 	switch a.kind {
 	case execAct:
-		if err := s.fenceLocked(v, who.Person, fenceExec); err != nil {
+		if err := s.fenceLocked(v, who.Person, fenceExec, a.unleased); err != nil {
 			return err
 		}
 		if err := s.mayDoLocked(who.as, v, actExec); err != nil {
-			return refuse(403, "%v", err)
+			return refuse(409, "%v", err)
+		}
+	case execHeldAct:
+		// The request is a session of the person's own Lease, or Admin's
+		// on a Mac still free.
+		switch l := v.liveLeaseLocked(); {
+		case a.mine && l != nil && leaseIsOf(l, who.Person):
+		case !a.mine && l == nil && who.Admin && !who.Blocked:
+			note(a.unleased)
+		default:
+			return errNoLease
 		}
 	case execSentAct:
 		switch l := v.liveLeaseLocked(); {
 		case l != nil && leaseIsOf(l, who.Person) && l.Extended:
 			return refuse(409, "%s", extendedOnly(l, v.d.Name, fenceExec.what))
-		case l == nil || !leaseIsOf(l, who.Person):
+		case l != nil && leaseIsOf(l, who.Person):
+		case !a.mine && l == nil && who.Admin && !who.Blocked:
+		case !a.mine && l != nil && who.Admin:
+			return refuse(409, "%s is leased by %s %s", v.d.Name, l.Who(), until(l))
+		default:
 			return errNoLease
 		}
 	case jobAskedAct:
-		if who.AccountID == 0 || who.isMaintainer() {
+		// The Lease first, then what stays with Maintainers. An Installed
+		// run asks a Maintainer for their own Lease by its own rule.
+		if who.lab != "" || who.isMaintainer() && a.spec.InstalledManifest != "" {
 			return nil
 		}
-		if err := s.fenceLocked(v, who.Person, fenceJobs); err != nil {
+		if err := s.fenceLocked(v, who.Person, fenceJobs, nil); err != nil {
 			return err
+		}
+		if who.isMaintainer() {
+			return nil
 		}
 		switch spec := a.spec; {
 		case spec.Baseline:
@@ -574,26 +616,23 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 		return s.mayDoLocked(callerFor(who.Handle), v, actScript(a.why))
 	case jobAct:
 		if j := a.job; j != nil {
-			// As it starts: an M team member's job runs only under their
-			// own Lease.
-			if j.AccountID == 0 || who.isMaintainer() {
-				return nil
-			}
-			if l := v.liveLeaseLocked(); l != nil && leaseIsOf(l, who.Person) {
-				return nil
-			}
-			return errors.New("@" + j.Maintainer + " holds no Lease on " + j.Spec.Device + " any more")
+			return s.startsLocked(who, v, j)
 		}
 		// As it is taken: the fence, for anyone but the lab's own actors.
-		if who.Handle != "" {
-			return s.fenceLocked(v, who.Person, fenceJobs)
+		if who.lab == "" {
+			return s.fenceLocked(v, who.Person, fenceJobs, a.unleased)
 		}
 	case turnAct:
+		// Only the lab's own jobs wait for a Lease to end: a person's
+		// starts under their own Lease, or not at all (startsLocked).
+		if who.lab == "" {
+			return nil
+		}
 		if l := v.liveLeaseLocked(); l != nil && !leaseCovers(l, a.owner) {
 			return refuse(409, "%s is leased by %s %s", v.d.Name, l.Who(), until(l))
 		}
 	case bootAct:
-		return s.fenceLocked(v, who.Person, fenceJobs)
+		return s.fenceLocked(v, who.Person, fenceJobs, nil)
 	case resetAct:
 		switch who.lab {
 		case labLadder:
@@ -605,8 +644,24 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 			}
 			return nil
 		}
-		return s.fenceLocked(v, who.Person, fenceReset)
-	case watchAct:
+		// A Maintainer asks for the Hard reset of a Mac in Needs hands
+		// that nobody holds; Admin's goes by the fence, and is told.
+		if v.d.State == api.StateNeedsHands && v.liveLeaseLocked() == nil && who.isMaintainer() && !who.Admin && !who.Blocked {
+			return nil
+		}
+		return s.fenceLocked(v, who.Person, fenceReset, a.unleased)
+	case watchAct, streamLiveAct:
+		// A Maintainer watches under their own Lease, Admin also a free
+		// Mac; the Mac's own Volunteer goes by Scope, as a Volunteer does.
+		if who.isMaintainer() && !(v.d.IsVolunteer() && v.d.VolunteerID == who.AccountID) {
+			if err := s.fenceLocked(v, who.Person, fenceWatch, a.unleased); err != nil {
+				return err
+			}
+		}
+		if a.kind == streamLiveAct && who.as.team == "" && !who.isMaintainer() {
+			// The stream carries them to everyone else Scope shows the Mac.
+			return nil
+		}
 		return s.mayDoLocked(who.as, v, actWatch)
 	case screensAct:
 		if who.as.team != "" {
@@ -617,12 +672,19 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 			return errLeased
 		}
 	case agentUpdateAct:
+		// By a person, Admin's alone: always without a Lease.
+		if who.lab == "" && (!who.Admin || who.Blocked) {
+			return refuse(403, "@%s is a Maintainer: only an Admin runs lab agent-update", who.Handle)
+		}
 		if l := v.liveLeaseLocked(); l != nil {
 			return refuse(409, "%s is not idle: %s holds a Lease on it until %s. lab agent-update waits for no job and no Lease", v.d.Name, l.Who(), l.Expires.Format(time.TimeOnly))
 		}
+		if who.lab == "" {
+			note(a.unleased)
+		}
 	case recoverySetAct:
 		if err := s.mayDoLocked(who.as, v, actRecovery); err != nil {
-			return refuse(403, "%v", err)
+			return refuse(409, "%v", err)
 		}
 	case agentUploadAct:
 		return s.mayDoLocked(who.as, v, actUpload)
@@ -649,4 +711,127 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 		return fmt.Errorf("labd has no rule for %s", a.kind)
 	}
 	return nil
+}
+
+// note says, where a caller asked (noting), that Admin acts without a Lease.
+func note(unleased *bool) {
+	if unleased != nil {
+		*unleased = true
+	}
+}
+
+// ---- what Admin does without a Lease is seen ----
+
+// withoutALease tells the Lab group and labd's log of an act Admin took on
+// mac without a Lease; did says it, with the Mac: "ran lab exec on m1-pro".
+func (s *Server) withoutALease(who actor, mac, did string) {
+	s.log.Printf("%s: @%s %s without a Lease", mac, who.Handle, did)
+	s.labGroup.WithoutALease(who.Handle, did)
+}
+
+// watchedMacs is when each Admin last watched a Mac without a Lease, by
+// account and Mac.
+type watchedMacs struct {
+	mu sync.Mutex
+	at map[string]time.Time
+}
+
+// watchedWithoutALease tells the Lab group that Admin watches mac without
+// a Lease, as a screenshot, the journal or the stream's live views: once as
+// the watch begins, and not again while that Admin watched that Mac within
+// the hour.
+func (s *Server) watchedWithoutALease(who actor, mac string) {
+	key, now := strconv.FormatInt(who.AccountID, 10)+" "+mac, s.now()
+	s.watched.mu.Lock()
+	last, seen := s.watched.at[key]
+	if s.watched.at == nil {
+		s.watched.at = map[string]time.Time{}
+	}
+	s.watched.at[key] = now
+	s.watched.mu.Unlock()
+	if !seen || now.Sub(last) >= time.Hour {
+		s.withoutALease(who, mac, "is watching "+mac)
+	}
+}
+
+// startsLocked is the rule of a job's start, the same as when it was
+// taken: the lab's own job starts; a person's under their own Lease, and
+// Admin's also on a free Mac. Any other is cancelled, never held for a
+// Lease (ADR 0008). Caller holds v.mu.
+func (s *Server) startsLocked(who actor, v *dev, j *api.Job) error {
+	if who.lab != "" {
+		return nil
+	}
+	name := j.Spec.Device
+	switch l := v.liveLeaseLocked(); {
+	case l != nil && leaseIsOf(l, who.Person) && l.Extended:
+		return refuse(409, "%s, and submit the job again", extendedOnly(l, name, fenceJobs.what))
+	case l != nil && leaseIsOf(l, who.Person), l == nil && who.Admin && !who.Blocked:
+		return nil
+	case who.OnMTeam():
+		return refuse(409, "@%s holds no Lease on %s: take one (`lab lease %s`) and submit the job again", j.Maintainer, name, name)
+	}
+	return errors.New("@" + j.Maintainer + " holds no Lease on " + name + " any more")
+}
+
+// ---- what a Lease fences ----
+
+// fenced is something a person does on a Mac only under their own Lease,
+// and Admin also on a free Mac: its name in a refusal, and the status of a
+// refusal for want of the Lease, as its routes answered before.
+type fenced struct {
+	what string
+	code int
+}
+
+var (
+	fenceJobs    = fenced{"jobs", http.StatusForbidden}
+	fenceReset   = fenced{"a reset", http.StatusForbidden}
+	fenceExec    = fenced{"lab exec", http.StatusConflict}
+	fenceWatch   = fenced{"its screen or live journal", http.StatusConflict}
+	fencePromote = fenced{"a Promotion", http.StatusForbidden}
+	fenceSignIn  = fenced{"lab sign-in", http.StatusForbidden}
+)
+
+// needsLease is a refusal for want of the person's own Lease on the Mac, or
+// because another person holds it: a page answers it with the Lease.
+type needsLease struct{ error }
+
+func (n needsLease) Unwrap() error { return n.error }
+
+// fenceLocked is why p may not do f on v now, or nil. A person does it
+// under their own Lease, a Maintainer too; Admin also on a free Mac, inside
+// a Volunteer's Mac's Availability window, which unleased then says. Under
+// another person's Lease nobody does it but its holder. A Lease extended
+// for its running job passes nothing new, its holder's either. A Mac with
+// no baseline takes no Lease: its first baseline is Admin's to run, or the
+// lab's. Caller holds v.mu.
+func (s *Server) fenceLocked(v *dev, p Person, f fenced, unleased *bool) error {
+	if !p.OnMTeam() {
+		return refuse(403, "%s on a Mac is for the M team and Maintainers", f.what)
+	}
+	l, name := v.liveLeaseLocked(), v.d.Name
+	switch {
+	case l != nil && leaseIsOf(l, p):
+		if l.Extended {
+			return refuse(409, "%s", extendedOnly(l, name, f.what))
+		}
+		return nil
+	case !p.isMaintainer():
+		return needsLease{refuse(403, "@%s needs their own Lease on %s for %s: `lab lease %s`%s", p.Handle, name, f.what, name, leasedBy(l))}
+	case l != nil:
+		return needsLease{refuse(409, "%s is leased by %s %s; its holder does that, or a Maintainer ends the Lease first (`lab release %s --force`)", name, l.Who(), until(l), name)}
+	case p.Admin && v.d.IsVolunteer() && v.openUntilLocked().IsZero():
+		return refuse(409, "%s's Availability window is closed: Admin acts on a Volunteer's Mac only inside it", name)
+	case p.Admin:
+		note(unleased)
+		return nil
+	case v.d.KnownGood == "" && v.d.IsVolunteer():
+		return refuse(f.code, "%s has not passed its baseline yet, so it takes no Lease: the lab runs its first baseline", name)
+	case v.d.KnownGood == "":
+		return refuse(f.code, "%s has not passed its baseline yet, so it takes no Lease: its first baseline is Admin's to run", name)
+	case f == fenceExec:
+		return needsLease{refuse(409, "lab exec needs your own Lease on %s, a Maintainer's too: `lab lease %s`", name, name)}
+	}
+	return needsLease{refuse(f.code, "@%s needs their own Lease on %s for %s: `lab lease %s`", p.Handle, name, f.what, name)}
 }

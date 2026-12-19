@@ -152,6 +152,7 @@ func TestRunPublishPublishesAKnownGoodRunForWhoeverAsked(t *testing.T) {
 	if n := len(l.labReports()); n != 0 {
 		t.Fatalf("a lab that publishes nothing by itself published %d baselines", n)
 	}
+	l.leased()
 	submit := func(spec api.JobSpec) *api.Job {
 		t.Helper()
 		spec.Device = l.name

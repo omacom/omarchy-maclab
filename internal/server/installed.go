@@ -1108,7 +1108,8 @@ func (s *Server) hPromote(w http.ResponseWriter, r *http.Request) {
 // which says so when the Release is not qualified or its Qualification was
 // revoked. A Volunteer's Mac is never promoted.
 func (s *Server) promotion(ctx context.Context, by Person, release string, req promoteReq) (any, error) {
-	if err := s.may(actorFor(by), s.dev(req.Device), toPromote); err != nil {
+	unleased := false
+	if err := s.may(actorFor(by), s.dev(req.Device), toPromote.noting(&unleased)); err != nil {
 		return nil, err
 	}
 	j, err := s.store.job(req.Job)
@@ -1210,6 +1211,9 @@ func (s *Server) promotion(ctx context.Context, by Person, release string, req p
 	line, err := s.promote(ctx, v, release, j, by.Handle, ledger, map[string][]byte{s.omtBaselinePath(req.Device): ob, s.baselinePath(req.Device): dm})
 	if err != nil {
 		return nil, refuse(500, "%v", err)
+	}
+	if unleased {
+		s.withoutALease(actorFor(by), d.Name, "promoted "+d.Name+" from Release "+release)
 	}
 	p := api.ReleasePromotion{Time: s.now(), Mac: d.Name, Job: j.ID, Kernel: j.Result.BootKernel, AccountID: by.AccountID, Handle: by.Handle}
 	if err := s.store.addPromotion(release, d.ID, p); err != nil {

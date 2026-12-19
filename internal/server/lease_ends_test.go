@@ -476,12 +476,14 @@ func TestAJobThatRanUnderALeaseIsNeverRetriedByLabd(t *testing.T) {
 	l.wantLeaseEvents("taken", "expired: the Availability window ended")
 }
 
-// A Lease taken over its person's running job makes it a job that ran
-// under a Lease: the window's end that cuts it short does not queue it again.
+// A Lease taken over its person's running job, Admin's on a free Mac, makes
+// it a job that ran under a Lease: the window's end that cuts it short does
+// not queue it again.
 func TestAJobLeasedMidRunIsNeverRetriedByLabd(t *testing.T) {
 	l, clock := windowEndLab(t, labConfig{})
-	id, _ := l.longJob("7.2-leased-mid-run")
-	l.takeLease("ada@laptop", time.Hour)
+	admin := l.admin()
+	id := l.longJobAs(admin, "7.2-leased-mid-run", time.Minute)
+	l.leaseAs(admin, time.Hour)
 	end := l.endOpenNowSoon(clock)
 	advanceTo(clock, end.Add(time.Second))
 	j := l.jobAPI(id, 60*time.Second)
@@ -600,9 +602,10 @@ func TestAMacWhoseEnrollmentIsEndedEndsItsLease(t *testing.T) {
 }
 
 // A Lease its Mac's window, a Pause or a lowered Access level ended cancels
-// no job of its holder's: what is queued stays queued, as it did before
-// Leases had endings.
-func TestALeaseItsWindowEndedLeavesItsHoldersJobsQueued(t *testing.T) {
+// no job of its holder's itself, but the job starts only under its person's
+// own Lease: none waits for another. It is cancelled, saying to take a Lease
+// and submit it again, and never runs.
+func TestAJobWhoseLeaseItsWindowEndedNeverStarts(t *testing.T) {
 	l := newEndsLab(t)
 	l.takeLease("ada@laptop", 0)
 	l.sim.Sleep()
@@ -617,29 +620,31 @@ func TestALeaseItsWindowEndedLeavesItsHoldersJobsQueued(t *testing.T) {
 	l.leaseRunsOutNow()
 	l.noLease("the window closed")
 	l.wantLeaseEvents("taken", "expired: the Availability window closed")
-	l.staysQueued(queued, time.Second, "the window's end cancels no job")
+	l.wantCanceled(queued, "@ada holds no Lease on sim-mac: take one (`lab lease sim-mac`) and submit the job again")
 	l.sim.Wake()
-	l.expect(l.jobAPI(queued, 60*time.Second), api.OutcomePass)
-}
-
-// An M team member's job starts only under their own Lease: one queued by
-// a Maintainer who is no Maintainer by the time the Mac is free is not run.
-func TestAJobStartsOnlyUnderItsPersonsOwnLeaseOnceTheyAreNoMaintainer(t *testing.T) {
-	wallClock(t)
-	l := newEndsLab(t)
-	joshua := l.addMaintainer(harnessToken, "joshua")
-	busy := l.longJobAs(testMaintainer{Name: harnessMaintainer, Token: harnessToken}, "7.2-busy", 3*time.Second)
-	queued := l.mustSubmitAs(joshua, api.JobSpec{Kernel: l.artifact("krel=7.2-later behavior=ok")})
-	if err := l.s.store.setMaintainer(testAccount("joshua"), false); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.s.store.setMark(testAccount("joshua"), "m_team", true); err != nil {
-		t.Fatal(err)
-	}
-	l.expect(l.jobAPI(busy, 60*time.Second), api.OutcomePass)
-	l.wantCanceled(queued, "@joshua holds no Lease on sim-mac")
 	if j, _ := l.jobNow(queued); j.Result.Booted {
 		t.Fatalf("the job ran: %+v", j.Result)
+	}
+}
+
+// Admin's job on a free Mac starts, and does not under a Lease another
+// person took meanwhile: it is cancelled, saying to take a Lease and submit
+// it again, and never runs.
+func TestAdminsJobDoesNotStartUnderALeaseAnotherTookMeanwhile(t *testing.T) {
+	l := newEndsLab(t)
+	admin := l.admin()
+	l.sim.Sleep()
+	l.waitDevice(func(api.Device) bool { return !l.s.view(l.s.dev(l.name)).Alive })
+	queued := l.mustSubmitAs(admin, api.JobSpec{Kernel: l.artifact("krel=7.2-later behavior=ok")})
+	l.waitJob(queued, func(j *api.Job) bool { return hasEvent(j, "waiting for sim-mac to be ready") })
+	l.leaseAs(l.grace, 0)
+	l.wantCanceled(queued, "@hedy holds no Lease on sim-mac: take one (`lab lease sim-mac`) and submit the job again")
+	l.sim.Wake()
+	if j, _ := l.jobNow(queued); j.Result.Booted {
+		t.Fatalf("the job ran: %+v", j.Result)
+	}
+	if !l.s.holdsLease(l.s.dev(l.name), Person{AccountID: testAccount("grace")}) {
+		t.Fatal("Admin's job cut short the Lease it met")
 	}
 }
 

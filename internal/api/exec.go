@@ -28,11 +28,17 @@ type ExecEvent struct {
 	Seconds  float64 `json:"seconds,omitempty"`
 	// Why is why labd refused it, or why no answer came.
 	Why string `json:"why,omitempty"`
+	// WithoutLease is a command Admin ran on a free Mac, with no Lease.
+	WithoutLease bool `json:"without_lease,omitempty"`
 }
 
 // Line is the event as one line of a record.
 func (e ExecEvent) Line() string {
-	out := "@" + e.Handle + " on " + e.Mac + ": " + e.Command
+	out := "@" + e.Handle + " on " + e.Mac
+	if e.WithoutLease {
+		out += " without a Lease"
+	}
+	out += ": " + e.Command
 	switch e.State {
 	case ExecRan:
 		if e.ExitCode != nil {

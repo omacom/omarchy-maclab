@@ -427,7 +427,8 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 		s.log.Printf("lab sign-in of %s as @%s: %v", t.mac, who.Login, err)
 		return refused("The lab could not read who you are. Try again.%s", unchanged)
 	}
-	if err := s.may(actorFor(p), v, toSignIn); err != nil {
+	unleased := false
+	if err := s.may(actorFor(p), v, toSignIn.noting(&unleased)); err != nil {
 		return refused("%v", err)
 	}
 	if v.snapshot().ID != t.device {
@@ -486,6 +487,9 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 		was = before.Handle
 	}
 	s.agents.MacSignedIn(who.Login, t.mac, was)
+	if unleased {
+		s.withoutALease(actorFor(p), t.mac, "signed "+t.mac+" in")
+	}
 	s.macChanged(v)
 	runs := "Its runs are published as Community runs; Verified runs come from Macs of the Omarchy M team."
 	if verified {

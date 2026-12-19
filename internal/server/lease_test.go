@@ -22,23 +22,17 @@ func (l *lab) submitAs(token string, spec api.JobSpec) (int, string, string) {
 	return r.StatusCode, j.ID, body
 }
 
-// A lease holds back the jobs someone else queued before it: they wait
-// aside, the lease holder's own jobs queued after them run first, and they
-// run once the lease is released.
+// A Lease sets aside the lab's own jobs queued before it: they wait aside,
+// the holder's own jobs queued after them run first, and they run once the
+// Lease is released. Someone else's job is refused while it lasts.
 func TestALeaseSetsAsideJobsQueuedBeforeIt(t *testing.T) {
 	l := newLab(t, true)
 	l.baseline()
 	joshua := l.addMaintainer(harnessToken, "joshua")
-	release := l.sim.HoldTests() // busy holds the Mac until the lease is taken
-	t.Cleanup(release)
-	long := []api.TestSpec{{Name: "long-work", Builtin: "x"}}
-
-	busy := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-busy behavior=ok"), Tests: long, Holder: "ada@laptop"})
-	l.waitTesting(busy, "7.2-busy")
-	code, theirs, body := l.submitAs(joshua.Token, api.JobSpec{Kernel: l.artifact("krel=7.2-theirs behavior=ok"), Tests: long, Holder: "joshua@mini"})
-	if code != 200 {
-		t.Fatalf("joshua's job before the lease: %d %s", code, body)
-	}
+	l.sim.Sleep() // the Mac holds the lab's job until the Lease is taken
+	l.waitDevice(func(api.Device) bool { return !l.s.view(l.s.dev(l.name)).Alive })
+	theirs := l.labJob(api.JobSpec{Kernel: l.artifact("krel=7.2-theirs behavior=ok")})
+	l.waitJob(theirs, func(j *api.Job) bool { return hasEvent(j, "waiting for sim-mac to be ready") })
 	if r, body := l.post("/api/devices/"+l.name+"/lease", api.LeaseRequest{Holder: "ada@laptop", TTLSec: 3600}); r.StatusCode != 200 {
 		t.Fatalf("lease: %s %s", r.Status, body)
 	}
@@ -46,16 +40,15 @@ func TestALeaseSetsAsideJobsQueuedBeforeIt(t *testing.T) {
 		t.Fatalf("joshua's job during the lease: %d %s", code, body)
 	}
 	mine := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-mine behavior=ok"), Holder: "ada@laptop"})
-	release()
+	l.sim.Wake()
 
-	l.expect(l.jobAPI(busy, 60*time.Second), api.OutcomePass)
 	l.expect(l.jobAPI(mine, 60*time.Second), api.OutcomePass)
 	j, _ := l.jobNow(theirs)
 	if j.State != api.JobQueued {
-		t.Fatalf("joshua's job queued before the lease ran during it: %s %s %s", j.State, j.Outcome, j.Summary)
+		t.Fatalf("the lab's job queued before the lease ran during it: %s %s %s", j.State, j.Outcome, j.Summary)
 	}
 	if !hasEvent(&j, "leased by ada@laptop") || !hasEvent(&j, "waiting for the lease to end") {
-		t.Fatalf("joshua's job doesn't say the lease holds it back: %v", j.Events)
+		t.Fatalf("the lab's job doesn't say the lease holds it back: %v", j.Events)
 	}
 	if q := l.s.dev(l.name).snapshot(); q.Lease == nil || q.Lease.Maintainer != harnessMaintainer {
 		t.Fatalf("the lease doesn't record whose token took it: %+v", q.Lease)
@@ -68,30 +61,27 @@ func TestALeaseSetsAsideJobsQueuedBeforeIt(t *testing.T) {
 	j2 := l.jobAPI(theirs, 60*time.Second)
 	l.expect(j2, api.OutcomePass)
 	if j2.Result.BootKernel != "7.2-theirs" {
-		t.Fatalf("joshua's job after the lease: %+v", j2.Result)
+		t.Fatalf("the lab's job after the lease: %+v", j2.Result)
 	}
 }
 
-// setAside leaves a job of other's, queued before taker's lease, set aside by
-// it: taker's job holds the Mac while other queues one and taker leases the
-// Mac. It returns the set-aside job's id.
-func (l *lab) setAside(takerToken, takerHolder, otherToken, otherHolder string) string {
+// setAside leaves a job of the lab's own set aside by taker's Lease: the lab
+// queues it while the Mac sleeps, taker leases the Mac and their job runs
+// first. It returns the set-aside job's id.
+func (l *lab) setAside(takerToken, takerHolder string) string {
 	l.t.Helper()
-	release := l.sim.HoldTests()
-	l.t.Cleanup(release)
-	code, busy, body := l.submitAs(takerToken, api.JobSpec{Kernel: l.artifact("krel=7.2-busy behavior=ok"), Tests: []api.TestSpec{{Name: "long-work", Builtin: "x"}}, Holder: takerHolder})
-	if code != 200 {
-		l.t.Fatalf("the lease taker's job: %d %s", code, body)
-	}
-	l.waitTesting(busy, "7.2-busy")
-	code, theirs, body := l.submitAs(otherToken, api.JobSpec{Kernel: l.artifact("krel=7.2-theirs behavior=ok"), Holder: otherHolder})
-	if code != 200 {
-		l.t.Fatalf("the other Maintainer's job: %d %s", code, body)
-	}
+	l.sim.Sleep()
+	l.waitDevice(func(api.Device) bool { return !l.s.view(l.s.dev(l.name)).Alive })
+	theirs := l.labJob(api.JobSpec{Kernel: l.artifact("krel=7.2-theirs behavior=ok")})
+	l.waitJob(theirs, func(j *api.Job) bool { return hasEvent(j, "waiting for "+l.name+" to be ready") })
 	if r, body := l.as(takerToken, "POST", "/api/devices/"+l.name+"/lease", api.LeaseRequest{Holder: takerHolder, TTLSec: 3600}); r.StatusCode != 200 {
 		l.t.Fatalf("lease: %s %s", r.Status, body)
 	}
-	release()
+	code, busy, body := l.submitAs(takerToken, api.JobSpec{Kernel: l.artifact("krel=7.2-busy behavior=ok"), Holder: takerHolder})
+	if code != 200 {
+		l.t.Fatalf("the lease taker's job: %d %s", code, body)
+	}
+	l.sim.Wake()
 	l.expect(l.jobAPI(busy, 60*time.Second), api.OutcomePass)
 	l.waitJob(theirs, func(j *api.Job) bool { return hasEvent(j, "waiting for the lease to end") })
 	return theirs
@@ -103,8 +93,7 @@ func (l *lab) setAside(takerToken, takerHolder, otherToken, otherHolder string) 
 func TestAJobSetAsideRunsWhenTheLeaseRunsOut(t *testing.T) {
 	l := newLab(t, true)
 	l.baseline()
-	joshua := l.addMaintainer(harnessToken, "joshua")
-	theirs := l.setAside(harnessToken, "ada@laptop", joshua.Token, "joshua@mini")
+	theirs := l.setAside(harnessToken, "ada@laptop")
 	l.staysQueued(theirs, time.Second, "the lease still holds the Mac")
 
 	v := l.s.dev(l.name)
@@ -123,7 +112,7 @@ func TestAnyMaintainerCanForceALeaseToEnd(t *testing.T) {
 	l := newLab(t, true)
 	l.baseline()
 	joshua := l.addMaintainer(harnessToken, "joshua")
-	theirs := l.setAside(harnessToken, "ada@laptop", joshua.Token, "joshua@mini")
+	theirs := l.setAside(harnessToken, "ada@laptop")
 
 	path := "/api/devices/" + l.name + "/lease"
 	for who, token := range map[string]string{"no token": "", "the builder": "bld", "the Mac": l.secret} {
@@ -167,7 +156,7 @@ func TestRemovingAMaintainerEndsTheirLeases(t *testing.T) {
 	l := newLab(t, true)
 	l.baseline()
 	joshua := l.addMaintainer(harnessToken, "joshua")
-	mine := l.setAside(joshua.Token, "joshua@mini", harnessToken, "ada@laptop")
+	labs := l.setAside(joshua.Token, "joshua@mini")
 
 	l.removeMaintainer("joshua")
 	if q := l.s.dev(l.name).snapshot().Lease; q != nil {
@@ -178,7 +167,7 @@ func TestRemovingAMaintainerEndsTheirLeases(t *testing.T) {
 	if logs := l.logs.String(); !strings.Contains(logs, fmt.Sprintf("the Lease of account %d, until", testAccount("joshua"))) || strings.Contains(logs, ended) {
 		t.Fatalf("labd's log doesn't say by account whose lease ended:\n%s", logs)
 	}
-	j := l.jobAPI(mine, 60*time.Second)
+	j := l.jobAPI(labs, 60*time.Second)
 	l.expect(j, api.OutcomePass)
 	if !hasEvent(j, ended) {
 		t.Fatalf("the set-aside job doesn't say why the lease ended: %v", j.Events)
@@ -190,7 +179,7 @@ func TestEndAllAccessEndsThePersonsLeases(t *testing.T) {
 	l := newLab(t, true)
 	l.baseline()
 	joshua := l.addMaintainer(harnessToken, "joshua")
-	mine := l.setAside(joshua.Token, "joshua@mini", harnessToken, "ada@laptop")
+	labs := l.setAside(joshua.Token, "joshua@mini")
 	p, err := l.s.person(testAccount("joshua"))
 	if err != nil {
 		t.Fatal(err)
@@ -205,7 +194,7 @@ func TestEndAllAccessEndsThePersonsLeases(t *testing.T) {
 	if r, _ := l.as(joshua.Token, "GET", "/api/devices", nil); r.StatusCode != 401 {
 		t.Fatalf("the Lab token after End all access: %s", r.Status)
 	}
-	j := l.jobAPI(mine, 60*time.Second)
+	j := l.jobAPI(labs, 60*time.Second)
 	l.expect(j, api.OutcomePass)
 	if !hasEvent(j, ended) {
 		t.Fatalf("the set-aside job doesn't say why the lease ended: %v", j.Events)

@@ -76,8 +76,9 @@ func (h *hub) unsubscribe(s *sub) {
 // goes to who. A caller gets only the events of the Macs they see (see
 // sees), and the fleet's own (builds) only as a Maintainer. Serial lines
 // carry the console, so only Maintainers get them, as with the stored
-// serial log. A Mac's kernel events and new screens are its live views: an
-// M team member gets them only where they may watch, under their own Lease.
+// serial log. A Mac's kernel events and new screens are its live views: a
+// person of the M team gets them only where they may watch, under their own
+// Lease, and Admin also on a free Mac, which the Lab group is told of.
 func (s *Server) streamsTo(who actor, kind, device string) bool {
 	c := who.as
 	switch {
@@ -86,7 +87,13 @@ func (s *Server) streamsTo(who actor, kind, device string) bool {
 	case kind == "serial":
 		return c.maintainer != ""
 	case kind == "kevent" || kind == "screen":
-		return s.may(who, s.dev(device), toStreamLive) == nil
+		unleased := false
+		if s.may(who, s.dev(device), toStreamLive.noting(&unleased)) != nil {
+			return false
+		}
+		if unleased {
+			s.watchedWithoutALease(who, device)
+		}
 	}
 	return true
 }
@@ -247,7 +254,8 @@ func (s *Server) hScreenshot(w http.ResponseWriter, r *http.Request) {
 	if v == nil {
 		return
 	}
-	if err := s.may(actorOf(r), v, toWatch); err != nil {
+	who, unleased := actorOf(r), false
+	if err := s.may(who, v, toWatch.noting(&unleased)); err != nil {
 		httpErr(w, 409, "%v", err)
 		return
 	}
@@ -271,7 +279,11 @@ func (s *Server) hScreenshot(w http.ResponseWriter, r *http.Request) {
 	}
 	v.mu.Lock()
 	res.Name, res.Time = v.screenName, v.screenAt
+	name := v.d.Name
 	v.mu.Unlock()
+	if unleased {
+		s.watchedWithoutALease(who, name)
+	}
 	writeJSON(w, res)
 }
 
@@ -325,7 +337,8 @@ func (s *Server) hLogs(w http.ResponseWriter, r *http.Request) {
 	if v == nil {
 		return
 	}
-	if err := s.may(actorOf(r), v, toWatch); err != nil {
+	who, unleased := actorOf(r), false
+	if err := s.may(who, v, toWatch.noting(&unleased)); err != nil {
 		httpErr(w, 409, "%v", err)
 		return
 	}
@@ -349,6 +362,9 @@ func (s *Server) hLogs(w http.ResponseWriter, r *http.Request) {
 	if !s.sees(callerOf(r), r.PathValue("name")) {
 		httpErr(w, 404, "no device %q", r.PathValue("name"))
 		return
+	}
+	if unleased {
+		s.watchedWithoutALease(who, v.snapshot().Name)
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	io.WriteString(w, out)

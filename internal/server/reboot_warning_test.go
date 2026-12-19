@@ -100,7 +100,7 @@ func rwLab(t *testing.T, c labConfig, open bool) (*lab, *agent.FakeClock, int) {
 	l.addWindow(weekly(clock.Now().Add(5*24*time.Hour+12*time.Hour), time.Hour)) // parked, as windowLab's
 	w := weekly(clock.Now().Add(-time.Minute), 6*time.Hour)
 	l.addWindow(w)
-	id := l.submitJob(api.JobSpec{Baseline: true})
+	id := l.labJob(api.JobSpec{Baseline: true})
 	l.rwThroughTheWarning(clock, id)
 	j := l.jobAPI(id, 60*time.Second)
 	if j.Outcome != api.OutcomePass {
@@ -139,9 +139,11 @@ func (l *lab) rwRebooted(boot string) func() bool {
 	return func() bool { b, _, _ := l.sim.Identity(); return b != boot }
 }
 
-// rwKernelJob submits a kernel job and returns its ID.
+// rwKernelJob submits a kernel job of the harness's Maintainer, under their
+// own Lease, and returns its ID.
 func (l *lab) rwKernelJob(krel string) string {
 	l.t.Helper()
+	l.leased()
 	return l.submitJob(api.JobSpec{Kernel: l.artifact("krel=" + krel + " behavior=ok")})
 }
 
@@ -244,7 +246,7 @@ func TestRebootWarningNamesTheJobAndWhenTheMacReboots(t *testing.T) {
 
 func TestRebootWarningIsShownOnlyOnceTheJobHasStarted(t *testing.T) {
 	l, clock, base := rwLab(t, rwConfig(), false) // no window open
-	id := l.rwKernelJob("7.2-queued")
+	id := l.labJob(api.JobSpec{Kernel: l.artifact("krel=7.2-queued behavior=ok")})
 	l.staysQueued(id, 2*time.Second, "the Volunteer has no window open")
 	advance(clock, 30*time.Second)
 	if ns := l.sim.Notices(); len(ns) != base {
@@ -266,6 +268,7 @@ func TestRebootWarningIsNotRepeatedForTheLaterRebootsOfTheSameJob(t *testing.T) 
 
 func TestRebootWarningIsNotRepeatedWhenTheJobsKernelPanicsAndTheMacRebootsAgain(t *testing.T) {
 	l, clock, base := rwLab(t, rwConfig(), true)
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-panics behavior=panic")})
 	l.rwWaitNotices(base+1, 30*time.Second)
 	j := l.rwRunToTheEnd(clock, id)
@@ -311,7 +314,7 @@ func (l *lab) rwStopsBeforeTheReboot(clock *agent.FakeClock, id, boot string) {
 	}
 	l.waitDevice(func(d api.Device) bool { return d.State == api.StateReady && d.Kernel == agent.SimKnownGood })
 	// A Pause closes the current window: the next job waits.
-	next := l.rwKernelJob("7.2-after-pause")
+	next := l.labJob(api.JobSpec{Kernel: l.artifact("krel=7.2-after-pause behavior=ok")})
 	l.staysQueued(next, 2*time.Second, "the Volunteer paused")
 }
 

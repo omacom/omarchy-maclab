@@ -10,11 +10,12 @@ import (
 )
 
 // hExec runs a shell command on a Mac, as root, through lab-agent. This is
-// what agents use instead of ssh. Nobody runs it without their own Lease on
+// what agents use instead of ssh. A person runs it under their own Lease on
 // the Mac, a Maintainer included, and the holder's is cut when the Lease
-// ends. Every one, and every refused attempt, is in the Exec record. The
-// answer is held until the command ends (see held): cutting it does not
-// stop the command on the Mac.
+// ends; Admin also on a free Mac, which the Exec record marks and the Lab
+// group is told of. Every one, and every refused attempt, is in the Exec
+// record. The answer is held until the command ends (see held): cutting it
+// does not stop the command on the Mac.
 func (s *Server) hExec(w http.ResponseWriter, r *http.Request) {
 	v := s.devOr404(w, r)
 	if v == nil {
@@ -48,15 +49,21 @@ func (s *Server) hExec(w http.ResponseWriter, r *http.Request) {
 	ended := func() error {
 		return refuse(409, "your Lease on %s ended as this command arrived, so it was not sent: `lab lease %s`", name, name)
 	}
-	if err == nil && s.may(who, v, toKeepExec(session != r)) != nil {
-		err = ended()
+	unleased := false
+	if err == nil {
+		switch kept := s.may(who, v, toKeepExec(session != r).noting(&unleased)); {
+		case kept == errNoLease:
+			err = ended()
+		case kept != nil:
+			err = kept
+		}
 	}
 	if err != nil {
 		s.execRefused(v, p, a.Command, err)
 		httpErr(w, statusOf(err), "%v", err)
 		return
 	}
-	record, err := s.execSent(v, p, a.Command)
+	record, err := s.execSent(v, p, a.Command, unleased)
 	if err != nil {
 		httpErr(w, statusOf(err), "%v", err)
 		return
@@ -69,7 +76,7 @@ func (s *Server) hExec(w http.ResponseWriter, r *http.Request) {
 	// was queued after the Lease ended, ran out under its job, or the
 	// session was cut. sendIf asks it holding v.mu.
 	stillLeased := func() error {
-		switch err := s.mayLocked(who, v, toSendExec); {
+		switch err := s.mayLocked(who, v, toSendExec(session != r)); {
 		case r.Context().Err() != nil:
 			return errNotSent{errors.New("its caller left before it was sent")}
 		case v.updating != nil:
@@ -78,6 +85,9 @@ func (s *Server) hExec(w http.ResponseWriter, r *http.Request) {
 			return errNotSent{refuse(409, "%v, so this command was not sent", err)}
 		case err != nil || session.Context().Err() != nil:
 			return errNotSent{ended()}
+		}
+		if unleased {
+			s.withoutALease(who, v.d.Name, "ran lab exec on "+v.d.Name)
 		}
 		return nil
 	}
