@@ -299,3 +299,19 @@ func TestTheLocalRunHasAStepForTheImportAndNoneForRails(t *testing.T) {
 		t.Errorf("scripts/ci-local import, with no Postgres named, ended with status %d and said:\n%s", status, said)
 	}
 }
+
+// The Postgres a developer names is the import's step's alone, as only the
+// import's job has one in the workflow. The steps run side by side and the
+// test makes its tables anew: two runs of it in one database break each
+// other.
+func TestTheLocalRunGivesThePostgresToTheImportsStepAlone(t *testing.T) {
+	var unit []string
+	for _, line := range strings.Split(read(t, root(t), "scripts/ci-local"), "\n") {
+		if strings.Contains(line, "$(.github/scripts/go-packages unit)") {
+			unit = append(unit, line)
+		}
+	}
+	if len(unit) != 1 || !strings.Contains(unit[0], " env -u LAB_TEST_POSTGRES go test ") {
+		t.Errorf("scripts/ci-local tests the packages, the import's reader among them, with the Postgres still named: %q", unit)
+	}
+}

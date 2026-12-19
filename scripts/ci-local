@@ -72,8 +72,10 @@ linux() { [[ "$OS" == Linux ]]; }
 step_go() {
   run "go vet" go vet ./...
   run "go vet for linux/arm64" env GOOS=linux GOARCH=arm64 go vet ./...
+  # The Postgres the import's step is given is that step's alone: the steps
+  # run side by side, and its test makes its tables anew.
   # shellcheck disable=SC2086,SC2046
-  run "go test${RACE:+ -race}" away go test $RACE -timeout 30m $(.github/scripts/go-packages unit)
+  run "go test${RACE:+ -race}" away env -u LAB_TEST_POSTGRES go test $RACE -timeout 30m $(.github/scripts/go-packages unit)
   run "make all" make all
   run "omarchy-m-test against labd" in_dir cli away env OMARCHY_M_TEST_LABD="$PWD/bin/labd" OMARCHY_M_TEST_FAKE_GITHUB="$PWD/bin/fake-github" python3 -m unittest tests.test_lab_wire
   run "labd smoke on its own host" away bash .github/scripts/labd-smoke.sh bin
