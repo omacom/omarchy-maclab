@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -81,16 +82,36 @@ var passIDs atomic.Int64
 
 func nextPassID() string { return "pass-" + strconv.FormatInt(passIDs.Add(1), 10) }
 
-// pass is a good pass of account's for one request, signed with the lab's
-// key; change makes it otherwise.
-func (pl *passLab) pass(account int64, method, target string, change ...func(*webpass.Pass)) string {
+// testPass is a good pass of account's for one request, signed with key,
+// in their session "session-of-<account>"; change makes it otherwise.
+func testPass(key ed25519.PrivateKey, account int64, method, target string, change ...func(*webpass.Pass)) string {
 	now := time.Now()
 	p := webpass.Pass{ID: nextPassID(), Account: account, Session: "session-of-" + strconv.FormatInt(account, 10), SessionBegan: now.Add(-time.Hour),
 		Method: method, Path: target, Made: now, Expires: now.Add(30 * time.Second)}
 	for _, c := range change {
 		c(&p)
 	}
-	return webpass.Mint(pl.key, p)
+	return webpass.Mint(key, p)
+}
+
+func (pl *passLab) pass(account int64, method, target string, change ...func(*webpass.Pass)) string {
+	return testPass(pl.key, account, method, target, change...)
+}
+
+// withPass asks labd as the lab's web does for account: on the web's
+// socket, with a Web pass signed with key.
+func (l *signInLab) withPass(key ed25519.PrivateKey, account int64, method, target, body string) *httptest.ResponseRecorder {
+	l.t.Helper()
+	r := httptest.NewRequest(method, target, strings.NewReader(body))
+	r = r.WithContext(onListener(r.Context(), webSocket))
+	r.RemoteAddr = "@"
+	r.Header.Set(webAddrHeader, "203.0.113.9")
+	r.Header.Set("User-Agent", "lab-web/0 (test)")
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set(webpass.Header, testPass(key, account, method, target))
+	w := httptest.NewRecorder()
+	l.h.ServeHTTP(w, r)
+	return w
 }
 
 // passAnswer is what labd answered on a listener.
@@ -270,7 +291,9 @@ func TestEachBadPassIsRefused(t *testing.T) {
 		name, pass, refused string
 		status              int
 	}{
-		{"expired", pl.pass(maintainerID, "GET", target, func(p *webpass.Pass) { p.Made, p.Expires = time.Now().Add(-40*time.Second), time.Now().Add(-10*time.Second) }), "pass", 401},
+		{"expired", pl.pass(maintainerID, "GET", target, func(p *webpass.Pass) {
+			p.Made, p.Expires = time.Now().Add(-40*time.Second), time.Now().Add(-10*time.Second)
+		}), "pass", 401},
 		{"made before labd started", pl.pass(maintainerID, "GET", target, func(p *webpass.Pass) { p.Made = started.Add(-time.Second) }), "pass", 401},
 		{"used twice", used, "pass", 401},
 		{"signed by an unknown key", webpass.Mint(other, webpass.Pass{ID: nextPassID(), Account: maintainerID, Session: "s", Method: "GET", Path: target, Made: time.Now(), Expires: time.Now().Add(30 * time.Second)}), "pass", 401},

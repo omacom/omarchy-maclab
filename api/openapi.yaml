@@ -7,7 +7,7 @@ x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M tea
 x-lab-credentials:
   none: "No credential: anyone may call."
   "Lab token": "A Lab token, and no Web pass."
-  "Web pass": "A Web pass, which the lab's web makes for a signed-in person, and never a Lab token. What only a browser session reaches today is reached this way: making a Lab token, approving a request to lend, marking a person and the like. So is every route that joins this contract, but one that `lab` or MCP is to call too."
+  "Web pass": "A Web pass, which the lab's web makes for a signed-in person, and never a Lab token. What only a browser session reaches today is reached this way: making a Lab token, approving a request to lend, marking a person and the like. So is every route that joins this contract, but one that `lab` or MCP is to call too. It goes in the X-Lab-Web-Pass header, on the web's socket only. A pass labd does not take is answered with X-Lab-Pass-Refused: `pass` (401: that pass was not taken, and a new one may be), `session` (401: the session has ended) or `blocked` (403: the person is Blocked)."
   either: "A Lab token or a Web pass."
 tags:
   - name: fleet

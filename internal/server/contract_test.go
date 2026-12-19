@@ -1,6 +1,7 @@
 package server
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/contract"
 	"github.com/omacom/omarchy-maclab/internal/reports"
 	"github.com/omacom/omarchy-maclab/internal/roles"
+	"github.com/omacom/omarchy-maclab/internal/webpass"
 )
 
 var update = flag.Bool("update", false, "write api/openapi.yaml again from labd")
@@ -82,7 +84,7 @@ var credentials = []struct {
 }{
 	{withNothing, "No credential: anyone may call."},
 	{withLabToken, "A Lab token, and no Web pass."},
-	{withWebPass, "A Web pass, which the lab's web makes for a signed-in person, and never a Lab token. What only a browser session reaches today is reached this way: making a Lab token, approving a request to lend, marking a person and the like. So is every route that joins this contract, but one that `lab` or MCP is to call too."},
+	{withWebPass, "A Web pass, which the lab's web makes for a signed-in person, and never a Lab token. What only a browser session reaches today is reached this way: making a Lab token, approving a request to lend, marking a person and the like. So is every route that joins this contract, but one that `lab` or MCP is to call too. It goes in the " + webpass.Header + " header, on the web's socket only. A pass labd does not take is answered with " + passRefusedHeader + ": `pass` (401: that pass was not taken, and a new one may be), `session` (401: the session has ended) or `blocked` (403: the person is Blocked)."},
 	{withEither, "A Lab token or a Web pass."},
 }
 
@@ -788,6 +790,8 @@ type labdAnswer struct {
 	header http.Header
 	body   []byte
 	viewer string
+	// pass is whether the call came with a Web pass, on the web's socket.
+	pass bool
 }
 
 // labdAnswers keeps labd's answers to the calls of the contract's routes
@@ -796,6 +800,8 @@ type labdAnswers struct {
 	routes *http.ServeMux
 	mu     sync.Mutex
 	got    map[string][]labdAnswer
+	// passKey signs the Web passes of the contract's lab.
+	passKey ed25519.PrivateKey
 }
 
 const streamRoute = "GET /api/stream"
@@ -835,21 +841,32 @@ func (a *labdAnswers) of(labd http.Handler) http.Handler {
 			// net/http names the kind of an answer that names none.
 			header.Set("Content-Type", http.DetectContentType(body))
 		}
-		a.keep(route, labdAnswer{said.Code, header, slices.Clone(body), viewerOf(labd, r)})
+		a.keep(route, labdAnswer{said.Code, header, slices.Clone(body), viewerOf(labd, r, a.passKey), r.Header.Get(webpass.Header) != ""})
 		w.WriteHeader(said.Code)
 		w.Write(body)
 	})
 }
 
 // viewerOf is the kind of viewer the caller of r is. labd says it: it is
-// asked who they are, with what they showed it.
-func viewerOf(labd http.Handler, r *http.Request) string {
-	if r.Header.Get("Authorization") == "" && r.Header.Get("Cookie") == "" {
+// asked who they are, with what they showed it. A Web pass is good for one
+// request, so the person it names is asked with a pass of their own,
+// signed with key.
+func viewerOf(labd http.Handler, r *http.Request, key ed25519.PrivateKey) string {
+	pass := r.Header.Get(webpass.Header)
+	if r.Header.Get("Authorization") == "" && r.Header.Get("Cookie") == "" && pass == "" {
 		return roles.SignedOut.String()
 	}
-	who := httptest.NewRequest("GET", "http://"+r.Host+"/api/auth", nil).WithContext(r.Context())
+	who := httptest.NewRequest("GET", "/api/auth", nil).WithContext(r.Context())
+	who.Host = r.Host
 	who.RemoteAddr, who.Header = r.RemoteAddr, r.Header.Clone()
 	who.Header.Del("Content-Length")
+	if pass != "" {
+		p, err := webpass.Parse(pass, []ed25519.PublicKey{key.Public().(ed25519.PublicKey)})
+		if err != nil {
+			return ""
+		}
+		who.Header.Set(webpass.Header, testPass(key, p.Account, "GET", "/api/auth"))
+	}
 	said := httptest.NewRecorder()
 	labd.ServeHTTP(said, who)
 	var caller struct {
@@ -870,26 +887,30 @@ func startOf(body []byte) string {
 
 // unlike are the ways labd's answers part from what the contract tells of
 // them, none when they keep to it. got are its answers to calls made with a
-// Lab token, or with nothing where anyone may call: every route of the
-// contract has to have answered one, but a route called with a Web pass
-// only, which has to have refused a Lab token. What such a route answers to
-// a Web pass is not seen here: the lab has none to show.
+// Lab token, with a Web pass, or with nothing where anyone may call: every
+// route of the contract has to have answered one. A route called with a
+// Web pass only has to have answered a Web pass, and refused a Lab token.
 func (w *written) unlike(marks []webRoute, got map[string][]labdAnswer) []string {
 	var out []string
 	for _, m := range marks {
+		good := slices.DeleteFunc(slices.Clone(got[m.route]), func(a labdAnswer) bool { return a.status != http.StatusOK })
 		if w.with[m.route] == withWebPass {
-			if len(got[m.route]) == 0 {
+			tokens := slices.DeleteFunc(slices.Clone(got[m.route]), func(a labdAnswer) bool { return a.pass })
+			if len(tokens) == 0 {
 				out = append(out, fmt.Sprintf("%s is called with a Web pass only, and the contract's lab never called it with a Lab token to see it refused (theContractsLab)", m.route))
 			}
-			for _, a := range got[m.route] {
+			for _, a := range tokens {
 				if a.status != http.StatusUnauthorized && a.status != http.StatusForbidden {
 					out = append(out, fmt.Sprintf("%s is called with a Web pass only, and labd answered a Lab token with %d", m.route, a.status))
 					break
 				}
 			}
-			continue
+			good = slices.DeleteFunc(good, func(a labdAnswer) bool { return !a.pass })
+			if len(good) == 0 {
+				out = append(out, fmt.Sprintf("%s is called with a Web pass only, and the contract's lab never had it answer one (theContractsLab)", m.route))
+				continue
+			}
 		}
-		good := slices.DeleteFunc(slices.Clone(got[m.route]), func(a labdAnswer) bool { return a.status != http.StatusOK })
 		if len(good) == 0 {
 			out = append(out, fmt.Sprintf("%s gave the contract's lab no answer, so what it answers went unchecked: have the lab call it (theContractsLab)", m.route))
 			continue
@@ -996,12 +1017,19 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	ask("POST", "/api/jobs/"+again.ID+"/cancel", nil)
 	ask("DELETE", mac+"/lease", nil)
 
-	p := macLab(t, func(c *Config) { c.OMT, c.OMTPublish = true, true })
+	// The second lab is called as the lab's web calls it: on the web's
+	// socket, with a Web pass for a signed-in person.
+	kept.passKey = newKey(t)
+	keyFile := filepath.Join(t.TempDir(), "web-pass.pub")
+	writeKeys(t, keyFile, kept.passKey)
+	p := macLab(t, func(c *Config) { c.OMT, c.OMTPublish = true, true; c.WebPassKeys = keyFile })
 	p.h = kept.of(p.h)
-	ravi, owner := p.signedIn(maintainerID), p.signedIn(ownerID)
-	asked := func(b *browser, method, target, body string) {
+	p.signedIn(maintainerID)
+	p.signedIn(ownerID)
+	const ravi, owner = int64(maintainerID), int64(ownerID)
+	asked := func(account int64, method, target, body string) {
 		t.Helper()
-		if w := b.asLab(method, target, body); w.Code != http.StatusOK {
+		if w := p.withPass(kept.passKey, account, method, target, body); w.Code != http.StatusOK {
 			t.Errorf("%s %s: %d %s", method, target, w.Code, w.Body)
 		}
 	}
@@ -1178,6 +1206,9 @@ func TestTheContractsRoutesAnswerAsItTells(t *testing.T) {
 		{"the lab never tries a Lab token on what is called with a Web pass only", func(l *labdSays) {
 			l.web = append(l.web, wait)
 		}, "GET /api/jobs/{id}/wait is called with a Web pass only, and the contract's lab never called it with a Lab token", ""},
+		{"the lab never has a Web pass answered on what is called with one only", func(l *labdSays) {
+			l.tokens = slices.DeleteFunc(l.tokens, func(route string) bool { return route == "GET /api/devices/{name}/leases" })
+		}, "GET /api/devices/{name}/leases is called with a Web pass only, and the contract's lab never had it answer one", ""},
 		{"an answer lacks a header the contract tells", func(l *labdSays) {
 			mark(l, "GET /api/devices/{name}/screens").tells = []string{"X-Screen-Name"}
 		}, "GET /api/devices/{name}/screens answered without X-Screen-Name, which the contract tells", ""},
@@ -1200,6 +1231,17 @@ func TestTheContractsRoutesAnswerAsItTells(t *testing.T) {
 		if d := w.unlike(changed.web, got); !slices.ContainsFunc(d, func(s string) bool { return strings.HasPrefix(s, c.told) && strings.HasSuffix(s, c.why) }) {
 			t.Errorf("when %s, the test says %q, not %q then %q", c.when, d, c.told, c.why)
 		}
+	}
+
+	// What the lab's web calls with a Web pass, labd answers to one: a
+	// route a Lab token reaches today that the web alone were to call is
+	// still answered, by the pass of a Maintainer.
+	webOnly := saysOfCopy(l)
+	webOnly.tokens = slices.DeleteFunc(webOnly.tokens, func(route string) bool { return route == "GET /api/devices/{name}/audit" })
+	if w, err := webOnly.write(); err != nil {
+		t.Fatal(err)
+	} else if d := w.unlike(webOnly.web, got); len(d) != 0 {
+		t.Errorf("the audit called with a Web pass only: %q", d)
 	}
 
 	// An export, whose shape is told from its answers, is held to it too:
