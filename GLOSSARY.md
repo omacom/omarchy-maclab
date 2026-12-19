@@ -270,6 +270,10 @@ _Avoid_: User, account, member
 A secret a person makes for themselves so that the `lab` command and their agents act as them, with whatever their roles allow at that moment. It expires when left unused for as long as the person chose, and they can renew it.
 _Avoid_: Maintainer token, admin token, API key
 
+**Web pass**:
+The short-lived token the lab's web sends with each call it makes for a signed-in person, saying who they are and which one request it is for. The lab accepts it only from the web, and still decides itself what the person may do.
+_Avoid_: Session token, API key, service token
+
 **Machine key**:
 The key a Mac's `lab test` signs its reports with: `~/.local/state/omarchy-m-test/machine-key` where `omarchy-m-test` made one, which stays where it is, else `~/.local/state/lab/machine-key`. A Mac that is reinstalled has a new one, and keeps the ones it had.
 _Avoid_: Device key (a Mac's opaque key in reports.db, whatever its Machine keys), machine id (the name the lab derives from the key)
