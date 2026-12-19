@@ -7,11 +7,24 @@
 // It serves the build in .next beside it as that build was made. The path the
 // web is served under is the build's (LAB_WEB_BASE_PATH when it was built) and
 // never a setting of the server.
+//
+// Beside a socket at PATH the server keeps PATH.N, the same socket under the
+// number of its start, and leaves it there when it stops: see listenOnSocket.
 
-import { chmodSync, linkSync, lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  linkSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmdirSync,
+  unlinkSync,
+} from "node:fs";
 import { createServer } from "node:http";
-import { connect } from "node:net";
-import { dirname, join } from "node:path";
+import { connect, Server as NetServer } from "node:net";
+import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 
 const usage = "usage: node server.mjs (--socket PATH | --port N)";
@@ -35,20 +48,37 @@ function asked() {
   fail(usage, 2);
 }
 
-// A socket that refuses a connection was left by a server that died, and
-// goes. One that answers is its server's, and stays; so does one that cannot
-// be asked, and anything else at the path.
-async function clear(path) {
+// A socket is looked at and has a name taken away in ways that leave Node's
+// module loader alone: lstat as big integers, and unlink, not rm. In Node 22
+// an ordinary lstat of a socket, which rm makes too, leaves the loader unable
+// to find a module's real path until the next lstat of something else, and
+// Next then loads its own files from where they cannot find what they need.
+const look = (path) => lstatSync(path, { bigint: true });
+
+function unlink(path) {
+  try {
+    unlinkSync(path);
+  } catch (err) {
+    if (err.code !== "ENOENT") throw err;
+  }
+}
+
+// Fails unless nobody can be serving on the socket at `at`, which is `path`
+// or one of its turns. Nothing is there, or a socket that refuses a
+// connection, which a server that died left: nobody is. A socket that answers
+// is its server's; one that cannot be asked, and anything else, is left too.
+async function unserved(at, path = at) {
   let there;
   try {
-    there = lstatSync(path);
+    there = look(at);
   } catch (err) {
     if (err.code === "ENOENT") return;
     throw err;
   }
-  if (!there.isSocket()) throw new Error(`${path}: something that is not a socket is there`);
+  if (!there.isSocket()) throw new Error(`${at}: something that is not a socket is there`);
   const found = await new Promise((resolve) => {
-    const probe = connect(path);
+    // As a path: a name that is a number would be taken for a port.
+    const probe = connect({ path: at });
     probe.once("connect", () => {
       resolve("answered");
       probe.destroy();
@@ -60,12 +90,19 @@ async function clear(path) {
     });
   });
   if (found === "answered") throw new Error(`${path}: another server is serving on it`);
-  // Its server took it away in the meantime.
-  if (found === "ENOENT") return;
-  if (found !== "ECONNREFUSED") {
+  // ENOENT: it went in the meantime.
+  if (found !== "ECONNREFUSED" && found !== "ENOENT") {
     throw new Error(`${path}: cannot tell whether a server is serving on it: ${found}`);
   }
-  rmSync(path, { force: true });
+}
+
+// The turns taken on a path, lowest first: turn 3 is the socket at PATH.3.
+function turns(path) {
+  const start = `${basename(path)}.`;
+  return readdirSync(dirname(path))
+    .filter((name) => name.startsWith(start) && /^[1-9][0-9]*$/.test(name.slice(start.length)))
+    .map((name) => Number(name.slice(start.length)))
+    .sort((a, b) => a - b);
 }
 
 function listen(server, ...at) {
@@ -84,32 +121,54 @@ function listen(server, ...at) {
 // step, but the umask is the whole process's, and whatever else makes a file
 // at that moment gets it too.
 //
-// It gets its name at the path only if nothing is there: of two servers
-// started at once, the second finds the first's socket and ends. Resolves
-// with what tells the socket from any other.
+// Of the servers started on one path, one has it at a time. A start is a
+// turn: the socket gets a second name, PATH.N, with N one more than the last
+// turn. Only one server can make a name, and a server makes its own only
+// when the last turn's socket refuses a connection: a server that lives is
+// never followed. The server whose turn is the last then takes the path, and
+// one that finds a later turn taken gives its own up. So two servers that
+// find the same dead socket cannot both replace it, and neither replaces a
+// living server's. The last turn's name stays when its server ends, so that
+// no turn is taken twice.
+//
+// Resolves with what tells this server's socket from any other.
 async function listenOnSocket(server, path) {
-  await clear(path);
+  await unserved(path);
   const born = mkdtempSync(join(dirname(path), ".s"));
+  const first = join(born, "s");
   try {
-    const first = join(born, "s");
     await listen(server, first);
     chmodSync(first, 0o660);
+    const made = look(first);
+
+    const last = turns(path).at(-1) ?? 0;
+    if (last) await unserved(`${path}.${last}`, path);
+    const turn = `${path}.${last + 1}`;
     try {
-      linkSync(first, path);
+      linkSync(first, turn);
     } catch (err) {
       if (err.code === "EEXIST") throw new Error(`${path}: another server is serving on it`);
       throw err;
     }
-    return lstatSync(first, { bigint: true });
+    // A server that was slow to take its turn finds a later one taken.
+    const taken = turns(path);
+    if (taken.at(-1) !== last + 1) {
+      unlink(turn);
+      throw new Error(`${path}: another server is serving on it`);
+    }
+    renameSync(first, path);
+    for (const earlier of taken.slice(0, -1)) unlink(`${path}.${earlier}`);
+    return made;
   } finally {
-    rmSync(born, { recursive: true, force: true });
+    unlink(first);
+    rmdirSync(born);
   }
 }
 
 // Whether the socket this server made is still the one at the path.
 function stillAt(path, made) {
   try {
-    const there = lstatSync(path, { bigint: true });
+    const there = look(path);
     return there.dev === made.dev && there.ino === made.ino;
   } catch {
     return false;
@@ -138,7 +197,31 @@ try {
   const app = next({ dev: false, dir });
   await app.prepare();
   const handle = app.getRequestHandler();
-  const server = createServer((req, res) => handle(req, res));
+
+  // What every open connection has still to carry: the answers asked for on
+  // it and not yet given. Once a stop has begun, a connection that has none
+  // left closes.
+  const carrying = new Map();
+  let stopping = false;
+  const settle = (connection) => {
+    if (stopping && carrying.get(connection) === 0) connection.destroySoon();
+  };
+  const server = createServer((req, res) => {
+    const connection = req.socket;
+    carrying.set(connection, (carrying.get(connection) ?? 0) + 1);
+    // An answer is given once the last of it is with the kernel.
+    res.once("close", () => {
+      if (!carrying.has(connection)) return;
+      carrying.set(connection, carrying.get(connection) - 1);
+      settle(connection);
+    });
+    handle(req, res);
+  });
+  server.on("connection", (connection) => {
+    carrying.set(connection, 0);
+    connection.once("close", () => carrying.delete(connection));
+    settle(connection);
+  });
   // cloudflared drops an idle connection to its origin after 90 s
   // (deploy/cloudflared.yml). The server keeps its side open for 2 minutes,
   // as labd does, so that it never closes one cloudflared is about to use.
@@ -155,16 +238,19 @@ try {
   server.on("error", (err) => fail(err.message));
 
   // A stop takes no new connection and ends once every answer on its way is
-  // given: a connection closes when it has nothing more to carry. What has
-  // not ended 5 s after the signal is cut, so that a stop always ends.
+  // given, or 5 s after the signal, so that a stop always ends. The listener
+  // is closed as a plain server's is, not as Node closes an HTTP server:
+  // that also closes a connection whose answer is ended and not yet all
+  // sent, which cuts what a slow reader has still to take.
   for (const signal of ["SIGTERM", "SIGINT"]) {
     process.once(signal, () => {
       // Node would remove the socket from where it was bound, not from where
       // it is. It goes only while it is this server's: another's stays.
-      if (socket && stillAt(where, socket)) rmSync(where, { force: true });
-      server.close(() => process.exit(0));
-      setInterval(() => server.closeIdleConnections(), 100);
-      setTimeout(() => process.exit(0), 5000);
+      if (socket && stillAt(where, socket)) unlink(where);
+      stopping = true;
+      NetServer.prototype.close.call(server, () => process.exit(0));
+      for (const connection of carrying.keys()) settle(connection);
+      setTimeout(() => fail("stopped with connections still open"), 5000);
     });
   }
 } catch (err) {

@@ -330,6 +330,9 @@ func TestAPullRequestRunsWhatItsFilesCanBreak(t *testing.T) {
 		{"docs/spec/spec.md", ""},
 		{"docs/design/DESIGN.md", "web"},
 		{"README.md", ""},
+		// A name Git would print in quotes counts as any other.
+		{"web/app/café/page.tsx", "go web"},
+		{"docs/guía.md", ""},
 	} {
 		base := git(t, repo, "rev-parse", "HEAD")
 		path := filepath.Join(repo, filepath.FromSlash(c.file))
