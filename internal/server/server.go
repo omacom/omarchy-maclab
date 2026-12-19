@@ -1782,7 +1782,9 @@ func (s *Server) hCheckin(w http.ResponseWriter, r *http.Request) {
 	hold, _ := strconv.Atoi(r.URL.Query().Get("wait_ms"))
 	wait := min(time.Duration(hold)*time.Millisecond, s.cfg.Interval)
 	if wait > 0 {
-		v.waitFor(r.Context(), wait, func() bool { return len(v.pending) > 0 || v.d.BootID != ci.BootID })
+		v.waitFor(r.Context(), wait, func() bool {
+			return len(v.pending) > 0 || (v.flashAway && !v.flashCancelSent) || v.d.BootID != ci.BootID
+		})
 	}
 	resp := v.deliver(ci.BootID)
 	resp.AuditHave = v.auditHaveNow()
@@ -2486,6 +2488,11 @@ func (s *Server) submitLocked(v *dev, by Person, spec api.JobSpec, retryOf strin
 		}
 		if t.Name == "" || strings.ContainsAny(t.Name, "/ ") {
 			return nil, 400, fmt.Errorf("test name %q must be non-empty with no slashes or spaces", t.Name)
+		}
+	}
+	if spec.Image != nil {
+		if code, err := s.validateImageJob(by, v, spec, v.snapshot()); err != nil {
+			return nil, code, err
 		}
 	}
 	if why := needsFull(spec); why != "" {

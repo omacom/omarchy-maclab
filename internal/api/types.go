@@ -619,6 +619,7 @@ type Published struct {
 
 type CheckinResponse struct {
 	Commands   []Command `json:"commands,omitempty"`
+	Cancel     []string  `json:"cancel,omitempty"`
 	IntervalMS int       `json:"interval_ms"`
 	// Kind is the Mac's kind as labd enrolled it, for a lab-agent set up
 	// without it.
@@ -1226,6 +1227,9 @@ type JobSpec struct {
 	// Performance makes the job a Performance run: one Release, booted as a
 	// Candidate boot, measured with one Benchmark set (see PerformanceSpec).
 	Performance *PerformanceSpec `json:"performance,omitempty"`
+	// Image makes the job an unattended A/B OS image flash and test run on a
+	// Lab-owned Mac (Slot A flashes Slot B, boots it once, and harvests @log).
+	Image *ImageJobSpec `json:"image,omitempty"`
 }
 
 // Mesa test modes. Staged is a diagnostic of the packages: they are unpacked
@@ -1306,6 +1310,7 @@ type JobResult struct {
 	Mesa          *MesaResult        `json:"mesa,omitempty"`
 	Compare       *CompareResult     `json:"compare,omitempty"`
 	Performance   *PerformanceResult `json:"performance,omitempty"`
+	Image         *ImageResult       `json:"image,omitempty"`
 }
 
 // InstalledResult is an installed-mode job's verdicts. The evidence files are
