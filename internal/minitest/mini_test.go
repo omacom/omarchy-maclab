@@ -395,6 +395,9 @@ func bundleWith(t *testing.T, k key, dir, tag string, healthy bool, more map[str
 		{"lab-server/bin/labd", labd, 0o755},
 		{"lab-server/deploy/" + labdLabel + ".plist", "<plist><!-- " + tag + " --></plist>\n", 0o664},
 		{"lab-server/deploy/cloudflared.yml", "# " + routes[0] + "\n", 0o644},
+		// The auto-deploy of this tree, which reads the versions held, as
+		// every release from now on carries it.
+		{"lab-server/scripts/mini/auto-deploy", read(t, filepath.Join(repo(t), "scripts", "mini", "auto-deploy")), 0o755},
 	}
 	names := make([]string, 0, len(more))
 	for name := range more {

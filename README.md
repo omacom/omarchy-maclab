@@ -982,11 +982,39 @@ stops labd and copies both databases to `/var/lab/before-deploy/<version>`;
 switches and restarts labd, the Out-of-band controller and the Builder, never
 the mini; verifies labd on the mini and through the Front door, and asks labd
 whether the Builder asks it for work and the controller answers; reports in
-"Agents". When the check fails it puts the previous build back by itself. A
-release that cannot be left with its databases as they are carries
-`deploy/no-way-back` (its notes say "No way back."): going back from it also
-restores the copy, and what arrived since is lost. A Deploy calls no
-Homebrew and touches no tool.
+"Agents". When the check fails it puts the previous build back by itself and
+holds the release that failed. A release that cannot be left with its
+databases as they are carries `deploy/no-way-back` (its notes say "No way
+back."): going back from it also restores the copy, and what arrived since
+is lost. A Deploy calls no Homebrew and touches no tool.
+
+`sudo scripts/mini/deploy --rollback vX.Y.Z[-rc.N]` goes back to an earlier
+version from the build the mini still keeps of it (the last three are kept):
+nothing is downloaded, and the rest is the same Deploy, with the same drain,
+copy, switch and check, and the same restore when the running release says
+"No way back.". A version the mini keeps no build of is refused. When the
+earlier version fails its check, the version that ran runs again and nothing
+is held. Otherwise it holds the version it went back from; where that hold
+cannot be written, it does not go back.
+
+A held version is one the mini does not take by itself: the auto-deploy and
+the Maintenance run pass it by, each saying why (the auto-deploy at every
+run, in `/var/log/lab-auto-deploy.log`), and take a newer release as usual.
+`scripts/mini/deploy --holds` lists the versions held, since when and why;
+`sudo scripts/mini/deploy --clear-hold vX.Y.Z` clears one, and
+`scripts/mini/check` notes each. A hold is a file under
+`/usr/local/lab/held-versions`; it is not `auto-deploy.hold`, the auto-deploy's
+own lock. A Deploy by hand of a held version goes on, and its hold stays
+until it is cleared. Each script gives the command that clears a hold as
+the Deploy beside it, which knows holds as it does.
+
+A build from before versions were held has an auto-deploy and a Maintenance
+run that read no hold. Going back to one is refused while the auto-deploy
+runs, with the command that stops it; with it stopped, the Deploy goes back,
+holds the version it left and says that the hold lasts only while the
+auto-deploy stays stopped: a restart of the mini or the set-up starts it
+again, and that build's own Maintenance run takes the latest release whatever
+is held. `scripts/mini/check` says so with each hold while such a build runs.
 
 `sudo /usr/local/lab/current/scripts/mini/maintenance` is the Maintenance
 run, started by the owner from the house's network or at the mini's screen.
@@ -1003,10 +1031,10 @@ running with no new error, a `restic` snapshot listed, one line through
 `signal-cli` to "Agents"). A tool that fails after its upgrade is switched
 back to the previous copy's version, checked again, and held there until
 Homebrew has another version. Then a Deploy when a newer Lab release exists
-(or the one named with `--deploy`), `scripts/mini/ports` with no reset, and
-the report in "Agents"; the full report, each version before and after, is
-under `/usr/local/lab/maintenance/`. `--dry-run` says what the first half
-would do.
+and is not held (or the one named with `--deploy`), `scripts/mini/ports` with
+no reset, and the report in "Agents"; the full report, each version before
+and after, is under `/usr/local/lab/maintenance/`. `--dry-run` says what the
+first half would do.
 
 ### Out-of-band control on the mini
 
