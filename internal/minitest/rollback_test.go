@@ -721,6 +721,41 @@ func TestARollbackThatFailsLeavesTheEarlierBuildTheFirstToGo(t *testing.T) {
 	}
 }
 
+// Going back that nobody reads any more while it waits for the jobs that
+// run is cut off there, where no failed command would end it: labd is not
+// stopped for a Deploy with nobody left to say it to, and jobs start again.
+func TestARollbackNobodyReadsAnyMoreWhileItDrainsStopsBeforeTheSwitch(t *testing.T) {
+	m, o, _, old, next := twoDeployed(t)
+	o.set(func(o *ops) { o.drain = []string{"1 0", "0 0"} })
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Skip("no curl")
+	}
+	// What labd answers the drain is said next: a job still runs.
+	write(t, m.bin+"/curl", `#!/bin/bash
+if [[ "$*" == *"-X POST "*"/drain" && ! -e $STUB_STATE/there ]]; then
+  `+waitsThere+`
+fi
+exec `+curl+` "$@"
+`, 0o755)
+
+	out, code := m.unreadThere("--rollback", old)
+
+	if code == 0 || m.current() != next || !m.loaded() {
+		t.Fatalf("exit %d; the mini runs %q (loaded %v), not %s\n%s", code, m.current(), m.loaded(), next, out)
+	}
+	if strings.Contains(m.calls(), "launchctl bootout system/"+labdLabel) {
+		t.Errorf("labd was stopped:\n%s", m.calls())
+	}
+	order(t, m.calls(), "ops POST /drain", "ops DELETE /drain")
+	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], "stopped before anything was switched: "+next+" runs as before") {
+		t.Errorf("\"Agents\" was told %q\n%s", got, out)
+	}
+	if exists(m.path("usr/local/lab/.deploying")) {
+		t.Error("the Deploy's lock was left behind")
+	}
+}
+
 // A lift of the drain that a stop cuts off on its way is done again before
 // the Deploy ends: labd is not left starting no job.
 func TestALiftOfTheDrainThatAStopCutsOffIsDoneAgain(t *testing.T) {
