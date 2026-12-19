@@ -1,6 +1,7 @@
 package minitest
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,11 +15,13 @@ import (
 )
 
 // A look at the take-over of an ended hold where it has been won by more
-// than one caller: on Linux, in CI. It runs many rounds: one as
-// TestOneCallerTakesOverAnEndedHold runs it, one whose callers say when
-// they took the hold and when they ended, and one with each caller's steps
-// written down. It says what the callers of a round did when more than one
-// of them took the hold. It goes once it has said so.
+// than one caller: on Linux, in CI, while the other suites run. It runs
+// rounds for some minutes: one as TestOneCallerTakesOverAnEndedHold runs
+// it, one whose callers say when they took the hold and when they ended,
+// and one with each caller's steps written down. Beside the callers it
+// watches whose the hold is. It says what happened in a round that more
+// than one caller won, and always ends by saying what this machine is. It
+// goes once it has said so.
 func TestALookAtTheTakeOverOnLinux(t *testing.T) {
 	shell := "/bin/bash"
 	if s := os.Getenv("LOOK_SHELL"); s != "" {
@@ -28,6 +31,7 @@ func TestALookAtTheTakeOverOnLinux(t *testing.T) {
 	}
 	m := newMini(t)
 	hold := m.path("usr/local/lab/auto-deploy.hold")
+	takeover := m.path("var/run/lab-auto-deploy.takeover")
 	lib := filepath.Join(m.tree, "scripts", "mini", "lib.sh")
 	traces := filepath.Join(filepath.Dir(m.root), "traces")
 	sh := func(script string) string {
@@ -36,7 +40,10 @@ func TestALookAtTheTakeOverOnLinux(t *testing.T) {
 		out, _ := cmd.CombinedOutput()
 		return string(out)
 	}
-	facts := sh(`type -a ln rm mkdir rmdir readlink find sleep kill 2>&1; bash --version | head -1; ln --version | head -1; find --version | head -1; ulimit -a; echo "pid_max $(cat /proc/sys/kernel/pid_max)"; echo "load $(cat /proc/loadavg)"; echo "/tmp is $(stat -f -c %T /tmp)"; uname -r; nproc; free -m`)
+	pressure := `echo "load $(cat /proc/loadavg 2>&1)"; for f in cpu memory io; do echo "pressure $f: $(head -1 /proc/pressure/$f 2>&1)"; done; grep -E 'MemAvailable|SwapFree' /proc/meminfo 2>&1 | tr -s ' \n' ' '; echo; echo "tasks of this account: $(ps -eLo user= 2>/dev/null | grep -c "^$(id -un)")"; g="/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null)"; while [[ $g == /sys/fs/cgroup* ]]; do for f in pids.current pids.max pids.events memory.events; do [[ ! -r $g/$f ]] || echo "$g/$f: $(tr '\n' ' ' < "$g/$f")"; done; g="${g%/*}"; done`
+	facts := func() string {
+		return sh(`type -a ln rm mkdir rmdir readlink find sleep kill 2>&1; bash --version | head -1; ln --version | head -1; find --version | head -1; ulimit -a; echo "pid_max $(cat /proc/sys/kernel/pid_max 2>&1), threads-max $(cat /proc/sys/kernel/threads-max 2>&1)"; echo "/tmp is $(stat -f -c %T /tmp 2>&1)"; uname -r; nproc; free -m 2>&1; ` + pressure + `; dmesg 2>&1 | tail -8`)
+	}
 	asTheTest := `. "$1"; if hold_auto_deploy; then echo took; sleep 1; fi`
 	script := `
 . "$1"
@@ -55,12 +62,19 @@ else
   set +x
   echo "not $$ at $EPOCHREALTIME"
 fi`
-	rounds, callers := 300, 12
-	if os.Getenv("LOOK_FORCE") != "" {
-		rounds = 2
+	callers := 12
+	length := 4 * time.Minute
+	if s := os.Getenv("LOOK_FOR"); s != "" {
+		d, err := time.ParseDuration(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		length = d
 	}
-	bad := 0
-	for round := 0; round < rounds && bad < 3; round++ {
+	started := time.Now()
+	rounds, bad := 0, 0
+	for ; time.Since(started) < length && bad < 4; rounds++ {
+		round := rounds
 		kind := []string{"as the test runs it", "its callers say when", "steps written down"}[round%3]
 		traced := round%3 == 2
 		os.RemoveAll(traces)
@@ -79,6 +93,36 @@ fi`
 			env = append(append([]string{}, m.env...), "TRACE="+filepath.Join(traces, "t"))
 		}
 		began := time.Now()
+		at := func() string { return fmt.Sprintf("%8.4f", time.Since(began).Seconds()) }
+
+		// Whose the hold is, and whether the take-over's folder is there, each time either changes.
+		var seen []string
+		stop, stopped := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(stopped)
+			last := ""
+			for {
+				link, err := os.Readlink(hold)
+				if err != nil {
+					link = "none"
+				}
+				folder := "no folder"
+				if _, err := os.Lstat(takeover); err == nil {
+					folder = "folder"
+				}
+				if now := link + ", " + folder; now != last {
+					seen = append(seen, at()+" the hold is "+now)
+					last = now
+				}
+				select {
+				case <-stop:
+					return
+				default:
+					time.Sleep(50 * time.Microsecond)
+				}
+			}
+		}()
+
 		var wg sync.WaitGroup
 		var mu sync.Mutex
 		var said []string
@@ -92,29 +136,43 @@ fi`
 					cmd = exec.Command(shell, "-c", asTheTest, "hold", lib)
 				}
 				cmd.Env = env
-				out, err := cmd.CombinedOutput()
+				var out bytes.Buffer
+				cmd.Stdout, cmd.Stderr = &out, &out
+				from := at()
+				if err := cmd.Start(); err != nil {
+					mu.Lock()
+					said = append(said, from+" did not start: "+err.Error())
+					mu.Unlock()
+					return
+				}
+				pid := cmd.Process.Pid
+				err := cmd.Wait()
+				to := at()
 				mu.Lock()
 				defer mu.Unlock()
-				said = append(said, fmt.Sprintf("%s(%v)", out, err))
-				if strings.Contains(string(out), "took") {
+				said = append(said, fmt.Sprintf("%s to %s pid %d (%v, %v): %s", from, to, pid, cmd.ProcessState, err, strings.ReplaceAll(strings.TrimSpace(out.String()), "\n", " | ")))
+				if strings.Contains(out.String(), "took") {
 					took++
 				}
 			}()
 		}
 		wg.Wait()
+		close(stop)
+		<-stopped
 		if took == 1 && os.Getenv("LOOK_FORCE") == "" {
 			continue
 		}
 		bad++
 		var b strings.Builder
-		fmt.Fprintf(&b, "round %d (%s), %.2f s: %d callers took the hold\n", round, kind, time.Since(began).Seconds(), took)
+		fmt.Fprintf(&b, "round %d (%s), %.0f s into the look, %.2f s long: %d callers took the hold\n", round, kind, began.Sub(started).Seconds(), time.Since(began).Seconds(), took)
 		sort.Strings(said)
 		for _, s := range said {
-			fmt.Fprintf(&b, "  caller: %s\n", strings.ReplaceAll(strings.TrimSpace(s), "\n", " | "))
+			fmt.Fprintf(&b, "  caller %s\n", s)
 		}
-		link, err := os.Readlink(hold)
-		fmt.Fprintf(&b, "  the hold is now %q (%v)\n", link, err)
-		fmt.Fprintf(&b, "%s", sh(`ls -la --time-style=full-iso "$LAB_SYSROOT/usr/local/lab" "$LAB_SYSROOT/var/run" 2>&1; echo "load $(cat /proc/loadavg)"; dmesg 2>/dev/null | tail -5`))
+		for _, s := range seen {
+			fmt.Fprintf(&b, "  %s\n", s)
+		}
+		fmt.Fprintf(&b, "%s", sh(`ls -la --time-style=full-iso "$LAB_SYSROOT/usr/local/lab" "$LAB_SYSROOT/var/run" 2>&1; `+pressure))
 		if traced {
 			var lines []string
 			files, _ := filepath.Glob(filepath.Join(traces, "t.*"))
@@ -131,7 +189,5 @@ fi`
 		}
 		t.Log(b.String())
 	}
-	if bad > 0 {
-		t.Fatalf("the take-over was won by more than one caller in %d of the rounds run; this machine:\n%s", bad, facts)
-	}
+	t.Fatalf("the take-over was won by more than one caller in %d of %d rounds, over %.0f s; this machine:\n%s", bad, rounds, time.Since(started).Seconds(), facts())
 }
