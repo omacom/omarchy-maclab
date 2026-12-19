@@ -61,7 +61,7 @@ type DocsConfig struct {
 	// there: the hook fetches nothing.
 	Dir string
 	// Secret is the file with the webhook's secret, readable by labd's
-	// account alone (--docs-hook-secret). With none, every delivery is
+	// account alone (--docs-hook-secret-file). With none, every delivery is
 	// refused.
 	Secret string
 	// API is GitHub's API, or a stand-in on this machine (--github-url).

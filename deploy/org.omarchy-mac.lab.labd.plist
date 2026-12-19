@@ -35,7 +35,7 @@
     <string>--parts-at-once</string><string>4</string>
     <string>--sign-in</string><string>/var/lab/secrets</string>
     <string>--docs</string><string>/var/lab-web/docs</string>
-    <string>--docs-hook-secret</string><string>/var/lab/secrets/docs-hook-secret</string>
+    <string>--docs-hook-secret-file</string><string>/var/lab/secrets/docs-hook-secret</string>
     <string>--oobd</string><string>http://127.0.0.1:7780</string>
     <string>--oobd-token-file</string><string>/var/lab/secrets/oobd.token</string>
     <string>--machine-id-key</string><string>/var/lab/secrets/machine-id-key</string>

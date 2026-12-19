@@ -53,7 +53,7 @@ func main() {
 	machineIDKey := flag.String("machine-id-key", "", "the file with the machine-id key, which tells one Mac's reports from another's: 64 bytes as 128 hex digits, readable by labd's account alone. Without the file labd takes no reports")
 	githubURL := flag.String("github-url", "", "a stand-in for GitHub on this machine, for a lab under development, e.g. http://127.0.0.1:7791 (tools/fake-github): a loopback address only, and never beside --socket")
 	docs := flag.String("docs", "", "the folder the docs pages are published in, which the lab's web reads, e.g. /var/lab-web/docs: the docs hook (POST /api/docs/hook) and lab docs sync put each commit's docs/site/ there. While it is not there, they fetch nothing and say so in the log")
-	docsSecret := flag.String("docs-hook-secret", "", "the file with the docs hook's secret, the one GitHub's webhook signs each delivery with: readable by labd's account alone. With none, every delivery is refused")
+	docsSecret := flag.String("docs-hook-secret-file", "", "the file with the docs hook's secret, the one GitHub's webhook signs each delivery with: readable by labd's account alone. With none, every delivery is refused")
 	data := flag.String("data", filepath.Join(home, ".local/share/maclab"), "data directory")
 	ntfy := flag.String("ntfy", os.Getenv("MACLAB_NTFY"), "the notice server's address, https://ntfy.sh: each Volunteer's Mac has its own topic there, which labd keeps, and a Notice goes only to it. No topic here: a topic is a secret, and labd posts nothing else")
 	notifyCmd := flag.String("notify-cmd", os.Getenv("MACLAB_NOTIFY_CMD"), `shell command run per notification with $MACLAB_TITLE/$MACLAB_BODY, e.g. 'notify-send "$MACLAB_TITLE" "$MACLAB_BODY"'`)
