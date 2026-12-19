@@ -113,6 +113,7 @@ const (
 	jobAskedAct       actKind = "a job, as it is asked for"
 	jobScriptAct      actKind = "a job that needs Access level Full"
 	installedAct      actKind = "an Installed run"
+	installedHereAct  actKind = "an Installed run, on a Mac of its kind"
 	jobAct            actKind = "a job"
 	turnAct           actKind = "a job's turn on the Mac"
 	bootAct           actKind = "the boot flow"
@@ -175,7 +176,8 @@ var (
 	// screens.
 	toWatch      = act{kind: watchAct}
 	toSeeScreens = act{kind: screensAct}
-	// toRelease is the person's own Lease released on the lab's pages.
+	// toRelease is the person's own Lease released on the lab's pages: what
+	// a page asks before it offers Renew and Release.
 	toRelease = act{kind: releaseAct}
 	// toSchedule is work the lab's own schedule puts on a Mac, and
 	// toUpdateAgent the Mac's lab-agent replaced by the lab's: both leave
@@ -184,6 +186,9 @@ var (
 	toSchedule        = act{kind: scheduleAct}
 	toUpdateAgent     = act{kind: agentUpdateAct}
 	toBeOfferedUpdate = act{kind: updateOfferAct}
+	// toRunInstalledHere is an Installed run on the Mac at all, whoever
+	// asks and whatever Lease it is under.
+	toRunInstalledHere = act{kind: installedHereAct}
 	// toFreeze is freeze-entry and toPromote a Promotion.
 	toFreeze  = act{kind: freezeAct}
 	toPromote = act{kind: promoteAct}
@@ -376,6 +381,10 @@ func (s *Server) may(who actor, v *dev, a act) error {
 	case execHeldAct:
 		if !a.mine || !s.holdsLease(v, who.Person) {
 			return errNoLease
+		}
+	case installedHereAct:
+		if d := v.snapshot(); d.IsVolunteer() {
+			return refusedOnVolunteers("an Installed run", d.Name)
 		}
 	case installedAct:
 		name := v.snapshot().Name

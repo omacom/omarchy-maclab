@@ -263,7 +263,7 @@ func (s *Server) renderMac(w http.ResponseWriter, r *http.Request, v *dev, tab s
 	p, c := who.Person, who.as
 	d := s.viewFor(c, v)
 	own := d.VolunteerID != 0 && d.VolunteerID == p.AccountID
-	data := macPageData{Tab: tab, Mac: s.macRow(v, d, p, s.holdsLease(v, p)), Path: "/macs/" + url.PathEscape(d.Name),
+	data := macPageData{Tab: tab, Mac: s.macRow(v, d, p, s.may(who, v, toRelease) == nil), Path: "/macs/" + url.PathEscape(d.Name),
 		Back: "/macs", BackLabel: "Macs", Team: p.OnMTeam(), Maintainer: p.isMaintainer(), Admin: s.may(who, v, toOverrideWindow) == nil,
 		MayCount: s.may(who, v, toMarkCounted) == nil, MayUpdate: s.may(who, v, toBeOfferedUpdate) == nil,
 		Stream: "/api/stream?device=" + url.QueryEscape(d.Name), Changes: macChanges(d)}

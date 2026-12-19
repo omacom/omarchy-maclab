@@ -186,7 +186,7 @@ func (s *Server) renderMacsWith(w http.ResponseWriter, r *http.Request, show str
 		if d.State == api.StateLeft {
 			continue
 		}
-		mine := s.holdsLease(v, p)
+		mine := s.may(actorFor(p), v, toRelease) == nil
 		if show == showLeased && !mine {
 			continue
 		}

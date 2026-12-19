@@ -20,14 +20,14 @@ import (
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
-	"github.com/omacom/omarchy-maclab/internal/web"
+	"github.com/omacom/omarchy-maclab/internal/roles"
 )
 
 // Every route says what it asks of a Mac, and the ones that ask something
 // ask may: no handler or page decides for itself who may act on a Mac.
 
 // routeReaches is every route labd serves, the API's and the pages', and
-// who may reach it: a reach, or a page's web.Access.
+// who may reach it: a reach, or a page's roles.Access.
 func routeReaches(s *Server) map[string]any {
 	reaches := map[string]any{}
 	for _, rt := range s.apiRoutes() {
@@ -75,7 +75,7 @@ var noActOnAMac = map[string]string{
 	"it asks nothing of a Mac of the lab": `
 		GET /api/auth, GET /sign-in, GET /sign-in/mac/{id}, POST /sign-out, GET /healthz, GET /install, GET /install/lab, GET /join,
 		POST /api/volunteer, GET /api/volunteer/lab-agent, GET /api/maintainers, POST /api/maintainers, DELETE /api/maintainers/{name},
-		POST /api/v1/reports, POST /api/v1/tester_bindings, POST /api/v1/tester_requests, GET /reports/{id}, GET /reports/{id}/deletion, POST /reports/{id},
+		POST /api/v1/reports, POST /api/v1/tester_bindings, POST /api/v1/tester_requests, GET /reports/{id}, GET /reports/{id}/deletion, POST /reports/{id}/deletion, POST /reports/{id},
 		GET /api/v1/reports, GET /api/v1/reports.json, GET /api/v1/reports.csv, GET /api/v1/checks, GET /api/v1/checks.csv,
 		GET /api/v1/matrix, GET /api/v1/matrix.json, GET /api/v1/benchmarks, GET /api/v1/benchmarks.json,
 		GET /api/v1/aurora, GET /api/v1/aurora.json, GET /api/v1/performance.json,
@@ -101,7 +101,7 @@ var noActOnAMac = map[string]string{
 var noActHolds = map[string]func(pattern string, reach any) bool{
 	"it only reads": func(pattern string, _ any) bool { return strings.HasPrefix(pattern, "GET ") },
 	"its reach is the whole decision": func(_ string, reach any) bool {
-		return reach == maintainers || reach == web.Maintainers
+		return reach == maintainers || reach == roles.Maintainers
 	},
 	"the Mac's own agent": func(_ string, reach any) bool {
 		return reach == anyone || reach == ownMac || reach == builder || reach == invited
@@ -416,6 +416,28 @@ func TestAMacAddingFilesToItsJobAsksMay(t *testing.T) {
 	}
 }
 
+// An Installed run asks may again as it runs whether its Mac takes one at
+// all: a Mac that became a Volunteer's since labd took the job runs none.
+func TestAnInstalledRunAsksMayAgainAsItRuns(t *testing.T) {
+	l, manifest, _ := installedLab(t, nil)
+	v := l.s.dev("sim-mac")
+	asked := false
+	heard := func(_ actor, on *dev, a act) { asked = asked || on == v && a.kind == installedHereAct }
+	l.s.asked.Store(&heard)
+	v.mu.Lock()
+	lrVolunteers(api.AccessFull, time.Now().Add(time.Hour))(&v.d)
+	v.mu.Unlock()
+	run := &jobRun{s: l.s, v: v, j: &api.Job{Spec: api.JobSpec{Device: "sim-mac", InstalledManifest: manifest, Holder: "tester"}}}
+	_, err := run.newInstalled()
+	const want = "an Installed run is refused on sim-mac: it is a Volunteer's Mac, and until Rollback exists the lab runs no Installed run, freezes no installer entry and promotes nothing on a Volunteer's Mac"
+	if err == nil || statusOf(err) != 403 || err.Error() != want {
+		t.Errorf("an Installed run on a Mac that became a Volunteer's: %v", err)
+	}
+	if !asked {
+		t.Errorf("the run was refused without asking may about %q", installedHereAct)
+	}
+}
+
 // A job asks may again in the step that gives it the Mac, what it asked
 // when labd took it: a person who left the Maintainers for the M team once
 // its wait was over, and holds no Lease, has it not run.
@@ -519,11 +541,12 @@ func TestEveryActHasARule(t *testing.T) {
 // handler, a page or the runner that calls one has decided for itself.
 func TestOnlyMayAppliesTheRulesOfAccessToAMac(t *testing.T) {
 	rules := map[string]bool{"fenceLocked": true, "mayDo": true, "mayDoLocked": true, "mayLease": true, "mayFreeze": true,
-		"mayCancel": true, "mayPublish": true, "mayHands": true, "maySignIn": true, "mayAtMac": true, "leasesMac": true, "refuseBelowFull": true}
+		"mayCancel": true, "mayPublish": true, "mayHands": true, "maySignIn": true, "mayAtMac": true, "leasesMac": true, "refuseBelowFull": true,
+		"refusedOnVolunteers": true}
 	// A rule that another applies; and the Access level a Mesa job needs,
 	// which validateMesa asks of the job's Mac whoever submitted it, as the
 	// job is taken and again as it starts.
-	within := map[string][]string{"mayDoLocked": {"mayDo"}, "refuseBelowFull": {"mayDoLocked", "validateMesa"}}
+	within := map[string][]string{"mayDoLocked": {"mayDo"}, "refuseBelowFull": {"mayDoLocked", "validateMesa"}, "refusedOnVolunteers": {"mayFreeze"}}
 	files, err := filepath.Glob("*.go")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("labd's own files: %v %v", files, err)
@@ -582,9 +605,8 @@ var readsWhoAsks = map[string]string{
 		lease.go takeLease 2`,
 	"who the caller is to Scope, and what Scope shows them": `
 		page_mac.go callerAs 2, exec_record.go execRecordOf 1, server.go hAuth 5, labtokens.go labTokenByHash 1`,
-	"a page's words, links and tabs for the role, and whose Lease it shows: what it offers of a Mac asks may": `
-		page_boot.go renderBoot 1, page_jobs.go pJobs 1, page_jobs.go renderJob 4, page_mac.go renderMac 4, page_macs.go renderMacsWith 3,
-		page_my_macs.go macCard 1`,
+	"a page's words, links and tabs for the role: what it offers of a Mac asks may": `
+		page_boot.go renderBoot 1, page_jobs.go pJobs 1, page_jobs.go renderJob 4, page_mac.go renderMac 3, page_macs.go renderMacsWith 2`,
 	"a Release's verdict and a Verified run: of no Mac": `
 		releases.go verdict 3, page_releases.go openRelease 1, mac_signin.go onMTeam 2`,
 	"people, what they lend and the terms: of no Mac": `

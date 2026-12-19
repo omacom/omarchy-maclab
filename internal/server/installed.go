@@ -250,8 +250,7 @@ func refusedOnVolunteers(what, mac string) error {
 // who asked, and needs their own Lease on the Mac, a Maintainer too; labd
 // itself (nobody) goes by the holder label of the job.
 func (s *Server) validateInstalled(by actor, v *dev, spec api.JobSpec, d api.Device) (int, error) {
-	if d.IsVolunteer() {
-		err := refusedOnVolunteers("an Installed run", d.Name)
+	if err := s.may(by, v, toRunInstalledHere); err != nil {
 		return statusOf(err), err
 	}
 	switch {
@@ -350,9 +349,10 @@ func (r *jobRun) newInstalled() (*installedRun, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := r.s.may(r.s.actorOfJob(r.j), r.v, toRunInstalledHere); err != nil {
+		return nil, err
+	}
 	switch {
-	case r.v.snapshot().IsVolunteer():
-		return nil, refusedOnVolunteers("an Installed run", r.j.Spec.Device)
 	case c.noPreinstall != nil:
 		return nil, c.noPreinstall
 	case c.entry == nil:
