@@ -873,6 +873,8 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
       expect(found(await page("/search?q=kernel"))).toEqual(
         expect.arrayContaining(["/kernels/boot-once", "/kernels/default-kernel", "/use-the-lab/overview"]),
       );
+      // The field holds the words searched for.
+      expect(new JSDOM((await page("/search?q=uname")).text).window.document.querySelector<HTMLInputElement>('input[name="q"]')?.value).toBe("uname");
       const none = await page("/search?q=xylophone");
       expect(found(none)).toEqual([]);
       expect(none.text).toContain("No page has “xylophone”.");

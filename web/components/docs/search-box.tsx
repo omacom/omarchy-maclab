@@ -2,13 +2,17 @@
 
 import { Search } from "lucide-react";
 import Form from "next/form";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { Kbd } from "@/components/ui/kbd";
 
 // The search field of the docs' top bar. It asks the docs' own search page,
-// which works without script; ⌘ K or Ctrl K moves to it from anywhere.
-export function SearchBox({ action, query = "" }: { action: string; query?: string }) {
+// which works without script; ⌘ K or Ctrl K moves to it from anywhere. On
+// the search page it holds the words searched for.
+export function SearchBox({ action }: { action: string }) {
   const field = useRef<HTMLInputElement>(null);
+  const params = useSearchParams();
+  const query = usePathname().endsWith("/search") ? (params.get("q") ?? "") : "";
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -30,6 +34,7 @@ export function SearchBox({ action, query = "" }: { action: string; query?: stri
         <span className="sr-only">Search the docs</span>
         <input
           ref={field}
+          key={query}
           type="search"
           name="q"
           defaultValue={query}

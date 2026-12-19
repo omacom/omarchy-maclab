@@ -3,7 +3,7 @@ import { SearchBox } from "./search-box";
 
 // The top bar of the Docs address: the wordmark, the Lab | Docs switch with
 // Docs selected, and search. Nobody signs in here, so there is no account.
-export function DocsHeader({ base, lab, query }: { base: string; lab: string; query?: string }) {
+export function DocsHeader({ base, lab }: { base: string; lab: string }) {
   return (
     <header className="flex h-(--shell-height) items-center gap-3 border-b px-(--shell-gutter) sm:gap-6">
       <Link href={base || "/"} className="text-panel font-medium tracking-heading whitespace-nowrap max-sm:text-ui">
@@ -17,7 +17,7 @@ export function DocsHeader({ base, lab, query }: { base: string; lab: string; qu
           Docs
         </Link>
       </nav>
-      <SearchBox action={`${base}/search`} query={query} />
+      <SearchBox action={`${base}/search`} />
     </header>
   );
 }
