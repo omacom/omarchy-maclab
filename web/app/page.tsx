@@ -122,9 +122,12 @@ export default function Page() {
         <CardContent>
           <ul className="grid">
             {type.map(({ utility, role, px, className }) => (
-              <li key={utility} className="flex items-baseline justify-between gap-4 border-t border-rule-grid py-2">
+              <li
+                key={utility}
+                className="flex flex-col gap-x-4 border-t border-rule-grid py-2 sm:flex-row sm:items-baseline sm:justify-between"
+              >
                 <span className={className}>{role}</span>
-                <span className="shrink-0 font-mono text-id text-muted-foreground">
+                <span className="font-mono text-id text-muted-foreground sm:shrink-0">
                   {utility} · {px}
                 </span>
               </li>

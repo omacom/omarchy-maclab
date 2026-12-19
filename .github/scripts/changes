@@ -19,7 +19,8 @@ if [[ -z "$base" ]]; then
   printf '%s=true\n' go scripts import cli web
   exit 0
 fi
-files=$(git diff --name-only "$base"...HEAD)
+# A file that moved is named where it was as well as where it is.
+files=$(git diff --name-only --no-renames "$base"...HEAD)
 any() { grep -Eq "$1" <<<"$files" && echo true || echo false; }
 echo "go=$(grep -Evq '^(cli/|docs/)|\.md$' <<<"$files" && echo true || echo false)"
 echo "scripts=$(any '^(scripts/|deploy/|tools/|release/|cmd/|internal/(minitest|cutovertest|carrytest|cloudtest)/|go\.(mod|sum)$|\.github/)')"

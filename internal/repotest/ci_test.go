@@ -345,6 +345,13 @@ func TestAPullRequestRunsWhatItsFilesCanBreak(t *testing.T) {
 			t.Errorf("a change to %s needs %q, want %q", c.file, needed, c.needs)
 		}
 	}
+	// A file that moves is a change where it was as well as where it is.
+	base := git(t, repo, "rev-parse", "HEAD")
+	git(t, repo, "mv", "web/app/page.tsx", "docs/page.md")
+	git(t, repo, "commit", "--quiet", "-m", "a move out of the web")
+	if needed, _ := changes(t, repo, base); needed != "go web" {
+		t.Errorf("moving web/app/page.tsx to docs/page.md needs %q, want %q", needed, "go web")
+	}
 }
 
 // scripts/ci-local runs what the workflow runs: it has no step for the

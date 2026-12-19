@@ -4,13 +4,13 @@
 // what `pnpm build` makes.
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { type IncomingHttpHeaders, request } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as after } from "node:timers/promises";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
 
 const web = join(import.meta.dirname, "..");
 const minute = 60_000;
@@ -73,6 +73,15 @@ async function build(basePath: string) {
 
 const serve = (...args: string[]) => run(["server.mjs", ...args]);
 
+// A server one test starts for itself, ended when the test is, however it went.
+function serveForTest(...args: string[]) {
+  const server = serve(...args);
+  onTestFinished(async () => {
+    await server.stop("SIGKILL");
+  });
+  return server;
+}
+
 type Answer = { status: number; headers: IncomingHttpHeaders; body: Buffer; text: string };
 
 function get(socketPath: string, path: string): Promise<Answer> {
@@ -95,13 +104,14 @@ function get(socketPath: string, path: string): Promise<Answer> {
 // has given its whole answer, which it does without waiting for that byte.
 async function heldOpen(socketPath: string) {
   const socket = connect(socketPath);
+  onTestFinished(() => void socket.destroy());
   let heard = "";
   socket.on("data", (data: Buffer) => (heard += data));
   socket.on("error", () => {});
   socket.write("GET / HTTP/1.1\r\nhost: lab.test\r\ncontent-length: 1\r\n\r\n");
   await vi.waitFor(() => expect(heard).toContain("\r\n0\r\n\r\n"), { timeout: minute / 2 });
   expect(heard).toMatch(/^HTTP\/1\.1 200 /);
-  return { finish: () => socket.write("x"), close: () => socket.destroy() };
+  return { finish: () => socket.write("x") };
 }
 
 const tags = (html: string, name: string) => html.match(new RegExp(`<${name}\\b[^>]*>`, "g")) ?? [];
@@ -188,6 +198,12 @@ describe("a build made to be served under /next", { timeout: minute }, () => {
       expect(url).toMatch(/^\/next\/_next\//);
       expect((await get(socket, url)).status, url).toBe(200);
     }
+  });
+
+  test("gives nobody the error document Next builds ahead", async () => {
+    const built = await get(socket, "/next/_global-error");
+    expect(built.status).toBe(404);
+    expectEveryScriptToCarryTheNonce(built);
   });
 
   test("serves nothing at the root", async () => {
@@ -317,6 +333,15 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     expectEveryScriptToCarryTheNonce(missing);
   });
 
+  test("gives nobody the error document Next builds ahead", async () => {
+    // Next makes its page for a failure of the server once, when the app is
+    // built, so that one carries no nonce. Its path answers as any with no page.
+    const built = await get(socket, "/_global-error");
+    expect(built.status).toBe(404);
+    expectEveryScriptToCarryTheNonce(built);
+    expect(built.text).toContain("Not found");
+  });
+
   test("sets no cookie for a signed-out viewer", async () => {
     const { all } = await fetched(socket, page);
     for (const path of ["/", "/no-such-page", ...all]) {
@@ -338,20 +363,61 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
   });
 
   test("leaves a socket to the server that is serving on it", async () => {
-    const second = serve("--socket", socket);
+    const second = serveForTest("--socket", socket);
     expect(await second.ended).toBe(1);
     expect(second.said()).toContain("another server is serving on it");
     expect((await get(socket, "/")).status).toBe(200);
   });
 
+  test("lets one of two servers started at once have the socket", async () => {
+    const at = join(dir, "raced.sock");
+    const pair = [serveForTest("--socket", at), serveForTest("--socket", at)];
+    const started = await Promise.allSettled(pair.map((server) => server.listening));
+    expect(started.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
+
+    const lost = pair[started.findIndex(({ status }) => status === "rejected")];
+    expect(await lost.ended).toBe(1);
+    expect(lost.said()).toContain("another server is serving on it");
+    expect((await get(at, "/")).status).toBe(200);
+  });
+
+  test("leaves at its stop a socket that is no longer its own", async () => {
+    const at = join(dir, "taken.sock");
+    const other = join(dir, "other.sock");
+    const first = serveForTest("--socket", at);
+    const second = serveForTest("--socket", other);
+    await Promise.all([first.listening, second.listening]);
+    // The second server's socket takes the first one's path.
+    renameSync(other, at);
+
+    expect(await first.stop()).toBe(0);
+    expect((await get(at, "/")).status).toBe(200);
+  });
+
+  test("leaves a socket it cannot tell is dead", async ({ skip }) => {
+    // Root is let into any socket, so nothing is in doubt for it.
+    if (process.getuid?.() === 0) skip();
+    const at = join(dir, "shut.sock");
+    const first = serveForTest("--socket", at);
+    await first.listening;
+    chmodSync(at, 0o000);
+
+    const second = serveForTest("--socket", at);
+    expect(await Promise.race([second.ended, second.listening.catch(() => second.ended)])).toBe(1);
+    expect(second.said()).toContain("cannot tell whether a server is serving on it");
+
+    chmodSync(at, 0o660);
+    expect((await get(at, "/")).status).toBe(200);
+  });
+
   test("takes over the socket a dead server left", async () => {
     const left = join(dir, "left.sock");
-    const first = serve("--socket", left);
+    const first = serveForTest("--socket", left);
     await first.listening;
     await first.stop("SIGKILL");
     expect(existsSync(left)).toBe(true);
 
-    const second = serve("--socket", left);
+    const second = serveForTest("--socket", left);
     await second.listening;
     expect((await get(left, "/")).status).toBe(200);
     expect(await second.stop()).toBe(0);
@@ -360,7 +426,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
 
   test("stops as soon as the answers on their way are given", async () => {
     const at = join(dir, "busy.sock");
-    const busy = serve("--socket", at);
+    const busy = serveForTest("--socket", at);
     await busy.listening;
     const held = await heldOpen(at);
 
@@ -370,24 +436,22 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
 
     // Well inside the time a stop gives an answer that does not come.
     expect(await Promise.race([busy.ended, after(4000, "still running")])).toBe(0);
-    held.close();
   });
 
   test("does not wait for a request that never ends", async () => {
     const at = join(dir, "held.sock");
-    const kept = serve("--socket", at);
+    const kept = serveForTest("--socket", at);
     await kept.listening;
-    const held = await heldOpen(at);
+    await heldOpen(at);
 
     void kept.stop();
     await vi.waitFor(() => expect(existsSync(at)).toBe(false), { timeout: minute / 2 });
 
     expect(await Promise.race([kept.ended, after(minute / 2, "still running")])).toBe(0);
-    held.close();
   });
 
   test("listens on a loopback port when asked for one", async () => {
-    const onPort = serve("--port", "0");
+    const onPort = serveForTest("--port", "0");
     const address = await onPort.listening;
     expect(address).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     expect((await fetch(address)).status).toBe(200);
@@ -395,7 +459,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
   });
 
   test("does not start without being told where to listen", async () => {
-    const lost = serve();
+    const lost = serveForTest();
     expect(await lost.ended).toBe(2);
     expect(lost.said()).toContain("usage: node server.mjs");
   });
