@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,6 +32,7 @@ const (
 	contractFile  = "../../api/openapi.yaml"
 	writeItAgain  = "go test ./internal/server -run TestTheContract -update"
 	refusalAnswer = "#/components/responses/Refusal"
+	asJSON        = "application/json"
 )
 
 // labdSays is what labd says of itself, which the contract is written from.
@@ -40,6 +42,9 @@ type labdSays struct {
 	pages  []pageRoute // its page table
 	today  []pageToday // what takes each page route's place
 	tokens []string    // the routes a Lab token reaches
+	// answers are what labd answered in the contract's lab, by route: the
+	// shape of a seen answer is told from them.
+	answers map[string][]labdAnswer
 }
 
 // areas are the contract's groups, in its order, and what each holds.
@@ -143,7 +148,7 @@ func saysOf(s *Server) labdSays {
 	pages := slices.DeleteFunc(slices.Clone(pageRoutes), func(p pageRoute) bool {
 		return strings.Contains(p.pattern, " /test-only/")
 	})
-	return labdSays{s.apiRoutes(), slices.Clone(webRoutes), pages, slices.Clone(pagesToday), slices.Clone(tokenRoutes)}
+	return labdSays{routes: s.apiRoutes(), web: slices.Clone(webRoutes), pages: pages, today: slices.Clone(pagesToday), tokens: slices.Clone(tokenRoutes)}
 }
 
 func whatLabdSays(t *testing.T) labdSays {
@@ -153,7 +158,9 @@ func whatLabdSays(t *testing.T) labdSays {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { waitServer(t, s) })
-	return saysOf(s)
+	l := saysOf(s)
+	l.answers = theContractsLab(t, l.web)
+	return l
 }
 
 // kindsFrom are the kinds of viewer from one on, in the order of their rank.
@@ -279,7 +286,7 @@ func (l labdSays) write() (*written, error) {
 		"info", contract.Map(
 			"title", "labd, as the lab's web calls it",
 			"version", "1",
-			"description", "Every route of labd that the lab's web calls, with what it takes and what it answers. It is written from labd and held to it by a test: change labd, then write this file again with `"+writeItAgain+"`. Each route says which kinds of viewer may call it (x-lab-viewers), with which credential (x-lab-credential), and whether the web's read relay passes it on for a browser (x-lab-relay). The shapes are those of labd's Go types. A body's shape is what labd reads: a required member is one that `lab` always sends, labd reads a missing one as empty, and it may still refuse a value the shape allows, saying why. x-lab-pages is every page route labd serves today, each with who may reach it (access), the routes of this contract that take its place (json), the tickets that bring what those do not give yet (tickets) and the page of the web that takes its place (page), empty until the web has it. What only a browser session reaches today says so (credential): what takes its place is called with a Web pass and never a Lab token, but for the routes it names under either.",
+			"description", "Every route of labd that the lab's web calls, with what it takes and what it answers. It is written from labd and held to it by a test: change labd, then write this file again with `"+writeItAgain+"`. Each route says which kinds of viewer may call it (x-lab-viewers), with which credential (x-lab-credential), and whether the web's read relay passes it on for a browser (x-lab-relay). The shapes are those of labd's Go types. Where labd writes JSON from no Go type, as it does the exports of the public results, the shape is the one its answers have in that test, which asks for each in every form it takes: a member every answer had is required, and the shape stays open to more. A body's shape is what labd reads: a required member is one that `lab` always sends, labd reads a missing one as empty, and it may still refuse a value the shape allows, saying why. x-lab-pages is every page route labd serves today, each with who may reach it (access), the routes of this contract that take its place (json), the tickets that bring what those do not give yet (tickets) and the page of the web that takes its place (page), empty until the web has it. What only a browser session reaches today says so (credential): what takes its place is called with a Web pass and never a Lab token, but for the routes it names under either.",
 		),
 		"x-lab-viewers", contract.Flow(kindsFrom(roles.SignedOut)...),
 		"x-lab-credentials", means,
@@ -357,13 +364,30 @@ func (l labdSays) operation(m webRoute, r reach, shapes *contract.Shapes, w *wri
 		return nil, fmt.Errorf("it says nothing of its answer")
 	case media:
 		w.media[m.route] = string(gives)
-		switch {
-		case gives == anyJSON:
-			answer.Set("description", "The answer: JSON that labd writes from no Go type, so no shape of it is told.")
-			shape = contract.Map()
-		case strings.HasPrefix(string(gives), "text/"):
+		if strings.HasPrefix(string(gives), "text/") {
 			shape = contract.Map("type", "string")
 		}
+	case seen:
+		var answers []any
+		for _, a := range l.answers[m.route] {
+			if a.status != http.StatusOK {
+				continue
+			}
+			var v any
+			if err := json.Unmarshal(a.body, &v); err != nil {
+				return nil, fmt.Errorf("it answers %s: %w", startOf(a.body), err)
+			}
+			answers = append(answers, v)
+		}
+		told, err := contract.Seen(answers, gives.byName, gives.asCame)
+		if err != nil {
+			return nil, fmt.Errorf("its answers in the contract's lab (theContractsLab): %w", err)
+		}
+		if shape, err = shapes.Tell(gives.name, told); err != nil {
+			return nil, err
+		}
+		answer.Set("description", "The answer. labd writes it from no Go type: its shape is the one its answers have in the contract's test, and it may hold more.")
+		w.answers[m.route] = shape
 	case oneOf:
 		shape = contract.Map("anyOf", contract.List())
 		for _, one := range gives {
@@ -389,7 +413,7 @@ func (l labdSays) operation(m webRoute, r reach, shapes *contract.Shapes, w *wri
 		answer.Set("headers", headers)
 	}
 	if w.media[m.route] == "" {
-		w.media[m.route] = string(anyJSON)
+		w.media[m.route] = asJSON
 	}
 	content := contract.Map()
 	if shape != nil {
@@ -549,7 +573,7 @@ func disagreements(file string, l labdSays) []string {
 	sort.Strings(names)
 	for _, name := range names {
 		if in, ok := has.shapes[name]; ok && in != gives.shapes[name] {
-			out = append(out, fmt.Sprintf("api/openapi.yaml tells %s in another shape than labd's type has", name))
+			out = append(out, fmt.Sprintf("api/openapi.yaml tells %s in another shape than labd gives it", name))
 		}
 	}
 	for _, p := range gives.pages {
@@ -575,9 +599,9 @@ func disagreements(file string, l labdSays) []string {
 }
 
 // The contract is one file, written from labd: the routes marked for the
-// web, the shapes of labd's Go types and the page routes of today. It
-// fails when the file and labd say different things, and -update writes
-// the file again.
+// web, the shapes of labd's Go types, the shapes its answers have where no
+// Go type tells one, and the page routes of today. It fails when the file
+// and labd say different things, and -update writes the file again.
 func TestTheContractIsWhatLabdGives(t *testing.T) {
 	l := whatLabdSays(t)
 	if *update {
@@ -605,8 +629,9 @@ func TestTheContractIsWhatLabdGives(t *testing.T) {
 }
 
 // Each way labd and the contract's file may part is told: a route of the
-// file that labd lost, a shape that changed, a route marked for the web or
-// a page route that the file does not have.
+// file that labd lost, a shape that changed, of a Go type or of an export's
+// answers, a route marked for the web or a page route that the file does
+// not have.
 func TestTheContractTellsEachWayItPartsFromLabd(t *testing.T) {
 	file, err := os.ReadFile(contractFile)
 	if err != nil {
@@ -623,6 +648,7 @@ func TestTheContractTellsEachWayItPartsFromLabd(t *testing.T) {
 	row := func(l *labdSays, route string) *pageToday {
 		return &l.today[slices.IndexFunc(l.today, func(p pageToday) bool { return p.route == route })]
 	}
+	const inTheLab = ": its answers in the contract's lab (theContractsLab): "
 	for _, c := range []struct {
 		when   string
 		change func(l *labdSays, file *string)
@@ -634,12 +660,51 @@ func TestTheContractTellsEachWayItPartsFromLabd(t *testing.T) {
 		{"an answer's Go type changes", func(l *labdSays, _ *string) {
 			at := slices.IndexFunc(l.web, func(m webRoute) bool { return m.route == "GET /api/devices/{name}/screens" })
 			l.web[at].gives = []screenFile{}
-		}, "api/openapi.yaml tells ScreenFile in another shape than labd's type has"},
+		}, "api/openapi.yaml tells ScreenFile in another shape than labd gives it"},
+		{"an export answers with a member it had not", func(l *labdSays, _ *string) {
+			l.answers["GET /api/v1/matrix.json"] = answering(t, l.answers["GET /api/v1/matrix.json"], func(v map[string]any) any {
+				for _, row := range v["rows"].([]any) {
+					row.(map[string]any)["tier"] = "extended"
+				}
+				return v
+			})
+		}, "api/openapi.yaml tells MatrixExport in another shape than labd gives it"},
+		{"an export answers null where it never did", func(l *labdSays, _ *string) {
+			l.answers["GET /api/v1/aurora.json"] = answering(t, l.answers["GET /api/v1/aurora.json"][:1], func(v map[string]any) any {
+				v["method"] = nil
+				return v
+			}, l.answers["GET /api/v1/aurora.json"]...)
+		}, "api/openapi.yaml tells AuroraExport in another shape than labd gives it"},
+		{"an export answers without a member every answer had", func(l *labdSays, _ *string) {
+			l.answers["GET /api/v1/reports.json"] = answering(t, l.answers["GET /api/v1/reports.json"][:1], func(v map[string]any) any {
+				delete(v, "catalogue_version")
+				return v
+			}, l.answers["GET /api/v1/reports.json"]...)
+		}, "api/openapi.yaml tells ReportsExport in another shape than labd gives it"},
+		{"the lab never asks for an export", func(l *labdSays, _ *string) {
+			delete(l.answers, "GET /api/v1/aurora.json")
+		}, "GET /api/v1/aurora.json" + inTheLab + "there is no answer to tell a shape from"},
+		{"the lab has no report of a Mac with a handle", func(l *labdSays, _ *string) {
+			l.answers["GET /api/v1/reports.json"] = answering(t, l.answers["GET /api/v1/reports.json"], func(v map[string]any) any {
+				for _, report := range v["reports"].([]any) {
+					report.(map[string]any)["mac_handle"] = nil
+				}
+				return v
+			})
+		}, "GET /api/v1/reports.json" + inTheLab + "reports.mac_handle is null in every answer"},
+		{"the mark of an export names a member no answer has", func(l *labdSays, _ *string) {
+			at := slices.IndexFunc(l.web, func(m webRoute) bool { return m.route == "GET /api/v1/aurora.json" })
+			l.web[at].gives = seen{name: "AuroraExport", byName: []string{"chips.cells", "chips.rows"}}
+		}, "GET /api/v1/aurora.json" + inTheLab + "no answer has members at chips.rows"},
+		{"an export takes the name of a Go type", func(l *labdSays, _ *string) {
+			at := slices.IndexFunc(l.web, func(m webRoute) bool { return m.route == "GET /api/v1/aurora.json" })
+			l.web[at].gives = seen{name: "Job", byName: []string{"chips.cells", "chips.cells.tester_machines"}}
+		}, "GET /api/v1/aurora.json: two shapes would both be Job in the contract"},
 		{"a route is marked for the web", func(l *labdSays, _ *string) {
-			l.web = append(l.web, webRoute{route: "GET /api/retired", area: inFleet, says: "The Retired Macs.", gives: anyJSON})
+			l.web = append(l.web, webRoute{route: "GET /api/retired", area: inFleet, says: "The Retired Macs.", gives: plainText})
 		}, "labd marks GET /api/retired for the web, and api/openapi.yaml does not have it"},
 		{"a mark names a route labd does not serve", func(l *labdSays, _ *string) {
-			l.web = append(l.web, webRoute{route: "GET /api/nothing", area: inFleet, says: "Nothing.", gives: anyJSON})
+			l.web = append(l.web, webRoute{route: "GET /api/nothing", area: inFleet, says: "Nothing.", gives: plainText})
 		}, "GET /api/nothing is marked for the web, and labd does not serve it"},
 		{"labd serves a new page route", func(l *labdSays, _ *string) {
 			l.pages = append(l.pages, pageRoute{pattern: "GET /new-page", who: l.pages[0].who})
@@ -692,15 +757,37 @@ func TestTheContractTellsEachWayItPartsFromLabd(t *testing.T) {
 	}
 }
 
-func saysOfCopy(l labdSays) labdSays {
-	return labdSays{slices.Clone(l.routes), slices.Clone(l.web), slices.Clone(l.pages), slices.Clone(l.today), slices.Clone(l.tokens)}
+// answering are labd's answers as change leaves each of them, with more
+// after them.
+func answering(t *testing.T, answers []labdAnswer, change func(map[string]any) any, more ...labdAnswer) []labdAnswer {
+	t.Helper()
+	var out []labdAnswer
+	for _, a := range answers {
+		var v map[string]any
+		if err := json.Unmarshal(a.body, &v); err != nil {
+			t.Fatal(err)
+		}
+		body, err := json.Marshal(change(v))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.body = body
+		out = append(out, a)
+	}
+	return append(out, more...)
 }
 
-// labdAnswer is one answer of labd to a call of a route of the contract.
+func saysOfCopy(l labdSays) labdSays {
+	return labdSays{slices.Clone(l.routes), slices.Clone(l.web), slices.Clone(l.pages), slices.Clone(l.today), slices.Clone(l.tokens), maps.Clone(l.answers)}
+}
+
+// labdAnswer is one answer of labd to a call of a route of the contract,
+// with the kind of viewer labd says its caller is, "" when it says none.
 type labdAnswer struct {
 	status int
 	header http.Header
 	body   []byte
+	viewer string
 }
 
 // labdAnswers keeps labd's answers to the calls of the contract's routes
@@ -730,7 +817,7 @@ func (a *labdAnswers) keep(route string, said labdAnswer) {
 	a.got[route] = append(a.got[route], said)
 }
 
-// of is labd's handler with its answers kept.
+// of is labd's handler with its answers kept, each with who asked.
 func (a *labdAnswers) of(labd http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, route := a.routes.Handler(r)
@@ -748,18 +835,45 @@ func (a *labdAnswers) of(labd http.Handler) http.Handler {
 			// net/http names the kind of an answer that names none.
 			header.Set("Content-Type", http.DetectContentType(body))
 		}
-		a.keep(route, labdAnswer{said.Code, header, slices.Clone(body)})
+		a.keep(route, labdAnswer{said.Code, header, slices.Clone(body), viewerOf(labd, r)})
 		w.WriteHeader(said.Code)
 		w.Write(body)
 	})
 }
 
+// viewerOf is the kind of viewer the caller of r is. labd says it: it is
+// asked who they are, with what they showed it.
+func viewerOf(labd http.Handler, r *http.Request) string {
+	if r.Header.Get("Authorization") == "" && r.Header.Get("Cookie") == "" {
+		return roles.SignedOut.String()
+	}
+	who := httptest.NewRequest("GET", "http://"+r.Host+"/api/auth", nil).WithContext(r.Context())
+	who.RemoteAddr, who.Header = r.RemoteAddr, r.Header.Clone()
+	who.Header.Del("Content-Length")
+	said := httptest.NewRecorder()
+	labd.ServeHTTP(said, who)
+	var caller struct {
+		Kind string `json:"kind"`
+	}
+	json.Unmarshal(said.Body.Bytes(), &caller)
+	return caller.Kind
+}
+
+// startOf is an answer as a line of the test shows it: all of a short one.
+func startOf(body []byte) string {
+	const most = 300
+	if len(body) <= most {
+		return string(body)
+	}
+	return strings.ToValidUTF8(string(body[:most]), "") + "…"
+}
+
 // unlike are the ways labd's answers part from what the contract tells of
 // them, none when they keep to it. got are its answers to calls made with a
-// Lab token: every route of the contract has to have answered one, but a
-// route called with a Web pass only, which has to have refused it. What
-// such a route answers to a Web pass is not seen here: the lab has none to
-// show.
+// Lab token, or with nothing where anyone may call: every route of the
+// contract has to have answered one, but a route called with a Web pass
+// only, which has to have refused a Lab token. What such a route answers to
+// a Web pass is not seen here: the lab has none to show.
 func (w *written) unlike(marks []webRoute, got map[string][]labdAnswer) []string {
 	var out []string
 	for _, m := range marks {
@@ -787,19 +901,19 @@ func (w *written) unlike(marks []webRoute, got map[string][]labdAnswer) []string
 				out = append(out, fmt.Sprintf("%s answers as %q, and the contract tells %s", m.route, kind, tells))
 				break
 			}
-			if tells != string(anyJSON) {
+			if tells != asJSON {
 				continue
 			}
 			var v any
 			if err := json.Unmarshal(a.body, &v); err != nil {
-				out = append(out, fmt.Sprintf("%s answers %s: %v", m.route, a.body, err))
+				out = append(out, fmt.Sprintf("%s answers %s: %v", m.route, startOf(a.body), err))
 				break
 			}
 			if shape == nil {
 				continue
 			}
 			if err := contract.Conforms(shape, w.named, v); err != nil {
-				out = append(out, fmt.Sprintf("%s answers %s, which is not the shape the contract tells: %v", m.route, a.body, err))
+				out = append(out, fmt.Sprintf("%s answers %s, which is not the shape the contract tells: %v", m.route, startOf(a.body), err))
 				break
 			}
 		}
@@ -808,7 +922,7 @@ func (w *written) unlike(marks []webRoute, got map[string][]labdAnswer) []string
 				out = append(out, fmt.Sprintf("%s answered without %s, which the contract tells", m.route, h))
 			}
 		}
-		if m.refuses != "" && !slices.ContainsFunc(got[m.route], func(a labdAnswer) bool { return a.status == http.StatusForbidden }) {
+		if m.refuses != "" && !slices.ContainsFunc(got[m.route], func(a labdAnswer) bool { return a.status == http.StatusForbidden && a.viewer == m.refuses }) {
 			out = append(out, fmt.Sprintf("%s is to refuse a kind of viewer its reach lets in (%s), and the contract's lab never saw it refuse one: have one of that kind call it (theContractsLab)", m.route, m.refuses))
 		}
 	}
@@ -818,7 +932,8 @@ func (w *written) unlike(marks []webRoute, got map[string][]labdAnswer) []string
 // theContractsLab is labd answering every route of the contract, each call
 // made with a Lab token: a lab whose own Mac runs what it is asked, from a
 // Lease to the Promotion of a Release, and a lab whose record holds what
-// that Mac does not give.
+// that Mac does not give. A third holds the public results, which anyone
+// reads: the shape of each export is told from what it answers there.
 func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	t.Helper()
 	kept := answersTo(marks)
@@ -962,6 +1077,45 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	}
 	asked(ravi, "POST", "/api/devices/vera-macbook/end-enrollment", "")
 
+	// The public results in every form an export gives them: the old site's
+	// production reports and the repository's golden ones, Verified runs
+	// among them, a report that says little of its build and one of no
+	// build at all.
+	results := newPublicLab(t, nil)
+	results.h = kept.of(results.h)
+	results.production()
+	results.add(goldenDoc(t, "m2-max-image2"), "verified:a")
+	results.add(goldenDoc(t, "m2-max-converged"), "verified:b")
+	results.add(goldenDoc(t, "m1-pro-converged"), "c")
+	bare := goldenDoc(t, "m1-pro-mx-mac")
+	bare["system"].(doc)["packages"] = []any{doc{"name": "omarchy", "version": "4.0.0-1"}}
+	results.add(bare, "d")
+	reference := goldenDoc(t, "m1-pro-mx-mac")
+	reference["system"].(doc)["stack"] = "reference"
+	results.add(reference, "e")
+	for _, export := range []string{
+		"reports.json", "reports.json?gen=m2&tool=0.2.0",
+		"matrix.json", "matrix.json?gen=m2&layer=asahi", "matrix.json?group=release", "matrix.json?group=model", "matrix.json?confirmed=1",
+		"aurora.json",
+	} {
+		results.export("/api/v1/" + export)
+	}
+	// Aurora's table passes on what the catalogue expects of a chip
+	// generation as the catalogue has it: it is asked again once a Verified
+	// run on Aurora stands for each of them.
+	cat, err := loadCatalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, chip := range cat.Chips().Keys() {
+		about, _ := cat.Chips().Get(chip)
+		socs, _ := about.(*reports.Object).Get("socs")
+		onChip := goldenDoc(t, "m2-max-converged")
+		onChip["machine"].(doc)["soc"] = socs.([]any)[0]
+		results.add(onChip, fmt.Sprintf("verified:%c", 'f'+i))
+	}
+	results.export("/api/v1/aurora.json")
+
 	kept.mu.Lock()
 	defer kept.mu.Unlock()
 	return kept.got
@@ -969,16 +1123,17 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 
 // What labd answers is what the contract tells: the mark of a route names
 // the type its handler writes and says truly whether the answer may be
-// null, and what the contract says is called with a Web pass only, labd
-// refuses to a Lab token. The answers are those of a labd that serves: the
-// same ones part from a contract that says otherwise of them.
+// null, what the contract says is called with a Web pass only, labd refuses
+// to a Lab token, and the kind of viewer a mark says a route refuses is the
+// kind labd refuses. The answers are those of a labd that serves: the same
+// ones part from a contract that says otherwise of them.
 func TestTheContractsRoutesAnswerAsItTells(t *testing.T) {
 	l := whatLabdSays(t)
 	w, err := l.write()
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := theContractsLab(t, l.web)
+	got := l.answers
 	for _, d := range w.unlike(l.web, got) {
 		t.Error(d)
 	}
@@ -990,43 +1145,51 @@ func TestTheContractsRoutesAnswerAsItTells(t *testing.T) {
 		return &l.web[slices.IndexFunc(l.web, func(m webRoute) bool { return m.route == route })]
 	}
 	wait := webRoute{route: "GET /api/jobs/{id}/wait", area: inJobs, says: "One job, once it changes.", gives: &api.Job{}}
+	const notTheShape = ", which is not the shape the contract tells: "
 	for _, c := range []struct {
 		when   string
 		change func(l *labdSays)
 		told   string
+		why    string
 	}{
 		{"a handler writes another type than its mark names", func(l *labdSays) {
 			mark(l, "POST /api/jobs/{id}/publish").gives = compareHandsDone{}
-		}, `POST /api/jobs/{id}/publish answers {"report_url":`},
+		}, `POST /api/jobs/{id}/publish answers {"report_url":`, notTheShape + "CompareHandsDone: member hands is missing"},
 		{"an answer has a member its type lost", func(l *labdSays) {
 			mark(l, "GET /api/devices/{name}/screens").gives = []struct {
 				Name string `json:"name"`
 			}{}
-		}, "GET /api/devices/{name}/screens answers [{"},
+		}, "GET /api/devices/{name}/screens answers [{", " is not in the shape"},
 		{"an answer is null where its mark says it never is", func(l *labdSays) {
 			mark(l, "POST /api/installed/{release}/promote").gives = oneOf{promotionAsked{}, struct {
-				Job      string   `json:"job"`
-				Warnings []string `json:"warnings,omitempty"`
+				Job       string   `json:"job"`
+				KnownGood string   `json:"known_good"`
+				Log       string   `json:"log"`
+				Promoted  string   `json:"promoted"`
+				Warnings  []string `json:"warnings,omitempty"`
 			}{}}
-		}, "POST /api/installed/{release}/promote answers {"},
+		}, `POST /api/installed/{release}/promote answers {"job":`, notTheShape + "member warnings: <nil> is not array"},
 		{"the lab never calls a route of the contract", func(l *labdSays) {
 			l.web, l.tokens = append(l.web, wait), append(l.tokens, wait.route)
-		}, "GET /api/jobs/{id}/wait gave the contract's lab no answer"},
+		}, "GET /api/jobs/{id}/wait gave the contract's lab no answer", ""},
 		{"a Lab token reaches what is called with a Web pass only", func(l *labdSays) {
 			l.tokens = slices.DeleteFunc(l.tokens, func(route string) bool { return route == "GET /api/devices" })
-		}, "GET /api/devices is called with a Web pass only, and labd answered a Lab token with 200"},
+		}, "GET /api/devices is called with a Web pass only, and labd answered a Lab token with 200", ""},
 		{"the lab never tries a Lab token on what is called with a Web pass only", func(l *labdSays) {
 			l.web = append(l.web, wait)
-		}, "GET /api/jobs/{id}/wait is called with a Web pass only, and the contract's lab never called it with a Lab token"},
+		}, "GET /api/jobs/{id}/wait is called with a Web pass only, and the contract's lab never called it with a Lab token", ""},
 		{"an answer lacks a header the contract tells", func(l *labdSays) {
 			mark(l, "GET /api/devices/{name}/screens").tells = []string{"X-Screen-Name"}
-		}, "GET /api/devices/{name}/screens answered without X-Screen-Name, which the contract tells"},
+		}, "GET /api/devices/{name}/screens answered without X-Screen-Name, which the contract tells", ""},
 		{"an answer is of another kind than the contract tells", func(l *labdSays) {
-			mark(l, "DELETE /api/devices/{name}/lease").gives = anyJSON
-		}, `DELETE /api/devices/{name}/lease answers as "text/plain", and the contract tells application/json`},
+			mark(l, "DELETE /api/devices/{name}/lease").gives = api.Lease{}
+		}, `DELETE /api/devices/{name}/lease answers as "text/plain", and the contract tells application/json`, ""},
 		{"a route lets in a kind of viewer its mark says it refuses", func(l *labdSays) {
 			mark(l, "GET /api/devices/{name}/execs").refuses = "M team member"
-		}, "GET /api/devices/{name}/execs is to refuse a kind of viewer its reach lets in (M team member), and the contract's lab never saw it refuse one"},
+		}, "GET /api/devices/{name}/execs is to refuse a kind of viewer its reach lets in (M team member), and the contract's lab never saw it refuse one", ""},
+		{"a route refuses another kind of viewer than its mark says", func(l *labdSays) {
+			mark(l, "GET /api/devices/{name}/audit").refuses = "External volunteer"
+		}, "GET /api/devices/{name}/audit is to refuse a kind of viewer its reach lets in (External volunteer), and the contract's lab never saw it refuse one", ""},
 	} {
 		changed := saysOfCopy(l)
 		c.change(&changed)
@@ -1034,8 +1197,49 @@ func TestTheContractsRoutesAnswerAsItTells(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if d := w.unlike(changed.web, got); !slices.ContainsFunc(d, func(s string) bool { return strings.Contains(s, c.told) }) {
-			t.Errorf("when %s, the test says %q, not %q", c.when, d, c.told)
+		if d := w.unlike(changed.web, got); !slices.ContainsFunc(d, func(s string) bool { return strings.HasPrefix(s, c.told) && strings.HasSuffix(s, c.why) }) {
+			t.Errorf("when %s, the test says %q, not %q then %q", c.when, d, c.told, c.why)
+		}
+	}
+
+	// An export, whose shape is told from its answers, is held to it too:
+	// an answer that parts from what every answer had is told.
+	for _, c := range []struct {
+		when, route string
+		change      func(v map[string]any) any
+		why         string
+	}{
+		{"an export is null", "GET /api/v1/reports.json", func(map[string]any) any { return nil }, "ReportsExport: <nil> is not object"},
+		{"an export is without its reports", "GET /api/v1/reports.json", func(v map[string]any) any {
+			delete(v, "reports")
+			return v
+		}, "ReportsExport: member reports is missing"},
+		{"the rows of the matrix are of another kind", "GET /api/v1/matrix.json", func(v map[string]any) any {
+			v["rows"] = "none"
+			return v
+		}, "MatrixExport: member rows: none is not array"},
+		{"the cells of the matrix have a state of another kind", "GET /api/v1/matrix.json", func(v map[string]any) any {
+			for _, row := range v["rows"].([]any) {
+				for _, cell := range row.(map[string]any)["cells"].(map[string]any) {
+					cell.(map[string]any)["state"] = 1
+				}
+			}
+			return v
+		}, ": member state: 1 is not string or null"},
+		{"a chip of Aurora is without its cells", "GET /api/v1/aurora.json", func(v map[string]any) any {
+			for _, chip := range v["chips"].([]any) {
+				delete(chip.(map[string]any), "cells")
+			}
+			return v
+		}, "AuroraExport: member chips: item 0: member cells is missing"},
+	} {
+		parted := maps.Clone(got)
+		parted[c.route] = answering(t, got[c.route], c.change)
+		told := c.route + " answers "
+		if d := w.unlike(l.web, parted); !slices.ContainsFunc(d, func(s string) bool {
+			return strings.HasPrefix(s, told) && strings.Contains(s, notTheShape) && strings.HasSuffix(s, c.why)
+		}) {
+			t.Errorf("when %s, the test says %q, not %q then %q", c.when, d, told, c.why)
 		}
 	}
 }

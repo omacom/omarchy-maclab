@@ -66,6 +66,20 @@ func (s *Shapes) Named() *Node {
 	return all
 }
 
+// Tell tells under a name a shape that is no Go type's, as a struct type
+// is told under its own, and answers the reference to it. A name is one
+// shape's alone.
+func (s *Shapes) Tell(name string, shape *Node) (*Node, error) {
+	if _, told := s.named[name]; told {
+		return nil, fmt.Errorf("two shapes would both be %s in the contract", name)
+	}
+	if s.named == nil {
+		s.named, s.types = map[string]*Node{}, map[string]reflect.Type{}
+	}
+	s.named[name] = shape
+	return Map("$ref", "#/components/schemas/"+name), nil
+}
+
 // of is the shape of a value of type t that is there, and whether a value
 // of the type may be written as null instead.
 func (s *Shapes) of(t reflect.Type) (shape *Node, null bool, err error) {
@@ -144,6 +158,9 @@ func (s *Shapes) name(t reflect.Type) (*Node, error) {
 			return nil, fmt.Errorf("%s and %s would both be %s in the contract", known, t, name)
 		}
 		return ref, nil
+	}
+	if _, told := s.named[name]; told {
+		return nil, fmt.Errorf("two shapes would both be %s in the contract", name)
 	}
 	if s.named == nil {
 		s.named, s.types = map[string]*Node{}, map[string]reflect.Type{}

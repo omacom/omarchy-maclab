@@ -2,7 +2,7 @@ openapi: "3.1.0"
 info:
   title: "labd, as the lab's web calls it"
   version: "1"
-  description: "Every route of labd that the lab's web calls, with what it takes and what it answers. It is written from labd and held to it by a test: change labd, then write this file again with `go test ./internal/server -run TestTheContract -update`. Each route says which kinds of viewer may call it (x-lab-viewers), with which credential (x-lab-credential), and whether the web's read relay passes it on for a browser (x-lab-relay). The shapes are those of labd's Go types. A body's shape is what labd reads: a required member is one that `lab` always sends, labd reads a missing one as empty, and it may still refuse a value the shape allows, saying why. x-lab-pages is every page route labd serves today, each with who may reach it (access), the routes of this contract that take its place (json), the tickets that bring what those do not give yet (tickets) and the page of the web that takes its place (page), empty until the web has it. What only a browser session reaches today says so (credential): what takes its place is called with a Web pass and never a Lab token, but for the routes it names under either."
+  description: "Every route of labd that the lab's web calls, with what it takes and what it answers. It is written from labd and held to it by a test: change labd, then write this file again with `go test ./internal/server -run TestTheContract -update`. Each route says which kinds of viewer may call it (x-lab-viewers), with which credential (x-lab-credential), and whether the web's read relay passes it on for a browser (x-lab-relay). The shapes are those of labd's Go types. Where labd writes JSON from no Go type, as it does the exports of the public results, the shape is the one its answers have in that test, which asks for each in every form it takes: a member every answer had is required, and the shape stays open to more. A body's shape is what labd reads: a required member is one that `lab` always sends, labd reads a missing one as empty, and it may still refuse a value the shape allows, saying why. x-lab-pages is every page route labd serves today, each with who may reach it (access), the routes of this contract that take its place (json), the tickets that bring what those do not give yet (tickets) and the page of the web that takes its place (page), empty until the web has it. What only a browser session reaches today says so (credential): what takes its place is called with a Web pass and never a Lab token, but for the routes it names under either."
 x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
 x-lab-credentials:
   none: "No credential: anyone may call."
@@ -632,10 +632,11 @@ paths:
             type: string
       responses:
         "200":
-          description: "The answer: JSON that labd writes from no Go type, so no shape of it is told."
+          description: "The answer. labd writes it from no Go type: its shape is the one its answers have in the contract's test, and it may hold more."
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: "#/components/schemas/ReportsExport"
         default:
           $ref: "#/components/responses/Refusal"
   /api/v1/matrix.json:
@@ -715,10 +716,11 @@ paths:
             type: string
       responses:
         "200":
-          description: "The answer: JSON that labd writes from no Go type, so no shape of it is told."
+          description: "The answer. labd writes it from no Go type: its shape is the one its answers have in the contract's test, and it may hold more."
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: "#/components/schemas/MatrixExport"
         default:
           $ref: "#/components/responses/Refusal"
   /api/v1/aurora.json:
@@ -729,10 +731,11 @@ paths:
       x-lab-credential: none
       responses:
         "200":
-          description: "The answer: JSON that labd writes from no Go type, so no shape of it is told."
+          description: "The answer. labd writes it from no Go type: its shape is the one its answers have in the contract's test, and it may hold more."
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: "#/components/schemas/AuroraExport"
         default:
           $ref: "#/components/responses/Refusal"
 
@@ -1236,6 +1239,175 @@ components:
         - time
         - action
       additionalProperties: false
+    AuroraExport:
+      type: object
+      properties:
+        catalogue_version:
+          type: number
+        chips:
+          type: array
+          items:
+            type: object
+            properties:
+              aurora_versions:
+                type: array
+                items:
+                  type: string
+              cells:
+                type: object
+                additionalProperties:
+                  type: object
+                  properties:
+                    aurora_versions:
+                      type: array
+                      items:
+                        type: string
+                    expected:
+                      type: object
+                      properties:
+                        asahi:
+                          type: [object, "null"]
+                          properties:
+                            cell:
+                              type: string
+                            note:
+                              type: string
+                            status:
+                              type: string
+                            version:
+                              type: string
+                          required:
+                            - cell
+                            - status
+                        aurora:
+                          type: object
+                          properties:
+                            evidence:
+                              type: string
+                            status:
+                              type: string
+                            version:
+                              type: string
+                          required:
+                            - status
+                      required:
+                        - asahi
+                        - aurora
+                    reports:
+                      type: array
+                      items:
+                        type: string
+                    state:
+                      type: string
+                    tester_machines:
+                      type: object
+                      additionalProperties:
+                        type: number
+                  required:
+                    - aurora_versions
+                    - expected
+                    - reports
+                    - state
+                    - tester_machines
+              chip:
+                type: string
+              machines:
+                type: number
+              models:
+                type: array
+                items:
+                  type: string
+              name:
+                type: string
+              runs:
+                type: number
+              socs:
+                type: array
+                items:
+                  type: string
+            required:
+              - aurora_versions
+              - cells
+              - chip
+              - machines
+              - models
+              - name
+              - runs
+              - socs
+        features:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              layer:
+                type: string
+              name:
+                type: string
+            required:
+              - id
+              - layer
+              - name
+        generated_at:
+          type: string
+        license:
+          type: object
+          properties:
+            id:
+              type: string
+            url:
+              type: string
+          required:
+            - id
+            - url
+        method:
+          type: string
+        sources:
+          type: object
+          properties:
+            asahi:
+              type: object
+              properties:
+                title:
+                  type: string
+                url:
+                  type: string
+              required:
+                - title
+                - url
+            aurora:
+              type: object
+              properties:
+                note:
+                  type: string
+                title:
+                  type: string
+                url:
+                  type: string
+              required:
+                - note
+                - title
+                - url
+            runs:
+              type: string
+          required:
+            - asahi
+            - aurora
+            - runs
+        untested_chips:
+          type: array
+          items:
+            type: string
+      required:
+        - catalogue_version
+        - chips
+        - features
+        - generated_at
+        - license
+        - method
+        - sources
+        - untested_chips
     BenchResult:
       type: object
       properties:
@@ -2608,6 +2780,150 @@ components:
         - enrolled
         - attendance
       additionalProperties: false
+    MatrixExport:
+      type: object
+      properties:
+        agreement:
+          type: string
+        catalogue_version:
+          type: number
+        features:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              layer:
+                type: string
+              name:
+                type: string
+            required:
+              - id
+              - layer
+              - name
+        filters:
+          type: object
+          additionalProperties:
+            type: string
+        generated_at:
+          type: string
+        group:
+          type: string
+        license:
+          type: object
+          properties:
+            id:
+              type: string
+            url:
+              type: string
+          required:
+            - id
+            - url
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              board:
+                type: string
+              build:
+                type: [object, "null"]
+                properties:
+                  candidate_set:
+                    type: string
+                  candidate_set_source:
+                    type: string
+                  commit:
+                    type: string
+                  id:
+                    type: string
+                  image:
+                    type: object
+                    additionalProperties:
+                      type: string
+                  label:
+                    type: string
+                  linux_aurora:
+                    type: string
+                  omarchy_mac_boot:
+                    type: string
+                  stamp:
+                    type: string
+                  tool_version:
+                    type: string
+                  words:
+                    type: string
+                required:
+                  - id
+                  - label
+                  - tool_version
+                  - words
+              cells:
+                type: object
+                additionalProperties:
+                  type: object
+                  properties:
+                    hidden:
+                      type: boolean
+                    kernels:
+                      type: array
+                      items:
+                        type: string
+                    last_tested_at:
+                      type: [string, "null"]
+                    machines:
+                      type: object
+                      additionalProperties:
+                        type: number
+                    state:
+                      type: [string, "null"]
+                    tentative:
+                      type: string
+                    tester_machines:
+                      type: object
+                      additionalProperties:
+                        type: number
+                  required:
+                    - machines
+                    - state
+                    - tentative
+                    - tester_machines
+              chip:
+                type: string
+              model:
+                type: string
+              releases:
+                type: array
+                items:
+                  type: string
+              reports:
+                type: number
+              soc:
+                type: string
+              stack:
+                type: string
+              version:
+                type: [string, "null"]
+            required:
+              - board
+              - build
+              - cells
+              - chip
+              - model
+              - reports
+              - soc
+              - stack
+              - version
+        runs:
+          type: number
+      required:
+        - agreement
+        - catalogue_version
+        - features
+        - generated_at
+        - license
+        - rows
     MesaOfficialResult:
       type: object
       properties:
@@ -3379,6 +3695,88 @@ components:
         - by
         - time
       additionalProperties: false
+    ReportsExport:
+      type: object
+      properties:
+        catalogue_version:
+          type: number
+        filters:
+          type: object
+          additionalProperties:
+            type: string
+        generated_at:
+          type: string
+        license:
+          type: object
+          properties:
+            id:
+              type: string
+            url:
+              type: string
+          required:
+            - id
+            - url
+        reports:
+          type: array
+          items:
+            type: object
+            properties:
+              build:
+                type: object
+                properties:
+                  candidate_set:
+                    type: string
+                  candidate_set_source:
+                    type: string
+                  commit:
+                    type: string
+                  id:
+                    type: string
+                  image:
+                    type: object
+                    additionalProperties:
+                      type: string
+                  label:
+                    type: string
+                  linux_aurora:
+                    type: string
+                  omarchy_mac_boot:
+                    type: string
+                  stamp:
+                    type: string
+                  tool_version:
+                    type: string
+                  words:
+                    type: string
+                required:
+                  - id
+                  - label
+                  - tool_version
+                  - words
+              id:
+                type: string
+              mac_handle:
+                type: [string, "null"]
+              mac_handle_state:
+                type: string
+              report:
+                type: object
+              uploaded_at:
+                type: string
+              url:
+                type: string
+            required:
+              - id
+              - mac_handle
+              - mac_handle_state
+              - report
+              - uploaded_at
+              - url
+      required:
+        - catalogue_version
+        - generated_at
+        - license
+        - reports
     ScreenFile:
       type: object
       properties:
@@ -3804,18 +4202,16 @@ x-lab-pages:
     access: SignedIn
     json:
       - "GET /api/devices"
-    tickets: [139]
-    page: ""
-  - route: "GET /my-macs/{name}"
-    access: SignedIn
-    json:
-      - "GET /api/devices/{name}"
       - "GET /api/devices/{name}/audit"
       - "GET /api/devices/{name}/execs"
       - "GET /api/devices/{name}/macos"
       - "GET /api/devices/{name}/macos-runs"
       - "GET /api/jobs"
     tickets: [139]
+    page: ""
+  - route: "GET /my-macs/{name}"
+    access: SignedIn
+    note: "The link of a Notice, which leads to the Mac's card on My Macs: the web sends its visitors on."
     page: ""
   - route: "POST /my-macs/{name}/window"
     access: SignedIn
@@ -3873,7 +4269,12 @@ x-lab-pages:
     access: MTeamUp
     json:
       - "GET /api/devices"
-    tickets: [140]
+      - "GET /api/devices/{name}/audit"
+      - "GET /api/devices/{name}/execs"
+      - "GET /api/devices/{name}/macos"
+      - "GET /api/devices/{name}/macos-runs"
+      - "GET /api/jobs"
+    tickets: [139, 140]
     page: ""
   - route: "GET /macs/{name}"
     access: SignedIn

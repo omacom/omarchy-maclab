@@ -22,6 +22,11 @@ func browserOnly(route string, ticket int, calls ...string) pageToday {
 	return pageToday{route: route, calls: calls, tickets: []int{ticket}, browserOnly: true}
 }
 
+// myMacCards are the JSON routes that exist for the cards of a person's own
+// Macs: the Macs, and for each its Audit log, its Exec record, its macOS
+// side and run, and its jobs.
+var myMacCards = []string{"GET /api/devices", "GET /api/devices/{name}/audit", "GET /api/devices/{name}/execs", "GET /api/devices/{name}/macos", "GET /api/devices/{name}/macos-runs", "GET /api/jobs"}
+
 // pagesToday is every page route labd serves, each with what takes its
 // place: the checklist that nothing is lost when the lab's web serves the
 // pages. A page route without a row here fails the contract's test.
@@ -81,9 +86,9 @@ var pagesToday = []pageToday{
 	browserOnly("POST /lend/confirm/cancel", 138),
 	browserOnly("POST /my-macs/accept-terms", 138),
 
-	// A Volunteer's own Mac.
-	{route: "GET /my-macs", calls: []string{"GET /api/devices"}, tickets: []int{139}},
-	{route: "GET /my-macs/{name}", calls: []string{"GET /api/devices/{name}", "GET /api/devices/{name}/audit", "GET /api/devices/{name}/execs", "GET /api/devices/{name}/macos", "GET /api/devices/{name}/macos-runs", "GET /api/jobs"}, tickets: []int{139}},
+	// A Volunteer's own Macs, a card each.
+	{route: "GET /my-macs", calls: myMacCards, tickets: []int{139}},
+	{route: "GET /my-macs/{name}", note: "The link of a Notice, which leads to the Mac's card on My Macs: the web sends its visitors on."},
 	{route: "POST /my-macs/{name}/window", calls: []string{"POST /api/devices/{name}/window"}, tickets: []int{139}},
 	browserOnly("POST /my-macs/{name}/pause", 139),
 	browserOnly("POST /my-macs/{name}/resume", 139),
@@ -95,8 +100,9 @@ var pagesToday = []pageToday{
 	{route: "POST /macs/{name}/macos/at-mac", calls: []string{"POST /api/devices/{name}/macos/at-mac"}},
 	{route: "POST /compares/{id}/done", calls: []string{"POST /api/compares/{id}/done"}, tickets: []int{139}},
 
-	// The fleet.
-	{route: "GET /macs", calls: []string{"GET /api/devices"}, tickets: []int{140}},
+	// The fleet. With show=mine it is the viewer's own Macs, a card each as
+	// on My Macs.
+	{route: "GET /macs", calls: myMacCards, tickets: []int{139, 140}},
 	{route: "GET /macs/{name}", calls: []string{"GET /api/devices/{name}", "GET /api/devices/{name}/leases", "GET /api/devices/{name}/audit", "GET /api/devices/{name}/execs", "GET /api/devices/{name}/macos-runs", "GET /api/devices/{name}/screens", "GET /api/devices/{name}/screens/{file}", "GET /api/devices/{name}/logs", "POST /api/devices/{name}/screenshot", "GET /api/jobs", "GET /api/stream"}, tickets: []int{135, 174}},
 	{route: "POST /macs/{name}/lease", calls: []string{"POST /api/devices/{name}/lease"}},
 	{route: "POST /macs/{name}/renew", calls: []string{"POST /api/devices/{name}/lease"}},

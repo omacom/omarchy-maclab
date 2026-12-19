@@ -1068,10 +1068,11 @@ func (s *Server) apiRoutes() []route {
 //	go test ./internal/server -run TestTheContract -update
 //
 // gives is the answer as its Go type, never nil where labd never answers
-// null, oneOf them where it has more than one shape, or a media for an
-// answer that is no JSON of a Go type. A refusal is one sentence of text on
-// every route. The contract's test calls each route on a labd that serves
-// and holds its answer to what is said here. It also says with which
+// null, oneOf them where it has more than one shape, a media for an answer
+// that is no JSON, or seen for JSON that labd writes from no Go type. A
+// refusal is one sentence of text on every route. The contract's test calls
+// each route on a labd that serves and holds its answer to what is said
+// here; of a seen answer it tells the shape too. It also says with which
 // credential a route is called: none where anyone may call, else a Web pass,
 // unless the test names the route among those a Lab token reaches.
 var webRoutes = []webRoute{
@@ -1099,9 +1100,12 @@ var webRoutes = []webRoute{
 	{route: "POST /api/jobs/{id}/retry", area: inJobs, says: "Queue a job again.", query: []string{"holder"}, gives: &api.Job{}},
 	{route: "POST /api/jobs/{id}/publish", area: inJobs, says: "Publish a job's report.", gives: publishedReport{}},
 
-	{route: "GET /api/v1/reports.json", area: inReports, says: "Every Published report exactly as uploaded, with its link and upload time.", query: reports.ListKeys, gives: anyJSON},
-	{route: "GET /api/v1/matrix.json", area: inReports, says: "The compatibility matrix, with each cell's agreement per machine, grouped by build, Release or model.", query: append([]string{"group"}, reports.FilterKeys...), gives: anyJSON},
-	{route: "GET /api/v1/aurora.json", area: inReports, says: "The Aurora feature-support table per chip generation, from Verified runs.", gives: anyJSON},
+	{route: "GET /api/v1/reports.json", area: inReports, says: "Every Published report exactly as uploaded, with its link and upload time.", query: reports.ListKeys,
+		gives: seen{name: "ReportsExport", byName: []string{"filters", "reports.build.image"}, asCame: []string{"reports.report"}}},
+	{route: "GET /api/v1/matrix.json", area: inReports, says: "The compatibility matrix, with each cell's agreement per machine, grouped by build, Release or model.", query: append([]string{"group"}, reports.FilterKeys...),
+		gives: seen{name: "MatrixExport", byName: []string{"filters", "rows.build.image", "rows.cells", "rows.cells.machines", "rows.cells.tester_machines"}}},
+	{route: "GET /api/v1/aurora.json", area: inReports, says: "The Aurora feature-support table per chip generation, from Verified runs.",
+		gives: seen{name: "AuroraExport", byName: []string{"chips.cells", "chips.cells.tester_machines"}}},
 
 	{route: "GET /api/v1/performance.json", area: inPerformance, says: "Omarchy against macOS on the same Macs, per Configuration, for one Benchmark set and Release.", query: []string{"set", "release", "volunteers"}, gives: reports.PerfExport{}},
 	{route: "POST /api/compares/{id}/done", area: inPerformance, says: "Say the hands-on part of a Compare is done.", gives: compareHandsDone{}},
