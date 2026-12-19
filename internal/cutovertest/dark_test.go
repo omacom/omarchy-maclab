@@ -7,6 +7,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -32,6 +33,8 @@ type darkEdge struct {
 	kept   map[string]time.Time
 	stale  bool   // serve the copy while the origin is gone
 	cookie string // a path whose answer carries a cookie of the edge's
+	waits  string // a daemon: while it is held, an ask for a page the edge has a copy of waits for it
+	date   string // a stand-in for date, when the test keeps the clock
 }
 
 func newDarkEdge(t *testing.T, stale bool) *darkEdge {
@@ -66,6 +69,13 @@ func newDarkEdge(t *testing.T, stale bool) *darkEdge {
 			return
 		}
 		r.URL.Path, r.Host = "/"+rest, origin.Host
+		e.mu.Lock()
+		_, have := e.copies[r.URL.Path]
+		waits := e.waits
+		e.mu.Unlock()
+		for have && waits != "" && e.held(waits) {
+			time.Sleep(20 * time.Millisecond)
+		}
 		down := e.held("cloudflared") || e.held("labd")
 		e.mu.Lock()
 		body, have := e.copies[r.URL.Path]
@@ -101,30 +111,39 @@ func (e *darkEdge) held(part string) bool {
 	return err == nil
 }
 
-// record runs the recordings with --lab against the stand-in, the mini
-// played by a stand-in for ssh whose hold says what the real one does,
-// after sudo's prompt on the same line.
-func (e *darkEdge) record(ssh string, args ...string) (out string, code int, record string) {
-	e.t.Helper()
-	stubs, records := e.t.TempDir(), e.t.TempDir()
-	if ssh == "" {
-		ssh = `#!/bin/bash
+// miniHold plays the mini behind ssh: its hold says what the real one does,
+// after sudo's prompt on the same line. "started" comes before the daemon
+// is back, as on the mini, where launchd has it by then and it answers later.
+const miniHold = `#!/bin/bash
 echo "ssh $*" >> "$STATE/calls"
 part="${*: -2:1}" seconds="${*: -1}"
 printf 'Password:'
 : > "$STATE/held.$part"
 echo "stopped $(date +%s)"
 sleep "$seconds"
-rm -f "$STATE/held.$part"
 echo "started $(date +%s)"
+rm -f "$STATE/held.$part"
 echo "back $(date +%s)"
 `
+
+// record runs the recordings with --lab against the stand-in, the mini
+// played by a stand-in for ssh: miniHold unless the test brings its own.
+func (e *darkEdge) record(ssh string, args ...string) (out string, code int, record string) {
+	e.t.Helper()
+	stubs, records := e.t.TempDir(), e.t.TempDir()
+	if ssh == "" {
+		ssh = miniHold
 	}
 	if err := os.WriteFile(filepath.Join(stubs, "ssh"), []byte(ssh), 0o755); err != nil {
 		e.t.Fatal(err)
 	}
+	if e.date != "" {
+		if err := os.WriteFile(filepath.Join(stubs, "date"), []byte(e.date), 0o755); err != nil {
+			e.t.Fatal(err)
+		}
+	}
 	env := []string{"PATH=" + stubs + ":" + os.Getenv("PATH"), "STATE=" + e.state, "LAB_CUTOVER_EDGE=" + e.srv.URL}
-	out, code = run(e.t, env, "", cutover(e.t, "dark-recordings"), append([]string{"--lab", "--mini", "owner@mini.example", "--records", records, "--seconds", "3", "--every", "1", "--tail", "2"}, args...)...)
+	out, code = run(e.t, env, "", cutover(e.t, "dark-recordings"), append([]string{"--lab", "--mini", "owner@mini.example", "--records", records, "--seconds", "5", "--every", "1", "--tail", "2"}, args...)...)
 	if files, _ := filepath.Glob(filepath.Join(records, "*-dark-recordings.md")); len(files) == 1 {
 		record = read(e.t, files[0])
 	}
@@ -165,7 +184,7 @@ func TestTheDarkRecordingsWriteDownAnEdgeThatServesItsCopy(t *testing.T) {
 		}
 	}
 	calls := read(t, filepath.Join(e.state, "calls"))
-	want := "ssh -t owner@mini.example sudo /usr/local/lab/current/scripts/mini/hold cloudflared 3\nssh -t owner@mini.example sudo /usr/local/lab/current/scripts/mini/hold labd 3\n"
+	want := "ssh -t owner@mini.example sudo /usr/local/lab/current/scripts/mini/hold cloudflared 5\nssh -t owner@mini.example sudo /usr/local/lab/current/scripts/mini/hold labd 5\n"
 	if calls != want {
 		t.Errorf("the mini was asked:\n%s", calls)
 	}
@@ -199,6 +218,33 @@ func TestTheDarkRecordingsWriteDownAnEdgeThatGivesItsErrorPage(t *testing.T) {
 	}
 }
 
+// An answer counts for the time a daemon was stopped only when it was asked
+// wholly inside it, by the whole seconds the two clocks say. Not the copy
+// the edge served in the second cloudflared stopped, before it did: the
+// clock here stays at one second until the mini has said "stopped". And not
+// the page that came once labd was back, to an ask the edge kept waiting.
+func TestTheDarkRecordingsCountOnlyWhatWasAskedWhileADaemonWasStopped(t *testing.T) {
+	e := newDarkEdge(t, false)
+	e.waits = "labd"
+	date, err := exec.LookPath("date")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.date = "#!/bin/bash\nif [[ \"$*\" == \"+%s\" ]] && cat \"$STATE/now\" 2>/dev/null; then exit 0; fi\nexec " + date + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(e.state, "now"), []byte(strconv.FormatInt(time.Now().Unix(), 10)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, code, record := e.record(strings.Replace(miniHold, "sleep ", "rm -f \"$STATE/now\"\nsleep ", 1))
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	said := regexp.MustCompile(`so: .*`).FindAllString(record, -1)
+	want := []string{"so: a signed-out visitor got no page for the whole ", "so: nothing can be said, no answer was sampled while labd was stopped"}
+	if len(said) != 2 || !strings.HasPrefix(said[0], want[0]) || said[1] != want[1] {
+		t.Errorf("the record concludes %q, want %q:\n%s", said, want, record)
+	}
+}
+
 // When the mini does not hold the daemon nothing is made up: the run fails
 // and says so.
 func TestTheDarkRecordingsFailWhenTheMiniDoesNotHold(t *testing.T) {
@@ -222,10 +268,11 @@ func TestTheDarkRecordingsFailWhenTheMiniDoesNotHold(t *testing.T) {
 }
 
 // Against a labd on this machine the recordings run whole, and show labd's
-// own side: a signed-out page load sets no cookie.
+// own side: a signed-out page load sets no cookie. A stop of one second is
+// too short to be asked in: labd stays stopped until each page was.
 func TestTheDarkRecordingsRunAgainstALocalLabd(t *testing.T) {
 	added := recordsAdded(t, "*dark-recordings*")
-	out, code := run(t, nil, "", cutover(t, "dark-recordings"), "--local", "--bin", bins(t))
+	out, code := run(t, nil, "", cutover(t, "dark-recordings"), "--local", "--bin", bins(t), "--seconds", "1")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s", code, out)
 	}

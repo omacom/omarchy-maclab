@@ -601,6 +601,15 @@ func TestACompareOfAnotherSetSetsAsideAQueuedMacOSRun(t *testing.T) {
 	if n, err := l.s.store.macOSTries(l.name, enrollment, testSet, testMacOSBuild); err != nil || n != 0 {
 		t.Errorf("the run set aside counts as %d tries (%v), want none", n, err)
 	}
+	// When the Compare's job has ended labd's Performance scheduler looks at
+	// the Mac again, and would queue the run before the test does below. It
+	// is kept off the Mac from here, once the Lease the Compare took is
+	// released, and a look it had begun is over: it takes a kick only
+	// between two looks, and the second goes in once it took the first.
+	l.waitDevice(func(d api.Device) bool { return d.Lease == nil })
+	l.holdFromScheduler()
+	l.s.perfWake <- struct{}{}
+	l.s.perfWake <- struct{}{}
 	// The current set's run waits for the Mac's next Omarchy side: none
 	// is queued after the Compare, one is once an Omarchy side ends.
 	if run, err := l.s.queueMacOSSide(l.name); err != nil || run != nil {
@@ -780,6 +789,9 @@ func TestCompareFailsWhenBootLoaderRestoreFails(t *testing.T) {
 			t.Fatalf("dirty=%v pendingCandidateJob=%q, want true and %q while restore is outstanding", dirty, pending, j.ID)
 		}
 
+		// The Compare's job is done before labd releases the Lease it took for
+		// it, and under that Lease a job of anyone else's is refused.
+		l.waitDevice(func(d api.Device) bool { return d.Lease == nil })
 		// A subsequent job must fail before executing while prior boot-loader restore is still failing.
 		next := l.run(api.JobSpec{Kernel: l.artifact("krel=7.2-review behavior=ok")})
 		l.expect(next, api.OutcomeInfra)
