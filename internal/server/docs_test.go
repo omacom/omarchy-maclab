@@ -494,7 +494,7 @@ func TestDocsSyncPublishesMainForAnAdmin(t *testing.T) {
 		t.Errorf("a sync of a refused tarball: %d %q", code, said)
 	}
 	l.gh.Break(http.StatusServiceUnavailable)
-	if code, said := sync("lab_hedy"); code != http.StatusBadGateway {
+	if code, said := sync("lab_hedy"); code != http.StatusServiceUnavailable {
 		t.Errorf("a sync while GitHub is down: %d %q", code, said)
 	}
 }

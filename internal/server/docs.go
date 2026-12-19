@@ -294,7 +294,7 @@ func (s *Server) docsStep(j docsJob) (docsOutcome, string) {
 	if sha == "" {
 		var err error
 		if sha, err = s.docsMain(ctx); err != nil {
-			return docsOutcome{http.StatusBadGateway, "GitHub did not say where main is: " + err.Error()},
+			return docsOutcome{http.StatusServiceUnavailable, "GitHub did not say where main is: " + err.Error()},
 				fmt.Sprintf("GitHub did not say where main is: %v", err)
 		}
 	}
@@ -313,13 +313,13 @@ func (s *Server) docsStep(j docsJob) (docsOutcome, string) {
 			fmt.Sprintf("refused %s: %v", sha, refused)
 	}
 	if err != nil {
-		return docsOutcome{http.StatusBadGateway, "Could not fetch " + sha + ": " + err.Error()},
+		return docsOutcome{http.StatusServiceUnavailable, "Could not fetch " + sha + ": " + err.Error()},
 			fmt.Sprintf("could not fetch %s: %v", sha, err)
 	}
 	if current != "" {
 		status, err := s.docsCompare(ctx, current, sha)
 		if err != nil {
-			return docsOutcome{http.StatusBadGateway, "GitHub did not compare it with " + current + ": " + err.Error()},
+			return docsOutcome{http.StatusServiceUnavailable, "GitHub did not compare it with " + current + ": " + err.Error()},
 				fmt.Sprintf("GitHub did not compare %s with %s: %v", sha, current, err)
 		}
 		if status != "ahead" {
