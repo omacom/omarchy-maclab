@@ -50,6 +50,9 @@ const (
 	MaxLen = 4096
 	// MaxKeys is how many keys the file may hold: the web's, and its next.
 	MaxKeys = 2
+	// MaxID bounds a pass's own id and its session's, which labd keeps
+	// and logs whole.
+	MaxID = 128
 )
 
 // Pass is what a good pass says.
@@ -170,6 +173,9 @@ func Parse(token string, keys []ed25519.PublicKey) (Pass, error) {
 		*at = time.Unix(0, int64(f*1e9))
 	}
 	p.ID, p.Session, p.Method, p.Path = c["jti"].(string), c["sid"].(string), c["method"].(string), c["path"].(string)
+	if len(p.ID) > MaxID || len(p.Session) > MaxID {
+		return p, fmt.Errorf("jti or sid is longer than %d bytes", MaxID)
+	}
 	return p, nil
 }
 

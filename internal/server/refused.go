@@ -174,11 +174,18 @@ func (s *Server) tooManyRefused(w http.ResponseWriter, r *http.Request) bool {
 
 // refuse answers a request whose credential labd does not admit with code
 // and the line, or with 429 once its address is past the limit. A request
-// that carried no credential in Authorization is answered and not counted.
+// that carried no credential in Authorization is answered and not counted;
+// a refused Web pass is counted where labd refuses it (refusePass).
 func (s *Server) refuse(w http.ResponseWriter, r *http.Request, code int, format string, args ...any) {
 	if r.Header.Get("Authorization") != "" && s.tooManyRefused(w, r) {
 		return
 	}
+	httpErr(w, code, format, args...)
+}
+
+// answerCounted answers a refused credential that tooManyRefused has
+// already counted, with code and the line.
+func answerCounted(w http.ResponseWriter, code int, format string, args ...any) {
 	httpErr(w, code, format, args...)
 }
 

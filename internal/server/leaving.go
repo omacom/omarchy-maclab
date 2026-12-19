@@ -126,6 +126,11 @@ func (s *Server) endEnrollment(v *dev, l leaving) error {
 	v.mu.Unlock()
 	s.log.Printf("%s: enrollment ended (%s)", name, l.how)
 	s.publishPerf()
+	// With their last Mac gone its Volunteer is one no longer: their open
+	// requests end, and their roles are read again on the next.
+	if d.VolunteerID != 0 && len(s.macsLentBy(d.VolunteerID)) == 0 {
+		s.conns.end(accountConnKey(d.VolunteerID))
+	}
 
 	// The job holding the Mac ends incomplete (see runJob); the ones queued
 	// behind it, or waiting for the Mac or its window, have no Mac to run on.

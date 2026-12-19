@@ -94,6 +94,8 @@ func TestOnlyTheExactFormIsRead(t *testing.T) {
 		{"two parts", parts[0] + "." + parts[1]},
 		{"a short signature", parts[0] + "." + parts[1] + "." + parts[2][:20]},
 		{"another payload", parts[0] + "." + enc(strings.Replace(claims, `"sub":"1001"`, `"sub":"1002"`, 1)) + "." + parts[2]},
+		{"a long session id", Sign(key, []byte(hdr), []byte(strings.Replace(claims, `"sid":"s-1"`, `"sid":"`+strings.Repeat("s", 129)+`"`, 1)))},
+		{"a long pass id", Sign(key, []byte(hdr), []byte(strings.Replace(claims, `"jti":"p-1"`, `"jti":"`+strings.Repeat("p", 129)+`"`, 1)))},
 		{"too long", Sign(key, []byte(hdr), []byte(strings.Replace(claims, `"path":"`, `"path":"`+strings.Repeat("a", 5000), 1)))},
 	} {
 		if p, err := Parse(c.token, keys); err == nil {

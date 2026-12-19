@@ -27,6 +27,7 @@ package server
 
 import (
 	"crypto/ed25519"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -179,18 +180,29 @@ const (
 
 // refusePass answers a pass labd does not take, in the form the web can act
 // on; why is for labd's log alone.
+//
+// A refused pass is counted against the browser's address as any refused
+// credential is (refused.go), and past the limit answered 429. A Blocked
+// person's is not, as a Blocked person's Lab token is not.
 func (s *Server) refusePass(w http.ResponseWriter, r *http.Request, what passRefusal, why string) {
 	s.log.Printf("Web pass refused for %s %s: %s", r.Method, secretFreePath(r.URL.Path), why)
+	if what != passBlocked && s.tooManyRefused(w, r) {
+		return
+	}
 	w.Header().Set(passRefusedHeader, string(what))
 	switch what {
 	case passBlocked:
 		httpErr(w, http.StatusForbidden, "%s", blockedSentence)
 	case passSessionUp:
-		s.refuse(w, r, http.StatusUnauthorized, "refused: the session has ended: sign in again")
+		answerCounted(w, http.StatusUnauthorized, "refused: the session has ended: sign in again")
 	default:
-		s.refuse(w, r, http.StatusUnauthorized, "refused: labd did not take the Web pass")
+		answerCounted(w, http.StatusUnauthorized, "refused: labd did not take the Web pass")
 	}
 }
+
+// personUnread is a person labd could not read for a reason other than
+// not knowing them: neither the pass nor the session is at fault.
+const personUnread = "labd could not read the person the Web pass names: try again"
 
 // passRequest finds the person r's Web pass names and passes them on, as
 // browserSession does a browser's (see signedInOf). It is for the web's
@@ -226,8 +238,12 @@ func (s *Server) passRequest(w http.ResponseWriter, r *http.Request) (*http.Requ
 	ws := webSession{id: p.Session, began: p.SessionBegan}
 	person, err := s.person(p.Account)
 	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		s.refusePass(w, r, passSessionUp, fmt.Sprintf("account %d is no person the lab knows", p.Account))
+		return r, false
 	case err != nil:
-		s.refusePass(w, r, passSessionUp, fmt.Sprintf("account %d is no person the lab knows (%v)", p.Account, err))
+		s.log.Printf("Web pass of account %d: %v", p.Account, err)
+		httpErr(w, http.StatusServiceUnavailable, "%s", personUnread)
 		return r, false
 	case person.Blocked:
 		s.refusePass(w, r, passBlocked, "@"+person.Handle+" is Blocked")
@@ -258,12 +274,14 @@ func (s *Server) passRequest(w http.ResponseWriter, r *http.Request) (*http.Requ
 func (s *Server) passCut(si *signedIn) *bodyCut {
 	p, err := s.person(si.AccountID)
 	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return &bodyCut{http.StatusUnauthorized, "refused: the session has ended, and what it sent was not done", passSessionUp}
 	case err != nil:
-		return &bodyCut{http.StatusUnauthorized, "refused: the session has ended, and what it sent was not done"}
+		return &bodyCut{http.StatusServiceUnavailable, personUnread + ", and what it sent was not done", ""}
 	case p.Blocked:
-		return &bodyCut{http.StatusForbidden, blockedSentence}
+		return &bodyCut{http.StatusForbidden, blockedSentence, passBlocked}
 	case !s.sessionCounts(p, *si.web):
-		return &bodyCut{http.StatusUnauthorized, "refused: the session has ended, and what it sent was not done"}
+		return &bodyCut{http.StatusUnauthorized, "refused: the session has ended, and what it sent was not done", passSessionUp}
 	case p.Role() != si.Role():
 		return roleCut(p)
 	}

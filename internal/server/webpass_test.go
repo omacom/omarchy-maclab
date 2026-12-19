@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/webpass"
 )
 
@@ -180,6 +181,11 @@ func TestAGoodPassActsAsItsPerson(t *testing.T) {
 	owner, ravi := pl.signedIn(ownerID), pl.signedIn(maintainerID)
 	grace, edith := pl.signedIn(graceID), pl.signedIn(edithID)
 	ravi.did("/people/mark", "handle", "grace", "as", "m-team")
+	linus := pl.signedIn(linusID)
+	pl.lrMac("loaner", "j314s", func(d *api.Device) {
+		lrVolunteers(api.AccessFull, time.Time{})(d)
+		d.VolunteerID = linusID
+	})
 	var targets []string
 	for _, p := range pageRoutes {
 		if method, path, _ := strings.Cut(p.pattern, " "); method == "GET" && !strings.Contains(path, "{") && !strings.HasPrefix(path, "/test-only/") && !strings.HasSuffix(path, "/") {
@@ -199,7 +205,7 @@ func TestAGoodPassActsAsItsPerson(t *testing.T) {
 		b    *browser
 		id   int64
 		kind string
-	}{{owner, ownerID, "Admin"}, {ravi, maintainerID, "Maintainer"}, {grace, graceID, "M team member"}, {edith, edithID, "Signed in, no role"}} {
+	}{{owner, ownerID, "Admin"}, {ravi, maintainerID, "Maintainer"}, {grace, graceID, "M team member"}, {linus, linusID, "External volunteer"}, {edith, edithID, "Signed in, no role"}} {
 		if got := kindOf(t, pl.as(c.id, "GET", "/api/auth", "").body); got != c.kind {
 			t.Errorf("account %d's pass is asked as %q, want %q", c.id, got, c.kind)
 		}
@@ -286,8 +292,11 @@ func TestEachBadPassIsRefused(t *testing.T) {
 		raw, _ := base64.RawURLEncoding.DecodeString(claims)
 		return webpass.Sign(pl.key, []byte(header), raw)
 	}
+	// Each from its own browser, so that the limiter's count of refused
+	// credentials (TestRefusedPassesAreCountedUnderTheBrowsersAddress)
+	// stays out of it.
 	var said string
-	for _, c := range []struct {
+	for i, c := range []struct {
 		name, pass, refused string
 		status              int
 	}{
@@ -308,7 +317,7 @@ func TestEachBadPassIsRefused(t *testing.T) {
 		{"a Blocked person", pl.pass(linusID, "GET", target), "blocked", 403},
 		{"a person the lab does not know", pl.pass(graceID, "GET", target), "session", 401},
 	} {
-		a := pl.web("GET", target, c.pass, "")
+		a := pl.web("GET", target, c.pass, "", webAddrHeader, fmt.Sprintf("198.51.100.%d", i+1))
 		if a.status != c.status || a.refused != c.refused {
 			t.Errorf("%s: %d %q %s, want %d %q", c.name, a.status, a.refused, a.body, c.status, c.refused)
 		}
@@ -325,7 +334,7 @@ func TestEachBadPassIsRefused(t *testing.T) {
 	}
 	// A pass and a Lab token on one call: one credential is believed, so
 	// neither is.
-	if a := pl.web("GET", target, pl.pass(maintainerID, "GET", target), "", "Authorization", "Bearer lab_adm_secret"); a.status != 401 || a.refused != "pass" {
+	if a := pl.web("GET", target, pl.pass(maintainerID, "GET", target), "", "Authorization", "Bearer lab_adm_secret", webAddrHeader, "198.51.100.99"); a.status != 401 || a.refused != "pass" {
 		t.Errorf("a pass with a Lab token: %d %q", a.status, a.refused)
 	}
 }
@@ -380,6 +389,11 @@ func TestAPassStreamEndsWhenItsPersonsRoleChangesOrTheyAreBlocked(t *testing.T) 
 	pl.signedIn(linusID)
 	ravi.did("/people/mark", "handle", "grace", "as", "m-team")
 	ravi.did("/people/mark", "handle", "linus", "as", "m-team")
+	pl.signedIn(edithID)
+	loaner := pl.lrMac("loaner", "j314s", func(d *api.Device) {
+		lrVolunteers(api.AccessFull, time.Time{})(d)
+		d.VolunteerID = edithID
+	})
 	open := func(account int64) (ended <-chan error) {
 		t.Helper()
 		req, _ := http.NewRequestWithContext(t.Context(), "GET", "http://lab/api/stream", nil)
@@ -426,6 +440,12 @@ func TestAPassStreamEndsWhenItsPersonsRoleChangesOrTheyAreBlocked(t *testing.T) 
 	staysOpen("grace lost the M team's mark", linus)
 	ravi.did("/people/"+strconv.Itoa(linusID)+"/block", "reason", "spam", "sure", "yes")
 	endsSoon("linus was Blocked", linus)
+	// An External volunteer is one while a Mac of theirs is enrolled.
+	edith := open(edithID)
+	if err := pl.s.endEnrollment(loaner, leaving{how: leftByMaintainer, by: Person{AccountID: maintainerID, Handle: "ravi", Maintainer: true}}); err != nil {
+		t.Fatal(err)
+	}
+	endsSoon("edith's last Mac left, and with it her External volunteer's role", edith)
 }
 
 // Lab tokens are taken as before on both sockets, a pass beside one on the
@@ -433,6 +453,9 @@ func TestAPassStreamEndsWhenItsPersonsRoleChangesOrTheyAreBlocked(t *testing.T) 
 // credentials are theirs alone.
 func TestLabTokensAndMacsAreUntouchedOnBothSockets(t *testing.T) {
 	pl := newPassLab(t)
+	pl.lrMac("m1-pro", "j316s", nil)
+	testBuilder(t, pl.s)
+	checkin, _ := json.Marshal(api.Checkin{BootID: "boot-1", Kernel: lrKnownGood})
 	for name, c := range map[string]*http.Client{"the tunnel's socket": pl.on.tunnel, "the web's socket": pl.on.web} {
 		for _, pass := range []string{"", "anything"} {
 			if c == pl.on.web && pass != "" {
@@ -448,6 +471,12 @@ func TestLabTokensAndMacsAreUntouchedOnBothSockets(t *testing.T) {
 		}
 		if a := pl.send(c, "POST", "/api/builder/poll", "", `{}`, "Authorization", "Bearer bldr_nothing", "Content-Type", "application/json"); a.status != 401 {
 			t.Errorf("a Builder's made-up token on %s: %d %s", name, a.status, a.body)
+		}
+		if a := pl.send(c, "POST", "/api/agent/checkin", "", string(checkin), "Authorization", "Bearer dev_m1-pro", "Content-Type", "application/json"); a.status != 200 {
+			t.Errorf("the Mac's own secret on %s: %d %s", name, a.status, a.body)
+		}
+		if a := pl.send(c, "GET", "/api/builder/self", "", "", "Authorization", "Bearer bld"); a.status != 200 {
+			t.Errorf("the Builder's own token on %s: %d %s", name, a.status, a.body)
 		}
 	}
 }
@@ -510,7 +539,40 @@ func TestAPassWriteCutOnItsWayIsNotDone(t *testing.T) {
 	}
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(b), blockedSentence) {
-		t.Errorf("a body cut by a Block: %d %s", resp.StatusCode, b)
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(b), blockedSentence) || resp.Header.Get("X-Lab-Pass-Refused") != "blocked" {
+		t.Errorf("a body cut by a Block: %d %q %s", resp.StatusCode, resp.Header.Get("X-Lab-Pass-Refused"), b)
+	}
+}
+
+// A refused pass is a refused credential: counted against the browser's
+// address the web names, and past the limit answered 429, while a good
+// pass from that address still passes.
+func TestRefusedPassesAreCountedUnderTheBrowsersAddress(t *testing.T) {
+	pl := newPassLab(t)
+	pl.signedIn(maintainerID)
+	const browser = "198.51.100.7"
+	pl.s.callers.clearForTest(t)
+	for i := range 10 {
+		if a := pl.web("GET", "/api/devices", "nonsense", "", webAddrHeader, browser); a.status != 401 || a.refused != "pass" {
+			t.Fatalf("bad pass %d: %d %q", i+1, a.status, a.refused)
+		}
+	}
+	if a := pl.web("GET", "/api/devices", "nonsense", "", webAddrHeader, browser); a.status != http.StatusTooManyRequests {
+		t.Errorf("the 11th bad pass: %d %s", a.status, a.body)
+	}
+	if a := pl.web("GET", "/api/devices", pl.pass(maintainerID, "GET", "/api/devices"), "", webAddrHeader, browser); a.status != 200 {
+		t.Errorf("a good pass from that address: %d %s", a.status, a.body)
+	}
+	refused := 0
+	for _, l := range pl.s.callers.linesForTest(t) {
+		if l.Refused {
+			refused++
+			if l.Addr != browser {
+				t.Errorf("a refused pass is logged under %q", l.Addr)
+			}
+		}
+	}
+	if refused != 11 {
+		t.Errorf("%d lines marked refused, want 11", refused)
 	}
 }
