@@ -73,7 +73,7 @@ var (
 // said is labd's answer as the table keeps it: the status, and for a
 // refusal its words, with the Mac and any job named the same in every cell.
 func (c *wmCell) said(w *httptest.ResponseRecorder) string {
-	if last, held := heldAnswer(w); held {
+	if last, held := heldAnswer(c.l.t, w); held {
 		if last.Error == "" {
 			return "200"
 		}
@@ -100,12 +100,16 @@ func (c *wmCell) said(w *httptest.ResponseRecorder) string {
 
 // heldAnswer is the last line of a held answer, and whether w is one: labd
 // answers 200 at once, and says what came of it in that line.
-func heldAnswer(w *httptest.ResponseRecorder) (last api.HeldLine, held bool) {
+func heldAnswer(t testing.TB, w *httptest.ResponseRecorder) (last api.HeldLine, held bool) {
+	t.Helper()
 	if w.Header().Get("Content-Type") != heldType {
 		return last, false
 	}
 	lines := strings.Split(strings.TrimSpace(w.Body.String()), "\n")
-	return last, json.Unmarshal([]byte(lines[len(lines)-1]), &last) == nil
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &last); err != nil {
+		t.Errorf("a held answer ends with %q, which is no last line: %v", lines[len(lines)-1], err)
+	}
+	return last, true
 }
 
 // shows is whether a page of the lab shows the caller this.
@@ -301,9 +305,13 @@ var wmActs = []wmAct{
 	}},
 	{name: "an agent update", ask: func(c *wmCell) string { return c.api("POST", "/api/devices/{mac}/agent-update", nil) },
 		as: "the Agent rollout", lab: func(c *wmCell) string { return c.plain(orStr(c.l.s.rolloutNotNow(c.v), "goes out")) }},
-	{name: "a scheduled Performance run", as: "a scheduled Performance run", mac: func(d *api.Device) { d.Facts.AgentVersion = "99.0.0" }, lab: func(c *wmCell) string {
-		// A Release the Mac has no measurement of, and its benchmarks' files.
-		c.frozen()
+	{name: "a scheduled Performance run", as: "a scheduled Performance run", mac: func(d *api.Device) {
+		d.Facts.AgentVersion, d.Performance = "99.0.0", true
+	}, lab: func(c *wmCell) string {
+		// A Release the Mac has no measurement of, and its benchmarks'
+		// files. The freeze wakes the scheduler, so the Mac is seen only
+		// once the Release is there: whichever pass comes to it, the
+		// scheduler's own or the one asked for here, wants this run of it.
 		bench, err := c.l.s.currentBenchSet()
 		if err != nil {
 			c.l.t.Fatal(err)
@@ -311,8 +319,9 @@ var wmActs = []wmAct{
 		for _, f := range bench.FilesFor(sets.Omarchy, bench.Metrics) {
 			c.l.stored(f.SHA256)
 		}
+		c.frozen()
 		c.v.mu.Lock()
-		c.v.d.LastSeen, c.v.d.Performance = c.l.s.now(), true
+		c.v.d.LastSeen = c.l.s.now()
 		c.v.mu.Unlock()
 		c.l.s.reconcilePerf()
 		return c.claimed()
@@ -568,6 +577,13 @@ func (c *wmCell) released() {
 // and queued the run's job.
 func (c *wmCell) claimed() string {
 	c.l.t.Helper()
+	// A claim under way, the scheduler's own, ends with its job queued or
+	// with the Mac let go.
+	for give := time.Now().Add(10 * time.Second); c.l.s.perfClaimHolds(c.v) == perfClaiming; time.Sleep(time.Millisecond) {
+		if time.Now().After(give) {
+			c.l.t.Fatalf("%s is being claimed, and the claim never ends", c.mac)
+		}
+	}
 	open, err := c.l.s.store.jobs(c.mac, 1, true)
 	if err != nil {
 		c.l.t.Fatal(err)

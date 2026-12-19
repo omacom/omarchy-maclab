@@ -124,6 +124,7 @@ const (
 	resetOfferAct     actKind = "a Hard reset, offered on Macs"
 	proveAct          actKind = "a Proving reset"
 	watchAct          actKind = "the live screen and journal"
+	streamLiveAct     actKind = "a Mac's kernel events and new screens, on the stream"
 	screensAct        actKind = "the kept screens"
 	leaseAct          actKind = "a Lease"
 	renewAct          actKind = "a Lease made longer"
@@ -172,9 +173,10 @@ var (
 	// read.
 	toReset = act{kind: resetAct}
 	toProve = act{kind: proveAct}
-	// toWatch is the Mac's live screen and journal; toSeeScreens its kept
-	// screens.
+	// toWatch is the Mac's live screen and journal; toStreamLive what the
+	// stream carries of them; toSeeScreens its kept screens.
 	toWatch      = act{kind: watchAct}
+	toStreamLive = act{kind: streamLiveAct}
 	toSeeScreens = act{kind: screensAct}
 	// toRelease is the person's own Lease released on the lab's pages: what
 	// a page asks before it offers Renew and Release.
@@ -308,7 +310,7 @@ var macActs = map[string]actKind{
 	"DELETE /api/devices/{name}/lease":             endLeaseAct,
 	"POST /api/devices/{name}/screenshot":          watchAct,
 	"GET /api/devices/{name}/logs":                 watchAct,
-	"GET /api/stream":                              watchAct,
+	"GET /api/stream":                              streamLiveAct,
 	"GET /api/devices/{name}/screen":               screensAct,
 	"GET /api/devices/{name}/screens":              screensAct,
 	"GET /api/devices/{name}/screens/{file}":       screensAct,
@@ -381,6 +383,12 @@ func (s *Server) may(who actor, v *dev, a act) error {
 	case execHeldAct:
 		if !a.mine || !s.holdsLease(v, who.Person) {
 			return errNoLease
+		}
+	case streamLiveAct:
+		// Only an M team member is asked whether they may watch: the
+		// stream carries them to everyone else Scope shows the Mac.
+		if who.as.team != "" {
+			return s.mayDo(who.as, v, actWatch)
 		}
 	case installedHereAct:
 		if d := v.snapshot(); d.IsVolunteer() {

@@ -106,7 +106,9 @@ var noActHolds = map[string]func(pattern string, reach any) bool{
 	"the Mac's own agent": func(_ string, reach any) bool {
 		return reach == anyone || reach == ownMac || reach == builder || reach == invited
 	},
-	"the serial console":   func(string, any) bool { return true },
+	"the serial console": func(pattern string, _ any) bool {
+		return strings.HasSuffix(pattern, "/serial") || strings.HasSuffix(pattern, "/console") || strings.HasSuffix(pattern, "/console/arm")
+	},
 	"it asks nothing of a": func(pattern string, _ any) bool { return !namesAMac(pattern) },
 }
 
@@ -221,13 +223,13 @@ func (h *wmHeard) asLab(t *testing.T, act, name string, ask func() string) strin
 
 // letThrough is whether labd did what a request asked: no refusal, and for
 // a held answer none in its last line.
-func letThrough(w http.ResponseWriter) bool {
+func letThrough(t testing.TB, w http.ResponseWriter) bool {
 	rec, ok := w.(*httptest.ResponseRecorder)
 	if !ok {
 		return false
 	}
 	code := rec.Code
-	if last, held := heldAnswer(rec); held && last.Error != "" {
+	if last, held := heldAnswer(t, rec); held && last.Error != "" {
 		code = last.Status
 	}
 	return code < 400
@@ -259,7 +261,7 @@ func (h *wmHeard) hear(l *signInLab) {
 			// A page is drawn for whoever may open it; what acts on a Mac,
 			// or shows it live, is let through only by may.
 			page := r.Method == "GET" && !strings.HasPrefix(r.URL.Path, "/api/")
-			if kind, acts := macActs[pattern]; acts && !page && !h.now[kind] && letThrough(w) {
+			if kind, acts := macActs[pattern]; acts && !page && !h.now[kind] && letThrough(l.t, w) {
 				h.skipped = append(h.skipped, fmt.Sprintf("%s did what %s asked without asking may about %q", pattern, r.URL.Path, kind))
 			}
 			h.serving = ""
@@ -371,7 +373,7 @@ func TestTheStreamAsksMayBeforeItShowsAMacLive(t *testing.T) {
 		<-ended
 	}()
 	// A new screen of the Mac is one of its live views.
-	for give := time.Now().Add(10 * time.Second); !heard.did("GET /api/stream", watchAct); time.Sleep(5 * time.Millisecond) {
+	for give := time.Now().Add(10 * time.Second); !heard.did("GET /api/stream", streamLiveAct); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(give) {
 			t.Fatal("the stream sent an M team member a Mac's new screen, or held it back, without asking may")
 		}
@@ -517,6 +519,9 @@ func TestEveryActHasARule(t *testing.T) {
 				if !ok {
 					continue
 				}
+				if tag, ok := sw.Tag.(*ast.SelectorExpr); !ok || tag.Sel.Name != "kind" {
+					continue
+				}
 				for _, c := range sw.Body.List {
 					for _, e := range c.(*ast.CaseClause).List {
 						if name, ok := e.(*ast.Ident); ok {
@@ -587,38 +592,48 @@ func TestOnlyMayAppliesTheRulesOfAccessToAMac(t *testing.T) {
 }
 
 // readsWhoAsks is every function outside may.go that reads who a person is
-// (isMaintainer, OnMTeam, the Admin and M team marks) or whether a Mac's
-// Lease is theirs (holdsLease, leaseIsOf, leaseCovers), how many times, and
+// (isMaintainer, OnMTeam, Role, a page's Allows, the Admin and M team marks,
+// Scope's caller as a Maintainer or of the M team) or whether a Mac's Lease
+// is theirs (holdsLease, leaseIsOf, leaseCovers), how many times, and
 // why that decides nothing of who may act on a Mac. A function that comes
 // to read one asks may instead, or is added here under its reason. roles.go
 // and people.go say what the roles are.
 var readsWhoAsks = map[string]string{
 	"a rule may applies: only may calls it (TestOnlyMayAppliesTheRulesOfAccessToAMac)": `
 		builders.go leasesMac 1, compare.go mayHands 1, installed.go mayFreeze 2, lab_signin.go maySignIn 1, lease.go fenceLocked 3,
-		lease.go mayCancel 2, lease.go mayLease 3, macos_side.go mayAtMac 2, omt.go mayPublish 2`,
+		lease.go mayCancel 2, lease.go mayLease 3, macos_side.go mayAtMac 2, omt.go mayPublish 2, scope.go mayDoLocked 2`,
 	"the fact itself, which may and its rules read": `
-		lease.go holdsLease 1, lease.go heldOfConfiguration 1`,
+		lease.go holdsLease 1, lease.go heldOfConfiguration 1, lease.go leaseCovers 1`,
 	"what follows a yes of may: the Lease a Compare or a rerun takes for a person who holds none, a session and a job kept under the Lease, Leases ended and listed": `
 		compare.go submitCompare 1, perf_run.go queuePerfRerun 1, lease.go underLease 1, runner.go runJobAsked 1, lease.go cutHolder 1,
 		lease.go endLeasesOf 1, lease.go leasesOf 1, page_people.go pEndLease 1`,
 	"how long a Lease lasts, by role": `
 		lease.go takeLease 2`,
 	"who the caller is to Scope, and what Scope shows them": `
-		page_mac.go callerAs 2, exec_record.go execRecordOf 1, server.go hAuth 5, labtokens.go labTokenByHash 1`,
+		page_mac.go callerAs 2, exec_record.go execRecordOf 1, exec_record.go hExecRecord 2, server.go hAuth 5, labtokens.go labTokenByHash 1,
+		scope.go callerOfCtx 1, scope.go jobInScope 1, scope.go reads 2, scope.go register 1, scope.go sees 2, scope.go seesJob 1, scope.go viewFor 2,
+		access.go hAudit 2, live.go hStream 1, live.go streamsTo 1`,
+	"who may open a page, by the route's reach, and who the page is drawn for": `
+		pages.go pageHandler 2, pages.go viewerOf 1, pages.go render 2, page_reports.go issues 1, page_reports.go maintains 1`,
+	"whose name goes with a command or a line of the log": `
+		agent_software.go updateAgent 1, builders.go askedBy 4, device.go sendIf 2`,
 	"a page's words, links and tabs for the role: what it offers of a Mac asks may": `
-		page_boot.go renderBoot 1, page_jobs.go pJobs 1, page_jobs.go renderJob 4, page_mac.go renderMac 3, page_macs.go renderMacsWith 2`,
+		page_boot.go renderBoot 1, page_jobs.go pJobs 1, page_jobs.go renderJob 4, page_mac.go renderMac 3, page_mac.go macLive 1,
+		page_macs.go renderMacsWith 2, page_macs.go macRow 1, page_my_macs.go myMacsPath 2, page_my_macs.go pMyMac 2, page_my_macs.go pMyMacs 2,
+		page_my_macs.go renderMyMacsWith 2`,
 	"a Release's verdict and a Verified run: of no Mac": `
 		releases.go verdict 3, page_releases.go openRelease 1, mac_signin.go onMTeam 2`,
 	"people, what they lend and the terms: of no Mac": `
 		forgetting.go mayForget 2, lend.go lendsOf 1, lend.go mayEnroll 1, lend.go raiseCap 1, terms.go acceptsNoTerms 1,
-		page_me.go me 1, page_me.go pEndAccess 2, page_people.go openPerson 3, page_people.go showPeople 3`,
+		page_me.go me 1, page_me.go pEndAccess 2, page_people.go openPerson 3, page_people.go showPeople 5, page_people.go kindID 1,
+		labtokens.go tokenCut 2, signin.go sessionCut 2`,
 }
 
 // Who a person is, and whether a Mac's Lease is theirs, is read by may: a
 // function that reads either for itself is known, with its reason.
 func TestWhoAsksIsReadByMay(t *testing.T) {
-	calls := map[string]bool{"isMaintainer": true, "OnMTeam": true, "holdsLease": true, "leaseIsOf": true, "leaseCovers": true}
-	marks := map[string]bool{"Admin": true, "MTeam": true}
+	calls := map[string]bool{"isMaintainer": true, "OnMTeam": true, "Role": true, "Allows": true, "holdsLease": true, "leaseIsOf": true, "leaseCovers": true}
+	marks := map[string]bool{"Admin": true, "MTeam": true, "team": true, "maintainer": true}
 	files, err := filepath.Glob("*.go")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("labd's own files: %v %v", files, err)
