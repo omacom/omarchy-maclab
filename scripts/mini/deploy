@@ -197,7 +197,8 @@ cleanup() {
     say "the Deploy of $tag stopped part-way (exit $status)"
     (set +e; way_back) || true
   elif (( status && announced )); then
-    (set +e; lift_drain; unpacked_goes; tell "Deploy of $tag on the mini stopped before anything was switched: ${previous:-nothing} runs as before$(jobs_again).") || true
+    lift_drain || true
+    (set +e; unpacked_goes; tell "Deploy of $tag on the mini stopped before anything was switched: ${previous:-nothing} runs as before$(jobs_again).") || true
   elif (( status && switched )); then
     (set +e; tell "Deployed $tag on the mini, and the Deploy ended before its last steps were done (exit $status).$way$lost") || true
   fi
