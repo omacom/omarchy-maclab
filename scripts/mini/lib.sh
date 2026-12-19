@@ -491,12 +491,24 @@ holdable() {
     { : > "$new"; } 2>/dev/null && rm -f "$new"
 }
 
-# clears_hold TAG: the command that clears that version's hold: the Deployed
-# build's when one runs.
+# clears_hold TAG: the command that clears that version's hold, by the Deploy
+# beside the script that says so, which knows holds as it does: a build's by
+# its path, a checkout's as from the checkout. The Deployed build's own may
+# be from before versions were held.
 clears_hold() {
-  local deploy="scripts/mini/deploy"
-  [[ ! -L $LAB_CURRENT ]] || deploy="$LAB_CURRENT/$deploy"
+  local deploy="scripts/mini/deploy" beside
+  beside="$(dirname "$0")"
+  [[ $beside != "$LAB_ROOT"/* ]] || deploy="$beside/deploy"
   echo "sudo $deploy --clear-hold $1"
+}
+
+# reads_holds TAG: the build of TAG has an auto-deploy that can run and
+# reads the versions held. A build from before versions were held has none:
+# its auto-deploy takes a held version like any other release, and so does
+# its Maintenance run.
+reads_holds() {
+  local theirs="$LAB_BUILDS/$1/scripts/mini/auto-deploy"
+  [[ -f $theirs && -x $theirs ]] && grep -q held_since "$theirs"
 }
 
 # The auto-deploy's hold: a link to the pid of what holds it. The auto-deploy
@@ -743,10 +755,12 @@ drain_jobs() {
 }
 
 # lift_drain: labd starts jobs again. A labd that restarted is not draining.
+# One that did not take it is asked again by the next call: a lift cut off
+# on its way would leave labd starting no job.
 lift_drain() {
   (( DRAINING )) || return 0
+  ops DELETE /drain >/dev/null || return 0
   DRAINING=0
-  ops DELETE /drain >/dev/null || true
 }
 
 # builder_image NAME DIR BUILD [ROOTFS]: NAME:TAG, the image of the Builder

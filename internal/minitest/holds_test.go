@@ -18,16 +18,17 @@ func (m *mini) holds() string {
 
 const noHold = "no version is held"
 
-// installed runs a script of the build the mini runs, by the path launchd
-// runs the auto-deploy by, and returns what it printed.
-func (m *mini) installed(script string, args ...string) string {
+// inBuild runs a script of a build on the mini by its path there, and
+// returns what it printed: of "current", the build that runs, as launchd
+// runs the auto-deploy, or of "builds/TAG", one the mini keeps.
+func (m *mini) inBuild(build, script string, args ...string) string {
 	m.t.Helper()
-	cmd := exec.Command(m.path("usr/local/lab/current/scripts/mini/"+script), args...)
+	cmd := exec.Command(m.path("usr/local/lab/"+build+"/scripts/mini/"+script), args...)
 	cmd.Env = m.env
 	cmd.Dir = filepath.Dir(m.tree)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		m.t.Fatalf("the Deployed build's %s: %v\n%s", script, err, out)
+		m.t.Fatalf("%s of %s: %v\n%s", script, build, err, out)
 	}
 	return string(out)
 }
@@ -71,7 +72,7 @@ func TestADeployWhoseCheckFailsHoldsTheReleaseThatFailed(t *testing.T) {
 	if !regexp.MustCompile(regexp.QuoteMeta(bad)+` is held since \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ: its Deploy failed its check`).MatchString(holds) || lines(holds) != 1 {
 		t.Errorf("--holds after %s failed its check says:\n%s", bad, holds)
 	}
-	clear := "sudo " + m.path("usr/local/lab/current/scripts/mini/deploy") + " --clear-hold " + bad
+	clear := "sudo scripts/mini/deploy --clear-hold " + bad
 	got := o.told()
 	if len(got) != 2 || !strings.Contains(got[1], "failed its check: "+good+" is back and answers") || !strings.Contains(got[1], bad+" is held") || !strings.Contains(got[1], clear) {
 		t.Errorf("\"Agents\" was told %q\n%s", got, out)
@@ -134,7 +135,7 @@ func heldMini(t *testing.T) (*mini, *github) {
 	return m, m.github(bad)
 }
 
-var heldLine = regexp.MustCompile(`^auto-deploy: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ v0\.2\.23 is the latest Lab release and is held since \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ: its Deploy failed its check\. v0\.2\.22 stays\. To clear the hold: sudo \S+/usr/local/lab/current/scripts/mini/deploy --clear-hold v0\.2\.23\n$`)
+var heldLine = regexp.MustCompile(`^auto-deploy: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ v0\.2\.23 is the latest Lab release and is held since \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ: its Deploy failed its check\. v0\.2\.22 stays\. To clear the hold: sudo scripts/mini/deploy --clear-hold v0\.2\.23\n$`)
 
 // The auto-deploy does not take a held release, and says why in its log at
 // each run: at the 200 that names it and at each 304 after.
@@ -286,7 +287,7 @@ func TestAFirstDeployThatFailsIsHeldToo(t *testing.T) {
 	m.ok("deploy", "--from", r.from(good), good)
 	m.ships(good)
 	m.github(bad)
-	if out := m.installed("auto-deploy"); !strings.Contains(out, bad+" is the latest Lab release and is held since ") || len(m.autoDeploys()) != 0 {
+	if out := m.inBuild("current", "auto-deploy"); !strings.Contains(out, bad+" is the latest Lab release and is held since ") || len(m.autoDeploys()) != 0 {
 		t.Errorf("the auto-deploy of %s (Deployed %v) said:\n%s", good, m.autoDeploys(), out)
 	}
 }
@@ -390,7 +391,8 @@ exec /bin/mv "$@"
 	if holds := m.holds(); !strings.Contains(holds, noHold) {
 		t.Errorf("the holds after it:\n%s", holds)
 	}
-	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], next+" is back and answers") {
+	// "Agents" is told what did end it: the earlier version did answer.
+	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], "Deploy of "+old+" on the mini answered its check, but "+next+" could not be held") || !strings.Contains(got[1], next+" is back and answers") || strings.Contains(got[1], "failed its check") {
 		t.Errorf("\"Agents\" was told %q", got)
 	}
 	if got := m.sql("labd.db", "SELECT group_concat(what, ', ') FROM seen"); got != "before, after" {
@@ -433,9 +435,11 @@ func TestAfterGoingBackTheAutoDeployLeavesTheReleaseAlone(t *testing.T) {
 	m.ok("deploy", "--rollback", old)
 	g := m.github(next)
 
+	// What clears the hold is the Deploy beside that auto-deploy.
+	clear := "To clear the hold: sudo " + m.path("usr/local/lab/current/scripts/mini/deploy") + " --clear-hold " + next + "\n"
 	for range 2 {
-		out := m.installed("auto-deploy")
-		if lines(out) != 1 || !strings.Contains(out, next+" is the latest Lab release and is held since ") || !strings.Contains(out, ": a Deploy went back from it to "+old+". "+old+" stays.") {
+		out := m.inBuild("current", "auto-deploy")
+		if lines(out) != 1 || !strings.Contains(out, next+" is the latest Lab release and is held since ") || !strings.Contains(out, ": a Deploy went back from it to "+old+". "+old+" stays. "+clear) {
 			t.Errorf("the auto-deploy said:\n%s", out)
 		}
 	}
@@ -444,7 +448,7 @@ func TestAfterGoingBackTheAutoDeployLeavesTheReleaseAlone(t *testing.T) {
 	}
 
 	g.set(func(g *github) { g.tag, g.etag = "v0.2.2", `W/"two"` })
-	m.installed("auto-deploy")
+	m.inBuild("current", "auto-deploy")
 	if !same(m.autoDeploys(), []string{"--if-newer v0.2.2"}) {
 		t.Errorf("the release after it: Deployed %v", m.autoDeploys())
 	}

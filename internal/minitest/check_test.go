@@ -355,6 +355,7 @@ func TestTheCheckNotesEachHeldVersion(t *testing.T) {
 	w := wholeMini(t)
 	w.ok("setup", w.flags...)
 	w.running()
+	write(t, w.path("usr/local/lab/builds/v0.2.0-rc.1/scripts/mini/auto-deploy"), read(t, filepath.Join(repo(t), "scripts", "mini", "auto-deploy")), 0o755)
 	w.hold("v0.2.0", "its Deploy failed its check")
 	w.hold("v0.2.1", "a Deploy went back from it to v0.2.0-rc.1")
 
@@ -362,11 +363,27 @@ func TestTheCheckNotesEachHeldVersion(t *testing.T) {
 
 	order(t, out,
 		"ok    the Deployed build is v0.2.0-rc.1",
-		"note  v0.2.0 is held since 2026-01-02T03:04:05Z: its Deploy failed its check. The mini does not take it by itself. To clear the hold: sudo "+w.path("usr/local/lab/current/scripts/mini/deploy")+" --clear-hold v0.2.0\n",
-		"note  v0.2.1 is held since 2026-01-02T03:04:05Z: a Deploy went back from it to v0.2.0-rc.1. The mini does not take it by itself. To clear the hold: sudo "+w.path("usr/local/lab/current/scripts/mini/deploy")+" --clear-hold v0.2.1\n",
+		"note  v0.2.0 is held since 2026-01-02T03:04:05Z: its Deploy failed its check. The mini does not take it by itself. To clear the hold: sudo scripts/mini/deploy --clear-hold v0.2.0\n",
+		"note  v0.2.1 is held since 2026-01-02T03:04:05Z: a Deploy went back from it to v0.2.0-rc.1. The mini does not take it by itself. To clear the hold: sudo scripts/mini/deploy --clear-hold v0.2.1\n",
 	)
 	if strings.Contains(out, "FAIL") {
 		t.Errorf("a held version failed the check:\n%s", out)
+	}
+}
+
+// While a build from before versions were held runs, the check does not say
+// that the mini leaves a held version alone: that build reads no hold.
+func TestTheCheckSaysWhenTheDeployedBuildReadsNoHold(t *testing.T) {
+	t.Parallel()
+	w := wholeMini(t)
+	w.ok("setup", w.flags...)
+	w.running()
+	w.hold("v0.2.1", "a Deploy went back from it to v0.2.0-rc.1")
+
+	out := w.ok("check")
+
+	if !strings.Contains(out, "note  v0.2.1 is held since 2026-01-02T03:04:05Z: a Deploy went back from it to v0.2.0-rc.1, but v0.2.0-rc.1, which runs, is from before versions were held: its own auto-deploy and Maintenance run read no hold, and take v0.2.1 like any other release. To clear the hold: sudo scripts/mini/deploy --clear-hold v0.2.1\n") || strings.Contains(out, "does not take it by itself") {
+		t.Errorf("the check says:\n%s", out)
 	}
 }
 

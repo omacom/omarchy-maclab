@@ -156,12 +156,38 @@ unwell=0
 switched=0
 way=""
 lost=""
+# How the Deploy ended, for "Agents", when it goes the way back.
+ended="failed its check"
+
+# to_the_end: from here on the Deploy runs to its end. A stop is not heeded,
+# and what it says is lost with a terminal or a pipe that is gone, and no
+# more than that: under set -e a write that failed would end the Deploy
+# where it stood, half-way.
+TO_THE_END=0
+to_the_end() {
+  trap '' HUP INT TERM PIPE
+  TO_THE_END=1
+  echo -n 2>/dev/null || gone
+}
+# gone: what the Deploy says goes nowhere from here on. The bash of macOS
+# keeps what it could not write and sends it with the output of what it
+# forks next, into what a $(...) reads: sent nowhere, it is rid of it.
+gone() {
+  exec >/dev/null 2>&1
+  echo -n
+}
+say() {
+  if (( TO_THE_END )); then
+    echo "$ME: $*" 2>/dev/null || gone
+  else
+    echo "$ME: $*"
+  fi
+}
 # shellcheck disable=SC2317,SC2329
 cleanup() {
   local status=$? name
   trap - EXIT
-  # A further stop does not cut the way back, or what follows it, short.
-  trap '' HUP INT TERM
+  to_the_end
   if (( switching )); then
     say "the Deploy of $tag stopped part-way (exit $status)"
     (set +e; way_back) || true
@@ -184,7 +210,7 @@ cleanup() {
   if ! (set +e; litestream_up); then
     status=1
     (set +e; tell "Litestream did not start again after the Deploy of $tag on the mini: the databases are not replicated until it runs (sudo launchctl bootstrap system $LAUNCHD_DIR/$LITESTREAM_LABEL.plist).") || true
-    echo "$ME: Litestream did not start again: the databases are not replicated until it runs. Start it: sudo launchctl bootstrap system $LAUNCHD_DIR/$LITESTREAM_LABEL.plist" >&2
+    echo "$ME: Litestream did not start again: the databases are not replicated until it runs. Start it: sudo launchctl bootstrap system $LAUNCHD_DIR/$LITESTREAM_LABEL.plist" >&2 2>/dev/null || gone
   fi
   rm -rf "$work"
   [[ -z $stage ]] || rm -rf "$stage"
@@ -218,15 +244,6 @@ unpacked_goes() {
   fi
 }
 
-# reads_no_hold TAG: the build of TAG is from before versions were held:
-# its auto-deploy takes a held version like any other release, and so does
-# its Maintenance run.
-# shellcheck disable=SC2317,SC2329
-reads_no_hold() {
-  local theirs="$LAB_BUILDS/$1/scripts/mini/auto-deploy"
-  [[ -f $theirs ]] && ! grep -q held_since "$theirs"
-}
-
 # holding TAG WHY RUNS: TAG is held, for that reason, and the words for
 # "Agents", RUNS being the version that runs from here on, whose auto-deploy
 # is the one to read the hold: none after a first Deploy that failed. False,
@@ -238,8 +255,8 @@ holding() {
     return 1
   fi
   if [[ -z $3 ]]; then
-    echo " $1 is held: once a build runs, its auto-deploy does not take $1 until the hold is cleared (sudo scripts/mini/deploy --clear-hold $1)."
-  elif reads_no_hold "$3"; then
+    echo " $1 is held: once a build runs, its auto-deploy does not take $1 until the hold is cleared ($(clears_hold "$1"))."
+  elif ! reads_holds "$3"; then
     echo " $1 is held, but $3 is from before versions were held: its own auto-deploy and Maintenance run read no hold, and take $1 again when they next run. To keep $3, keep the auto-deploy stopped (a restart of the mini or the set-up starts it again): sudo launchctl bootout system/$AUTO_DEPLOY_LABEL"
   else
     echo " $1 is held: the auto-deploy does not take it again until the hold is cleared ($(clears_hold "$1")). It takes a newer release as usual."
@@ -438,8 +455,7 @@ verify() {
 # shellcheck disable=SC2317,SC2329
 way_back() {
   local lost="" name held=""
-  # A stop does not cut the way back short.
-  trap '' HUP INT TERM
+  to_the_end
   switching=0 announced=0
   # A release that failed its check is held before the build before it comes
   # back, or the auto-deploy, which runs from that build, takes it again. It
@@ -473,10 +489,10 @@ way_back() {
     switch_to "$previous"
     unpacked_goes
     if ! verify; then
-      tell "Deploy of $tag on the mini failed its check, and $previous, put back, does not answer either: the lab is Dark.$lost$held"
+      tell "Deploy of $tag on the mini $ended, and $previous, put back, does not answer either: the lab is Dark.$lost$held"
       fail "$tag was not Deployed, and $previous, put back, does not answer either: the lab is Dark"
     fi
-    tell "Deploy of $tag on the mini failed its check: $previous is back and answers.$lost$held"
+    tell "Deploy of $tag on the mini $ended: $previous is back and answers.$lost$held"
     fail "$tag was not Deployed: $previous is back and answers"
   fi
   stop_labd
@@ -601,12 +617,13 @@ else
   mkdir -p "$LAB_BUILDS"
   # A stop taken between the lock's making and its noting would leave it
   # with nobody to remove it, and no Deploy after: it is heeded once the
-  # lock is noted.
+  # lock is noted, and mkdir, which a stop from the terminal reaches too,
+  # heeds none.
   cut=""
   trap 'cut=129' HUP
   trap 'cut=130' INT
   trap 'cut=143' TERM
-  mkdir "$LAB_ROOT/.deploying" 2>/dev/null || fail "another Deploy is running ($LAB_ROOT/.deploying)"
+  (trap '' HUP INT TERM; exec mkdir "$LAB_ROOT/.deploying") 2>/dev/null || fail "another Deploy is running ($LAB_ROOT/.deploying)"
   lock="$LAB_ROOT/.deploying"
   cut_off_ends_it
   [[ -z $cut ]] || exit "$cut"
@@ -635,7 +652,7 @@ fi
 [[ -f $new/deploy/$LABD_LABEL.plist ]] || fail "$what has no LaunchDaemon file for labd"
 [[ -f $new/deploy/cloudflared.yml ]] || fail "$what has no route file for the tunnel"
 unread=0
-if (( rollback )) && reads_no_hold "$tag"; then
+if (( rollback )) && ! reads_holds "$tag"; then
   # Its auto-deploy would take the version left again within minutes: going
   # back would not last.
   ! loaded "$AUTO_DEPLOY_LABEL" ||
@@ -716,13 +733,15 @@ if (( going_back )); then
 fi
 switch_to "$tag"
 if verify; then
-  # The Deploy is done but for its last steps: a stop does not cut them short.
-  trap '' HUP INT TERM
+  # The Deploy is done but for its last steps.
+  to_the_end
   way="${previous:+ $previous is kept as the way back.}"
   if (( rollback )); then
     # Without its hold, going back is not done: the way back is still open.
-    way=" It went back from $previous.$(holding "$previous" "a Deploy went back from it to $tag" "$tag")" ||
-      fail "$previous could not be held ($HELD_VERSIONS), and going back does not last without it"
+    if ! way=" It went back from $previous.$(holding "$previous" "a Deploy went back from it to $tag" "$tag")"; then
+      ended="answered its check, but $previous could not be held ($HELD_VERSIONS), and going back does not last without it"
+      fail "$tag $ended"
+    fi
   fi
   switching=0
   announced=0
@@ -739,6 +758,6 @@ if verify; then
   exit 0
 fi
 
-say "labd of $tag failed its check"
 unwell=1
+say "labd of $tag failed its check"
 way_back

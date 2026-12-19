@@ -2,6 +2,8 @@ package minitest
 
 import (
 	"bytes"
+	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -203,5 +205,118 @@ exec /bin/ls "$@"
 	got := o.told()
 	if len(got) != 2 || !strings.Contains(got[1], "Deployed "+next+" on the mini") {
 		t.Errorf("\"Agents\" was told %q\n%s", got, out)
+	}
+}
+
+// leftThere runs a Deploy and, once a stub made of waitsThere says it has
+// come there, takes its terminal away, as a window that closes or a
+// connection that drops does: nothing the Deploy writes goes anywhere from
+// then on, each write failing, and it is sent the hangup. Then it lets it
+// go on. It returns what the Deploy had printed until then, and its exit
+// status.
+func (m *mini) leftThere(args ...string) (string, int) {
+	m.t.Helper()
+	state := filepath.Join(filepath.Dir(m.root), "state")
+	r, w, err := os.Pipe()
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	// With SIGPIPE ignored from its start, a write with nobody to read it
+	// fails as one to a terminal that is gone does: with an error, and no
+	// signal.
+	cmd := exec.Command("/bin/sh", append([]string{"-c", `trap '' PIPE; exec "$0" "$@"`, filepath.Join(m.tree, "scripts", "mini", "deploy")}, args...)...)
+	cmd.Env = m.env
+	cmd.Dir = filepath.Dir(m.tree)
+	cmd.Stdout, cmd.Stderr = w, w
+	if err := cmd.Start(); err != nil {
+		m.t.Fatal(err)
+	}
+	w.Close()
+	var out bytes.Buffer
+	copied := make(chan struct{})
+	go func() {
+		io.Copy(&out, r)
+		close(copied)
+	}()
+	for end := time.Now().Add(30 * time.Second); !exists(filepath.Join(state, "there")); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			cmd.Process.Kill()
+			r.Close()
+			<-copied
+			m.t.Fatalf("the Deploy never came there\n%s", out.String())
+		}
+	}
+	r.Close()
+	<-copied
+	cmd.Process.Signal(syscall.SIGHUP)
+	write(m.t, filepath.Join(state, "go-on"), "", 0o644)
+	cmd.Wait()
+	return out.String(), cmd.ProcessState.ExitCode()
+}
+
+// A Deploy whose terminal closes once labd of the build before is stopped
+// puts that build back all the same: what it would say is lost, and no
+// more than that.
+func TestADeployWhoseTerminalClosesAfterTheSwitchPutsThePreviousBuildBack(t *testing.T) {
+	m, k, r := deployed(t)
+	o := m.ops()
+	good, next := "v0.2.0", "v0.2.1"
+	bundle(t, k, filepath.Join(r.dir, good), good, true)
+	bundle(t, k, filepath.Join(r.dir, next), next, true)
+	m.ok("deploy", "--from", r.from(good), good)
+	o.set(func(o *ops) { o.lines = nil })
+	m.onSwitch(next, waitsThere)
+
+	out, code := m.leftThere("--from", r.from(next), next)
+
+	if code == 0 || m.current() != good || !m.loaded() {
+		t.Fatalf("exit %d; the mini runs %q (loaded %v), not %s\n%s", code, m.current(), m.loaded(), good, out)
+	}
+	if !reflect.DeepEqual(m.builds(), []string{good}) {
+		t.Errorf("builds kept: %v", m.builds())
+	}
+	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], good+" is back and answers") {
+		t.Errorf("\"Agents\" was told %q\n%s", got, out)
+	}
+	if exists(m.path("usr/local/lab/.deploying")) {
+		t.Error("the Deploy's lock was left behind")
+	}
+}
+
+// A Deploy that failed its check and loses its terminal as it holds the
+// release goes the way back to its end: the hold it can no longer say does
+// not end it there, with the release that failed still running.
+func TestAWayBackWhoseTerminalClosesRunsToItsEnd(t *testing.T) {
+	m, k, r := deployed(t)
+	o := m.ops()
+	good, bad := "v0.2.0", "v0.2.1"
+	bundle(t, k, filepath.Join(r.dir, good), good, true)
+	bundle(t, k, filepath.Join(r.dir, bad), bad, false)
+	m.ok("deploy", "--from", r.from(good), good)
+	o.set(func(o *ops) { o.lines = nil })
+	write(t, m.bin+"/mv", `#!/bin/bash
+if [[ "$*" == *"/held-versions/"* ]]; then
+  `+waitsThere+`
+fi
+exec /bin/mv "$@"
+`, 0o755)
+
+	out, code := m.leftThere("--from", r.from(bad), bad)
+
+	if code != 1 || m.current() != good || !m.loaded() {
+		t.Fatalf("exit %d; the mini runs %q (loaded %v), not %s\n%s", code, m.current(), m.loaded(), good, out)
+	}
+	if !reflect.DeepEqual(m.builds(), []string{good}) {
+		t.Errorf("builds kept: %v", m.builds())
+	}
+	got := o.told()
+	if len(got) != 2 || !strings.Contains(got[1], "failed its check: "+good+" is back and answers") || !strings.Contains(got[1], bad+" is held") {
+		t.Errorf("\"Agents\" was told %q\n%s", got, out)
+	}
+	if holds := m.holds(); !strings.Contains(holds, bad+" is held") {
+		t.Errorf("the holds after it:\n%s", holds)
+	}
+	if exists(m.path("usr/local/lab/.deploying")) {
+		t.Error("the Deploy's lock was left behind")
 	}
 }

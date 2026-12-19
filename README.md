@@ -1005,9 +1005,16 @@ run, in `/var/log/lab-auto-deploy.log`), and take a newer release as usual.
 `scripts/mini/check` notes each. A hold is a file under
 `/usr/local/lab/held-versions`; it is not `auto-deploy.hold`, the auto-deploy's
 own lock. A Deploy by hand of a held version goes on, and its hold stays
-until it is cleared. A build from before versions were held has an
-auto-deploy that reads no hold: going back to one is refused while the
-auto-deploy runs, with the command that stops it.
+until it is cleared. Each script gives the command that clears a hold as
+the Deploy beside it, which knows holds as it does.
+
+A build from before versions were held has an auto-deploy and a Maintenance
+run that read no hold. Going back to one is refused while the auto-deploy
+runs, with the command that stops it; with it stopped, the Deploy goes back,
+holds the version it left and says that the hold lasts only while the
+auto-deploy stays stopped: a restart of the mini or the set-up starts it
+again, and that build's own Maintenance run takes the latest release whatever
+is held. `scripts/mini/check` says so with each hold while such a build runs.
 
 `sudo /usr/local/lab/current/scripts/mini/maintenance` is the Maintenance
 run, started by the owner from the house's network or at the mini's screen.

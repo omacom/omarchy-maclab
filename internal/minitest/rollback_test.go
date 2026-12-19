@@ -106,7 +106,7 @@ func TestRollbackHoldsTheVersionItWentBackFrom(t *testing.T) {
 	if !regexp.MustCompile(regexp.QuoteMeta(next)+` is held since \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ: a Deploy went back from it to `+regexp.QuoteMeta(old)).MatchString(holds) || lines(holds) != 1 {
 		t.Errorf("--holds after going back from %s says:\n%s", next, holds)
 	}
-	clear := "sudo " + m.path("usr/local/lab/current/scripts/mini/deploy") + " --clear-hold " + next
+	clear := "sudo scripts/mini/deploy --clear-hold " + next
 	got := o.told()
 	if len(got) != 2 || !strings.Contains(got[1], "Deployed "+old+" on the mini") || !strings.Contains(got[1], next+" is held") || !strings.Contains(got[1], clear) {
 		t.Errorf("\"Agents\" was told %q\n%s", got, out)
@@ -346,6 +346,9 @@ func TestARollbackThatFailsOverANoWayBackReleaseLeavesItItsDatabases(t *testing.
 
 	out := m.refused("deploy", "--rollback", old)
 
+	if !strings.Contains(out, "labd of "+old+" failed its check") || !strings.Contains(out, "the databases go back as "+mark+" had them") {
+		t.Fatalf("it did not go as far as the earlier version's check:\n%s", out)
+	}
 	if m.current() != mark || !m.loaded() {
 		t.Fatalf("the mini runs %q (loaded %v)\n%s", m.current(), m.loaded(), out)
 	}
@@ -462,6 +465,41 @@ func TestRollbackToABuildFromBeforeHoldsIsRefusedWhileTheAutoDeployRuns(t *testi
 	}
 }
 
+// A build with no auto-deploy at all, or one that cannot run, shows none
+// that reads the versions held either: it is taken for no better.
+func TestRollbackToABuildThatShowsNoAutoDeployIsRefusedWhileTheAutoDeployRuns(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		make func(t *testing.T, autoDeploy string)
+	}{
+		{"it has none", func(t *testing.T, autoDeploy string) {
+			if err := os.Remove(autoDeploy); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"its own cannot run", func(t *testing.T, autoDeploy string) {
+			if err := os.Chmod(autoDeploy, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m, o, _, old, next := twoDeployed(t)
+			c.make(t, m.path("usr/local/lab/builds/"+old+"/scripts/mini/auto-deploy"))
+			m.load(autoDeployLabel)
+
+			out := m.refused("deploy", "--rollback", old)
+
+			if !strings.Contains(out, old+" is from before versions were held") || !strings.Contains(out, "nothing was changed") {
+				t.Errorf("the refusal says:\n%s", out)
+			}
+			if calls := m.calls(); m.current() != next || !m.loaded() || strings.Contains(calls, "launchctl boot") || len(o.told()) != 0 {
+				t.Errorf("the mini runs %q (loaded %v); \"Agents\" told %q\n%s", m.current(), m.loaded(), o.told(), calls)
+			}
+		})
+	}
+}
+
 // With the auto-deploy stopped it goes back, holds the version left all the
 // same, and says that the hold is not read while that build runs.
 func TestRollbackToABuildFromBeforeHoldsGoesOnOnceTheAutoDeployIsStopped(t *testing.T) {
@@ -482,6 +520,40 @@ func TestRollbackToABuildFromBeforeHoldsGoesOnOnceTheAutoDeployIsStopped(t *test
 	}
 	if holds := m.holds(); !strings.Contains(holds, next+" is held") {
 		t.Errorf("the hold was not written all the same:\n%s", holds)
+	}
+}
+
+// The command a script gives to clear a hold is of the Deploy beside it,
+// which knows holds as it does. After going back to a build from before
+// versions were held, the Deployed build's own Deploy does not.
+func TestTheCommandThatClearsAHoldIsOfADeployThatKnowsHolds(t *testing.T) {
+	m, _, _, old, next := twoDeployed(t)
+	write(t, m.path("usr/local/lab/builds/"+old+"/scripts/mini/auto-deploy"), beforeHolds, 0o755)
+	m.ok("deploy", "--rollback", old)
+
+	// From a checkout, as the README writes it.
+	if holds := m.holds(); !strings.Contains(holds, next+" is held since ") || !strings.HasSuffix(holds, "To clear it: sudo scripts/mini/deploy --clear-hold "+next+"\n") {
+		t.Errorf("--holds from a checkout says:\n%s", holds)
+	}
+
+	// From the build kept of the version left, by that build's path.
+	kept := m.path("usr/local/lab/builds/" + next + "/scripts/mini")
+	for _, f := range []string{"deploy", "lib.sh"} {
+		write(t, filepath.Join(kept, f), read(t, filepath.Join(m.tree, "scripts", "mini", f)), 0o755)
+	}
+	holds := m.inBuild("builds/"+next, "deploy", "--holds")
+	clear := kept + "/deploy --clear-hold " + next
+	if !strings.HasSuffix(holds, "To clear it: sudo "+clear+"\n") {
+		t.Fatalf("--holds from the build kept of %s says:\n%s", next, holds)
+	}
+	args := strings.Fields(clear)
+	cmd := exec.Command(args[0], args[1:]...)
+	cmd.Env = m.env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v\n%s", clear, err, out)
+	}
+	if holds := m.holds(); !strings.Contains(holds, noHold) {
+		t.Errorf("the holds after the command it gave:\n%s", holds)
 	}
 }
 
@@ -560,13 +632,14 @@ exec "$@"
 }
 
 // A stop that comes as a Deploy makes its lock is heeded once the lock is
-// noted: none is left behind to refuse every Deploy after it.
+// noted: none is left behind to refuse every Deploy after it. A stop from
+// the terminal reaches mkdir as well as the Deploy.
 func TestADeployStoppedAsItMakesItsLockLeavesNone(t *testing.T) {
 	m, o, _, old, next := twoDeployed(t)
 	write(t, m.bin+"/mkdir", `#!/bin/bash
 /bin/mkdir "$@"
 made=$?
-[[ "$*" != *"/.deploying" ]] || kill -TERM "$PPID"
+[[ "$*" != *"/.deploying" ]] || kill -TERM "$PPID" "$$"
 exit "$made"
 `, 0o755)
 
@@ -623,6 +696,9 @@ func TestARollbackThatFailsLeavesTheEarlierBuildTheFirstToGo(t *testing.T) {
 	}
 	m.unwell(tags[0])
 	out := m.refused("deploy", "--rollback", tags[0])
+	if !strings.Contains(out, "labd of "+tags[0]+" failed its check") || !strings.Contains(out, tags[2]+" is back and answers") {
+		t.Fatalf("it did not go as far as the earlier version's check:\n%s", out)
+	}
 	if m.current() != tags[2] || !reflect.DeepEqual(m.builds(), tags[:3]) {
 		t.Fatalf("the mini runs %q, builds %v\n%s", m.current(), m.builds(), out)
 	}
@@ -631,5 +707,63 @@ func TestARollbackThatFailsLeavesTheEarlierBuildTheFirstToGo(t *testing.T) {
 
 	if !reflect.DeepEqual(m.builds(), tags[1:]) {
 		t.Errorf("builds kept: %v, want %v", m.builds(), tags[1:])
+	}
+}
+
+// A lift of the drain that did not reach labd, as one cut off on its way,
+// is tried again before the Deploy ends: labd is not left starting no job.
+func TestALiftOfTheDrainThatDidNotReachLabdIsTriedAgain(t *testing.T) {
+	m, o, _, old, next := twoDeployed(t)
+	o.set(func(o *ops) { o.drain = []string{"2 1"} })
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Skip("no curl")
+	}
+	write(t, m.bin+"/curl", `#!/bin/bash
+if [[ "$*" == *"-X DELETE "*"/drain" && ! -f $STUB_STATE/lift-cut-off ]]; then
+  touch "$STUB_STATE/lift-cut-off"
+  exit 7
+fi
+exec `+curl+` "$@"
+`, 0o755)
+
+	out := m.refused("deploy", "--wait", "0", "--rollback", old)
+
+	if !exists(filepath.Join(filepath.Dir(m.root), "state", "lift-cut-off")) {
+		t.Fatalf("the drain was never lifted\n%s", out)
+	}
+	if n := strings.Count(m.calls(), "ops DELETE /drain"); n != 1 {
+		t.Errorf("labd took the lift of the drain %d times, want once\n%s", n, m.calls())
+	}
+	if m.current() != next || !m.loaded() {
+		t.Errorf("the mini runs %q (loaded %v)\n%s", m.current(), m.loaded(), out)
+	}
+	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], "did not go on") {
+		t.Errorf("\"Agents\" was told %q", got)
+	}
+}
+
+// Going back whose terminal closes once labd of the running version is
+// stopped leaves things as they were all the same.
+func TestARollbackWhoseTerminalClosesLeavesThingsAsTheyWere(t *testing.T) {
+	m, o, _, old, next := twoDeployed(t)
+	m.onSwitch(old, waitsThere)
+
+	out, code := m.leftThere("--rollback", old)
+
+	if code == 0 || m.current() != next || !m.loaded() {
+		t.Fatalf("exit %d; the mini runs %q (loaded %v), not %s\n%s", code, m.current(), m.loaded(), next, out)
+	}
+	if !reflect.DeepEqual(m.builds(), []string{old, next}) {
+		t.Errorf("builds kept: %v", m.builds())
+	}
+	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], next+" is back and answers") {
+		t.Errorf("\"Agents\" was told %q\n%s", got, out)
+	}
+	if holds := m.holds(); !strings.Contains(holds, noHold) {
+		t.Errorf("the holds after it:\n%s", holds)
+	}
+	if exists(m.path("usr/local/lab/.deploying")) {
+		t.Error("the Deploy's lock was left behind")
 	}
 }
