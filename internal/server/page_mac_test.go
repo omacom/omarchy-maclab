@@ -267,22 +267,22 @@ func TestAnMTeamMemberSeesLiveOnlyUnderTheirOwnLease(t *testing.T) {
 	// What the stream carries of a Mac's live views follows the same rule.
 	graceIs, linusIs := caller{team: "grace", account: lrGrace}, caller{team: "linus", account: lrLinus}
 	for _, kind := range []string{"kevent", "screen"} {
-		if !l.s.streamsTo(graceIs, kind, "m1-pro") {
+		if !l.s.streamsTo(actor{as: graceIs}, kind, "m1-pro") {
 			t.Errorf("the holder's stream lacks %s", kind)
 		}
-		if l.s.streamsTo(linusIs, kind, "m1-pro") {
+		if l.s.streamsTo(actor{as: linusIs}, kind, "m1-pro") {
 			t.Errorf("a member without the Lease is streamed %s", kind)
 		}
-		if !l.s.streamsTo(caller{maintainer: "ravi"}, kind, "m1-pro") {
+		if !l.s.streamsTo(actor{as: caller{maintainer: "ravi"}}, kind, "m1-pro") {
 			t.Errorf("a Maintainer's stream lacks %s", kind)
 		}
 	}
 	for _, kind := range []string{"device", "job"} {
-		if !l.s.streamsTo(linusIs, kind, "m1-pro") {
+		if !l.s.streamsTo(actor{as: linusIs}, kind, "m1-pro") {
 			t.Errorf("a member's stream lacks %s, which is the fleet's", kind)
 		}
 	}
-	if l.s.streamsTo(graceIs, "serial", "m1-pro") || l.s.streamsTo(graceIs, "build", "") {
+	if l.s.streamsTo(actor{as: graceIs}, "serial", "m1-pro") || l.s.streamsTo(actor{as: graceIs}, "build", "") {
 		t.Error("a member is streamed the serial line or the builds")
 	}
 

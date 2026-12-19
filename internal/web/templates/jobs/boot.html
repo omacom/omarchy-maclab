@@ -24,7 +24,7 @@
 <p class="dim">A kernel tarball from <code>lab pack</code>, or a linux-*.pkg.tar.zst as it is. <code>lab upload FILE{{if not .Maintainer}} --for MAC{{end}}</code> uploads it and prints its sha256.</p>
 <label><input type="radio" name="kernel" value="current"{{if eq .Kernel "current"}} checked{{end}}> The current kernel</label>
 <p class="dim">Restarts once into a lab entry on the Known-good kernel: for trying kernel arguments.</p>
-{{if .Maintainer}}<label><input type="radio" name="kernel" value="source"{{if eq .Kernel "source"}} checked{{end}}> Build from GitHub</label>
+{{if .MaySource}}<label><input type="radio" name="kernel" value="source"{{if eq .Kernel "source"}} checked{{end}}> Build from GitHub</label>
 <input type="text" name="source" value="{{.Source}}" placeholder="https://github.com/owner/repo/tree/branch · /commit/sha · /pull/N" spellcheck="false" autocomplete="off">
 <p class="dim">Built on the lab's Builder with this Mac's own config, then booted. An identical build is reused.</p>
 {{else}}<p class="dim">Build from GitHub: {{.BuildsClosed}}.</p>
@@ -49,7 +49,7 @@
 <legend>Boot timeout</legend>
 <p><input type="text" name="timeout" value="{{.Timeout}}" inputmode="numeric" size="5" autocomplete="off"> s</p>
 </fieldset>
-<p class="boot-actions"><button class="button" type="submit">Boot it</button>{{if .Maintainer}} <button class="button button-danger button-small" type="submit" name="crash" value="panic" data-sentence="{{.CrashSentence}}">Crash test</button>{{end}}</p>
+<p class="boot-actions"><button class="button" type="submit">Boot it</button>{{if .MayCrash}} <button class="button button-danger button-small" type="submit" name="crash" value="panic" data-sentence="{{.CrashSentence}}">Crash test</button>{{end}}</p>
 </form>
 {{end}}</section>
 <section class="card">

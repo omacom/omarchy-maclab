@@ -53,7 +53,10 @@ type macPageData struct {
 	// Path is the page's own path; Back and BackLabel the list it belongs to.
 	Path, Back, BackLabel string
 	// Team is the M team and up: the Lease's buttons and "Boot a kernel".
-	Team, Maintainer, Admin bool
+	// Admin is that the person may override the Mac's Availability window,
+	// MayCount that they may mark it Counted and MayUpdate that they are
+	// shown the command that updates its lab-agent.
+	Team, Maintainer, Admin, MayCount, MayUpdate bool
 	// Stream and Changes are for the page's script: the Mac's events, and
 	// what of the Mac the page was made from (see macChanges).
 	Stream, Changes string
@@ -256,12 +259,13 @@ func (s *Server) pMacWindow(w http.ResponseWriter, r *http.Request) {
 // renderMac writes a Mac's page; with a refusal of one of its buttons, it
 // is said above the tabs under its own status.
 func (s *Server) renderMac(w http.ResponseWriter, r *http.Request, v *dev, tab string, refused error) {
-	p := leaser(r)
-	c := callerAs(p)
+	who := actorFor(leaser(r))
+	p, c := who.Person, who.as
 	d := s.viewFor(c, v)
 	own := d.VolunteerID != 0 && d.VolunteerID == p.AccountID
-	data := macPageData{Tab: tab, Mac: s.macRow(v, d, p, s.holdsLease(v, p)), Path: "/macs/" + url.PathEscape(d.Name),
-		Back: "/macs", BackLabel: "Macs", Team: p.OnMTeam(), Maintainer: p.isMaintainer(), Admin: p.Admin && !p.Blocked,
+	data := macPageData{Tab: tab, Mac: s.macRow(v, d, p, s.may(who, v, toRelease) == nil), Path: "/macs/" + url.PathEscape(d.Name),
+		Back: "/macs", BackLabel: "Macs", Team: p.OnMTeam(), Maintainer: p.isMaintainer(), Admin: s.may(who, v, toOverrideWindow) == nil,
+		MayCount: s.may(who, v, toMarkCounted) == nil, MayUpdate: s.may(who, v, toBeOfferedUpdate) == nil,
 		Stream: "/api/stream?device=" + url.QueryEscape(d.Name), Changes: macChanges(d)}
 	page := web.Page{Title: d.Name, Nav: "macs"}
 	if !data.Team {
@@ -272,14 +276,14 @@ func (s *Server) renderMac(w http.ResponseWriter, r *http.Request, v *dev, tab s
 		data.Flash, page.Status = refused.Error(), statusOf(refused)
 	}
 	if id := s.handsWaiting(v); id != "" {
-		if j, err := s.store.job(id); err == nil && s.mayHands(p, j) {
+		if j, err := s.store.job(id); err == nil && s.may(who, v, toPressDone(j)) == nil {
 			data.Hands = id
 		}
 	}
 	data.MacOSWait = s.macOSWaitWords(v, p)
 	switch tab {
 	case tabLive:
-		data.Fence, data.Live = s.macLive(r, v, d, c, data.Mac)
+		data.Fence, data.Live = s.macLive(r, v, d, who, data.Mac)
 	case tabRecords:
 		s.macRecords(&data, v, d, p, p.isMaintainer() || own)
 	default:
@@ -365,10 +369,11 @@ func (s *Server) macJobs(c caller, d DeviceView) []macJobRow {
 // macEventsShown is how many kernel events Live starts with.
 const macEventsShown = 100
 
-// macLive is Live for c: the fence for an M team member who may not watch
+// macLive is Live for who: the fence for an M team member who may not watch
 // the Mac, else what the page's script shows and keeps fresh.
-func (s *Server) macLive(r *http.Request, v *dev, d DeviceView, c caller, row macRow) (*liveFence, *liveData) {
-	watch := s.mayDo(c, v, actWatch)
+func (s *Server) macLive(r *http.Request, v *dev, d DeviceView, who actor, row macRow) (*liveFence, *liveData) {
+	c := who.as
+	watch := s.may(who, v, toWatch)
 	if c.team != "" && watch != nil {
 		f := &liveFence{CanLease: row.CanLease}
 		if d.Lease != nil {
@@ -391,7 +396,7 @@ func (s *Server) macLive(r *http.Request, v *dev, d DeviceView, c caller, row ma
 	}
 	if d.Cable != nil && !live.ViewOnly {
 		live.Reset = &liveReset{Why: d.Cable.NoHardReset, Sentence: hardResetSentence(d.Name)}
-		if err := s.fence(v, leaser(r), fenceReset); err != nil {
+		if err := s.may(who, v, toReset); err != nil {
 			live.Reset.Why = err.Error()
 		}
 	}
@@ -480,8 +485,7 @@ func (s *Server) pMacHardReset(w http.ResponseWriter, r *http.Request) {
 	if !s.sure(w, r, hardResetSentence(name), macPagePath(name, tabLive)) {
 		return
 	}
-	p := leaser(r)
-	_, err := s.hardResetBy(r.Context(), v, p)
+	_, err := s.hardResetBy(r.Context(), v, actorFor(leaser(r)))
 	s.backToMacs(w, r, err)
 }
 
