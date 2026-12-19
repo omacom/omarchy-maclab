@@ -186,9 +186,9 @@ func (s *Server) refusePass(w http.ResponseWriter, r *http.Request, what passRef
 	case passBlocked:
 		httpErr(w, http.StatusForbidden, "%s", blockedSentence)
 	case passSessionUp:
-		httpErr(w, http.StatusUnauthorized, "refused: the session has ended: sign in again")
+		s.refuse(w, r, http.StatusUnauthorized, "refused: the session has ended: sign in again")
 	default:
-		httpErr(w, http.StatusUnauthorized, "refused: labd did not take the Web pass")
+		s.refuse(w, r, http.StatusUnauthorized, "refused: labd did not take the Web pass")
 	}
 }
 
