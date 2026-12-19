@@ -297,7 +297,10 @@ func TestTheWorkflowAsksChangesOnlyForWhatItAnswers(t *testing.T) {
 
 // With a base, as in a pull request, a change runs what its files can break
 // and no more: the import's real Postgres only for the import's reader, the
-// golden reports its corpus is made of, the modules or the workflow.
+// golden reports its corpus is made of, the modules or the workflow; the
+// web's job only for the web, the contract its types are made from, the
+// design its stylesheet is held to, pnpm's files or the workflow. labd's
+// own pages are Go, and none of the web.
 func TestAPullRequestRunsWhatItsFilesCanBreak(t *testing.T) {
 	for _, tool := range []string{"git", "bash"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -309,16 +312,29 @@ func TestAPullRequestRunsWhatItsFilesCanBreak(t *testing.T) {
 	git(t, repo, "commit", "--quiet", "--allow-empty", "-m", "the base")
 	for _, c := range []struct{ file, needs string }{
 		{"internal/server/server.go", "go"},
+		{"internal/web/web.go", "go"},
 		{"internal/oldsite/pg/pg.go", "go import"},
 		{"internal/oldsite/oldsitetest/oldsitetest.go", "go import"},
 		{"schema/golden/production/reports.json", "go import"},
 		{"go.sum", "go scripts import"},
-		{".github/workflows/tests.yml", "go scripts import"},
+		{".github/workflows/tests.yml", "go scripts import web"},
+		{"web/app/page.tsx", "go web"},
+		{"web/.node-version", "go web"},
+		{"api/openapi.yaml", "go web"},
+		{"package.json", "go web"},
+		{"pnpm-lock.yaml", "go web"},
+		{"pnpm-workspace.yaml", "go web"},
 		{"cmd/labd/import.go", "go scripts"},
 		{"scripts/mini/deploy", "go scripts"},
 		{"cli/omarchy_m_test/network.py", "cli"},
 		{"docs/spec/spec.md", ""},
+		{"docs/design/DESIGN.md", "web"},
 		{"README.md", ""},
+		// A name Git would print in quotes counts as any other, and a name
+		// with a newline in it is one name.
+		{"web/app/café/page.tsx", "go web"},
+		{"docs/guía.md", ""},
+		{"docs/note\npackage.json", ""},
 	} {
 		base := git(t, repo, "rev-parse", "HEAD")
 		path := filepath.Join(repo, filepath.FromSlash(c.file))
@@ -333,6 +349,13 @@ func TestAPullRequestRunsWhatItsFilesCanBreak(t *testing.T) {
 		if needed, _ := changes(t, repo, base); needed != c.needs {
 			t.Errorf("a change to %s needs %q, want %q", c.file, needed, c.needs)
 		}
+	}
+	// A file that moves is a change where it was as well as where it is.
+	base := git(t, repo, "rev-parse", "HEAD")
+	git(t, repo, "mv", "web/app/page.tsx", "docs/page.md")
+	git(t, repo, "commit", "--quiet", "-m", "a move out of the web")
+	if needed, _ := changes(t, repo, base); needed != "go web" {
+		t.Errorf("moving web/app/page.tsx to docs/page.md needs %q, want %q", needed, "go web")
 	}
 }
 

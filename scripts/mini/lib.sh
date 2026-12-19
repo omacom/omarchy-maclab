@@ -458,6 +458,72 @@ lab_file() {
     fail "$LAB_OWNER could not write $1"
 }
 
+# The versions held, which the mini takes by itself no more: a file for each
+# in this folder, root's, named by the version, its one line saying since
+# when and why. A Deploy that goes back to an earlier version holds the one
+# it left, and a Deploy whose check fails holds the version that failed. Only
+# the owner clears a hold (scripts/mini/deploy --clear-hold). It is not the
+# auto-deploy's hold below, which is a pid's and ends with it.
+HELD_VERSIONS="$LAB_ROOT/held-versions"
+
+# held_since TAG: since when that version is held and why, in the words of
+# its file, or nothing when it is not held.
+held_since() {
+  local line=""
+  [[ $1 =~ $RELEASE_TAG && -f $HELD_VERSIONS/$1 ]] || return 0
+  IFS= read -r line < "$HELD_VERSIONS/$1" || true
+  echo "${line:-with no word of when or why}"
+}
+
+# held_versions: the versions held, one a line.
+held_versions() {
+  local f
+  for f in "$HELD_VERSIONS"/v*; do
+    [[ -f $f && ${f##*/} =~ $RELEASE_TAG ]] || continue
+    echo "${f##*/}"
+  done
+}
+
+# hold_version TAG WHY: that version is held from now on, for that reason.
+# One held already is held anew. False unless its file is there after: mv
+# puts a file into a folder of that name, where no reader looks.
+hold_version() {
+  local held="$HELD_VERSIONS/$1" new="$HELD_VERSIONS/.$1.new"
+  mkdir -p "$HELD_VERSIONS" && [[ ! -d $held ]] &&
+    printf 'since %s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" > "$new" &&
+    mv -f "$new" "$held" && [[ -f $held && ! -L $held ]] && return 0
+  rm -f "$new" 2>/dev/null || true
+  return 1
+}
+
+# holdable TAG: a hold on that version can be written, as far as trying
+# shows: its folder is there or is made, and takes a file.
+holdable() {
+  local new="$HELD_VERSIONS/.$1.new"
+  mkdir -p "$HELD_VERSIONS" 2>/dev/null && [[ ! -d $HELD_VERSIONS/$1 ]] &&
+    { : > "$new"; } 2>/dev/null && rm -f "$new"
+}
+
+# clears_hold TAG: the command that clears that version's hold, by the Deploy
+# beside the script that says so, which knows holds as it does: a build's by
+# its path, a checkout's as from the checkout. The Deployed build's own may
+# be from before versions were held.
+clears_hold() {
+  local deploy="scripts/mini/deploy" beside
+  beside="$(dirname "$0")"
+  [[ $beside != "$LAB_ROOT"/* ]] || deploy="$beside/deploy"
+  echo "sudo $deploy --clear-hold $1"
+}
+
+# reads_holds TAG: the build of TAG has an auto-deploy that can run and
+# reads the versions held. A build from before versions were held has none:
+# its auto-deploy takes a held version like any other release, and so does
+# its Maintenance run.
+reads_holds() {
+  local theirs="$LAB_BUILDS/$1/scripts/mini/auto-deploy"
+  [[ -f $theirs && -x $theirs ]] && grep -q held_since "$theirs"
+}
+
 # The auto-deploy's hold: a link to the pid of what holds it. The auto-deploy
 # holds it while it runs, and through the Deploy it hands over to, which is
 # the same process; the set-up while it replaces the auto-deploy's daemon,
@@ -702,10 +768,14 @@ drain_jobs() {
 }
 
 # lift_drain: labd starts jobs again. A labd that restarted is not draining.
+# A lift that did not reach labd is asked for once more, or labd would be
+# left starting no job. The drain is noted as lifted once labd was asked,
+# not before: a stop that cuts the lift off ends the script first, and its
+# way out asks again.
 lift_drain() {
   (( DRAINING )) || return 0
+  ops DELETE /drain >/dev/null || { pause 1; ops DELETE /drain >/dev/null; } || true
   DRAINING=0
-  ops DELETE /drain >/dev/null || true
 }
 
 # builder_image NAME DIR BUILD [ROOTFS]: NAME:TAG, the image of the Builder

@@ -25,6 +25,7 @@ jobs:
       scripts: ${{ steps.changes.outputs.scripts }}
       import: ${{ steps.changes.outputs.import }}
       cli: ${{ steps.changes.outputs.cli }}
+      web: ${{ steps.changes.outputs.web }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -286,12 +287,37 @@ jobs:
           go test -count=1 -v -run '^TestTheReaderReadsARealPostgres$' ./internal/oldsite/pg | tee "$RUNNER_TEMP/import.log"
           grep -q '^--- PASS: TestTheReaderReadsARealPostgres ' "$RUNNER_TEMP/import.log"
 
+  web:
+    # The lab's web (web/): its types, its lint, its unit tests, and the app
+    # built and asked over a Unix socket, at the root and under /next.
+    name: The lab's web
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.node-version
+      - name: Corepack 0.37.0, which no Node brings any more, for the pnpm package.json pins
+        run: |
+          f="$RUNNER_TEMP/corepack.tgz"
+          curl -fsSL --retry 5 --retry-all-errors -o "$f" https://registry.npmjs.org/corepack/-/corepack-0.37.0.tgz
+          echo "6d6d915f2ff791d251248003ba839842735be525adec278f7058755c51f5ef60  $f" | shasum -a 256 -c -
+          npm install --global "$f"
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm --filter web typecheck
+      - run: corepack pnpm --filter web lint
+      - run: corepack pnpm --filter web test
+      - run: corepack pnpm --filter web build
+
   result:
     # The one required check: green when every job that ran passed. A job a
     # pull request did not need is skipped, and a skip passes.
     name: CI result
     if: always()
-    needs: [changes, go-linux, go-macos, lab-wire, go-scripts, tools, spec, cli, gpu-native, installer, catalogue, schema, import]
+    needs: [changes, go-linux, go-macos, lab-wire, go-scripts, tools, spec, cli, gpu-native, installer, catalogue, schema, import, web]
     runs-on: ubuntu-latest
     steps:
       - env:
