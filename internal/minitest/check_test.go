@@ -348,6 +348,45 @@ func tree(t *testing.T, dir string) string {
 	return b.String()
 }
 
+// Each held version is a note under the Deployed build, with what clears
+// it: a hold is the owner's to know of, and no failure.
+func TestTheCheckNotesEachHeldVersion(t *testing.T) {
+	t.Parallel()
+	w := wholeMini(t)
+	w.ok("setup", w.flags...)
+	w.running()
+	write(t, w.path("usr/local/lab/builds/v0.2.0-rc.1/scripts/mini/auto-deploy"), read(t, filepath.Join(repo(t), "scripts", "mini", "auto-deploy")), 0o755)
+	w.hold("v0.2.0", "its Deploy failed its check")
+	w.hold("v0.2.1", "a Deploy went back from it to v0.2.0-rc.1")
+
+	out := w.ok("check")
+
+	order(t, out,
+		"ok    the Deployed build is v0.2.0-rc.1",
+		"note  v0.2.0 is held since 2026-01-02T03:04:05Z: its Deploy failed its check. The mini does not take it by itself. To clear the hold: sudo scripts/mini/deploy --clear-hold v0.2.0\n",
+		"note  v0.2.1 is held since 2026-01-02T03:04:05Z: a Deploy went back from it to v0.2.0-rc.1. The mini does not take it by itself. To clear the hold: sudo scripts/mini/deploy --clear-hold v0.2.1\n",
+	)
+	if strings.Contains(out, "FAIL") {
+		t.Errorf("a held version failed the check:\n%s", out)
+	}
+}
+
+// While a build from before versions were held runs, the check does not say
+// that the mini leaves a held version alone: that build reads no hold.
+func TestTheCheckSaysWhenTheDeployedBuildReadsNoHold(t *testing.T) {
+	t.Parallel()
+	w := wholeMini(t)
+	w.ok("setup", w.flags...)
+	w.running()
+	w.hold("v0.2.1", "a Deploy went back from it to v0.2.0-rc.1")
+
+	out := w.ok("check")
+
+	if !strings.Contains(out, "note  v0.2.1 is held since 2026-01-02T03:04:05Z: a Deploy went back from it to v0.2.0-rc.1, but v0.2.0-rc.1, which runs, is from before versions were held: its own auto-deploy and Maintenance run read no hold, and take v0.2.1 like any other release. To clear the hold: sudo scripts/mini/deploy --clear-hold v0.2.1\n") || strings.Contains(out, "does not take it by itself") {
+		t.Errorf("the check says:\n%s", out)
+	}
+}
+
 // Each thing the check looks at, broken: the check fails and names it, and
 // passes again once all is mended. Things that do not hide one another are
 // broken together, each daemon in one way only, so the check runs four

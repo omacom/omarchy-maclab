@@ -507,6 +507,35 @@ func TestTheMaintenanceRunStopsWhenHomebrewOrTheSetUpFails(t *testing.T) {
 	}
 }
 
+// A lift of the drain that labd does not take leaves the run's way out as
+// it was: "Agents" is told once that the run stopped.
+func TestARunWhoseLiftOfTheDrainFailsTellsAgentsOnce(t *testing.T) {
+	t.Parallel()
+	r := maintained(t)
+	r.newer("cloudflared", "2.0", "")
+	write(t, r.path("opt/homebrew/upgrade.fails"), "", 0o644)
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Skip("no curl")
+	}
+	write(t, r.bin+"/curl", `#!/bin/bash
+if [[ "$*" == *"-X DELETE "*"/drain" && ! -e $STUB_STATE/lift-failed ]]; then
+  touch "$STUB_STATE/lift-failed"
+  exit 7
+fi
+exec `+curl+` "$@"
+`, 0o755)
+
+	out := r.stopped()
+
+	if !exists(filepath.Join(filepath.Dir(r.root), "state", "lift-failed")) {
+		t.Fatalf("the drain was never lifted\n%s", out)
+	}
+	if got := r.ops.told(); len(got) != 2 || !strings.Contains(got[1], "stopped: Homebrew could not upgrade") {
+		t.Errorf("\"Agents\" was told %q", got)
+	}
+}
+
 func TestTheMaintenanceRunRefusesBeforeItTellsAnyone(t *testing.T) {
 	t.Parallel()
 	r := maintained(t)
@@ -626,7 +655,7 @@ func TestTheMaintenanceRunDeploysANewerLabRelease(t *testing.T) {
 		args         []string
 		deploy, said string
 	}{
-		{"the latest is newer", "v0.2.0", nil, "deploy v0.2.0\n", "Lab release: Deploying v0.2.0 over v0.2.0-rc.1"},
+		{"the latest is newer", "v0.2.0", nil, "deploy --if-newer v0.2.0\n", "Lab release: Deploying v0.2.0 over v0.2.0-rc.1"},
 		{"the latest is older", "v0.1.9", nil, "", "the latest is v0.1.9: nothing to Deploy"},
 		{"GitHub does not say", "", nil, "", "the latest one could not be read from GitHub; v0.2.0-rc.1 stays"},
 		{"the owner named a candidate", "v0.1.9", []string{"--deploy", "v0.2.0-rc.2", "--from", "file:///tmp/a-folder"}, "deploy --from file:///tmp/a-folder v0.2.0-rc.2\n", "Lab release: v0.2.0-rc.2 is Deployed; running its set-up"},
@@ -652,6 +681,40 @@ func TestTheMaintenanceRunDeploysANewerLabRelease(t *testing.T) {
 				// The Deploy comes after the services and tools are verified
 				// and before the ports are checked.
 				order(t, calls, "restic snapshots", c.deploy, "ports \n")
+			}
+		})
+	}
+}
+
+// A held release is not the Maintenance run's to take either: with no
+// --deploy it Deploys nothing and says why in the report. The release the
+// owner names is the owner's word, held or not.
+func TestTheMaintenanceRunDoesNotDeployAHeldRelease(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name         string
+		args         []string
+		deploy, said string
+	}{
+		{"the latest is held", nil, "", "Lab release: the latest, v0.2.0, is held since 2026-01-02T03:04:05Z: its Deploy failed its check. v0.2.0-rc.1 stays. To clear the hold: sudo "},
+		{"the owner named it", []string{"--deploy", "v0.2.0"}, "deploy v0.2.0\n", "Lab release: v0.2.0 is Deployed; running its set-up"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := maintained(t)
+			r.hold("v0.2.0", "its Deploy failed its check")
+			r.went(c.args...)
+			r.latest("v0.2.0")
+			os.Remove(r.log)
+
+			out := r.went("--after-restart")
+
+			calls := r.calls()
+			if c.deploy == "" && strings.Contains(calls, "deploy ") || c.deploy != "" && !strings.Contains(calls, c.deploy) {
+				t.Errorf("want the Deploy %q:\n%s", c.deploy, calls)
+			}
+			if !strings.Contains(r.report(), c.said) {
+				t.Errorf("the report lacks %q:\n%s", c.said, out)
 			}
 		})
 	}
