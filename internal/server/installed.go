@@ -249,9 +249,8 @@ func refusedOnVolunteers(what, mac string) error {
 // validateInstalled refuses everything an installed job can't take. by is
 // who asked, and needs their own Lease on the Mac, a Maintainer too; labd
 // itself (nobody) goes by the holder label of the job.
-func (s *Server) validateInstalled(by Person, v *dev, spec api.JobSpec, d api.Device) (int, error) {
-	if d.IsVolunteer() {
-		err := refusedOnVolunteers("an Installed run", d.Name)
+func (s *Server) validateInstalled(by actor, v *dev, spec api.JobSpec, d api.Device) (int, error) {
+	if err := s.may(by, v, toRunInstalledHere); err != nil {
 		return statusOf(err), err
 	}
 	switch {
@@ -263,11 +262,11 @@ func (s *Server) validateInstalled(by Person, v *dev, spec api.JobSpec, d api.De
 		return 400, errors.New("an installed job boots the installer's own cmdline: --cmdline, --cmdline-base, --cmdline-strip and --verbose-boot are refused")
 	case spec.Baseline || spec.Crash != "" || spec.Publish || len(spec.OMTAllow) > 0:
 		return 400, errors.New("an installed job is not a baseline, crash test or publication, and takes no --omt-allow (exceptions belong to the gate)")
-	case by.Handle != "" && !s.holdsLease(v, by):
-		return 409, fmt.Errorf("an Installed run on %s needs your own Lease on it, a Maintainer's too: `lab lease %s`", d.Name, d.Name)
-	case by.Handle == "" && (d.Lease == nil || d.Lease.Holder != spec.Holder || s.now().After(d.Lease.Expires)):
-		return 409, fmt.Errorf("%s must be leased by the job's holder (%q) for an installed job", d.Name, spec.Holder)
-	case !versionAtLeast(d.Facts.AgentVersion, installedMinAgent):
+	}
+	if err := s.may(by, v, toRunInstalled(spec.Holder, d.Lease)); err != nil {
+		return 409, err
+	}
+	if !versionAtLeast(d.Facts.AgentVersion, installedMinAgent) {
 		return 409, fmt.Errorf("%s runs lab-agent %s; installed jobs need %s or later", d.Name, orStr(d.Facts.AgentVersion, "(unknown)"), installedMinAgent)
 	}
 	// Every test's files are bound to it by name (result.tests[*].files and
@@ -350,9 +349,10 @@ func (r *jobRun) newInstalled() (*installedRun, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := r.s.may(r.s.actorOfJob(r.j), r.v, toRunInstalledHere); err != nil {
+		return nil, err
+	}
 	switch {
-	case r.v.snapshot().IsVolunteer():
-		return nil, refusedOnVolunteers("an Installed run", r.j.Spec.Device)
 	case c.noPreinstall != nil:
 		return nil, c.noPreinstall
 	case c.entry == nil:
@@ -829,12 +829,9 @@ func (s *Server) hFreezeManifest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	by, at := leaser(r), s.now()
-	if !by.isMaintainer() {
-		names := slices.Sorted(maps.Keys(m.Macs))
-		if !slices.ContainsFunc(names, func(name string) bool { return s.leasesMac(by, name) }) {
-			httpErr(w, 403, "an M team member freezes a Release's manifest under their own Lease on one of its Macs (%s): `lab lease <mac>` first", strings.Join(names, ", "))
-			return
-		}
+	if err := s.may(actorOf(r), nil, toFreezeManifest(slices.Sorted(maps.Keys(m.Macs)))); err != nil {
+		httpErr(w, statusOf(err), "%v", err)
+		return
 	}
 	dir := s.frozenDir(release)
 	rel := filepath.Join("expected", m.Kernel.PayloadManifest) // a name Validate passed: it stays under expected/
@@ -996,7 +993,7 @@ func (s *Server) hFreezeEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	by := leaser(r)
-	if err := s.mayFreeze(v, by); err != nil {
+	if err := s.may(actorOf(r), v, toFreeze); err != nil {
 		httpErr(w, statusOf(err), "%v", err)
 		return
 	}
@@ -1111,11 +1108,8 @@ func (s *Server) hPromote(w http.ResponseWriter, r *http.Request) {
 // which says so when the Release is not qualified or its Qualification was
 // revoked. A Volunteer's Mac is never promoted.
 func (s *Server) promotion(ctx context.Context, by Person, release string, req promoteReq) (any, error) {
-	if !by.isMaintainer() {
-		return nil, refuse(403, "Promotion stays with Maintainers")
-	}
-	if v := s.dev(req.Device); v != nil && v.snapshot().IsVolunteer() {
-		return nil, refusedOnVolunteers("a Promotion", req.Device)
+	if err := s.may(actorFor(by), s.dev(req.Device), toPromote); err != nil {
+		return nil, err
 	}
 	j, err := s.store.job(req.Job)
 	if err != nil {

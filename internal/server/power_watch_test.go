@@ -146,7 +146,7 @@ func TestVolunteersMacPowerNeverAlertsAgentsAndDrainingSkipsPerf(t *testing.T) {
 	// Performance scheduler refuses a Lab-owned Mac draining on underpowered AC.
 	setDeviceHealth(o, labMac, draining, true)
 	labMac.mu.Lock()
-	why := labMac.perfIdleLocked(5 * time.Minute)
+	why := labMac.perfIdleLocked(theLab(labPerfRun), 5*time.Minute)
 	labMac.mu.Unlock()
 	if why != "it is losing charge on underpowered AC" {
 		t.Fatalf("perfIdleLocked = %q, want draining refusal", why)

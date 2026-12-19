@@ -254,7 +254,7 @@ func (m *myMacs) empty() bool { return len(m.Cards) == 0 && len(m.Left) == 0 }
 func (s *Server) macCard(v *dev, p Person) macCard {
 	// The Mac as its Volunteer sees it: with what is their own.
 	d := s.view(v)
-	row := s.macRow(v, d, p, s.holdsLease(v, p))
+	row := s.macRow(v, d, p, s.may(actorFor(p), v, toRelease) == nil)
 	c := macCard{Name: d.Name, Page: "/macs/" + url.PathEscape(d.Name), Configuration: row.Configuration, State: row.State, Reason: d.StateReason,
 		Limited: d.Limited, Publishing: d.Publish, Performance: d.Performance, Eligible: d.SnapshotEligible, Topic: s.macTopicURL(d.Enrollment), TopicRefused: d.NoticeTopicRefused, JobNotices: d.JobNotices,
 		Holder: row.Holder, HolderKind: row.HolderKind, HolderClass: row.HolderClass, Until: row.Until,
