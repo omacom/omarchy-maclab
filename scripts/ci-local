@@ -139,6 +139,13 @@ step_installer() {
   fi
   run "installer" env PATH="$gnu$PATH" installer/test.sh
   run "Lab release files" env PATH="$gnu$PATH" release/check.sh
+  # The workflow's release-web job: only macOS on arm64 builds and starts the web.
+  if [[ "$OS-$(uname -m)" == Darwin-arm64 ]]; then
+    run "the web, built for a Lab release" release/web.sh "$LOGS/web"
+    run "Lab release files, the shipped web started" env PATH="$gnu$PATH" LAB_WEB="$LOGS/web" release/check.sh
+  else
+    skip "the Lab release's web, started" "needs macOS on arm64"
+  fi
   run "release smoke against a labd started here, open" away env PATH="$gnu$PATH" release/smoke-local.sh
 }
 

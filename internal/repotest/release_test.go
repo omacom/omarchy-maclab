@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -25,9 +26,10 @@ func TestReleaseWorkflow(t *testing.T) {
 	if strings.Contains(wf, "self-hosted") {
 		t.Error("a self-hosted runner")
 	}
-	// One macOS runner, with a pinned Xcode, builds the reset tool and the
-	// macOS benchmark programs and nothing else; one arm64 Linux runner
-	// builds every other file.
+	// One macOS runner, with a pinned Xcode, builds the reset tool, the
+	// macOS benchmark programs and the web, and nothing else; one arm64
+	// Linux runner builds every other file; and one macOS runner starts
+	// the shipped web, which the Linux runners cannot.
 	mac, rest, ok := strings.Cut(wf, "\n  build:\n")
 	if !ok || !strings.Contains(mac, "\n  macos:\n") {
 		t.Fatal("no macos job before the build job")
@@ -43,21 +45,44 @@ func TestReleaseWorkflow(t *testing.T) {
 		`release/reset-tool.sh "$RUNNER_TEMP/reset-tool"`,
 		`release/bench.sh darwin "$RUNNER_TEMP/bench/darwin-arm64"`,
 		`tar -cf "$RUNNER_TEMP/bench-darwin.tar" -C "$RUNNER_TEMP/bench" darwin-arm64`,
+		`release/web.sh "$RUNNER_TEMP/web"`,
+		`tar -cf "$RUNNER_TEMP/web.tar" -C "$RUNNER_TEMP" web`,
 	}; strings.Join(steps, "\n") != strings.Join(want, "\n") {
-		t.Errorf("the macOS runner runs %q, want %q: the reset tool and the benchmark programs alone", steps, want)
+		t.Errorf("the macOS runner runs %q, want %q: the reset tool, the benchmark programs and the web alone", steps, want)
 	}
 	xcode := regexp.MustCompile(`(?m)^      DEVELOPER_DIR: /Applications/Xcode_(\d+\.\d+(?:\.\d+)?)\.app/Contents/Developer\n      BENCH_XCODE: Xcode (\S+)$`).FindStringSubmatch(mac)
 	if xcode == nil || xcode[1] != xcode[2] {
 		t.Errorf("the macOS runner doesn't pin one Xcode and check it is the one: %q", xcode)
 	}
-	for _, s := range []string{"setup-go", "setup-python", "release/build.sh", "make ", "brew ", "secrets."} {
+	for _, s := range []string{"setup-go", "setup-python", "setup-node", "npm ", "release/build.sh", "make ", "brew ", "secrets."} {
 		if strings.Contains(mac, s) {
-			t.Errorf("the macos job has %q: the macOS runner builds only the reset tool and the benchmark programs", s)
+			t.Errorf("the macos job has %q: the macOS runner builds only the reset tool, the benchmark programs and the web, the web with the Node and Corepack release/node-pin pins", s)
 		}
 	}
-	for _, m := range regexp.MustCompile(`runs-on: *(.*)`).FindAllStringSubmatch(rest, -1) {
+	linux, web, ok := strings.Cut(rest, "\n  web:\n")
+	if !ok {
+		t.Fatal("no web job after the build job")
+	}
+	web, _, _ = strings.Cut(web, "\n  publish:\n")
+	for _, m := range regexp.MustCompile(`runs-on: *(.*)`).FindAllStringSubmatch(linux, -1) {
 		if m[1] != "ubuntu-24.04-arm" {
 			t.Errorf("runs-on %s: one arm64 Linux runner builds every file but the macOS ones", m[1])
+		}
+	}
+	for _, s := range []string{
+		"    needs: build\n",
+		"    runs-on: macos-15\n",
+		"          name: lab-release\n",
+		`tar -xpzf "$RUNNER_TEMP/dist/lab-server-darwin-arm64.tar.gz" -C "$RUNNER_TEMP/unpacked" --no-same-owner`,
+		`web_answers "$RUNNER_TEMP/unpacked/lab-server/node/bin/node" "$RUNNER_TEMP/unpacked/lab-server"`,
+	} {
+		if !strings.Contains(web, s) {
+			t.Errorf("the web job lacks %q: it starts the shipped web, from the bundle as Deploy unpacks it", s)
+		}
+	}
+	for _, s := range []string{"secrets.", "release/build.sh", "release/web.sh", "upload-artifact", "setup-"} {
+		if strings.Contains(web, s) {
+			t.Errorf("the web job has %q: it starts what the build job packed, and builds nothing", s)
 		}
 	}
 	if strings.Contains(wf, "LAB_RELEASE_WITHOUT") {
@@ -80,7 +105,10 @@ func TestReleaseWorkflow(t *testing.T) {
 	}
 	for _, s := range []string{
 		"release/check.sh",
-		`LAB_RELEASE="${{ steps.tag.outputs.tag }}" RESET_TOOL="$RUNNER_TEMP/reset-tool/macvdmtool" BENCH_PROGRAMS="$RUNNER_TEMP/bench" release/build.sh`,
+		`LAB_RELEASE="${{ steps.tag.outputs.tag }}" RESET_TOOL="$RUNNER_TEMP/reset-tool/macvdmtool" BENCH_PROGRAMS="$RUNNER_TEMP/bench" LAB_WEB="$RUNNER_TEMP/web" release/build.sh`,
+		"name: web\n",
+		`tar -xf "$RUNNER_TEMP/web.tar" -C "$RUNNER_TEMP"`,
+		"grep -qx \"lab-server/$f\"",
 		"    needs: macos\n",
 		"grep -qx lab-server/bin/macvdmtool",
 		`release/bench.sh linux "$RUNNER_TEMP/bench/linux-arm64"`,
@@ -94,7 +122,7 @@ func TestReleaseWorkflow(t *testing.T) {
 		}
 	}
 	for _, s := range []string{
-		"    needs: build\n",
+		"    needs: [build, web]\n",
 		"    environment: release\n",
 		"secrets.RELEASE_SIGNING_KEY",
 		"release/sign.sh",
@@ -203,5 +231,62 @@ func TestReleaseKeyPins(t *testing.T) {
 		if !strings.Contains(lib, `"`+name+`"`) || !strings.Contains(agent, `"`+name+`"`) {
 			t.Errorf("release/lib.sh and internal/agent/release.go don't both sign as %s", name)
 		}
+	}
+}
+
+// The web rides in the mini's bundle (spec, section 11, "The web rides in the
+// server bundle"): its two builds, as release/lib.sh names them for every
+// script, and the Node they run on, which release/node-pin pins by version
+// and SHA-256 with the Corepack the web is built by. The Node is the one the
+// web is tested on, and the Corepack the one the tests workflow installs.
+func TestTheReleaseCarriesTheWebAndTheNodeItsPinNames(t *testing.T) {
+	top := root(t)
+	cmd := exec.Command("bash", "-c", `. "$1/release/lib.sh" && printf '%s\n' "${RELEASE_WEB_BUILDS[@]}" && pinned node && pinned corepack && node_version && echo "$RELEASE_WEB_BOUND"`, "web", top)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("release/lib.sh: %v\n%s", err, out)
+	}
+	said := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(said) != 6 {
+		t.Fatalf("release/lib.sh says %q", said)
+	}
+	if builds := strings.Join(said[:2], " "); builds != "web web-next" {
+		t.Errorf("the bundle carries the web's builds %q, want web (the root) and web-next (/next)", builds)
+	}
+	node := regexp.MustCompile(`^([0-9a-f]{64}) node-v(\d+\.\d+\.\d+)-darwin-arm64\.tar\.gz$`).FindStringSubmatch(said[2])
+	if node == nil {
+		t.Fatalf("release/node-pin pins %q, want the SHA-256 of one Node for macOS on arm64", said[2])
+	}
+	if tested := strings.TrimSpace(read(t, top, "web/.node-version")); node[2] != tested || said[4] != "v"+tested {
+		t.Errorf("release/node-pin pins Node %s (%s) and the web is tested on %s", node[2], said[4], tested)
+	}
+	corepack := regexp.MustCompile(`^([0-9a-f]{64}) corepack-(\d+\.\d+\.\d+)\.tgz$`).FindStringSubmatch(said[3])
+	tests := read(t, top, testsWorkflow)
+	if corepack == nil || !strings.Contains(tests, "/corepack/-/corepack-"+corepack[2]+".tgz") || !strings.Contains(tests, `echo "`+corepack[1]+`  $f"`) {
+		t.Errorf("release/node-pin pins Corepack %q, not the one the tests workflow installs", said[3])
+	}
+	if bound, err := strconv.Atoi(said[5]); err != nil || bound <= 0 {
+		t.Errorf("RELEASE_WEB_BOUND is %q", said[5])
+	}
+	for rel, wants := range map[string][]string{
+		"release/web.sh":   {`refused_pin "$1" "$3"`, "deploy --prod", "web_refused", "web_links"},
+		"release/build.sh": {"LAB_WEB", `refused_pin node "$web/$node_file"`, "web_refused", "web_links"},
+		"release/check.sh": {"refused_web", "web_refused", "web_answers", "tree_of"},
+		"release/local.sh": {"release/web.sh", "LAB_WEB"},
+	} {
+		text := read(t, top, rel)
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s lacks %q", rel, want)
+			}
+		}
+	}
+	// Node comes from nodejs.org alone, and only when a release is built:
+	// nothing on the mini fetches or names it.
+	if !strings.Contains(read(t, top, "release/web.sh"), `"https://nodejs.org/dist/$version/$node_file"`) {
+		t.Error("release/web.sh does not fetch the pinned Node from nodejs.org")
+	}
+	if strings.Contains(read(t, top, "scripts/mini/deploy"), "nodejs.org") {
+		t.Error("Deploy fetches Node")
 	}
 }

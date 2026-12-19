@@ -29,6 +29,14 @@
 # agent's own. With no LAB_RELEASE the Go commands say "dev" and the test tool
 # keeps the tree's number.
 #
+# LAB_WEB is the folder release/web.sh made: the Node release/node-pin pins,
+# as nodejs.org serves it, and the web's two builds. The bundle carries
+# node/ (bin/node and its LICENSE), web/ and web-next/ (release/lib.sh). A
+# Node that is not the pinned one, a build that is missing, built for the
+# other's path, holding a development dependency or a link out of itself, or
+# larger than RELEASE_WEB_BOUND, is refused before anything is built.
+# Without it the bundle has no web: the release workflow always gives one.
+#
 # RELEASE_ALLOWED_SIGNERS is the allowed_signers file whose key lab-agent
 # carries (default: release/allowed_signers, the release key).
 #
@@ -90,6 +98,18 @@ if [[ -n $bench ]]; then
     [[ -s $d/BUILD.json ]] || die "BENCH_PROGRAMS: $sys-arm64/$p has no BUILD.json"
     [[ -n "$(find "$d" -maxdepth 1 -type f \( -name 'LICENSE*' -o -name 'COPYING*' \))" ]] || die "BENCH_PROGRAMS: $sys-arm64/$p has no licence"
     [[ -z "$(find "$d" ! -type f ! -type d)" ]] || die "BENCH_PROGRAMS: $sys-arm64/$p holds something that is not a file or a folder"
+  done
+fi
+web="${LAB_WEB:-}"
+if [[ -n $web ]]; then
+  [[ -d $web ]] || die "LAB_WEB ($web) is not a folder"
+  web="$(cd "$web" && pwd)"
+  node_file="$(pinned node | cut -d' ' -f2)"
+  why="$(refused_pin node "$web/$node_file")"
+  [[ -z $why ]] || die "LAB_WEB: $why"
+  for b in "${RELEASE_WEB_BUILDS[@]}"; do
+    why="$(web_refused "$web/$b" "$b")"
+    [[ -z $why ]] || die "LAB_WEB: $why"
   done
 fi
 signers="${RELEASE_ALLOWED_SIGNERS:-$repo/release/allowed_signers}"
@@ -157,6 +177,19 @@ install -D -m 0644 "$repo/internal/terms/terms.txt" "$server/texts/terms.txt"
 (cd "$repo" && bundled_sources | while read -r f; do
   install -D -m "$([[ -x $f ]] && echo 0755 || echo 0644)" "$f" "$server/$f"
 done)
+# The web, and the Node it runs on: readable by all, which the web's own user
+# is, and written by none but the owner.
+if [[ -n $web ]]; then
+  tar -xzf "$web/$node_file" -C "$stage" "${node_file%.tar.gz}/bin/node" "${node_file%.tar.gz}/LICENSE"
+  macho_arm64 "$stage/${node_file%.tar.gz}/bin/node" || die "$node_file holds no program for macOS on arm64"
+  install -D -m 0755 "$stage/${node_file%.tar.gz}/bin/node" "$server/node/bin/node"
+  install -m 0644 "$stage/${node_file%.tar.gz}/LICENSE" "$server/node/LICENSE"
+  cp -R "$web/web" "$web/web-next" "$server/"
+  chmod -R u=rwX,go=rX "$server/web" "$server/web-next"
+  web_links "$server"
+else
+  echo "release/build.sh: no LAB_WEB: this bundle has no web" >&2
+fi
 printf '%s\n' "$epoch" > "$out/.stage/epoch"
 pack "$out/.stage" lab-server "$epoch" > "$out/$RELEASE_BUNDLE"
 runner="$out/.stage/lab-macos-runner"

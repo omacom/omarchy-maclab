@@ -228,6 +228,35 @@ jobs:
       - name: The smoke test against a labd started here, open, then the install line in Preview
         run: release/smoke-local.sh
 
+  release-web:
+    # The web as a Lab release ships it: built by release/web.sh on the Node
+    # release/node-pin pins, packed into the mini's bundle, and started from
+    # the unpacked bundle on its own Node, on a Unix socket. Only macOS runs
+    # the mini's Node; the installer job checks the rest of the release on
+    # Linux, with builds that stand in for the web's.
+    name: The Lab release's web, started on macOS
+    needs: changes
+    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.scripts == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: GNU tar and install, which the release scripts need
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: brew install gnu-tar coreutils
+      - name: The web's two builds, on the pinned Node, with their production dependencies alone
+        run: release/web.sh "$RUNNER_TEMP/web"
+      - name: Every file of a Lab release that carries them, and the shipped web started
+        run: LAB_WEB="$RUNNER_TEMP/web" release/check.sh
+
   catalogue:
     name: Feature catalogue
     runs-on: ubuntu-latest
@@ -317,7 +346,7 @@ jobs:
     # pull request did not need is skipped, and a skip passes.
     name: CI result
     if: always()
-    needs: [changes, go-linux, go-macos, lab-wire, go-scripts, tools, spec, cli, gpu-native, installer, catalogue, schema, import, web]
+    needs: [changes, go-linux, go-macos, lab-wire, go-scripts, tools, spec, cli, gpu-native, installer, release-web, catalogue, schema, import, web]
     runs-on: ubuntu-latest
     steps:
       - env:
