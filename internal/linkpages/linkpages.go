@@ -13,8 +13,9 @@ import (
 )
 
 // style is the pages' one style: the colours, type and spacing of the lab's
-// design, with the fonts the system has. It holds no comment, which the
-// template would take out, and its digest is the one the pages allow.
+// design (docs/design/DESIGN.md), with the fonts the system has. It holds no
+// comment, which the template would take out, and its digest is the one the
+// pages allow.
 const style = `
 html{color-scheme:dark}
 body{margin:0;background:#09090B;color:#D4D4D8;font:400 14px/24px Geist,ui-sans-serif,system-ui,sans-serif}
