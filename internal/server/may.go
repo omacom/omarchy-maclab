@@ -91,6 +91,8 @@ type act struct {
 	lease  *api.Lease
 	force  bool
 	mine   bool
+	// proving is that a reset is a Proving reset.
+	proving bool
 	// why is what a job needs Access level Full for; build that an upload
 	// is a build's input; macs the Macs of a Release's manifest.
 	why   string
@@ -182,7 +184,10 @@ var (
 	// toReset is a Hard reset, toProve a Proving reset before its port is
 	// read.
 	toReset = act{kind: resetAct}
-	toProve = act{kind: proveAct}
+	// toProvingReset is a Proving reset once its port is known: the reset's
+	// rule, without its Needs hands exception, which is a Hard reset's.
+	toProvingReset = act{kind: resetAct, proving: true}
+	toProve        = act{kind: proveAct}
 	// toWatch is the Mac's live screen and journal; toStreamLive what the
 	// stream carries of them; toSeeScreens its kept screens.
 	toWatch      = act{kind: watchAct}
@@ -428,6 +433,12 @@ func (s *Server) may(who actor, v *dev, a act) error {
 			}
 			return nil
 		}
+		if spec := a.job.Spec; spec.InstalledManifest != "" || spec.RecoveryMode != "" || spec.RecoveryTransaction != "" {
+			// These ask everyone for their own Lease, Admin too.
+			if l := v.liveLeaseLocked(); l == nil || !leaseIsOf(l, who.Person) {
+				return errNoLease
+			}
+		}
 		return s.fenceLocked(v, who.Person, fenceJobs, nil)
 	case proveAct:
 		if !who.isMaintainer() {
@@ -600,6 +611,12 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 		if err := s.fenceLocked(v, who.Person, fenceJobs, nil); err != nil {
 			return err
 		}
+		if spec := a.spec; spec.RecoveryMode != "" || spec.RecoveryTransaction != "" {
+			// Recovery mode asks everyone for their own Lease, Admin too.
+			if l := v.liveLeaseLocked(); l == nil || !leaseIsOf(l, who.Person) {
+				return refuse(409, "%s on %s needs your own Lease on it, Admin's too: `lab lease %s`", recoveryModeAct, v.d.Name, v.d.Name)
+			}
+		}
 		if who.isMaintainer() {
 			return nil
 		}
@@ -646,7 +663,7 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 		}
 		// A Maintainer asks for the Hard reset of a Mac in Needs hands
 		// that nobody holds; Admin's goes by the fence, and is told.
-		if v.d.State == api.StateNeedsHands && v.liveLeaseLocked() == nil && who.isMaintainer() && !who.Admin && !who.Blocked {
+		if !a.proving && v.d.State == api.StateNeedsHands && v.liveLeaseLocked() == nil && who.isMaintainer() && !who.Admin && !who.Blocked {
 			return nil
 		}
 		return s.fenceLocked(v, who.Person, fenceReset, a.unleased)
@@ -736,6 +753,18 @@ type watchedMacs struct {
 	at map[string]time.Time
 }
 
+// forget ends every Admin's watch of mac: a Lease taken on it comes between
+// one watch and the next, which is told again.
+func (w *watchedMacs) forget(mac string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for key := range w.at {
+		if strings.HasSuffix(key, " "+mac) {
+			delete(w.at, key)
+		}
+	}
+}
+
 // watchedWithoutALease tells the Lab group that Admin watches mac without
 // a Lease, as a screenshot, the journal or the stream's live views: once as
 // the watch begins, and not again while that Admin watched that Mac within
@@ -766,7 +795,7 @@ func (s *Server) startsLocked(who actor, v *dev, j *api.Job) error {
 	switch l := v.liveLeaseLocked(); {
 	case l != nil && leaseIsOf(l, who.Person) && l.Extended:
 		return refuse(409, "%s, and submit the job again", extendedOnly(l, name, fenceJobs.what))
-	case l != nil && leaseIsOf(l, who.Person), l == nil && who.Admin && !who.Blocked:
+	case l != nil && leaseIsOf(l, who.Person), l == nil && who.Admin && !who.Blocked && j.WithoutLease:
 		return nil
 	case who.OnMTeam():
 		return refuse(409, "@%s holds no Lease on %s: take one (`lab lease %s`) and submit the job again", j.Maintainer, name, name)
@@ -823,6 +852,8 @@ func (s *Server) fenceLocked(v *dev, p Person, f fenced, unleased *bool) error {
 		return needsLease{refuse(409, "%s is leased by %s %s; its holder does that, or a Maintainer ends the Lease first (`lab release %s --force`)", name, l.Who(), until(l), name)}
 	case p.Admin && v.d.IsVolunteer() && v.openUntilLocked().IsZero():
 		return refuse(409, "%s's Availability window is closed: Admin acts on a Volunteer's Mac only inside it", name)
+	case p.Admin && v.termsWait:
+		return refuse(409, "%s", termsWaitingLine(name))
 	case p.Admin:
 		note(unleased)
 		return nil

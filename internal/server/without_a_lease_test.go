@@ -135,6 +135,13 @@ func TestWatchingAMacNeedsItsLeaseAndAdminsWatchIsToldOnce(t *testing.T) {
 		t.Fatalf("the Lease holder watching: %v", got)
 	}
 	l.wantUnleasedLines("the Lease holder's watch", "hedy is watching sim-mac without a Lease.")
+
+	// A Lease came between: Admin's next watch is a new one.
+	l.giveBack()
+	if got := watch(admin.Token); got[0] != http.StatusOK || got[1] != http.StatusOK {
+		t.Fatalf("Admin watching the free Mac again: %v", got)
+	}
+	l.wantUnleasedLines("Admin's watch after a Lease", "hedy is watching sim-mac without a Lease.", "hedy is watching sim-mac without a Lease.")
 }
 
 // Admin is bound as everyone is: never under another person's Lease, and on
@@ -178,10 +185,11 @@ func TestTheFirstBaselineOfALabOwnedMacIsAdmins(t *testing.T) {
 	l.leased()
 }
 
-// labd started on the live data as the old rule left it: a Maintainer's
-// queued job with no Lease is cancelled at its start, saying to take a
-// Lease and submit again; Admin's and the lab's own run.
-func TestALabdStartedOnJobsTakenUnderTheOldRuleCancelsOnlyThoseWithoutALease(t *testing.T) {
+// labd started on the live data as the old rule left it: a person's queued
+// job with no Lease is cancelled at its start, saying to take a Lease and
+// submit again, Admin's too, as none was taken without a Lease under this
+// rule; the lab's own runs.
+func TestALabdStartedOnJobsTakenUnderTheOldRuleCancelsAPersonsWithoutALease(t *testing.T) {
 	l := rolesLab(t, func(c *Config) { c.AliveWindow, c.OfflineAfter = time.Hour, time.Hour })
 	v := l.lrMac("desk-mac", "j313", nil)
 	l.signedIn(ownerID)
@@ -203,22 +211,74 @@ func TestALabdStartedOnJobsTakenUnderTheOldRuleCancelsOnlyThoseWithoutALease(t *
 	queued("j-lab", 0, "")
 
 	again := restartLabd(t, l.s)
-	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		j, _ := again.store.job("j-ravi")
-		if j.State == api.JobDone {
-			if j.Outcome != api.OutcomeCanceled || !strings.Contains(j.Summary, "@ravi holds no Lease on desk-mac: take one (`lab lease desk-mac`) and submit the job again") {
-				t.Fatalf("ravi's job: %s %q", j.Outcome, j.Summary)
+	for id, handle := range map[string]string{"j-ravi": "ravi", "j-owner": "owner"} {
+		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			j, _ := again.store.job(id)
+			if j.State == api.JobDone {
+				if j.Outcome != api.OutcomeCanceled || !strings.Contains(j.Summary, "@"+handle+" holds no Lease on desk-mac: take one (`lab lease desk-mac`) and submit the job again") {
+					t.Fatalf("%s's job: %s %q", handle, j.Outcome, j.Summary)
+				}
+				break
 			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("ravi's job with no Lease is still %s", j.State)
+			if time.Now().After(deadline) {
+				t.Fatalf("%s's job with no Lease is still %s", handle, j.State)
+			}
 		}
 	}
 	time.Sleep(time.Second)
-	for _, id := range []string{"j-owner", "j-lab"} {
-		if j, _ := again.store.job(id); j.State == api.JobDone {
-			t.Errorf("%s ended: %s %q", id, j.Outcome, j.Summary)
-		}
+	if j, _ := again.store.job("j-lab"); j.State == api.JobDone {
+		t.Errorf("the lab's own job ended: %s %q", j.Outcome, j.Summary)
 	}
+}
+
+// Admin's job taken under her own Lease is hers under that Lease: once the
+// Lease is gone it does not start, as a Maintainer's does not.
+func TestAdminsJobTakenUnderHerLeaseDoesNotStartOnceItEnds(t *testing.T) {
+	l := newLab(t, true)
+	l.baseline()
+	admin := l.admin()
+	l.leaseAs(admin, 0)
+	l.sim.Sleep()
+	l.waitDevice(func(api.Device) bool { return !l.s.view(l.s.dev(l.name)).Alive })
+	code, id, body := l.submitAs(admin.Token, api.JobSpec{Kernel: l.artifact("krel=7.2-held behavior=ok")})
+	if code != http.StatusOK {
+		t.Fatalf("Admin's job under her Lease: %d %s", code, body)
+	}
+	v := l.s.dev(l.name)
+	v.mu.Lock()
+	v.d.Lease = nil // ended as a window's end ends it, which leaves queued jobs to their start
+	v.mu.Unlock()
+	l.sim.Wake()
+	l.wantCanceled(id, "@hedy holds no Lease on sim-mac: take one (`lab lease sim-mac`) and submit the job again")
+	l.wantUnleasedLines("a job taken under a Lease")
+}
+
+// A Volunteer's Mac waiting for its Volunteer to accept changed terms takes
+// nothing, from Admin either.
+func TestAdminDoesNotActOnAMacWaitingForTheTerms(t *testing.T) {
+	l, clock, _ := windowLab(t, labConfig{})
+	l.addWindow(weekly(clock.Now().Add(-time.Minute), 6*time.Hour))
+	v := l.s.dev(l.name)
+	v.mu.Lock()
+	v.termsWait = true
+	v.mu.Unlock()
+	if r, body := l.execAs(l.admin(), "id"); r.StatusCode != http.StatusConflict || body != termsWaitingLine(l.name)+"\n" {
+		t.Fatalf("Admin's lab exec on a Mac waiting for the terms: %s %q", r.Status, body)
+	}
+	l.wantUnleasedLines("a refusal")
+}
+
+// The Needs hands exception is a Hard reset's: a Proving reset of a Mac in
+// Needs hands asks the Maintainer's own Lease.
+func TestAProvingResetOfAMacInNeedsHandsAsksTheLease(t *testing.T) {
+	l := sightLab(t, labConfig{})
+	l.baseline()
+	v := l.s.dev(l.name)
+	v.mu.Lock()
+	v.d.State = api.StateNeedsHands
+	v.mu.Unlock()
+	if r, body := l.resetAs(harnessToken, l.name, "left"); r.StatusCode != http.StatusForbidden || !strings.Contains(body, "@ada needs their own Lease on sim-mac for a reset: `lab lease sim-mac`") {
+		t.Fatalf("a Maintainer's Proving reset of a Mac in Needs hands: %s %s", r.Status, body)
+	}
+	l.wantResets("no reset")
 }

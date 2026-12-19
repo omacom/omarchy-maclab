@@ -1208,6 +1208,11 @@ func (s *Server) promotion(ctx context.Context, by Person, release string, req p
 		}
 		return promotionAsked{Confirm: sentence, Warnings: warnings}, nil
 	}
+	// The Lease is asked again as the Promotion is made: the evidence took
+	// time to read.
+	if err := s.may(actorFor(by), v, toPromote); err != nil {
+		return nil, err
+	}
 	line, err := s.promote(ctx, v, release, j, by.Handle, ledger, map[string][]byte{s.omtBaselinePath(req.Device): ob, s.baselinePath(req.Device): dm})
 	if err != nil {
 		return nil, refuse(500, "%v", err)

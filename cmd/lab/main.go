@@ -94,7 +94,8 @@ const usage = `lab: run kernels and tests on the Macs of Omarchy Mac Lab
                                       until published
   lab compare done|publish|show <job> a person is done at the Mac; publish the report; print it
   lab exec <device> <command...>      run a command on a Mac as root, through lab-agent. It needs your own Lease on
-                                      the Mac, a Maintainer's too. The command's text is kept in the Exec record
+                                      the Mac, a Maintainer's too; Admin also runs it on a free Mac, marked so in the
+                                      Exec record and told to the Lab group. The command's text is kept in the Exec record
                                       for 12 months: never put a secret in a command
   lab run <device> [--kernel <file|sha256|build-id|github-url>] [--cmdline ".."] [--cmdline-base known-good|default|"<cmdline>"] [--cmdline-strip "glob .."] [--verbose-boot] [--test boot-health] [--gui-test gui-smoke]
                    [--script t.sh] [--gui-script t.sh] [--boot-timeout 240] [--script-timeout 90m] [--publish] [--omt-allow ids] [--no-wait]
@@ -141,7 +142,7 @@ const usage = `lab: run kernels and tests on the Macs of Omarchy Mac Lab
                                       that nobody holds. Refused for a Mac the lab cannot place, and
                                       for a Volunteer's Mac. A Mac that left (lab-agent uninstall) goes back in first
   lab reset <device> --prove left|middle|right
-                                      a Proving reset (Maintainers, under their own Lease): reset that port of the lab server to place a
+                                      a Proving reset (Maintainers, under their own Lease, and Admin on a free Mac): reset that port of the lab server to place a
                                       Mac the lab has no Sighting of. It counts only if that Mac returns and every
                                       other Mac keeps its boot id
   lab controller add <name> --url https://ADDRESS:PORT --fingerprint SHA256 --token-file FILE
@@ -921,7 +922,7 @@ func dispatch(ctx context.Context, c *client.Client, cmd string, args []string) 
 		return c.Release(ctx, pos[0], *who)
 
 	case "reset":
-		prove := fs.String("prove", "", "a Proving reset of this port of the lab server: left, middle or right, facing its back (Maintainers)")
+		prove := fs.String("prove", "", "a Proving reset of this port of the lab server: left, middle or right, facing its back (Maintainers, under their own Lease, and Admin on a free Mac)")
 		pos := parse(fs, args)
 		if err := need(pos, 1, "lab reset <device> [--prove left|middle|right]"); err != nil {
 			return err
@@ -1597,7 +1598,8 @@ func trunc(s string, n int) string {
 // execUsage is lab exec's help.
 const execUsage = `lab exec <device> [--timeout 120] <command...>
   Runs the command on the Mac as root, through lab-agent. It needs your own Lease on the Mac
-  (lab lease <device>), a Maintainer's too. The command's text, its exit code and how long it ran
+  (lab lease <device>), a Maintainer's too; Admin also runs it on a free Mac, marked so in the
+  Exec record and told to the Lab group. The command's text, its exit code and how long it ran
   are kept in the Exec record for 12 months, and the text shows on the Mac while it runs:
   never put a secret in a command.`
 

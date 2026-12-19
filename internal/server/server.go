@@ -2254,7 +2254,7 @@ func (s *Server) hProve(w http.ResponseWriter, r *http.Request, v *dev, who acto
 		return
 	}
 	unleased := false
-	if err := s.may(who, v, toReset.noting(&unleased)); err != nil {
+	if err := s.may(who, v, toProvingReset.noting(&unleased)); err != nil {
 		httpErr(w, statusOf(err), "%v", err)
 		return
 	}
@@ -2264,7 +2264,8 @@ func (s *Server) hProve(w http.ResponseWriter, r *http.Request, v *dev, who acto
 			s.withoutALease(who, name, "sent "+name+" a Proving reset")
 		}
 	}
-	s.held(w, r, func() (any, error) { return s.prove(v, rid, who.Handle, sent) })
+	still := func() error { return s.may(who, v, toProvingReset) }
+	s.held(w, r, func() (any, error) { return s.prove(v, rid, who.Handle, still, sent) })
 }
 
 func (s *Server) hSubmit(w http.ResponseWriter, r *http.Request) {
@@ -2583,7 +2584,7 @@ func (s *Server) submitLocked(v *dev, by actor, spec api.JobSpec, retryOf string
 		msg = "queued: a retry of job " + retryOf
 	}
 	j := &api.Job{ID: "j" + now.Format("0102-150405") + "-" + randHex(2), Spec: spec, Maintainer: maintainer, AccountID: by.AccountID, DeviceID: d.ID, State: api.JobQueued, Created: now, Updated: now,
-		Events: []api.JobEvent{{Time: now, Msg: msg}}, RetryOf: retryOf,
+		Events: []api.JobEvent{{Time: now, Msg: msg}}, RetryOf: retryOf, WithoutLease: unleased,
 		DeviceAtSubmit: &api.DeviceSnapshot{Family: family(d.Facts), Volunteer: d.Volunteer, OMT: s.omtWanted(d.Device, api.JobSpec{})}}
 	for _, n := range notes {
 		j.Events = append(j.Events, api.JobEvent{Time: now, Msg: n})

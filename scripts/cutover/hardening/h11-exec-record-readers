@@ -1,36 +1,44 @@
 #!/bin/bash
 # Hardening's test 11: an Exec record is seen only by its three kinds of
 # people, and a record past 12 months is deleted (spec section 16, Ready
-# item 8; section 12 "The Exec record").
+# item 8; section 12 "The Exec record"; ADR 0008).
 #
 #   h11-exec-record-readers [--dry-run | --local | --lab] [--mac NAME] [--records DIR]
 #
+# It runs under the saved login of an Admin and needs a Maintainer who is
+# no Admin: through the Lab address it asks for their Lab token and stops
+# without one. On the free Lab-owned Mac that Maintainer is refused lab exec
+# with no Lease, and the Admin's runs, marked in the Exec record as run
+# without a Lease and told to the Lab group in one line.
+#
 # The three are the Maintainers, Admins among them, the person who ran the
 # command and the Mac's Volunteer. Locally a Volunteer's simulated Mac gets
-# two lines, the attempts with no Lease of a Maintainer who is no Admin and
-# of an M team member, and the Exec record is read as each kind of person: a
-# Maintainer and the Volunteer see both, the member their own, another
-# member none; a person with no role, a stranger to the Mac and a
-# signed-out browser are refused. Then a line dated 366 days back
-# is written into labd's database, and labd, started again, deletes it and
-# keeps the rest.
+# two lines, the attempts with no Lease of the Maintainer and of an M team
+# member, and the Exec record is read as each kind of person: a Maintainer
+# and the Volunteer see both, the member their own, another member none; a
+# person with no role, a stranger to the Mac and a signed-out browser are
+# refused. Then a line dated 366 days back is written into labd's database,
+# and labd, started again, deletes it and keeps the rest.
 #
-# Through the Lab address the test reads the record under the saved login,
-# an Admin's, and signed out, and says that the others' rule is
-# shown by the local run; a line past 12 months cannot be made there
-# without writing into the lab's database, so the test reads the oldest
-# line and says how old it is.
+# Through the Lab address the test also reads the record under the saved
+# login and signed out, and says that the others' rule is shown by the
+# local run; a line past 12 months cannot be made there without writing
+# into the lab's database, so it reads the oldest line and says how old.
 set -euo pipefail
 # shellcheck source=scripts/cutover/hardening/lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
-usage() { sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 hd_options "$@"
 no_rest
 
 if [[ $MODE == dry ]]; then
   cat <<PLAN
-$ME: dry run. Through $ADDRESS, under the saved login of an Admin, it would:
+$ME: dry run. Through $ADDRESS, under the saved login of an Admin, with a Lab token of a Maintainer who is no Admin
+(asked for at a prompt that shows nothing), it would:
+  0. see that nobody holds a Lease on $MAC; ask lab exec $MAC as the Maintainer with no Lease, then as the Admin
+     expects: the Maintainer refused, 409, saying \`lab lease $MAC\`; the Admin's command runs, the Exec record
+     marks it run without a Lease, and the Lab group gets one line, "<Admin> ran lab exec on $MAC without a Lease."
   1. ask GET /api/devices/$MAC/execs under the saved login, and signed out
      expects: 200 with the lines, and 401
   2. read the oldest line's time
@@ -49,8 +57,34 @@ fi
 
 begin 11 "the Exec record is seen only by its three kinds of people, and is deleted at 12 months"
 : > "$WORK/out.session"
+
+# unleased_exec: on the free Lab-owned $MAC a Maintainer who is no Admin is
+# refused lab exec with no Lease, and the Admin's runs: the Exec record marks
+# it run without a Lease and the Lab group gets its one line.
+unleased_exec() {
+  local tag
+  tag="h11-$(nonce)"
+  "$LAB_CMD" status "$MAC" > "$WORK/mac.out" 2>&1 || give_up "lab status $MAC: $(plain "$WORK/mac.out")"
+  ! grep -q '^  lease:' "$WORK/mac.out" || stopped "somebody holds a Lease on $MAC now: run this when $MAC is free"
+  ask m-free --token-file "$WORK/maint.token" --json "{\"command\":\"echo $tag-maint\"}" POST "/api/devices/$MAC/exec"
+  answered m-free 409 "\`lab lease $MAC\`" || give_up "a Maintainer's lab exec on $MAC with no Lease: $(status_of m-free) $(said_of m-free)"
+  rec "@$MAINT, a Maintainer, asked lab exec on $MAC with no Lease: $(status_of m-free), $(said_of m-free)"
+  "$LAB_CMD" exec "$MAC" "echo $tag-admin" > "$WORK/admin.out" 2>&1 || give_up "the Admin's lab exec on a free $MAC: $(plain "$WORK/admin.out")"
+  grep -q "$tag-admin" "$WORK/admin.out" || give_up "the Admin's lab exec on a free $MAC did not run: $(plain "$WORK/admin.out")"
+  rec "@$ADMIN, an Admin, ran lab exec on $MAC with no Lease"
+  told_lab_group "$ADMIN ran lab exec on $MAC without a Lease." "the Admin's lab exec without a Lease"
+  ask own-execs --rows handle,command,state,without_lease,why GET "/api/devices/$MAC/execs"
+  [[ "$(status_of own-execs)" == 200 ]] || give_up "the Exec record of $MAC: $(status_of own-execs) $(said_of own-execs)"
+  rows own-execs | grep "$tag" > "$WORK/own-lines" || true
+  grep -q "^$MAINT|echo $tag-maint|refused||.*Lease" "$WORK/own-lines" || give_up "the Maintainer's refused attempt is not in the Exec record with why: $(tr '\n' ';' < "$WORK/own-lines")"
+  grep -q "^$ADMIN|echo $tag-admin|ran|true|" "$WORK/own-lines" || give_up "the Admin's command is not in the Exec record as run without a Lease: $(tr '\n' ';' < "$WORK/own-lines")"
+  while IFS= read -r line; do rec "Exec record: $line"; done < "$WORK/own-lines"
+}
+
 if ! playing; then
   admin_login
+  maintainer
+  unleased_exec
   ask owner-reads --rows time,handle,command,state GET "/api/devices/$MAC/execs"
   [[ "$(status_of owner-reads)" == 200 ]] || give_up "the owner reading the Exec record of $MAC: $(status_of owner-reads) $(said_of owner-reads)"
   rec "@$ADMIN, an Admin, reads the Exec record of $MAC: $(rows owner-reads | wc -l | tr -d ' ') lines"
@@ -68,8 +102,10 @@ if ! playing; then
 fi
 
 people
+admin_login
 maintainer
 local_mac "$MAC"
+unleased_exec
 volunteers=loaner
 volunteer_mac "$volunteers"
 token_for member h11-member

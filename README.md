@@ -960,8 +960,8 @@ minutes. Once GitHub says it is you, labd asks the Mac's lab-agent to sign
 a challenge with the Machine key of its desktop user, the one
 `lab test` signs reports with, and signs that key in as you. Nothing is
 typed at the Mac and no token reaches it. A Lab-owned Mac is signed in by
-any Maintainer at any time, a Volunteer's Mac by its Volunteer alone,
-whatever its window. The People record and "Agents" get one line each. A
+a Maintainer under their own Lease or by Admin on a free Mac, a Volunteer's
+Mac by its Volunteer alone, whatever its window. The People record and "Agents" get one line each. A
 Mac that is offline or does not answer within 20 seconds changes nothing.
 `lab test --sign-in` at the Mac still works, for a Mac no lab-agent runs on.
 

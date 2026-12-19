@@ -263,6 +263,7 @@ func (s *Server) takeLease(v *dev, p Person, holder string, ttl time.Duration) (
 	} else {
 		s.recordLease(name, id, &taken, api.LeaseTaken, p, "")
 		s.labGroup.LeaseTaken(p.Handle, name, taken.Expires)
+		s.watched.forget(name)
 	}
 	taken.Warning = found.warning
 	return taken, nil

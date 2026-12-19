@@ -74,7 +74,9 @@ func (s *Server) hExec(w http.ResponseWriter, r *http.Request) {
 	// Writing the line took time, and the Lease is asked for a last time in
 	// the moment the command is queued: the Mac's agent takes nothing that
 	// was queued after the Lease ended, ran out under its job, or the
-	// session was cut. sendIf asks it holding v.mu.
+	// session was cut. sendIf asks it holding v.mu, and again as the Mac
+	// is handed the command, when Admin's without a Lease is told.
+	asked := 0
 	stillLeased := func() error {
 		switch err := s.mayLocked(who, v, toSendExec(session != r)); {
 		case r.Context().Err() != nil:
@@ -86,7 +88,7 @@ func (s *Server) hExec(w http.ResponseWriter, r *http.Request) {
 		case err != nil || session.Context().Err() != nil:
 			return errNotSent{ended()}
 		}
-		if unleased {
+		if asked++; unleased && asked == 2 {
 			s.withoutALease(who, v.d.Name, "ran lab exec on "+v.d.Name)
 		}
 		return nil

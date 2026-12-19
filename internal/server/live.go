@@ -261,6 +261,12 @@ func (s *Server) hScreenshot(w http.ResponseWriter, r *http.Request) {
 	}
 	v.shotMu.Lock()
 	defer v.shotMu.Unlock()
+	// Asked again once the capture is this request's: the Mac may have
+	// been taken meanwhile.
+	if err := s.may(who, v, toWatch); err != nil {
+		httpErr(w, 409, "%v", err)
+		return
+	}
 	v.mu.Lock()
 	fresh := s.since(v.screenAt) < 1500*time.Millisecond
 	alive := v.aliveLocked()
@@ -358,9 +364,13 @@ func (s *Server) hLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The Mac may take up to 45 s to answer: a person a Maintainer unlinked
-	// meanwhile doesn't get its journal.
+	// meanwhile doesn't get its journal, nor one the Mac was taken from.
 	if !s.sees(callerOf(r), r.PathValue("name")) {
 		httpErr(w, 404, "no device %q", r.PathValue("name"))
+		return
+	}
+	if err := s.may(who, v, toWatch); err != nil {
+		httpErr(w, 409, "%v", err)
 		return
 	}
 	if unleased {

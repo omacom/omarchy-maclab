@@ -23,7 +23,7 @@ Each tool is the lab command of its name: lab_status is "lab status", lab_instal
 Flow: lab_status -> lab_lease -> lab_run with source=<GitHub URL> (or a kernel artifact path) -> lab_wait until done -> read lab_job and lab_logs.
 Each job stages the kernel beside the known-good one, boots it exactly once, runs the tests, collects logs, and puts the Mac back on its known-good kernel.
 If a Mac crashes or hangs, the lab recovers it (panic reboot, watchdog, a Hard reset of a Lab-owned Mac) or tells a person exactly what to press; a Mac in state needs_hands is waiting for a person, so do not retry, tell the user.
-Kernels are best given as source: a GitHub branch, commit or pull request URL. The lab builds it on its Builder with the target Mac's own config and reuses identical builds. Use lab_exec instead of ssh to run commands on a Mac: it needs your own Lease, and its text is kept for 12 months, so never put a secret in a command.
+Kernels are best given as source: a GitHub branch, commit or pull request URL. The lab builds it on its Builder with the target Mac's own config and reuses identical builds. Use lab_exec instead of ssh to run commands on a Mac: it needs your own Lease (Admin may also act on a free Mac without one), and its text is kept for 12 months, so never put a secret in a command.
 A tool never answers with a token: lab_enroll and lab_builder_add write theirs into a file the person names. Logging in is the person's: there is no tool for it.`
 
 func serveMCP(ctx context.Context) error {
@@ -204,7 +204,7 @@ func newMCP(c *client.Client) *mcp.Server {
 		Publish           bool          `json:"publish,omitempty" jsonschema:"publish the run's omarchy-m-test report on the lab, as asked by you; only a Known-good run qualifies, never a test kernel"`
 		WaitSec           int           `json:"wait_sec,omitempty" jsonschema:"wait up to this long for the result (max 900); 0 returns once queued"`
 	}
-	mcp.AddTool(s, &mcp.Tool{Name: "lab_run", Description: "Boot a kernel on a Mac once and run tests. Give source (a GitHub URL) to build it first, or a kernel artifact. Returns the job; use lab_wait for the result. It needs your own Lease on the Mac first (lab_lease), a Maintainer's too, and is asked again when the job starts: a job that starts without it is canceled. An Installed run is refused on a Volunteer's Mac."},
+	mcp.AddTool(s, &mcp.Tool{Name: "lab_run", Description: "Boot a kernel on a Mac once and run tests. Give source (a GitHub URL) to build it first, or a kernel artifact. Returns the job; use lab_wait for the result. It needs your own Lease on the Mac first (lab_lease), a Maintainer's too (Admin may also run one on a free Mac), and is asked again when the job starts: a job that starts without it is canceled. An Installed run is refused on a Volunteer's Mac."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, a runArg) (*mcp.CallToolResult, any, error) {
 			spec := api.JobSpec{Device: a.Device, Kernel: a.KernelSHA256, Source: a.Source, Cmdline: a.Cmdline, BootTimeoutSec: a.BootTimeoutSec, Holder: who, Publish: a.Publish, OMTAllow: a.OMTAllow,
 				CmdlineBase: a.CmdlineBase, CmdlineStrip: a.CmdlineStrip, VerboseBoot: a.VerboseBoot, InstalledManifest: a.InstalledManifest, Mesa: a.Mesa}
@@ -534,7 +534,7 @@ func newMCP(c *client.Client) *mcp.Server {
 		Command    string `json:"command" jsonschema:"shell command, run as root with bash -c"`
 		TimeoutSec int    `json:"timeout_sec,omitempty"`
 	}
-	mcp.AddTool(s, &mcp.Tool{Name: "lab_exec", Description: "Run a shell command on a Mac as root, through lab-agent, and get stdout, stderr and the exit code. Use this instead of ssh. It needs your own Lease on the Mac (lab_lease), a Maintainer's too. The command's text is kept in the Exec record for 12 months: never put a secret in a command."},
+	mcp.AddTool(s, &mcp.Tool{Name: "lab_exec", Description: "Run a shell command on a Mac as root, through lab-agent, and get stdout, stderr and the exit code. Use this instead of ssh. It needs your own Lease on the Mac (lab_lease), a Maintainer's too; Admin also runs it on a free Mac, marked so in the Exec record and told to the Lab group. The command's text is kept in the Exec record for 12 months: never put a secret in a command."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, a execArg) (*mcp.CallToolResult, any, error) {
 			r, err := c.Exec(ctx, a.Device, api.ExecArgs{Command: a.Command, TimeoutSec: a.TimeoutSec})
 			return text(r), nil, err
@@ -674,7 +674,7 @@ func newMCP(c *client.Client) *mcp.Server {
 		JobID   string `json:"job_id" jsonschema:"that Mac's own passed Installed run of the Release"`
 		Confirm bool   `json:"confirm,omitempty" jsonschema:"true goes on: after the person read what a first call answered and said yes, or in one call when they already said yes to exactly this, as lab's --yes"`
 	}
-	mcp.AddTool(s, &mcp.Tool{Name: "lab_installed_promote", Description: "Promotion (Maintainers, under their own Lease): make a Mac's passed Installed run its references and known-good, the lab's and the agent's. Refused on a Volunteer's Mac. Without confirm the lab only answers with what it is about to do and its warnings, for the person to read." + fmt.Sprintf(oneCall, "promote")},
+	mcp.AddTool(s, &mcp.Tool{Name: "lab_installed_promote", Description: "Promotion (Maintainers, under their own Lease, and Admin on a free Mac): make a Mac's passed Installed run its references and known-good, the lab's and the agent's. Refused on a Volunteer's Mac. Without confirm the lab only answers with what it is about to do and its warnings, for the person to read." + fmt.Sprintf(oneCall, "promote")},
 		func(ctx context.Context, _ *mcp.CallToolRequest, a promoteArg) (*mcp.CallToolResult, any, error) {
 			ask := map[string]any{"device": a.Device, "job": a.JobID}
 			var asked struct {

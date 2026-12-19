@@ -1009,7 +1009,7 @@ func TestARetirementDuringAWaitingProvingResetSendsNoReset(t *testing.T) {
 	<-probing
 	v := l.s.dev("m2-max")
 	proved := make(chan error, 1)
-	go func() { _, err := l.s.prove(v, portMiddle, harnessMaintainer, nil); proved <- err }()
+	go func() { _, err := l.s.prove(v, portMiddle, harnessMaintainer, nil, nil); proved <- err }()
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
 		l.oob.mu.Lock()
 		asked := l.oob.resetsAsked
@@ -1071,7 +1071,7 @@ func TestAJobQueuedWhileAProvingResetReadsThePortsWaitsForIt(t *testing.T) {
 	})
 	v := l.s.dev("m2-max")
 	proved := make(chan error, 1)
-	go func() { _, err := l.s.prove(v, portMiddle, harnessMaintainer, nil); proved <- err }()
+	go func() { _, err := l.s.prove(v, portMiddle, harnessMaintainer, nil, nil); proved <- err }()
 	select {
 	case <-reached:
 	case <-time.After(10 * time.Second):

@@ -166,7 +166,7 @@ a baseline | a Volunteer's Mac | M team member | another's Lease | 403 @grace ne
 a baseline | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this is for the M team and Maintainers
 a baseline | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
 a baseline | a Volunteer's Mac | the lab itself | any | -
-a job that sets the Mac's recovery policy | a Lab-owned Mac | Admin | free | 200
+a job that sets the Mac's recovery policy | a Lab-owned Mac | Admin | free | 409 recovery mode on MAC needs your own Lease on it, Admin's too: `lab lease MAC`
 a job that sets the Mac's recovery policy | a Lab-owned Mac | Admin | own Lease | 200
 a job that sets the Mac's recovery policy | a Lab-owned Mac | Admin | another's Lease | 409 MAC is leased by joshua until 13:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release MAC --force`)
 a job that sets the Mac's recovery policy | a Lab-owned Mac | Maintainer | free | 403 @ravi needs their own Lease on MAC for jobs: `lab lease MAC`
@@ -177,7 +177,7 @@ a job that sets the Mac's recovery policy | a Lab-owned Mac | M team member | ow
 a job that sets the Mac's recovery policy | a Lab-owned Mac | M team member | another's Lease | 403 @grace needs their own Lease on MAC for jobs: `lab lease MAC` (it is leased by joshua until 13:00:00)
 a job that sets the Mac's recovery policy | a Lab-owned Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
 a job that sets the Mac's recovery policy | a Lab-owned Mac | the lab itself | any | -
-a job that sets the Mac's recovery policy | a Volunteer's Mac | Admin | free | 200
+a job that sets the Mac's recovery policy | a Volunteer's Mac | Admin | free | 409 recovery mode on MAC needs your own Lease on it, Admin's too: `lab lease MAC`
 a job that sets the Mac's recovery policy | a Volunteer's Mac | Admin | own Lease | 200
 a job that sets the Mac's recovery policy | a Volunteer's Mac | Admin | another's Lease | 409 MAC is leased by joshua until 13:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release MAC --force`)
 a job that sets the Mac's recovery policy | a Volunteer's Mac | Maintainer | free | 403 @ravi needs their own Lease on MAC for jobs: `lab lease MAC`
@@ -539,21 +539,21 @@ a Release's manifest, frozen | a Volunteer's Mac | M team member | another's Lea
 a Release's manifest, frozen | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this is for the M team and Maintainers
 a Release's manifest, frozen | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
 a Release's manifest, frozen | a Volunteer's Mac | the lab itself | any | -
-recovery mode | a Lab-owned Mac | Admin | free | 409 own lease covering transition and idle device required
+recovery mode | a Lab-owned Mac | Admin | free | 409 own lease covering transition and idle device required: `lab lease MAC`
 recovery mode | a Lab-owned Mac | Admin | own Lease | 200
-recovery mode | a Lab-owned Mac | Admin | another's Lease | 409 own lease covering transition and idle device required
-recovery mode | a Lab-owned Mac | Maintainer | free | 409 own lease covering transition and idle device required
+recovery mode | a Lab-owned Mac | Admin | another's Lease | 409 own lease covering transition and idle device required: `lab lease MAC`
+recovery mode | a Lab-owned Mac | Maintainer | free | 409 own lease covering transition and idle device required: `lab lease MAC`
 recovery mode | a Lab-owned Mac | Maintainer | own Lease | 200
-recovery mode | a Lab-owned Mac | Maintainer | another's Lease | 409 own lease covering transition and idle device required
+recovery mode | a Lab-owned Mac | Maintainer | another's Lease | 409 own lease covering transition and idle device required: `lab lease MAC`
 recovery mode | a Lab-owned Mac | M team member | any | 403 @grace is an M team member; this needs a Maintainer
 recovery mode | a Lab-owned Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this needs a Maintainer
 recovery mode | a Lab-owned Mac | the lab itself | any | -
-recovery mode | a Volunteer's Mac | Admin | free | 409 own lease covering transition and idle device required
+recovery mode | a Volunteer's Mac | Admin | free | 409 own lease covering transition and idle device required: `lab lease MAC`
 recovery mode | a Volunteer's Mac | Admin | own Lease | 200
-recovery mode | a Volunteer's Mac | Admin | another's Lease | 409 own lease covering transition and idle device required
-recovery mode | a Volunteer's Mac | Maintainer | free | 409 own lease covering transition and idle device required
+recovery mode | a Volunteer's Mac | Admin | another's Lease | 409 own lease covering transition and idle device required: `lab lease MAC`
+recovery mode | a Volunteer's Mac | Maintainer | free | 409 own lease covering transition and idle device required: `lab lease MAC`
 recovery mode | a Volunteer's Mac | Maintainer | own Lease | 200
-recovery mode | a Volunteer's Mac | Maintainer | another's Lease | 409 own lease covering transition and idle device required
+recovery mode | a Volunteer's Mac | Maintainer | another's Lease | 409 own lease covering transition and idle device required: `lab lease MAC`
 recovery mode | a Volunteer's Mac | M team member | any | 403 @grace is an M team member; this needs a Maintainer
 recovery mode | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this needs a Maintainer
 recovery mode | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this needs a Maintainer

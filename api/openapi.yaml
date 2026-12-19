@@ -2440,6 +2440,8 @@ components:
           type: integer
         under_lease:
           type: boolean
+        without_lease:
+          type: boolean
         device_id:
           type: string
         retry_of:
