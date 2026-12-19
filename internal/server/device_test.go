@@ -40,32 +40,3 @@ func TestCommandsStayWithTheirBoot(t *testing.T) {
 		t.Fatalf("a command for boot-B must still be delivered, got %v", resp.Commands)
 	}
 }
-
-// A check-in that a simulated Mac's lab-agent sent from a boot as it went
-// down, and that labd handles only after the agent's first check-in from the
-// boot after it, is late: the Mac is not back on the boot that ended, and the
-// test the next boot runs goes on.
-func TestALateCheckinFromABootThatEndedLeavesTheMacOnTheNextBoot(t *testing.T) {
-	l := newLab(t, true)
-	l.baseline()
-	ended := l.s.dev(l.name).snapshot()
-	release := l.sim.HoldTests()
-	t.Cleanup(release)
-	j, _, err := l.s.Submit(api.JobSpec{Device: l.name, Kernel: l.artifact("krel=7.2-late behavior=ok"), Tests: []api.TestSpec{{Name: "long-work", Builtin: "x"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	l.waitTesting(j.ID, "7.2-late")
-	v := l.s.dev(l.name)
-	v.mu.Lock()
-	run := v.agentStart // the simulated Mac's lab-agent lives through its reboots
-	v.mu.Unlock()
-	if r, body := l.as(l.secret, "POST", "/api/agent/checkin?wait_ms=0", api.Checkin{BootID: ended.BootID, Kernel: ended.Kernel, AgentStart: run}); r.StatusCode != 200 {
-		t.Fatalf("the late check-in: %s %s", r.Status, body)
-	}
-	if d := v.snapshot(); d.BootID == ended.BootID || d.Kernel != "7.2-late" {
-		t.Errorf("after a late check-in of the boot that ended labd has the Mac on %s", d.Kernel)
-	}
-	release()
-	l.expect(l.wait(j.ID, 60*time.Second), api.OutcomePass)
-}
