@@ -3673,9 +3673,13 @@ x-lab-pages:
     access: Anyone
     note: "labd keeps it: the one browser page it still serves."
     page: ""
+  - route: "POST /reports/{id}/deletion"
+    access: Anyone
+    note: "labd keeps it: the deletion page's confirmation."
+    page: ""
   - route: "POST /reports/{id}"
     access: Anyone
-    note: "labd keeps it, with the deletion page."
+    note: "The confirmation as a deletion page opened before sent it: labd takes it for as long as the report's address is its own to answer."
     page: ""
   - route: "POST /reports/{id}/hide"
     access: Maintainers

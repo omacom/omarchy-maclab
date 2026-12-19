@@ -22,7 +22,7 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/contract"
 	"github.com/omacom/omarchy-maclab/internal/reports"
-	"github.com/omacom/omarchy-maclab/internal/web"
+	"github.com/omacom/omarchy-maclab/internal/roles"
 )
 
 var update = flag.Bool("update", false, "write api/openapi.yaml again from labd")
@@ -157,9 +157,9 @@ func whatLabdSays(t *testing.T) labdSays {
 }
 
 // kindsFrom are the kinds of viewer from one on, in the order of their rank.
-func kindsFrom(from web.Kind) []string {
+func kindsFrom(from roles.Kind) []string {
 	var kinds []string
-	for _, k := range web.Kinds[from:] {
+	for _, k := range roles.Kinds[from:] {
 		kinds = append(kinds, k.String())
 	}
 	return kinds
@@ -170,13 +170,13 @@ func kindsFrom(from web.Kind) []string {
 func viewersOf(r reach) []string {
 	switch r {
 	case anyone:
-		return kindsFrom(web.SignedOut)
+		return kindsFrom(roles.SignedOut)
 	case scoped, macNamed, jobNamed:
-		return kindsFrom(web.External)
+		return kindsFrom(roles.External)
 	case team, teamBuilds:
-		return kindsFrom(web.MTeam)
+		return kindsFrom(roles.MTeam)
 	case maintainers:
-		return kindsFrom(web.Maintainer)
+		return kindsFrom(roles.Maintainer)
 	}
 	return nil
 }
@@ -188,9 +188,9 @@ var accessWords = map[string]string{
 	"000111": "MTeamUp", "000011": "Maintainers", "000001": "Admins",
 }
 
-func accessWord(who web.Access) string {
+func accessWord(who roles.Access) string {
 	var in strings.Builder
-	for _, k := range web.Kinds {
+	for _, k := range roles.Kinds {
 		in.WriteString(map[bool]string{true: "1", false: "0"}[who.Allows(k)])
 	}
 	return accessWords[in.String()]
@@ -281,7 +281,7 @@ func (l labdSays) write() (*written, error) {
 			"version", "1",
 			"description", "Every route of labd that the lab's web calls, with what it takes and what it answers. It is written from labd and held to it by a test: change labd, then write this file again with `"+writeItAgain+"`. Each route says which kinds of viewer may call it (x-lab-viewers), with which credential (x-lab-credential), and whether the web's read relay passes it on for a browser (x-lab-relay). The shapes are those of labd's Go types. A body's shape is what labd reads: a required member is one that `lab` always sends, labd reads a missing one as empty, and it may still refuse a value the shape allows, saying why. x-lab-pages is every page route labd serves today, each with who may reach it (access), the routes of this contract that take its place (json), the tickets that bring what those do not give yet (tickets) and the page of the web that takes its place (page), empty until the web has it. What only a browser session reaches today says so (credential): what takes its place is called with a Web pass and never a Lab token, but for the routes it names under either.",
 		),
-		"x-lab-viewers", contract.Flow(kindsFrom(web.SignedOut)...),
+		"x-lab-viewers", contract.Flow(kindsFrom(roles.SignedOut)...),
 		"x-lab-credentials", means,
 		"tags", tags,
 		"paths", paths,
