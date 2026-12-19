@@ -1070,6 +1070,21 @@ type promoteReq struct {
 	Confirm bool   `json:"confirm,omitempty"`
 }
 
+// promotionAsked and promotionDone are a Promotion's two answers: the
+// sentence to confirm, and what was promoted.
+type promotionAsked struct {
+	Confirm  string   `json:"confirm"`
+	Warnings []string `json:"warnings"`
+}
+
+type promotionDone struct {
+	Job       string   `json:"job"`
+	KnownGood string   `json:"known_good"`
+	Log       string   `json:"log"`
+	Promoted  string   `json:"promoted"`
+	Warnings  []string `json:"warnings"`
+}
+
 // hPromote makes an accepted installed run the device's reference and
 // known-good, accepted by the Maintainer whose token asked.
 func (s *Server) hPromote(w http.ResponseWriter, r *http.Request) {
@@ -1092,7 +1107,7 @@ func (s *Server) hPromote(w http.ResponseWriter, r *http.Request) {
 // is confirmed it changes nothing and answers with the sentence to confirm,
 // which says so when the Release is not qualified or its Qualification was
 // revoked. A Volunteer's Mac is never promoted.
-func (s *Server) promotion(ctx context.Context, by Person, release string, req promoteReq) (map[string]any, error) {
+func (s *Server) promotion(ctx context.Context, by Person, release string, req promoteReq) (any, error) {
 	if err := s.may(actorFor(by), s.dev(req.Device), toPromote); err != nil {
 		return nil, err
 	}
@@ -1190,7 +1205,7 @@ func (s *Server) promotion(ctx context.Context, by Person, release string, req p
 		if len(warnings) > 0 {
 			sentence += " Warning: " + strings.Join(warnings, "; ") + "."
 		}
-		return map[string]any{"confirm": sentence, "warnings": warnings}, nil
+		return promotionAsked{Confirm: sentence, Warnings: warnings}, nil
 	}
 	line, err := s.promote(ctx, v, release, j, by.Handle, ledger, map[string][]byte{s.omtBaselinePath(req.Device): ob, s.baselinePath(req.Device): dm})
 	if err != nil {
@@ -1200,7 +1215,7 @@ func (s *Server) promotion(ctx context.Context, by Person, release string, req p
 	if err := s.store.addPromotion(release, d.ID, p); err != nil {
 		s.log.Printf("the Promotion of %s from Release %s by %s is in its ledger but not in the Release's record: %v", d.Name, release, accountOr(by.AccountID, "someone"), err)
 	}
-	return map[string]any{"promoted": req.Device, "job": j.ID, "known_good": j.Result.BootKernel, "log": strings.TrimSpace(line), "warnings": warnings}, nil
+	return promotionDone{Job: j.ID, KnownGood: j.Result.BootKernel, Log: strings.TrimSpace(line), Promoted: req.Device, Warnings: warnings}, nil
 }
 
 // promotionInputs checks that the report and kernel errors a promotion would
