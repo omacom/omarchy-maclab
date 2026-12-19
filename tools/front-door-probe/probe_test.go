@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"flag"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -179,5 +181,55 @@ func TestAnswersCountsWhatTakesAConnection(t *testing.T) {
 	}
 	if strings.Contains(b.String(), "127.0.0.1") {
 		t.Error("answers named an address")
+	}
+}
+
+// labd may close a kept connection just as the stand-in sends a request on
+// it; Go's transport does not send a POST again by itself. The stand-in
+// sends one whose body it holds again, once, as a tunnel that opens a new
+// stream would, and answers 502 only when the second try fails too.
+func TestTheStandInSendsAgainWhatLabdsClosedConnectionLost(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "fdp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	path := filepath.Join(dir, "labd.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dropped atomic.Bool
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if r.Header.Get("X-Drop") != "" && !dropped.Swap(true) {
+			c, _, _ := w.(http.Hijacker).Hijack()
+			c.Close()
+			return
+		}
+		fmt.Fprintf(w, "got %s", b)
+	})}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	ts := standInFor(t, path, time.Minute)
+	post := func(drop string) (int, string) {
+		req, _ := http.NewRequest("POST", ts.URL+"/report", strings.NewReader("a report"))
+		req.Header.Set("X-Drop", drop)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	if code, body := post(""); code != 200 {
+		t.Fatalf("first: %d %s", code, body)
+	}
+	if code, body := post("yes"); code != 200 || body != "got a report" {
+		t.Fatalf("the report on a connection labd closed: %d %s", code, body)
+	}
+	if !dropped.Load() {
+		t.Fatal("no connection was dropped")
 	}
 }

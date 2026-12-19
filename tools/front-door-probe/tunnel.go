@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"os/signal"
 	"strings"
@@ -64,6 +66,29 @@ func page(w http.ResponseWriter, status int, ray, what string) {
 	fmt.Fprintf(w, "<!DOCTYPE html>\n<html><head><title>%s</title></head><body><h1>%s</h1><p>error code: %d</p><p>Ray ID: <code>%s</code></p></body></html>\n", what, what, status, strings.TrimSuffix(ray, "-BNE"))
 }
 
+// heldMax is the largest body the stand-in holds to send it again.
+const heldMax = 1 << 20
+
+// heldBody reads out's body, if it has one of a known length of at most
+// heldMax, so that it can be sent again, and reports whether it can.
+func heldBody(out *http.Request) bool {
+	if out.Body == nil || out.Body == http.NoBody {
+		return true
+	}
+	if out.ContentLength < 0 || out.ContentLength > heldMax {
+		return false
+	}
+	b, err := io.ReadAll(io.LimitReader(out.Body, heldMax))
+	out.Body.Close()
+	out.Body = io.NopCloser(bytes.NewReader(b))
+	if err != nil {
+		return false
+	}
+	out.ContentLength = int64(len(b))
+	out.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(b)), nil }
+	return true
+}
+
 func (t *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	n := t.n.Add(1)
 	ray := newRay()
@@ -100,12 +125,25 @@ func (t *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// a page of its own, afterwards by cutting it.
 	quiet := time.AfterFunc(t.silence, cancel)
 	defer quiet.Stop()
+	again := heldBody(out)
+	var reused bool
+	out = out.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(c httptrace.GotConnInfo) { reused = c.Reused }}))
 	resp, err := t.up.RoundTrip(out)
+	if err != nil && reused && again && ctx.Err() == nil {
+		// labd closed the kept connection under it, and Go's transport sends
+		// no POST again by itself: a new stream to labd is tried, once.
+		fmt.Fprintf(os.Stderr, "front-door-probe: %s %s on a kept connection to labd: %v; sent again\n", r.Method, r.URL.Path, err)
+		if out.GetBody != nil {
+			out.Body, _ = out.GetBody()
+		}
+		resp, err = t.up.RoundTrip(out)
+	}
 	if err != nil {
 		status := http.StatusBadGateway
 		if ctx.Err() != nil && r.Context().Err() == nil {
 			status = 524
 		}
+		fmt.Fprintf(os.Stderr, "front-door-probe: %s %s: %d: %v\n", r.Method, r.URL.Path, status, err)
 		page(w, status, ray, "The origin did not answer")
 		return
 	}
