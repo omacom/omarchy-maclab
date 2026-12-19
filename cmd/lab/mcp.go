@@ -204,7 +204,7 @@ func newMCP(c *client.Client) *mcp.Server {
 		Publish           bool          `json:"publish,omitempty" jsonschema:"publish the run's omarchy-m-test report on the lab, as asked by you; only a Known-good run qualifies, never a test kernel"`
 		WaitSec           int           `json:"wait_sec,omitempty" jsonschema:"wait up to this long for the result (max 900); 0 returns once queued"`
 	}
-	mcp.AddTool(s, &mcp.Tool{Name: "lab_run", Description: "Boot a kernel on a Mac once and run tests. Give source (a GitHub URL) to build it first, or a kernel artifact. Returns the job; use lab_wait for the result. An M team member needs their own Lease on the Mac first (lab_lease), and an Installed run is refused on a Volunteer's Mac."},
+	mcp.AddTool(s, &mcp.Tool{Name: "lab_run", Description: "Boot a kernel on a Mac once and run tests. Give source (a GitHub URL) to build it first, or a kernel artifact. Returns the job; use lab_wait for the result. It needs your own Lease on the Mac first (lab_lease), a Maintainer's too, and is asked again when the job starts: a job that starts without it is canceled. An Installed run is refused on a Volunteer's Mac."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, a runArg) (*mcp.CallToolResult, any, error) {
 			spec := api.JobSpec{Device: a.Device, Kernel: a.KernelSHA256, Source: a.Source, Cmdline: a.Cmdline, BootTimeoutSec: a.BootTimeoutSec, Holder: who, Publish: a.Publish, OMTAllow: a.OMTAllow,
 				CmdlineBase: a.CmdlineBase, CmdlineStrip: a.CmdlineStrip, VerboseBoot: a.VerboseBoot, InstalledManifest: a.InstalledManifest, Mesa: a.Mesa}
@@ -269,7 +269,7 @@ func newMCP(c *client.Client) *mcp.Server {
 		Device  string `json:"device"`
 		WaitSec int    `json:"wait_sec,omitempty"`
 	}
-	mcp.AddTool(s, &mcp.Tool{Name: "lab_baseline", Description: "Baseline a newly enrolled Mac (Maintainers): proves the one-shot boot selects and clears, records baseline dmesg. Required once before other jobs."},
+	mcp.AddTool(s, &mcp.Tool{Name: "lab_baseline", Description: "Baseline a newly enrolled Mac (Maintainers): proves the one-shot boot selects and clears, records baseline dmesg. Required once before other jobs. A Mac with no baseline takes no Lease, so a Lab-owned Mac's first baseline is Admin's."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, a waitDev) (*mcp.CallToolResult, any, error) {
 			return submitAndWait(ctx, c, api.JobSpec{Device: a.Device, Baseline: true, Holder: who}, a.WaitSec, text)
 		})
@@ -419,7 +419,7 @@ func newMCP(c *client.Client) *mcp.Server {
 		Device     string `json:"device"`
 		TTLMinutes int    `json:"ttl_minutes,omitempty" jsonschema:"default 240, the lab's 4 hours; a Maintainer may ask for up to 1440"`
 	}
-	mcp.AddTool(s, &mcp.Tool{Name: "lab_lease", Description: "Take a Lease on a Mac so only your jobs run on it until it ends, 4 hours by default: others' new jobs are refused and their queued ones wait. A job already running finishes first. Calling it again renews the Lease: it ends 4 hours from then. A 409 saying a Mac is leased by someone else means wait for it to end or use another Mac; one naming a Configuration already held means an M team member holds one Mac of each Configuration. A warning in the answer is for the person to read."},
+	mcp.AddTool(s, &mcp.Tool{Name: "lab_lease", Description: "Take a Lease on a Mac so only you act on it until it ends, 4 hours by default. Jobs, lab_exec, lab_reset, Promotion and the Mac's screen and journal need your own Lease, a Maintainer's too; only Admin acts on a free Mac without one. Others are refused while you hold it. A job already running finishes first. Calling it again renews the Lease: it ends 4 hours from then. A 409 saying a Mac is leased by someone else means wait for it to end or use another Mac; one naming a Configuration already held means an M team member holds one Mac of each Configuration. A warning in the answer is for the person to read."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, a leaseArg) (*mcp.CallToolResult, any, error) {
 			l, err := c.Lease(ctx, a.Device, who, time.Duration(max(a.TTLMinutes, 0))*time.Minute)
 			return text(l), nil, err
@@ -438,9 +438,9 @@ func newMCP(c *client.Client) *mcp.Server {
 		})
 	type resetArg struct {
 		Device string `json:"device"`
-		Prove  string `json:"prove,omitempty" jsonschema:"a Proving reset (Maintainers only): reset this port of the lab server, left, middle or right, to place a Mac the lab has no Sighting of. Only when a person asks for it: it restarts whatever Mac is on that port"`
+		Prove  string `json:"prove,omitempty" jsonschema:"a Proving reset (Maintainers only, under their own Lease): reset this port of the lab server, left, middle or right, to place a Mac the lab has no Sighting of. Only when a person asks for it: it restarts whatever Mac is on that port"`
 	}
-	mcp.AddTool(s, &mcp.Tool{Name: "lab_reset", Description: "Hard reset a Lab-owned Mac that is wedged or offline, through its cable to the lab server: a Maintainer, or the holder of a Lease on it. Refused for a Mac the lab cannot place (lab_oob and lab_status say why, under cable) and for a Volunteer's Mac. If the Mac does not return, the lab sends one more and then asks a person. A Mac that left the lab (lab-agent uninstall) goes back in it first."},
+	mcp.AddTool(s, &mcp.Tool{Name: "lab_reset", Description: "Hard reset a Lab-owned Mac that is wedged or offline, through its cable to the lab server: the holder of a Lease on it, or Admin on a free Mac; a Maintainer also for a Mac in needs_hands that nobody holds. Refused for a Mac the lab cannot place (lab_oob and lab_status say why, under cable) and for a Volunteer's Mac. If the Mac does not return, the lab sends one more and then asks a person. A Mac that left the lab (lab-agent uninstall) goes back in it first."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, a resetArg) (*mcp.CallToolResult, any, error) {
 			if a.Prove != "" {
 				p, err := c.ProvingReset(ctx, a.Device, a.Prove)
@@ -573,7 +573,7 @@ func newMCP(c *client.Client) *mcp.Server {
 			sha, err := up.Upload(ctx, a.Path)
 			return text(sha), nil, err
 		})
-	mcp.AddTool(s, &mcp.Tool{Name: "lab_agent_update", Description: "Update a Mac's lab-agent to the lab's now, while the Mac is idle (Maintainers); the Agent rollout does it by itself. Idle is no job running or waiting and no Lease. The Mac checks the new agent's signature itself and refuses an older one; it needs lab-agent 0.10.0 or later, the first that updates itself. A Volunteer's Mac needs lab-agent 0.11.0 or later, and takes only a lab-agent that ran well on Lab-owned Macs, inside its Availability window."},
+	mcp.AddTool(s, &mcp.Tool{Name: "lab_agent_update", Description: "Update a Mac's lab-agent to the lab's now, while the Mac is idle (Admin only); the Agent rollout does it by itself. Idle is no job running or waiting and no Lease. The Mac checks the new agent's signature itself and refuses an older one; it needs lab-agent 0.10.0 or later, the first that updates itself. A Volunteer's Mac needs lab-agent 0.11.0 or later, and takes only a lab-agent that ran well on Lab-owned Macs, inside its Availability window."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, a devArg) (*mcp.CallToolResult, any, error) {
 			res, err := c.AgentUpdate(ctx, a.Device)
 			return text(res), nil, err
@@ -674,7 +674,7 @@ func newMCP(c *client.Client) *mcp.Server {
 		JobID   string `json:"job_id" jsonschema:"that Mac's own passed Installed run of the Release"`
 		Confirm bool   `json:"confirm,omitempty" jsonschema:"true goes on: after the person read what a first call answered and said yes, or in one call when they already said yes to exactly this, as lab's --yes"`
 	}
-	mcp.AddTool(s, &mcp.Tool{Name: "lab_installed_promote", Description: "Promotion (Maintainers): make a Mac's passed Installed run its references and known-good, the lab's and the agent's. Refused on a Volunteer's Mac. Without confirm the lab only answers with what it is about to do and its warnings, for the person to read." + fmt.Sprintf(oneCall, "promote")},
+	mcp.AddTool(s, &mcp.Tool{Name: "lab_installed_promote", Description: "Promotion (Maintainers, under their own Lease): make a Mac's passed Installed run its references and known-good, the lab's and the agent's. Refused on a Volunteer's Mac. Without confirm the lab only answers with what it is about to do and its warnings, for the person to read." + fmt.Sprintf(oneCall, "promote")},
 		func(ctx context.Context, _ *mcp.CallToolRequest, a promoteArg) (*mcp.CallToolResult, any, error) {
 			ask := map[string]any{"device": a.Device, "job": a.JobID}
 			var asked struct {

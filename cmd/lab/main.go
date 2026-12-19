@@ -51,9 +51,9 @@ const usage = `lab: run kernels and tests on the Macs of Omarchy Mac Lab
                                       overwrites a sign-in from the Mac; --refresh reads the handle's name again
   lab sign-in <mac> [--replace]       sign a Mac in for Verified runs, from your own computer: you sign in with
                                       GitHub in your browser, and the Mac's lab-agent signs the lab's challenge
-                                      with its desktop user's Machine key. A Lab-owned Mac any Maintainer, a
-                                      Volunteer's Mac its Volunteer. --replace makes you its handle when it has
-                                      another's
+                                      with its desktop user's Machine key. A Lab-owned Mac a Maintainer under
+                                      their own Lease, or Admin on a free Mac; a Volunteer's Mac its Volunteer.
+                                      --replace makes you its handle when it has another's
   lab test [--dry-run] [--unattended] [--upload REPORT] [--sign-in | --sign-out | --status] [...]
                                       on an Apple Silicon Mac under Omarchy: test this Mac's hardware, show the
                                       report and upload it if you say so. Needs no login; every option of the
@@ -67,15 +67,16 @@ const usage = `lab: run kernels and tests on the Macs of Omarchy Mac Lab
                                       on a lab-only encrypted Omarchy Mac: check, enable, or disable unattended
                                       LUKS boot unlock (runs scripts/lab-only-autounlock under sudo; needs no
                                       login; whoever holds the Mac can read its disk while enabled)
-  lab agent-update <mac>              update a Mac's lab-agent to the lab's now, while the Mac is idle
-                                      (Maintainers); the Agent rollout does it by itself. The Mac checks the new
+  lab agent-update <mac>              update a Mac's lab-agent to the lab's now, while the Mac is idle and nobody
+                                      holds a Lease on it (Admin); the Agent rollout does it by itself. The Mac checks the new
                                       agent's signature itself. A Volunteer's Mac takes only one that ran well on
                                       Lab-owned Macs, inside its Availability window
   lab macos enroll <mac>              a Mac's macOS runner (Maintainers): prints the one-time line to run in macOS on
                                       the Mac, after its install.sh, good for 1 hour; then labd's macOS runs reach it
   lab macos at-mac <mac>              you are at the Attended Mac whose macOS run waits for a person: labd boots
                                       macOS, and you type its password and log in
-  lab baseline <device>               prove the one-shot boot works; required once per Mac
+  lab baseline <device>               prove the one-shot boot works; required once per Mac. A Lab-owned
+                                      Mac's first is Admin's: a Mac with no baseline takes no Lease
   lab build <github-url> --device <mac> | --config <file>   build a kernel from a repo, branch, commit or PR URL (reused if built before)
   lab package <recipe-dir> [--commit <github-url>] [--pkgrel 11.14] [-o dir]
                                       build release packages from a PKGBUILD recipe with makepkg, as the release machine does
@@ -112,8 +113,9 @@ const usage = `lab: run kernels and tests on the Macs of Omarchy Mac Lab
                                       job's, an M team member their own job's. Never a test-kernel or an Installed run
   lab lease <device> [--ttl 4h] | lab release <device> [--force [--why "…"]]
                                       take a Lease on a Mac, for 4 hours unless --ttl says otherwise (a Maintainer
-                                      up to 24h): until it ends only your jobs run on it, and others' queued
-                                      jobs wait. Running it again renews the Lease: it ends 4 hours from then.
+                                      up to 24h). Jobs, exec, a reset, Promotion and a Mac's screen and journal
+                                      need your own, a Maintainer's too; only Admin acts on a free Mac without one.
+                                      Running it again renews the Lease: it ends 4 hours from then.
                                       An M team member holds one Mac of each Configuration. Only you release
                                       your Lease; --force ends another person's (Maintainers), and is recorded
                                       with the reason --why gives
@@ -129,16 +131,17 @@ const usage = `lab: run kernels and tests on the Macs of Omarchy Mac Lab
                                       record the verdict: the first is any M team member's, every later one a
                                       Maintainer's. "qualified" needs a passed Installed run of the Release
   lab installed verdict --release R --revoke --note "…" [--yes]      revoke it (Maintainers)
-  lab installed promote <device> --release R --job <id> [--yes]      accepted by you (Maintainers)
+  lab installed promote <device> --release R --job <id> [--yes]      accepted by you (Maintainers, under your own Lease)
                                       references + known-good, labd's and the agent's (Mac on that kernel, agent 0.7.3+);
                                       needs that Mac's own passed Installed run; refused on a Volunteer's Mac
   lab installed status --release R                   the Release's Macs, runs and verdict history, and its frozen files
                                       verdict and promote say what they are about to do and ask once; --yes answers
-  lab reset <device>                  Hard reset a Lab-owned Mac through its cable to the lab server: a Maintainer,
-                                      or the holder of a Lease on it. Refused for a Mac the lab cannot place, and
+  lab reset <device>                  Hard reset a Lab-owned Mac through its cable to the lab server: the holder of
+                                      a Lease on it, or Admin on a free Mac; a Maintainer also for a Mac in Needs hands
+                                      that nobody holds. Refused for a Mac the lab cannot place, and
                                       for a Volunteer's Mac. A Mac that left (lab-agent uninstall) goes back in first
   lab reset <device> --prove left|middle|right
-                                      a Proving reset (Maintainers): reset that port of the lab server to place a
+                                      a Proving reset (Maintainers, under their own Lease): reset that port of the lab server to place a
                                       Mac the lab has no Sighting of. It counts only if that Mac returns and every
                                       other Mac keeps its boot id
   lab controller add <name> --url https://ADDRESS:PORT --fingerprint SHA256 --token-file FILE

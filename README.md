@@ -138,11 +138,11 @@ an inference, not a diagnosis.
 ### Reserving a Mac
 
 `lab lease <device>` takes a Lease on a Mac, as does the Lease button on Macs:
-until it runs out or `lab release <device>`, only your jobs run on it. Others'
-new jobs are refused, a Maintainer's included, naming the holder and the end
-time. Jobs they queued before you took it wait aside, saying so, while yours
-queued after them go first, and run once the Lease ends. A job already running
-when you take it finishes first.
+until it runs out or `lab release <device>`, only you act on it. Everyone
+else is refused, a Maintainer and Admin included, naming the holder and the end
+time. Jobs the lab queued itself before you took it wait aside, saying so,
+while yours go first, and run once the Lease ends. A job already running when
+you take it finishes first.
 
 A Lease is a person's, a Maintainer's or an M team member's: the lab keeps the
 account id, and a rename changes nothing. Inside it is the holder label
@@ -162,15 +162,27 @@ table for a board sold with one, otherwise from the kernel log of the Mac's
 latest job on its Known-good kernel. Macs of one board whose counts it cannot
 read yet count as the same Configuration.
 
-A Lease fences jobs, `lab exec`, screenshots, the live journal and reset. An
-M team member needs their own Lease on the Mac for each, cancels only their
-own jobs, and runs no baseline and no build. A Maintainer acts without a Lease
-on a free Mac, with one exception: nobody runs `lab exec` without their own
-Lease, a Maintainer included. Under another person's Lease a Maintainer is
-refused jobs, exec and a reset, may still look and cancel a job, and may end
-the Lease. The M team
-reads every job, result and collected file on the fleet; a Mac's Audit log is
-for Maintainers and its Volunteer.
+A Lease fences jobs (`lab run`, retries, the boot flow), `lab exec`, a Hard
+reset or Proving reset, Promotion, `lab sign-in` of a Lab-owned Mac, the live
+screen and journal, Installed runs, freeze-entry and recovery mode. Everyone
+needs their own Lease on the Mac for each, a Maintainer too, and a refusal says
+how to take one. An M team member cancels only their own jobs and runs no
+baseline and no build. A job is asked for the Lease again when it starts: one
+that gets there without its person's Lease is canceled, saying to take a Lease
+and submit it again. Under another person's Lease a Maintainer may still cancel
+a job and end the Lease. Without a Lease a Maintainer may also ask for a Hard
+reset of a Mac in Needs hands that nobody holds. The M team reads every job,
+result and collected file on the fleet; a Mac's Audit log is for Maintainers
+and its Volunteer.
+
+Admin may also act on a free Mac without a Lease: run a command or a job,
+reset, promote, sign a Lab-owned Mac in, and watch; and only Admin runs `lab
+agent-update`, on a Mac nobody holds. Never under another person's Lease, and
+on a Volunteer's Mac only inside its Availability window and Access level. Each
+such act is one line to the Lab group and one in labd's log, and a watch is one
+line as it begins, none again for that Admin and Mac within the hour; a `lab
+exec` is marked in the Exec record as run without a Lease. A Mac with no
+baseline takes no Lease, so a Lab-owned Mac's first baseline is Admin's.
 
 How a Lease ends decides what happens to its holder's work:
 
@@ -180,7 +192,7 @@ How a Lease ends decides what happens to its holder's work:
 | Runs out with the holder's job running | the Lease is extended until that job ends, no further | canceled and cut at the original end |
 | Runs out with nothing running | | canceled and cut |
 | Ended by a Maintainer (`lab release <device> --force --why "…"`, or End Lease on People), the holder leaving the M team or being Blocked, "End all access" | canceled as `lab cancel` does; the Mac returns to its Known-good kernel | canceled and cut |
-| Window end, Pause, lowered Access level on a Volunteer's Mac | stopped by `lab-agent` | stay queued |
+| Window end, Pause, lowered Access level on a Volunteer's Mac | stopped by `lab-agent` | canceled when they reach their start |
 
 Every `lab exec`, and every refused attempt, is in the Exec record: the person
 and the handle they had then, the Mac, when, the command's text, its exit code
@@ -190,8 +202,8 @@ Mac's Volunteer, and to anyone else the commands they ran themselves. The text
 of a command is kept and is visible on the Mac while it runs: never put a
 secret in one.
 
-A job that ran under a Lease is never queued again by labd itself. Jobs others
-queued before the Lease run when it ends. Cutting a `lab exec` ends its answer;
+A job that ran under a Lease is never queued again by labd itself. Jobs the lab
+queued itself before the Lease run when it ends. Cutting a `lab exec` ends its answer;
 a command already started on the Mac runs to its own end.
 
 Every Lease taken, renewed, extended, released, expired and ended is in the
@@ -579,7 +591,9 @@ lab baseline m1air    # two reboots: proves the one-shot selects AND clears
 lab crashtest m1air   # optional: deliberate panic, checks it recovers by itself
 ```
 
-No other job runs on a Mac until its baseline passes.
+No other job runs on a Mac until its baseline passes. A Mac with no baseline
+takes no Lease, so a Lab-owned Mac's first baseline is Admin's to run; the lab
+runs a Volunteer's Mac's own.
 
 A distro kernel update (`pacman -Syu`) removes the known-good kernel's package, and
 preflight then holds every job back with "known-good kernel ... is no longer
@@ -605,7 +619,7 @@ What each install checks:
 
 ```sh
 sudo lab-agent update      # at the Mac: take the lab's lab-agent
-lab agent-update m1air     # a Maintainer, for a Lab-owned Mac, while it is idle: no job running or waiting, no Lease
+lab agent-update m1air     # Admin, for a Lab-owned Mac, while it is idle: no job running or waiting, no Lease
 lab-agent version          # its own number, the Lab release it came from, the release key it trusts
 ```
 
@@ -799,7 +813,7 @@ everything else is a warning in the sentence `lab` shows and asks about once
 the note. Nothing changes by itself: an Installed run that fails later adds a
 warning to the Release.
 
-Promotion (`lab installed promote <mac> --release R --job <id>`, Maintainers)
+Promotion (`lab installed promote <mac> --release R --job <id>`, Maintainers, under their own Lease)
 does not wait for the verdict: it needs that Mac's own passed Installed run
 of the Release, and its sentence says so when the Release is not qualified or
 its Qualification was revoked. Revoking undoes nothing: a Mac already
@@ -1665,8 +1679,9 @@ its person and never handed to an agent), `mcp` itself, and `pack` and
 - `lab_installed_verdict` and `lab_installed_promote` first answer with what
   the lab is about to do, warnings included, and do it only when called again
   with `confirm`: the verdict is a person's.
-- `lab_exec` needs your own Lease (`lab_lease`), and its text is kept in the
-  Exec record for 12 months: never put a secret in a command.
+- Jobs, `lab_exec`, `lab_reset`, `lab_installed_promote` and the Mac's screen
+  and journal need your own Lease (`lab_lease`); a Maintainer's too. `lab_exec`'s
+  text is kept in the Exec record for 12 months: never put a secret in a command.
 - A Mac in `needs_hands` is waiting for a person. Tell the user; don't retry.
 - Take `lab_lease` before a series of jobs that must not interleave with
   others' (benchmarks). A Mac someone else leases is theirs until the Lease

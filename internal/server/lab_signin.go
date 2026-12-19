@@ -10,9 +10,10 @@ package server
 // that key in as the account: what `omarchy-m-test --sign-in` does from the
 // Mac.
 //
-// Who may: a Lab-owned Mac any Maintainer, any time; a Volunteer's Mac its
-// Volunteer alone. The GitHub account must be the person's own, the one
-// their Lab token is of: an address sent to someone else signs nothing in.
+// Who may: a Lab-owned Mac a Maintainer under their own Lease, or Admin on
+// a free Mac (may); a Volunteer's Mac its Volunteer alone. The GitHub
+// account must be the person's own, the one their Lab token is of: an
+// address sent to someone else signs nothing in.
 // The Mac's handle stays the account it is, unless --replace makes the
 // account that signed in its handle. A Mac that does not answer in
 // labSignInWait changes nothing.

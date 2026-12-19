@@ -704,7 +704,7 @@ var readsWhoAsks = map[string]string{
 	"whose name goes with a command or a line of the log": `
 		agent_software.go updateAgent 1, builders.go askedBy 4, device.go sendIf 2`,
 	"a page's words, links and tabs for the role: what it offers of a Mac asks may": `
-		page_boot.go renderBoot 1, page_jobs.go pJobs 1, page_jobs.go renderJob 4, page_mac.go renderMac 3, page_mac.go macLive 1,
+		page_boot.go renderBoot 2, page_jobs.go pJobs 1, page_jobs.go renderJob 4, page_mac.go renderMac 3, page_mac.go macLive 1,
 		page_macs.go renderMacsWith 2, page_macs.go macRow 1, page_my_macs.go myMacsPath 2, page_my_macs.go pMyMac 2, page_my_macs.go pMyMacs 2,
 		page_my_macs.go renderMyMacsWith 2`,
 	"a Release's verdict and a Verified run: of no Mac": `
