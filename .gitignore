@@ -22,6 +22,9 @@ omarchy-m-test-report.json
 # A virtualenv for the Python tests
 /.venv/
 
+# What a checkout that ran the Rails site may still hold: a bundle, logs, caches, keys
+/site/
+
 # The cloud scripts' local names (scripts/cloud/lab.env.example)
 /scripts/cloud/lab.env
 
