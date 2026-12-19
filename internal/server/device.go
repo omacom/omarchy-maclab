@@ -510,9 +510,12 @@ func (v *dev) heartbeat(ci api.Checkin) {
 	now := v.s.now()
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	// A check-in the ended boot sent as it went down, handled only after the
-	// first one of the boot after it, is late: that boot is not back.
-	if ci.BootID != "" && ci.BootID == v.endedBoot {
+	// A check-in of the boot that ended, from the run of lab-agent labd last
+	// heard, was sent before that run checked in from the boot after it, and
+	// is handled after: that boot is not back. Only a lab-agent that lives
+	// through a reboot sends one, as a simulated Mac's does. One from another
+	// run is taken as before.
+	if ci.BootID != "" && ci.BootID == v.endedBoot && ci.AgentStart != "" && ci.AgentStart == v.agentStart {
 		v.s.log.Printf("%s: a check-in of boot %s came after that boot ended: left out", v.d.Name, short(ci.BootID))
 		return
 	}
