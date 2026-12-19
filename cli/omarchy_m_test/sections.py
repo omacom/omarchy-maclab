@@ -69,7 +69,7 @@ APPLE: tuple[Section, ...] = (
         "audio.microphone-signal", "audio.speaker-tone", "audio.headphone-detection",
     ), checks.audio, ("audio.speaker-tone", "audio.headphone-detection")),
     _section("network", "Network", "Wi-Fi, its backend and Bluetooth; then you pair a Bluetooth device, and (at the Mac, not over SSH, with your agreement) the Wi-Fi driver is reloaded to time the first join to a 5 GHz network.", (
-        "network.wifi", "network.wifi-backend", "network.bluetooth", "network.bluetooth-pairing", "network.wifi-first-join",
+        "network.wifi", "network.wifi-backend", "network.awdl", "network.bluetooth", "network.bluetooth-pairing", "network.wifi-first-join",
     ), checks.network, ("network.bluetooth-pairing",)),
     _section("sleep", "Sleep", "You close and open the lid when asked: suspend and resume, then clamshell mode with an external display (the built-in screen off, no sleep), and whether Wi-Fi and Thunderbolt come back after waking up. Only at the Mac, never over SSH.",
              sleep.CHECK_IDS, sleep.run, disruptive=True),

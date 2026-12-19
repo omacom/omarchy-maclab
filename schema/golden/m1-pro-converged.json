@@ -5,7 +5,7 @@
     "version": "0.2.0"
   },
   "consent_version": 6,
-  "catalogue_version": 19,
+  "catalogue_version": 20,
   "machine": {
     "model": "Apple MacBook Pro (14-inch, M1 Pro, 2021)",
     "board": "j314s",
@@ -1430,6 +1430,24 @@
           "asahi": "upstream",
           "aurora": "supported",
           "omarchy": "supported"
+        }
+      }
+    },
+    {
+      "id": "network.awdl",
+      "kind": "automatic",
+      "status": "skip",
+      "evidence": [
+        "no Broadcom Wi-Fi hardware detected (AWDL via brcmfmac does not apply)"
+      ],
+      "classification": {
+        "outcome": "not-tested",
+        "feature": "awdl",
+        "layer": "omarchy",
+        "expected": {
+          "asahi": "upstream",
+          "aurora": "unknown",
+          "omarchy": "unsupported"
         }
       }
     },

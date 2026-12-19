@@ -5,7 +5,7 @@
     "version": "0.2.0"
   },
   "consent_version": 6,
-  "catalogue_version": 19,
+  "catalogue_version": 20,
   "machine": {
     "model": "Apple MacBook Pro (16-inch, M2 Max, 2023)",
     "board": "j416c",
@@ -1448,6 +1448,24 @@
           "asahi": "linux-asahi",
           "aurora": "supported",
           "omarchy": "supported"
+        }
+      }
+    },
+    {
+      "id": "network.awdl",
+      "kind": "automatic",
+      "status": "skip",
+      "evidence": [
+        "no Broadcom Wi-Fi hardware detected (AWDL via brcmfmac does not apply)"
+      ],
+      "classification": {
+        "outcome": "not-tested",
+        "feature": "awdl",
+        "layer": "omarchy",
+        "expected": {
+          "asahi": "linux-asahi",
+          "aurora": "unknown",
+          "omarchy": "unsupported"
         }
       }
     },

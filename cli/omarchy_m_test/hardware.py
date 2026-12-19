@@ -4,10 +4,11 @@ frequency scaling. All read-only and none needs root.
 """
 
 from __future__ import annotations
-
+import json
 import re
 
 from .host import Host
+from .recording import RecordingMiss
 from .system import HARDWARE_REQUIREMENTS, System
 
 FIRST_BOOT_JOURNAL = ["journalctl", "--unit=omarchy-provision-hardware.service", "--output=short-iso", "--no-pager"]
@@ -319,3 +320,87 @@ def cpu_scaling(host: Host) -> dict:
     elif len(ranges) < 2:
         evidence.append("only one kind of core scales: efficiency and performance clusters should have different ranges")
     return _result("cpu.frequency-scaling", "pass" if not broken and len(ranges) >= 2 else "fail", evidence)
+
+
+AWDL_PROBE = ["/usr/lib/omdrop/radio/probe", "--json"]
+BRCM_MODULE = "/sys/module/brcmfmac"
+PCI_DEVICES = "/sys/bus/pci/devices"
+
+
+def _read_opt(host: Host, path: str) -> str | None:
+    try:
+        return host.read_file(path).decode("utf-8", "replace").strip()
+    except (OSError, RecordingMiss):
+        return None
+
+
+def _list_opt(host: Host, path: str) -> list[str] | None:
+    try:
+        return host.list_dir(path)
+    except (OSError, RecordingMiss):
+        return None
+
+
+def _has_broadcom_wifi(host: Host) -> bool:
+    if _list_opt(host, BRCM_MODULE) is not None:
+        return True
+    for dev in _list_opt(host, PCI_DEVICES) or []:
+        vendor = _read_opt(host, f"{PCI_DEVICES}/{dev}/vendor")
+        cls = _read_opt(host, f"{PCI_DEVICES}/{dev}/class")
+        if vendor == "0x14e4" and (cls or "").startswith("0x0280"):
+            return True
+    return False
+
+
+def awdl(host: Host) -> dict:
+    """Read-only Broadcom AWDL capability and Omdrop radio probe check (no root, no state change)."""
+    if not _has_broadcom_wifi(host):
+        return _result("network.awdl", "skip", ["no Broadcom Wi-Fi hardware detected (AWDL via brcmfmac does not apply)"])
+
+    awdl_param = _read_opt(host, f"{BRCM_MODULE}/parameters/awdl")
+    create_flags = _read_opt(host, f"{BRCM_MODULE}/parameters/awdl_create_flags")
+    if awdl_param is not None:
+        if not re.fullmatch(r"-?\d+", awdl_param) or int(awdl_param) == 0:
+            return _result("network.awdl", "fail", [f"brcmfmac awdl parameter is {awdl_param!r} (expected nonzero)"])
+        param_evidence = f"brcmfmac awdl={awdl_param}"
+    elif create_flags is not None:
+        param_evidence = f"brcmfmac awdl_create_flags={create_flags}"
+    else:
+        return _result("network.awdl", "fail", ["brcmfmac is loaded without an awdl or awdl_create_flags parameter"])
+
+    try:
+        res = host.run(AWDL_PROBE)
+    except (FileNotFoundError, RecordingMiss):
+        return _result("network.awdl", "skip", [param_evidence, "brcmfmac-awdl-dkms probe helper (/usr/lib/omdrop/radio/probe) is not installed"])
+    if res.returncode == 127 or (res.returncode != 0 and "No such file or directory" in res.stderr):
+        return _result("network.awdl", "skip", [param_evidence, "brcmfmac-awdl-dkms probe helper (/usr/lib/omdrop/radio/probe) is not installed"])
+    if res.returncode != 0:
+        return _result("network.awdl", "fail", [param_evidence, f"radio/probe --json exited {res.returncode}"])
+
+    try:
+        data = json.loads(res.stdout)
+    except json.JSONDecodeError as exc:
+        return _result("network.awdl", "fail", [param_evidence, f"radio/probe --json returned invalid JSON: {exc.msg}"])
+    if not isinstance(data, dict):
+        return _result("network.awdl", "fail", [param_evidence, f"radio/probe --json returned {type(data).__name__}, expected JSON object"])
+
+    backend = data.get("backend")
+    hardware_ok = data.get("hardware")
+    version = data.get("version") or "unknown"
+    module = data.get("module") or "unknown"
+    missing = data.get("missing")
+    evidence = [param_evidence, f"probe: backend={backend} version={version} module={module} hardware={hardware_ok}"]
+    errors: list[str] = []
+    if backend != "awdl":
+        errors.append(f"unexpected backend {backend!r}")
+    if hardware_ok is not True:
+        errors.append("probe reported hardware=false")
+    if not isinstance(missing, list):
+        errors.append(f"probe missing field is {type(missing).__name__}, expected list")
+    elif missing:
+        says = [m.get("say", str(m)) if isinstance(m, dict) else str(m) for m in missing]
+        errors.append("missing: " + "; ".join(says))
+    if errors:
+        evidence.extend(errors)
+        return _result("network.awdl", "fail", evidence)
+    return _result("network.awdl", "pass", evidence)
