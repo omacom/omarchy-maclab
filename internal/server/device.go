@@ -510,6 +510,12 @@ func (v *dev) heartbeat(ci api.Checkin) {
 	now := v.s.now()
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	// One the ended boot sent as it went down, handled only after the first
+	// check-in of the boot after it, is late: that boot is not back.
+	if ci.BootID != "" && ci.BootID == v.endedBoot {
+		v.s.log.Printf("%s: a check-in of boot %s came after that boot ended: left out", v.d.Name, short(ci.BootID))
+		return
+	}
 	if v.heard.After(now) {
 		now = v.heard
 	}
