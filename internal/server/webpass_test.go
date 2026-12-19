@@ -390,10 +390,13 @@ func TestAPassStreamEndsWhenItsPersonsRoleChangesOrTheyAreBlocked(t *testing.T) 
 	ravi.did("/people/mark", "handle", "grace", "as", "m-team")
 	ravi.did("/people/mark", "handle", "linus", "as", "m-team")
 	pl.signedIn(edithID)
-	loaner := pl.lrMac("loaner", "j314s", func(d *api.Device) {
-		lrVolunteers(api.AccessFull, time.Time{})(d)
-		d.VolunteerID = edithID
-	})
+	lent := func(name string, by int64) *dev {
+		return pl.lrMac(name, "j314s", func(d *api.Device) {
+			lrVolunteers(api.AccessFull, time.Time{})(d)
+			d.VolunteerID = by
+		})
+	}
+	edithsMac, gracesMac, ravisMac := lent("ediths", edithID), lent("graces", graceID), lent("ravis", maintainerID)
 	open := func(account int64) (ended <-chan error) {
 		t.Helper()
 		req, _ := http.NewRequestWithContext(t.Context(), "GET", "http://lab/api/stream", nil)
@@ -440,12 +443,25 @@ func TestAPassStreamEndsWhenItsPersonsRoleChangesOrTheyAreBlocked(t *testing.T) 
 	staysOpen("grace lost the M team's mark", linus)
 	ravi.did("/people/"+strconv.Itoa(linusID)+"/block", "reason", "spam", "sure", "yes")
 	endsSoon("linus was Blocked", linus)
-	// An External volunteer is one while a Mac of theirs is enrolled.
-	edith := open(edithID)
-	if err := pl.s.endEnrollment(loaner, leaving{how: leftByMaintainer, by: Person{AccountID: maintainerID, Handle: "ravi", Maintainer: true}}); err != nil {
+	// An External volunteer is one while a Mac of theirs is in the lab:
+	// their stream ends when the last leaves it (lab-agent uninstall) or its
+	// enrollment ends. A Maintainer who lends one stays a Maintainer, and
+	// their stream stays open.
+	edith, grace, ravi2 := open(edithID), open(graceID), open(maintainerID)
+	if _, err := pl.s.leave(edithsMac, "lab-agent uninstall"); err != nil {
 		t.Fatal(err)
 	}
-	endsSoon("edith's last Mac left, and with it her External volunteer's role", edith)
+	endsSoon("edith's last Mac left the lab, and with it her External volunteer's role", edith)
+	staysOpen("edith's last Mac left the lab", grace)
+	by := leaving{how: leftByMaintainer, by: Person{AccountID: maintainerID, Handle: "ravi", Maintainer: true}}
+	if err := pl.s.endEnrollment(gracesMac, by); err != nil {
+		t.Fatal(err)
+	}
+	endsSoon("grace's last Mac's enrollment ended, and with it her External volunteer's role", grace)
+	if err := pl.s.endEnrollment(ravisMac, by); err != nil {
+		t.Fatal(err)
+	}
+	staysOpen("ravi's own Mac's enrollment ended, and he is a Maintainer still", ravi2)
 }
 
 // Lab tokens are taken as before on both sockets, a pass beside one on the
@@ -557,8 +573,8 @@ func TestRefusedPassesAreCountedUnderTheBrowsersAddress(t *testing.T) {
 			t.Fatalf("bad pass %d: %d %q", i+1, a.status, a.refused)
 		}
 	}
-	if a := pl.web("GET", "/api/devices", "nonsense", "", webAddrHeader, browser); a.status != http.StatusTooManyRequests {
-		t.Errorf("the 11th bad pass: %d %s", a.status, a.body)
+	if a := pl.web("GET", "/api/devices", "nonsense", "", webAddrHeader, browser); a.status != http.StatusTooManyRequests || a.refused != "" {
+		t.Errorf("the 11th bad pass: %d %q %s", a.status, a.refused, a.body)
 	}
 	if a := pl.web("GET", "/api/devices", pl.pass(maintainerID, "GET", "/api/devices"), "", webAddrHeader, browser); a.status != 200 {
 		t.Errorf("a good pass from that address: %d %s", a.status, a.body)
