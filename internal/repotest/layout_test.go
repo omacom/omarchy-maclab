@@ -17,6 +17,9 @@ internal/reports
 internal/web/templates
 internal/web/static
 internal/terms/terms.txt
+web
+pnpm-workspace.yaml
+pnpm-lock.yaml
 builder
 specs
 tools

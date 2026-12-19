@@ -297,7 +297,10 @@ func TestTheWorkflowAsksChangesOnlyForWhatItAnswers(t *testing.T) {
 
 // With a base, as in a pull request, a change runs what its files can break
 // and no more: the import's real Postgres only for the import's reader, the
-// golden reports its corpus is made of, the modules or the workflow.
+// golden reports its corpus is made of, the modules or the workflow; the
+// web's job only for the web, the contract its types are made from, the
+// design its stylesheet is held to, pnpm's files or the workflow. labd's
+// own pages are Go, and none of the web.
 func TestAPullRequestRunsWhatItsFilesCanBreak(t *testing.T) {
 	for _, tool := range []string{"git", "bash"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -309,15 +312,23 @@ func TestAPullRequestRunsWhatItsFilesCanBreak(t *testing.T) {
 	git(t, repo, "commit", "--quiet", "--allow-empty", "-m", "the base")
 	for _, c := range []struct{ file, needs string }{
 		{"internal/server/server.go", "go"},
+		{"internal/web/web.go", "go"},
 		{"internal/oldsite/pg/pg.go", "go import"},
 		{"internal/oldsite/oldsitetest/oldsitetest.go", "go import"},
 		{"schema/golden/production/reports.json", "go import"},
 		{"go.sum", "go scripts import"},
-		{".github/workflows/tests.yml", "go scripts import"},
+		{".github/workflows/tests.yml", "go scripts import web"},
+		{"web/app/page.tsx", "go web"},
+		{"web/.node-version", "go web"},
+		{"api/openapi.yaml", "go web"},
+		{"package.json", "go web"},
+		{"pnpm-lock.yaml", "go web"},
+		{"pnpm-workspace.yaml", "go web"},
 		{"cmd/labd/import.go", "go scripts"},
 		{"scripts/mini/deploy", "go scripts"},
 		{"cli/omarchy_m_test/network.py", "cli"},
 		{"docs/spec/spec.md", ""},
+		{"docs/design/DESIGN.md", "web"},
 		{"README.md", ""},
 	} {
 		base := git(t, repo, "rev-parse", "HEAD")

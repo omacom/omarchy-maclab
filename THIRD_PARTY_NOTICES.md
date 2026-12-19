@@ -14,6 +14,15 @@ The interface under `internal/web/static` bundles these third-party files, which
 | `Inter-*.woff2` | [Inter](https://github.com/rsms/inter) 4.1 | SIL OFL 1.1, see `Inter-OFL.txt` beside them |
 | `omarchy-logo.svg`, `icon.png`, `icon.svg` | The Omarchy logo from [Omarchy](https://github.com/basecamp/omarchy) | MIT, below |
 
+## The lab's web
+
+The web under `web/` holds these third-party files, which keep their own licenses.
+
+| Files | What | License |
+|---|---|---|
+| `web/app/fonts/Geist-Variable.woff2`, `GeistMono-Variable.woff2` | [Geist and Geist Mono](https://github.com/vercel/geist-font), as the `geist` package 1.10.0 carries them | SIL OFL 1.1, see `Geist-OFL.txt` beside them |
+| `web/components/ui/` | Components begun from [shadcn/ui](https://github.com/shadcn-ui/ui)'s and restyled to the lab's design | MIT, Copyright (c) 2023 shadcn, see `LICENSE-shadcn-ui` beside them |
+
 ## The test tool
 
 | Files | What | License |
