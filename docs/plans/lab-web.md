@@ -29,12 +29,14 @@ Three answers were adjusted to fit rules already in this repository, and the own
 - **The Rails dump follows cutover steps 21 and 29**: checked, then deleted after Confirmed, never kept in the long-term backup, because the terms keep no copy of the lab's data past six months.
 - **End-to-end tests run against a real labd on loopback with seeded data**, as the cutover tests already do, not a fake labd.
 
-Four more were adjusted when the design was checked against the code (2026-12-19), for the owner to see:
+Six more were adjusted when the design was checked against the code (2026-12-19), for the owner to see:
 
 - **The at-the-Mac macOS run stays as it is**, outside the Lease rule: the lab's own job does the work and needs the Mac free of Leases (ADR 0008).
 - **Nothing calls into the web.** labd keeps the time before which a person's sessions no longer count, and the web asks labd for these cuts. The web has no private endpoint for labd to call.
 - **`lab sign-in <mac>`'s browser step becomes an approval by a signed-in person**, not a GitHub round trip of labd's own.
 - **Phase 3 does not wait for the checkpoint.** Pages are built while the first three screens are reviewed; the corrections go into the theme and shared parts.
+- **A Lab-owned Mac's first baseline is Admin's to run.** A Mac with no baseline takes no Lease, so under the Lease rule nobody else can. A Volunteer's Mac still gets its own from the lab.
+- **A job never waits for a Lease.** A Lease's end cancels its holder's queued jobs, as today; the person takes a Lease and submits again.
 
 ## Shape
 
@@ -92,7 +94,7 @@ labd
 
 Then labd treats the caller as that person: roles, Leases and ADR 0008 exactly as for any caller, and the session's id in every action's log line. A refusal tells the web why in a form it can act on (the session has ended; the person is Blocked). A call with no pass is a signed-out viewer's.
 
-**The web's own pass** names no person. labd accepts it only for the web's own calls: telling labd of a sign-in, and asking for cuts.
+**The web's own pass** names no person. labd accepts it only for the web's own calls: telling labd of a sign-in or of a session that ended, and asking for cuts.
 
 **Sign-in is told to labd first.** Before a session is made, the web tells labd the GitHub id and handle. labd makes or updates the person as its own sign-in does today (handle and last seen; marks untouched) and refuses a Blocked account with its one sentence. A Forgotten account that returns is a new person; a Blocked one, once Forgotten, stays Blocked (spec section 14).
 
@@ -100,7 +102,8 @@ Then labd treats the caller as that person: roles, Leases and ADR 0008 exactly a
 
 - Per person it keeps the time before which no session counts. Block, End all access, "Sign out everywhere" and Forgotten set it, and end the person's open streams as today.
 - It keeps a short list of cuts. The web asks for it twice a minute and when it starts, deletes those sessions (for Forgotten, the whole account), and acknowledges; labd then drops the entry. The mini's check reports a cut left unacknowledged for a day.
-- A person ending one of their own sessions does it in the web, which closes that session's streams.
+- A person ending one of their own sessions: the web tells labd that session's id first, under its own pass, then deletes it. labd keeps an ended session's id for as long as a pass could still name it, refuses such a pass in the same transaction as any write it guards, and ends that session's streams.
+- A cut carries its time. The answer to the sign-in call carries a cut the web has not acknowledged yet, and the web applies it before it makes the new session: for Forgotten, the old account is erased first. Applying a cut deletes only sessions begun before its time and erases only an account made before its time. So a late acknowledgement never touches a newer account or session, whichever comes first, the poll or the sign-in.
 
 So a cut holds at once, with the web stopped, and nothing ever calls into the web.
 
@@ -116,7 +119,7 @@ So a cut holds at once, with the web stopped, and nothing ever calls into the we
 
 **GitHub stays in labd too**, for what is not the browser's sign-in: looking a handle up, refreshing one, and checking a Mac's sign-in.
 
-**At the switch** everyone signs in once more; Lab tokens keep working. The GitHub OAuth app takes up to ten callback addresses, so the old one and the new ones (`/next/auth/callback/github` for the side-by-side week, `/auth/callback/github` after) stand side by side until the clean-up.
+**At the switch** everyone signs in once more; Lab tokens keep working. The GitHub OAuth app takes up to ten callback addresses, so the old one and the new ones (`/next/auth/callback/github` for the side-by-side week, `/auth/callback/github` after) stand side by side until the clean-up. (GitHub's page for creating an OAuth app says ten. Should the app's settings offer one field only, GitHub also accepts a `redirect_uri` that is a sub-path of the registered callback, and the web's callbacks are then placed under labd's.)
 
 ### Sockets and users
 
@@ -124,11 +127,12 @@ So a cut holds at once, with the web stopped, and nothing ever calls into the we
 - labd treats a request on the web's socket as one for the Lab address over HTTPS, as it treats the tunnel's (`edge.go` host and scheme checks).
 - The web runs as its own user, `_labweb`. `/var/lab` stays 0700. A new `/var/lab-web` (root, 0755) holds:
   - `run/`: labd's user, group `_labweb`, 0750. labd makes `labd.sock` there, 0660.
-  - `web/`: `_labweb`, group `lab`, 0750. The web makes `web.sock` there, 0660. `cloudflared` keeps running as `lab:lab`, as `deploy/org.omarchy-mac.lab.cloudflared.plist` has it, so it can reach the socket and nothing new is granted.
+  - `web/`: `_labweb`, group `lab`, 0750. The web makes its sockets there, 0660: `web.sock` for the root build and, until the clean-up, `web-next.sock` for the preview. `cloudflared` keeps running as `lab:lab`, as `deploy/org.omarchy-mac.lab.cloudflared.plist` has it, so it can reach the socket and nothing new is granted.
   - `docs/`: labd writes, group `_labweb` reads, 0750.
   - `data/` and `secrets/`: `_labweb` only, 0700.
 
   The web cannot read `/var/lab/data` or labd's secrets.
+- Two processes of the web run during the side-by-side week, each its own launchd job and socket: the preview build and the root build. Only one signs people in at a time, the preview until the switch and the root build after; the other runs with sign-in off (before the switch the root build serves only the Docs address). So one sign-in store is in use and one process asks labd for cuts.
 - Next's standalone output cannot run under a custom server. So the release carries the web's production build and its production dependencies, made with `pnpm --filter ./web deploy --prod dist/web` from a root `pnpm-workspace.yaml` that lists `web`, plus a small custom server, `web/server.mjs`, that listens on the Unix socket. `release/check.sh` bounds its size.
 - The Docs address never sees a session: its pages need no sign-in, and the cookie is host-only on the Lab address.
 
@@ -216,7 +220,9 @@ Gate: the record is in the repository, `site/` is gone and CI is green.
 - a Volunteer's macOS set-up
 - Done, for whoever may press it today (`mayHands`): the JSON route refuses the lending Volunteer today
 
-Existing endpoints, such as verdicts, are reused, not duplicated. Each keeps its form's access rule and ask-twice step. Also `GET /api/me`: the person, their role (Admin and Maintainer told apart), their Leases and the actions they may take.
+- the rest of what a form gives today: renewing a Lab token, revoking another person's, signing a Mac out, a Mac's handle, its "counted" mark and (Admin) its window, withdrawing or declining a request to lend and a person's cap, publishing a Compare or a job's report, cancelling a build, the package sets and candidates
+
+The contract carries the list of every page route labd serves today, each with the JSON route and the page of the web that replace it; a test fails when one is missing, and the list is ticked off before the switch. Existing endpoints, such as verdicts, are reused, not duplicated. Each keeps its form's access rule and ask-twice step. Also `GET /api/me`: the person, their role (Admin and Maintainer told apart), their Leases and the actions they may take.
 
 1.4 **Named listeners.**
 - The web's socket and its rules above, tested like the tunnel's socket.
@@ -234,8 +240,11 @@ Gate for 1.0 to 1.5: rules merged, the terms digest unchanged, the contract test
 
 1.6 **Only Admin acts without a Lease** (ADR 0008), in two steps.
 
-- **One place decides, first.** About twenty places in labd decide for themselves today whether a person may act on a Mac: `fence()` and its nine callers, `mayDoLocked`, `lab exec`, taking a job and starting it (`lease.go`'s start rule, `runner.go`), retries, the boot flow, both resets, the live screen, journal and serial console, Compares, Performance reruns, Installed runs, freeze-entry, Promotion, recovery mode, `lab sign-in`, agent update, and the pages' own copies. Each comes to ask one function, with no change in behaviour, pinned by a table test of every act for every kind of caller. The test harness gains an Admin beside its Maintainer.
+- **One place decides, first.** About twenty places in labd decide for themselves today whether a person may act on a Mac: `fence()` and its nine callers, `mayDoLocked`, `lab exec`, taking a job and starting it (`lease.go`'s start rule, `runner.go`), retries, the boot flow, both resets, the live screen and journal, Compares, Performance reruns, Installed runs, freeze-entry, Promotion, recovery mode, `lab sign-in`, agent update, and the pages' own copies. Each comes to ask one function, with no change in behaviour, pinned by a table test of every act for every kind of caller. The test harness gains an Admin beside its Maintainer.
 - **Then the rule changes there**, as ADR 0008 lists it: what needs the person's own Lease, what Admin may do on a free Mac, what needs none, and the lab's own work untouched. Each act Admin takes without a Lease is one line to the Lab group and in labd's log; a `lab exec` is in the Exec record marked as run without a Lease. A refusal for lack of a Lease says how to take one.
+- **Jobs.** A job is taken only under the person's own Lease. A Lease's end cancels its holder's queued jobs, as today, and a job that reaches its start without its person's Lease is cancelled with words that say to take a Lease and submit again: none waits.
+- **No baseline, no Lease.** A Mac with no baseline takes no Lease, so the first baseline of a Lab-owned Mac is Admin's to run. A Volunteer's Mac gets its own from the lab, as today.
+- **The serial console stays out of the lab**: its routes answer 410 to everyone and are no act of the rule.
 - **Follows in the same pull request:**
   - the spec ("Access to a Mac, in three rules", "The Lease", and the other lines that state the old rule), the README, the `lab` usage and the MCP tool descriptions;
   - the tests that pin the old rule, and the about 150 that have a Maintainer act on a free Mac without a Lease;
@@ -245,7 +254,7 @@ Gate for 1.0 to 1.5: rules merged, the terms digest unchanged, the contract test
 1.7 **Web passes in labd**, in four steps.
 
 - **Passes.** Verification on the web's socket as "Who a person is" lists it, the two-key file, refusals the web can act on, streams indexed by person and session. `bin/hardening-probe` learns to mint passes with a test key, standing in for the web.
-- **Sign-in and cuts.** The web's own pass; the sign-in call that makes or updates the person; the time before which a person's sessions no longer count, set by Block, End all access, "Sign out everywhere" and Forgotten; the cut list and its acknowledgement.
+- **Sign-in and cuts.** The web's own pass; the sign-in call that makes or updates the person; the time before which a person's sessions no longer count, set by Block, End all access, "Sign out everywhere" and Forgotten; a single session reported ended; the cut list, each cut with its time, and its acknowledgement.
 - **`lab sign-in <mac>`.** The two calls the web needs: read a pending sign-in, and approve it once, under the person's pass.
 - **No more leaning on `browser_sessions`.** Making a Lab token, storing a Join command and approving a request to lend take their liveness from the pass's session, in the same transaction as the write. Confirmations that counted "N browsers" say "every browser session".
 
@@ -270,7 +279,10 @@ Gate for 1.6 and 1.7:
 2.2 **Shipping.**
 - **Two builds in the Lab release:** `web-next`, with `basePath=/next`, for the Lab address during the side-by-side week, and `web`, with no basePath, for the Docs address and, after the switch, the Lab address. Each comes with its static assets and `server.mjs`.
 - **Node:** a Node binary pinned by version and SHA-256 (`release/node-pin`, the current LTS).
-- **On the mini:** `deploy/org.omarchy-mac.lab.web.plist`. `scripts/mini/setup` makes the web's user as it makes labd's, the web's Ed25519 key pair with the public half in labd's `web-pass.pub`, and the Better Auth secret. `scripts/mini/sign-in`, which gives labd its GitHub values, gives the web its copy. All of the web's secrets are in `/var/lab-web/secrets/`, for the web's user only. `scripts/mini/deploy` switches labd and the web together, checks the web's health, and rolls both back on failure. The dead-man switch and `scripts/mini/check` watch the web, and the tests that pin the mini's daemons and accounts follow.
+- **On the mini, in three steps**, because auto-deploy runs the Deploy that is installed: the release that first carries the web is deployed by a Deploy that has never heard of it.
+  1. *Deploy learns the web and activates nothing.* When a release carries the web and the mini is set up for it, Deploy installs the web's launchd files (`deploy/org.omarchy-mac.lab.web.plist` and the preview's), switches labd and the web together, checks the web's health, and on failure rolls both back and holds the version. On a mini not set up yet it says so and deploys labd as today. A test walks Deploy across releases, a jump over several included.
+  2. *The mini is set up for the web.* `scripts/mini/setup`, run again, makes the web's user and folders, the web's Ed25519 key pair with the public half in labd's `web-pass.pub`, and the Better Auth secret. `scripts/mini/sign-in` copies labd's GitHub values to the web, on the mini. All of the web's secrets are in `/var/lab-web/secrets/`, for the web's user only; none is typed, shown or leaves the mini.
+  3. *The web runs.* The next Deploy starts both jobs. The dead-man switch and `scripts/mini/check` watch them, and the tests that pin the mini's daemons and accounts follow.
 - **Release check:** `release/check.sh` checks that the Darwin bundle starts, on a macOS runner in `release.yml` and in a macOS job in `tests.yml`. The Linux runners cannot start it.
 
 2.3 **Tunnel.**
@@ -284,7 +296,7 @@ Gate for 1.6 and 1.7:
 - A job page.
 - Performance, public and M-team views.
 
-Checkpoint: the owner reviews these at `lab.omarchy-mac.org/next`; the design is corrected before the rest is built.
+Checkpoint: the owner reviews these at `lab.omarchy-mac.org/next`. Corrections go into the theme and the shared parts; the pages of Phase 3, built meanwhile, follow them.
 
 ### Phase 3: every page
 
@@ -324,7 +336,7 @@ Gate: a docs-only pull request is live within 2 minutes of merge, with no Lab re
 5.1 **Side-by-side week.** A week of daily use at `/next` by the owner and the M team, with a list of what is wrong. Tests cover URL filters, undo and the D12 links.
 
 5.2 **Before the switch.**
-- The gate tests that sign a person in through labd's pages, or fetch a page from labd, move first: the hardening gates' shared helpers (`lib.sh`) and the tests that use a browser session and post to labd's forms (`h02`, `h07` to `h11`, `h13`, `h14`) call labd's JSON through Web passes that the probe mints, and under `--lab`, where the owner pasted labd's session cookie, each says which end-to-end check of the web took its place; the front-door tests that fetch a page or ask labd for a made-up page path (`fd08`, `fd09`, `fd13`, `fd16`), `scripts/mini/page-times`, the smoke scripts and the layout test check the web's pages or labd's JSON. Every gate passes with labd's browser sign-in turned off.
+- The gate tests that sign a person in through labd's pages, or fetch a page from labd, move first: the hardening gates' shared helpers (`lib.sh`) and the tests that use a browser session and post to labd's forms (`h02`, `h07` to `h11`, `h13`, `h14`) call labd's JSON through Web passes that the probe mints, and under `--lab`, where the owner pasted labd's session cookie, each says which end-to-end check of the web took its place; the front-door tests that fetch a page or ask labd for a made-up page path (`fd08`, `fd09`, `fd13`, `fd16`), `scripts/mini/page-times`, the smoke scripts and the layout test check the web's pages or labd's JSON. `tools/fake-mini`, which signs a Volunteer in and walks the lend forms for the Out-of-band gate, moves to JSON under a probe-minted pass. `release/smoke.sh` posts the deletion to the deletion address. Every gate passes with labd's browser sign-in turned off.
 - The edge's page-cache rules in `scripts/cloud/edge.json` are turned off (assets stay cached), with the rule that skips the cache for labd's session cookie, and the change is checked.
 
 5.3 **The switch.** One Lab release whose `cloudflared.yml` sends every page path of the Lab address to `web`, `/auth/*` included, and in which labd stops accepting its own browser sessions, so that one way in is left. The owner has added the new callback to the GitHub OAuth app beforehand.
@@ -335,6 +347,7 @@ Gate: a docs-only pull request is live within 2 minutes of merge, with no Lab re
 - `internal/web/`, the page handlers and their tests, and `web-next` are deleted.
 - labd's browser sign-in goes for good: the GitHub web flow, `/sign-in`, `/sign-out`, `/auth/github/callback`, the session cookie and its CSRF. `browser_sessions` is emptied and never read again; the table stays, because labd's migrations only ever add, so that the release before can always run. labd keeps its GitHub lookups and the Macs' sign-in, and its same-origin check for the report-deletion form. The owner removes the old callbacks from the GitHub OAuth app.
 - `.github/scripts/labd-smoke.sh`, `release/smoke-local.sh` and `internal/repotest/layout_test.go` check the web's pages and assets instead of labd's templates and static files.
+- The cutover day's own scripts (`scripts/cutover/day`, `back`, `confirmed`) and their test (`internal/carrytest`) walked labd's sign-in for a day that closed on 2026-11-21. They leave here; the record of the day stays in `docs/acceptance/`.
 - Spec section 9 ("What a visitor sees") is updated to the new pages.
 
 ## Tickets
@@ -355,22 +368,23 @@ The spec is [#119](https://github.com/omacom/omarchy-maclab/issues/119); each ti
 
 | Ticket | Issue | Blocked by | |
 |---|---|---|---|
-| Rules first: the spec and AGENTS.md allow the new web | [#125](https://github.com/omacom/omarchy-maclab/issues/125) |  |  |
+| Rules first: the spec and AGENTS.md allow the new web | [#125](https://github.com/omacom/omarchy-maclab/issues/125) | [#120](https://github.com/omacom/omarchy-maclab/issues/120), [#123](https://github.com/omacom/omarchy-maclab/issues/123) |  |
 | Lift roles, the terms and the report-deletion pages out of the page layer | [#126](https://github.com/omacom/omarchy-maclab/issues/126) |  |  |
 | One place decides whether a person may act on a Mac | [#127](https://github.com/omacom/omarchy-maclab/issues/127) |  |  |
 | Only Admin acts on a Mac without a Lease | [#128](https://github.com/omacom/omarchy-maclab/issues/128) | [#127](https://github.com/omacom/omarchy-maclab/issues/127) |  |
 | Name labd's listeners and add the web's socket | [#129](https://github.com/omacom/omarchy-maclab/issues/129) | [#125](https://github.com/omacom/omarchy-maclab/issues/125) |  |
 | Web passes: labd takes the web's word for who is calling | [#130](https://github.com/omacom/omarchy-maclab/issues/130) | [#129](https://github.com/omacom/omarchy-maclab/issues/129) |  |
 | Sign-in, cuts and Forgotten for the web's sessions | [#131](https://github.com/omacom/omarchy-maclab/issues/131) | [#130](https://github.com/omacom/omarchy-maclab/issues/130) |  |
-| lab sign-in <mac>: the approval moves to a signed-in person | [#132](https://github.com/omacom/omarchy-maclab/issues/132) | [#130](https://github.com/omacom/omarchy-maclab/issues/130) |  |
+| lab sign-in <mac>: the approval moves to a signed-in person | [#132](https://github.com/omacom/omarchy-maclab/issues/132) | [#130](https://github.com/omacom/omarchy-maclab/issues/130), [#128](https://github.com/omacom/omarchy-maclab/issues/128) |  |
 | Lab tokens, Join commands and lending no longer lean on labd's browser sessions | [#133](https://github.com/omacom/omarchy-maclab/issues/133) | [#131](https://github.com/omacom/omarchy-maclab/issues/131) |  |
 | The API contract between labd and the web | [#134](https://github.com/omacom/omarchy-maclab/issues/134) |  |  |
-| /api/me: the person, their role, their Leases and what they may do | [#135](https://github.com/omacom/omarchy-maclab/issues/135) | [#134](https://github.com/omacom/omarchy-maclab/issues/134), [#127](https://github.com/omacom/omarchy-maclab/issues/127) |  |
-| JSON for People and roles | [#136](https://github.com/omacom/omarchy-maclab/issues/136) | [#134](https://github.com/omacom/omarchy-maclab/issues/134) |  |
-| JSON for a person's own account | [#137](https://github.com/omacom/omarchy-maclab/issues/137) | [#134](https://github.com/omacom/omarchy-maclab/issues/134) |  |
-| JSON for lending a Mac and for changed terms | [#138](https://github.com/omacom/omarchy-maclab/issues/138) | [#134](https://github.com/omacom/omarchy-maclab/issues/134) |  |
-| JSON for a Volunteer's own Mac | [#139](https://github.com/omacom/omarchy-maclab/issues/139) | [#134](https://github.com/omacom/omarchy-maclab/issues/134) |  |
-| JSON for reports' hide, show and delete, Macs by Chip, Releases and Status | [#140](https://github.com/omacom/omarchy-maclab/issues/140) | [#134](https://github.com/omacom/omarchy-maclab/issues/134) |  |
+| /api/me: the person, their role, their Leases and what they may do | [#135](https://github.com/omacom/omarchy-maclab/issues/135) | [#134](https://github.com/omacom/omarchy-maclab/issues/134), [#127](https://github.com/omacom/omarchy-maclab/issues/127), [#128](https://github.com/omacom/omarchy-maclab/issues/128), [#130](https://github.com/omacom/omarchy-maclab/issues/130) |  |
+| JSON for People and roles | [#136](https://github.com/omacom/omarchy-maclab/issues/136) | [#134](https://github.com/omacom/omarchy-maclab/issues/134), [#130](https://github.com/omacom/omarchy-maclab/issues/130) |  |
+| JSON for a person's own account | [#137](https://github.com/omacom/omarchy-maclab/issues/137) | [#134](https://github.com/omacom/omarchy-maclab/issues/134), [#130](https://github.com/omacom/omarchy-maclab/issues/130), [#133](https://github.com/omacom/omarchy-maclab/issues/133) |  |
+| JSON for lending a Mac and for changed terms | [#138](https://github.com/omacom/omarchy-maclab/issues/138) | [#134](https://github.com/omacom/omarchy-maclab/issues/134), [#130](https://github.com/omacom/omarchy-maclab/issues/130), [#133](https://github.com/omacom/omarchy-maclab/issues/133) |  |
+| JSON for a Volunteer's own Mac | [#139](https://github.com/omacom/omarchy-maclab/issues/139) | [#134](https://github.com/omacom/omarchy-maclab/issues/134), [#130](https://github.com/omacom/omarchy-maclab/issues/130) |  |
+| JSON for reports' hide, show and delete, Macs by Chip and Status | [#140](https://github.com/omacom/omarchy-maclab/issues/140) | [#134](https://github.com/omacom/omarchy-maclab/issues/134), [#130](https://github.com/omacom/omarchy-maclab/issues/130) |  |
+| JSON for Releases, builds, candidates, a Mac's marks and publishing | [#174](https://github.com/omacom/omarchy-maclab/issues/174) | [#134](https://github.com/omacom/omarchy-maclab/issues/134), [#130](https://github.com/omacom/omarchy-maclab/issues/130), [#128](https://github.com/omacom/omarchy-maclab/issues/128) |  |
 | The docs hook: labd fetches the docs pages when main changes | [#141](https://github.com/omacom/omarchy-maclab/issues/141) | [#129](https://github.com/omacom/omarchy-maclab/issues/129) |  |
 
 ### Phase 2: the web, first checkpoint
@@ -378,46 +392,49 @@ The spec is [#119](https://github.com/omacom/omarchy-maclab/issues/119); each ti
 | Ticket | Issue | Blocked by | |
 |---|---|---|---|
 | The web's skeleton | [#142](https://github.com/omacom/omarchy-maclab/issues/142) | [#125](https://github.com/omacom/omarchy-maclab/issues/125) |  |
-| The web calls labd | [#143](https://github.com/omacom/omarchy-maclab/issues/143) | [#142](https://github.com/omacom/omarchy-maclab/issues/142), [#134](https://github.com/omacom/omarchy-maclab/issues/134), [#130](https://github.com/omacom/omarchy-maclab/issues/130) |  |
+| The web calls labd | [#143](https://github.com/omacom/omarchy-maclab/issues/143) | [#142](https://github.com/omacom/omarchy-maclab/issues/142), [#134](https://github.com/omacom/omarchy-maclab/issues/134), [#130](https://github.com/omacom/omarchy-maclab/issues/130), [#140](https://github.com/omacom/omarchy-maclab/issues/140) |  |
 | Sign in with GitHub through the web | [#144](https://github.com/omacom/omarchy-maclab/issues/144) | [#143](https://github.com/omacom/omarchy-maclab/issues/143), [#131](https://github.com/omacom/omarchy-maclab/issues/131) |  |
 | The live stream through the web | [#145](https://github.com/omacom/omarchy-maclab/issues/145) | [#144](https://github.com/omacom/omarchy-maclab/issues/144) |  |
 | The Lab release carries the web | [#146](https://github.com/omacom/omarchy-maclab/issues/146) | [#142](https://github.com/omacom/omarchy-maclab/issues/142) |  |
-| The mini runs the web | [#147](https://github.com/omacom/omarchy-maclab/issues/147) | [#146](https://github.com/omacom/omarchy-maclab/issues/146), [#129](https://github.com/omacom/omarchy-maclab/issues/129), [#148](https://github.com/omacom/omarchy-maclab/issues/148), [#130](https://github.com/omacom/omarchy-maclab/issues/130) |  |
 | Deploy can roll back to a named version and hold it there | [#148](https://github.com/omacom/omarchy-maclab/issues/148) |  |  |
-| The tunnel sends /next and the Docs address to the web | [#149](https://github.com/omacom/omarchy-maclab/issues/149) | [#147](https://github.com/omacom/omarchy-maclab/issues/147) | owner |
+| Deploy knows the web | [#147](https://github.com/omacom/omarchy-maclab/issues/147) | [#146](https://github.com/omacom/omarchy-maclab/issues/146), [#148](https://github.com/omacom/omarchy-maclab/issues/148) |  |
+| Set the mini up for the web | [#173](https://github.com/omacom/omarchy-maclab/issues/173) | [#147](https://github.com/omacom/omarchy-maclab/issues/147), [#129](https://github.com/omacom/omarchy-maclab/issues/129), [#130](https://github.com/omacom/omarchy-maclab/issues/130), [#143](https://github.com/omacom/omarchy-maclab/issues/143) |  |
+| The tunnel sends /next and the Docs address to the web | [#149](https://github.com/omacom/omarchy-maclab/issues/149) | [#173](https://github.com/omacom/omarchy-maclab/issues/173) | owner |
 | The shell: top bar, sections by role, ⌘K, live state and the person's menu | [#150](https://github.com/omacom/omarchy-maclab/issues/150) | [#144](https://github.com/omacom/omarchy-maclab/issues/144), [#135](https://github.com/omacom/omarchy-maclab/issues/135), [#145](https://github.com/omacom/omarchy-maclab/issues/145) |  |
-| Fleet, with the job side panel, live log and screen | [#151](https://github.com/omacom/omarchy-maclab/issues/151) | [#150](https://github.com/omacom/omarchy-maclab/issues/150) |  |
+| Fleet: every Mac, its state, its Lease and its actions | [#151](https://github.com/omacom/omarchy-maclab/issues/151) | [#150](https://github.com/omacom/omarchy-maclab/issues/150), [#174](https://github.com/omacom/omarchy-maclab/issues/174) |  |
+| Fleet: the job side panel, the live log and screen, and the charts | [#175](https://github.com/omacom/omarchy-maclab/issues/175) | [#151](https://github.com/omacom/omarchy-maclab/issues/151) |  |
 | A job's page | [#152](https://github.com/omacom/omarchy-maclab/issues/152) | [#150](https://github.com/omacom/omarchy-maclab/issues/150) |  |
 | Performance: public and M team views, as charts | [#153](https://github.com/omacom/omarchy-maclab/issues/153) | [#150](https://github.com/omacom/omarchy-maclab/issues/150) |  |
-| Checkpoint: the owner reviews Fleet, a job and Performance at /next | [#154](https://github.com/omacom/omarchy-maclab/issues/154) | [#149](https://github.com/omacom/omarchy-maclab/issues/149), [#151](https://github.com/omacom/omarchy-maclab/issues/151), [#152](https://github.com/omacom/omarchy-maclab/issues/152), [#153](https://github.com/omacom/omarchy-maclab/issues/153) | owner |
+| Checkpoint: the owner reviews Fleet, a job and Performance at /next | [#154](https://github.com/omacom/omarchy-maclab/issues/154) | [#149](https://github.com/omacom/omarchy-maclab/issues/149), [#151](https://github.com/omacom/omarchy-maclab/issues/151), [#175](https://github.com/omacom/omarchy-maclab/issues/175), [#152](https://github.com/omacom/omarchy-maclab/issues/152), [#153](https://github.com/omacom/omarchy-maclab/issues/153) | owner |
 
 ### Phase 3: every page
 
 | Ticket | Issue | Blocked by | |
 |---|---|---|---|
 | Results: the matrix heatmap, models, features, gaps, Aurora and data | [#155](https://github.com/omacom/omarchy-maclab/issues/155) | [#150](https://github.com/omacom/omarchy-maclab/issues/150) |  |
-| Reports and Compares | [#156](https://github.com/omacom/omarchy-maclab/issues/156) | [#150](https://github.com/omacom/omarchy-maclab/issues/150), [#140](https://github.com/omacom/omarchy-maclab/issues/140) |  |
-| Builds & Releases, candidates and the boot flow | [#157](https://github.com/omacom/omarchy-maclab/issues/157) | [#150](https://github.com/omacom/omarchy-maclab/issues/150), [#140](https://github.com/omacom/omarchy-maclab/issues/140) |  |
+| Reports and Compares | [#156](https://github.com/omacom/omarchy-maclab/issues/156) | [#150](https://github.com/omacom/omarchy-maclab/issues/150), [#140](https://github.com/omacom/omarchy-maclab/issues/140), [#174](https://github.com/omacom/omarchy-maclab/issues/174) |  |
+| Builds & Releases, candidates and the boot flow | [#157](https://github.com/omacom/omarchy-maclab/issues/157) | [#150](https://github.com/omacom/omarchy-maclab/issues/150), [#174](https://github.com/omacom/omarchy-maclab/issues/174) |  |
 | People | [#158](https://github.com/omacom/omarchy-maclab/issues/158) | [#150](https://github.com/omacom/omarchy-maclab/issues/150), [#136](https://github.com/omacom/omarchy-maclab/issues/136) |  |
 | My account, lending a Mac and changed terms | [#159](https://github.com/omacom/omarchy-maclab/issues/159) | [#150](https://github.com/omacom/omarchy-maclab/issues/150), [#137](https://github.com/omacom/omarchy-maclab/issues/137), [#138](https://github.com/omacom/omarchy-maclab/issues/138) |  |
 | My Macs, a Volunteer's controls and macOS set-up | [#160](https://github.com/omacom/omarchy-maclab/issues/160) | [#150](https://github.com/omacom/omarchy-maclab/issues/150), [#139](https://github.com/omacom/omarchy-maclab/issues/139) |  |
 | Home, Status, the terms and the Dark pages | [#161](https://github.com/omacom/omarchy-maclab/issues/161) | [#150](https://github.com/omacom/omarchy-maclab/issues/150), [#140](https://github.com/omacom/omarchy-maclab/issues/140) |  |
 | lab sign-in <mac> finishes in the web | [#162](https://github.com/omacom/omarchy-maclab/issues/162) | [#150](https://github.com/omacom/omarchy-maclab/issues/150), [#132](https://github.com/omacom/omarchy-maclab/issues/132) |  |
-| Phones, the keyboard and the whole web checked for every kind of viewer | [#163](https://github.com/omacom/omarchy-maclab/issues/163) | [#151](https://github.com/omacom/omarchy-maclab/issues/151), [#152](https://github.com/omacom/omarchy-maclab/issues/152), [#153](https://github.com/omacom/omarchy-maclab/issues/153), [#155](https://github.com/omacom/omarchy-maclab/issues/155), [#156](https://github.com/omacom/omarchy-maclab/issues/156), [#157](https://github.com/omacom/omarchy-maclab/issues/157), [#158](https://github.com/omacom/omarchy-maclab/issues/158), [#159](https://github.com/omacom/omarchy-maclab/issues/159), [#160](https://github.com/omacom/omarchy-maclab/issues/160), [#161](https://github.com/omacom/omarchy-maclab/issues/161), [#162](https://github.com/omacom/omarchy-maclab/issues/162) |  |
+| Phones, the keyboard and the whole web checked for every kind of viewer | [#163](https://github.com/omacom/omarchy-maclab/issues/163) | [#151](https://github.com/omacom/omarchy-maclab/issues/151), [#175](https://github.com/omacom/omarchy-maclab/issues/175), [#152](https://github.com/omacom/omarchy-maclab/issues/152), [#153](https://github.com/omacom/omarchy-maclab/issues/153), [#155](https://github.com/omacom/omarchy-maclab/issues/155), [#156](https://github.com/omacom/omarchy-maclab/issues/156), [#157](https://github.com/omacom/omarchy-maclab/issues/157), [#158](https://github.com/omacom/omarchy-maclab/issues/158), [#159](https://github.com/omacom/omarchy-maclab/issues/159), [#160](https://github.com/omacom/omarchy-maclab/issues/160), [#161](https://github.com/omacom/omarchy-maclab/issues/161), [#162](https://github.com/omacom/omarchy-maclab/issues/162) |  |
 
 ### Phase 4: the Docs address
 
 | Ticket | Issue | Blocked by | |
 |---|---|---|---|
 | Docs pages: layout, rendering and search | [#164](https://github.com/omacom/omarchy-maclab/issues/164) | [#142](https://github.com/omacom/omarchy-maclab/issues/142) |  |
-| Docs fast lane: live two minutes after merge, with no Lab release | [#165](https://github.com/omacom/omarchy-maclab/issues/165) | [#141](https://github.com/omacom/omarchy-maclab/issues/141), [#164](https://github.com/omacom/omarchy-maclab/issues/164), [#149](https://github.com/omacom/omarchy-maclab/issues/149) | owner |
-| Seed the docs: about twenty pages | [#166](https://github.com/omacom/omarchy-maclab/issues/166) | [#164](https://github.com/omacom/omarchy-maclab/issues/164) |  |
+| The docs check and the docs-only lane in CI | [#176](https://github.com/omacom/omarchy-maclab/issues/176) | [#164](https://github.com/omacom/omarchy-maclab/issues/164) |  |
+| Docs go live two minutes after merge, with no Lab release | [#165](https://github.com/omacom/omarchy-maclab/issues/165) | [#141](https://github.com/omacom/omarchy-maclab/issues/141), [#176](https://github.com/omacom/omarchy-maclab/issues/176), [#149](https://github.com/omacom/omarchy-maclab/issues/149) | owner |
+| Seed the docs: about twenty pages | [#166](https://github.com/omacom/omarchy-maclab/issues/166) | [#164](https://github.com/omacom/omarchy-maclab/issues/164), [#176](https://github.com/omacom/omarchy-maclab/issues/176) |  |
 
 ### Phase 5: side by side, then the switch
 
 | Ticket | Issue | Blocked by | |
 |---|---|---|---|
-| The gates speak to the web | [#167](https://github.com/omacom/omarchy-maclab/issues/167) | [#131](https://github.com/omacom/omarchy-maclab/issues/131), [#133](https://github.com/omacom/omarchy-maclab/issues/133), [#144](https://github.com/omacom/omarchy-maclab/issues/144) |  |
+| The gates speak to the web | [#167](https://github.com/omacom/omarchy-maclab/issues/167) | [#126](https://github.com/omacom/omarchy-maclab/issues/126), [#131](https://github.com/omacom/omarchy-maclab/issues/131), [#133](https://github.com/omacom/omarchy-maclab/issues/133), [#136](https://github.com/omacom/omarchy-maclab/issues/136), [#137](https://github.com/omacom/omarchy-maclab/issues/137), [#138](https://github.com/omacom/omarchy-maclab/issues/138), [#139](https://github.com/omacom/omarchy-maclab/issues/139), [#140](https://github.com/omacom/omarchy-maclab/issues/140), [#174](https://github.com/omacom/omarchy-maclab/issues/174), [#144](https://github.com/omacom/omarchy-maclab/issues/144) |  |
 | The side-by-side week at /next | [#168](https://github.com/omacom/omarchy-maclab/issues/168) | [#154](https://github.com/omacom/omarchy-maclab/issues/154), [#163](https://github.com/omacom/omarchy-maclab/issues/163), [#165](https://github.com/omacom/omarchy-maclab/issues/165), [#166](https://github.com/omacom/omarchy-maclab/issues/166), [#167](https://github.com/omacom/omarchy-maclab/issues/167) | owner |
 | Turn the edge's page cache off | [#169](https://github.com/omacom/omarchy-maclab/issues/169) | [#168](https://github.com/omacom/omarchy-maclab/issues/168) | owner |
 | The switch | [#170](https://github.com/omacom/omarchy-maclab/issues/170) | [#169](https://github.com/omacom/omarchy-maclab/issues/169), [#148](https://github.com/omacom/omarchy-maclab/issues/148) | owner |

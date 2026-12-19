@@ -11,14 +11,16 @@ We decided that whatever a person does that runs or changes something on a Mac, 
 ## What needs the person's own Lease
 
 - `lab exec`, as today.
-- Jobs: `lab run`, Mesa jobs, crash tests, retries and the boot flow. The Lease is asked when the job is taken and again when it starts: a Maintainer's job starts only under their own Lease, as an M team member's does today.
+- Jobs: `lab run`, Mesa jobs, crash tests, retries and the boot flow. The Lease is asked when the job is taken and again when it starts: a Maintainer's job starts only under their own Lease, as an M team member's does today. A Lease's end cancels its holder's queued jobs, as today, and a job that reaches its start without its person's Lease is cancelled: none waits for a new Lease.
 - Hard reset and Proving reset.
 - Promotion, because it writes the Mac's Known-good kernel.
 - Signing a Lab-owned Mac in with `lab sign-in`.
-- The live screen, the journal and the serial console.
+- The live screen and the journal.
 - Installed runs, freeze-entry and recovery mode. They ask everyone for their own Lease today, Admin included, and still do.
 
 A Compare and a Performance rerun still take the Lease themselves when the Mac is free and give it back when they end.
+
+The serial console stays out of the lab: its routes answer 410 to everyone, as today, and are no act of this rule.
 
 ## Admin
 
@@ -26,7 +28,8 @@ Admin may do these on a free Mac without a Lease: run a command or a job, reset,
 
 - Never under another person's Lease. Admin waits, or ends the Lease, which is recorded, as a Maintainer does today.
 - A Volunteer's Access level and Availability window bind Admin like everyone. What is never done on a Volunteer's Mac (resets, Installed runs, Promotion) still is not.
-- Agent update by a person becomes Admin's alone, and still needs the Mac free of any Lease.
+- Agent update by a person becomes Admin's alone, and still needs the Mac free of any Lease. The lab's own Agent rollout is untouched.
+- A Mac with no baseline takes no Lease, so the first baseline of a Lab-owned Mac is Admin's to run. A Volunteer's Mac gets its own from the lab, as today.
 - Each act without a Lease is posted to the Lab group in one line and kept in `labd`'s log. A `lab exec` is in the Exec record as always, marked as run without a Lease.
 - Admin is still set only in `labd`'s configuration.
 
