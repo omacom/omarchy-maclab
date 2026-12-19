@@ -17,10 +17,12 @@ package server
 //     line naming the Lab address; no route is reached, so no cookie is set
 //     and no credential read. At the loopback port labd answers to this
 //     machine's own names (localhost, a loopback address). Any other name
-//     gets 421.
+//     gets 421. On the web's socket a request is one for the Lab address,
+//     whatever name it was asked by.
 //   - What the edge says of a request (CF-Connecting-IP, CF-Ray,
-//     X-Forwarded-Proto) is believed on the tunnel's socket only (see
-//     listen.go). Nothing forwarded is ever an identity.
+//     X-Forwarded-Proto) is believed on the tunnel's socket only, and what
+//     the lab's web says of one (X-Lab-Client-IP) on the web's socket only
+//     (see listen.go). Nothing forwarded is ever an identity.
 //   - The edge marks a request that arrived as TLS early data, which can be
 //     replayed: under /api/ it gets 425.
 //   - Every answer says nosniff and no-referrer, and no page may frame
@@ -214,10 +216,20 @@ const (
 // externalOrigin is the origin r came to, scheme://host[:port] as the caller
 // saw it, and which of labd's names that is. Through the tunnel it is the
 // Lab address's, when r names it and the edge says nothing else of the
-// scheme; the Alias leads to the Lab address whatever the scheme. At the loopback port it is the connection's own scheme and the
-// Host header, which must name this machine once labd has a Lab address.
+// scheme; the Alias leads to the Lab address whatever the scheme. On the
+// web's socket it is the Lab address's whatever r says of its name or its
+// scheme: the web is the only caller there, and what it asks labd it asks
+// for the Lab address. At the loopback port it is the connection's own
+// scheme and the Host header, which must name this machine once labd has a
+// Lab address.
 func (s *Server) externalOrigin(r *http.Request) (origin string, name asked) {
 	pub := s.cfg.PublicURL
+	if viaWeb(r) {
+		if pub == nil {
+			return "", otherName
+		}
+		return pub.Scheme + "://" + pub.Host, labItself
+	}
 	if viaTunnel(r) {
 		if pub == nil {
 			return "", otherName
@@ -274,7 +286,7 @@ func (s *Server) edge(h http.Handler) http.Handler {
 				if lab := s.labAddress(); lab != "" {
 					httpErr(w, http.StatusMisdirectedRequest, "refused: Omarchy Mac Lab is at %s and does not answer as %s", lab, hostName(r.Host))
 				} else {
-					httpErr(w, http.StatusMisdirectedRequest, "refused: this labd was given no Lab address (--public-url), so it serves nothing through the tunnel's socket")
+					httpErr(w, http.StatusMisdirectedRequest, "refused: this labd was given no Lab address (--public-url), so it serves nothing through %s", arrivedOn(r))
 				}
 				return
 			case name == aliasName && api:

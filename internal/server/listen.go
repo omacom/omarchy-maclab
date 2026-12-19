@@ -1,11 +1,17 @@
 package server
 
 // How labd listens: on this machine only, never the LAN or the tailnet.
+// Each listener has a name and its own rules, and a request keeps the name
+// of the one it came in on (arrivedOn).
 //
-//   - A Unix socket only the account labd runs as can open. cloudflared
-//     dials it, so it is the tunnel's: the only place CF-Connecting-IP and
-//     what the edge forwards are believed (see edge.go).
-//   - A loopback port for callers on the same machine (the Builder, the
+//   - The tunnel's socket: a Unix socket only the account labd runs as can
+//     open. cloudflared dials it: the only place CF-Connecting-IP and what
+//     the edge forwards are believed (see edge.go).
+//   - The web's socket: a second Unix socket, which the lab's web dials. The
+//     caller's address there is the one the web names in X-Lab-Client-IP,
+//     and nothing else forwarded is believed; a request there is one for
+//     the Lab address. It is the only place a Web pass counts.
+//   - The loopback port, for callers on the same machine (the Builder, the
 //     Out-of-band controller's client side, break-glass), which believes none
 //     of that: any local process could forge it.
 
@@ -14,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -28,6 +35,8 @@ type ListenConfig struct {
 	Addr string
 	// Socket is the path of the tunnel's Unix socket; empty serves none.
 	Socket string
+	// WebSocket is the path of the web's Unix socket; empty serves none.
+	WebSocket string
 }
 
 // Check is why labd must not serve as lc says, or nil.
@@ -42,7 +51,23 @@ func (lc ListenConfig) Check() error {
 	if lc.Socket != "" && !filepath.IsAbs(lc.Socket) {
 		return fmt.Errorf("--socket %q: give the socket's full path", lc.Socket)
 	}
+	if lc.WebSocket != "" && !filepath.IsAbs(lc.WebSocket) {
+		return fmt.Errorf("--web-socket %q: give the socket's full path", lc.WebSocket)
+	}
+	if lc.WebSocket != "" && lc.WebSocket == lc.Socket {
+		return fmt.Errorf("--web-socket and --socket are two sockets: what comes through the tunnel's is from the internet, and only the lab's web is believed on its own")
+	}
 	return nil
+}
+
+// webFolderMissing reports whether lc names a web's socket and the folder it
+// is made in is not there.
+func (lc ListenConfig) webFolderMissing() bool {
+	if lc.WebSocket == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Dir(lc.WebSocket))
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // Server limits. A request's headers must arrive within headerTimeout, and an
@@ -56,24 +81,34 @@ const (
 	maxHeaderSize = 64 << 10
 )
 
-// Server is an http.Server for h as lc says. It knows which requests came
-// through the tunnel's socket.
+// Server is an http.Server for h as lc says. Each request it serves knows
+// the listener it came in on: one of lc's sockets, or else the loopback
+// port.
 func (lc ListenConfig) Server(h http.Handler) (*http.Server, error) {
 	if err := lc.Check(); err != nil {
 		return nil, err
 	}
 	return &http.Server{Handler: h, ReadHeaderTimeout: headerTimeout, IdleTimeout: idleTimeout, MaxHeaderBytes: maxHeaderSize,
-		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
-			if _, ok := c.(*net.UnixConn); ok {
-				return onTunnel(ctx)
+		BaseContext: func(ln net.Listener) context.Context {
+			if s, ok := ln.(*socket); ok {
+				return onListener(context.Background(), s.name)
 			}
-			return ctx
+			return context.Background()
 		}}, nil
 }
 
-// Listen opens lc's listeners: the loopback port first, then the socket if
-// lc names one. The socket is made for its owner alone (0600); one left by a
-// labd that died is replaced, and anything else at its path stops labd.
+// Listen opens lc's listeners: the loopback port first, then the tunnel's
+// socket and the web's, each if lc names one. The tunnel's socket is made
+// for its owner alone (0600). The web's is made for its owner and its group
+// (0660), and its group is its folder's, as macOS gives it: on the mini the
+// set-up makes that folder the web's group's, and closes it to everyone
+// else. A socket left by a labd that died is replaced, and anything else at
+// its path stops labd.
+//
+// The web's socket is left out when its folder is not there: the set-up
+// makes it when the mini is set up for the web, and until then labd serves
+// as one that was given no web's socket. Each socket's listener names the
+// path it serves at (Addr), so the caller can tell which were opened.
 func (lc ListenConfig) Listen() ([]net.Listener, error) {
 	if err := lc.Check(); err != nil {
 		return nil, err
@@ -82,19 +117,31 @@ func (lc ListenConfig) Listen() ([]net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	if lc.Socket == "" {
-		return []net.Listener{tcp}, nil
+	lns := []net.Listener{tcp}
+	for _, s := range []struct {
+		name listener
+		flag string
+		path string
+		mode os.FileMode
+	}{{tunnelSocket, "--socket", lc.Socket, 0o600}, {webSocket, "--web-socket", lc.WebSocket, 0o660}} {
+		if s.path == "" || (s.name == webSocket && lc.webFolderMissing()) {
+			continue
+		}
+		unix, err := listenSocket(s.flag, s.path, s.mode)
+		if err != nil {
+			for _, ln := range lns {
+				ln.Close()
+			}
+			return nil, err
+		}
+		unix.name = s.name
+		lns = append(lns, unix)
 	}
-	unix, err := listenSocket("--socket", lc.Socket)
-	if err != nil {
-		tcp.Close()
-		return nil, err
-	}
-	return []net.Listener{tcp, unix}, nil
+	return lns, nil
 }
 
-// listenSocket opens the Unix socket the flag named flag gives.
-func listenSocket(flag, path string) (net.Listener, error) {
+// listenSocket opens the Unix socket the flag named flag gives, with mode.
+func listenSocket(flag, path string, mode os.FileMode) (*socket, error) {
 	switch st, err := os.Lstat(path); {
 	case err == nil && st.Mode()&os.ModeSocket == 0:
 		return nil, fmt.Errorf("%s %s: something that is not a socket is there", flag, path)
@@ -127,7 +174,7 @@ func listenSocket(flag, path string) (net.Listener, error) {
 	}
 	unix := ln.(*net.UnixListener)
 	unix.SetUnlinkOnClose(false)
-	if err = os.Chmod(first, 0o600); err == nil {
+	if err = os.Chmod(first, mode); err == nil {
 		err = os.Rename(first, path)
 	}
 	if err != nil {
@@ -142,6 +189,7 @@ func listenSocket(flag, path string) (net.Listener, error) {
 type socket struct {
 	*net.UnixListener
 	path string
+	name listener
 	once sync.Once
 }
 
@@ -149,6 +197,9 @@ func (s *socket) Close() error {
 	s.once.Do(func() { os.Remove(s.path) })
 	return s.UnixListener.Close()
 }
+
+// Addr is where the socket is served: the path it was moved to.
+func (s *socket) Addr() net.Addr { return &net.UnixAddr{Name: s.path, Net: "unix"} }
 
 // Serve serves hs on every listener and returns when one of them stops.
 func Serve(hs *http.Server, lns ...net.Listener) error {
@@ -159,18 +210,46 @@ func Serve(hs *http.Server, lns ...net.Listener) error {
 	return <-errs
 }
 
-type tunnelKey struct{}
+// listener is the name of one of the places labd listens.
+type listener int
 
-// onTunnel marks a connection's context as the tunnel's socket's.
-func onTunnel(ctx context.Context) context.Context {
-	return context.WithValue(ctx, tunnelKey{}, true)
+const (
+	loopbackPort listener = iota
+	tunnelSocket
+	webSocket
+)
+
+func (l listener) String() string {
+	switch l {
+	case tunnelSocket:
+		return "the tunnel's socket"
+	case webSocket:
+		return "the web's socket"
+	}
+	return "the loopback port"
 }
+
+type listenerKey struct{}
+
+// onListener marks a context as that of the listener named name.
+func onListener(ctx context.Context, name listener) context.Context {
+	return context.WithValue(ctx, listenerKey{}, name)
+}
+
+// arrivedOn is the listener r came in on. Nothing r carries changes it.
+func arrivedOn(r *http.Request) listener {
+	name, _ := r.Context().Value(listenerKey{}).(listener)
+	return name
+}
+
+// onTunnel marks a context as the tunnel's socket's.
+func onTunnel(ctx context.Context) context.Context { return onListener(ctx, tunnelSocket) }
 
 // viaTunnel reports whether r came in on the tunnel's socket.
-func viaTunnel(r *http.Request) bool {
-	ok, _ := r.Context().Value(tunnelKey{}).(bool)
-	return ok
-}
+func viaTunnel(r *http.Request) bool { return arrivedOn(r) == tunnelSocket }
+
+// viaWeb reports whether r came in on the web's socket.
+func viaWeb(r *http.Request) bool { return arrivedOn(r) == webSocket }
 
 // bodyWait is how long labd waits for the next bytes of a request's body,
 // its first ones included; tests shorten it.

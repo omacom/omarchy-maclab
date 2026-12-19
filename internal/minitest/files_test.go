@@ -248,10 +248,13 @@ func TestLabdsLaunchDaemon(t *testing.T) {
 		}
 	}
 
-	// labd listens on its socket and its loopback port, and Deploy looks for it there.
+	// labd listens on its socket and its loopback port, and Deploy looks for
+	// it there. Its socket for the web is in the folder that only the
+	// set-up for the web makes: a Deploy of this file alone opens none.
 	for flag, want := range map[string]string{
 		"--listen":     shell(t, "LABD_LISTEN"),
 		"--socket":     "/var/lab/run/labd.sock",
+		"--web-socket": "/var/lab-web/run/labd.sock",
 		"--data":       "/var/lab/data",
 		"--public-url": "https://" + shell(t, "LAB_HOST"),
 		"--alias":      "maclab.omarchy.org",

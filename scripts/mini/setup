@@ -5,7 +5,7 @@
 #                           [--backup-guest ADDRESS] [--backup-keys FOLDER]
 #                           [--checks FOLDER]
 #                           [--container-user NAME] [--builder-token FILE] [--builder-cpus N]
-#                           [--builder-rootfs FILE] [--tailscale-key FILE]
+#                           [--builder-rootfs FILE] [--tailscale-key FILE] [--web]
 #
 # In the order of the spec's "Changes to make on the mini", with the
 # Homebrew tools first because the daemons run from their copy:
@@ -89,6 +89,13 @@
 #                       console, one line. tailscale reads it from FILE,
 #                       which is removed once the mini has joined. Needed
 #                       once.
+#   --web               set the mini up for the lab's web as well: the web's
+#                       account, _labweb, and /var/lab-web, where labd and
+#                       the web share what they must and nothing else.
+#                       Without it the set-up makes and changes nothing of
+#                       the web's, and a Maintenance run never gives it.
+#                       labd opens its socket for the web at its first start
+#                       after this.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -96,9 +103,11 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 deploy="$(cd "$here/../.." && pwd)/deploy"
 
-usage() { sed -n '2,91p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,98p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 ACCOUNT=lab
+WEB_ACCOUNT=_labweb
+web=0
 key=""
 credential=""
 guest=""
@@ -122,6 +131,7 @@ while (( $# )); do
     --backup-guest) [[ $# -ge 2 ]] || usage; guest="$2"; shift ;;
     --backup-keys) [[ $# -ge 2 ]] || usage; keys="$2"; shift ;;
     --checks) [[ $# -ge 2 ]] || usage; checks="$2"; shift ;;
+    --web) web=1 ;;
     *) usage ;;
   esac
   shift
@@ -276,53 +286,70 @@ trap 'rm -rf "$work"' EXIT
 
 # The lab account: no password, no shell, not at the login window, in no
 # group but its own. labd and the other unprivileged daemons run as it.
+#
+# The web's account (--web) is made the same way and has no home: the lab's
+# web runs as it. Neither account is in the other's group, so each reaches
+# of the other's only what a folder of /var/lab-web gives its group.
 
 dscl_value() { dscl . -read "$1" "$2" 2>/dev/null | awk '{ print $2 }' || true; }
 uid_taken() { dscl . -list /Users UniqueID | awk '{ print $NF }' | grep -x "$1" >/dev/null; }
 
+# The ids this run has given: a dry run makes no account, and still gives
+# no two the same id.
+GIVEN_IDS=""
+
+# free_id NAME: an id no account or group has, for the account NAME.
 free_id() {
   local used id
   used="$({ dscl . -list /Users UniqueID; dscl . -list /Groups PrimaryGroupID; } | awk '{ print $NF }')"
   for (( id = 300; id < 500; id++ )); do
-    if ! grep -qx "$id" <<<"$used"; then
+    if ! grep -qx "$id" <<<"$used" && [[ " $GIVEN_IDS " != *" $id "* ]]; then
       echo "$id"
       return
     fi
   done
-  fail "no free id between 300 and 499 for the $ACCOUNT account"
+  fail "no free id between 300 and 499 for the $1 account"
 }
 
+# A group or an account is made when it has its id, which is what the next
+# run looks for: so the id is written last, and a run that stopped before
+# it is taken up by the next one, which writes every value again.
+
+# make_group NAME ID REALNAME
 make_group() {
-  dscl . -create "/Groups/$ACCOUNT"
-  dscl . -create "/Groups/$ACCOUNT" PrimaryGroupID "$1"
-  dscl . -create "/Groups/$ACCOUNT" RealName "Omarchy Mac Lab"
-  dscl . -create "/Groups/$ACCOUNT" Password '*'
+  dscl . -create "/Groups/$1"
+  dscl . -create "/Groups/$1" RealName "$3"
+  dscl . -create "/Groups/$1" Password '*'
+  dscl . -create "/Groups/$1" PrimaryGroupID "$2"
 }
 
+# make_user NAME UID GID HOME REALNAME
 make_user() {
-  dscl . -create "/Users/$ACCOUNT"
-  dscl . -create "/Users/$ACCOUNT" UniqueID "$1"
-  dscl . -create "/Users/$ACCOUNT" PrimaryGroupID "$2"
-  dscl . -create "/Users/$ACCOUNT" UserShell /usr/bin/false
-  dscl . -create "/Users/$ACCOUNT" NFSHomeDirectory /var/lab
-  dscl . -create "/Users/$ACCOUNT" RealName "Omarchy Mac Lab"
-  dscl . -create "/Users/$ACCOUNT" Password '*'
-  dscl . -create "/Users/$ACCOUNT" IsHidden 1
+  dscl . -create "/Users/$1"
+  dscl . -create "/Users/$1" PrimaryGroupID "$3"
+  dscl . -create "/Users/$1" UserShell /usr/bin/false
+  dscl . -create "/Users/$1" NFSHomeDirectory "$4"
+  dscl . -create "/Users/$1" RealName "$5"
+  dscl . -create "/Users/$1" Password '*'
+  dscl . -create "/Users/$1" IsHidden 1
+  dscl . -create "/Users/$1" UniqueID "$2"
 }
 
+# account NAME HOME REALNAME
 account() {
-  local gid uid
-  gid="$(dscl_value "/Groups/$ACCOUNT" PrimaryGroupID)"
-  uid="$(dscl_value "/Users/$ACCOUNT" UniqueID)"
+  local name="$1" home="$2" real="$3" gid uid
+  gid="$(dscl_value "/Groups/$name" PrimaryGroupID)"
+  uid="$(dscl_value "/Users/$name" UniqueID)"
   if [[ -z $gid ]]; then
-    gid="$(free_id)"
-    change "make the group /Groups/$ACCOUNT ($gid)" make_group "$gid"
+    gid="$(free_id "$name")"
+    change "make the group /Groups/$name ($gid)" make_group "$name" "$gid" "$real"
   fi
   if [[ -z $uid ]]; then
     uid="$gid"
-    if uid_taken "$uid"; then uid="$(free_id)"; fi
-    change "make the account /Users/$ACCOUNT ($uid): no password, no shell, home /var/lab" make_user "$uid" "$gid"
+    if uid_taken "$uid"; then uid="$(free_id "$name")"; fi
+    change "make the account /Users/$name ($uid): no password, no shell, home $home" make_user "$name" "$uid" "$gid" "$home" "$real"
   fi
+  GIVEN_IDS+=" $gid $uid"
 }
 
 # shape KIND MODE: a mode as ls shows it, such as drwx------.
@@ -362,6 +389,39 @@ folders() {
     [[ "$(looks "$d")" != "$(shape d 700) $LAB_OWNER:$LAB_GROUP" ]] || continue
     change "make $d ($LAB_OWNER:$LAB_GROUP, 700)" lab_folder "$d" 700
   done
+}
+
+# What labd and the lab's web share (--web), each folder with the one group
+# that may enter it and nothing open to anyone else:
+#
+#   run/      labd makes its socket for the web here, and the web dials it.
+#   web/      the web makes its sockets here, and the tunnel, which runs as
+#             the lab account, dials them.
+#   docs/     labd writes the docs pages here, and the web reads them.
+#   data/, secrets/
+#             the web's own.
+#
+# Only root writes in /var/lab-web itself, so no account can put another
+# thing in a folder's place, and root makes each folder with its own hand.
+# /var/lab is not touched: it stays the lab account's alone, which the web's
+# account is not.
+
+# no_web_link: refuse, before anything is changed, a symbolic link where one
+# of these folders goes: a mode set there would be set on what it leads to.
+no_web_link() {
+  local d
+  for d in "$LAB_WEB" "$LAB_WEB/run" "$LAB_WEB/web" "$LAB_WEB/docs" "$LAB_WEB/data" "$LAB_WEB/secrets"; do
+    [[ ! -L $d ]] || fail "$d is a symbolic link (to $(readlink "$d")), where the set-up makes a folder. Only $ROOT_OWNER can have put it there. Nothing was changed: remove it and run this again"
+  done
+}
+
+web_folders() {
+  folder "$LAB_WEB" "$ROOT_OWNER" "$ROOT_GROUP" 755
+  folder "$LAB_WEB/run" "$LAB_OWNER" "$WEB_GROUP" 750
+  folder "$LAB_WEB/web" "$WEB_OWNER" "$LAB_GROUP" 750
+  folder "$LAB_WEB/docs" "$LAB_OWNER" "$WEB_GROUP" 750
+  folder "$LAB_WEB/data" "$WEB_OWNER" "$WEB_GROUP" 700
+  folder "$LAB_WEB/secrets" "$WEB_OWNER" "$WEB_GROUP" 700
 }
 
 pin_key() {
@@ -1373,8 +1433,13 @@ power() {
 }
 
 no_planted_link
-account
+(( ! web )) || no_web_link
+account "$ACCOUNT" /var/lab "Omarchy Mac Lab"
 folders
+if (( web )); then
+  account "$WEB_ACCOUNT" /var/empty "Omarchy Mac Lab web"
+  web_folders
+fi
 release_key
 homebrew
 pins

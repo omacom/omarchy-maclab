@@ -37,7 +37,7 @@ func refuse(code int, format string, args ...any) error {
 }
 
 // streamed is whether r is answered as a stream: always through the tunnel,
-// and at the loopback port when the caller asks for one.
+// and on this machine when the caller asks for one.
 func streamed(r *http.Request) bool {
 	return viaTunnel(r) || strings.Contains(r.Header.Get("Accept"), heldType)
 }
