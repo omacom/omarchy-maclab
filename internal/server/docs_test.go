@@ -443,16 +443,20 @@ func TestATarballThatBreaksABoundIsRefusedWhole(t *testing.T) {
 	l.published(big)
 }
 
-// A delivery labd took and had not fetched when it stopped is fetched at
-// its next start.
+// The deliveries labd took and had not fetched when it stopped are fetched
+// at its next start, in the order they came and only forward.
 func TestADeliveryTakenBeforeARestartIsFetchedAfterIt(t *testing.T) {
 	l := newDocsLab(t, nil)
 	a := l.commit("")
+	b := l.commit(a)
 	release := l.gh.HoldTarballs()
+	// The newer commit's delivery comes first, and the older one's late.
+	l.push("d-b", b)
 	l.push("d-a", a)
 	l.restart()
 	release()
-	l.published(a)
+	l.published(b)
+	l.said("docs: dropped " + a + ": it is not ahead of " + b + " (behind)")
 	if !strings.Contains(l.logs.String(), "taken before labd's restart") {
 		t.Errorf("labd does not say the delivery came before its restart:\n%s", l.logs.String())
 	}

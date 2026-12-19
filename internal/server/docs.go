@@ -260,10 +260,14 @@ func (s *Server) hDocsSync(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// docsLoop runs the fetches, one at a time: first a delivery's that a
-// labd stopped before it ended, then each as it comes.
+// docsLoop runs the fetches, one at a time: first those of the deliveries
+// a labd stopped before it ended, in the order they came, then each as it
+// comes.
 func (s *Server) docsLoop() {
-	if j, ok := s.unfinishedDocs(); ok {
+	for _, j := range s.unfinishedDocs() {
+		if s.ctx.Err() != nil {
+			return
+		}
 		s.runDocs(j)
 	}
 	for {
@@ -288,22 +292,20 @@ func (s *Server) runDocs(j docsJob) {
 	}
 }
 
-// unfinishedDocs is the newest delivery whose fetch had not ended when
-// labd stopped. The older ones are done with: publishing moves only
-// forward, so the newest is the one to fetch.
-func (s *Server) unfinishedDocs() (docsJob, bool) {
+// unfinishedDocs are the fetches of the deliveries whose fetch had not
+// ended when labd stopped, oldest first. Each is published only if it is
+// ahead of what is published by then.
+func (s *Server) unfinishedDocs() []docsJob {
 	ids, shas, err := s.store.unfinishedDocsDeliveries()
 	if err != nil {
 		s.log.Printf("docs: the deliveries not fetched yet: %v", err)
-		return docsJob{}, false
+		return nil
 	}
-	if len(ids) == 0 {
-		return docsJob{}, false
+	var jobs []docsJob
+	for i, id := range ids {
+		jobs = append(jobs, docsJob{sha: shas[i], why: "delivery " + id + ", taken before labd's restart", delivery: id})
 	}
-	for _, id := range ids[1:] {
-		s.store.docsDeliveryEnded(id)
-	}
-	return docsJob{sha: shas[0], why: "delivery " + ids[0] + ", taken before labd's restart", delivery: ids[0]}, true
+	return jobs
 }
 
 // publishDocs fetches one commit's pages and publishes them, if it is ahead
@@ -721,9 +723,9 @@ func (st *store) docsDeliveryEnded(id string) error {
 }
 
 // unfinishedDocsDeliveries are the deliveries whose fetch has not ended,
-// newest first, with the commit each names.
+// oldest first, with the commit each names.
 func (st *store) unfinishedDocsDeliveries() (ids, shas []string, err error) {
-	rows, err := st.db.Query(`SELECT id, commit_sha FROM docs_deliveries WHERE done = 0 AND commit_sha != '' ORDER BY at DESC, id`)
+	rows, err := st.db.Query(`SELECT id, commit_sha FROM docs_deliveries WHERE done = 0 AND commit_sha != '' ORDER BY at, rowid`)
 	if err != nil {
 		return nil, nil, err
 	}
