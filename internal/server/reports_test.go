@@ -662,12 +662,16 @@ func TestPreviewStillServesAndDeletesWhatItHolds(t *testing.T) {
 	if w := l.do("GET", pathOf(t, got.ReportURL), ""); w.Code != http.StatusOK || w.Header().Get("X-Robots-Tag") != "noindex" {
 		t.Errorf("a report's page in Preview: %d, X-Robots-Tag %q", w.Code, w.Header().Get("X-Robots-Tag"))
 	}
-	if w := l.do("GET", pathOf(t, got.DeletionURL), ""); w.Code != http.StatusOK {
-		t.Errorf("a deletion link in Preview: %d", w.Code)
+	if w := l.do("GET", pathOf(t, got.DeletionURL), ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), previewBanner) {
+		t.Errorf("a deletion link in Preview: %d, and its page names the live site: %v", w.Code, strings.Contains(w.Body.String(), previewBanner))
 	}
 	body := url.Values{"_method": {"delete"}, "token": {got.token(t)}}.Encode()
-	if w := l.do("POST", pathOf(t, got.ReportURL), body, "Content-Type", "application/x-www-form-urlencoded"); w.Code != http.StatusOK || l.stored() != 0 {
+	w := l.do("POST", pathOf(t, got.ReportURL), body, "Content-Type", "application/x-www-form-urlencoded")
+	if w.Code != http.StatusOK || l.stored() != 0 {
 		t.Errorf("deleting in Preview: %d, %d reports left", w.Code, l.stored())
+	}
+	if !strings.Contains(w.Body.String(), previewBanner) {
+		t.Errorf("the page after a deletion in Preview does not name the live site:\n%s", w.Body)
 	}
 }
 

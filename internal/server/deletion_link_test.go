@@ -211,6 +211,33 @@ func TestADeletionLinkOpensAndDeletesByLabdsOwnPages(t *testing.T) {
 	}
 }
 
+// A lab in Preview holds the rehearsal copy of the old site's reports and
+// says so on its public pages. A deletion link's two pages say it too, in
+// the same words, and but for that line they are the open lab's.
+func TestInPreviewTheDeletionPagesNameTheLiveSite(t *testing.T) {
+	dir := t.TempDir()
+	_, token, link := newDeletionLab(t, func(c *Config) { c.DataDir = dir }).upload("m2-max-image2")
+	l := newDeletionLab(t, func(c *Config) { c.DataDir = dir; c.Preview = true })
+	const banner = `<p class="preview-banner" role="status">Preview: this lab is not open yet. ` + previewBanner + "</p>\n"
+
+	page := l.ask("GET", link, "")
+	done := l.ask("POST", strings.SplitN(link, "?", 2)[0], secretForm(token), asTheForm...)
+	for what, w := range map[string]answered{"the page the link opens": page, "the page after the deletion": done} {
+		if w.code != http.StatusOK || strings.Count(w.body, "</header>\n"+banner+"<main>") != 1 {
+			t.Errorf("in Preview, %s: %d, and it does not name the live site under its header:\n%s", what, w.code, w.body)
+			continue
+		}
+		if got := w.hdr.Values("X-Robots-Tag"); len(got) != 1 || got[0] != "noindex" {
+			t.Errorf("in Preview, %s: X-Robots-Tag %q", what, got)
+		}
+		w.body = strings.Replace(w.body, banner, "", 1)
+		labdsOwnPage(t, "in Preview, "+what, w, "", token)
+	}
+	if l.lab.stored() != 0 {
+		t.Errorf("%d reports left after the deletion in Preview", l.lab.stored())
+	}
+}
+
 // sameAnswer reports whether two answers are one: status, body and every
 // header but the time.
 func sameAnswer(a, b answered) bool {

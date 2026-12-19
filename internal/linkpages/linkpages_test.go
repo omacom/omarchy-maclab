@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"net/http/httptest"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -98,6 +99,42 @@ func TestThePagesLoadNothingAndAreNeverKept(t *testing.T) {
 			if !strings.Contains(styles[0][1], colour) {
 				t.Errorf("%s: its style lacks %s", name, colour)
 			}
+		}
+	}
+}
+
+// A lab in Preview says so on its public pages and names the live site. These
+// two say it in the same words, or a deletion from the rehearsal copy reads
+// as one from the live site; but for that line they are the open lab's.
+func TestInPreviewThePagesNameTheLiveSite(t *testing.T) {
+	const banner = `<p class="preview-banner" role="status">Preview: this lab is not open yet. The live site is <a href="https://omarchy-m-testing.org">omarchy-m-testing.org</a>.</p>` + "\n"
+	preview := lab
+	preview.LiveSite = "omarchy-m-testing.org"
+	inPreview := report
+	inPreview.Lab = preview
+
+	deleted := func(lab Lab) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		if err := Deleted(w, lab); err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	_, question := asked(t, report)
+	_, previewQuestion := asked(t, inPreview)
+	for name, pair := range map[string][2]*httptest.ResponseRecorder{
+		"the question":              {question, previewQuestion},
+		"what follows the deletion": {deleted(lab), deleted(preview)},
+	} {
+		open, got := pair[0].Body.String(), pair[1].Body.String()
+		if strings.Contains(open, "Preview") || strings.Contains(open, "preview-banner\"") || strings.Contains(open, "omarchy-m-testing.org") {
+			t.Errorf("%s of an open lab speaks of Preview:\n%s", name, open)
+		}
+		if want := strings.Replace(open, "</header>\n", "</header>\n"+banner, 1); got != want {
+			t.Errorf("%s in Preview is not the open lab's with the banner under its header:\n%s", name, got)
+		}
+		if !reflect.DeepEqual(pair[1].Header(), pair[0].Header()) {
+			t.Errorf("%s in Preview answers with %v, and an open lab's with %v", name, pair[1].Header(), pair[0].Header())
 		}
 	}
 }

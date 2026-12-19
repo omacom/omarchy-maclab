@@ -160,9 +160,13 @@ func (s *Server) deleteByLink(w http.ResponseWriter, r *http.Request) {
 }
 
 // linkLab is where the deletion link's pages lead: the lab's home and its
-// terms, under the Lab address's prefix.
+// terms, under the Lab address's prefix, and in Preview the live site.
 func (s *Server) linkLab() linkpages.Lab {
-	return linkpages.Lab{Home: s.basePath() + "/", Terms: s.basePath() + "/terms"}
+	lab := linkpages.Lab{Home: s.basePath() + "/", Terms: s.basePath() + "/terms"}
+	if s.Preview() {
+		lab.LiveSite = oldSite
+	}
+	return lab
 }
 
 func uploadedAt(report *reports.Report) string {

@@ -22,6 +22,8 @@ html{color-scheme:dark}
 body{margin:0;background:#09090B;color:#D4D4D8;font:400 14px/24px Geist,ui-sans-serif,system-ui,sans-serif}
 header{display:flex;align-items:center;height:56px;padding:0 24px;border-bottom:1px solid rgb(255 255 255/8%)}
 header a{color:#EDEEF1;font-size:16px;font-weight:500;text-decoration:none}
+.preview-banner{padding:8px 24px;background:#231E16;border-bottom:1px solid rgb(242 187 104/24%);font-size:13px;line-height:20px}
+.preview-banner a{color:#78BEFF;text-underline-offset:2px}
 main{box-sizing:border-box;width:min(480px,100% - 48px);margin:32px auto 16px;padding:20px;background:#111214;border:1px solid rgb(255 255 255/8%);border-radius:6px}
 h1{margin:0 0 12px;color:#EDEEF1;font-size:22px;line-height:30px;font-weight:500;letter-spacing:-.02em}
 p{margin:0}
@@ -52,7 +54,8 @@ func page(title, main string) *template.Template {
 </head>
 <body>
 <header><a href="{{.Home}}">Omarchy Mac Lab</a></header>
-<main>
+{{if .LiveSite}}<p class="preview-banner" role="status">Preview: this lab is not open yet. The live site is <a href="https://{{.LiveSite}}">{{.LiveSite}}</a>.</p>
+{{end}}<main>
 ` + main + `</main>
 <footer><a href="{{.Terms}}">Terms</a></footer>
 </body>
@@ -74,9 +77,11 @@ var (
 `)
 )
 
-// Lab is where a page's two links lead: the lab's home, from the name in
-// the header, and its terms, from the footer, as on every page of the lab.
-type Lab struct{ Home, Terms string }
+// Lab is where a page's links lead: the lab's home, from the name in the
+// header, and its terms, from the footer, as on every page of the lab.
+// LiveSite is set by a lab in Preview alone: the page then says so and names
+// that site as the live one, as the lab's public pages do.
+type Lab struct{ Home, Terms, LiveSite string }
 
 // Deletion is the report a deletion link names, and the form that deletes it.
 type Deletion struct {
