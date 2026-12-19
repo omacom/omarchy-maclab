@@ -42,7 +42,7 @@ func TestALookAtTheTakeOverOnLinux(t *testing.T) {
 	}
 	pressure := `echo "load $(cat /proc/loadavg 2>&1)"; for f in cpu memory io; do echo "pressure $f: $(head -1 /proc/pressure/$f 2>&1)"; done; grep -E 'MemAvailable|SwapFree' /proc/meminfo 2>&1 | tr -s ' \n' ' '; echo; echo "tasks of this account: $(ps -eLo user= 2>/dev/null | grep -c "^$(id -un)")"; g="/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null)"; while [[ $g == /sys/fs/cgroup* ]]; do for f in pids.current pids.max pids.events memory.events; do [[ ! -r $g/$f ]] || echo "$g/$f: $(tr '\n' ' ' < "$g/$f")"; done; g="${g%/*}"; done`
 	facts := func() string {
-		return sh(`type -a ln rm mkdir rmdir readlink find sleep kill 2>&1; bash --version | head -1; ln --version | head -1; find --version | head -1; ulimit -a; echo "pid_max $(cat /proc/sys/kernel/pid_max 2>&1), threads-max $(cat /proc/sys/kernel/threads-max 2>&1)"; echo "/tmp is $(stat -f -c %T /tmp 2>&1)"; uname -r; nproc; free -m 2>&1; ` + pressure + `; dmesg 2>&1 | tail -8`)
+		return sh(`type -a ln rm mkdir rmdir readlink find sleep kill gnumkdir perl 2>&1; for c in bash mkdir ln rm rmdir readlink sleep find; do echo "$c: $($c --version 2>&1 | head -1)"; done; dpkg -l 2>/dev/null | grep -i coreutils; ls -d /usr/libexec/*coreutils* /usr/lib/cargo/bin/coreutils 2>&1; ulimit -a; echo "pid_max $(cat /proc/sys/kernel/pid_max 2>&1), threads-max $(cat /proc/sys/kernel/threads-max 2>&1)"; echo "/tmp is $(stat -f -c %T /tmp 2>&1)"; uname -r; nproc; free -m 2>&1; ` + pressure + `; dmesg 2>&1 | tail -8`)
 	}
 	asTheTest := `. "$1"; if hold_auto_deploy; then echo took; sleep 1; fi`
 	script := `
@@ -63,7 +63,69 @@ else
   echo "not $$ at $EPOCHREALTIME"
 fi`
 	callers := 12
-	length := 4 * time.Minute
+
+	// mkdir by itself: twelve callers make one folder at once, many times over.
+	alone := func(name string, rounds int, tool ...string) string {
+		dir := filepath.Join(filepath.Dir(m.root), "alone-"+name)
+		twice, most, none := 0, 0, 0
+		for r := 0; r < rounds; r++ {
+			os.Remove(dir)
+			var wg sync.WaitGroup
+			var mu sync.Mutex
+			made := 0
+			for i := 0; i < callers; i++ {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					cmd := exec.Command(tool[0], append(append([]string{}, tool[1:]...), dir)...)
+					cmd.Env = m.env
+					if cmd.Run() == nil {
+						mu.Lock()
+						made++
+						mu.Unlock()
+					}
+				}()
+			}
+			wg.Wait()
+			if made > 1 {
+				twice++
+			}
+			if made == 0 {
+				none++
+			}
+			if made > most {
+				most = made
+			}
+		}
+		return fmt.Sprintf("%s: of %d callers making one folder at once, more than one made it in %d of %d rounds (at most %d did; none did in %d)", name, callers, twice, rounds, most, none)
+	}
+	aloneRounds := 1500
+	if os.Getenv("LOOK_FORCE") != "" {
+		aloneRounds = 20
+	}
+	one := "exit(mkdir($ARGV[0]) ? 0 : 1)"
+	mkdirs := []string{alone("this machine's mkdir", aloneRounds, "mkdir"), alone("mkdir(2) by perl", aloneRounds, "perl", "-e", one)}
+	if gnu, err := exec.LookPath("gnumkdir"); err == nil {
+		mkdirs = append(mkdirs, alone("GNU's mkdir ("+gnu+")", aloneRounds, gnu))
+	}
+
+	// The same rounds with a mkdir that one caller alone can make a folder with.
+	theirs, err := exec.LookPath("mkdir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shim := filepath.Join(filepath.Dir(m.root), "one-mkdir")
+	write(t, shim+"/mkdir", "#!/bin/sh\ncase \"$1\" in -*) exec "+theirs+" \"$@\" ;; esac\nexec perl -e '"+one+"' \"$1\"\n", 0o755)
+	var oneEnv []string
+	for _, kv := range m.env {
+		if strings.HasPrefix(kv, "PATH=") {
+			kv = "PATH=" + shim + ":" + strings.TrimPrefix(kv, "PATH=")
+		}
+		oneEnv = append(oneEnv, kv)
+	}
+	ran, won := map[string]int{}, map[string]int{}
+
+	length := 3 * time.Minute
 	if s := os.Getenv("LOOK_FOR"); s != "" {
 		d, err := time.ParseDuration(s)
 		if err != nil {
@@ -73,10 +135,12 @@ fi`
 	}
 	started := time.Now()
 	rounds, bad := 0, 0
-	for ; time.Since(started) < length && bad < 4; rounds++ {
+	for ; time.Since(started) < length && bad < 6; rounds++ {
 		round := rounds
 		kind := []string{"as the test runs it", "its callers say when", "steps written down"}[round%3]
 		traced := round%3 == 2
+		with := []string{"this machine's mkdir", "a mkdir one caller alone makes a folder with"}[(round/3)%2]
+		ran[with]++
 		os.RemoveAll(traces)
 		if err := os.MkdirAll(traces, 0o755); err != nil {
 			t.Fatal(err)
@@ -89,8 +153,11 @@ fi`
 			t.Fatal(err)
 		}
 		env := m.env
+		if (round/3)%2 == 1 {
+			env = oneEnv
+		}
 		if traced {
-			env = append(append([]string{}, m.env...), "TRACE="+filepath.Join(traces, "t"))
+			env = append(append([]string{}, env...), "TRACE="+filepath.Join(traces, "t"))
 		}
 		began := time.Now()
 		at := func() string { return fmt.Sprintf("%8.4f", time.Since(began).Seconds()) }
@@ -163,8 +230,9 @@ fi`
 			continue
 		}
 		bad++
+		won[with]++
 		var b strings.Builder
-		fmt.Fprintf(&b, "round %d (%s), %.0f s into the look, %.2f s long: %d callers took the hold\n", round, kind, began.Sub(started).Seconds(), time.Since(began).Seconds(), took)
+		fmt.Fprintf(&b, "round %d (%s, with %s), %.0f s into the look, %.2f s long: %d callers took the hold\n", round, kind, with, began.Sub(started).Seconds(), time.Since(began).Seconds(), took)
 		sort.Strings(said)
 		for _, s := range said {
 			fmt.Fprintf(&b, "  caller %s\n", s)
@@ -189,5 +257,9 @@ fi`
 		}
 		t.Log(b.String())
 	}
-	t.Fatalf("the take-over was won by more than one caller in %d of %d rounds, over %.0f s; this machine:\n%s", bad, rounds, time.Since(started).Seconds(), facts())
+	var sum strings.Builder
+	for _, with := range []string{"this machine's mkdir", "a mkdir one caller alone makes a folder with"} {
+		fmt.Fprintf(&sum, "with %s: the take-over was won by more than one caller in %d of %d rounds\n", with, won[with], ran[with])
+	}
+	t.Fatalf("%s%s\nTestOneCallerTakesOverAnEndedHold takes this machine's mkdir for one that lets two callers in: %q\nover %.0f s; this machine:\n%s", sum.String(), strings.Join(mkdirs, "\n"), mkdirOfTwo(), time.Since(started).Seconds(), facts())
 }
