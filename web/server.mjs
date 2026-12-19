@@ -8,9 +8,10 @@
 // web is served under is the build's (LAB_WEB_BASE_PATH when it was built) and
 // never a setting of the server.
 //
-// Beside a socket at PATH the server keeps a folder, PATH.turns, where the
-// same socket has a second name, the number of its start. The folder and that
-// name stay when the server stops: see listenOnSocket.
+// Beside a socket at PATH the server keeps a folder for its user alone,
+// PATH.turns, where the same socket has a second name, the number of its
+// start. The folder and that name stay when the server stops: see
+// listenOnSocket.
 
 import {
   chmodSync,
@@ -30,6 +31,11 @@ import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 
 const usage = "usage: node server.mjs (--socket PATH | --port N)";
+
+// The longest path a socket can have, as Node documents it: sizeof(sun_path)
+// less one. A longer one is refused, or, by Node 22, cut short, so that
+// another path is asked or bound.
+const longest = process.platform === "linux" ? 107 : 103;
 
 function fail(message, status = 1) {
   console.error(`web: ${message}`);
@@ -65,6 +71,37 @@ function unlink(path) {
   }
 }
 
+// What a connection to the socket at `at` finds: "answered", or why not. A
+// socket that a server which died left refuses (ECONNREFUSED). With an alias,
+// a free name as long as the one the server binds, the socket is asked by a
+// second name there: a turn's name can be longer than a socket's path can be.
+async function ask(at, alias) {
+  if (alias) {
+    try {
+      linkSync(at, alias);
+    } catch (err) {
+      return err.code;
+    }
+  }
+  try {
+    return await new Promise((resolve) => {
+      // As a path: a name that is a number would be taken for a port.
+      const probe = connect({ path: alias ?? at });
+      probe.once("connect", () => {
+        resolve("answered");
+        probe.destroy();
+      });
+      probe.once("error", (err) => resolve(err.code));
+      probe.setTimeout(1000, () => {
+        resolve("no answer");
+        probe.destroy();
+      });
+    });
+  } finally {
+    if (alias) unlink(alias);
+  }
+}
+
 // Fails unless nobody can be serving on the socket at `at`, which is `path`
 // or one of its turns. Nothing is there, or a socket that refuses a
 // connection, which a server that died left: nobody is. A socket that answers
@@ -73,7 +110,7 @@ function unlink(path) {
 // too, so a server hung that long is taken for dead by a second one started
 // on its path. The mini starts no second one: launchd runs one of each job,
 // and each job has its own path.
-async function unserved(at, path = at) {
+async function unserved(at, path = at, alias) {
   let there;
   try {
     there = look(at);
@@ -82,19 +119,7 @@ async function unserved(at, path = at) {
     throw err;
   }
   if (!there.isSocket()) throw new Error(`${at}: something that is not a socket is there`);
-  const found = await new Promise((resolve) => {
-    // As a path: a name that is a number would be taken for a port.
-    const probe = connect({ path: at });
-    probe.once("connect", () => {
-      resolve("answered");
-      probe.destroy();
-    });
-    probe.once("error", (err) => resolve(err.code));
-    probe.setTimeout(1000, () => {
-      resolve("no answer");
-      probe.destroy();
-    });
-  });
+  const found = await ask(at, alias);
   if (found === "answered") throw new Error(`${path}: another server is serving on it`);
   // ENOENT: it went in the meantime.
   if (found !== "ECONNREFUSED" && found !== "ENOENT") {
@@ -103,16 +128,37 @@ async function unserved(at, path = at) {
 }
 
 // The folder of the turns taken on a path, which the first server on it
-// makes, for its owner alone. Only the servers on the path write in it.
+// makes, for its user alone. Only the servers on the path write in it: a
+// folder that another user owns, or that anyone else may enter, is left.
 function turnsOf(path) {
   const folder = `${path}.turns`;
   try {
     mkdirSync(folder, { mode: 0o700 });
   } catch (err) {
     if (err.code !== "EEXIST") throw err;
-    if (!look(folder).isDirectory()) throw new Error(`${folder}: something that is not a folder is there`);
+  }
+  const there = look(folder);
+  if (!there.isDirectory()) throw new Error(`${folder}: something that is not a folder is there`);
+  if (there.uid !== BigInt(process.getuid()) || (there.mode & 0o777n) !== 0o700n) {
+    throw new Error(`${folder}: a folder that is not this user's alone is there`);
   }
   return folder;
+}
+
+// Takes away the name of an earlier turn whose server has ended: a socket
+// that refuses a connection, and is still the same socket. Anything else
+// stays, and the server says so.
+async function forget(at, alias) {
+  let there;
+  try {
+    there = look(at);
+  } catch (err) {
+    if (err.code === "ENOENT") return;
+    throw err;
+  }
+  const found = there.isSocket() ? await ask(at, alias) : "not a socket";
+  if (found === "ECONNREFUSED" && stillAt(at, there)) unlink(at);
+  else if (found !== "ENOENT") console.error(`web: ${at}: left there: not a socket whose server has ended`);
 }
 
 // The turns taken, lowest first: turn 3 is the socket at PATH.turns/3.
@@ -147,22 +193,31 @@ function listen(server, ...at) {
 // one that finds a later turn taken gives its own up. So two servers that
 // find the same dead socket cannot both replace it, and neither replaces a
 // living server's. The last turn's name stays when its server ends, so that
-// no turn is taken twice. Nothing outside the folder of turns is touched but
-// the path.
+// no turn is taken twice, until the next server has the path. In the folder
+// only the names of sockets whose servers have ended are taken away, and
+// nothing outside it is touched but the path.
 //
 // Resolves with what tells this server's socket from any other.
 async function listenOnSocket(server, path) {
+  // Of the sockets' paths the server binds or asks, the longest is the path
+  // or the name it binds at, in a folder mkdtemp makes beside the path: the
+  // sockets of turns are asked by a name as long as that one.
+  const need = Math.max(Buffer.byteLength(path), Buffer.byteLength(join(dirname(path), ".sXXXXXX", "s")));
+  if (need > longest) {
+    throw new Error(`${path}: too long: a socket's path holds ${longest} bytes, and serving on this one takes ${need}`);
+  }
   await unserved(path);
   const folder = turnsOf(path);
   const born = mkdtempSync(join(dirname(path), ".s"));
   const first = join(born, "s");
+  const alias = join(born, "t");
   try {
     await listen(server, first);
     chmodSync(first, 0o660);
     const made = look(first);
 
     const last = turns(folder).at(-1) ?? 0;
-    if (last) await unserved(join(folder, String(last)), path);
+    if (last) await unserved(join(folder, String(last)), path, alias);
     const turn = join(folder, String(last + 1));
     try {
       linkSync(first, turn);
@@ -177,7 +232,7 @@ async function listenOnSocket(server, path) {
       throw new Error(`${path}: another server is serving on it`);
     }
     renameSync(first, path);
-    for (const earlier of taken.slice(0, -1)) unlink(join(folder, String(earlier)));
+    for (const earlier of taken.slice(0, -1)) await forget(join(folder, String(earlier)), alias);
     return made;
   } finally {
     unlink(first);
@@ -185,7 +240,7 @@ async function listenOnSocket(server, path) {
   }
 }
 
-// Whether the socket this server made is still the one at the path.
+// Whether a socket, as it was looked at, is still the one at the path.
 function stillAt(path, made) {
   try {
     const there = look(path);

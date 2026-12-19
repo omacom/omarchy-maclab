@@ -10,12 +10,15 @@ import {
   existsSync,
   linkSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { type IncomingHttpHeaders, request } from "node:http";
@@ -102,8 +105,9 @@ function forTest(server: Running) {
 
 const serveForTest = (...args: string[]) => forTest(serve(...args));
 
-// The status of a server on the socket at `at` that is stopped the moment it
-// says it listens: by the handler that reads it, with nothing in between.
+// How a server on the socket at `at` ends that is stopped the moment it says
+// it listens, by the handler that reads it, with nothing in between: whether
+// it said so, whether the signal was sent, and the status it ended with.
 async function stoppedAtOnce(at: string) {
   const child = spawn(process.execPath, ["server.mjs", "--socket", at], {
     cwd: web,
@@ -112,12 +116,13 @@ async function stoppedAtOnce(at: string) {
   });
   onTestFinished(() => void child.kill("SIGKILL"));
   let said = "";
+  let stopped = false;
   child.stdout?.on("data", (data: Buffer) => {
     said += data;
-    if (!child.killed && said.includes("listening on")) child.kill("SIGTERM");
+    if (!stopped && said.includes("listening on")) stopped = child.kill("SIGTERM");
   });
   const [status] = (await once(child, "close")) as [number | null];
-  return status;
+  return { listened: said.includes(`listening on ${at}`), stopped, status };
 }
 
 // The status a server ended with, or where it listens if it started after all.
@@ -548,6 +553,37 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     expect(lstatSync(`${at}.2`, { bigint: true }).ino).toBe(its);
   });
 
+  test("takes back in the folder of its turns only the sockets of servers that ended", async () => {
+    const at = join(dir, "kept.sock");
+    const turn = (n: number) => join(`${at}.turns`, String(n));
+    // Servers before it took turns 1 to 4 and ended.
+    for (let n = 1; n <= 4; n++) {
+      const before = serveForTest("--socket", at);
+      await before.listening;
+      expect(await before.stop()).toBe(0);
+    }
+    // Named as earlier turns: a file, a symbolic link, and a socket another
+    // program serves on.
+    writeFileSync(turn(1), "kept");
+    const target = join(dir, "kept.target");
+    writeFileSync(target, "kept");
+    symlinkSync(target, turn(2));
+    const other = createServer().listen(turn(3));
+    onTestFinished(() => void other.close());
+    await once(other, "listening");
+    const its = lstatSync(turn(3), { bigint: true }).ino;
+
+    const next = serveForTest("--socket", at);
+    await next.listening;
+    expect(readdirSync(`${at}.turns`).sort()).toEqual(["1", "2", "3", "5"]);
+    expect(readFileSync(turn(1), "utf8")).toBe("kept");
+    expect(readlinkSync(turn(2))).toBe(target);
+    expect(readFileSync(target, "utf8")).toBe("kept");
+    expect(lstatSync(turn(3), { bigint: true }).ino).toBe(its);
+    expect(await next.stop()).toBe(0);
+    for (const n of [1, 2, 3]) expect(next.said()).toContain(`${turn(n)}: left there`);
+  });
+
   test("leaves at its stop a socket that is no longer its own", async () => {
     const at = join(dir, "taken.sock");
     const other = join(dir, "other.sock");
@@ -579,6 +615,21 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     expect(await endedOrListening(refused)).toBe(1);
     expect(refused.said()).toContain("something that is not a folder is there");
     expect(readFileSync(`${at}.turns`, "utf8")).toBe("kept");
+    expect(existsSync(at)).toBe(false);
+  });
+
+  test("leaves where its turns go a folder that is not its user's alone", async () => {
+    const at = join(dir, "open.sock");
+    const turns = `${at}.turns`;
+    mkdirSync(turns);
+    chmodSync(turns, 0o755);
+    writeFileSync(join(turns, "kept"), "kept");
+
+    const refused = serveForTest("--socket", at);
+    expect(await endedOrListening(refused)).toBe(1);
+    expect(refused.said()).toContain("a folder that is not this user's alone is there");
+    expect(statSync(turns).mode & 0o777).toBe(0o755);
+    expect(readdirSync(turns)).toEqual(["kept"]);
     expect(existsSync(at)).toBe(false);
   });
 
@@ -626,6 +677,27 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     expect(existsSync(left)).toBe(false);
   });
 
+  test("serves again on a path as long as a socket's may be", async () => {
+    // 103 bytes, as long as macOS lets a socket's path be: the names of its
+    // turns are longer.
+    const at = join(dir, "r".repeat(103 - dir.length - 1));
+    for (let start = 1; start <= 2; start++) {
+      const server = serveForTest("--socket", at);
+      await server.listening;
+      expect((await get(at, "/")).status).toBe(200);
+      expect(await server.stop()).toBe(0);
+    }
+  });
+
+  test("does not start on a path longer than a socket's may be, and says why", async () => {
+    const at = join(dir, "x".repeat(110 - dir.length - 1));
+    const refused = serveForTest("--socket", at);
+    expect(await endedOrListening(refused)).toBe(1);
+    expect(refused.said()).toContain(`${at}: too long`);
+    expect(existsSync(at)).toBe(false);
+    expect(existsSync(`${at}.turns`)).toBe(false);
+  });
+
   test("gives a slow reader every answer that was on its way at a stop", async () => {
     const at = join(dir, "slow.sock");
     const busy = serveForTest("--socket", at);
@@ -659,7 +731,9 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
 
   test("stops, and is not killed, when stopped the moment it says it listens", async () => {
     const at = join(dir, "quick.sock");
-    for (let round = 1; round <= 10; round++) expect(await stoppedAtOnce(at), `round ${round}`).toBe(0);
+    for (let round = 1; round <= 10; round++) {
+      expect(await stoppedAtOnce(at), `round ${round}`).toEqual({ listened: true, stopped: true, status: 0 });
+    }
   });
 
   test("does not wait at a stop for a request whose answer is given", async () => {
