@@ -25,6 +25,7 @@
     <string>--listen</string><string>127.0.0.1:7770</string>
     <string>--socket</string><string>/var/lab/run/labd.sock</string>
     <string>--web-socket</string><string>/var/lab-web/run/labd.sock</string>
+    <string>--web-pass-keys</string><string>/var/lab/secrets/web-pass.pub</string>
     <string>--public-url</string><string>https://lab.omarchy-mac.org</string>
     <string>--alias</string><string>maclab.omarchy.org</string>
     <string>--preview</string>

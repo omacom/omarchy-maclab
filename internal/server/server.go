@@ -168,6 +168,10 @@ type Config struct {
 	// (see groupFiles): a group with no id there gets nothing.
 	Signal    Sender
 	SignalDir string
+	// WebPassKeys is the file of the web's public keys, which sign its Web
+	// passes (--web-pass-keys, see webpass.go); empty, or no file there,
+	// and no pass is taken.
+	WebPassKeys string
 	// Watch is what labd watches the lab's own parts with, for "Agents"
 	// and /status (see watch.go); nil watches nothing.
 	Watch *Watch
@@ -224,18 +228,20 @@ type Server struct {
 	// drain holds queued jobs back before a Deploy or a Maintenance run.
 	drain drain
 
-	mu           sync.Mutex
-	devs         map[string]*dev // by name
-	cancels      map[string]context.CancelFunc
-	cancelWhy    map[string]string // why a job in cancels was canceled, when whoever did said
-	inFlight     jobsInFlight      // under jobMu; see forgetting.go
-	hub          hub
-	builds       *buildMgr
-	notifyHooks  []func(Notification)
-	conns        maintainerConns
-	bconns       maintainerConns // named builders' open requests, by generation
-	serialMu     sync.Mutex
-	callers      *callerLog
+	mu          sync.Mutex
+	devs        map[string]*dev // by name
+	cancels     map[string]context.CancelFunc
+	cancelWhy   map[string]string // why a job in cancels was canceled, when whoever did said
+	inFlight    jobsInFlight      // under jobMu; see forgetting.go
+	hub         hub
+	builds      *buildMgr
+	notifyHooks []func(Notification)
+	conns       maintainerConns
+	bconns      maintainerConns // named builders' open requests, by generation
+	serialMu    sync.Mutex
+	callers     *callerLog
+	// passes are the web's keys and the Web passes used (webpass.go).
+	passes       *webPasses
 	signIns      signInStates
 	labSignIns   labSignIns
 	lendSessions lendSessions
@@ -684,6 +690,7 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	}
 	s := &Server{cfg: cfg, store: st, reports: rep, catalogue: features, installScript: installLine, installLabScript: installLabLine, installOpen: installOpen, installLabOpen: installLabOpen, log: logger, ctx: ctx, devs: map[string]*dev{}, cancels: map[string]context.CancelFunc{}, cancelWhy: map[string]string{}, callers: callers, perfWake: make(chan struct{}, 1)}
 	s.start = s.now()
+	s.passes = newWebPasses(cfg.WebPassKeys, logger, time.Now())
 	opened, err := st.liveAt()
 	if err != nil {
 		st.db.Close()

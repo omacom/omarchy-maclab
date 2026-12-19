@@ -30,15 +30,17 @@ const (
 
 // callerLine is one request in the caller log.
 type callerLine struct {
-	Time   time.Time `json:"time"`
-	Addr   string    `json:"addr"`
-	Who    string    `json:"who,omitempty"` // mac:<name>, person:<name> or builder[:<name>]
-	Ray    string    `json:"ray,omitempty"`
-	Method string    `json:"method"`
-	Path   string    `json:"path"`
-	Status int       `json:"status"`
-	Millis int64     `json:"ms"`
-	Agent  string    `json:"agent,omitempty"` // the caller's User-Agent
+	Time time.Time `json:"time"`
+	Addr string    `json:"addr"`
+	Who  string    `json:"who,omitempty"` // mac:<name>, person:<name> or builder[:<name>]
+	// Session is the web's session a Web pass named (webpass.go).
+	Session string `json:"session,omitempty"`
+	Ray     string `json:"ray,omitempty"`
+	Method  string `json:"method"`
+	Path    string `json:"path"`
+	Status  int    `json:"status"`
+	Millis  int64  `json:"ms"`
+	Agent   string `json:"agent,omitempty"` // the caller's User-Agent
 	// Refused marks a request whose credential labd did not admit, which
 	// the limiter counted against Addr (refused.go).
 	Refused bool `json:"refused,omitempty"`
@@ -261,6 +263,7 @@ func (s *Server) callerLogLoop() {
 type call struct {
 	addr, ray string
 	who       string
+	session   string
 	refused   bool
 	// path, when set, is the address the line keeps instead (notePath).
 	path string
@@ -273,6 +276,13 @@ type callKey struct{}
 func noteCaller(r *http.Request, who string) {
 	if c, ok := r.Context().Value(callKey{}).(*call); ok {
 		c.who = who
+	}
+}
+
+// noteSession records the web's session r was made in, for the caller log.
+func noteSession(r *http.Request, id string) {
+	if c, ok := r.Context().Value(callKey{}).(*call); ok {
+		c.session = clip(id, 128)
 	}
 }
 
@@ -385,7 +395,7 @@ func (s *Server) logged(w http.ResponseWriter, r *http.Request, h func(*answer, 
 		if c.path != "" {
 			path = c.path
 		}
-		s.callers.write(callerLine{Time: start, Addr: c.addr, Who: c.who, Ray: c.ray, Method: clip(r.Method, 16), Path: clip(path, 512),
+		s.callers.write(callerLine{Time: start, Addr: c.addr, Who: c.who, Session: c.session, Ray: c.ray, Method: clip(r.Method, 16), Path: clip(path, 512),
 			Status: a.status, Millis: s.since(start).Milliseconds(), Agent: clip(r.UserAgent(), 200), Refused: c.refused})
 	}()
 	h(a, r.WithContext(context.WithValue(r.Context(), callKey{}, c)))
