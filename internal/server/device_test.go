@@ -50,8 +50,11 @@ func TestALateCheckinFromABootThatEndedLeavesTheMacOnTheNextBoot(t *testing.T) {
 	ended := l.s.dev(l.name).snapshot()
 	release := l.sim.HoldTests()
 	t.Cleanup(release)
-	j := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-late behavior=ok"), Tests: []api.TestSpec{{Name: "long-work", Builtin: "x"}}})
-	l.waitTesting(j, "7.2-late")
+	j, _, err := l.s.Submit(api.JobSpec{Device: l.name, Kernel: l.artifact("krel=7.2-late behavior=ok"), Tests: []api.TestSpec{{Name: "long-work", Builtin: "x"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.waitTesting(j.ID, "7.2-late")
 	if r, body := l.as(l.secret, "POST", "/api/agent/checkin?wait_ms=0", api.Checkin{BootID: ended.BootID, Kernel: ended.Kernel}); r.StatusCode != 200 {
 		t.Fatalf("the late check-in: %s %s", r.Status, body)
 	}
@@ -59,5 +62,5 @@ func TestALateCheckinFromABootThatEndedLeavesTheMacOnTheNextBoot(t *testing.T) {
 		t.Errorf("after a late check-in of the boot that ended labd has the Mac on %s", d.Kernel)
 	}
 	release()
-	l.expect(l.jobAPI(j, 60*time.Second), api.OutcomePass)
+	l.expect(l.wait(j.ID, 60*time.Second), api.OutcomePass)
 }
