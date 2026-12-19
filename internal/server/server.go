@@ -2572,7 +2572,7 @@ func (s *Server) submitLocked(v *dev, by actor, spec api.JobSpec, retryOf string
 	}
 	owner := jobOwner{account: by.AccountID, holder: spec.Holder, maintainer: maintainer}
 	unleased := false
-	if err := s.may(by, v, toRunJob.noting(&unleased)); err != nil {
+	if err := s.may(by, v, toTakeJob(&spec).noting(&unleased)); err != nil {
 		return nil, statusOf(err), err
 	}
 	if err := s.may(by, v, toTakeTurn(owner)); err != nil {

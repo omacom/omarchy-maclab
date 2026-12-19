@@ -172,9 +172,6 @@ const (
 var (
 	// toExec is lab exec.
 	toExec = act{kind: execAct}
-	// toRunJob is a job on the Mac as labd takes it, and toStartJob the
-	// same job as it starts: one act, asked at both moments.
-	toRunJob = act{kind: jobAct}
 	// toBoot is the boot flow offering to queue a job on the Mac; toCrash a
 	// Crash test asked there, or offered; toBeOfferedSource the build from
 	// source its form offers.
@@ -233,6 +230,10 @@ var (
 	toOverrideWindow = act{kind: windowOverrideAct}
 	toMarkCounted    = act{kind: countedAct}
 )
+
+// toTakeJob is a job on the Mac as labd takes it, and toStartJob the same
+// job as it starts: one act, asked at both moments.
+func toTakeJob(spec *api.JobSpec) act { return act{kind: jobAct, spec: spec} }
 
 // toAskJob is a job as labd first hears of it, before it reads the rest:
 // what an M team member's job needs, and what stays with Maintainers.
@@ -586,7 +587,7 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 		// on a Mac still free.
 		switch l := v.liveLeaseLocked(); {
 		case a.mine && l != nil && leaseIsOf(l, who.Person):
-		case !a.mine && l == nil && who.Admin && !who.Blocked:
+		case !a.mine && l == nil && who.Admin && !who.Blocked && s.openToAdminLocked(v):
 			note(a.unleased)
 		default:
 			return errNoLease
@@ -596,7 +597,7 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 		case l != nil && leaseIsOf(l, who.Person) && l.Extended:
 			return refuse(409, "%s", extendedOnly(l, v.d.Name, fenceExec.what))
 		case l != nil && leaseIsOf(l, who.Person):
-		case !a.mine && l == nil && who.Admin && !who.Blocked:
+		case !a.mine && l == nil && who.Admin && !who.Blocked && s.openToAdminLocked(v):
 		case !a.mine && l != nil && who.Admin:
 			return refuse(409, "%s is leased by %s %s", v.d.Name, l.Who(), until(l))
 		default:
@@ -636,8 +637,21 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 			return s.startsLocked(who, v, j)
 		}
 		// As it is taken: the fence, for anyone but the lab's own actors.
+		// An Installed run and recovery mode ask the person's own Lease,
+		// Admin's too.
 		if who.lab == "" {
-			return s.fenceLocked(v, who.Person, fenceJobs, a.unleased)
+			if err := s.fenceLocked(v, who.Person, fenceJobs, a.unleased); err != nil {
+				return err
+			}
+			if sp := a.spec; sp != nil && (sp.InstalledManifest != "" || sp.RecoveryMode != "" || sp.RecoveryTransaction != "") {
+				if l := v.liveLeaseLocked(); l == nil || !leaseIsOf(l, who.Person) {
+					what := recoveryModeAct
+					if sp.InstalledManifest != "" {
+						what = "an Installed run"
+					}
+					return refuse(409, "%s on %s needs your own Lease on it, Admin's too: `lab lease %s`", what, v.d.Name, v.d.Name)
+				}
+			}
 		}
 	case turnAct:
 		// Only the lab's own jobs wait for a Lease to end: a person's
@@ -781,6 +795,13 @@ func (s *Server) watchedWithoutALease(who actor, mac string) {
 	if !seen || now.Sub(last) >= time.Hour {
 		s.withoutALease(who, mac, "is watching "+mac)
 	}
+}
+
+// openToAdminLocked is whether Admin acts on v without a Lease now as far as
+// its Volunteer has it: not while it waits for its changed terms, and on a
+// Volunteer's Mac only inside its Availability window. Caller holds v.mu.
+func (s *Server) openToAdminLocked(v *dev) bool {
+	return !v.termsWait && !(v.d.IsVolunteer() && v.openUntilLocked().IsZero())
 }
 
 // startsLocked is the rule of a job's start, the same as when it was
