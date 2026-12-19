@@ -2,39 +2,46 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
+	"github.com/omacom/omarchy-maclab/internal/web"
 )
 
 // Every route says what it asks of a Mac, and the ones that ask something
 // ask may: no handler or page decides for itself who may act on a Mac.
 
-// allPatterns is the pattern of every route labd serves, the API's and the
-// pages'.
-func allPatterns(s *Server) []string {
-	var all []string
-	for _, routes := range [][]route{s.routes(), s.exportRoutes(), s.macosRoutes(), s.compareRoutes(), s.perfRoutes(), s.perfPublishRoutes(), s.perfRunRoutes()} {
-		for _, rt := range routes {
-			all = append(all, rt.pattern)
-		}
+// routeReaches is every route labd serves, the API's and the pages', and
+// who may reach it: a reach, or a page's web.Access.
+func routeReaches(s *Server) map[string]any {
+	reaches := map[string]any{}
+	for _, rt := range s.apiRoutes() {
+		reaches[rt.pattern] = rt.reach
 	}
 	for _, p := range pageRoutes {
-		all = append(all, p.pattern)
+		reaches[p.pattern] = p.who
 	}
-	return all
+	return reaches
+}
+
+// allPatterns is the pattern of every route labd serves.
+func allPatterns(s *Server) []string {
+	return slices.Sorted(maps.Keys(routeReaches(s)))
 }
 
 // noActOnAMac is every route that is not registered with an act (macActs),
@@ -89,6 +96,20 @@ var noActOnAMac = map[string]string{
 		POST /people/{account}/tokens/{token}/revoke, POST /people/{account}/end-all-access`,
 }
 
+// noActHolds is what a reason of noActOnAMac asks of each route listed
+// under it, by the reason's first words: its method, or who may reach it.
+var noActHolds = map[string]func(pattern string, reach any) bool{
+	"it only reads": func(pattern string, _ any) bool { return strings.HasPrefix(pattern, "GET ") },
+	"its reach is the whole decision": func(_ string, reach any) bool {
+		return reach == maintainers || reach == web.Maintainers
+	},
+	"the Mac's own agent": func(_ string, reach any) bool {
+		return reach == anyone || reach == ownMac || reach == builder || reach == invited
+	},
+	"the serial console":   func(string, any) bool { return true },
+	"it asks nothing of a": func(pattern string, _ any) bool { return !namesAMac(pattern) },
+}
+
 // namesAMac is whether a route's pattern names a Mac of the lab.
 func namesAMac(pattern string) bool {
 	for _, named := range []string{"/devices/{name}", "/macs/{name}", "{device}", "{mac}"} {
@@ -105,21 +126,32 @@ func TestEveryRouteSaysWhatItAsksOfAMac(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { waitServer(t, s) })
+	reaches := routeReaches(s)
 	why := map[string]string{}
 	for reason, patterns := range noActOnAMac {
+		var holds func(string, any) bool
+		for words, check := range noActHolds {
+			if strings.HasPrefix(reason, words) {
+				holds = check
+			}
+		}
+		if holds == nil {
+			t.Errorf("noActOnAMac has a reason nothing holds a route to: %q", reason)
+			continue
+		}
 		for _, pattern := range strings.Split(patterns, ",") {
 			pattern = strings.TrimSpace(pattern)
 			if why[pattern] != "" {
 				t.Errorf("%s is listed twice as no act on a Mac", pattern)
 			}
 			why[pattern] = reason
-			if namesAMac(pattern) && strings.HasPrefix(reason, "it asks nothing") {
-				t.Errorf("%s names a Mac, and is listed as asking nothing of one", pattern)
+			if reach, served := reaches[pattern]; served && !holds(pattern, reach) {
+				t.Errorf("%s is listed under %q, which is not so of it", pattern, reason)
 			}
 		}
 	}
 	served := map[string]bool{}
-	for _, pattern := range allPatterns(s) {
+	for pattern := range reaches {
 		served[pattern] = true
 		_, acts := macActs[pattern]
 		switch {
@@ -151,9 +183,54 @@ type wmHeard struct {
 	serving  string // the pattern of the request being served
 	mac      *dev   // the Mac the requests ask about
 	asked    map[string]map[actKind]bool
+	// now is what the request being served has asked so far, and skipped
+	// each request that was let through without asking about its act.
+	now     map[actKind]bool
+	skipped []string
 	// started is that may was asked about a job as the Mac's loop came to
 	// start it.
 	started bool
+	// labs is who asked about the Mac while the lab itself was asked, a
+	// person aside: its own actors by name, "" for an asker with none.
+	// asLabs is, of each act the lab itself was asked, whether its actor
+	// asked may at all.
+	labs   map[labActor]bool
+	asLabs map[string]bool
+}
+
+// asLab is what the lab itself answers in ask, heard: whatever asks may
+// about the Mac meanwhile is the lab's own actor of this name.
+func (h *wmHeard) asLab(t *testing.T, act, name string, ask func() string) string {
+	t.Helper()
+	h.mu.Lock()
+	h.labs = map[labActor]bool{}
+	h.mu.Unlock()
+	answer := ask()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.labs) > 1 || len(h.labs) == 1 && !h.labs[labActor(name)] {
+		t.Errorf("%s, by the lab itself: may was asked as %q, not as %q alone", act, slices.Sorted(maps.Keys(h.labs)), name)
+	}
+	if h.asLabs == nil {
+		h.asLabs = map[string]bool{}
+	}
+	h.asLabs[act+", as "+name] = h.asLabs[act+", as "+name] || len(h.labs) == 1
+	h.labs = nil
+	return answer
+}
+
+// letThrough is whether labd did what a request asked: no refusal, and for
+// a held answer none in its last line.
+func letThrough(w http.ResponseWriter) bool {
+	rec, ok := w.(*httptest.ResponseRecorder)
+	if !ok {
+		return false
+	}
+	code := rec.Code
+	if last, held := heldAnswer(rec); held && last.Error != "" {
+		code = last.Status
+	}
+	return code < 400
 }
 
 // hear has l's handler say which route serves each request, and labd's may
@@ -171,15 +248,21 @@ func (h *wmHeard) hear(l *signInLab) {
 	l.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, pattern := h.patterns.Handler(r)
 		h.mu.Lock()
-		h.serving = pattern
+		h.serving, h.now = pattern, map[actKind]bool{}
 		if h.asked[pattern] == nil {
 			h.asked[pattern] = map[actKind]bool{}
 		}
 		h.mu.Unlock()
 		defer func() {
 			h.mu.Lock()
+			defer h.mu.Unlock()
+			// A page is drawn for whoever may open it; what acts on a Mac,
+			// or shows it live, is let through only by may.
+			page := r.Method == "GET" && !strings.HasPrefix(r.URL.Path, "/api/")
+			if kind, acts := macActs[pattern]; acts && !page && !h.now[kind] && letThrough(w) {
+				h.skipped = append(h.skipped, fmt.Sprintf("%s did what %s asked without asking may about %q", pattern, r.URL.Path, kind))
+			}
 			h.serving = ""
-			h.mu.Unlock()
 		}()
 		served.ServeHTTP(w, r)
 	})
@@ -189,10 +272,13 @@ func (h *wmHeard) hear(l *signInLab) {
 		if a.kind == jobAct && a.job != nil && v == h.mac {
 			h.started = true
 		}
+		if h.labs != nil && v == h.mac && who.AccountID == 0 {
+			h.labs[who.lab] = true
+		}
 		// What the lab's own actors ask, and what is asked of another Mac
 		// on the way, is not the request's.
 		if h.serving != "" && who.lab == "" && (v == nil || h.mac == nil || v == h.mac) {
-			h.asked[h.serving][a.kind] = true
+			h.asked[h.serving][a.kind], h.now[a.kind] = true, true
 		}
 	}
 	l.s.asked.Store(&asked)
@@ -222,14 +308,24 @@ var askedElsewhere = map[string]string{
 
 // askedTheirActs fails for a route registered with an act that the table
 // never asked through, or that served the table's requests without asking
-// may about that act; and when no job that came to its start asked may what
-// the routes that take a job ask.
+// may about that act; for a request that was let through without it; and
+// when no job that came to its start asked may what the routes that take a
+// job ask.
 func (h *wmHeard) askedTheirActs(t *testing.T) {
 	t.Helper()
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	slices.Sort(h.skipped)
+	for _, skipped := range slices.Compact(h.skipped) {
+		t.Error(skipped)
+	}
 	if !h.started {
 		t.Errorf("no job asked may about %q as it started: the routes that take a job ask about it, and its start is the same question", jobAct)
+	}
+	for _, act := range slices.Sorted(maps.Keys(h.asLabs)) {
+		if !h.asLabs[act] {
+			t.Errorf("%s: the lab itself never asked may about the Mac", act)
+		}
 	}
 	for pattern, kind := range macActs {
 		asked, served := h.asked[pattern]
@@ -320,6 +416,52 @@ func TestAMacAddingFilesToItsJobAsksMay(t *testing.T) {
 	}
 }
 
+// A job asks may again in the step that gives it the Mac, what it asked
+// when labd took it: a person who left the Maintainers for the M team once
+// its wait was over, and holds no Lease, has it not run.
+func TestAJobAsksMayAgainInTheStepThatGivesItTheMac(t *testing.T) {
+	l := newEndsLab(t)
+	joshua := l.addMaintainer(harnessToken, "joshua")
+	v := l.s.dev(l.name)
+	var mu sync.Mutex
+	waited, asked := false, false
+	heard := func(who actor, on *dev, a act) {
+		mu.Lock()
+		defer mu.Unlock()
+		if waited && on == v && a.kind == jobAct && a.job != nil {
+			asked = true
+		}
+	}
+	l.s.asked.Store(&heard)
+	v.mu.Lock()
+	v.beforeSend = func() {
+		v.mu.Lock()
+		v.beforeSend = nil
+		v.mu.Unlock()
+		if err := l.s.store.setMaintainer(testAccount("joshua"), false); err != nil {
+			t.Error(err)
+		}
+		if err := l.s.store.setMark(testAccount("joshua"), "m_team", true); err != nil {
+			t.Error(err)
+		}
+		mu.Lock()
+		waited = true
+		mu.Unlock()
+	}
+	v.mu.Unlock()
+
+	queued := l.mustSubmitAs(joshua, api.JobSpec{Kernel: l.artifact("krel=7.2-later behavior=ok")})
+	l.wantCanceled(queued, "@joshua holds no Lease on sim-mac")
+	if j, _ := l.jobNow(queued); j.Result.Booted {
+		t.Fatalf("the job ran: %+v", j.Result)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !waited || !asked {
+		t.Errorf("the step that gives a job the Mac: reached %v, asked may about %q with the job %v", waited, jobAct, asked)
+	}
+}
+
 // Every act may is asked about has a rule there: one without is refused to
 // everyone.
 func TestEveryActHasARule(t *testing.T) {
@@ -329,23 +471,40 @@ func TestEveryActHasARule(t *testing.T) {
 	}
 	var acts []string
 	ruled := map[string]bool{}
-	ast.Inspect(parsed, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.ValueSpec:
-			if kind, ok := n.Type.(*ast.Ident); ok && kind.Name == "actKind" {
-				for _, name := range n.Names {
-					acts = append(acts, name.Name)
+	for _, decl := range parsed.Decls {
+		switch decl := decl.(type) {
+		case *ast.GenDecl:
+			for _, spec := range decl.Specs {
+				names, ok := spec.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				if kind, ok := names.Type.(*ast.Ident); ok && kind.Name == "actKind" {
+					for _, name := range names.Names {
+						acts = append(acts, name.Name)
+					}
 				}
 			}
-		case *ast.CaseClause:
-			for _, e := range n.List {
-				if name, ok := e.(*ast.Ident); ok {
-					ruled[name.Name] = true
+		case *ast.FuncDecl:
+			// The rules are the cases of the two switches on the act's kind.
+			if decl.Name.Name != "may" && decl.Name.Name != "underLock" {
+				continue
+			}
+			for _, stmt := range decl.Body.List {
+				sw, ok := stmt.(*ast.SwitchStmt)
+				if !ok {
+					continue
+				}
+				for _, c := range sw.Body.List {
+					for _, e := range c.(*ast.CaseClause).List {
+						if name, ok := e.(*ast.Ident); ok {
+							ruled[name.Name] = true
+						}
+					}
 				}
 			}
 		}
-		return true
-	})
+	}
 	if len(acts) == 0 {
 		t.Fatal("may.go names no act")
 	}
@@ -360,7 +519,11 @@ func TestEveryActHasARule(t *testing.T) {
 // handler, a page or the runner that calls one has decided for itself.
 func TestOnlyMayAppliesTheRulesOfAccessToAMac(t *testing.T) {
 	rules := map[string]bool{"fenceLocked": true, "mayDo": true, "mayDoLocked": true, "mayLease": true, "mayFreeze": true,
-		"mayCancel": true, "mayPublish": true, "mayHands": true, "maySignIn": true, "mayAtMac": true, "leasesMac": true}
+		"mayCancel": true, "mayPublish": true, "mayHands": true, "maySignIn": true, "mayAtMac": true, "leasesMac": true, "refuseBelowFull": true}
+	// A rule that another applies; and the Access level a Mesa job needs,
+	// which validateMesa asks of the job's Mac whoever submitted it, as the
+	// job is taken and again as it starts.
+	within := map[string][]string{"mayDoLocked": {"mayDo"}, "refuseBelowFull": {"mayDoLocked", "validateMesa"}}
 	files, err := filepath.Glob("*.go")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("labd's own files: %v %v", files, err)
@@ -391,12 +554,112 @@ func TestOnlyMayAppliesTheRulesOfAccessToAMac(t *testing.T) {
 				case *ast.SelectorExpr:
 					name = f.Sel.Name
 				}
-				// mayDo is mayDoLocked for a caller that does not hold the Mac's lock.
-				if rules[name] && !(fn.Name.Name == "mayDo" && name == "mayDoLocked") {
+				if rules[name] && !slices.Contains(within[name], fn.Name.Name) {
 					t.Errorf("%s: %s calls %s: it asks may, which applies the rule", fset.Position(call.Pos()), fn.Name.Name, name)
 				}
 				return true
 			})
+		}
+	}
+}
+
+// readsWhoAsks is every function outside may.go that reads who a person is
+// (isMaintainer, OnMTeam, the Admin and M team marks) or whether a Mac's
+// Lease is theirs (holdsLease, leaseIsOf, leaseCovers), how many times, and
+// why that decides nothing of who may act on a Mac. A function that comes
+// to read one asks may instead, or is added here under its reason. roles.go
+// and people.go say what the roles are.
+var readsWhoAsks = map[string]string{
+	"a rule may applies: only may calls it (TestOnlyMayAppliesTheRulesOfAccessToAMac)": `
+		builders.go leasesMac 1, compare.go mayHands 1, installed.go mayFreeze 2, lab_signin.go maySignIn 1, lease.go fenceLocked 3,
+		lease.go mayCancel 2, lease.go mayLease 3, macos_side.go mayAtMac 2, omt.go mayPublish 2`,
+	"the fact itself, which may and its rules read": `
+		lease.go holdsLease 1, lease.go heldOfConfiguration 1`,
+	"what follows a yes of may: the Lease a Compare or a rerun takes for a person who holds none, a session and a job kept under the Lease, Leases ended and listed": `
+		compare.go submitCompare 1, perf_run.go queuePerfRerun 1, lease.go underLease 1, runner.go runJobAsked 1, lease.go cutHolder 1,
+		lease.go endLeasesOf 1, lease.go leasesOf 1, page_people.go pEndLease 1`,
+	"how long a Lease lasts, by role": `
+		lease.go takeLease 2`,
+	"who the caller is to Scope, and what Scope shows them": `
+		page_mac.go callerAs 2, exec_record.go execRecordOf 1, server.go hAuth 5, labtokens.go labTokenByHash 1`,
+	"a page's words, links and tabs for the role, and whose Lease it shows: what it offers of a Mac asks may": `
+		page_boot.go renderBoot 1, page_jobs.go pJobs 1, page_jobs.go renderJob 4, page_mac.go renderMac 4, page_macs.go renderMacsWith 3,
+		page_my_macs.go macCard 1`,
+	"a Release's verdict and a Verified run: of no Mac": `
+		releases.go verdict 3, page_releases.go openRelease 1, mac_signin.go onMTeam 2`,
+	"people, what they lend and the terms: of no Mac": `
+		forgetting.go mayForget 2, lend.go lendsOf 1, lend.go mayEnroll 1, lend.go raiseCap 1, terms.go acceptsNoTerms 1,
+		page_me.go me 1, page_me.go pEndAccess 2, page_people.go openPerson 3, page_people.go showPeople 3`,
+}
+
+// Who a person is, and whether a Mac's Lease is theirs, is read by may: a
+// function that reads either for itself is known, with its reason.
+func TestWhoAsksIsReadByMay(t *testing.T) {
+	calls := map[string]bool{"isMaintainer": true, "OnMTeam": true, "holdsLease": true, "leaseIsOf": true, "leaseCovers": true}
+	marks := map[string]bool{"Admin": true, "MTeam": true}
+	files, err := filepath.Glob("*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("labd's own files: %v %v", files, err)
+	}
+	reads := map[string]int{}
+	fset := token.NewFileSet()
+	for _, file := range files {
+		if file == "may.go" || file == "roles.go" || file == "people.go" || strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		parsed, err := parser.ParseFile(fset, file, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range parsed.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.CallExpr:
+					switch f := n.Fun.(type) {
+					case *ast.Ident:
+						if calls[f.Name] {
+							reads[file+" "+fn.Name.Name]++
+						}
+					case *ast.SelectorExpr:
+						if calls[f.Sel.Name] {
+							reads[file+" "+fn.Name.Name]++
+						}
+					}
+				case *ast.SelectorExpr:
+					if marks[n.Sel.Name] {
+						reads[file+" "+fn.Name.Name]++
+					}
+				}
+				return true
+			})
+		}
+	}
+	known := map[string]int{}
+	for reason, list := range readsWhoAsks {
+		for _, entry := range strings.Split(list, ",") {
+			f := strings.Fields(entry)
+			n, err := strconv.Atoi(f[len(f)-1])
+			if len(f) != 3 || err != nil {
+				t.Fatalf("readsWhoAsks, under %q: %q is no file, function and count", reason, entry)
+			}
+			known[f[0]+" "+f[1]] = n
+		}
+	}
+	for fn, n := range reads {
+		switch was, ok := known[fn]; {
+		case !ok:
+			t.Errorf("%s reads who asks, or whose Lease a Mac's is: if it decides who may act on a Mac it asks may; if not, readsWhoAsks says why", fn)
+		case was != n:
+			t.Errorf("%s reads who asks %d times, and readsWhoAsks knows of %d: what it reads now asks may, or is counted there", fn, n, was)
+		}
+	}
+	for fn := range known {
+		if reads[fn] == 0 {
+			t.Errorf("readsWhoAsks names %s, which reads nothing of who asks", fn)
 		}
 	}
 }

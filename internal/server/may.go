@@ -81,7 +81,8 @@ type act struct {
 	owner jobOwner
 	// holder is a holder label; lease the Lease the caller read; force
 	// that a Lease is ended whoever holds it; mine that the caller found
-	// the person holds the Mac's Lease.
+	// the person holds the Mac's Lease: on Macs, and for lab exec that the
+	// request is a session of it.
 	holder string
 	lease  *api.Lease
 	force  bool
@@ -96,7 +97,8 @@ type act struct {
 	asAdmin    bool
 	enrollment string
 	// found is where the Lease rule says what it found, and override
-	// where the window's says the change is an Admin's override.
+	// where a rule says the act overrides another person: an Admin a
+	// Volunteer's window, a Maintainer the holder of a Lease.
 	found    *leaseAsked
 	override *bool
 }
@@ -115,6 +117,7 @@ const (
 	turnAct           actKind = "a job's turn on the Mac"
 	bootAct           actKind = "the boot flow"
 	crashAct          actKind = "a Crash test"
+	sourceOfferAct    actKind = "a build from source, offered on the boot form"
 	retryOfferAct     actKind = "a retry, offered on the job's page"
 	resetAct          actKind = "a Hard reset"
 	resetOfferAct     actKind = "a Hard reset, offered on Macs"
@@ -127,6 +130,7 @@ const (
 	endLeaseAct       actKind = "the end of a Lease"
 	scheduleAct       actKind = "the lab's own schedule"
 	agentUpdateAct    actKind = "an agent update"
+	updateOfferAct    actKind = "an agent update, offered on the Mac's page"
 	freezeAct         actKind = "freeze-entry"
 	freezeManifestAct actKind = "a Release's manifest, frozen"
 	promoteAct        actKind = "Promotion"
@@ -145,24 +149,24 @@ const (
 	configAct         actKind = "the Mac's kernel config, for a build"
 	ownMacAct         actKind = "the Volunteer's controls of their Mac"
 	windowAct         actKind = "a change to the Availability window"
-	windowOverrideAct actKind = "an Admin's override of the window, on the API"
+	windowOverrideAct actKind = "an Admin's override of the window"
 	countedAct        actKind = "the Counted mark"
 )
 
 var (
-	// toExec is lab exec; toKeepExec that its Lease is still held once the
-	// request is a session of it; toSendExec the last look, as the command
-	// is queued for the Mac.
+	// toExec is lab exec, and toSendExec the last look, as its command is
+	// queued for the Mac.
 	toExec     = act{kind: execAct}
-	toKeepExec = act{kind: execHeldAct}
 	toSendExec = act{kind: execSentAct}
 	// toRunJob is a job on the Mac as labd takes it, and toStartJob the
 	// same job as it starts: one act, asked at both moments.
 	toRunJob = act{kind: jobAct}
 	// toBoot is the boot flow offering to queue a job on the Mac; toCrash a
-	// Crash test asked there.
-	toBoot  = act{kind: bootAct}
-	toCrash = act{kind: crashAct}
+	// Crash test asked there, or offered; toBeOfferedSource the build from
+	// source its form offers.
+	toBoot            = act{kind: bootAct}
+	toCrash           = act{kind: crashAct}
+	toBeOfferedSource = act{kind: sourceOfferAct}
 	// toReset is a Hard reset, toProve a Proving reset before its port is
 	// read.
 	toReset = act{kind: resetAct}
@@ -175,9 +179,11 @@ var (
 	toRelease = act{kind: releaseAct}
 	// toSchedule is work the lab's own schedule puts on a Mac, and
 	// toUpdateAgent the Mac's lab-agent replaced by the lab's: both leave
-	// a Mac under a Lease alone.
-	toSchedule    = act{kind: scheduleAct}
-	toUpdateAgent = act{kind: agentUpdateAct}
+	// a Mac under a Lease alone. toBeOfferedUpdate is the command for it,
+	// shown on the Mac's page.
+	toSchedule        = act{kind: scheduleAct}
+	toUpdateAgent     = act{kind: agentUpdateAct}
+	toBeOfferedUpdate = act{kind: updateOfferAct}
 	// toFreeze is freeze-entry and toPromote a Promotion.
 	toFreeze  = act{kind: freezeAct}
 	toPromote = act{kind: promoteAct}
@@ -198,8 +204,9 @@ var (
 	toAddFiles   = act{kind: agentUploadAct}
 	toReadConfig = act{kind: configAct}
 	// toControlOwnMac is the Volunteer's controls of a Mac they lend,
-	// toOverrideWindow what only an Admin changes of its window on the API
-	// and toMarkCounted a Volunteer's Mac marked Counted, or not.
+	// toOverrideWindow what only an Admin changes of its window, on the
+	// API and on the Mac's page, and toMarkCounted a Volunteer's Mac
+	// marked Counted, or not.
 	toControlOwnMac  = act{kind: ownMacAct}
 	toOverrideWindow = act{kind: windowOverrideAct}
 	toMarkCounted    = act{kind: countedAct}
@@ -208,6 +215,10 @@ var (
 // toAskJob is a job as labd first hears of it, before it reads the rest:
 // what an M team member's job needs, and what stays with Maintainers.
 func toAskJob(spec *api.JobSpec) act { return act{kind: jobAskedAct, spec: spec} }
+
+// toKeepExec is lab exec once its request is, or is not, a session of the
+// person's Lease, cut when the Lease ends.
+func toKeepExec(session bool) act { return act{kind: execHeldAct, mine: session} }
 
 // toRunScript is a job that needs Access level Full, and why says for what.
 func toRunScript(why string) act { return act{kind: jobScriptAct, why: why} }
@@ -241,10 +252,11 @@ func toLease(holder string, found *leaseAsked) act {
 // toRenew is l, the Lease the lab's pages read on the Mac, made longer.
 func toRenew(l *api.Lease) act { return act{kind: renewAct, lease: l} }
 
-// toEndLease is the end of l, the Mac's Lease: the person's own under this
-// holder label, or with force another person's.
-func toEndLease(l *api.Lease, holder string, force bool) act {
-	return act{kind: endLeaseAct, lease: l, holder: holder, force: force}
+// toEndLease is the end of l, the Mac's Lease, or of none: the person's own
+// under this holder label, or with force another person's, which forced
+// then says.
+func toEndLease(l *api.Lease, holder string, force bool, forced *bool) act {
+	return act{kind: endLeaseAct, lease: l, holder: holder, force: force, override: forced}
 }
 
 // toFreezeManifest is a Release's manifest frozen; macs are its Macs.
@@ -315,7 +327,7 @@ var macActs = map[string]actKind{
 	"POST /api/agent/upload":                       agentUploadAct,
 
 	"GET /boot":                                   bootAct,
-	"POST /boot":                                  bootAct,
+	"POST /boot":                                  jobAct,
 	"GET /jobs/{id}":                              cancelAct,
 	"POST /jobs/{id}/cancel":                      cancelAct,
 	"POST /jobs/{id}/retry":                       jobAct,
@@ -362,7 +374,7 @@ func (s *Server) may(who actor, v *dev, a act) error {
 	}
 	switch a.kind {
 	case execHeldAct:
-		if !s.holdsLease(v, who.Person) {
+		if !a.mine || !s.holdsLease(v, who.Person) {
 			return errNoLease
 		}
 	case installedAct:
@@ -376,6 +388,10 @@ func (s *Server) may(who actor, v *dev, a act) error {
 	case crashAct:
 		if !who.isMaintainer() {
 			return refuse(403, "a Crash test is a Maintainer's")
+		}
+	case sourceOfferAct, updateOfferAct:
+		if !who.isMaintainer() {
+			return errNotTheirs
 		}
 	case retryOfferAct:
 		if !who.OnMTeam() || a.job.Spec.Compare != nil && !who.isMaintainer() {
@@ -405,6 +421,8 @@ func (s *Server) may(who actor, v *dev, a act) error {
 		}
 	case endLeaseAct:
 		switch l, p, name := a.lease, who.Person, v.snapshot().Name; {
+		case l == nil:
+			// A Mac under no Lease has none to end.
 		case leaseIsOf(l, p) && (a.holder == "" || l.Holder == a.holder):
 		case !a.force && !leaseIsOf(l, p):
 			return refuse(409, "%s is leased by %s %s; only %s can release it, or a Maintainer with `lab release %s --force`", name, l.Who(), until(l), orStr(l.Owner(), l.Holder), name)
@@ -412,6 +430,8 @@ func (s *Server) may(who actor, v *dev, a act) error {
 			return refuse(409, "leased by %s, not %s", l.Holder, a.holder)
 		case !p.isMaintainer():
 			return refuse(403, "only a Maintainer ends another person's Lease")
+		default:
+			*a.override = true
 		}
 	case freezeAct:
 		return s.mayFreeze(v, who.Person)

@@ -52,7 +52,10 @@ type macPageData struct {
 	// Path is the page's own path; Back and BackLabel the list it belongs to.
 	Path, Back, BackLabel string
 	// Team is the M team and up: the Lease's buttons and "Boot a kernel".
-	Team, Maintainer, Admin bool
+	// Admin is that the person may override the Mac's Availability window,
+	// MayCount that they may mark it Counted and MayUpdate that they are
+	// shown the command that updates its lab-agent.
+	Team, Maintainer, Admin, MayCount, MayUpdate bool
 	// Stream and Changes are for the page's script: the Mac's events, and
 	// what of the Mac the page was made from (see macChanges).
 	Stream, Changes string
@@ -260,7 +263,8 @@ func (s *Server) renderMac(w http.ResponseWriter, r *http.Request, v *dev, tab s
 	d := s.viewFor(c, v)
 	own := d.VolunteerID != 0 && d.VolunteerID == p.AccountID
 	data := macPageData{Tab: tab, Mac: s.macRow(v, d, p, s.holdsLease(v, p)), Path: "/macs/" + url.PathEscape(d.Name),
-		Back: "/macs", BackLabel: "Macs", Team: p.OnMTeam(), Maintainer: p.isMaintainer(), Admin: p.Admin && !p.Blocked,
+		Back: "/macs", BackLabel: "Macs", Team: p.OnMTeam(), Maintainer: p.isMaintainer(), Admin: s.may(who, v, toOverrideWindow) == nil,
+		MayCount: s.may(who, v, toMarkCounted) == nil, MayUpdate: s.may(who, v, toBeOfferedUpdate) == nil,
 		Stream: "/api/stream?device=" + url.QueryEscape(d.Name), Changes: macChanges(d)}
 	page := web.Page{Title: d.Name, Nav: "macs"}
 	if !data.Team {

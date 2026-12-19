@@ -63,9 +63,10 @@ type bootData struct {
 	bootForm
 	// Flash is a refusal, said above the form.
 	Flash string
-	// Maintainer adds the build from source and the Crash test.
-	Maintainer bool
-	Macs       []bootMac
+	// Maintainer is whom the form's words are for; MaySource adds the
+	// build from source and MayCrash the Crash test.
+	Maintainer, MaySource, MayCrash bool
+	Macs                            []bootMac
 	// NotOffered is why the Mac asked for is not among them, and Unchosen
 	// that no other is chosen in its place.
 	NotOffered string
@@ -113,7 +114,9 @@ func (s *Server) noJobsOn(v *dev, who actor) error {
 // is said above the form under its own status.
 func (s *Server) renderBoot(w http.ResponseWriter, r *http.Request, form bootForm, refused error) {
 	p := leaser(r)
-	data := bootData{bootForm: form, Maintainer: p.isMaintainer(), BuildsClosed: teamBuildsClosed, CrashSentence: crashSentence}
+	who := actorFor(p)
+	data := bootData{bootForm: form, Maintainer: p.isMaintainer(), MaySource: s.may(who, nil, toBeOfferedSource) == nil, MayCrash: s.may(who, nil, toCrash) == nil,
+		BuildsClosed: teamBuildsClosed, CrashSentence: crashSentence}
 	page := web.Page{Title: "Boot a kernel", Nav: "jobs"}
 	if refused != nil {
 		data.Flash, page.Status = refused.Error(), statusOf(refused)
@@ -123,7 +126,7 @@ func (s *Server) renderBoot(w http.ResponseWriter, r *http.Request, form bootFor
 	chosen := false
 	for _, v := range devs {
 		d := s.view(v)
-		err := s.noJobsOn(v, actorFor(p))
+		err := s.noJobsOn(v, who)
 		if err != nil {
 			if d.Name == form.Mac && d.State != api.StateLeft && refused == nil {
 				data.NotOffered = err.Error()

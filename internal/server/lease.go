@@ -280,23 +280,17 @@ func (s *Server) releaseLease(v *dev, p Person, holder string, force bool, why s
 	changed := func() error {
 		return refuse(409, "%s's lease changed meanwhile; look again before releasing it", name)
 	}
-	if l == nil {
-		return nil
-	}
-	if err := s.may(actorFor(p), v, toEndLease(l, holder, force)); err != nil {
+	var forced bool
+	if err := s.may(actorFor(p), v, toEndLease(l, holder, force, &forced)); err != nil || l == nil {
 		return err
 	}
-	switch {
-	case leaseIsOf(l, p) && (holder == "" || l.Holder == holder):
-		if !s.endLease(v, l, leaseEnding{event: api.LeaseReleased}) {
-			return changed()
-		}
-	default:
-		end := endedByMaintainer(p, why)
+	end := leaseEnding{event: api.LeaseReleased}
+	if forced {
+		end = endedByMaintainer(p, why)
 		end.note = "ended early by Maintainer " + p.Handle + " (lab release --force)"
-		if !s.endLease(v, l, end) {
-			return changed()
-		}
+	}
+	if !s.endLease(v, l, end) {
+		return changed()
 	}
 	return nil
 }

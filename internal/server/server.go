@@ -1045,7 +1045,7 @@ func hashSecret(s string) string {
 
 func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
-	for _, rt := range append(append(append(append(s.routes(), s.exportRoutes()...), s.macosRoutes()...), s.compareRoutes()...), append(append(s.perfRoutes(), s.perfPublishRoutes()...), s.perfRunRoutes()...)...) {
+	for _, rt := range s.apiRoutes() {
 		s.register(m, rt)
 	}
 	// The interface's own files and pages: each page says who may open it.
@@ -1054,6 +1054,12 @@ func (s *Server) Handler() http.Handler {
 		m.HandleFunc(p.pattern, s.pageHandler(p))
 	}
 	return bodyDeadlines(s.edge(s.answerCuts(s.capBodies(s.withPages(m)))))
+}
+
+// apiRoutes is the API's routes, from every file that lists some: what
+// Handler serves beside the pages.
+func (s *Server) apiRoutes() []route {
+	return slices.Concat(s.routes(), s.exportRoutes(), s.macosRoutes(), s.compareRoutes(), s.perfRoutes(), s.perfPublishRoutes(), s.perfRunRoutes())
 }
 
 // routes is every API route and who may reach it (see reach).

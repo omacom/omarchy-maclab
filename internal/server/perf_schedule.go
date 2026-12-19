@@ -113,7 +113,7 @@ func (s *Server) macOSSlot(v *dev) bool {
 	length := (&jobRun{s: s, v: v, j: &api.Job{Spec: *macOSJobSpec(v.snapshot().Name, "")}, boot: s.cfg.BootTimeout}).expectedLength()
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.perfIdleLocked(length) == ""
+	return v.perfIdleLocked(theLab(labMacOSRun), length) == ""
 }
 
 // perfMacWanted is whether the lab measures on the Mac at all: a Lab-owned
@@ -230,9 +230,10 @@ func (s *Server) benchFilesStored(bench *sets.Set, metrics []string) error {
 	return nil
 }
 
-// perfIdleLocked is why the Mac may not be claimed for a run of length now,
-// or "". Caller holds v.mu.
-func (v *dev) perfIdleLocked(length time.Duration) string {
+// perfIdleLocked is why the Mac may not be claimed now for who's run of
+// length, a scheduled Performance run or a macOS run, or "". Caller holds
+// v.mu.
+func (v *dev) perfIdleLocked(who actor, length time.Duration) string {
 	d := &v.d
 	switch {
 	case v.forgotten || d.State == api.StateLeft:
@@ -243,7 +244,7 @@ func (v *dev) perfIdleLocked(length time.Duration) string {
 		return fmt.Sprintf("it is %s", d.State)
 	case d.ActiveJob != "":
 		return "it runs job " + d.ActiveJob
-	case v.s.mayLocked(theLab(labPerfRun), v, toSchedule) != nil:
+	case v.s.mayLocked(who, v, toSchedule) != nil:
 		return "it is leased"
 	case v.perfClaim != "":
 		return "a Performance run claims it"
@@ -272,8 +273,12 @@ func (s *Server) claimForPerf(v *dev, spec api.JobSpec) *api.Job {
 	}
 	s.perfClaimHolds(v)
 	length := (&jobRun{s: s, v: v, j: &api.Job{Spec: spec}, boot: s.cfg.BootTimeout}).expectedLength()
+	who := theLab(labPerfRun)
+	if spec.MacOS != nil {
+		who = theLab(labMacOSRun)
+	}
 	v.mu.Lock()
-	why := v.perfIdleLocked(length)
+	why := v.perfIdleLocked(who, length)
 	if why == "" {
 		v.perfClaim = perfClaiming
 	}

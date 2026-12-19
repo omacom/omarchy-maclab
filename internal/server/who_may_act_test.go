@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/omacom/omarchy-maclab/internal/agent/tests/bench/sets"
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/mesa"
 )
@@ -22,7 +23,8 @@ import (
 // through labd's routes by every kind of caller, on a free Mac, under the
 // caller's own Lease and under another person's. testdata/who-may-act.txt
 // holds every answer, one line each. Three of the lab's own actors need a
-// Mac that answers, and are asked in lab_itself_test.go.
+// Mac that answers, and are asked in lab_itself_test.go; the lab's watch
+// comes to reset an idle Mac in idle_offline_test.go.
 
 const (
 	wmVera   = 8103 // another Volunteer
@@ -54,7 +56,11 @@ type wmAct struct {
 	name string
 	ask  func(c *wmCell) string
 	lab  func(c *wmCell) string
-	mac  func(d *api.Device) // what the act needs of the Mac, if anything
+	// as names the lab's own actor that asks in lab.
+	as  string
+	mac func(d *api.Device) // what the act needs of the Mac, if anything
+	// labOwned is an act the lab comes to on its own Macs only.
+	labOwned bool
 }
 
 var (
@@ -67,6 +73,12 @@ var (
 // said is labd's answer as the table keeps it: the status, and for a
 // refusal its words, with the Mac and any job named the same in every cell.
 func (c *wmCell) said(w *httptest.ResponseRecorder) string {
+	if last, held := heldAnswer(w); held {
+		if last.Error == "" {
+			return "200"
+		}
+		return fmt.Sprintf("%d %s", last.Status, c.plain(last.Error))
+	}
 	body := w.Body.String()
 	page := strings.Contains(body, "<html")
 	if page {
@@ -84,6 +96,29 @@ func (c *wmCell) said(w *httptest.ResponseRecorder) string {
 		body = html.UnescapeString(m[1])
 	}
 	return fmt.Sprintf("%d %s", w.Code, c.plain(body))
+}
+
+// heldAnswer is the last line of a held answer, and whether w is one: labd
+// answers 200 at once, and says what came of it in that line.
+func heldAnswer(w *httptest.ResponseRecorder) (last api.HeldLine, held bool) {
+	if w.Header().Get("Content-Type") != heldType {
+		return last, false
+	}
+	lines := strings.Split(strings.TrimSpace(w.Body.String()), "\n")
+	return last, json.Unmarshal([]byte(lines[len(lines)-1]), &last) == nil
+}
+
+// shows is whether a page of the lab shows the caller this.
+func (c *wmCell) shows(path, what string) string {
+	c.l.t.Helper()
+	w := c.who.b.do("GET", strings.ReplaceAll(path, "{mac}", c.mac), "")
+	switch {
+	case w.Code != 200:
+		return c.said(w)
+	case strings.Contains(w.Body.String(), strings.ReplaceAll(what, "{mac}", c.mac)):
+		return "200 with it"
+	}
+	return "200 without it"
 }
 
 // offers is what a page of the lab offers the caller: the buttons of this
@@ -198,7 +233,7 @@ var wmActs = []wmAct{
 	// What needs the caller's own Lease.
 	wmAPI("lab exec", "POST", "/api/devices/{mac}/exec", func(*wmCell) any { return api.ExecArgs{Command: "true"} }),
 	{name: "a job", ask: func(c *wmCell) string { return c.api("POST", "/api/jobs", wmJob(c)) },
-		lab: func(c *wmCell) string {
+		as: "a job the lab queued", lab: func(c *wmCell) string {
 			_, code, err := c.l.s.Submit(api.JobSpec{Device: c.mac, Tests: []api.TestSpec{{Name: "t", Builtin: "x"}}})
 			return c.did(code, err)
 		}},
@@ -216,7 +251,7 @@ var wmActs = []wmAct{
 	}},
 	{name: "an Installed run", ask: func(c *wmCell) string {
 		return c.api("POST", "/api/jobs", api.JobSpec{Device: c.mac, Holder: c.who.handle, InstalledManifest: sha256Hex("a manifest")})
-	}, lab: func(c *wmCell) string {
+	}, as: "a job the lab queued", lab: func(c *wmCell) string {
 		_, code, err := c.l.s.Submit(api.JobSpec{Device: c.mac, Holder: c.other.handle, InstalledManifest: sha256Hex("a manifest")})
 		return c.did(code, err)
 	}},
@@ -226,23 +261,16 @@ var wmActs = []wmAct{
 		return api.JobSpec{Device: c.mac, RecoveryMode: api.RecoveryNetworkOnly}
 	}),
 	{name: "a job the lab took for them earlier, as it starts", ask: func(c *wmCell) string { return c.starts(c.who) },
-		lab: func(c *wmCell) string { return c.starts(wmWho{}) }},
+		as: "a job the lab queued", lab: func(c *wmCell) string { return c.starts(wmWho{}) }},
 	wmOnJob("a retry of their own job", "POST", "/api/jobs/{id}/retry", true, true, nil),
 	wmOnJob("a retry of another person's job", "POST", "/api/jobs/{id}/retry", false, true, nil),
 	wmPage("the boot flow", "/boot", func(c *wmCell) []string { return []string{"mac", c.mac, "kernel", kernelCurrent} }),
 	{name: "the boot flow's form", ask: func(c *wmCell) string { return c.offers("/boot?mac={mac}", nil) }},
+	{name: "the build from source, on the boot flow's form", ask: func(c *wmCell) string {
+		return c.shows("/boot?mac={mac}", `name="kernel" value="source"`)
+	}},
 	wmPage("the boot flow's Crash test", "/boot", func(c *wmCell) []string { return []string{"mac", c.mac, "crash", "1"} }),
-	{name: "a Hard reset", ask: func(c *wmCell) string { return c.api("POST", "/api/devices/{mac}/reset", nil) },
-		// The reset of an idle Mac: one that went offline with nothing on it.
-		lab: func(c *wmCell) string {
-			c.v.mu.Lock()
-			defer c.v.mu.Unlock()
-			c.v.d.State = api.StateOffline
-			if c.v.idleResetFencedLocked() {
-				return "held back"
-			}
-			return "goes out"
-		}},
+	wmAPI("a Hard reset", "POST", "/api/devices/{mac}/reset", nil),
 	wmPage("a Hard reset on the Mac's page", "/macs/{mac}/hard-reset", nil),
 	wmAPI("a Proving reset", "POST", "/api/devices/{mac}/reset?prove=left", nil),
 	wmAPI("Promotion", "POST", "/api/installed/9.9/promote", func(c *wmCell) any {
@@ -264,18 +292,32 @@ var wmActs = []wmAct{
 	wmAPI("recovery mode", "POST", "/api/devices/{mac}/recovery-mode", func(c *wmCell) any {
 		return api.RecoveryModeRequest{Mode: api.RecoveryNetworkOnly, Holder: c.who.handle, Transaction: "0123456789abcdef0123456789abcdef"}
 	}),
-	wmAPI("a Compare", "POST", "/api/compares", func(c *wmCell) any { return api.CompareRequest{Mac: c.mac, Before: "9.8", After: "9.9"} }),
-	wmAPI("a Performance rerun", "POST", "/api/perf/rerun", func(c *wmCell) any { return api.PerfRerunRequest{Mac: c.mac, Release: "9.9"} }),
-	{name: "an agent update", ask: func(c *wmCell) string { return c.api("POST", "/api/devices/{mac}/agent-update", nil) },
-		// The Agent rollout.
-		lab: func(c *wmCell) string { return c.plain(orStr(c.l.s.rolloutNotNow(c.v), "goes out")) }},
-	{name: "a scheduled Performance run", lab: func(c *wmCell) string {
-		c.v.mu.Lock()
-		defer c.v.mu.Unlock()
-		c.v.d.LastSeen, c.v.d.Performance = c.l.s.now(), true
-		return c.plain(orStr(c.v.perfIdleLocked(0), "claims the Mac"))
+	wmAPI("a Compare", "POST", "/api/compares", func(c *wmCell) any {
+		return api.CompareRequest{Mac: c.mac, Before: api.CompareCurrent, After: c.l.set}
+	}),
+	{name: "a Performance rerun", ask: func(c *wmCell) string {
+		c.frozen()
+		return c.api("POST", "/api/perf/rerun", api.PerfRerunRequest{Mac: c.mac, Release: c.release()})
 	}},
-	{name: "the first baseline", lab: func(c *wmCell) string {
+	{name: "an agent update", ask: func(c *wmCell) string { return c.api("POST", "/api/devices/{mac}/agent-update", nil) },
+		as: "the Agent rollout", lab: func(c *wmCell) string { return c.plain(orStr(c.l.s.rolloutNotNow(c.v), "goes out")) }},
+	{name: "a scheduled Performance run", as: "a scheduled Performance run", mac: func(d *api.Device) { d.Facts.AgentVersion = "99.0.0" }, lab: func(c *wmCell) string {
+		// A Release the Mac has no measurement of, and its benchmarks' files.
+		c.frozen()
+		bench, err := c.l.s.currentBenchSet()
+		if err != nil {
+			c.l.t.Fatal(err)
+		}
+		for _, f := range bench.FilesFor(sets.Omarchy, bench.Metrics) {
+			c.l.stored(f.SHA256)
+		}
+		c.v.mu.Lock()
+		c.v.d.LastSeen, c.v.d.Performance = c.l.s.now(), true
+		c.v.mu.Unlock()
+		c.l.s.reconcilePerf()
+		return c.claimed()
+	}},
+	{name: "the first baseline", as: "the first baseline", lab: func(c *wmCell) string {
 		// A Mac as it joins: no Known-good kernel yet, its first baseline
 		// owed. Such a Mac takes no Lease, so the Lease here is an older one.
 		c.v.mu.Lock()
@@ -292,11 +334,38 @@ var wmActs = []wmAct{
 		}
 		return "the lab queues none"
 	}},
-	{name: "a macOS run", lab: func(c *wmCell) string {
-		if _, err := c.l.s.submitMacOSRun(c.v, &api.MacOSRun{ID: "run-1", Mac: c.mac}); err != nil {
-			return c.plain("not queued: " + err.Error())
+	{name: "a macOS run", as: "a macOS run", lab: func(c *wmCell) string {
+		c.v.mu.Lock()
+		c.v.d.LastSeen, c.v.d.Performance = c.l.s.now(), true
+		c.v.mu.Unlock()
+		run, err := c.l.s.macOS().queueRun(&api.MacOSRun{Mac: c.mac}, c.l.s.now())
+		if err != nil {
+			c.l.t.Fatal(err)
 		}
-		return "queued"
+		slot := "no slot for it, "
+		if c.l.s.macOSSlot(c.v) {
+			slot = "a slot for it, "
+		}
+		c.l.s.claimForPerf(c.v, *macOSJobSpec(c.mac, run.ID))
+		if said := c.claimed(); said != "not claimed" {
+			return slot + said
+		}
+		// What its job is told, were it queued all the same.
+		if _, err := c.l.s.submitMacOSRun(c.v, run); err != nil {
+			return c.plain(slot + "not claimed; its job would be refused: " + err.Error())
+		}
+		return slot + "not claimed; its job would be taken"
+	}},
+	// The lab's watch has come to reset the Mac, which went offline with
+	// nothing on it: what a Lease taken meanwhile does to that reset.
+	{name: "the reset of an idle Mac, once the lab's watch has come to it", labOwned: true, as: "the reset of an idle Mac", lab: func(c *wmCell) string {
+		c.v.mu.Lock()
+		defer c.v.mu.Unlock()
+		c.v.d.State = api.StateOffline
+		if c.v.idleResetFencedLocked() {
+			return "held back"
+		}
+		return "not held back"
 	}},
 
 	// What needs no Lease.
@@ -341,6 +410,9 @@ var wmActs = []wmAct{
 		return c.offers("/macs", func(page string) string { rows, _ := macRows(page); return rows[c.mac] })
 	}},
 	{name: "the Mac's page", ask: func(c *wmCell) string { return c.offers("/macs/{mac}?tab=live", nil) }},
+	{name: "the Mac's page, its Overview", ask: func(c *wmCell) string { return c.offers("/macs/{mac}", nil) }},
+	{name: "the command that updates the Mac's lab-agent, on the Mac's page", mac: func(d *api.Device) { d.Facts.AgentVersion = "0.0.1" },
+		ask: func(c *wmCell) string { return c.shows("/macs/{mac}", "lab agent-update {mac}") }},
 	{name: "the page of their own job", ask: func(c *wmCell) string { return c.offers("/jobs/"+c.job(c.who, true), nil) }},
 	{name: "the page of another person's job", ask: func(c *wmCell) string { return c.offers("/jobs/"+c.job(c.other, true), nil) }},
 	{name: "the page of another person's queued job", ask: func(c *wmCell) string { return c.offers("/jobs/"+c.job(c.other, false), nil) }},
@@ -469,6 +541,18 @@ func (c *wmCell) manifest() (manifest, payload string) {
 	return string(b), payload
 }
 
+// frozen has an Admin freeze the manifest of the cell's Release, which
+// names one package the lab holds.
+func (c *wmCell) frozen() {
+	c.l.t.Helper()
+	manifest, payload := c.manifest()
+	c.l.stored(tVml)
+	admin := &wmCell{l: c.l, who: c.l.admin, mac: c.mac, v: c.v}
+	if said := admin.api("POST", "/api/installed/"+c.release()+"/manifest", map[string]string{"manifest": c.l.holds(manifest), "payload": c.l.holds(payload)}); said != "200" {
+		c.l.t.Fatalf("the freeze of %s's manifest: %s", c.release(), said)
+	}
+}
+
 // released lists the cell's Release as a freeze of its manifest would, for
 // the cell's Mac, with a passed Installed run of it there.
 func (c *wmCell) released() {
@@ -478,6 +562,20 @@ func (c *wmCell) released() {
 	relFreeze(c.l.t, c.l.s, c.release(), at.Add(-2*time.Hour), Person{AccountID: c.l.admin.id, Handle: c.l.admin.handle}, kernelPackage(c.release()+"-1"),
 		api.ReleaseMac{Mac: c.mac, DeviceID: c.v.snapshot().ID, Board: "apple,j316s", Configuration: "j316s, 10 CPU and 16 GPU cores"})
 	relRun(c.l.t, c.l.s, fmt.Sprintf("j1114-%06d-0001", c.l.n), c.release(), c.mac, at.Add(-time.Hour), api.OutcomePass)
+}
+
+// claimed is whether the lab claimed the cell's Mac for a run of its own
+// and queued the run's job.
+func (c *wmCell) claimed() string {
+	c.l.t.Helper()
+	open, err := c.l.s.store.jobs(c.mac, 1, true)
+	if err != nil {
+		c.l.t.Fatal(err)
+	}
+	if len(open) == 0 {
+		return "not claimed"
+	}
+	return "claimed, its job queued"
 }
 
 // did is the answer of one of the lab's own actors: what labd's function
@@ -526,6 +624,8 @@ type wmLab struct {
 	admin, maintainer, member, volunteer, another, other wmWho
 	n                                                    int
 	heard                                                *wmHeard
+	// set is a Package set the lab keeps: a kernel from the repository.
+	set string
 }
 
 func newWMLab(t *testing.T, heard *wmHeard) *wmLab {
@@ -558,6 +658,8 @@ func newWMLab(t *testing.T, heard *wmHeard) *wmLab {
 	}
 	l.lrMac("veras-mac", "", lrVolunteers(api.AccessFull, l.s.now().Add(24*time.Hour)))
 	l.lrLend("veras-mac", wmVera)
+	_, after := l.pcSets()
+	l.set = after.Name
 	heard.hear(l.signInLab)
 	return l
 }
@@ -575,6 +677,9 @@ func (l *wmLab) answers(act wmAct, volunteers bool) []string {
 	callers = append(callers, l.another, wmWho{kind: "the lab itself"})
 	if act.ask == nil {
 		callers = callers[len(callers)-1:]
+	}
+	if act.labOwned && volunteers {
+		return nil
 	}
 	var out []string
 	for _, who := range callers {
@@ -622,6 +727,7 @@ func (l *wmLab) cell(act wmAct, volunteers bool, who wmWho, state string) string
 		delete(l.s.devs, mac)
 		l.s.mu.Unlock()
 	}()
+	l.heard.about(v)
 	switch state {
 	case "own":
 		if who.b == nil {
@@ -634,12 +740,11 @@ func (l *wmLab) cell(act wmAct, volunteers bool, who wmWho, state string) string
 		l.other.b.mustLease(mac, l.other.handle, time.Hour)
 	}
 	c := &wmCell{l: l, who: who, other: l.other, mac: mac, v: v, state: state}
-	l.heard.about(v)
 	if who.b == nil {
 		if act.lab == nil {
 			return "-"
 		}
-		return act.lab(c)
+		return l.heard.asLab(l.t, act.name, act.as, func() string { return act.lab(c) })
 	}
 	return act.ask(c)
 }
@@ -650,14 +755,18 @@ var wmLegend = []string{
 	"# A person asks through the act's route, the lab itself through its own actor for the act.",
 	"# \"any\" is one answer whether the Mac is free, under the asker's own Lease or under another person's.",
 	"# \"-\" is a question nobody asks: the asker can hold no Lease, or the lab has no actor for the act.",
+	"# An answer labd holds (200 at once, then a last line) is kept as that line has it.",
 }
 
 func TestWhoMayActOnAMac(t *testing.T) {
 	got, heard := slices.Clone(wmLegend), &wmHeard{}
 	for _, act := range wmActs {
-		l := newWMLab(t, heard)
-		got = append(got, l.answers(act, false)...)
-		got = append(got, l.answers(act, true)...)
+		// A lab for each act, closed when the act has been asked.
+		t.Run(act.name, func(t *testing.T) {
+			l := newWMLab(t, heard)
+			got = append(got, l.answers(act, false)...)
+			got = append(got, l.answers(act, true)...)
+		})
 	}
 	// Each route the table asked through asked may about its own act.
 	heard.askedTheirActs(t)

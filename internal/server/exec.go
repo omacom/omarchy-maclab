@@ -48,7 +48,7 @@ func (s *Server) hExec(w http.ResponseWriter, r *http.Request) {
 	ended := func() error {
 		return refuse(409, "your Lease on %s ended as this command arrived, so it was not sent: `lab lease %s`", name, name)
 	}
-	if err == nil && (session == r || s.may(who, v, toKeepExec) != nil) {
+	if err == nil && s.may(who, v, toKeepExec(session != r)) != nil {
 		err = ended()
 	}
 	if err != nil {
