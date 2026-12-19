@@ -70,10 +70,11 @@ digest() { if command -v shasum >/dev/null 2>&1; then shasum -a 256; else sha256
 web_socket() {
   local folder="${WEB_LABD_SOCKET%/*}" root_s="drwxr-xr-x $ROOT_OWNER:$ROOT_GROUP"
   local shared="$LAB_OWNER:$WEB_GROUP" lab_s="$LAB_OWNER:" d
-  # labd opens no socket for the web while its folder is not there, and
-  # does not start with anything else in the way: a file or a link where
-  # one of the folders goes is not a mini left as it was, and neither is a
-  # /var/lab-web that labd, which is not root, may not get to look in.
+  # labd opens no socket for the web while its folder is not there. Anything
+  # else in a folder's place is not a mini left as it was: a file, on which
+  # labd does not start; a link, which only root can have put there and
+  # which labd follows to wherever it leads; and a /var/lab-web that labd,
+  # which is not root, may not get to look in, on which it does not start.
   for d in "$LAB_WEB" "$folder"; do
     if [[ ! -e $d && ! -L $d ]]; then
       echo none
