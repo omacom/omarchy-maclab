@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -382,9 +384,43 @@ func TestSetupStartsTheAutoDeployAndRemovesTheScriptItRanBefore(t *testing.T) {
 	}
 }
 
+// oneMakesAFolder skips a test on a machine whose mkdir does not give what
+// a lock made with it stands on: of callers that make one folder at once,
+// one makes it. macOS's mkdir gives that, and so does GNU's. The Rust
+// coreutils before 0.11.0, which Ubuntu 26.04 has, do not: their mkdir looks
+// whether the folder is there, makes it, and takes a failure for done when
+// the folder is there by then, so it tells two callers at once that each
+// made it.
+func oneMakesAFolder(t *testing.T) {
+	t.Helper()
+	if mkdir := mkdirOfTwo(); mkdir != "" {
+		t.Skipf("%s tells two callers at once that each made the one folder, and the take-over's lock is a folder; the mini's mkdir tells one of them", mkdir)
+	}
+}
+
+var rustMkdir = regexp.MustCompile(`^mkdir \(uutils coreutils\) (\d+)\.(\d+)\S*`)
+
+// mkdirOfTwo is this machine's mkdir, by its name and version, when it is
+// one that lets two callers in; else nothing.
+func mkdirOfTwo() string {
+	out, _ := exec.Command("mkdir", "--version").Output()
+	v := rustMkdir.FindStringSubmatch(string(out))
+	if v == nil {
+		return ""
+	}
+	if major, _ := strconv.Atoi(v[1]); major > 0 {
+		return ""
+	}
+	if minor, _ := strconv.Atoi(v[2]); minor >= 11 {
+		return ""
+	}
+	return v[0]
+}
+
 // Callers that all find a hold whose pid has ended: one of them takes it
 // over, and none takes it from the one that did.
 func TestOneCallerTakesOverAnEndedHold(t *testing.T) {
+	oneMakesAFolder(t)
 	m := newMini(t)
 	hold := m.path("usr/local/lab/auto-deploy.hold")
 	for round := 0; round < 5; round++ {
