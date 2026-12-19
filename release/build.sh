@@ -184,9 +184,13 @@ if [[ -n $web ]]; then
   macho_arm64 "$stage/${node_file%.tar.gz}/bin/node" || die "$node_file holds no program for macOS on arm64"
   install -D -m 0755 "$stage/${node_file%.tar.gz}/bin/node" "$server/node/bin/node"
   install -m 0644 "$stage/${node_file%.tar.gz}/LICENSE" "$server/node/LICENSE"
-  cp -R "$web/web" "$web/web-next" "$server/"
+  cp -R --preserve=links "$web/web" "$web/web-next" "$server/"
   chmod -R u=rwX,go=rX "$server/web" "$server/web-next"
   web_links "$server"
+  for b in "${RELEASE_WEB_BUILDS[@]}"; do
+    why="$(web_refused "$server/$b" "$b")"
+    [[ -z $why ]] || die "the bundle's $why"
+  done
 else
   echo "release/build.sh: no LAB_WEB: this bundle has no web" >&2
 fi

@@ -63,15 +63,20 @@ func TestReleaseWorkflow(t *testing.T) {
 	if !ok {
 		t.Fatal("no web job after the build job")
 	}
-	web, _, _ = strings.Cut(web, "\n  publish:\n")
-	for _, m := range regexp.MustCompile(`runs-on: *(.*)`).FindAllStringSubmatch(linux, -1) {
+	web, afterWeb, ok := strings.Cut(web, "\n  publish:\n")
+	if !ok {
+		t.Fatal("no publish job after the web job")
+	}
+	if runs := regexp.MustCompile(`runs-on: *(.*)`).FindAllStringSubmatch(web, -1); len(runs) != 1 || runs[0][1] != "macos-15" {
+		t.Errorf("the shipped web is started on %v, want one macOS runner", runs)
+	}
+	for _, m := range regexp.MustCompile(`runs-on: *(.*)`).FindAllStringSubmatch(linux+afterWeb, -1) {
 		if m[1] != "ubuntu-24.04-arm" {
 			t.Errorf("runs-on %s: one arm64 Linux runner builds every file but the macOS ones", m[1])
 		}
 	}
 	for _, s := range []string{
 		"    needs: build\n",
-		"    runs-on: macos-15\n",
 		"          name: lab-release\n",
 		`tar -xpzf "$RUNNER_TEMP/dist/lab-server-darwin-arm64.tar.gz" -C "$RUNNER_TEMP/unpacked" --no-same-owner`,
 		`web_answers "$RUNNER_TEMP/unpacked/lab-server/node/bin/node" "$RUNNER_TEMP/unpacked/lab-server"`,
@@ -108,7 +113,7 @@ func TestReleaseWorkflow(t *testing.T) {
 		`LAB_RELEASE="${{ steps.tag.outputs.tag }}" RESET_TOOL="$RUNNER_TEMP/reset-tool/macvdmtool" BENCH_PROGRAMS="$RUNNER_TEMP/bench" LAB_WEB="$RUNNER_TEMP/web" release/build.sh`,
 		"name: web\n",
 		`tar -xf "$RUNNER_TEMP/web.tar" -C "$RUNNER_TEMP"`,
-		"grep -qx \"lab-server/$f\"",
+		"          for f in node/bin/node web/server.mjs web/.next/BUILD_ID web-next/server.mjs web-next/.next/BUILD_ID; do\n            grep -qx \"lab-server/$f\" \"$RUNNER_TEMP/bundle-files\"\n",
 		"    needs: macos\n",
 		"grep -qx lab-server/bin/macvdmtool",
 		`release/bench.sh linux "$RUNNER_TEMP/bench/linux-arm64"`,

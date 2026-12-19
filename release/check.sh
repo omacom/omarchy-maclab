@@ -143,7 +143,8 @@ out, package, server = sys.argv[1:]
 deps = json.load(open(package))["dependencies"]
 for build, base in (("web", ""), ("web-next", "/next")):
     d = os.path.join(out, build)
-    os.makedirs(os.path.join(d, ".next"))
+    os.makedirs(os.path.join(d, ".next", "static", "chunks"))
+    open(os.path.join(d, ".next", "static", "chunks", "page.js"), "w").write(f"stands in for a script of {build}\n")
     shutil.copy(server, d)
     json.dump({"name": "web", "dependencies": deps, "devDependencies": {}}, open(os.path.join(d, "package.json"), "w"))
     open(os.path.join(d, ".next", "BUILD_ID"), "w").write(f"stands in for the build of {build}\n")
@@ -178,6 +179,9 @@ rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
 rm "$t/bad/web/server.mjs"
 refused_web "a build of the web without its server"
 rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
+rm -rf "$t/bad/web-next/.next/static"
+refused_web "a build of the web without its static files"
+rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
 cp "$t/bad/web/.next/required-server-files.json" "$t/bad/web-next/.next/required-server-files.json"
 refused_web "a build for the root as the build for /next"
 dev="$(python3 -c 'import json, sys; print(next(iter(json.load(open(sys.argv[1]))["devDependencies"])))' "$repo/web/package.json")"
@@ -187,6 +191,9 @@ refused_web "a build that holds the development dependency $dev"
 rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
 mkdir -p "$t/bad/web/node_modules/.pnpm/${dev//\//+}@1.0.0"
 refused_web "a build whose store holds the development dependency $dev"
+rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
+mkdir -p "$t/bad/web/node_modules/.pnpm/next@0.0.0/node_modules/next/node_modules/$dev"
+refused_web "a build with the development dependency $dev under a production one"
 rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
 truncate -s $((RELEASE_WEB_BOUND + 1)) "$t/bad/web/.next/big"
 refused_web "a build of the web over $RELEASE_WEB_BOUND bytes"

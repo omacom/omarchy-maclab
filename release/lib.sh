@@ -150,6 +150,8 @@ if not os.path.isdir(top) or os.path.islink(top):
 for f in ("server.mjs", "package.json", ".next/BUILD_ID", ".next/required-server-files.json"):
     if os.path.islink(os.path.join(top, f)) or not os.path.isfile(os.path.join(top, f)):
         no(f"it has no {f}")
+if os.path.islink(os.path.join(top, ".next/static")) or not os.path.isdir(os.path.join(top, ".next/static")):
+    no("it has no .next/static")
 try:
     made = json.load(open(os.path.join(top, ".next/required-server-files.json")))["config"].get("basePath", "")
 except (ValueError, KeyError, TypeError, AttributeError) as e:
@@ -162,7 +164,8 @@ store = os.listdir(os.path.join(modules, ".pnpm")) if os.path.isdir(os.path.join
 for name in wanted.get("dependencies", {}):
     if not os.path.isfile(os.path.join(modules, name, "package.json")):
         no(f"it lacks the production dependency {name}")
-for name in wanted.get("devDependencies", {}):
+dev = set(wanted.get("devDependencies", {}))
+for name in dev:
     if os.path.lexists(os.path.join(modules, name)) or any(e.startswith(name.replace("/", "+") + "@") for e in store):
         no(f"it holds the development dependency {name}")
 inside = os.path.realpath(top) + os.sep
@@ -172,6 +175,11 @@ for folder, dirs, files in os.walk(top):
         path = os.path.join(folder, name)
         here = os.path.relpath(path, top)
         st = os.lstat(path)
+        # A package anywhere under a node_modules, nested ones too.
+        parts = here.split(os.sep)
+        for i, part in enumerate(parts[:-1]):
+            if part == "node_modules" and ("/".join(parts[i + 1:]) in dev):
+                no(f"it holds the development dependency {'/'.join(parts[i + 1:])} at {here}")
         if stat.S_ISLNK(st.st_mode):
             # Read as written, not as this machine resolves it: a link that
             # leaves the build and comes back in names a folder the mini
@@ -219,7 +227,7 @@ PY
 # the path it is served under, and nothing under the other build's. Fails,
 # saying why and what the server said, otherwise. Each server is stopped.
 web_answers() {
-  local node="$1" dir="$2" run b base other sock pid css n why
+  local node="$1" dir="$2" run b base other sock pid n why
   # Short: a socket's path holds about a hundred bytes, and TMPDIR can be longer.
   run="$(mktemp -d /tmp/lab-web.XXXXXX)"
   for b in "${RELEASE_WEB_BUILDS[@]}"; do
@@ -238,15 +246,10 @@ web_answers() {
       why="did not start on $node"
     elif [[ "$(web_asked "$sock" "${base:-/}" "$run/page")" != 200 ]]; then
       why="does not answer ${base:-/} with its page"
+    elif [[ "$(web_asked "$sock" "$other" "$run/other")" != 404 ]]; then
+      why="answers $other, which is the other build's"
     else
-      css="$(grep -oE "href=\"$base/_next/static/[^\"]+\.css\"" "$run/page" | head -n 1 | cut -d'"' -f2 || true)"
-      if [[ -z $css ]]; then
-        why="names no stylesheet under $base/_next/static/ in its page"
-      elif [[ "$(web_asked "$sock" "$css" "$run/css")" != 200 ]]; then
-        why="does not answer $css, the stylesheet its page names"
-      elif [[ "$(web_asked "$sock" "$other" "$run/other")" != 404 ]]; then
-        why="answers $other, which is the other build's"
-      fi
+      why="$(web_fetched "$sock" "$base" "$run")"
     fi
     kill -TERM "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
@@ -258,6 +261,31 @@ web_answers() {
     fi
   done
   rm -rf "${run:?}"
+}
+
+# web_fetched SOCKET BASE DIR: what is wrong with what the page in DIR/page
+# fetches from the web on SOCKET, or nothing: its scripts and stylesheets,
+# and what each stylesheet fetches in turn (the fonts), each under
+# BASE/_next/ and each answered.
+web_fetched() {
+  local sock="$1" base="$2" run="$3" f u n=0 css=0 js=0 fonts=0
+  while read -r f; do
+    [[ $f == "$base/_next/"* ]] || { echo "names $f, outside $base/_next/"; return; }
+    [[ "$(web_asked "$sock" "$f" "$run/fetched")" == 200 ]] || { echo "does not answer $f, which its page names"; return; }
+    n=$((n + 1))
+    case "$f" in
+      *.js) js=$((js + 1)) ;;
+      *.css)
+        css=$((css + 1))
+        while read -r u; do
+          u="$(python3 -c 'import posixpath, sys; print(posixpath.normpath(posixpath.join(posixpath.dirname(sys.argv[1]), sys.argv[2])))' "$f" "$u")"
+          [[ "$(web_asked "$sock" "$u" "$run/font")" == 200 ]] || { echo "does not answer $u, which $f names"; return; }
+          fonts=$((fonts + 1))
+        done < <(grep -oE 'url\([^)]+\)' "$run/fetched" | sed -E 's/^url\(["'"'"']?//; s/["'"'"']?\)$//' | grep -v '^data:' | sort -u)
+        ;;
+    esac
+  done < <(grep -oE '(src|href)="[^"]*/_next/[^"]+"' "$run/page" | cut -d'"' -f2 | sort -u)
+  (( js > 0 && css > 0 && fonts > 0 )) || echo "fetches $js scripts, $css stylesheets and $fonts fonts, and a page of the web fetches each"
 }
 
 # web_asked SOCKET PATH FILE: the status the web on SOCKET answers PATH with,

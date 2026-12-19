@@ -68,6 +68,9 @@ away() {
     XDG_DATA_HOME="$AWAY/.local/share" XDG_CACHE_HOME="$AWAY/.cache" "$@"
 }
 have() { command -v "$1" >/dev/null 2>&1; }
+# GNU install and tar for the release scripts: Homebrew keeps them out of PATH.
+GNU_FOR_RELEASE="/opt/homebrew/opt/coreutils/libexec/gnubin:/opt/homebrew/opt/gnu-tar/libexec/gnubin:"
+[[ -d /opt/homebrew/opt/coreutils/libexec/gnubin && -d /opt/homebrew/opt/gnu-tar/libexec/gnubin ]] || GNU_FOR_RELEASE=""
 linux() { [[ "$OS" == Linux ]]; }
 
 step_go() {
@@ -139,13 +142,6 @@ step_installer() {
   fi
   run "installer" env PATH="$gnu$PATH" installer/test.sh
   run "Lab release files" env PATH="$gnu$PATH" release/check.sh
-  # The workflow's release-web job: only macOS on arm64 builds and starts the web.
-  if [[ "$OS-$(uname -m)" == Darwin-arm64 ]]; then
-    run "the web, built for a Lab release" release/web.sh "$LOGS/web"
-    run "Lab release files, the shipped web started" env PATH="$gnu$PATH" LAB_WEB="$LOGS/web" release/check.sh
-  else
-    skip "the Lab release's web, started" "needs macOS on arm64"
-  fi
   run "release smoke against a labd started here, open" away env PATH="$gnu$PATH" release/smoke-local.sh
 }
 
@@ -206,6 +202,16 @@ step_web() {
   run "web lint" corepack pnpm --filter web lint
   run "web tests, the built app on a Unix socket among them" corepack pnpm --filter web test
   run "web build" corepack pnpm --filter web build
+  # The workflow's release-web job, here and not beside this step: both
+  # build in web/.next. Only macOS on arm64 builds and starts the shipped web.
+  if [[ "$OS-$(uname -m)" != Darwin-arm64 ]]; then
+    skip "the Lab release's web, started" "needs macOS on arm64"
+  elif [[ -n $GNU_FOR_RELEASE ]]; then
+    run "the web, built for a Lab release" release/web.sh "$LOGS/web"
+    run "Lab release files, the shipped web started" env PATH="$GNU_FOR_RELEASE$PATH" LAB_WEB="$LOGS/web" release/check.sh
+  else
+    skip "the Lab release's web, started" "needs GNU coreutils and gnu-tar (brew install coreutils gnu-tar)"
+  fi
 }
 
 start=$SECONDS
