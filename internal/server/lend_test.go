@@ -18,9 +18,9 @@ import (
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
+	"github.com/omacom/omarchy-maclab/internal/roles"
 	"github.com/omacom/omarchy-maclab/internal/sshsig"
 	"github.com/omacom/omarchy-maclab/internal/terms"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
 
 // A model of the site's list: a laptop, and what the lab suggests naming it.
@@ -495,7 +495,7 @@ func TestTheJoinCommandIsGoodForOneMacOnce(t *testing.T) {
 		d.TermsSHA256 != termsSum() || !d.TermsAccepted.Equal(l.clock.Now()) || d.VolunteerName != "" || d.Contact != "" {
 		t.Errorf("the Mac that joined: %+v", d)
 	}
-	if p := l.who(graceID); p.Role() != web.External {
+	if p := l.who(graceID); p.Role() != roles.External {
 		t.Errorf("lending a Mac, the person is %s", p.Role())
 	}
 	// Interrupted, the same Mac runs the command again; another still can't.

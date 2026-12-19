@@ -42,8 +42,9 @@ scripts/ci-local
 `
 
 // Docker and Kubernetes went with the fork, maclab's single-page interface
-// when every page got the one header, and lab shell with the serial
-// console; the rest are the paths the two trees were joined under.
+// when every page got the one header, lab shell with the serial console,
+// and the terms' text from the page layer when it got its own package; the
+// rest are the paths the two trees were joined under.
 const gone = `
 Dockerfile
 .dockerignore
@@ -57,6 +58,7 @@ docs/tickets
 internal/web/static/index.html
 internal/web/static/manifest.json
 internal/web/static/vendor
+internal/web/texts
 cmd/lab/shell.go
 scripts/fonts.py
 .held

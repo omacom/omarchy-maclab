@@ -14,21 +14,22 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/omacom/omarchy-maclab/internal/roles"
 	"github.com/omacom/omarchy-maclab/internal/terms"
 	"github.com/omacom/omarchy-maclab/internal/web"
 )
 
 func init() {
-	addPage("GET /lend", web.Anyone, (*Server).pLend)
-	addPage("POST /lend/request", web.SignedIn, (*Server).pRequestToLend)
-	addPage("POST /lend/request/withdraw", web.SignedIn, (*Server).pWithdrawRequest)
-	addPage("POST /people/{id}/request/approve", web.Maintainers, onPerson(func(s *Server, r *http.Request, k knownPerson) error {
+	addPage("GET /lend", roles.Anyone, (*Server).pLend)
+	addPage("POST /lend/request", roles.SignedIn, (*Server).pRequestToLend)
+	addPage("POST /lend/request/withdraw", roles.SignedIn, (*Server).pWithdrawRequest)
+	addPage("POST /people/{id}/request/approve", roles.Maintainers, onPerson(func(s *Server, r *http.Request, k knownPerson) error {
 		return s.answerRequest(r, k, true, "")
 	}))
-	addPage("POST /people/{id}/request/decline", web.Maintainers, onPerson(func(s *Server, r *http.Request, k knownPerson) error {
+	addPage("POST /people/{id}/request/decline", roles.Maintainers, onPerson(func(s *Server, r *http.Request, k knownPerson) error {
 		return s.answerRequest(r, k, false, r.PostFormValue("reason"))
 	}))
-	addPage("POST /people/{id}/cap", web.Maintainers, onPerson(func(s *Server, r *http.Request, k knownPerson) error {
+	addPage("POST /people/{id}/cap", roles.Maintainers, onPerson(func(s *Server, r *http.Request, k knownPerson) error {
 		macs, err := strconv.Atoi(r.PostFormValue("macs"))
 		if err != nil {
 			return refuse(http.StatusUnprocessableEntity, "A cap is a number of Macs.")

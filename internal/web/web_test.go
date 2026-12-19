@@ -16,6 +16,7 @@ import (
 
 	"github.com/andybalholm/brotli"
 
+	"github.com/omacom/omarchy-maclab/internal/roles"
 	"github.com/omacom/omarchy-maclab/internal/terms"
 )
 
@@ -39,9 +40,9 @@ func page(t *testing.T, s *Site, name string, req Request, p Page) (string, *htt
 	return w.Body.String(), w
 }
 
-func viewer(k Kind) Request {
+func viewer(k roles.Kind) Request {
 	req := Request{Viewer: Viewer{Kind: k}, Path: "/terms", Fleet: &Fleet{Macs: 9, Free: 4, JobsRunning: 1, NeedsHands: 1}}
-	if k != SignedOut {
+	if k != roles.SignedOut {
 		req.Viewer.Handle, req.Viewer.CSRF = "ravi-okonkwo", "the-csrf-token"
 	}
 	return req
@@ -76,10 +77,10 @@ func TestRow1IsTheSameForEveryViewer(t *testing.T) {
 	s := site(t, "")
 	signIn := regexp.MustCompile(`<a class="sign-in"[^>]*>Sign in</a>\n`)
 	var first string
-	for _, k := range Kinds {
+	for _, k := range roles.Kinds {
 		body, _ := page(t, s, "home", viewer(k), Page{})
 		row := between(t, body, `<div class="header-row">`, `</div>`)
-		if got := signIn.MatchString(row); got != (k == SignedOut) {
+		if got := signIn.MatchString(row); got != (k == roles.SignedOut) {
 			t.Errorf("%s: a Sign in link at the end of row 1: %v", k, got)
 		}
 		row = signIn.ReplaceAllString(row, "")
@@ -97,12 +98,12 @@ func TestRow1IsTheSameForEveryViewer(t *testing.T) {
 
 func TestRow2MatchesTheTableForEachOfTheSixViewers(t *testing.T) {
 	s := site(t, "")
-	for k, want := range map[Kind]string{
-		NoRole:     "Lend a Mac",
-		External:   "My Macs",
-		MTeam:      "Macs, Jobs, Releases",
-		Maintainer: "Macs, Jobs, Compares, Builds, Releases, People",
-		Admin:      "Macs, Jobs, Compares, Builds, Releases, People",
+	for k, want := range map[roles.Kind]string{
+		roles.NoRole:     "Lend a Mac",
+		roles.External:   "My Macs",
+		roles.MTeam:      "Macs, Jobs, Releases",
+		roles.Maintainer: "Macs, Jobs, Compares, Builds, Releases, People",
+		roles.Admin:      "Macs, Jobs, Compares, Builds, Releases, People",
 	} {
 		body, _ := page(t, s, "home", viewer(k), Page{})
 		row := between(t, body, `<div class="lab-row">`, `</div>`)
@@ -112,12 +113,12 @@ func TestRow2MatchesTheTableForEachOfTheSixViewers(t *testing.T) {
 		if got := labels(between(t, row, `<nav class="lab-nav"`, `</nav>`)); got != want {
 			t.Errorf("%s: row 2 is %q, want %q", k, got, want)
 		}
-		if got := strings.Contains(row, `<span class="fleet">4/9 Macs free · 1 job running · <a class="bad" href="/macs#needs-hands">1 needs hands</a></span>`); got != MTeamUp.Allows(k) {
+		if got := strings.Contains(row, `<span class="fleet">4/9 Macs free · 1 job running · <a class="bad" href="/macs#needs-hands">1 needs hands</a></span>`); got != roles.MTeamUp.Allows(k) {
 			t.Errorf("%s: the fleet status in row 2: %v", k, got)
 		}
 		for _, piece := range []string{
 			`<a class="handle" href="/me">@ravi-okonkwo</a>`,
-			`<span class="badge ` + k.BadgeClass() + `">` + k.Badge() + `</span>`,
+			`<span class="badge ` + BadgeClass(k) + `">` + Badge(k) + `</span>`,
 			`action="/sign-out"><input type="hidden" name="csrf_token" value="the-csrf-token"><button class="link-button" type="submit">Sign out</button>`,
 		} {
 			if !strings.Contains(row, piece) {
@@ -125,7 +126,7 @@ func TestRow2MatchesTheTableForEachOfTheSixViewers(t *testing.T) {
 			}
 		}
 	}
-	body, _ := page(t, s, "home", viewer(SignedOut), Page{})
+	body, _ := page(t, s, "home", viewer(roles.SignedOut), Page{})
 	for _, never := range []string{"lab-row", "lab-tag", "csrf", "fleet"} {
 		if strings.Contains(body, never) {
 			t.Errorf("signed out, the page has %q", never)
@@ -135,7 +136,7 @@ func TestRow2MatchesTheTableForEachOfTheSixViewers(t *testing.T) {
 
 func TestPeopleCarriesItsCountOfPendingRequests(t *testing.T) {
 	s := site(t, "")
-	req := viewer(Maintainer)
+	req := viewer(roles.Maintainer)
 	req.PendingRequests = 2
 	body, _ := page(t, s, "home", req, Page{Nav: "people"})
 	if want := `<a href="/people" class="current" aria-current="page">People<b class="count">2</b></a>`; !strings.Contains(body, want) {
@@ -150,7 +151,7 @@ func TestPeopleCarriesItsCountOfPendingRequests(t *testing.T) {
 func TestEveryPagesFooterLinksTheTermsAndNoPrivacyPage(t *testing.T) {
 	s := site(t, "")
 	for name := range s.pages {
-		for _, k := range Kinds {
+		for _, k := range roles.Kinds {
 			data := map[string]any{"text": terms.Shipped(), "ask_twice": Asking{Action: "/people/7/remove", Sentence: "Remove: 1 Lease ends now", Back: "/people"}}[name]
 			body, _ := page(t, s, name, viewer(k), Page{Title: "A page", Data: data})
 			foot := between(t, body, `<footer class="site-footer">`, `</footer>`)
@@ -185,7 +186,7 @@ func TestATextShowsItsDateAndIsTheShippedFile(t *testing.T) {
 		if text.Date != date {
 			t.Errorf("%s: its date is %q", file, text.Date)
 		}
-		body, _ := page(t, s, "text", viewer(SignedOut), Page{Title: "Terms", Data: text})
+		body, _ := page(t, s, "text", viewer(roles.SignedOut), Page{Title: "Terms", Data: text})
 		served := sha256.Sum256([]byte(html.UnescapeString(between(t, body, `<pre class="legal">`, `</pre>`)[len(`<pre class="legal">`):])))
 		if hex.EncodeToString(served[:]) != text.SHA256 {
 			t.Errorf("%s: the page's text is not the shipped file's", file)
@@ -204,7 +205,7 @@ func TestPreviewPutsTheBannerOnPublicPagesOnly(t *testing.T) {
 	for _, c := range []struct {
 		preview, public, want bool
 	}{{true, true, true}, {true, false, false}, {false, true, false}} {
-		req := viewer(SignedOut)
+		req := viewer(roles.SignedOut)
 		req.Preview = c.preview
 		body, _ := page(t, s, "home", req, Page{Public: c.public})
 		if got := strings.Contains(body, banner); got != c.want {
@@ -218,14 +219,14 @@ func TestPreviewPutsTheBannerOnPublicPagesOnly(t *testing.T) {
 
 func TestAPageUnderAPrefixNamesNothingOutsideIt(t *testing.T) {
 	s := site(t, "/maclab")
-	for _, k := range []Kind{SignedOut, Admin} {
+	for _, k := range []roles.Kind{roles.SignedOut, roles.Admin} {
 		body, _ := page(t, s, "home", viewer(k), Page{})
 		for _, m := range regexp.MustCompile(`(?:href|src|action)="([^"]*)"`).FindAllStringSubmatch(body, -1) {
 			if u := m[1]; !strings.HasPrefix(u, "/maclab/") && !strings.HasPrefix(u, "https://") {
 				t.Errorf("%s: the page names %s, outside the prefix", k, u)
 			}
 		}
-		if k == SignedOut && !strings.Contains(body, `href="/maclab/sign-in?return=%2Fterms"`) {
+		if k == roles.SignedOut && !strings.Contains(body, `href="/maclab/sign-in?return=%2Fterms"`) {
 			t.Errorf("Sign in does not come back to the page:\n%s", between(t, body, `<div class="header-row">`, `</div>`))
 		}
 	}
@@ -233,24 +234,24 @@ func TestAPageUnderAPrefixNamesNothingOutsideIt(t *testing.T) {
 
 func TestASignedInPageIsNeverStored(t *testing.T) {
 	s := site(t, "")
-	if _, w := page(t, s, "home", viewer(NoRole), Page{}); w.Header().Get("Cache-Control") != "private, no-store" {
+	if _, w := page(t, s, "home", viewer(roles.NoRole), Page{}); w.Header().Get("Cache-Control") != "private, no-store" {
 		t.Errorf("a signed-in page: Cache-Control %q", w.Header().Get("Cache-Control"))
 	}
-	_, w := page(t, s, "home", viewer(SignedOut), Page{})
+	_, w := page(t, s, "home", viewer(roles.SignedOut), Page{})
 	if cc := w.Header().Get("Cache-Control"); cc != "" {
 		t.Errorf("a signed-out page states %q itself", cc)
 	}
 	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") || strings.Contains(csp, "unsafe") {
 		t.Errorf("the page's content security policy: %q", csp)
 	}
-	if body, _ := page(t, s, "home", viewer(Admin), Page{}); strings.Contains(body, "<style") || strings.Contains(body, ` style="`) || regexp.MustCompile(`<script(>| [^>]*[^c]>)[^<]`).MatchString(body) {
+	if body, _ := page(t, s, "home", viewer(roles.Admin), Page{}); strings.Contains(body, "<style") || strings.Contains(body, ` style="`) || regexp.MustCompile(`<script(>| [^>]*[^c]>)[^<]`).MatchString(body) {
 		t.Error("the page carries inline style or script, which its policy refuses")
 	}
 }
 
 func TestAnActionThatTakesSomethingAwayCarriesItsSentence(t *testing.T) {
 	s := site(t, "/maclab")
-	v := view{Request: viewer(Maintainer), site: s}
+	v := view{Request: viewer(roles.Maintainer), site: s}
 	var buf bytes.Buffer
 	if err := s.pages["home"].ExecuteTemplate(&buf, "take", v.Take("/people/7/remove", "Remove", "Remove: 1 Lease ends now", "who", "7")); err != nil {
 		t.Fatal(err)
@@ -398,7 +399,7 @@ func TestTheStylesheetLoadsItsFontsByFingerprint(t *testing.T) {
 
 func TestAPageThatIsNotThereIsAnError(t *testing.T) {
 	s := site(t, "")
-	if err := s.Render(httptest.NewRecorder(), "nope", viewer(SignedOut), Page{}); err == nil {
+	if err := s.Render(httptest.NewRecorder(), "nope", viewer(roles.SignedOut), Page{}); err == nil {
 		t.Error("rendering a page templates/ does not hold gave no error")
 	}
 	if _, err := s.Asset("nope.css"); err == nil {
@@ -439,7 +440,7 @@ func TestAValueToCopyHasItsCopyButtonBesideIt(t *testing.T) {
 // inline script, with no handler written into the page.
 func TestTheCopyButtonsWorkFromTheLabsOwnScript(t *testing.T) {
 	s := site(t, "")
-	body, w := page(t, s, "text", viewer(SignedOut), Page{Title: "Terms", Data: terms.Shipped()})
+	body, w := page(t, s, "text", viewer(roles.SignedOut), Page{Title: "Terms", Data: terms.Shipped()})
 	addr, err := s.Asset("app.js")
 	if err != nil {
 		t.Fatal(err)
