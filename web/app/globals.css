@@ -1,0 +1,435 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* The theme is the "CSS theme" of docs/design/DESIGN.md, word for word, but
+   for the two font families: they are the files the web serves, which
+   app/layout.tsx names. test/theme.test.ts fails when the two part. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root, .dark {
+  color-scheme: dark;
+  /* Palette 1 and shared surfaces */
+  --canvas: #09090B;
+  --surface-inset: #0C0C0F;
+  --surface-card: #111214;
+  --surface-raised: #1B1C20;
+  --surface-selected: #282A2F;
+  --text-primary: #EDEEF1;
+  --text-body: #D4D4D8;
+  --text-secondary: #B6BBC5;
+  --text-quiet: #9298A3;
+  --brand: #CAFF04;
+  --brand-hover: #D5FF40;
+  --brand-pressed: #B8E800;
+  --on-brand: var(--canvas);
+  --link: #78BEFF;
+  --link-hover: #ACD8FF;
+  --white: #FFFFFF;
+
+  /* Opaque sRGB tints, baked once over the card */
+  --panel-latency: #141E1E;
+  --panel-comparison: #1C1B24;
+  --panel-results: #171C22;
+  --panel-utilisation: #1A1E13;
+  --tile-median: #131A1B;
+  --tile-p95: #15191D;
+  --tile-benchmarks: #18171D;
+  --tile-utilisation: #1A171A;
+  --panel-fleet: var(--canvas);
+  --panel-inspector: #131C1C;
+  --panel-log: var(--surface-inset);
+  --panel-preview: var(--surface-inset);
+  --panel-doc-nav: #101A1D;
+  --panel-doc-toc: var(--panel-doc-nav);
+  --panel-code: #17161D;
+  --panel-note: #102123;
+  --panel-warning: #231E16;
+  --panel-article-chart: var(--panel-latency);
+  --panel-toast: var(--surface-raised);
+
+  /* Hairlines are painted over each local background */
+  --rule-grid: rgb(255 255 255 / 6%);
+  --rule-panel: rgb(255 255 255 / 8%);
+  --rule-control: rgb(255 255 255 / 10%);
+  --rule-essential: #818893;
+  --rule-guide: rgb(255 255 255 / 32%);
+  --rule-note: rgb(69 212 189 / 24%);
+  --rule-warning: rgb(242 187 104 / 24%);
+  --rule-active: var(--brand);
+  --rule-selection: var(--text-primary);
+  --focus-ring: rgb(202 255 4 / 80%);
+
+  /* Series are keyed by machine ID, independent of sort order */
+  --chart-1: #45D4BD;
+  --chart-2: #CAFF04;
+  --chart-3: #78BEFF;
+  --chart-4: #B69AF9;
+  --chart-5: #F589AB;
+  --chart-6: #F2BB68;
+  --status-idle: #74DCA3;
+  --status-leased: #78BEFF;
+  --status-booting: #F2BB68;
+  --status-needs-hands: #FF7885;
+  --status-recovering: #B69AF9;
+  --status-running: var(--brand);
+  --result-passed: #74DCA3;
+  --result-failed: #FF7885;
+  --result-partial: #FFD285;
+  --heat-1: #162428;
+  --heat-2: #183A3C;
+  --heat-3: #1A504B;
+  --heat-4: #266453;
+  --heat-5: #486C3B;
+  --heat-ink: var(--white);
+  --heat-gap: var(--canvas);
+  --bar-fill: #B4B4BC;
+  --bar-track: #303036;
+  --interval-idle: rgb(116 220 163 / 30%);
+  --area-start: rgb(202 255 4 / 10%);
+  --area-end: rgb(202 255 4 / 0%);
+  --syntax-prompt: var(--brand);
+  --syntax-command: var(--link);
+  --syntax-flag: var(--chart-6);
+  --syntax-event: var(--chart-1);
+  --syntax-output: var(--text-body);
+  --syntax-time: var(--text-quiet);
+  --note: var(--chart-1);
+  --warning: var(--result-partial);
+
+  /* shadcn/ui aliases */
+  --background: var(--canvas);
+  --foreground: var(--text-primary);
+  --card: var(--surface-card);
+  --card-foreground: var(--foreground);
+  --popover: var(--surface-raised);
+  --popover-foreground: var(--foreground);
+  --primary: var(--brand);
+  --primary-foreground: var(--on-brand);
+  --secondary: var(--surface-selected);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--surface-card);
+  --muted-foreground: var(--text-quiet);
+  --accent: var(--surface-raised);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--result-failed);
+  --destructive-foreground: var(--canvas);
+  --border: var(--rule-panel);
+  --input: var(--rule-control);
+  --ring: var(--focus-ring);
+  --sidebar: var(--panel-doc-nav);
+  --sidebar-foreground: var(--text-body);
+  --sidebar-primary: var(--brand);
+  --sidebar-primary-foreground: var(--on-brand);
+  --sidebar-accent: var(--surface-raised);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+
+  /* Layout in CSS pixels */
+  --shell-height: 56px;
+  --shell-gutter: 24px;
+  --page-top: 32px;
+  --control-size: 32px;
+  --icon-size: 16px;
+  --icon-stroke: 1.5px;
+  --dot-size: 6px;
+  --step-size: 20px;
+  --table-head: 40px;
+  --table-row: 56px;
+  --selection-height: 28px;
+  --active-width: 2px;
+  --hairline: 1px;
+  --focus-width: 2px;
+  --focus-gap: 2px;
+  --panel-padding: 20px;
+  --panel-gap: 16px;
+  --section-gap: 24px;
+  --article-inset: 40px;
+  --prose-width: 72ch;
+  --fleet-grid: minmax(0, 60fr) minmax(0, 40fr);
+  --performance-top: minmax(0, 58fr) minmax(0, 42fr);
+  --performance-bottom: minmax(0, 46fr) minmax(0, 54fr);
+  --docs-grid: minmax(0, 21fr) minmax(0, 58fr) minmax(0, 21fr);
+  --article-data: minmax(0, 36fr) minmax(0, 64fr);
+  --preview-ratio: 16 / 9;
+  --radius: 6px;
+  --radius-key: 3px;
+  --radius-cell: 0px;
+  --radius-circle: 50%;
+
+  /* Charts */
+  --chart-stroke: 1.5px;
+  --point-radius: 4px;
+  --guide-dash: 3 3;
+  --axis-gap: 8px;
+  --spark-width: 96px;
+  --spark-height: 24px;
+  --spark-stroke: 1px;
+  --bar-height: 4px;
+  --interval-height: 10px;
+  --tooltip-padding: 8px 12px;
+
+  /* Depth and feedback */
+  --shadow-float: 0 8px 24px rgb(0 0 0 / 36%), 0 2px 6px rgb(0 0 0 / 24%);
+  --glow-action: 0 0 8px rgb(202 255 4 / 13%), 0 0 20px rgb(202 255 4 / 12%);
+  --glow-hover: 0 0 8px rgb(202 255 4 / 18%), 0 0 24px rgb(202 255 4 / 16%);
+  --glow-point: drop-shadow(0 0 3px currentColor) drop-shadow(0 0 7px color-mix(in srgb, currentColor 36%, transparent));
+  --duration-fast: 100ms;
+  --duration-ui: 160ms;
+  --duration-enter: 200ms;
+  --ease-ui: cubic-bezier(.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(.4, 0, 1, 1);
+  --enter-offset: 4px;
+  --toast-lifetime: 5000ms;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface-inset: var(--surface-inset);
+  --color-surface-card: var(--surface-card);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-selected: var(--surface-selected);
+  --color-ink-primary: var(--text-primary);
+  --color-ink-body: var(--text-body);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-quiet: var(--text-quiet);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-pressed: var(--brand-pressed);
+  --color-on-brand: var(--on-brand);
+  --color-link: var(--link);
+  --color-link-hover: var(--link-hover);
+  --color-white: var(--white);
+  --color-panel-latency: var(--panel-latency);
+  --color-panel-comparison: var(--panel-comparison);
+  --color-panel-results: var(--panel-results);
+  --color-panel-utilisation: var(--panel-utilisation);
+  --color-tile-median: var(--tile-median);
+  --color-tile-p95: var(--tile-p95);
+  --color-tile-benchmarks: var(--tile-benchmarks);
+  --color-tile-utilisation: var(--tile-utilisation);
+  --color-panel-fleet: var(--panel-fleet);
+  --color-panel-inspector: var(--panel-inspector);
+  --color-panel-log: var(--panel-log);
+  --color-panel-preview: var(--panel-preview);
+  --color-panel-doc-nav: var(--panel-doc-nav);
+  --color-panel-doc-toc: var(--panel-doc-toc);
+  --color-panel-code: var(--panel-code);
+  --color-panel-note: var(--panel-note);
+  --color-panel-warning: var(--panel-warning);
+  --color-panel-article-chart: var(--panel-article-chart);
+  --color-panel-toast: var(--panel-toast);
+  --color-rule-grid: var(--rule-grid);
+  --color-rule-panel: var(--rule-panel);
+  --color-rule-control: var(--rule-control);
+  --color-rule-essential: var(--rule-essential);
+  --color-rule-guide: var(--rule-guide);
+  --color-rule-note: var(--rule-note);
+  --color-rule-warning: var(--rule-warning);
+  --color-rule-active: var(--rule-active);
+  --color-rule-selection: var(--rule-selection);
+  --color-focus-ring: var(--focus-ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-status-idle: var(--status-idle);
+  --color-status-leased: var(--status-leased);
+  --color-status-booting: var(--status-booting);
+  --color-status-needs-hands: var(--status-needs-hands);
+  --color-status-recovering: var(--status-recovering);
+  --color-status-running: var(--status-running);
+  --color-result-passed: var(--result-passed);
+  --color-result-failed: var(--result-failed);
+  --color-result-partial: var(--result-partial);
+  --color-heat-1: var(--heat-1);
+  --color-heat-2: var(--heat-2);
+  --color-heat-3: var(--heat-3);
+  --color-heat-4: var(--heat-4);
+  --color-heat-5: var(--heat-5);
+  --color-heat-ink: var(--heat-ink);
+  --color-heat-gap: var(--heat-gap);
+  --color-bar-fill: var(--bar-fill);
+  --color-bar-track: var(--bar-track);
+  --color-interval-idle: var(--interval-idle);
+  --color-area-start: var(--area-start);
+  --color-area-end: var(--area-end);
+  --color-syntax-prompt: var(--syntax-prompt);
+  --color-syntax-command: var(--syntax-command);
+  --color-syntax-flag: var(--syntax-flag);
+  --color-syntax-event: var(--syntax-event);
+  --color-syntax-output: var(--syntax-output);
+  --color-syntax-time: var(--syntax-time);
+  --color-note: var(--note);
+  --color-warning: var(--warning);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: var(--radius-key);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius);
+  --radius-xl: var(--radius);
+  --radius-2xl: var(--radius);
+  --shadow-popover: var(--shadow-float);
+  --shadow-action: var(--glow-action);
+  --shadow-action-hover: var(--glow-hover);
+}
+
+@theme static {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --tracking-heading: -0.02em;
+  --tracking-normal: 0em;
+  --spacing: 4px;
+  --spacing-1: 4px;
+  --spacing-2: 8px;
+  --spacing-3: 12px;
+  --spacing-4: 16px;
+  --spacing-5: 20px;
+  --spacing-6: 24px;
+  --spacing-8: 32px;
+  --spacing-10: 40px;
+  --spacing-12: 48px;
+  --spacing-14: 56px;
+  --spacing-16: 64px;
+  --text-article-title: 1.625rem;
+  --text-article-title--line-height: 2.125rem;
+  --text-page-title: 1.375rem;
+  --text-page-title--line-height: 1.875rem;
+  --text-stat: 1.25rem;
+  --text-stat--line-height: 1.75rem;
+  --text-section: 1.125rem;
+  --text-section--line-height: 1.625rem;
+  --text-panel: 1rem;
+  --text-panel--line-height: 1.5rem;
+  --text-article: 0.875rem;
+  --text-article--line-height: 1.5rem;
+  --text-ui: 0.875rem;
+  --text-ui--line-height: 1.25rem;
+  --text-id: 0.8125rem;
+  --text-id--line-height: 1.25rem;
+  --text-caption: 0.8125rem;
+  --text-caption--line-height: 1.25rem;
+  --text-data: 0.75rem;
+  --text-data--line-height: 1.125rem;
+  --text-axis: 0.6875rem;
+  --text-axis--line-height: 1rem;
+}
+
+@layer base {
+  body {
+    margin: 0;
+    background: var(--canvas);
+    color: var(--foreground);
+    font: var(--text-ui)/var(--text-ui--line-height) var(--font-sans);
+    font-variant-numeric: lining-nums tabular-nums;
+    letter-spacing: var(--tracking-normal);
+  }
+  h1, h2, h3 {
+    letter-spacing: var(--tracking-heading);
+    font-weight: var(--font-weight-medium);
+  }
+  :focus-visible {
+    outline: var(--focus-width) solid var(--focus-ring);
+    outline-offset: var(--focus-gap);
+  }
+  article p a, article li a {
+    color: var(--link);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  article p a:hover, article li a:hover { color: var(--link-hover); }
+}
+
+@layer components {
+  .lab-panel {
+    background: var(--panel-bg, var(--card));
+    border: var(--hairline) solid var(--border);
+    border-radius: var(--radius);
+    padding: var(--panel-padding);
+  }
+  .lab-action {
+    color: var(--primary-foreground);
+    background: var(--primary);
+    border-radius: var(--radius);
+    box-shadow: var(--glow-action);
+    transition: background-color var(--duration-fast) var(--ease-ui),
+                box-shadow var(--duration-ui) var(--ease-ui);
+  }
+  .lab-action:enabled:hover {
+    background: var(--brand-hover);
+    box-shadow: var(--glow-hover);
+  }
+  .lab-action:enabled:active {
+    background: var(--brand-pressed);
+    box-shadow: none;
+  }
+  .lab-action:disabled {
+    color: var(--muted-foreground);
+    background: var(--surface-selected);
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+  .lab-point {
+    color: var(--series, var(--chart-2));
+    fill: currentColor;
+    filter: var(--glow-point);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root, .dark {
+    --duration-fast: 0ms;
+    --duration-ui: 0ms;
+    --duration-enter: 0ms;
+    --enter-offset: 0px;
+  }
+  [data-lab], [data-lab] *, [data-lab] *::before, [data-lab] *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Beside the design's CSS: what its text asks of every component. */
+@layer base {
+  /* A border is a hairline unless it says otherwise. */
+  *, ::after, ::before, ::backdrop, ::file-selector-button {
+    border-color: var(--border);
+  }
+  /* Icons are 16 px outlines with 1.5 px strokes. */
+  .lucide {
+    width: var(--icon-size);
+    height: var(--icon-size);
+    stroke-width: var(--icon-stroke);
+  }
+}
