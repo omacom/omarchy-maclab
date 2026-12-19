@@ -75,7 +75,19 @@ func Conforms(shape, named *Node, v any) error {
 			}
 		}
 	}
-	return fmt.Errorf("%v is not %s", v, strings.Join(kinds, " or "))
+	return fmt.Errorf("%s is not %s", shown(v), strings.Join(kinds, " or "))
+}
+
+// shown is a value as a difference names it: an object or a list by its
+// size, since either may be a whole answer.
+func shown(v any) string {
+	switch v := v.(type) {
+	case map[string]any:
+		return fmt.Sprintf("an object of %d members", len(v))
+	case []any:
+		return fmt.Sprintf("a list of %d items", len(v))
+	}
+	return fmt.Sprint(v)
 }
 
 func members(shape, named *Node, v map[string]any) error {

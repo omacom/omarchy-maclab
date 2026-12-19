@@ -263,7 +263,8 @@ rows:
 }
 
 // A value conforms when encoding/json could have written it from the type,
-// and what differs is named.
+// and what differs is named: an object or a list by its size, since either
+// may be a whole answer.
 func TestAValueConformsToTheShapeOfItsType(t *testing.T) {
 	var shapes Shapes
 	shape, err := shapes.Of([]outer{})
@@ -280,6 +281,8 @@ func TestAValueConformsToTheShapeOfItsType(t *testing.T) {
 		{`[{"id":"a","when":"","always":"","next":null,"lines":[1],"words":null,"any":null,"nothing":{}}]`, "member lines: item 0: 1 is not string"},
 		{`[{"id":"a","when":"","always":"","next":null,"lines":null,"words":{"a":2},"any":null,"nothing":{}}]`, "member words: member a: 2 is not string"},
 		{`[{"id":"a","when":"","always":"","next":null,"lines":null,"words":null,"any":null,"nothing":{},"maybe":null}]`, "member maybe: Inner: <nil> is not object"},
+		{`{"id":"a","when":""}`, "an object of 2 members is not array"},
+		{`[{"id":["a","b","c"],"when":"","always":"","next":null,"lines":null,"words":null,"any":null,"nothing":{}}]`, "item 0: Outer: member id: a list of 3 items is not string"},
 	} {
 		var v any
 		if err := json.Unmarshal([]byte(c.value), &v); err != nil {
