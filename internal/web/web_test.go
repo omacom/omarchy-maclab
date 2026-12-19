@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/andybalholm/brotli"
+
+	"github.com/omacom/omarchy-maclab/internal/terms"
 )
 
 var update = flag.Bool("update", false, "write static/*.br again from the files beside them")
@@ -149,7 +151,7 @@ func TestEveryPagesFooterLinksTheTermsAndNoPrivacyPage(t *testing.T) {
 	s := site(t, "")
 	for name := range s.pages {
 		for _, k := range Kinds {
-			data := map[string]any{"text": Terms(), "ask_twice": Asking{Action: "/people/7/remove", Sentence: "Remove: 1 Lease ends now", Back: "/people"}}[name]
+			data := map[string]any{"text": terms.Shipped(), "ask_twice": Asking{Action: "/people/7/remove", Sentence: "Remove: 1 Lease ends now", Back: "/people"}}[name]
 			body, _ := page(t, s, name, viewer(k), Page{Title: "A page", Data: data})
 			foot := between(t, body, `<footer class="site-footer">`, `</footer>`)
 			if !strings.Contains(foot, `<a href="/terms">Terms</a>`) {
@@ -170,9 +172,9 @@ func TestEveryPagesFooterLinksTheTermsAndNoPrivacyPage(t *testing.T) {
 func TestATextShowsItsDateAndIsTheShippedFile(t *testing.T) {
 	s := site(t, "")
 	dates := map[string]string{"terms.txt": "2026-11-17"}
-	for file, text := range map[string]Text{"terms.txt": Terms()} {
+	for file, text := range map[string]terms.Text{"terms.txt": terms.Shipped()} {
 		date := dates[file]
-		shipped, err := os.ReadFile("texts/" + file)
+		shipped, err := os.ReadFile("../terms/" + file)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -193,12 +195,6 @@ func TestATextShowsItsDateAndIsTheShippedFile(t *testing.T) {
 				t.Errorf("%s: the page lacks %s", file, piece)
 			}
 		}
-	}
-	if Terms().Body != TermsLine+"\n" || TermsLine != "This Mac is for testing: the lab may install anything on it and run any test, and its data may be lost." {
-		t.Error("the terms are not the spec's")
-	}
-	if entries, err := os.ReadDir("texts"); err != nil || len(entries) != 1 {
-		t.Errorf("texts/ holds %d files (%v): the terms alone", len(entries), err)
 	}
 }
 
@@ -443,7 +439,7 @@ func TestAValueToCopyHasItsCopyButtonBesideIt(t *testing.T) {
 // inline script, with no handler written into the page.
 func TestTheCopyButtonsWorkFromTheLabsOwnScript(t *testing.T) {
 	s := site(t, "")
-	body, w := page(t, s, "text", viewer(SignedOut), Page{Title: "Terms", Data: Terms()})
+	body, w := page(t, s, "text", viewer(SignedOut), Page{Title: "Terms", Data: terms.Shipped()})
 	addr, err := s.Asset("app.js")
 	if err != nil {
 		t.Fatal(err)

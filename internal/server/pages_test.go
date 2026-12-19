@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/omacom/omarchy-maclab/internal/terms"
 	"github.com/omacom/omarchy-maclab/internal/web"
 )
 
@@ -190,11 +191,11 @@ func TestTermsServeTheShippedTextAndPrivacyIsGone(t *testing.T) {
 	l := pagesLab(t, nil)
 	for target, c := range map[string]struct {
 		file, title string
-		text        web.Text
+		text        terms.Text
 	}{
-		"/terms": {"terms.txt", "Terms", web.Terms()},
+		"/terms": {"terms.txt", "Terms", terms.Shipped()},
 	} {
-		shipped, err := os.ReadFile("../web/texts/" + c.file)
+		shipped, err := os.ReadFile("../terms/" + c.file)
 		if err != nil {
 			t.Fatal(err)
 		}

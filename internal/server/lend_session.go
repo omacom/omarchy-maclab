@@ -43,6 +43,7 @@ import (
 
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/reports"
+	"github.com/omacom/omarchy-maclab/internal/terms"
 	"github.com/omacom/omarchy-maclab/internal/web"
 )
 
@@ -672,7 +673,7 @@ type lendConfirmPage struct {
 	ModelID            string
 	ModelName          string
 	Name               string
-	Terms              web.Text
+	Terms              terms.Text
 	ReplacingHandle    string
 	ReplacingAccountID int64
 	ReplacingSignedAt  int64
