@@ -73,19 +73,20 @@ func (h *hub) unsubscribe(s *sub) {
 }
 
 // streamsTo is whether an event of this kind about the Mac called device
-// goes to c. A caller gets only the events of the Macs they see (see sees),
-// and the fleet's own (builds) only as a Maintainer. Serial lines carry the
-// console, so only Maintainers get them, as with the stored serial log. A
-// Mac's kernel events and new screens are its live views: an M team member
-// gets them only where they may watch, under their own Lease.
-func (s *Server) streamsTo(c caller, kind, device string) bool {
+// goes to who. A caller gets only the events of the Macs they see (see
+// sees), and the fleet's own (builds) only as a Maintainer. Serial lines
+// carry the console, so only Maintainers get them, as with the stored
+// serial log. A Mac's kernel events and new screens are its live views: an
+// M team member gets them only where they may watch, under their own Lease.
+func (s *Server) streamsTo(who actor, kind, device string) bool {
+	c := who.as
 	switch {
 	case !s.sees(c, device):
 		return false
 	case kind == "serial":
 		return c.maintainer != ""
-	case (kind == "kevent" || kind == "screen") && c.team != "":
-		return s.mayDo(c, s.dev(device), actWatch) == nil
+	case kind == "kevent" || kind == "screen":
+		return s.may(who, s.dev(device), toStreamLive) == nil
 	}
 	return true
 }
@@ -103,7 +104,8 @@ func (s *Server) hStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
-	c := callerOf(r)
+	who := actorOf(r)
+	c := who.as
 	sb := s.hub.subscribe(r.URL.Query().Get("device"))
 	defer s.hub.unsubscribe(sb)
 	keep := s.clock().NewTicker(15 * time.Second)
@@ -119,7 +121,7 @@ func (s *Server) hStream(w http.ResponseWriter, r *http.Request) {
 		case <-keep.C():
 			fmt.Fprint(w, ": keepalive\n\n")
 		case e := <-sb.ch:
-			if !s.streamsTo(c, e.kind, e.device) {
+			if !s.streamsTo(who, e.kind, e.device) {
 				continue
 			}
 			if e.kind == "device" && c.team != "" {
@@ -245,7 +247,7 @@ func (s *Server) hScreenshot(w http.ResponseWriter, r *http.Request) {
 	if v == nil {
 		return
 	}
-	if err := s.mayDo(callerOf(r), v, actWatch); err != nil {
+	if err := s.may(actorOf(r), v, toWatch); err != nil {
 		httpErr(w, 409, "%v", err)
 		return
 	}
@@ -310,11 +312,7 @@ func (s *Server) hScreens(w http.ResponseWriter, r *http.Request) {
 // a Mac's kept screens: they see the fleet, and a Mac's screen only as
 // mayDo lets them watch it.
 func (s *Server) teamMayWatch(w http.ResponseWriter, r *http.Request, v *dev) bool {
-	c := callerOf(r)
-	if c.team == "" {
-		return true
-	}
-	if err := s.mayDo(c, v, actWatch); err != nil {
+	if err := s.may(actorOf(r), v, toSeeScreens); err != nil {
 		httpErr(w, 409, "%v", err)
 		return false
 	}
@@ -327,7 +325,7 @@ func (s *Server) hLogs(w http.ResponseWriter, r *http.Request) {
 	if v == nil {
 		return
 	}
-	if err := s.mayDo(callerOf(r), v, actWatch); err != nil {
+	if err := s.may(actorOf(r), v, toWatch); err != nil {
 		httpErr(w, 409, "%v", err)
 		return
 	}
