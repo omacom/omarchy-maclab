@@ -20,7 +20,7 @@ We decided that whatever a person does that runs or changes something on a Mac, 
 
 A Compare and a Performance rerun still take the Lease themselves when the Mac is free and give it back when they end.
 
-The serial console stays out of the lab: its routes answer 410 to everyone, as today, and are no act of this rule.
+The serial console stays out of the lab: its routes answer as today, 410 to whoever could reach them, and are no act of this rule.
 
 ## Admin
 
