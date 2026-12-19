@@ -273,7 +273,7 @@ func TestAnMTeamMemberSeesLiveOnlyUnderTheirOwnLease(t *testing.T) {
 		if l.s.streamsTo(actor{as: linusIs}, kind, "m1-pro") {
 			t.Errorf("a member without the Lease is streamed %s", kind)
 		}
-		if l.s.streamsTo(actor{as: caller{maintainer: "ravi"}}, kind, "m1-pro") {
+		if l.s.streamsTo(actorFor(*l.personOf(maintainerID)), kind, "m1-pro") {
 			t.Errorf("a Maintainer without the Lease is streamed %s", kind)
 		}
 	}

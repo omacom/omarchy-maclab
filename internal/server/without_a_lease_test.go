@@ -1,0 +1,224 @@
+package server
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/omacom/omarchy-maclab/internal/api"
+)
+
+// Only Admin acts on a Mac without a Lease (ADR 0008): on a free Mac, never
+// under another person's Lease, and each such act is told to the Lab group.
+
+// unleasedLines are the Lab group's lines of acts taken without a Lease.
+func (l *lab) unleasedLines() []string {
+	l.t.Helper()
+	rows, err := l.s.store.db.Query(`SELECT text FROM lines WHERE channel = 'lab' AND text LIKE '%without a Lease.' ORDER BY id`)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var text string
+		rows.Scan(&text)
+		out = append(out, text)
+	}
+	return out
+}
+
+func (l *lab) wantUnleasedLines(why string, want ...string) {
+	l.t.Helper()
+	if got := l.unleasedLines(); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		l.t.Fatalf("%s: the Lab group was told %q, want %q", why, got, want)
+	}
+}
+
+// A Maintainer's job is refused without their own Lease, with how to take
+// one; Admin's is taken on a free Mac and starts, and the Lab group hears it
+// in one line. Nothing is told of a refusal, nor of Admin's own Lease.
+func TestAdminsJobIsTakenOnAFreeMacAndAMaintainersIsRefused(t *testing.T) {
+	l := newLab(t, true)
+	l.baseline()
+	admin := l.admin()
+	spec := api.JobSpec{Kernel: l.artifact("krel=7.2-admin behavior=ok")}
+
+	if code, _, body := l.submitAs(harnessToken, spec); code != http.StatusForbidden || !strings.Contains(body, "@ada needs their own Lease on sim-mac for jobs: `lab lease sim-mac`") {
+		t.Fatalf("a Maintainer's job with no Lease: %d %s", code, body)
+	}
+	l.wantUnleasedLines("a refusal")
+
+	code, id, body := l.submitAs(admin.Token, spec)
+	if code != http.StatusOK {
+		t.Fatalf("Admin's job on a free Mac: %d %s", code, body)
+	}
+	l.expect(l.wait(id, 60*time.Second), api.OutcomePass)
+	l.wantUnleasedLines("Admin's job", "hedy queued job "+id+" on sim-mac without a Lease.")
+	if !strings.Contains(l.logs.String(), "sim-mac: @hedy queued job "+id+" on sim-mac without a Lease") {
+		t.Errorf("labd's log does not keep Admin's job without a Lease:\n%s", l.logs.String())
+	}
+
+	l.leaseAs(admin, 0)
+	code, id, body = l.submitAs(admin.Token, spec)
+	if code != http.StatusOK {
+		t.Fatalf("Admin's job under her own Lease: %d %s", code, body)
+	}
+	l.expect(l.wait(id, 60*time.Second), api.OutcomePass)
+	l.wantUnleasedLines("Admin's job under her own Lease", l.unleasedLines()[:1]...)
+}
+
+// lab exec by Admin on a free Mac is in the Exec record marked as run
+// without a Lease, and in one line to the Lab group; under her own Lease it
+// is an ordinary line.
+func TestAdminsExecOnAFreeMacIsRecordedAsWithoutALease(t *testing.T) {
+	l := newLab(t, true)
+	l.baseline()
+	admin := l.admin()
+	if r, body := l.execAs(admin, "uname -r"); r.StatusCode != http.StatusOK || !strings.Contains(body, "sim ran: uname -r") {
+		t.Fatalf("Admin's lab exec on a free Mac: %s %s", r.Status, body)
+	}
+	l.leaseAs(admin, 0)
+	if r, body := l.execAs(admin, "id"); r.StatusCode != http.StatusOK {
+		t.Fatalf("Admin's lab exec under her own Lease: %s %s", r.Status, body)
+	}
+	got := execLines(t, l.s, l.name)
+	if len(got) != 2 || got[0].Handle != harnessAdmin || !got[0].WithoutLease || got[1].WithoutLease {
+		t.Fatalf("the Exec record: %+v", got)
+	}
+	if !strings.Contains(got[0].Line(), "without a Lease") || strings.Contains(got[1].Line(), "without a Lease") {
+		t.Errorf("the Exec record's lines: %q, %q", got[0].Line(), got[1].Line())
+	}
+	l.wantUnleasedLines("Admin's lab exec", "hedy ran lab exec on sim-mac without a Lease.")
+}
+
+// The live screen and the journal are their Lease holder's, or Admin's on a
+// free Mac, who is told once to the Lab group as her watch begins. The
+// serial console answers as before: gone, for everyone.
+func TestWatchingAMacNeedsItsLeaseAndAdminsWatchIsToldOnce(t *testing.T) {
+	l := newLab(t, true)
+	l.baseline()
+	admin := l.admin()
+	watch := func(token string) []int {
+		t.Helper()
+		shot, _ := l.as(token, "POST", "/api/devices/sim-mac/screenshot", nil)
+		logs, _ := l.as(token, "GET", "/api/devices/sim-mac/logs?source=kernel&lines=10", nil)
+		return []int{shot.StatusCode, logs.StatusCode}
+	}
+	if got := watch(harnessToken); got[0] != http.StatusConflict || got[1] != http.StatusConflict {
+		t.Fatalf("a Maintainer watching a Mac they do not hold: %v", got)
+	}
+	r, body := l.as(harnessToken, "GET", "/api/devices/sim-mac/logs?source=kernel&lines=10", nil)
+	if !strings.Contains(body, "`lab lease sim-mac`") {
+		t.Errorf("the refusal does not say how to take a Lease: %s %s", r.Status, body)
+	}
+	for _, token := range []string{harnessToken, admin.Token} {
+		if r, _ := l.as(token, "GET", "/api/devices/sim-mac/serial", nil); r.StatusCode != http.StatusGone {
+			t.Errorf("the serial console: %s", r.Status)
+		}
+	}
+	l.wantUnleasedLines("refusals")
+
+	for range 2 {
+		if got := watch(admin.Token); got[0] != http.StatusOK || got[1] != http.StatusOK {
+			t.Fatalf("Admin watching a free Mac: %v", got)
+		}
+	}
+	l.wantUnleasedLines("Admin's watch", "hedy is watching sim-mac without a Lease.")
+
+	l.leased()
+	if got := watch(admin.Token); got[0] != http.StatusConflict || got[1] != http.StatusConflict {
+		t.Fatalf("Admin watching under another person's Lease: %v", got)
+	}
+	if got := watch(harnessToken); got[0] != http.StatusOK || got[1] != http.StatusOK {
+		t.Fatalf("the Lease holder watching: %v", got)
+	}
+	l.wantUnleasedLines("the Lease holder's watch", "hedy is watching sim-mac without a Lease.")
+}
+
+// Admin is bound as everyone is: never under another person's Lease, and on
+// a Volunteer's Mac by its Access level and its Availability window.
+func TestAdminIsBoundByAnothersLeaseAndAVolunteersLevelAndWindow(t *testing.T) {
+	l, clock, _ := windowLab(t, labConfig{})
+	admin := l.admin()
+	script := l.alScriptJob("7.2-admin", "echo admin", false)
+	if code, _, body := l.submitAs(admin.Token, script); code/100 != 4 || !strings.Contains(body, "Availability window is closed") {
+		t.Fatalf("Admin's job outside the Volunteer's window: %d %s", code, body)
+	}
+	l.addWindow(weekly(clock.Now().Add(-time.Minute), 6*time.Hour))
+	if code, _, body := l.submitAs(admin.Token, script); code/100 != 4 || !strings.Contains(body, "Access level") {
+		t.Fatalf("Admin's script above the Volunteer's Access level: %d %s", code, body)
+	}
+	l.leased()
+	if code, _, body := l.submitAs(admin.Token, api.JobSpec{Kernel: l.artifact("krel=7.2-admin behavior=ok")}); code != http.StatusConflict || !strings.Contains(body, "leased by ada@laptop (ada)") {
+		t.Fatalf("Admin's job under another person's Lease: %d %s", code, body)
+	}
+	l.wantUnleasedLines("refusals")
+}
+
+// No baseline, no Lease: the first baseline of a Lab-owned Mac is Admin's,
+// and a Maintainer is told so.
+func TestTheFirstBaselineOfALabOwnedMacIsAdmins(t *testing.T) {
+	l := newLab(t, true)
+	l.waitDevice(func(d api.Device) bool { return d.BootID != "" })
+	admin := l.admin()
+	const words = "sim-mac has not passed its baseline yet, so it takes no Lease: its first baseline is Admin's to run"
+	if code, _, body := l.submitAs(harnessToken, api.JobSpec{Baseline: true}); code != http.StatusForbidden || !strings.Contains(body, words) {
+		t.Fatalf("a Maintainer's first baseline: %d %s", code, body)
+	}
+	if r, body := l.as(harnessToken, "POST", "/api/devices/sim-mac/lease", api.LeaseRequest{Holder: "ada@laptop"}); r.StatusCode != http.StatusConflict || !strings.Contains(body, "takes no Lease") {
+		t.Fatalf("a Lease on a Mac with no baseline: %s %s", r.Status, body)
+	}
+	code, id, body := l.submitAs(admin.Token, api.JobSpec{Baseline: true})
+	if code != http.StatusOK {
+		t.Fatalf("Admin's first baseline: %d %s", code, body)
+	}
+	l.expect(l.wait(id, 60*time.Second), api.OutcomePass)
+	l.leased()
+}
+
+// labd started on the live data as the old rule left it: a Maintainer's
+// queued job with no Lease is cancelled at its start, saying to take a
+// Lease and submit again; Admin's and the lab's own run.
+func TestALabdStartedOnJobsTakenUnderTheOldRuleCancelsOnlyThoseWithoutALease(t *testing.T) {
+	l := rolesLab(t, func(c *Config) { c.AliveWindow, c.OfflineAfter = time.Hour, time.Hour })
+	v := l.lrMac("desk-mac", "j313", nil)
+	l.signedIn(ownerID)
+	stopLabd(t, l.s)
+	idleAfterStop(t, l.s)
+
+	now := l.s.now()
+	queued := func(id string, account int64, maintainer string) {
+		t.Helper()
+		j := &api.Job{ID: id, Spec: api.JobSpec{Device: "desk-mac"}, DeviceID: v.snapshot().ID,
+			AccountID: account, Maintainer: maintainer, State: api.JobQueued, Created: now, Updated: now,
+			Events: []api.JobEvent{{Time: now, Msg: "queued"}}}
+		if err := l.s.store.saveJob(j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queued("j-ravi", maintainerID, "ravi")
+	queued("j-owner", ownerID, "owner")
+	queued("j-lab", 0, "")
+
+	again := restartLabd(t, l.s)
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		j, _ := again.store.job("j-ravi")
+		if j.State == api.JobDone {
+			if j.Outcome != api.OutcomeCanceled || !strings.Contains(j.Summary, "@ravi holds no Lease on desk-mac: take one (`lab lease desk-mac`) and submit the job again") {
+				t.Fatalf("ravi's job: %s %q", j.Outcome, j.Summary)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("ravi's job with no Lease is still %s", j.State)
+		}
+	}
+	time.Sleep(time.Second)
+	for _, id := range []string{"j-owner", "j-lab"} {
+		if j, _ := again.store.job(id); j.State == api.JobDone {
+			t.Errorf("%s ended: %s %q", id, j.Outcome, j.Summary)
+		}
+	}
+}

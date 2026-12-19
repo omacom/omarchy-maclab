@@ -136,6 +136,18 @@ func installedLabWith(t *testing.T, c labConfig, tamper func(phase string, o map
 	return l, installed.SHA256(mb), entry
 }
 
+// handLease has from give the tester's Lease back and to take it: a
+// Promotion is the Lease holder's.
+func (l *lab) handLease(from, to testMaintainer) {
+	l.t.Helper()
+	if r, body := l.as(from.Token, "DELETE", "/api/devices/"+l.name+"/lease", nil); r.StatusCode != 200 {
+		l.t.Fatalf("%s releasing: %s %s", from.Name, r.Status, body)
+	}
+	if r, body := l.as(to.Token, "POST", "/api/devices/"+l.name+"/lease", api.LeaseRequest{Holder: "tester", TTLSec: 3600}); r.StatusCode != 200 {
+		l.t.Fatalf("%s's Lease: %s %s", to.Name, r.Status, body)
+	}
+}
+
 // runHeld runs a job of the harness's Maintainer under their own Lease, the
 // tester's, as every Installed run is a person's.
 func (l *lab) runHeld(spec api.JobSpec) *api.Job {
@@ -247,6 +259,7 @@ func TestInstalledJob(t *testing.T) {
 	// accepted_by in the body is ignored (these attempts all fail; the one
 	// that succeeds below sends none)
 	grace := l.addMaintainer(harnessToken, "grace")
+	l.handLease(harnessAda, grace)
 	promote := func() (*http.Response, string) {
 		return l.as(grace.Token, "POST", "/api/installed/9.9/promote", map[string]any{"device": "sim-mac", "job": j.ID, "accepted_by": "dave", "confirm": true})
 	}
@@ -375,6 +388,7 @@ func TestInstalledJob(t *testing.T) {
 	os.Chmod(bp, 0o644)
 	os.WriteFile(bp, []byte("stale\n"), 0o444)
 	os.Chmod(bp, 0o444)
+	l.handLease(grace, harnessAda)
 	if bj := l.runHeld(api.JobSpec{Baseline: true, Holder: "tester"}); bj.Outcome != api.OutcomePass {
 		t.Fatalf("baseline after promotion: %s %s", bj.Outcome, bj.Summary)
 	}

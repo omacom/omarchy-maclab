@@ -109,8 +109,8 @@ func TestLiveHasHardResetForALabOwnedMacAskingTwice(t *testing.T) {
 		t.Fatalf("Live of a Mac that is not sighted: %s", card)
 	}
 
-	// An M team member reaches it under their own Lease; under that Lease a
-	// Maintainer has no Live, and Admin is told who holds the Mac.
+	// An M team member reaches it under their own Lease; under that Lease
+	// neither a Maintainer nor Admin has it.
 	if page := grace.macPage("m1-pro", "live"); strings.Contains(page, "live-reset") {
 		t.Fatal("an M team member with no Lease sees the Hard reset")
 	}
@@ -121,9 +121,8 @@ func TestLiveHasHardResetForALabOwnedMacAskingTwice(t *testing.T) {
 	if page := ravi.macPage("m1-pro", "live"); strings.Contains(page, "live-reset") {
 		t.Fatal("a Maintainer under another person's Lease sees the Hard reset")
 	}
-	card = part(t, owner.macPage("m1-pro", "live"), `<section class="card" id="live-reset">`, `</section>`)
-	if buttons(card) != "" || !strings.Contains(rowText(card), "m1-pro is leased by") {
-		t.Fatalf("Admin's Live under another person's Lease: %s", card)
+	if page := owner.macPage("m1-pro", "live"); strings.Contains(page, "live-reset") {
+		t.Fatal("Admin under another person's Lease sees the Hard reset")
 	}
 
 	// The first press asks; nothing is sent.

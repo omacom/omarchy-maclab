@@ -704,13 +704,21 @@ func TestALimitFromTheSiteEndsALeaseAndStopsAJobThatNeedsFull(t *testing.T) {
 	l.mustVolunteer("access", "full")
 	l.waitDevice(func(d api.Device) bool { return d.AccessLevel == api.AccessFull })
 
-	// A Maintainer's script runs under their Lease, and one of the lab's
-	// own waits behind it.
+	// Admin's script runs on the free Mac, and another of hers waits behind
+	// it.
 	l.sim.SetTestLength(time.Minute)
-	l.leased()
-	script := l.submitJob(l.alScriptJob("7.2-limited", "echo a Maintainer's script", false))
+	admin := l.admin()
+	adminJob := func(spec api.JobSpec) string {
+		t.Helper()
+		code, id, body := l.submitAs(admin.Token, spec)
+		if code != http.StatusOK {
+			t.Fatalf("Admin's job: %d %s", code, body)
+		}
+		return id
+	}
+	script := adminJob(l.alScriptJob("7.2-limited", "echo Admin's script", false))
 	l.waitTesting(script, "7.2-limited")
-	queued := l.labJob(l.alScriptJob("7.2-queued", "echo another", false))
+	queued := adminJob(l.alScriptJob("7.2-queued", "echo another", false))
 	labBoot, _, _ := l.sim.Identity()
 	if err := l.s.limitMac(v, l.vera()); err != nil {
 		t.Fatal(err)
@@ -729,15 +737,13 @@ func TestALimitFromTheSiteEndsALeaseAndStopsAJobThatNeedsFull(t *testing.T) {
 	if held, _ := l.jobNow(queued); !strings.Contains(fmt.Sprint(held.Events), "limited to Access level Qualification by its Volunteer") {
 		t.Errorf("the job waiting on the limited Mac does not say why: %v", held.Events)
 	}
-	l.leased()
-	if r, body := l.alSubmit(l.alScriptJob("7.2-refused", "echo no", false)); !alIs4xx(r) || !strings.Contains(body, "limited to Access level Qualification") {
-		t.Errorf("a Maintainer's script for a limited Mac: %s %s", r.Status, body)
+	if code, _, body := l.submitAs(admin.Token, l.alScriptJob("7.2-refused", "echo no", false)); code/100 != 4 || !strings.Contains(body, "limited to Access level Qualification") {
+		t.Errorf("a script for a limited Mac: %d %s", code, body)
 	}
 	if err := l.s.unlimitMac(v, l.vera()); err != nil {
 		t.Fatal(err)
 	}
 	l.expect(l.jobAPI(queued, 90*time.Second), api.OutcomePass)
-	l.giveBack()
 
 	// At Full again, a new Limit ends a Lease, and under it a Lease gives
 	// no lab exec.

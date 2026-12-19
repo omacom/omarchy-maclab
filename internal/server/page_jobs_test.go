@@ -573,6 +573,7 @@ func TestAJobsBuildRecordsWhoAskedForTheJob(t *testing.T) {
 	if err != nil || b.AskedBy != harnessMaintainer || b.AskedByID != testAccount(harnessMaintainer) || b.ByTeam {
 		t.Fatalf("the build of ada's job: asked by %q, account %d, err %v", b.AskedBy, b.AskedByID, err)
 	}
+	l.giveBack()
 	j = l.run(api.JobSpec{Source: gitRepo(t)})
 	l.expect(j, api.OutcomePass)
 	if b, err := l.s.getBuild(j.Spec.Build); err != nil || b.AskedBy != "labd" || b.AskedByID != 0 {
