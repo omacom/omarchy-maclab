@@ -15,8 +15,8 @@ import (
 
 // A report's deletion link over labd's own listeners, as a browser reaches
 // it through the tunnel. The page the link opens and the one that follows
-// the deletion are labd's own, whole in one answer: nothing of the page
-// layer is in them.
+// the deletion are labd's own, whole in one answer: nothing of internal/web
+// is in them.
 
 // deletionLab is a labd that takes reports, serving on both its listeners.
 type deletionLab struct {
@@ -116,12 +116,14 @@ func labdsOwnPage(t *testing.T, what string, w answered, base, secret string) {
 	if got, want := w.hdr.Get("Content-Security-Policy"), "default-src 'none'; style-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"; got != want {
 		t.Errorf("%s: Content-Security-Policy %q, want %q", what, got, want)
 	}
-	if !strings.Contains(w.body, `<meta name="referrer" content="no-referrer">`) {
-		t.Errorf("%s: the page does not say it sends no referrer", what)
+	for _, meta := range []string{`<meta name="referrer" content="no-referrer">`, `<meta name="robots" content="noindex">`} {
+		if !strings.Contains(w.body, meta) {
+			t.Errorf("%s: the page lacks %s", what, meta)
+		}
 	}
 	for _, never := range []string{"<script", "<link", "<img", "<iframe", " src=", " style=", "url(", "@import", "//", "/assets/", "site-header", "Sign in"} {
 		if strings.Contains(w.body, never) {
-			t.Errorf("%s: the page has %q: it loads or runs something, or is the page layer's:\n%s", what, never, w.body)
+			t.Errorf("%s: the page has %q: it loads or runs something, or is a page of internal/web:\n%s", what, never, w.body)
 		}
 	}
 	if links := regexp.MustCompile(` href="([^"]*)"`).FindAllStringSubmatch(w.body, -1); len(links) != 1 || links[0][1] != base+"/" {
@@ -518,7 +520,7 @@ func TestASignedInPersonsFormGoesToTheDeletionAddressToo(t *testing.T) {
 	}
 	for _, never := range []string{"<script", "/assets/", "site-header", "@owner", "Sign out"} {
 		if strings.Contains(body, never) {
-			t.Errorf("the page of a signed-in person has %q: it is the page layer's", never)
+			t.Errorf("the page of a signed-in person has %q: it is a page of internal/web", never)
 		}
 	}
 	send := func(values url.Values, site string) int {
@@ -541,9 +543,9 @@ func TestASignedInPersonsFormGoesToTheDeletionAddressToo(t *testing.T) {
 	}
 }
 
-// Until the lab's web takes the pages, the form is taken where the deletion
-// page sent it before, and the old site's did: at the report's own address,
-// saying _method=delete. A page opened or saved then still deletes.
+// The form is still taken where the deletion page sent it before, and the
+// old site's did: at the report's own address, saying _method=delete. A page
+// opened or saved then still deletes.
 func TestAFormSentTheOldWayStillDeletes(t *testing.T) {
 	l := newDeletionLab(t, nil)
 	id, token, _ := l.upload("m2-max-image2")

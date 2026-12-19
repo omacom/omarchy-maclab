@@ -5,9 +5,10 @@ import (
 	"testing"
 )
 
-// labd's page layer goes when the lab's web replaces it (ADR 0007). What
-// Macs and old links depend on has its own packages, which take nothing from
-// the page layer, their tests included, so that it can go alone.
+// labd's page layer is internal/web and the pages internal/server serves
+// with it, and it is to be deleted. What Macs and old links depend on has
+// its own packages: they take nothing from either, their tests included, so
+// that the page layer can go alone.
 func TestWhatOutlivesThePageLayerTakesNothingFromIt(t *testing.T) {
 	packages := goPackages(t)
 	layer := map[string]bool{"internal/web": true, "internal/server": true}

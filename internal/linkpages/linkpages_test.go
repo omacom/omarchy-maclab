@@ -84,7 +84,10 @@ func TestThePagesLoadNothingAndAreNeverKept(t *testing.T) {
 		if !strings.Contains(body, `<meta name="referrer" content="no-referrer">`) || !strings.Contains(body, `<a href="/maclab/">Omarchy Mac Lab</a>`) {
 			t.Errorf("%s does not say it sends no referrer, or lacks the way home:\n%s", name, body)
 		}
-		// The design's canvas, card and destructive colours (docs/design).
+		if !strings.Contains(body, `<meta name="robots" content="noindex">`) {
+			t.Errorf("%s does not keep itself out of a search engine's index:\n%s", name, body)
+		}
+		// The design's canvas, card and destructive colours.
 		for _, colour := range []string{"#09090B", "#111214", "#FF7885"} {
 			if !strings.Contains(styles[0][1], colour) {
 				t.Errorf("%s: its style lacks %s", name, colour)

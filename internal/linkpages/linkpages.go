@@ -43,6 +43,7 @@ func page(title, main string) *template.Template {
 <title>` + title + ` · Omarchy Mac Lab</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
 <style>` + style + `</style>
 </head>
 <body>

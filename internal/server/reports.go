@@ -5,7 +5,8 @@ package server
 // changed. /reports/<public_id> is the report's page;
 // /reports/<public_id>/deletion?token=<secret> opens a confirmation, and the
 // report is deleted only when that is sent. The confirmation and what
-// follows it are labd's own pages (internal/linkpages), not the page layer's.
+// follows it are pages of their own (internal/linkpages), which take
+// nothing from internal/web.
 
 import (
 	"encoding/json"
@@ -117,9 +118,8 @@ func (s *Server) hReportDelete(w http.ResponseWriter, r *http.Request) {
 
 // hReportDeleteOldWay is the confirmation as the deletion page sent it
 // before, and the old site's did: to the report's own address, saying
-// _method=delete. A page opened or saved then still sends it so, until the
-// lab's web takes the report's address and only the deletion address
-// reaches labd.
+// _method=delete. A page opened or saved then still sends it so, and labd
+// takes it for as long as the report's address is labd's to answer.
 func (s *Server) hReportDeleteOldWay(w http.ResponseWriter, r *http.Request) {
 	if !confirmationRead(w, r) || r.PostForm.Get("_method") != "delete" {
 		http.NotFound(w, r)
