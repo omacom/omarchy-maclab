@@ -17,17 +17,18 @@
 #                               lab account's, and nobody else's to open
 #   web_socket=none|ok|missing|open|closed
 #                               labd's socket for the web, judged with the
-#                               folders that lead to it. none: nothing is
-#                               where its folder goes, on a mini that is not
-#                               set up for the web, so labd opens none. ok:
-#                               it is there, the lab account's, and its
-#                               group, the web's, may open it and nobody
-#                               else; its folder is theirs alone as well, in
-#                               root's own /var/lab-web. missing: something
-#                               is where its folder goes, and no socket is in
-#                               it. closed: the web cannot reach it: the
-#                               socket or its folder is the lab account's
-#                               alone. open: anything else
+#                               folders that lead to it. none: its folder is
+#                               not there and nothing is in its way, on a
+#                               mini that is not set up for the web, so labd
+#                               opens none. ok: it is there, the lab
+#                               account's, and its group, the web's, may open
+#                               it and nobody else; its folder is theirs
+#                               alone as well, in root's own /var/lab-web.
+#                               missing: its folder is there, or something
+#                               that is no folder where one goes, and the
+#                               socket is not. closed: the web cannot reach
+#                               it: the socket or its folder is the lab
+#                               account's alone. open: anything else
 #   lab_listeners=N             TCP ports the lab's own daemons listen on
 #   beyond_loopback=N           how many of those are open beyond this machine
 #   beyond_loopback_ports=...   which, as daemon:port
@@ -50,7 +51,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/mini/lib.sh
 . "$here/lib.sh"
 
-usage() { sed -n '2,46p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,47p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 # The lab's daemons as lsof names them: everything the lab account runs,
 # and the two that run as root and listen.
@@ -68,10 +69,20 @@ digest() { if command -v shasum >/dev/null 2>&1; then shasum -a 256; else sha256
 # makes it.
 web_socket() {
   local folder="${WEB_LABD_SOCKET%/*}" root_s="drwxr-xr-x $ROOT_OWNER:$ROOT_GROUP"
-  local shared="$LAB_OWNER:$WEB_GROUP" lab_s="$LAB_OWNER:"
-  if [[ ! -e $folder && ! -L $folder ]]; then
-    echo none
-  elif [[ -L $folder || ! -d $folder || -L $WEB_LABD_SOCKET || ! -S $WEB_LABD_SOCKET ]]; then
+  local shared="$LAB_OWNER:$WEB_GROUP" lab_s="$LAB_OWNER:" d
+  # labd opens no socket for the web while its folder is not there, and
+  # does not start with anything else in the way: a file or a link where
+  # one of the folders goes is not a mini left as it was.
+  for d in "$LAB_WEB" "$folder"; do
+    if [[ ! -e $d && ! -L $d ]]; then
+      echo none
+      return
+    elif [[ -L $d || ! -d $d ]]; then
+      echo missing
+      return
+    fi
+  done
+  if [[ -L $WEB_LABD_SOCKET || ! -S $WEB_LABD_SOCKET ]]; then
     echo missing
   elif [[ "$(looks "$LAB_WEB")" != "$root_s" ]]; then
     echo open

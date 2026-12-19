@@ -137,11 +137,30 @@ func TestEdgeFactsNamesLabdsSocketForTheWeb(t *testing.T) {
 
 	said("none", "on a mini that is not set up for the web")
 
-	// Something that is no folder where the socket's folder goes: labd
-	// opens no socket there, and the mini is not one left as it was.
-	write(t, m.path("var/lab-web/run"), "", 0o644)
-	said("missing", "with a file where the socket's folder goes")
-	os.Remove(m.path("var/lab-web/run"))
+	// Something that is no folder where a folder of the web's goes: labd
+	// does not start with that in its socket's way, so the mini is not one
+	// that is only not set up for the web.
+	elsewhere := m.path("elsewhere")
+	if err := os.MkdirAll(elsewhere, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []string{"var/lab-web", "var/lab-web/run"} {
+		write(t, m.path(at), "", 0o644)
+		said("missing", "with a file at /"+at)
+		os.Remove(m.path(at))
+		if err := os.Symlink(elsewhere, m.path(at)); err != nil {
+			t.Fatal(err)
+		}
+		said("missing", "with a symbolic link at /"+at)
+		os.Remove(m.path(at))
+
+		// The folder above the socket's own, and nothing in it: labd finds
+		// no folder for its socket and opens none.
+		if err := os.MkdirAll(m.path("var/lab-web"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		said("none", "with /var/lab-web and no folder for the socket in it")
+	}
 
 	// Set up for the web, and labd has not opened its socket there.
 	m.webFolders(web)

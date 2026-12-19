@@ -723,14 +723,18 @@ func TestAnythingElseInTheWebsSocketsWayStopsLabd(t *testing.T) {
 		t.Fatal(err)
 	}
 	tunnel := filepath.Join(dir, "labd.sock")
-	if lns, err := (ListenConfig{Addr: "127.0.0.1:0", Socket: tunnel, WebSocket: filepath.Join(file, "labd.sock")}).Listen(); err == nil {
-		for _, ln := range lns {
-			ln.Close()
+	// The file is where the socket's folder goes, or where the folder above
+	// that one goes: neither is a folder that is only not there yet.
+	for _, web := range []string{filepath.Join(file, "labd.sock"), filepath.Join(file, "run", "labd.sock")} {
+		if lns, err := (ListenConfig{Addr: "127.0.0.1:0", Socket: tunnel, WebSocket: web}).Listen(); err == nil {
+			for _, ln := range lns {
+				ln.Close()
+			}
+			t.Fatalf("labd listened with a file in the way of %s", web)
 		}
-		t.Fatal("labd listened with a file where the web's socket's folder goes")
-	}
-	if _, err := os.Lstat(tunnel); !os.IsNotExist(err) {
-		t.Errorf("the tunnel's socket was left behind: %v", err)
+		if _, err := os.Lstat(tunnel); !os.IsNotExist(err) {
+			t.Errorf("the tunnel's socket was left behind: %v", err)
+		}
 	}
 	if b, _ := os.ReadFile(file); string(b) != "keep" {
 		t.Error("labd replaced the file")
