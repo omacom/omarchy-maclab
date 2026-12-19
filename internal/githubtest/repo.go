@@ -47,6 +47,23 @@ func (s *Server) SetBranch(name, sha string) {
 	s.branches[name] = sha
 }
 
+// HoldTarballs holds every download of a tarball from now on until release
+// is called, or its caller goes.
+func (s *Server) HoldTarballs() (release func()) {
+	hold := make(chan struct{})
+	s.mu.Lock()
+	s.hold = hold
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		if s.hold == hold {
+			s.hold = nil
+		}
+		s.mu.Unlock()
+		close(hold)
+	}
+}
+
 // Fetched is every commit whose tarball was downloaded, oldest first.
 func (s *Server) Fetched() []string {
 	s.mu.Lock()
@@ -90,10 +107,20 @@ func (s *Server) repo(w http.ResponseWriter, r *http.Request) bool {
 	if sha, ok := strings.CutPrefix(r.URL.Path, "/codeload/"+Repository+"/legacy.tar.gz/"); ok {
 		s.mu.Lock()
 		c, known := s.commits[sha]
-		if known {
-			s.fetched = append(s.fetched, sha)
-		}
+		hold := s.hold
 		s.mu.Unlock()
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-r.Context().Done():
+				return true
+			}
+		}
+		if known {
+			s.mu.Lock()
+			s.fetched = append(s.fetched, sha)
+			s.mu.Unlock()
+		}
 		if !known {
 			http.NotFound(w, r)
 			return true

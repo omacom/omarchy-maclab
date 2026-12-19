@@ -70,6 +70,7 @@ type Server struct {
 	commits  map[string]commit
 	branches map[string]string
 	fetched  []string
+	hold     chan struct{}
 }
 
 // New is a fake GitHub with one OAuth app and no accounts.

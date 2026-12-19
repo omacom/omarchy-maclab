@@ -73,13 +73,13 @@ const (
 	docsRef        = "refs/heads/main"
 	docsFolder     = "docs/site"
 	docsMaxFiles   = 2000
-	docsMaxBytes   = 20 << 20
+	docsMaxBytes   = 20_000_000
 	docsKept       = 5
 	// docsDeliveriesKept is how long a delivery id is remembered.
 	docsDeliveriesKept = 7 * 24 * time.Hour
-	// A push's body, and the whole tarball as it comes and unpacked, which
+	// A push's body (GitHub sends at most 25 MB), and the whole tarball as it comes and unpacked, which
 	// is read through to find docs/site/ in it.
-	docsBodyMax     = 8 << 20
+	docsBodyMax     = 25 << 20
 	docsTarballMax  = 256 << 20
 	docsUnpackedMax = 1 << 30
 	docsEntriesMax  = 100_000
@@ -95,6 +95,9 @@ type docsJob struct {
 	sha  string
 	why  string
 	done chan docsOutcome // nil when nobody waits
+	// delivery is the delivery that asked, "" for lab docs sync: its fetch
+	// is marked ended in labd.db once it ends.
+	delivery string
 }
 
 // docsOutcome is how a fetch ended, as lab docs sync is told it.
@@ -168,7 +171,7 @@ func (s *Server) hDocsHook(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, http.StatusBadRequest, "The delivery has no id.")
 		return
 	}
-	fresh, err := s.store.docsDelivery(id, s.now())
+	fresh, err := s.store.docsDelivery(id, push.After, s.now())
 	if err != nil {
 		httpErr(w, http.StatusInternalServerError, "%v", err)
 		return
@@ -178,7 +181,7 @@ func (s *Server) hDocsHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	select {
-	case s.docs <- docsJob{sha: push.After, why: "delivery " + id}:
+	case s.docs <- docsJob{sha: push.After, why: "delivery " + id, delivery: id}:
 	default:
 		s.store.forgetDocsDelivery(id)
 		httpErr(w, http.StatusServiceUnavailable, "Too many fetches wait: deliver it again later.")
@@ -253,23 +256,54 @@ func (s *Server) hDocsSync(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(o.code)
 		fmt.Fprintln(w, o.said)
 	case <-ctx.Done():
-		fmt.Fprintln(w, "Still fetching: labd's log says when the pages are published.")
+		httpErr(w, http.StatusAccepted, "Still fetching: labd's log says whether the pages were published.")
 	}
 }
 
-// docsLoop runs the fetches, one at a time.
+// docsLoop runs the fetches, one at a time: first a delivery's that a
+// labd stopped before it ended, then each as it comes.
 func (s *Server) docsLoop() {
+	if j, ok := s.unfinishedDocs(); ok {
+		s.runDocs(j)
+	}
 	for {
 		select {
 		case <-s.ctx.Done():
 			return
 		case j := <-s.docs:
-			o := s.publishDocs(j)
-			if j.done != nil {
-				j.done <- o
-			}
+			s.runDocs(j)
 		}
 	}
+}
+
+func (s *Server) runDocs(j docsJob) {
+	o := s.publishDocs(j)
+	if j.delivery != "" && s.ctx.Err() == nil {
+		if err := s.store.docsDeliveryEnded(j.delivery); err != nil {
+			s.log.Printf("docs: delivery %s: %v", j.delivery, err)
+		}
+	}
+	if j.done != nil {
+		j.done <- o
+	}
+}
+
+// unfinishedDocs is the newest delivery whose fetch had not ended when
+// labd stopped. The older ones are done with: publishing moves only
+// forward, so the newest is the one to fetch.
+func (s *Server) unfinishedDocs() (docsJob, bool) {
+	ids, shas, err := s.store.unfinishedDocsDeliveries()
+	if err != nil {
+		s.log.Printf("docs: the deliveries not fetched yet: %v", err)
+		return docsJob{}, false
+	}
+	if len(ids) == 0 {
+		return docsJob{}, false
+	}
+	for _, id := range ids[1:] {
+		s.store.docsDeliveryEnded(id)
+	}
+	return docsJob{sha: shas[0], why: "delivery " + ids[0] + ", taken before labd's restart", delivery: ids[0]}, true
 }
 
 // publishDocs fetches one commit's pages and publishes them, if it is ahead
@@ -298,7 +332,11 @@ func (s *Server) docsStep(j docsJob) (docsOutcome, string) {
 				fmt.Sprintf("GitHub did not say where main is: %v", err)
 		}
 	}
-	current := docsCurrent(dir)
+	current, err := docsCurrent(dir)
+	if err != nil {
+		return docsOutcome{http.StatusInternalServerError, "What is published cannot be told: " + err.Error()},
+			fmt.Sprintf("%s is not fetched: what is published cannot be told: %v", sha, err)
+	}
 	if current == sha {
 		if j.done != nil {
 			return docsOutcome{http.StatusOK, "The docs pages of " + sha + " are published already."}, sha + " is published already"
@@ -339,6 +377,7 @@ func (s *Server) docsStep(j docsJob) (docsOutcome, string) {
 		err = swapCurrent(dir, sha)
 	}
 	if err != nil {
+		os.RemoveAll(target)
 		return docsOutcome{http.StatusInternalServerError, "Could not publish " + sha + ": " + err.Error()},
 			fmt.Sprintf("could not publish %s: %v", sha, err)
 	}
@@ -352,13 +391,21 @@ func (s *Server) docsStep(j docsJob) (docsOutcome, string) {
 	return docsOutcome{http.StatusOK, "Published the docs pages of " + sha + "."}, line
 }
 
-// docsCurrent is the commit whose pages are published; "" for none.
-func docsCurrent(dir string) string {
-	target, err := os.Readlink(filepath.Join(dir, "current"))
-	if err != nil || !reCommit.MatchString(target) {
-		return ""
+// docsCurrent is the commit whose pages are published; "" for none. A
+// current that is not a link to a set is an error: what is published is
+// then unknown, and nothing is published over it.
+func docsCurrent(dir string) (string, error) {
+	link := filepath.Join(dir, "current")
+	target, err := os.Readlink(link)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", nil
+	case err != nil:
+		return "", err
+	case !reCommit.MatchString(target):
+		return "", fmt.Errorf("%s leads to %q, which is no commit's set", link, target)
 	}
-	return target
+	return target, nil
 }
 
 // swapCurrent points current at the set sha, in one rename.
@@ -530,7 +577,8 @@ func unpackDocs(r io.Reader, set string) (files int, size int64, err error) {
 	if err != nil {
 		return 0, 0, refusedf("it is not a gzipped tarball")
 	}
-	tr := tar.NewReader(&bounded{r: zr, left: docsUnpackedMax, over: "the tarball unpacks to over 1 GB"})
+	unpacked := &bounded{r: zr, left: docsUnpackedMax, over: "the tarball unpacks to over 1 GB"}
+	tr := tar.NewReader(unpacked)
 	top, entries, found := "", 0, false
 	for {
 		h, err := tr.Next()
@@ -564,6 +612,9 @@ func unpackDocs(r io.Reader, set string) (files int, size int64, err error) {
 			top = first
 		} else if first != top {
 			return 0, 0, refusedf("%q is outside the tarball's one folder", name)
+		}
+		if h.Typeflag == tar.TypeSymlink || h.Typeflag == tar.TypeLink {
+			return 0, 0, refusedf("%s is a link", strings.TrimSuffix(rest, "/"))
 		}
 		rest = strings.TrimSuffix(rest, "/")
 		rel, inSite := strings.CutPrefix(rest, docsFolder)
@@ -600,14 +651,19 @@ func unpackDocs(r io.Reader, set string) (files int, size int64, err error) {
 				return 0, 0, refusedf("%s cannot be written: %v", shown, err)
 			}
 			size += n
-		case tar.TypeSymlink, tar.TypeLink:
-			return 0, 0, refusedf("%s is a link", shown)
 		default:
 			return 0, 0, refusedf("%s is not a regular file or a folder", shown)
 		}
 	}
 	if !found {
 		return 0, 0, refusedf("the commit has no %s/", docsFolder)
+	}
+	// The rest of the gzip stream, to its checksum.
+	if _, err := io.Copy(io.Discard, unpacked); err != nil {
+		if refused := (*docsRefusal)(nil); errors.As(err, &refused) {
+			return 0, 0, err
+		}
+		return 0, 0, refusedf("the tarball's gzip stream is damaged: %v", err)
 	}
 	// Modes as the web's group reads them, whatever labd's umask.
 	err = filepath.WalkDir(set, func(path string, d fs.DirEntry, err error) error {
@@ -639,13 +695,13 @@ func writeDocsFile(to string, from io.Reader) (int64, error) {
 	return n, err
 }
 
-// docsDelivery records a delivery's id: false when it was recorded before.
-// Ids older than docsDeliveriesKept are let go.
-func (st *store) docsDelivery(id string, now time.Time) (bool, error) {
+// docsDelivery records a delivery's id and the commit it names: false when
+// the id was recorded before. Ids older than docsDeliveriesKept are let go.
+func (st *store) docsDelivery(id, sha string, now time.Time) (bool, error) {
 	if _, err := st.db.Exec(`DELETE FROM docs_deliveries WHERE at < ?`, now.Add(-docsDeliveriesKept).UnixMicro()); err != nil {
 		return false, err
 	}
-	res, err := st.db.Exec(`INSERT INTO docs_deliveries (id, at) VALUES (?, ?) ON CONFLICT (id) DO NOTHING`, id, now.UnixMicro())
+	res, err := st.db.Exec(`INSERT INTO docs_deliveries (id, at, commit_sha) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING`, id, now.UnixMicro(), sha)
 	if err != nil {
 		return false, err
 	}
@@ -656,4 +712,28 @@ func (st *store) docsDelivery(id string, now time.Time) (bool, error) {
 // forgetDocsDelivery lets a delivery that was not taken be delivered again.
 func (st *store) forgetDocsDelivery(id string) {
 	st.db.Exec(`DELETE FROM docs_deliveries WHERE id = ?`, id)
+}
+
+// docsDeliveryEnded marks a delivery's fetch ended, however it ended.
+func (st *store) docsDeliveryEnded(id string) error {
+	_, err := st.db.Exec(`UPDATE docs_deliveries SET done = 1 WHERE id = ?`, id)
+	return err
+}
+
+// unfinishedDocsDeliveries are the deliveries whose fetch has not ended,
+// newest first, with the commit each names.
+func (st *store) unfinishedDocsDeliveries() (ids, shas []string, err error) {
+	rows, err := st.db.Query(`SELECT id, commit_sha FROM docs_deliveries WHERE done = 0 AND commit_sha != '' ORDER BY at DESC, id`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, sha string
+		if err := rows.Scan(&id, &sha); err != nil {
+			return nil, nil, err
+		}
+		ids, shas = append(ids, id), append(shas, sha)
+	}
+	return ids, shas, rows.Err()
 }

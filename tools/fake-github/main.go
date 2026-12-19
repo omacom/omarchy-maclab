@@ -46,8 +46,6 @@ func (f *folders) Set(v string) error { *f = append(*f, v); return nil }
 // docsCommit makes a commit whose tarball holds the regular files of dir
 // as docs/site/, following parent.
 func docsCommit(g *githubtest.Server, n int, dir, parent string) (string, error) {
-	sum := sha1.Sum(fmt.Appendf(nil, "fake-github docs commit %d of %s", n, dir))
-	sha := hex.EncodeToString(sum[:])
 	entries := []githubtest.TarEntry{{Name: "docs/", Type: tar.TypeDir}, {Name: "docs/site/", Type: tar.TypeDir}}
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || path == dir {
@@ -69,6 +67,14 @@ func docsCommit(g *githubtest.Server, n int, dir, parent string) (string, error)
 	if err != nil {
 		return "", err
 	}
+	// The commit's id comes from what it holds and what it follows, so a
+	// folder changed between two runs is a new commit.
+	h := sha1.New()
+	fmt.Fprintf(h, "%d %s\n", n, parent)
+	for _, e := range entries {
+		fmt.Fprintf(h, "%s %d\n%s", e.Name, len(e.Body), e.Body)
+	}
+	sha := hex.EncodeToString(h.Sum(nil))
 	var parents []string
 	if parent != "" {
 		parents = []string{parent}

@@ -346,6 +346,14 @@ func TestADeliveryThatIsNotTrustedChangesNothing(t *testing.T) {
 	if len(none.gh.Fetched()) != 0 || len(open.gh.Fetched()) != 0 || none.current() != "" || open.current() != "" {
 		t.Errorf("a lab with no secret fetched %v %v", none.gh.Fetched(), open.gh.Fetched())
 	}
+	// A push as large as GitHub sends one is read whole.
+	d2 := l.commit(c)
+	large, _ := json.Marshal(map[string]any{"ref": "refs/heads/main", "after": d2, "repository": map[string]any{"full_name": githubtest.Repository},
+		"commits": []map[string]string{{"message": strings.Repeat("x", 20<<20)}}})
+	if code, said := l.deliver("push", "d-large", large, sign(docsSecret, large)); code != http.StatusAccepted {
+		t.Errorf("a 20 MB push: %d %s", code, said)
+	}
+	l.published(d2)
 	// GitHub's ping when the webhook is made is answered, and does nothing.
 	ping := []byte(`{"zen":"Keep it logically awesome.","hook_id":1}`)
 	if code, said := l.deliver("ping", "d-11", ping, sign(docsSecret, ping)); code != http.StatusOK {
@@ -393,11 +401,13 @@ func TestATarballThatBreaksABoundIsRefusedWhole(t *testing.T) {
 		{"a symbolic link", append(pages("x"), githubtest.TarEntry{Name: "docs/site/secrets.html", Type: tar.TypeSymlink, Linkname: "/var/lab/secrets/oobd.token"}), "is a link"},
 		{"a hard link", append(pages("x"), githubtest.TarEntry{Name: "docs/site/again.html", Type: tar.TypeLink, Linkname: "omacom-omarchy-maclab-x/docs/site/index.html"}), "is a link"},
 		{"a path with ..", append(pages("x"), githubtest.TarEntry{Name: "docs/site/../../../run/evil.html", Body: "x"}), ".."},
+		{"a symbolic link outside docs/site", append(pages("x"), githubtest.TarEntry{Name: "tools/latest", Type: tar.TypeSymlink, Linkname: "/etc"}), "is a link"},
+		{"a hard link outside docs/site", append(pages("x"), githubtest.TarEntry{Name: "tools/again", Type: tar.TypeLink, Linkname: "omacom-omarchy-maclab-x/README.md"}), "is a link"},
 		{"a path with .. outside docs/site", append(pages("x"), githubtest.TarEntry{Name: "tools/../../evil", Body: "x"}), ".."},
 		{"a device", append(pages("x"), githubtest.TarEntry{Name: "docs/site/tty", Type: tar.TypeChar}), "not a regular file"},
 		{"2,001 files", many, "more than 2000 files"},
-		{"more than 20 MB", append(pages("x"), githubtest.TarEntry{Name: "docs/site/big.bin", Size: 20<<20 + 1}), "more than 20 MB"},
-		{"20 MB in two files", append(pages("x"), githubtest.TarEntry{Name: "docs/site/a.bin", Size: 10 << 20}, githubtest.TarEntry{Name: "docs/site/b.bin", Size: 10 << 20}), "more than 20 MB"},
+		{"20,000,001 bytes", []githubtest.TarEntry{{Name: "docs/site/big.bin", Size: 20_000_001}}, "more than 20 MB"},
+		{"more than 20 MB in two files", []githubtest.TarEntry{{Name: "docs/site/a.bin", Size: 10_000_000}, {Name: "docs/site/b.bin", Size: 10_000_001}}, "more than 20 MB"},
 		{"no docs pages", []githubtest.TarEntry{{Name: "cmd/labd/main.go", Body: "package main"}}, "no docs/site/"},
 		{"one file twice", append(pages("x"), githubtest.TarEntry{Name: "docs/site/index.html", Body: "again"}), "twice"},
 	} {
@@ -423,11 +433,44 @@ func TestATarballThatBreaksABoundIsRefusedWhole(t *testing.T) {
 			}
 		})
 	}
-	// 2,000 files is within the bound.
+	// 2,000 files, and 20,000,000 bytes, are within the bounds.
 	l := newDocsLab(t, nil)
 	full := l.commit("", exactly[:2001]...)
 	l.push("d-full", full)
 	l.published(full)
+	big := l.commit(full, githubtest.TarEntry{Name: "docs/site/a.bin", Size: 10_000_000}, githubtest.TarEntry{Name: "docs/site/b.bin", Size: 10_000_000})
+	l.push("d-big", big)
+	l.published(big)
+}
+
+// A delivery labd took and had not fetched when it stopped is fetched at
+// its next start.
+func TestADeliveryTakenBeforeARestartIsFetchedAfterIt(t *testing.T) {
+	l := newDocsLab(t, nil)
+	a := l.commit("")
+	release := l.gh.HoldTarballs()
+	l.push("d-a", a)
+	l.restart()
+	release()
+	l.published(a)
+	if !strings.Contains(l.logs.String(), "taken before labd's restart") {
+		t.Errorf("labd does not say the delivery came before its restart:\n%s", l.logs.String())
+	}
+}
+
+// A current that leads to no set leaves what is published unknown, and
+// nothing is published over it.
+func TestNothingIsPublishedOverACurrentThatIsNoSet(t *testing.T) {
+	l := newDocsLab(t, nil)
+	if err := os.Symlink("../elsewhere", filepath.Join(l.dir, "current")); err != nil {
+		t.Fatal(err)
+	}
+	a := l.commit("")
+	l.push("d-a", a)
+	l.said("docs: " + a + " is not fetched: what is published cannot be told")
+	if target, _ := os.Readlink(filepath.Join(l.dir, "current")); target != "../elsewhere" || len(l.gh.Fetched()) != 0 {
+		t.Errorf("current leads to %q; fetched %v", target, l.gh.Fetched())
+	}
 }
 
 // The last five sets are kept, current among them, and the older go.
