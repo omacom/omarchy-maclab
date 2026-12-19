@@ -21,23 +21,35 @@ func sha(text string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// edgeMini is a mini with a Deployed route file and labd's socket.
+// edgeMini is a mini with a Deployed route file and labd's socket for the
+// tunnel. It is not set up for the web: nothing of /var/lab-web is there.
 func edgeMini(t *testing.T) *mini {
 	t.Helper()
 	m := newMini(t)
 	write(t, m.path("usr/local/lab/current/deploy/cloudflared.yml"), read(t, filepath.Join(repo(t), "deploy", "cloudflared.yml")), 0o644)
-	if err := os.MkdirAll(m.path("var/lab/run"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	ln, err := net.Listen("unix", m.path("var/lab/run/labd.sock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { ln.Close() })
-	if err := os.Chmod(m.path("var/lab/run/labd.sock"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	m.socket("var/lab/run/labd.sock", 0o600, -1)
 	return m
+}
+
+// socket is a listening Unix socket at path with mode, in the group gid if
+// one is given, as labd leaves one of its own.
+func (m *mini) socket(path string, mode os.FileMode, gid int) {
+	m.t.Helper()
+	at := m.path(path)
+	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+		m.t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", at)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	m.t.Cleanup(func() { ln.Close() })
+	if err := os.Chown(at, -1, gid); err != nil {
+		m.t.Fatal(err)
+	}
+	if err := os.Chmod(at, mode); err != nil {
+		m.t.Fatal(err)
+	}
 }
 
 const listening = "labd 10 lab 7u IPv4 0x1 0t0 TCP 127.0.0.1:7770 (LISTEN)\n" +
@@ -49,7 +61,7 @@ const listening = "labd 10 lab 7u IPv4 0x1 0t0 TCP 127.0.0.1:7770 (LISTEN)\n" +
 func TestEdgeFactsSaysWhereTheTunnelLeadsAndWhoListens(t *testing.T) {
 	m := edgeMini(t)
 	m.set("lsof.-sTCP:LISTEN", listening)
-	want := "tunnel_origin=socket\nsocket=ok\nlab_listeners=3\nbeyond_loopback=0\nbeyond_loopback_ports=\n"
+	want := "tunnel_origin=socket\ntunnel_socket=ok\nweb_socket=none\nlab_listeners=3\nbeyond_loopback=0\nbeyond_loopback_ports=\n"
 	if out := m.ok("edge-facts", "origin"); out != want {
 		t.Errorf("origin said:\n%swant:\n%s", out, want)
 	}
@@ -68,12 +80,89 @@ func TestEdgeFactsSaysWhereTheTunnelLeadsAndWhoListens(t *testing.T) {
 	if err := os.Chmod(m.path("var/lab/run/labd.sock"), 0o666); err != nil {
 		t.Fatal(err)
 	}
-	if out := m.ok("edge-facts", "origin"); !strings.Contains(out, "tunnel_origin=other\nsocket=open\n") {
+	if out := m.ok("edge-facts", "origin"); !strings.Contains(out, "tunnel_origin=other\ntunnel_socket=open\n") {
 		t.Errorf("with a route to a port and an open socket it said:\n%s", out)
 	}
 	os.Remove(m.path("var/lab/run/labd.sock"))
-	if out := m.ok("edge-facts", "origin"); !strings.Contains(out, "socket=missing\n") {
+	if out := m.ok("edge-facts", "origin"); !strings.Contains(out, "tunnel_socket=missing\n") {
 		t.Errorf("with no socket it said:\n%s", out)
+	}
+}
+
+// labd's sockets are told apart by name, each by its own rule: the tunnel's
+// is the lab account's alone, and the web's is the lab account's and the
+// web's group's. A socket is no TCP port, so the count of listeners is the
+// same with the web's socket as without it.
+func TestEdgeFactsNamesLabdsSocketForTheWeb(t *testing.T) {
+	m := edgeMini(t)
+	name, web, distinct := webGroup(t)
+	m.env = append(m.env, "LAB_WEB_GROUP="+name)
+	m.set("lsof.-sTCP:LISTEN", listening)
+	const at = "var/lab-web/run/labd.sock"
+	said := func(want, when string) {
+		t.Helper()
+		want = "tunnel_origin=socket\ntunnel_socket=ok\nweb_socket=" + want + "\nlab_listeners=3\nbeyond_loopback=0\nbeyond_loopback_ports=\n"
+		if out := m.ok("edge-facts", "origin"); out != want {
+			t.Errorf("%s, origin said:\n%swant:\n%s", when, out, want)
+		}
+	}
+
+	said("none", "on a mini that is not set up for the web")
+
+	// Set up for the web, and labd has not opened its socket there.
+	if err := os.MkdirAll(m.path("var/lab-web/run"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	said("missing", "with the web's folder and no socket in it")
+
+	// As labd makes it: its own account's and the web's group's.
+	m.socket(at, 0o660, web)
+	said("ok", "with labd's socket for the web as labd makes it")
+
+	// Anyone else who may open it could name any caller's address to labd.
+	for _, mode := range []os.FileMode{0o666, 0o662, 0o664} {
+		if err := os.Chmod(m.path(at), mode); err != nil {
+			t.Fatal(err)
+		}
+		said("open", "with a socket for the web at "+mode.String())
+	}
+	if distinct {
+		if err := os.Chown(m.path(at), -1, os.Getgid()); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(m.path(at), 0o660); err != nil {
+			t.Fatal(err)
+		}
+		said("open", "with a socket for the web that another group opens")
+		if err := os.Chown(m.path(at), -1, web); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// One the web cannot open is no use to it.
+	if err := os.Chmod(m.path(at), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	said("closed", "with a socket for the web that only the lab account opens")
+}
+
+// The tunnel leads to labd's socket for the tunnel and to no other of
+// labd's: on its socket for the web labd believes the address the caller
+// names, so a route to it would let anyone on the internet name one.
+func TestEdgeFactsRefusesARouteToLabdsSocketForTheWeb(t *testing.T) {
+	m := edgeMini(t)
+	_, web, _ := webGroup(t)
+	m.set("lsof.-sTCP:LISTEN", listening)
+	m.socket("var/lab-web/run/labd.sock", 0o660, web)
+	routes := m.path("usr/local/lab/current/deploy/cloudflared.yml")
+	led := strings.Replace(read(t, routes), "unix:/var/lab/run/labd.sock", "unix:/var/lab-web/run/labd.sock", 1)
+	if led == read(t, routes) {
+		t.Fatal("the route file names labd's socket otherwise now")
+	}
+	write(t, routes, led, 0o644)
+
+	if out := m.ok("edge-facts", "origin"); !strings.Contains(out, "tunnel_origin=other\n") {
+		t.Errorf("with a route to labd's socket for the web it said:\n%s", out)
 	}
 }
 

@@ -6,12 +6,23 @@
 #   sudo scripts/mini/edge-facts origin
 #   sudo scripts/mini/edge-facts callers PATH [FORGED [SHA256]]
 #
-# origin: where the tunnel leads and who listens.
+# origin: where the tunnel leads and who listens. labd's Unix sockets are
+# told apart by name.
 #
 #   tunnel_origin=socket|other  every name of the Deployed route file leads
-#                               to labd's Unix socket, and the rest to 404
-#   socket=ok|missing|open      the socket is there, the lab account's, and
-#                               nobody else's to open
+#                               to labd's socket for the tunnel, and the
+#                               rest to 404
+#   tunnel_socket=ok|missing|open
+#                               labd's socket for the tunnel is there, the
+#                               lab account's, and nobody else's to open
+#   web_socket=none|ok|missing|open|closed
+#                               labd's socket for the web. none: the mini is
+#                               not set up for the web, so labd opens none.
+#                               ok: it is there, the lab account's, and its
+#                               group, the web's, may open it and nobody
+#                               else. missing: its folder is there and it is
+#                               not. closed: the web may not open it. open:
+#                               anything else
 #   lab_listeners=N             TCP ports the lab's own daemons listen on
 #   beyond_loopback=N           how many of those are open beyond this machine
 #   beyond_loopback_ports=...   which, as daemon:port
@@ -34,7 +45,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/mini/lib.sh
 . "$here/lib.sh"
 
-usage() { sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 # The lab's daemons as lsof names them: everything the lab account runs,
 # and the two that run as root and listen.
@@ -60,11 +71,23 @@ origin() {
   # shellcheck disable=SC2012
   others="$(ls -ld "$LABD_SOCKET" 2>/dev/null | cut -c5-10 || true)"
   if [[ ! -S $LABD_SOCKET ]]; then
-    echo "socket=missing"
+    echo "tunnel_socket=missing"
   elif [[ "$(owner_of "$LABD_SOCKET")" == "$LAB_OWNER" && $others == "------" ]]; then
-    echo "socket=ok"
+    echo "tunnel_socket=ok"
   else
-    echo "socket=open"
+    echo "tunnel_socket=open"
+  fi
+
+  if [[ ! -d ${WEB_LABD_SOCKET%/*} ]]; then
+    echo "web_socket=none"
+  elif [[ ! -S $WEB_LABD_SOCKET ]]; then
+    echo "web_socket=missing"
+  else
+    case "$(looks "$WEB_LABD_SOCKET")" in
+      "srw-rw---- $LAB_OWNER:$WEB_GROUP") echo "web_socket=ok" ;;
+      "srw------- $LAB_OWNER:"*) echo "web_socket=closed" ;;
+      *) echo "web_socket=open" ;;
+    esac
   fi
 
   listening="$(sys lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null | awk 'NR > 1 { print $1, $3, $9 }' | sort -u || true)"

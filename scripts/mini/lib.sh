@@ -57,14 +57,20 @@ ROOT_OWNER=root
 ROOT_GROUP=wheel
 LAB_OWNER=lab
 LAB_GROUP=lab
+# The account and group the lab's web runs as, once the mini is set up for
+# the web (setup --web).
+WEB_OWNER=_labweb
+WEB_GROUP=_labweb
 AS_LAB=(sudo -n -u "$LAB_OWNER" --)
 
 # The tests stand a folder in for / (LAB_SYSROOT) and the account running
-# them in for root and lab. sudo drops the variable, and without it the
+# them in for root, lab and the web's account; another group of that account
+# may stand in for the web's. sudo drops the variable, and without it the
 # scripts run only what macOS itself put on the machine.
 SYSROOT="${LAB_SYSROOT:-}"
 if [[ -n $SYSROOT ]]; then
   ROOT_OWNER="$(id -un)" ROOT_GROUP="$(id -gn)" LAB_OWNER="$(id -un)" LAB_GROUP="$(id -gn)"
+  WEB_OWNER="$(id -un)" WEB_GROUP="${LAB_WEB_GROUP:-$(id -gn)}"
   AS_LAB=("${LAB_AS_LAB:-env}")
   LABD_LISTEN="${LAB_LOOPBACK:-$LABD_LISTEN}"
   OOBD_LISTEN="${LAB_OOBD_LOOPBACK:-$OOBD_LISTEN}"
@@ -98,6 +104,13 @@ LABD_SOCKET="$LAB_HOME/run/labd.sock"
 # "Agents" (scripts/mini/notify). It is not the tunnel's.
 OPS_SOCKET="$LAB_HOME/run/ops.sock"
 LABD_LOG="$LAB_HOME/log/labd.log"
+# What labd and the lab's web share, outside /var/lab, which stays closed to
+# the web: root's own folder, and in it one folder for each thing shared,
+# each with the one group that may enter it. labd's socket for the web is
+# made by labd, in a folder that is there only once the mini is set up for
+# the web.
+LAB_WEB="$SYSROOT/var/lab-web"
+WEB_LABD_SOCKET="$LAB_WEB/run/labd.sock"
 LABD_OOBD_TOKEN="$LAB_HOME/secrets/oobd.token"
 # The tunnel's credential, as cloudflared reads it with --token-file.
 TUNNEL_TOKEN="$LAB_HOME/secrets/cloudflared.token"

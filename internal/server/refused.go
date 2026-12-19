@@ -7,7 +7,8 @@ package server
 // get 429 for refusedFor, and "Agents" is told once. A valid credential is
 // never counted and never refused, so it always passes.
 //
-// The address is the one the edge names on the tunnel's socket (see
+// The address is the one the edge names on the tunnel's socket, and on the
+// web's socket the one the web names: the browser's, not the web's own (see
 // callerAddr). A caller at the loopback port is on the mini itself and is
 // not counted. A request that carries no credential is refused without
 // being counted, and so is a browser's cookie labd no longer knows: that
@@ -134,10 +135,14 @@ func (l *refusals) isOver(addr string, now time.Time) bool {
 	return a != nil && a.over(now)
 }
 
+// counts reports whether a refusal of r is counted: on the two sockets,
+// never at the loopback port.
+func counts(r *http.Request) bool { return viaTunnel(r) || viaWeb(r) }
+
 // networkRefused reports whether r's network is already rate-limited without
 // consuming an extra strike, answering 429 when so.
 func (s *Server) networkRefused(w http.ResponseWriter, r *http.Request) bool {
-	if !viaTunnel(r) {
+	if !counts(r) {
 		return false
 	}
 	if s.refusals.isOver(callerAddr(r), s.now()) {
@@ -151,7 +156,7 @@ func (s *Server) networkRefused(w http.ResponseWriter, r *http.Request) bool {
 // admit, and reports whether its address is past the limit: it has then
 // answered 429.
 func (s *Server) tooManyRefused(w http.ResponseWriter, r *http.Request) bool {
-	if !viaTunnel(r) {
+	if !counts(r) {
 		return false
 	}
 	if c, ok := r.Context().Value(callKey{}).(*call); ok {
