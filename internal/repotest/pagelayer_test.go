@@ -34,7 +34,7 @@ func TestWhatOutlivesThePageLayerTakesNothingFromIt(t *testing.T) {
 		}
 		return ""
 	}
-	for _, dir := range []string{"internal/roles", "internal/terms"} {
+	for _, dir := range []string{"internal/roles", "internal/terms", "internal/linkpages"} {
 		if packages[dir] == nil {
 			t.Errorf("%s is missing", dir)
 		} else if through := reaches(dir, map[string]bool{}); through != "" {

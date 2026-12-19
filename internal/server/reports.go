@@ -4,7 +4,8 @@ package server
 // answered with, which work as the old site's did with only the host
 // changed. /reports/<public_id> is the report's page;
 // /reports/<public_id>/deletion?token=<secret> opens a confirmation, and the
-// report is deleted only when that is sent.
+// report is deleted only when that is sent. The confirmation and what
+// follows it are labd's own pages (internal/linkpages), not the page layer's.
 
 import (
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/omacom/omarchy-maclab/catalogue"
+	"github.com/omacom/omarchy-maclab/internal/linkpages"
 	"github.com/omacom/omarchy-maclab/internal/reports"
 	"github.com/omacom/omarchy-maclab/internal/web"
 )
@@ -87,6 +89,9 @@ func (s *Server) deletionAsked(w http.ResponseWriter, r *http.Request, token str
 	return report
 }
 
+// hReportDeletion is what a deletion link opens: a question, on a page of
+// labd's own (internal/linkpages). Its form goes to the deletion address
+// itself, without the query that names the secret.
 func (s *Server) hReportDeletion(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("token")
 	report := s.deletionAsked(w, r, token)
@@ -94,22 +99,47 @@ func (s *Server) hReportDeletion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	model, _ := member(report.Document(), "machine", "model").(string)
-	s.render(w, r, "reports/deletion", web.Page{Title: "Delete report", Nav: "reports", Public: true,
-		Data: struct{ Model, Uploaded, Action, Token, CSRF string }{
-			model, uploadedAt(report), s.basePath() + "/reports/" + report.PublicID, token, CSRFToken(r)}})
+	if err := linkpages.Ask(w, linkpages.Deletion{Home: s.basePath() + "/", Action: s.basePath() + "/reports/" + report.PublicID + "/deletion",
+		Model: model, Uploaded: uploadedAt(report), Token: token, CSRF: CSRFToken(r)}); err != nil {
+		s.pageFailed(w, err)
+	}
 }
 
 // hReportDelete is the confirmation, sent: the form of the deletion page,
 // which carries the link's secret in its body.
 func (s *Server) hReportDelete(w http.ResponseWriter, r *http.Request) {
-	// Anyone may send this form: it must come whole soon, as a signed-in
-	// browser's must.
-	readBodyBy(w, r.Context(), time.Now().Add(formWait))
-	r.Body = http.MaxBytesReader(w, r.Body, formMax)
-	if err := r.ParseForm(); err != nil || r.PostForm.Get("_method") != "delete" {
+	if !confirmationRead(w, r) {
 		http.NotFound(w, r)
 		return
 	}
+	s.deleteByLink(w, r)
+}
+
+// hReportDeleteOldWay is the confirmation as the deletion page sent it
+// before, and the old site's did: to the report's own address, saying
+// _method=delete. A page opened or saved then still sends it so, until the
+// lab's web takes the report's address and only the deletion address
+// reaches labd.
+func (s *Server) hReportDeleteOldWay(w http.ResponseWriter, r *http.Request) {
+	if !confirmationRead(w, r) || r.PostForm.Get("_method") != "delete" {
+		http.NotFound(w, r)
+		return
+	}
+	s.deleteByLink(w, r)
+}
+
+// confirmationRead reads the form into r.PostForm and reports whether it
+// could. Anyone may send this form: it must come whole soon, as a signed-in
+// browser's must.
+func confirmationRead(w http.ResponseWriter, r *http.Request) bool {
+	readBodyBy(w, r.Context(), time.Now().Add(formWait))
+	r.Body = http.MaxBytesReader(w, r.Body, formMax)
+	return r.ParseForm() == nil
+}
+
+// deleteByLink deletes the report r names when the form it sent carries the
+// secret of that report's deletion link, in its body and nowhere else.
+func (s *Server) deleteByLink(w http.ResponseWriter, r *http.Request) {
 	token := r.PostForm.Get("token")
 	report := s.deletionAsked(w, r, token)
 	if report == nil {
@@ -123,7 +153,9 @@ func (s *Server) hReportDelete(w http.ResponseWriter, r *http.Request) {
 	default:
 		// The link is the credential: whoever sent it is not asked who they are.
 		s.reportDeleted(report, "whoever holds its deletion link", 0)
-		s.render(w, r, "reports/deleted", web.Page{Title: "Report deleted", Nav: "reports", Public: true})
+		if err := linkpages.Deleted(w, s.basePath()+"/"); err != nil {
+			s.pageFailed(w, err)
+		}
 	}
 }
 

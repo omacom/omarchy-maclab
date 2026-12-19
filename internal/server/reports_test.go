@@ -411,17 +411,16 @@ func TestTheDeletionLinkAsksBeforeDeleting(t *testing.T) {
 		"<h1>Delete this report?</h1>",
 		"This permanently removes the Apple MacBook Pro (16-inch, M2 Max, 2023) report uploaded ",
 		"It can't be undone.",
-		`<form method="post" action="/reports/` + got.ID + `">`,
-		`<input type="hidden" name="_method" value="delete">`,
+		`<form method="post" action="` + report + `/deletion">`,
 		`<input type="hidden" name="token" value="` + token + `">`,
-		`<button type="submit" class="button button-danger">Delete report</button>`,
+		`<button type="submit">Delete report</button>`,
 		`<meta name="referrer" content="no-referrer">`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the confirmation lacks %q:\n%s", want, page)
 		}
 	}
-	if strings.Contains(page, "csrf_token") || strings.Count(page, token) != 1 || strings.Contains(page, "token=") {
+	if strings.Contains(page, "csrf_token") || strings.Contains(page, "_method") || strings.Count(page, token) != 1 || strings.Contains(page, "token=") {
 		t.Errorf("the confirmation of a signed-out visitor carries a token of its own, or the link's secret outside its form:\n%s", page)
 	}
 	if l.stored() != 2 {
@@ -446,8 +445,9 @@ func TestTheDeletionLinkAsksBeforeDeleting(t *testing.T) {
 		}
 		return hdr
 	}
-	// What does not delete: a wrong secret, none, another report's, the
-	// form without its method, the secret in the address, another site's page.
+	// What does not delete, sent the old way, to the report's own address: a
+	// wrong secret, none, another report's, the form without its method, the
+	// secret in the address, another site's page.
 	for name, c := range map[string]struct {
 		method, target, body string
 		hdr                  []string
@@ -463,7 +463,6 @@ func TestTheDeletionLinkAsksBeforeDeleting(t *testing.T) {
 		"the secret in the address":                  {"POST", report + "?_method=delete&token=" + token, "", urlencoded, 404},
 		"the form with its secret in the address":    {"POST", report + "?token=" + token, form("_method", "delete"), urlencoded, 404},
 		"a DELETE with the secret":                   {"DELETE", report + "?token=" + token, "", nil, 405},
-		"a POST to the link itself":                  {"POST", link, form("_method", "delete", "token", token), urlencoded, 405},
 		"another site's page":                        {"POST", report, form("_method", "delete", "token", token), []string{"Content-Type", "application/x-www-form-urlencoded", "Origin", "https://evil.example"}, 403},
 		"another site's page, no Origin":             {"POST", report, form("_method", "delete", "token", token), []string{"Content-Type", "application/x-www-form-urlencoded", "Sec-Fetch-Site", "cross-site"}, 403},
 		"another site's page that sends no referrer": {"POST", report, form("_method", "delete", "token", token), noReferrer("cross-site"), 403},
@@ -479,7 +478,7 @@ func TestTheDeletionLinkAsksBeforeDeleting(t *testing.T) {
 		}
 	}
 
-	w := l.do("POST", report, form("_method", "delete", "token", token), noReferrer("same-origin")...)
+	w := l.do("POST", report+"/deletion", form("token", token), noReferrer("same-origin")...)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<h1>Report deleted</h1>") || !strings.Contains(w.Body.String(), "The report and its evidence have been removed.") {
 		t.Fatalf("sending the confirmation: %d %s", w.Code, w.Body)
 	}

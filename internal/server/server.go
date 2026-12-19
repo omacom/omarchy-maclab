@@ -1091,7 +1091,8 @@ func (s *Server) routes() []route {
 		{"GET /install/lab", anyone, s.hInstallLab},
 		{"GET /reports/{id}", anyone, s.hReportPage},
 		{"GET /reports/{id}/deletion", anyone, s.hReportDeletion},
-		{"POST /reports/{id}", anyone, s.hReportDelete},
+		{"POST /reports/{id}/deletion", anyone, s.hReportDelete},
+		{"POST /reports/{id}", anyone, s.hReportDeleteOldWay},
 		// healthz answers that labd is up, to anyone: a Kubernetes probe. It
 		// says nothing else.
 		{"GET /healthz", anyone, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok\n") }},
