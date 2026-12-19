@@ -33,3 +33,9 @@ omarchy-m-test-report.json
 
 # The test tool's tarball, put beside internal/labtest only while a release's lab-linux-arm64 is built
 /internal/labtest/engine.tar.gz
+
+# The web's dependencies, and what building it leaves beside its sources
+node_modules/
+/web/.next/
+/web/next-env.d.ts
+/web/tsconfig.tsbuildinfo
