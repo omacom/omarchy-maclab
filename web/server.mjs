@@ -8,13 +8,15 @@
 // web is served under is the build's (LAB_WEB_BASE_PATH when it was built) and
 // never a setting of the server.
 //
-// Beside a socket at PATH the server keeps PATH.N, the same socket under the
-// number of its start, and leaves it there when it stops: see listenOnSocket.
+// Beside a socket at PATH the server keeps a folder, PATH.turns, where the
+// same socket has a second name, the number of its start. The folder and that
+// name stay when the server stops: see listenOnSocket.
 
 import {
   chmodSync,
   linkSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -24,7 +26,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { connect, Server as NetServer } from "node:net";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 
 const usage = "usage: node server.mjs (--socket PATH | --port N)";
@@ -67,6 +69,10 @@ function unlink(path) {
 // or one of its turns. Nothing is there, or a socket that refuses a
 // connection, which a server that died left: nobody is. A socket that answers
 // is its server's; one that cannot be asked, and anything else, is left too.
+// On macOS a socket whose queue of connections not yet taken is full refuses
+// too, so a server hung that long is taken for dead by a second one started
+// on its path. The mini starts no second one: launchd runs one of each job,
+// and each job has its own path.
 async function unserved(at, path = at) {
   let there;
   try {
@@ -96,12 +102,24 @@ async function unserved(at, path = at) {
   }
 }
 
-// The turns taken on a path, lowest first: turn 3 is the socket at PATH.3.
-function turns(path) {
-  const start = `${basename(path)}.`;
-  return readdirSync(dirname(path))
-    .filter((name) => name.startsWith(start) && /^[1-9][0-9]*$/.test(name.slice(start.length)))
-    .map((name) => Number(name.slice(start.length)))
+// The folder of the turns taken on a path, which the first server on it
+// makes, for its owner alone. Only the servers on the path write in it.
+function turnsOf(path) {
+  const folder = `${path}.turns`;
+  try {
+    mkdirSync(folder, { mode: 0o700 });
+  } catch (err) {
+    if (err.code !== "EEXIST") throw err;
+    if (!look(folder).isDirectory()) throw new Error(`${folder}: something that is not a folder is there`);
+  }
+  return folder;
+}
+
+// The turns taken, lowest first: turn 3 is the socket at PATH.turns/3.
+function turns(folder) {
+  return readdirSync(folder)
+    .filter((name) => /^[1-9][0-9]*$/.test(name))
+    .map(Number)
     .sort((a, b) => a - b);
 }
 
@@ -122,18 +140,20 @@ function listen(server, ...at) {
 // at that moment gets it too.
 //
 // Of the servers started on one path, one has it at a time. A start is a
-// turn: the socket gets a second name, PATH.N, with N one more than the last
-// turn. Only one server can make a name, and a server makes its own only
+// turn: the socket gets a second name, PATH.turns/N, with N one more than the
+// last turn. Only one server can make a name, and a server makes its own only
 // when the last turn's socket refuses a connection: a server that lives is
 // never followed. The server whose turn is the last then takes the path, and
 // one that finds a later turn taken gives its own up. So two servers that
 // find the same dead socket cannot both replace it, and neither replaces a
 // living server's. The last turn's name stays when its server ends, so that
-// no turn is taken twice.
+// no turn is taken twice. Nothing outside the folder of turns is touched but
+// the path.
 //
 // Resolves with what tells this server's socket from any other.
 async function listenOnSocket(server, path) {
   await unserved(path);
+  const folder = turnsOf(path);
   const born = mkdtempSync(join(dirname(path), ".s"));
   const first = join(born, "s");
   try {
@@ -141,9 +161,9 @@ async function listenOnSocket(server, path) {
     chmodSync(first, 0o660);
     const made = look(first);
 
-    const last = turns(path).at(-1) ?? 0;
-    if (last) await unserved(`${path}.${last}`, path);
-    const turn = `${path}.${last + 1}`;
+    const last = turns(folder).at(-1) ?? 0;
+    if (last) await unserved(join(folder, String(last)), path);
+    const turn = join(folder, String(last + 1));
     try {
       linkSync(first, turn);
     } catch (err) {
@@ -151,13 +171,13 @@ async function listenOnSocket(server, path) {
       throw err;
     }
     // A server that was slow to take its turn finds a later one taken.
-    const taken = turns(path);
+    const taken = turns(folder);
     if (taken.at(-1) !== last + 1) {
       unlink(turn);
       throw new Error(`${path}: another server is serving on it`);
     }
     renameSync(first, path);
-    for (const earlier of taken.slice(0, -1)) unlink(`${path}.${earlier}`);
+    for (const earlier of taken.slice(0, -1)) unlink(join(folder, String(earlier)));
     return made;
   } finally {
     unlink(first);
@@ -228,13 +248,8 @@ try {
   server.keepAliveTimeout = 120_000;
 
   let socket;
-  if (typeof where === "string") {
-    socket = await listenOnSocket(server, where);
-    console.log(`web: listening on ${where}`);
-  } else {
-    await listen(server, where, "127.0.0.1");
-    console.log(`web: listening on http://127.0.0.1:${server.address().port}`);
-  }
+  if (typeof where === "string") socket = await listenOnSocket(server, where);
+  else await listen(server, where, "127.0.0.1");
   server.on("error", (err) => fail(err.message));
 
   // A stop takes no new connection and ends once every answer on its way is
@@ -253,6 +268,9 @@ try {
       setTimeout(() => fail("stopped with connections still open"), 5000);
     });
   }
+  // Said only once a signal stops the server as above rather than killing
+  // it, so that whoever reads it may stop the server at once.
+  console.log(`web: listening on ${socket ? where : `http://127.0.0.1:${server.address().port}`}`);
 } catch (err) {
   fail(err.message);
 }

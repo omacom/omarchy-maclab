@@ -102,6 +102,24 @@ function forTest(server: Running) {
 
 const serveForTest = (...args: string[]) => forTest(serve(...args));
 
+// The status of a server on the socket at `at` that is stopped the moment it
+// says it listens: by the handler that reads it, with nothing in between.
+async function stoppedAtOnce(at: string) {
+  const child = spawn(process.execPath, ["server.mjs", "--socket", at], {
+    cwd: web,
+    env: environment(),
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  onTestFinished(() => void child.kill("SIGKILL"));
+  let said = "";
+  child.stdout?.on("data", (data: Buffer) => {
+    said += data;
+    if (!child.killed && said.includes("listening on")) child.kill("SIGTERM");
+  });
+  const [status] = (await once(child, "close")) as [number | null];
+  return status;
+}
+
 // The status a server ended with, or where it listens if it started after all.
 const endedOrListening = (server: Running) => Promise.race([server.ended, server.listening.catch(() => server.ended)]);
 
@@ -436,9 +454,13 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     }
   });
 
-  test("makes its socket for its owner and its group alone, and leaves beside it only its turn", () => {
-    expect(Number(lstatSync(socket, { bigint: true }).mode & 0o777n)).toBe(0o660);
-    expect(readdirSync(dir).sort()).toEqual(["web.sock", "web.sock.1"]);
+  test("makes its socket for its owner and its group alone, and beside it only the folder of its turns", () => {
+    const made = lstatSync(socket, { bigint: true });
+    expect(Number(made.mode & 0o777n)).toBe(0o660);
+    expect(readdirSync(dir).sort()).toEqual(["web.sock", "web.sock.turns"]);
+    expect(statSync(`${socket}.turns`).mode & 0o777).toBe(0o700);
+    expect(readdirSync(`${socket}.turns`)).toEqual(["1"]);
+    expect(lstatSync(join(`${socket}.turns`, "1"), { bigint: true }).ino).toBe(made.ino);
   });
 
   test("keeps an idle connection longer than the tunnel does", () => {
@@ -480,7 +502,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     const playing = createServer().listen(join(dir, "playing"));
     onTestFinished(() => void playing.close());
     await once(playing, "listening");
-    linkSync(join(dir, "playing"), `${at}.2`);
+    linkSync(join(dir, "playing"), join(`${at}.turns`, "2"));
 
     const late = serveForTest("--socket", at);
     expect(await endedOrListening(late)).toBe(1);
@@ -490,18 +512,40 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
 
   test("takes the turn after the last one, however that server ended", async () => {
     const at = join(dir, "again.sock");
-    const there = () => readdirSync(dir).filter((name) => name.startsWith("again.sock")).sort();
+    const taken = () => readdirSync(`${at}.turns`);
     const first = serveForTest("--socket", at);
     await first.listening;
-    expect(there()).toEqual(["again.sock", "again.sock.1"]);
+    expect(taken()).toEqual(["1"]);
     expect(await first.stop()).toBe(0);
+    expect(existsSync(at)).toBe(false);
     // The last turn's name stays, so that the next one is new.
-    expect(there()).toEqual(["again.sock.1"]);
+    expect(taken()).toEqual(["1"]);
 
     const second = serveForTest("--socket", at);
     await second.listening;
-    expect(there()).toEqual(["again.sock", "again.sock.2"]);
+    expect(taken()).toEqual(["2"]);
     expect((await get(at, "/")).status).toBe(200);
+  });
+
+  test("leaves what is beside its path, whatever its name", async () => {
+    const at = join(dir, "beside.sock");
+    // Servers before it took turns 1 to 3.
+    for (let turn = 1; turn <= 3; turn++) {
+      const before = serveForTest("--socket", at);
+      await before.listening;
+      expect(await before.stop()).toBe(0);
+    }
+    // A file, and a socket another program serves on, named as turns.
+    writeFileSync(`${at}.1`, "kept");
+    const other = createServer().listen(`${at}.2`);
+    onTestFinished(() => void other.close());
+    await once(other, "listening");
+    const its = lstatSync(`${at}.2`, { bigint: true }).ino;
+
+    const next = serveForTest("--socket", at);
+    await next.listening;
+    expect(readFileSync(`${at}.1`, "utf8")).toBe("kept");
+    expect(lstatSync(`${at}.2`, { bigint: true }).ino).toBe(its);
   });
 
   test("leaves at its stop a socket that is no longer its own", async () => {
@@ -525,6 +569,17 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     expect(await endedOrListening(refused)).toBe(1);
     expect(refused.said()).toContain("something that is not a socket is there");
     expect(readFileSync(at, "utf8")).toBe("kept");
+  });
+
+  test("leaves where its turns go what is not a folder", async () => {
+    const at = join(dir, "noted.sock");
+    writeFileSync(`${at}.turns`, "kept");
+
+    const refused = serveForTest("--socket", at);
+    expect(await endedOrListening(refused)).toBe(1);
+    expect(refused.said()).toContain("something that is not a folder is there");
+    expect(readFileSync(`${at}.turns`, "utf8")).toBe("kept");
+    expect(existsSync(at)).toBe(false);
   });
 
   test("leaves a socket it cannot tell is dead", async ({ skip }) => {
@@ -600,6 +655,11 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     expect(busy.said()).toContain("stopped with connections still open");
     expect(took).toBeGreaterThan(4900);
     expect(took).toBeLessThan(9000);
+  });
+
+  test("stops, and is not killed, when stopped the moment it says it listens", async () => {
+    const at = join(dir, "quick.sock");
+    for (let round = 1; round <= 10; round++) expect(await stoppedAtOnce(at), `round ${round}`).toBe(0);
   });
 
   test("does not wait at a stop for a request whose answer is given", async () => {
