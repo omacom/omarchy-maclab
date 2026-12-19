@@ -255,18 +255,18 @@ func TestLabdsLaunchDaemon(t *testing.T) {
 		"--listen":     shell(t, "LABD_LISTEN"),
 		"--socket":     "/var/lab/run/labd.sock",
 		"--web-socket": "/var/lab-web/run/labd.sock",
-		// The web's public keys, which its set-up puts there: until then
-		// labd takes no Web pass.
-		"--web-pass-keys": "/var/lab/secrets/web-pass.pub",
-		"--data":          "/var/lab/data",
-		"--public-url":    "https://" + shell(t, "LAB_HOST"),
-		"--alias":         "maclab.omarchy.org",
-		"--sign-in":       "/var/lab/secrets",
+		"--data":       "/var/lab/data",
+		"--public-url": "https://" + shell(t, "LAB_HOST"),
+		"--alias":      "maclab.omarchy.org",
+		"--sign-in":    "/var/lab/secrets",
 		// labd's copy of the Out-of-band controller's token is the lab
 		// account's own file, and the controller is on this machine.
 		"--oobd":            "http://" + shell(t, "OOBD_LISTEN"),
 		"--oobd-token-file": "/var/lab/secrets/oobd.token",
 		"--machine-id-key":  "/var/lab/secrets/machine-id-key",
+		// The web's public keys, which its set-up puts there: until then
+		// labd takes no Web pass.
+		"--web-pass-keys": "/var/lab/secrets/web-pass.pub",
 	} {
 		if got, ok := flags[flag]; !ok || got != want {
 			t.Errorf("%s is %q, want %q", flag, got, want)

@@ -30,20 +30,20 @@ const (
 
 // callerLine is one request in the caller log.
 type callerLine struct {
-	Time time.Time `json:"time"`
-	Addr string    `json:"addr"`
-	Who  string    `json:"who,omitempty"` // mac:<name>, person:<name> or builder[:<name>]
-	// Session is the web's session a Web pass named (webpass.go).
-	Session string `json:"session,omitempty"`
-	Ray     string `json:"ray,omitempty"`
-	Method  string `json:"method"`
-	Path    string `json:"path"`
-	Status  int    `json:"status"`
-	Millis  int64  `json:"ms"`
-	Agent   string `json:"agent,omitempty"` // the caller's User-Agent
+	Time   time.Time `json:"time"`
+	Addr   string    `json:"addr"`
+	Who    string    `json:"who,omitempty"` // mac:<name>, person:<name> or builder[:<name>]
+	Ray    string    `json:"ray,omitempty"`
+	Method string    `json:"method"`
+	Path   string    `json:"path"`
+	Status int       `json:"status"`
+	Millis int64     `json:"ms"`
+	Agent  string    `json:"agent,omitempty"` // the caller's User-Agent
 	// Refused marks a request whose credential labd did not admit, which
 	// the limiter counted against Addr (refused.go).
 	Refused bool `json:"refused,omitempty"`
+	// Session is the web's session a Web pass named (webpass.go).
+	Session string `json:"session,omitempty"`
 }
 
 // callerLog writes the lines to one file for each UTC day under dir. Once

@@ -228,20 +228,18 @@ type Server struct {
 	// drain holds queued jobs back before a Deploy or a Maintenance run.
 	drain drain
 
-	mu          sync.Mutex
-	devs        map[string]*dev // by name
-	cancels     map[string]context.CancelFunc
-	cancelWhy   map[string]string // why a job in cancels was canceled, when whoever did said
-	inFlight    jobsInFlight      // under jobMu; see forgetting.go
-	hub         hub
-	builds      *buildMgr
-	notifyHooks []func(Notification)
-	conns       maintainerConns
-	bconns      maintainerConns // named builders' open requests, by generation
-	serialMu    sync.Mutex
-	callers     *callerLog
-	// passes are the web's keys and the Web passes used (webpass.go).
-	passes       *webPasses
+	mu           sync.Mutex
+	devs         map[string]*dev // by name
+	cancels      map[string]context.CancelFunc
+	cancelWhy    map[string]string // why a job in cancels was canceled, when whoever did said
+	inFlight     jobsInFlight      // under jobMu; see forgetting.go
+	hub          hub
+	builds       *buildMgr
+	notifyHooks  []func(Notification)
+	conns        maintainerConns
+	bconns       maintainerConns // named builders' open requests, by generation
+	serialMu     sync.Mutex
+	callers      *callerLog
 	signIns      signInStates
 	labSignIns   labSignIns
 	lendSessions lendSessions
@@ -319,6 +317,8 @@ type Server struct {
 	execRecorded func()
 	// asked, which only a test sets, hears each question put to may.
 	asked atomic.Pointer[func(who actor, v *dev, a act)]
+	// passes are the web's keys and the Web passes used (webpass.go).
+	passes *webPasses
 
 	// bg tracks Server's background goroutines so Wait can drain them once
 	// ctx is cancelled.
