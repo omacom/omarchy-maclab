@@ -14,12 +14,13 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 t="$(mktemp -d)"
 report_url=""
 deletion_url=""
-# confirm FILE: send the deletion page's form as a browser does. The page
-# sends no referrer, so the form's Origin is null and Sec-Fetch-Site says
-# whose page it is.
+# confirm FILE: send the deletion page's form as a browser does: to the
+# link's own address, the link's secret in the body. The page sends no
+# referrer, so the form's Origin is null and Sec-Fetch-Site says whose page
+# it is.
 confirm() {
-  curl -fsS -o "$1" -X POST "$report_url" -H "Origin: null" -H "Sec-Fetch-Site: same-origin" \
-    --data-urlencode "_method=delete" --data-urlencode "token=${deletion_url##*token=}"
+  curl -fsS -o "$1" -X POST "${deletion_url%%\?*}" -H "Origin: null" -H "Sec-Fetch-Site: same-origin" \
+    --data-urlencode "token=${deletion_url##*token=}"
 }
 # However this run ends, the report it uploaded does not stay on the lab.
 leave() {

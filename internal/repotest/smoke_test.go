@@ -104,8 +104,9 @@ func confirmations(curls []string) (sent []string) {
 }
 
 // The smoke test sends the confirmation as a browser sends the page's form:
-// the page sends no referrer, so the Origin is null and Sec-Fetch-Site says
-// the form is the lab's own.
+// to the deletion address, the link's secret in the body and not in the
+// address. The page sends no referrer, so the Origin is null and
+// Sec-Fetch-Site says the form is the lab's own.
 func TestTheSmokeTestConfirmsADeletionAsABrowserDoes(t *testing.T) {
 	status, said, curls := smoke(t, "ok")
 	if status != 0 || !strings.Contains(said, "smoke ok") {
@@ -115,10 +116,13 @@ func TestTheSmokeTestConfirmsADeletionAsABrowserDoes(t *testing.T) {
 	if len(sent) != 1 {
 		t.Fatalf("confirmations sent: %q", sent)
 	}
-	for _, want := range []string{"https://lab.test/reports/abc ", "-H Origin: null", "-H Sec-Fetch-Site: same-origin", "_method=delete", "token=s3cret"} {
+	for _, want := range []string{"-X POST https://lab.test/reports/abc/deletion ", "-H Origin: null", "-H Sec-Fetch-Site: same-origin", "--data-urlencode token=s3cret "} {
 		if !strings.Contains(sent[0]+" ", want) {
 			t.Errorf("the confirmation lacks %q: %s", want, sent[0])
 		}
+	}
+	if strings.Contains(sent[0], "?") || strings.Count(sent[0], "s3cret") != 1 || strings.Contains(sent[0], "_method") {
+		t.Errorf("the confirmation carries the secret in its address, or a field the page's form has not: %s", sent[0])
 	}
 }
 
@@ -131,7 +135,7 @@ func TestAFailedSmokeTestDeletesItsReport(t *testing.T) {
 	if status == 0 || !strings.Contains(said, "FAIL: report page not reachable") {
 		t.Fatalf("the smoke test against a lab whose report page is down: exit %d\n%s", status, said)
 	}
-	if sent := confirmations(curls); len(sent) != 1 || !strings.Contains(sent[0], "token=s3cret") || !strings.Contains(sent[0], "_method=delete") {
+	if sent := confirmations(curls); len(sent) != 1 || !strings.Contains(sent[0], "--data-urlencode token=s3cret") || !strings.Contains(sent[0], "-X POST https://lab.test/reports/abc/deletion ") {
 		t.Fatalf("the failed run sent these confirmations: %q\n%s", sent, said)
 	}
 	if strings.Contains(said, link) {
