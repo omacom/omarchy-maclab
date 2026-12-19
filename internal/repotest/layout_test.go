@@ -17,6 +17,7 @@ internal/reports
 internal/web/templates
 internal/web/static
 internal/terms/terms.txt
+api/openapi.yaml
 web
 pnpm-workspace.yaml
 pnpm-lock.yaml
