@@ -6,7 +6,8 @@
 - Commit: 5c782c2885d1a950fb3232345a6fb5e30388ed25, `main`'s head when the run started.
 - When: 2026-12-19, 06:31 to 06:39 (Brisbane).
 - With: Ruby 3.4.7, Postgres 17.12, Go 1.27.1.
-- Every step of the job passed. Before the gate: Rails' own tests on the corpus the port wrote, "227 runs, 1754 assertions, 0 failures, 0 errors, 0 skips"; the port and Rails judging and counting that corpus alike; the port's pages pinning what Rails' pages pin, and its exports being Rails'; the import reading the three tables from the Postgres Rails made, then the ones the committed SQL makes.
+- The run as a whole shows red: its "Go (macos-latest)" job was cancelled. Every other job passed, and that one does not run the gate.
+- Every step of the "Rails reference" job passed. Before the gate: Rails' own tests on the corpus the port wrote, "227 runs, 1754 assertions, 0 failures, 0 errors, 0 skips"; the port and Rails judging and counting that corpus alike; the port's pages pinning what Rails' pages pin, and its exports being Rails'; the import reading the three tables from the Postgres Rails made, then the ones the committed SQL makes.
 - The gate, the job's last step, ran every part again and said:
 
 ```
