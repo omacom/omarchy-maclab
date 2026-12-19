@@ -526,11 +526,21 @@ auto_deploy_holder() {
 }
 
 # A hold whose pid has ended is taken over by one caller at a time, inside
-# this folder: in /var/run, which a restart empties. One left by a caller
-# killed inside it is passed over once it is a minute old, for the next one
-# beside it (.1, .2 and on), and is never removed: a caller that found it old
-# would remove the fresh one made in its place, with a caller inside.
+# this folder, which names that caller's pid: in /var/run, which a restart
+# empties. One left by a caller killed inside it is passed over once it is a
+# minute old and its pid has ended, for the next one beside it (.1, .2 and
+# on), and is never removed: a caller that found it left would remove the
+# fresh one made in its place, with a caller inside.
 AUTO_DEPLOY_TAKEOVER="$SYSROOT/var/run/lab-auto-deploy.takeover"
+
+# takeover_left FOLDER: a take-over folder its caller left: a minute old, and
+# the pid it names, if it names one, has ended.
+takeover_left() {
+  local pid=""
+  [[ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]] || return 1
+  { read -r pid < "$1/pid"; } 2>/dev/null || true
+  [[ ! $pid =~ ^[0-9]+$ ]] || ! kill -0 "$pid" 2>/dev/null
+}
 
 # hold_auto_deploy: this process holds the auto-deploy; 1 when another does,
 # or takes over a hold whose pid has ended at the same time.
@@ -538,20 +548,25 @@ hold_auto_deploy() {
   local took=1 takeover="$AUTO_DEPLOY_TAKEOVER" old=0 pid
   ! ln -s "$$" "$AUTO_DEPLOY_HOLD" 2>/dev/null || return 0
   [[ -z "$(auto_deploy_holder)" ]] || return 1
-  while [[ -n "$(find "$takeover" -maxdepth 0 -mmin +1 2>/dev/null)" ]]; do
+  while takeover_left "$takeover"; do
     old=$((old + 1))
     takeover="$AUTO_DEPLOY_TAKEOVER.$old"
   done
   [[ -z $SYSROOT ]] || mkdir -p "${AUTO_DEPLOY_TAKEOVER%/*}"
   mkdir "$takeover" 2>/dev/null || return 1
+  echo "$$" > "$takeover/pid"
   # Looked at again inside: the link the first look saw may be another's now.
-  # Only a link that names a pid that has ended is removed. One that is not
-  # there is only tried: another caller may make it meanwhile, and holds it.
-  # One that cannot be read is held.
-  if pid="$(readlink "$AUTO_DEPLOY_HOLD" 2>/dev/null)"; then
-    [[ ! $pid =~ ^[0-9]+$ ]] || kill -0 "$pid" 2>/dev/null || rm -f "$AUTO_DEPLOY_HOLD"
+  # Only a link that names a pid that has ended is removed, and only if it
+  # names it still once that pid is seen ended: its holder may have let go,
+  # and another caller made a new one, in between. One that is not there is
+  # only tried: another caller may make it meanwhile, and holds it. One that
+  # cannot be read is held.
+  if pid="$(readlink "$AUTO_DEPLOY_HOLD" 2>/dev/null)" && [[ $pid =~ ^[0-9]+$ ]] &&
+    ! kill -0 "$pid" 2>/dev/null && [[ "$(readlink "$AUTO_DEPLOY_HOLD" 2>/dev/null)" == "$pid" ]]; then
+    rm -f "$AUTO_DEPLOY_HOLD"
   fi
   ! ln -s "$$" "$AUTO_DEPLOY_HOLD" 2>/dev/null || took=0
+  rm -f "$takeover/pid"
   rmdir "$takeover" 2>/dev/null || true
   return "$took"
 }
@@ -692,7 +707,7 @@ ops_status() {
 }
 
 DRAINING=0
-# Set when labd took the lift of the drain neither time it was asked.
+# Set when labd answered neither lift of the drain it was asked for.
 UNLIFTED=0
 
 # ops_socket_missing: labd's LaunchDaemon file starts it with an ops socket,
@@ -780,7 +795,7 @@ lift_drain() {
 # tells what was not done.
 jobs_again() {
   if (( UNLIFTED )); then
-    echo ", but labd did not take the lift of the drain: it starts no job until it restarts (once its jobs have ended, sudo launchctl kickstart -k system/$LABD_LABEL)"
+    echo ", but labd did not answer either lift of the drain: it may start no job until it restarts (once its jobs and builds have ended, sudo launchctl kickstart -k system/$LABD_LABEL)"
   else
     echo ", and jobs start again"
   fi

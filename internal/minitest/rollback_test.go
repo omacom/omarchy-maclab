@@ -806,7 +806,7 @@ exec `+curl+` "$@"
 	m.refused("deploy", "--wait", "0", "--rollback", old)
 
 	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], "did not go on") || strings.Contains(got[1], "jobs start again") ||
-		!strings.Contains(got[1], "labd did not take the lift of the drain: it starts no job until it restarts") || !strings.Contains(got[1], "kickstart -k system/"+labdLabel) {
+		!strings.Contains(got[1], "labd did not answer either lift of the drain: it may start no job until it restarts") || !strings.Contains(got[1], "kickstart -k system/"+labdLabel) {
 		t.Errorf("\"Agents\" was told %q", got)
 	}
 }

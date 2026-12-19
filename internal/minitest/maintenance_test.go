@@ -531,7 +531,7 @@ exec `+curl+` "$@"
 	if !exists(filepath.Join(filepath.Dir(r.root), "state", "lift-failed")) {
 		t.Fatalf("the drain was never lifted\n%s", out)
 	}
-	if got := r.ops.told(); len(got) != 2 || !strings.Contains(got[1], "stopped: Homebrew could not upgrade") || !strings.Contains(got[1], "labd did not take the lift of the drain") || strings.Contains(got[1], "jobs start again") {
+	if got := r.ops.told(); len(got) != 2 || !strings.Contains(got[1], "stopped: Homebrew could not upgrade") || !strings.Contains(got[1], "labd did not answer either lift of the drain") || strings.Contains(got[1], "jobs start again") {
 		t.Errorf("\"Agents\" was told %q", got)
 	}
 }

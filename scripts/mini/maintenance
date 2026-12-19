@@ -350,7 +350,7 @@ EOF
   note "restarting with fdesetup authrestart: it asks for the account's name and password"
   if ! sys fdesetup authrestart; then
     note "fdesetup did not restart the mini"
-    fail "the mini was not restarted. Everything before the restart is done, and jobs start again meanwhile: run sudo fdesetup authrestart yourself, and the second half runs once the mini is back"
+    fail "the mini was not restarted. Everything before the restart is done: run sudo fdesetup authrestart yourself, and the second half runs once the mini is back"
   fi
   RESTARTING=1
   say "the mini restarts now. The second half runs by itself and reports in \"Agents\"; it writes to /var/log/lab-maintenance.log and to $REPORT"
