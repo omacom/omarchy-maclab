@@ -157,7 +157,7 @@ func TestEdgeFactsRefusesARouteToLabdsSocketForTheWeb(t *testing.T) {
 	routes := m.path("usr/local/lab/current/deploy/cloudflared.yml")
 	led := strings.Replace(read(t, routes), "unix:/var/lab/run/labd.sock", "unix:/var/lab-web/run/labd.sock", 1)
 	if led == read(t, routes) {
-		t.Fatal("the route file names labd's socket otherwise now")
+		t.Fatal("the route file does not name labd's socket as unix:/var/lab/run/labd.sock")
 	}
 	write(t, routes, led, 0o644)
 
