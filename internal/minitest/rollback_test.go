@@ -756,6 +756,39 @@ exec `+curl+` "$@"
 	}
 }
 
+// A lift of the drain that did not reach labd is asked for once more: labd
+// is not left starting no job.
+func TestALiftOfTheDrainThatDidNotReachLabdIsTriedAgain(t *testing.T) {
+	m, o, _, old, next := twoDeployed(t)
+	o.set(func(o *ops) { o.drain = []string{"2 1"} })
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Skip("no curl")
+	}
+	write(t, m.bin+"/curl", `#!/bin/bash
+if [[ "$*" == *"-X DELETE "*"/drain" && ! -f $STUB_STATE/lift-failed ]]; then
+  touch "$STUB_STATE/lift-failed"
+  exit 7
+fi
+exec `+curl+` "$@"
+`, 0o755)
+
+	out := m.refused("deploy", "--wait", "0", "--rollback", old)
+
+	if !exists(filepath.Join(filepath.Dir(m.root), "state", "lift-failed")) {
+		t.Fatalf("the drain was never lifted\n%s", out)
+	}
+	if n := strings.Count(m.calls(), "ops DELETE /drain"); n != 1 {
+		t.Errorf("labd took the lift of the drain %d times, want once\n%s", n, m.calls())
+	}
+	if m.current() != next || !m.loaded() {
+		t.Errorf("the mini runs %q (loaded %v)\n%s", m.current(), m.loaded(), out)
+	}
+	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], "did not go on") {
+		t.Errorf("\"Agents\" was told %q", got)
+	}
+}
+
 // A lift of the drain that a stop cuts off on its way is done again before
 // the Deploy ends: labd is not left starting no job.
 func TestALiftOfTheDrainThatAStopCutsOffIsDoneAgain(t *testing.T) {

@@ -755,12 +755,13 @@ drain_jobs() {
 }
 
 # lift_drain: labd starts jobs again. A labd that restarted is not draining.
-# The drain is noted as lifted once labd was asked, not before: a stop that
-# cuts the lift off ends the script first, and its way out asks again, or
-# labd would be left starting no job.
+# A lift that did not reach labd is asked for once more, or labd would be
+# left starting no job. The drain is noted as lifted once labd was asked,
+# not before: a stop that cuts the lift off ends the script first, and its
+# way out asks again.
 lift_drain() {
   (( DRAINING )) || return 0
-  ops DELETE /drain >/dev/null || true
+  ops DELETE /drain >/dev/null || { pause 1; ops DELETE /drain >/dev/null; } || true
   DRAINING=0
 }
 

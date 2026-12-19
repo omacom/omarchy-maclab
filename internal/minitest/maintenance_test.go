@@ -507,8 +507,8 @@ func TestTheMaintenanceRunStopsWhenHomebrewOrTheSetUpFails(t *testing.T) {
 	}
 }
 
-// A lift of the drain that labd does not take leaves the run's way out as
-// it was: "Agents" is told once that the run stopped.
+// A lift of the drain that labd never takes leaves the run's way out as it
+// was: "Agents" is told once that the run stopped.
 func TestARunWhoseLiftOfTheDrainFailsTellsAgentsOnce(t *testing.T) {
 	t.Parallel()
 	r := maintained(t)
@@ -519,7 +519,7 @@ func TestARunWhoseLiftOfTheDrainFailsTellsAgentsOnce(t *testing.T) {
 		t.Skip("no curl")
 	}
 	write(t, r.bin+"/curl", `#!/bin/bash
-if [[ "$*" == *"-X DELETE "*"/drain" && ! -e $STUB_STATE/lift-failed ]]; then
+if [[ "$*" == *"-X DELETE "*"/drain" ]]; then
   touch "$STUB_STATE/lift-failed"
   exit 7
 fi
