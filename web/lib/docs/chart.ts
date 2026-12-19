@@ -33,7 +33,10 @@ export const chartSchema = z
   .strict()
   // Every series is drawn against the same points, so each names them alike.
   .refine(
-    (chart) => chart.series.every((line) => line.points.map(([at]) => at).join("\u0000") === chart.series[0].points.map(([at]) => at).join("\u0000")),
+    ({ series: [first, ...others] }) =>
+      others.every(
+        (line) => line.points.length === first.points.length && line.points.every(([at], n) => at === first.points[n][0]),
+      ),
     { message: "every series has the same points, in the same order" },
   );
 

@@ -797,6 +797,8 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
         expect(text).toContain(`>${title}<`);
       }
       expect(text).toMatch(/<a [^>]*href="\/kernels\/boot-once"[^>]*aria-current="page"|<a [^>]*aria-current="page"[^>]*href="\/kernels\/boot-once"/);
+      // Without script the pages are never folded away.
+      expect(tags(text, "div").find((tag) => attr(tag, "id") === "_pages")).not.toMatch(/class="[^"]*\bhidden\b/);
       // Breadcrumbs, the contents, previous and next, the day it last changed.
       expect(text).toMatch(/<nav aria-label="Breadcrumb"/);
       expect(text).toContain(">On this page<");

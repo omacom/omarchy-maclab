@@ -25,6 +25,16 @@ test.each([
     "series with other points",
     JSON.stringify({ ...chart, series: [chart.series[0], { name: "b", points: [["14:25", 1], ["14:30", 2]] }] }),
   ],
+  [
+    "series whose points differ only where joined they would not",
+    JSON.stringify({
+      ...chart,
+      series: [
+        { name: "a", points: [["x\u0000y", 1], ["z", 2]] },
+        { name: "b", points: [["x", 1], ["y\u0000z", 2]] },
+      ],
+    }),
+  ],
   ["a key the schema does not name", JSON.stringify({ ...chart, script: "alert(1)" })],
 ])("reads no chart from %s", (_, json) => {
   expect(readChart(json)).toBeUndefined();

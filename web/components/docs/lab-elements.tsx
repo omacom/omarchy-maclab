@@ -181,6 +181,7 @@ function LineChart({ chart, id }: { chart: ChartData; id: string }) {
               cx={x(last)}
               cy={y(line.points[last][1])}
               r="4"
+              pointerEvents="none"
               className={cn("lab-point", series[colourOf(at)])}
             />
           );
