@@ -22,10 +22,16 @@ confirm() {
   curl -fsS -o "$1" -X POST "${deletion_url%%\?*}" -H "Origin: null" -H "Sec-Fetch-Site: same-origin" \
     --data-urlencode "token=${deletion_url##*token=}"
 }
+# confirm_old_way: the same form as the page sent it before, to the report's
+# own address. A lab whose labd is a release older takes it only there.
+confirm_old_way() {
+  curl -fsS -o /dev/null -X POST "$report_url" -H "Origin: null" -H "Sec-Fetch-Site: same-origin" \
+    --data-urlencode "_method=delete" --data-urlencode "token=${deletion_url##*token=}"
+}
 # However this run ends, the report it uploaded does not stay on the lab.
 leave() {
   local status=$?
-  if [[ -n $deletion_url ]] && ! confirm /dev/null 2>/dev/null; then
+  if [[ -n $deletion_url ]] && ! confirm /dev/null 2>/dev/null && ! confirm_old_way 2>/dev/null; then
     echo "The report this run uploaded is still on $site. Delete it by opening: $deletion_url" >&2
   fi
   rm -rf "$t"
