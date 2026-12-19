@@ -16,13 +16,18 @@
 #                               labd's socket for the tunnel is there, the
 #                               lab account's, and nobody else's to open
 #   web_socket=none|ok|missing|open|closed
-#                               labd's socket for the web. none: the mini is
-#                               not set up for the web, so labd opens none.
-#                               ok: it is there, the lab account's, and its
+#                               labd's socket for the web, judged with the
+#                               folders that lead to it. none: nothing is
+#                               where its folder goes, on a mini that is not
+#                               set up for the web, so labd opens none. ok:
+#                               it is there, the lab account's, and its
 #                               group, the web's, may open it and nobody
-#                               else. missing: its folder is there and it is
-#                               not. closed: the web may not open it. open:
-#                               anything else
+#                               else; its folder is theirs alone as well, in
+#                               root's own /var/lab-web. missing: something
+#                               is where its folder goes, and no socket is in
+#                               it. closed: the web cannot reach it: the
+#                               socket or its folder is the lab account's
+#                               alone. open: anything else
 #   lab_listeners=N             TCP ports the lab's own daemons listen on
 #   beyond_loopback=N           how many of those are open beyond this machine
 #   beyond_loopback_ports=...   which, as daemon:port
@@ -45,7 +50,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/mini/lib.sh
 . "$here/lib.sh"
 
-usage() { sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,46p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 # The lab's daemons as lsof names them: everything the lab account runs,
 # and the two that run as root and listen.
@@ -55,6 +60,29 @@ ROOT_LISTENERS='^(oobd|lab-build)'
 # digest: the SHA-256 of standard input. macOS has shasum; the tests also
 # run where only sha256sum is.
 digest() { if command -v shasum >/dev/null 2>&1; then shasum -a 256; else sha256sum; fi; }
+
+# web_socket: what labd's socket for the web is, as the usage lists it. Who
+# may open a socket is who may also enter its folder, and whoever may write
+# in a folder that leads to it can put another socket in its place: so the
+# socket is as it should be only when each folder above it is as the set-up
+# makes it.
+web_socket() {
+  local folder="${WEB_LABD_SOCKET%/*}" root_s="drwxr-xr-x $ROOT_OWNER:$ROOT_GROUP"
+  local shared="$LAB_OWNER:$WEB_GROUP" lab_s="$LAB_OWNER:"
+  if [[ ! -e $folder && ! -L $folder ]]; then
+    echo none
+  elif [[ -L $folder || ! -d $folder || -L $WEB_LABD_SOCKET || ! -S $WEB_LABD_SOCKET ]]; then
+    echo missing
+  elif [[ "$(looks "$LAB_WEB")" != "$root_s" ]]; then
+    echo open
+  else
+    case "$(looks "$folder")|$(looks "$WEB_LABD_SOCKET")" in
+      "drwxr-x--- $shared|srw-rw---- $shared") echo ok ;;
+      "drwxr-x--- $shared|srw------- $lab_s"* | "drwx------ $lab_s"*"|srw-rw---- $shared" | "drwx------ $lab_s"*"|srw------- $lab_s"*) echo closed ;;
+      *) echo open ;;
+    esac
+  fi
+}
 
 origin() {
   local routes="$LAB_CURRENT/deploy/cloudflared.yml" socket="${LABD_SOCKET#"$SYSROOT"}" services other others listening total=0 beyond=0 names="" command user name port
@@ -78,17 +106,7 @@ origin() {
     echo "tunnel_socket=open"
   fi
 
-  if [[ ! -d ${WEB_LABD_SOCKET%/*} ]]; then
-    echo "web_socket=none"
-  elif [[ ! -S $WEB_LABD_SOCKET ]]; then
-    echo "web_socket=missing"
-  else
-    case "$(looks "$WEB_LABD_SOCKET")" in
-      "srw-rw---- $LAB_OWNER:$WEB_GROUP") echo "web_socket=ok" ;;
-      "srw------- $LAB_OWNER:"*) echo "web_socket=closed" ;;
-      *) echo "web_socket=open" ;;
-    esac
-  fi
+  echo "web_socket=$(web_socket)"
 
   listening="$(sys lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null | awk 'NR > 1 { print $1, $3, $9 }' | sort -u || true)"
   while read -r command user name; do

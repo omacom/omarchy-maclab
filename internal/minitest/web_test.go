@@ -95,6 +95,32 @@ func (m *mini) owned() map[string]string {
 	return held
 }
 
+// bothAccounts is what the directory holds once the set-up for the web has
+// run on a machine that had neither account: the lab's and the web's, each
+// whole.
+var bothAccounts = map[string]string{
+	"/Groups/lab/PrimaryGroupID":      "300",
+	"/Groups/lab/RealName":            "Omarchy Mac Lab",
+	"/Groups/lab/Password":            "*",
+	"/Users/lab/UniqueID":             "300",
+	"/Users/lab/PrimaryGroupID":       "300",
+	"/Users/lab/UserShell":            "/usr/bin/false",
+	"/Users/lab/NFSHomeDirectory":     "/var/lab",
+	"/Users/lab/RealName":             "Omarchy Mac Lab",
+	"/Users/lab/Password":             "*",
+	"/Users/lab/IsHidden":             "1",
+	"/Groups/_labweb/PrimaryGroupID":  "301",
+	"/Groups/_labweb/RealName":        "Omarchy Mac Lab web",
+	"/Groups/_labweb/Password":        "*",
+	"/Users/_labweb/UniqueID":         "301",
+	"/Users/_labweb/PrimaryGroupID":   "301",
+	"/Users/_labweb/UserShell":        "/usr/bin/false",
+	"/Users/_labweb/NFSHomeDirectory": "/var/empty",
+	"/Users/_labweb/RealName":         "Omarchy Mac Lab web",
+	"/Users/_labweb/Password":         "*",
+	"/Users/_labweb/IsHidden":         "1",
+}
+
 func holds(t *testing.T, what string, got, want map[string]string) {
 	t.Helper()
 	for k, v := range want {
@@ -118,28 +144,7 @@ func TestTheSetUpForTheWebMakesItsAccountAndFoldersAndTwiceLeavesThemTheSame(t *
 	// The accounts: the web's is its own, with no password, no shell, no
 	// home, and in no group but its own. Nobody is added to a group.
 	accounts := m.accounts()
-	holds(t, "the accounts", accounts, map[string]string{
-		"/Groups/lab/PrimaryGroupID":      "300",
-		"/Groups/lab/RealName":            "Omarchy Mac Lab",
-		"/Groups/lab/Password":            "*",
-		"/Users/lab/UniqueID":             "300",
-		"/Users/lab/PrimaryGroupID":       "300",
-		"/Users/lab/UserShell":            "/usr/bin/false",
-		"/Users/lab/NFSHomeDirectory":     "/var/lab",
-		"/Users/lab/RealName":             "Omarchy Mac Lab",
-		"/Users/lab/Password":             "*",
-		"/Users/lab/IsHidden":             "1",
-		"/Groups/_labweb/PrimaryGroupID":  "301",
-		"/Groups/_labweb/RealName":        "Omarchy Mac Lab web",
-		"/Groups/_labweb/Password":        "*",
-		"/Users/_labweb/UniqueID":         "301",
-		"/Users/_labweb/PrimaryGroupID":   "301",
-		"/Users/_labweb/UserShell":        "/usr/bin/false",
-		"/Users/_labweb/NFSHomeDirectory": "/var/empty",
-		"/Users/_labweb/RealName":         "Omarchy Mac Lab web",
-		"/Users/_labweb/Password":         "*",
-		"/Users/_labweb/IsHidden":         "1",
-	})
+	holds(t, "the accounts", accounts, bothAccounts)
 	if calls := m.calls(); strings.Contains(calls, "GroupMembership") || strings.Contains(calls, "-append") {
 		t.Errorf("the set-up put an account into a group:\n%s", calls)
 	}
@@ -192,6 +197,48 @@ func TestTheSetUpForTheWebMakesItsAccountAndFoldersAndTwiceLeavesThemTheSame(t *
 		t.Errorf("the set-up did not put the one folder right:\n%s", out)
 	}
 	holds(t, "the folders once put right", m.owned(), owned)
+
+	// The folders the set-up makes are the ones the mini's edge facts take
+	// for right: with labd's socket there as labd makes it, they say ok.
+	write(t, m.path("usr/local/lab/current/deploy/cloudflared.yml"), read(t, filepath.Join(repo(t), "deploy", "cloudflared.yml")), 0o644)
+	m.socket("var/lab-web/run/labd.sock", 0o660, web)
+	if out := m.ok("edge-facts", "origin"); !strings.Contains(out, "\nweb_socket=ok\n") {
+		t.Errorf("the edge facts do not take the set-up's folders for right:\n%s", out)
+	}
+}
+
+// A set-up that was stopped while it made an account is taken up by the
+// next run, whichever value it was stopped at: both accounts end whole, and
+// the run after that finds nothing to change.
+func TestASetUpStoppedWhileItMadeAnAccountIsTakenUpByTheNextRun(t *testing.T) {
+	t.Parallel()
+	var stops []string
+	for name := range bothAccounts {
+		stops = append(stops, filepath.Dir(name)+" "+filepath.Base(name))
+	}
+	sort.Strings(stops)
+	for _, at := range stops {
+		t.Run(at, func(t *testing.T) {
+			t.Parallel()
+			m, _ := webMini(t)
+			k := newKey(t)
+			stop := filepath.Join(filepath.Dir(m.root), "state", "dscl.stops")
+			write(t, stop, at, 0o644)
+
+			out := m.refused("setup", "--web", "--release-key", k.signers)
+
+			if err := os.Remove(stop); err != nil {
+				t.Fatal(err)
+			}
+			if again := m.ok("setup", "--web", "--release-key", k.signers); strings.Contains(again, "nothing to change") {
+				t.Fatalf("the run after the one that stopped found nothing to change:\n%s\nafter:\n%s", again, out)
+			}
+			holds(t, "the accounts once the set-up was run again", m.accounts(), bothAccounts)
+			if third := m.ok("setup", "--web"); !strings.Contains(third, "nothing to change") {
+				t.Errorf("a third run changed something:\n%s", third)
+			}
+		})
+	}
 }
 
 func TestTheSetUpForTheWebsDryRunSaysWhatItWouldMakeAndMakesNothing(t *testing.T) {

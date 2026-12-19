@@ -311,24 +311,28 @@ free_id() {
   fail "no free id between 300 and 499 for the $1 account"
 }
 
+# A group or an account is made when it has its id, which is what the next
+# run looks for: so the id is written last, and a run that stopped before
+# it is taken up by the next one, which writes every value again.
+
 # make_group NAME ID REALNAME
 make_group() {
   dscl . -create "/Groups/$1"
-  dscl . -create "/Groups/$1" PrimaryGroupID "$2"
   dscl . -create "/Groups/$1" RealName "$3"
   dscl . -create "/Groups/$1" Password '*'
+  dscl . -create "/Groups/$1" PrimaryGroupID "$2"
 }
 
 # make_user NAME UID GID HOME REALNAME
 make_user() {
   dscl . -create "/Users/$1"
-  dscl . -create "/Users/$1" UniqueID "$2"
   dscl . -create "/Users/$1" PrimaryGroupID "$3"
   dscl . -create "/Users/$1" UserShell /usr/bin/false
   dscl . -create "/Users/$1" NFSHomeDirectory "$4"
   dscl . -create "/Users/$1" RealName "$5"
   dscl . -create "/Users/$1" Password '*'
   dscl . -create "/Users/$1" IsHidden 1
+  dscl . -create "/Users/$1" UniqueID "$2"
 }
 
 # account NAME HOME REALNAME
