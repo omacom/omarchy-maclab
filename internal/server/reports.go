@@ -100,7 +100,7 @@ func (s *Server) hReportDeletion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	model, _ := member(report.Document(), "machine", "model").(string)
-	if err := linkpages.Ask(w, linkpages.Deletion{Home: s.basePath() + "/", Action: s.basePath() + "/reports/" + report.PublicID + "/deletion",
+	if err := linkpages.Ask(w, linkpages.Deletion{Lab: s.linkLab(), Action: s.basePath() + "/reports/" + report.PublicID + "/deletion",
 		Model: model, Uploaded: uploadedAt(report), Token: token, CSRF: CSRFToken(r)}); err != nil {
 		s.pageFailed(w, err)
 	}
@@ -153,10 +153,16 @@ func (s *Server) deleteByLink(w http.ResponseWriter, r *http.Request) {
 	default:
 		// The link is the credential: whoever sent it is not asked who they are.
 		s.reportDeleted(report, "whoever holds its deletion link", 0)
-		if err := linkpages.Deleted(w, s.basePath()+"/"); err != nil {
+		if err := linkpages.Deleted(w, s.linkLab()); err != nil {
 			s.pageFailed(w, err)
 		}
 	}
+}
+
+// linkLab is where the deletion link's pages lead: the lab's home and its
+// terms, under the Lab address's prefix.
+func (s *Server) linkLab() linkpages.Lab {
+	return linkpages.Lab{Home: s.basePath() + "/", Terms: s.basePath() + "/terms"}
 }
 
 func uploadedAt(report *reports.Report) string {

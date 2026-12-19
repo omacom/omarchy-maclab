@@ -126,8 +126,11 @@ func labdsOwnPage(t *testing.T, what string, w answered, base, secret string) {
 			t.Errorf("%s: the page has %q: it loads or runs something, or is a page of internal/web:\n%s", what, never, w.body)
 		}
 	}
-	if links := regexp.MustCompile(` href="([^"]*)"`).FindAllStringSubmatch(w.body, -1); len(links) != 1 || links[0][1] != base+"/" {
-		t.Errorf("%s: the page links %q, want the lab's home alone", what, links)
+	if links := regexp.MustCompile(` href="([^"]*)"`).FindAllStringSubmatch(w.body, -1); len(links) != 2 || links[0][1] != base+"/" || links[1][1] != base+"/terms" {
+		t.Errorf("%s: the page links %q, want the lab's home and its terms alone", what, links)
+	}
+	if !strings.Contains(w.body, `<footer><a href="`+base+`/terms">Terms</a></footer>`) {
+		t.Errorf("%s: its footer does not link the terms:\n%s", what, w.body)
 	}
 	if strings.Contains(w.body, "token=") {
 		t.Errorf("%s: the page carries a link with a secret:\n%s", what, w.body)

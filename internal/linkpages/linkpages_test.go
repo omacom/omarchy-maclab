@@ -18,7 +18,9 @@ func asked(t *testing.T, d Deletion) (string, *httptest.ResponseRecorder) {
 	return w.Body.String(), w
 }
 
-var report = Deletion{Home: "/maclab/", Action: "/maclab/reports/8c1f02ab/deletion", Model: "Apple MacBook Pro (16-inch, M2 Max, 2023)",
+var lab = Lab{Home: "/maclab/", Terms: "/maclab/terms"}
+
+var report = Deletion{Lab: lab, Action: "/maclab/reports/8c1f02ab/deletion", Model: "Apple MacBook Pro (16-inch, M2 Max, 2023)",
 	Uploaded: "2026-09-26 03:04 UTC", Token: "q7Jx2mVtY0-deletion-secret_4Zk"}
 
 func TestTheQuestionSendsTheSecretInItsFormAndNowhereElse(t *testing.T) {
@@ -54,7 +56,7 @@ func TestTheQuestionSendsTheSecretInItsFormAndNowhereElse(t *testing.T) {
 // its policy allows.
 func TestThePagesLoadNothingAndAreNeverKept(t *testing.T) {
 	done := httptest.NewRecorder()
-	if err := Deleted(done, "/maclab/"); err != nil {
+	if err := Deleted(done, lab); err != nil {
 		t.Fatal(err)
 	}
 	if body := done.Body.String(); !strings.Contains(body, "<h1>Report deleted</h1>\n<p>The report and its evidence have been removed.</p>") || strings.Contains(body, "<form") {
@@ -83,6 +85,10 @@ func TestThePagesLoadNothingAndAreNeverKept(t *testing.T) {
 		}
 		if !strings.Contains(body, `<meta name="referrer" content="no-referrer">`) || !strings.Contains(body, `<a href="/maclab/">Omarchy Mac Lab</a>`) {
 			t.Errorf("%s does not say it sends no referrer, or lacks the way home:\n%s", name, body)
+		}
+		// The footer of every page of the lab links its terms.
+		if !strings.Contains(body, `<footer><a href="/maclab/terms">Terms</a></footer>`) || strings.Count(body, " href=") != 2 {
+			t.Errorf("%s: its footer does not link the terms, or the page links more than home and the terms:\n%s", name, body)
 		}
 		if !strings.Contains(body, `<meta name="robots" content="noindex">`) {
 			t.Errorf("%s does not keep itself out of a search engine's index:\n%s", name, body)

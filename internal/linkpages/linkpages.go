@@ -1,7 +1,8 @@
 // Package linkpages is the two pages of a report's deletion link: the
 // question the link opens, and what follows the deletion. They are labd's
 // own and whole in one answer: no script, no file of any address, nothing of
-// the lab's other pages, so the link works whatever serves those.
+// the lab's other pages but a link home and one to the terms, so the link
+// works whatever serves those.
 package linkpages
 
 import (
@@ -20,12 +21,14 @@ const style = `
 html{color-scheme:dark}
 body{margin:0;background:#09090B;color:#D4D4D8;font:400 14px/24px Geist,ui-sans-serif,system-ui,sans-serif}
 header{display:flex;align-items:center;height:56px;padding:0 24px;border-bottom:1px solid rgb(255 255 255/8%)}
-a{color:#EDEEF1;font-size:16px;font-weight:500;text-decoration:none}
-main{box-sizing:border-box;width:min(480px,100% - 48px);margin:32px auto;padding:20px;background:#111214;border:1px solid rgb(255 255 255/8%);border-radius:6px}
+header a{color:#EDEEF1;font-size:16px;font-weight:500;text-decoration:none}
+main{box-sizing:border-box;width:min(480px,100% - 48px);margin:32px auto 16px;padding:20px;background:#111214;border:1px solid rgb(255 255 255/8%);border-radius:6px}
 h1{margin:0 0 12px;color:#EDEEF1;font-size:22px;line-height:30px;font-weight:500;letter-spacing:-.02em}
 p{margin:0}
 form{margin:20px 0 0}
 button{height:32px;padding:0 12px;border:0;border-radius:6px;background:#FF7885;color:#09090B;font:500 14px/20px Geist,ui-sans-serif,system-ui,sans-serif;cursor:pointer}
+footer{width:min(480px,100% - 48px);margin:0 auto 32px;font-size:13px;line-height:20px}
+footer a{color:#B6BBC5}
 a:focus-visible,button:focus-visible{outline:2px solid rgb(202 255 4/80%);outline-offset:2px}
 `
 
@@ -51,6 +54,7 @@ func page(title, main string) *template.Template {
 <header><a href="{{.Home}}">Omarchy Mac Lab</a></header>
 <main>
 ` + main + `</main>
+<footer><a href="{{.Terms}}">Terms</a></footer>
 </body>
 </html>
 `))
@@ -70,10 +74,13 @@ var (
 `)
 )
 
+// Lab is where a page's two links lead: the lab's home, from the name in
+// the header, and its terms, from the footer, as on every page of the lab.
+type Lab struct{ Home, Terms string }
+
 // Deletion is the report a deletion link names, and the form that deletes it.
 type Deletion struct {
-	// Home is the lab's home, where the page's one link leads.
-	Home string
+	Lab
 	// Action is the deletion address, without its query: the form is sent
 	// there with the link's secret in its body, and nowhere else.
 	Action string
@@ -89,10 +96,8 @@ type Deletion struct {
 // Ask writes the question a deletion link opens.
 func Ask(w http.ResponseWriter, d Deletion) error { return write(w, ask, d) }
 
-// Deleted writes what follows the deletion. home is the lab's home.
-func Deleted(w http.ResponseWriter, home string) error {
-	return write(w, deleted, struct{ Home string }{home})
-}
+// Deleted writes what follows the deletion.
+func Deleted(w http.ResponseWriter, lab Lab) error { return write(w, deleted, lab) }
 
 // write answers with a page that is never kept and names no page it came
 // from: the one it answers may carry the link's secret in its address.
