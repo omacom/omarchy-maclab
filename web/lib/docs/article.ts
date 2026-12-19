@@ -1,5 +1,6 @@
 import type { Element, Root, RootContent } from "hast";
 import { toString } from "hast-util-to-string";
+import { readChart } from "./chart";
 import { sanitize } from "./sanitize";
 
 // A docs page made ready to show: its body cleaned (sanitize.ts), its links
@@ -77,7 +78,7 @@ export function shown(href: string, file: string, base: string): string {
   if (url.pathname.startsWith(pagesFolder)) {
     const path = url.pathname
       .slice(pagesFolder.length)
-      .replace(/(^|\/)index\.html$/, "")
+      .replace(/^index\.html$/, "")
       .replace(/\.html$/, "")
       .replace(/\/$/, "");
     return (`${base}/${path}`.replace(/\/+$/, "") || "/") + after;
@@ -105,7 +106,7 @@ function readable(tree: Root) {
       if (child.type === "text") parts.push(child.value);
       if (child.type !== "element") continue;
       if (child.tagName === "lab-chart") {
-        parts.push(" ", chartTitle(String(child.properties.json)), " ");
+        parts.push(" ", readChart(String(child.properties.json))?.title ?? "", " ");
         continue;
       }
       const block = !inline.has(child.tagName);
@@ -118,17 +119,8 @@ function readable(tree: Root) {
   return parts.join("").replace(/\s+/g, " ").trim();
 }
 
-function chartTitle(json: string) {
-  try {
-    const title = (JSON.parse(json) as { title?: unknown }).title;
-    return typeof title === "string" ? title : "";
-  } catch {
-    return "";
-  }
-}
-
 // "Boot times" becomes "boot-times": letters and digits of any script, and
-// hyphens.
+// hyphens. The shell's own ids start with "_", which no slug does.
 export function slug(text: string) {
   return text
     .toLowerCase()

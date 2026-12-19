@@ -30,7 +30,12 @@ export const chartSchema = z
       .min(1)
       .max(6),
   })
-  .strict();
+  .strict()
+  // Every series is drawn against the same points, so each names them alike.
+  .refine(
+    (chart) => chart.series.every((line) => line.points.map(([at]) => at).join("\u0000") === chart.series[0].points.map(([at]) => at).join("\u0000")),
+    { message: "every series has the same points, in the same order" },
+  );
 
 export type Chart = z.infer<typeof chartSchema>;
 

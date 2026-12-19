@@ -25,8 +25,8 @@ export function Contents({ headings }: { headings: Heading[] }) {
 
   if (headings.length === 0) return null;
   return (
-    <nav aria-labelledby="on-this-page" className="grid content-start gap-3 px-6 py-6">
-      <p id="on-this-page" className="text-panel font-medium text-ink-primary">
+    <nav aria-labelledby="_on-this-page" className="grid content-start gap-3 px-6 py-6">
+      <p id="_on-this-page" className="text-panel font-medium text-ink-primary">
         On this page
       </p>
       <ul className="grid gap-1">

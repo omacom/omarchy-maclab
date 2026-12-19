@@ -11,7 +11,7 @@ export default async function DocsLayout({ children }: LayoutProps<"/docs">) {
   const { base, lab } = await docsRequest();
   return (
     <>
-      <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded-md focus:bg-surface-raised focus:px-3 focus:py-2">
+      <a href="#_content" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded-md focus:bg-surface-raised focus:px-3 focus:py-2">
         Skip to the page
       </a>
       <DocsHeader base={base} lab={lab} />

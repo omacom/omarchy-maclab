@@ -5,8 +5,8 @@ import { SearchBox } from "./search-box";
 // Docs selected, and search. Nobody signs in here, so there is no account.
 export function DocsHeader({ base, lab, query }: { base: string; lab: string; query?: string }) {
   return (
-    <header className="flex h-(--shell-height) items-center gap-6 border-b px-(--shell-gutter)">
-      <Link href={base || "/"} className="text-panel font-medium tracking-heading whitespace-nowrap">
+    <header className="flex h-(--shell-height) items-center gap-3 border-b px-(--shell-gutter) sm:gap-6">
+      <Link href={base || "/"} className="text-panel font-medium tracking-heading whitespace-nowrap max-sm:text-ui">
         Omarchy Mac Docs
       </Link>
       <nav aria-label="Lab and Docs" className="flex rounded-md border border-input p-0.5 text-ui">

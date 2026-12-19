@@ -17,7 +17,7 @@ export function Sidebar({ nav, base, current }: { nav: Nav; base: string; curren
     <nav aria-label="Docs pages" className="grid content-start gap-6 px-6 py-6">
       {nav.sections.map((section) => {
         const Icon = section.icon ? icon[section.icon] : undefined;
-        const label = `docs-section-${section.folder}`;
+        const label = `_section-${section.folder}`;
         return (
           <div key={section.folder} className="grid gap-1">
             <p id={label} className="flex items-center gap-2 text-ui font-medium text-ink-primary">

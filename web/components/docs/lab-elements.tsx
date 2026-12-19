@@ -88,7 +88,7 @@ export function Chart({ json, number }: { json?: string; number?: number }) {
       </p>
     );
   }
-  return <LineChart chart={chart} id={`chart-${number ?? 0}`} />;
+  return <LineChart chart={chart} id={`_chart-${number ?? 0}`} />;
 }
 
 const width = 480;
@@ -165,6 +165,14 @@ function LineChart({ chart, id }: { chart: ChartData; id: string }) {
             className={stroke[colourOf(at)]}
           />
         ))}
+        {/* Under the pointer, a point says what it is; the table below says it to everyone. */}
+        {chart.series.map((line, at) =>
+          line.points.map(([label, value], n) => (
+            <circle key={`${at}-${n}`} cx={x(n)} cy={y(value)} r="6" fill="transparent">
+              <title>{`${line.name}  ${label}  ${value}${unit}`}</title>
+            </circle>
+          )),
+        )}
         {chart.series.map((line, at) => {
           const last = line.points.length - 1;
           return (

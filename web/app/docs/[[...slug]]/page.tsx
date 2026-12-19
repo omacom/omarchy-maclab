@@ -100,8 +100,8 @@ function FrontPage({ docs, base }: { docs: Awaited<ReturnType<typeof docsForRequ
       <p className="my-2 text-article text-ink-body">How to use Omarchy Mac Lab, and how it works.</p>
       {docs.nav.sections.length === 0 ? <p className="my-2 text-article text-ink-secondary">There are no pages yet.</p> : null}
       {docs.nav.sections.map((section) => (
-        <section key={section.folder} aria-labelledby={`front-${section.folder}`}>
-          <h2 id={`front-${section.folder}`} className="mt-6 mb-2 text-section font-medium">
+        <section key={section.folder} aria-labelledby={`_front-${section.folder}`}>
+          <h2 id={`_front-${section.folder}`} className="mt-6 mb-2 text-section font-medium">
             {section.title}
           </h2>
           <ul className="my-2 list-disc pl-6 text-article">

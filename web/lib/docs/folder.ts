@@ -15,11 +15,12 @@ export function docsFolder() {
   return resolve(process.env.LAB_DOCS_DIR || join(process.cwd(), "..", "docs", "site"));
 }
 
-// A page larger than this is not read.
+// A page larger than this is not a page: not listed, shown or searched.
 const maxPageBytes = 1024 * 1024;
 
 // The pages there are. Only names a path may take, only folders and regular
-// files: a link is not followed, whatever it points at.
+// files no larger than a page may be: a link is not followed, whatever it
+// points at.
 async function list(folder: string): Promise<Listing> {
   const listing: Listing = new Map();
   for (const section of await entries(folder)) {
@@ -27,7 +28,8 @@ async function list(folder: string): Promise<Listing> {
     const pages: string[] = [];
     for (const file of await entries(join(folder, section.name))) {
       const page = file.name.replace(/\.html$/, "");
-      if (file.isFile() && file.name.endsWith(".html") && isName(page)) pages.push(page);
+      if (!file.isFile() || !file.name.endsWith(".html") || !isName(page)) continue;
+      if (await regularFile(join(folder, section.name, file.name))) pages.push(page);
     }
     listing.set(section.name, pages);
   }
@@ -52,8 +54,11 @@ async function readJSON(file: string): Promise<unknown> {
 
 export type Docs = { folder: string; nav: Nav; home: boolean };
 
+// The pages as they are now. On the mini the folder is a link that labd swaps
+// to each published commit's pages: it is followed once, and everything a
+// request reads comes from the one set it found.
 export async function readDocs(): Promise<Docs> {
-  const folder = docsFolder();
+  const folder = await realpath(docsFolder()).catch(() => docsFolder());
   const [listing, file, home] = await Promise.all([
     list(folder),
     readJSON(join(folder, "nav.json")),
@@ -64,7 +69,8 @@ export async function readDocs(): Promise<Docs> {
 
 async function regularFile(path: string) {
   try {
-    return (await lstat(path)).isFile();
+    const stat = await lstat(path);
+    return stat.isFile() && stat.size <= maxPageBytes;
   } catch {
     return false;
   }
@@ -83,8 +89,7 @@ export async function readPage(
 ): Promise<Article | undefined> {
   const file = pageFile(folder, at);
   try {
-    const stat = await lstat(file);
-    if (!stat.isFile() || stat.size > maxPageBytes) return undefined;
+    if (!(await regularFile(file))) return undefined;
     return readArticle(await readFile(file, "utf8"), at, base);
   } catch {
     return undefined;
@@ -131,7 +136,7 @@ export async function searchIndex(docs: Docs, base: string): Promise<SearchIndex
   const files = [...(docs.home ? [undefined] : []), ...docs.nav.pages.map(at)];
   const stats = await Promise.all(files.map((page) => lstat(pageFile(docs.folder, page)).catch(() => undefined)));
   const key = JSON.stringify([
-    await realpath(docs.folder).catch(() => docs.folder),
+    docs.folder,
     base,
     docs.nav,
     stats.map((stat) => (stat ? [stat.mtimeMs, stat.size] : null)),

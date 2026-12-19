@@ -442,6 +442,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     const missing = await get(socket, "/no-such-page");
     expect(missing.status).toBe(404);
     expectEveryScriptToCarryTheNonce(missing);
+    expect(missing.text).toContain(">Omarchy Mac Lab<");
   });
 
   test("gives nobody the error document Next builds ahead", async () => {
@@ -861,13 +862,19 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
         zanzibar: "/reference/odd-markup",
         schema: "/reference/broken-chart",
       };
+      // The pages the search page lists, and nothing else of it.
+      const found = (answer: Answer) =>
+        [...new JSDOM(answer.text).window.document.querySelectorAll("main ol a")].map((link) => link.getAttribute("href"));
       for (const [word, href] of Object.entries(words)) {
         const answer = await page(`/search?q=${word}`);
         expect(answer.status, word).toBe(200);
-        const found = [...answer.text.matchAll(/<li[^>]*><a [^>]*href="([^"]+)"/g)].map(([, at]) => at).filter((at) => !at.startsWith("#"));
-        expect(found, word).toContain(href);
+        expect(found(answer), word).toEqual([href]);
       }
+      expect(found(await page("/search?q=kernel"))).toEqual(
+        expect.arrayContaining(["/kernels/boot-once", "/kernels/default-kernel", "/use-the-lab/overview"]),
+      );
       const none = await page("/search?q=xylophone");
+      expect(found(none)).toEqual([]);
       expect(none.text).toContain("No page has “xylophone”.");
       const { all } = await fetched(docsSocket, none);
       for (const url of all) expect(url).toMatch(/^\/(?!\/)/);

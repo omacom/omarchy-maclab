@@ -21,13 +21,21 @@ describe("a page made ready to show", () => {
     expect(toHtml(article.tree)).toContain('<h2 id="boot-times">Boot times</h2>');
   });
 
+  test("gives a heading no id the shell has", () => {
+    const [heading] = readArticle("<h2>Content</h2><h2>_on this page</h2>", page, "").headings;
+    expect(heading.id).toBe("content");
+    for (const { id } of readArticle("<h2>_content</h2><h2>__</h2>", page, "").headings) expect(id).not.toMatch(/^_/);
+  });
+
   test("has no title when it has no H1", () => {
     expect(readArticle("<p>a</p>", page, "/docs").title).toBeUndefined();
   });
 
   test("gives the text a reader reads, a chart by its title", () => {
     const article = readArticle(
-      '<h1>Boot</h1><p>One <b>word</b>, <a href="x.html">a link</a>.</p><ul><li>two</li><li>three</li></ul><lab-chart>{"type":"line","title":"Boot times","series":[]}</lab-chart><script>hidden()</script>',
+      '<h1>Boot</h1><p>One <b>word</b>, <a href="x.html">a link</a>.</p><ul><li>two</li><li>three</li></ul>' +
+        '<lab-chart>{"type":"line","title":"Boot times","series":[{"name":"a","points":[["x",1],["y",2]]}]}</lab-chart>' +
+        '<lab-chart>{"type":"pie","title":"Shares","series":[]}</lab-chart><script>hidden()</script>',
       page,
       "",
     );
@@ -56,6 +64,7 @@ describe("where a page's link takes a reader", () => {
     ["another page of its section", "available-builds.html", "/docs/kernels/available-builds"],
     ["a page of another section, at a heading", "../use-the-lab/lease.html#before", "/docs/use-the-lab/lease#before"],
     ["the front page", "../index.html", "/docs"],
+    ["a page named index", "../hardware/index.html", "/docs/hardware/index"],
     ["a page from the root", "/hardware/supported-models", "/docs/hardware/supported-models"],
     ["the front page from the root", "/", "/docs"],
     ["a heading of its own", "#procedure", "#procedure"],

@@ -24,8 +24,8 @@ export function SearchBox({ action, query = "" }: { action: string; query?: stri
   }, []);
 
   return (
-    <Form action={action} role="search" className="ml-auto">
-      <label className="flex h-8 w-64 max-w-[50vw] items-center gap-2 rounded-md border border-input px-3 text-ui text-ink-secondary focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus-ring">
+    <Form action={action} role="search" className="ml-auto min-w-0">
+      <label className="flex h-8 w-64 max-w-full items-center gap-2 rounded-md border border-input px-3 text-ui text-ink-secondary focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus-ring">
         <Search aria-hidden="true" />
         <span className="sr-only">Search the docs</span>
         <input

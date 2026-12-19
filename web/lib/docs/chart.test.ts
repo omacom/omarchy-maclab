@@ -21,6 +21,10 @@ test.each([
   ["one point", JSON.stringify({ ...chart, series: [{ name: "a", points: [["x", 1]] }] })],
   ["a colour the design does not have", JSON.stringify({ ...chart, series: [{ name: "a", colour: 7, points: chart.series[0].points }] })],
   ["seven series", JSON.stringify({ ...chart, series: Array(7).fill(chart.series[0]) })],
+  [
+    "series with other points",
+    JSON.stringify({ ...chart, series: [chart.series[0], { name: "b", points: [["14:25", 1], ["14:30", 2]] }] }),
+  ],
   ["a key the schema does not name", JSON.stringify({ ...chart, script: "alert(1)" })],
 ])("reads no chart from %s", (_, json) => {
   expect(readChart(json)).toBeUndefined();
