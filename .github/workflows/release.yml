@@ -52,8 +52,8 @@ jobs:
         run: tar -cf "$RUNNER_TEMP/bench-darwin.tar" -C "$RUNNER_TEMP/bench" darwin-arm64
       - name: Build the web's two builds on the pinned Node, with their production dependencies alone
         run: release/web.sh "$RUNNER_TEMP/web"
-      - name: One file, so the modes and links survive
-        run: tar -cf "$RUNNER_TEMP/web.tar" -C "$RUNNER_TEMP" web
+      - name: One file, so the modes and links survive, without the metadata macOS keeps
+        run: tar --no-xattrs --no-mac-metadata -cf "$RUNNER_TEMP/web.tar" -C "$RUNNER_TEMP" web
       - uses: actions/upload-artifact@v4
         with:
           name: reset-tool

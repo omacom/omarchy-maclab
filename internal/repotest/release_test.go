@@ -46,7 +46,7 @@ func TestReleaseWorkflow(t *testing.T) {
 		`release/bench.sh darwin "$RUNNER_TEMP/bench/darwin-arm64"`,
 		`tar -cf "$RUNNER_TEMP/bench-darwin.tar" -C "$RUNNER_TEMP/bench" darwin-arm64`,
 		`release/web.sh "$RUNNER_TEMP/web"`,
-		`tar -cf "$RUNNER_TEMP/web.tar" -C "$RUNNER_TEMP" web`,
+		`tar --no-xattrs --no-mac-metadata -cf "$RUNNER_TEMP/web.tar" -C "$RUNNER_TEMP" web`,
 	}; strings.Join(steps, "\n") != strings.Join(want, "\n") {
 		t.Errorf("the macOS runner runs %q, want %q: the reset tool, the benchmark programs and the web alone", steps, want)
 	}
