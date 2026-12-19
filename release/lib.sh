@@ -173,8 +173,12 @@ for folder, dirs, files in os.walk(top):
         here = os.path.relpath(path, top)
         st = os.lstat(path)
         if stat.S_ISLNK(st.st_mode):
+            # Read as written, not as this machine resolves it: a link that
+            # leaves the build and comes back in names a folder the mini
+            # does not have.
             to = os.readlink(path)
-            if os.path.isabs(to) or not os.path.exists(path) or not os.path.realpath(path).startswith(inside):
+            within = os.path.normpath(os.path.join(os.path.dirname(here), to))
+            if os.path.isabs(to) or within == ".." or within.startswith(".." + os.sep) or not os.path.exists(path) or not os.path.realpath(path).startswith(inside):
                 no(f"{here} links to {to}: to nothing, or outside the build")
         elif stat.S_ISREG(st.st_mode):
             if (st.st_dev, st.st_ino) not in seen:

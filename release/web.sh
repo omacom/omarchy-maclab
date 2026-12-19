@@ -28,12 +28,16 @@ die() { echo "release/web.sh: $*" >&2; exit 1; }
 [[ "$(uname -s)-$(uname -m)" == Darwin-arm64 ]] || die "the web is built on macOS on arm64, the mini's system: some of its dependencies are programs for the system they are installed on"
 version="$(node_version)"
 [[ "v$(<"$repo/web/.node-version")" == "$version" ]] || die "release/node-pin pins Node $version and web/.node-version says $(<"$repo/web/.node-version"): the web ships on the Node it is tested on"
-out="$(mkdir -p "$1" && cd "$1" && pwd)"
+# Each path as it really is: pnpm writes a link from where it really is to
+# where it was asked to go, and a folder reached through a link (macOS's
+# TMPDIR, under /var) would make one that leaves the build and comes back.
+out="$(mkdir -p "$1" && cd "$1" && pwd -P)"
+repo="$(cd "$repo" && pwd -P)"
 for b in "${RELEASE_WEB_BUILDS[@]}"; do
   [[ ! -e $out/$b ]] || die "$out/$b is there already"
 done
 
-t="$(mktemp -d)"
+t="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "${t:?}"' EXIT
 
 # fetch NAME URL FILE: FILE from URL, kept only if release/node-pin pins it as NAME.
