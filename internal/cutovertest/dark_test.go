@@ -34,6 +34,7 @@ type darkEdge struct {
 	stale  bool   // serve the copy while the origin is gone
 	cookie string // a path whose answer carries a cookie of the edge's
 	waits  string // a daemon: while it is held, an ask for a page the edge has a copy of waits for it
+	waited int    // the asks that waited for it
 	date   string // a stand-in for date, when the test keeps the clock
 }
 
@@ -73,6 +74,11 @@ func newDarkEdge(t *testing.T, stale bool) *darkEdge {
 		_, have := e.copies[r.URL.Path]
 		waits := e.waits
 		e.mu.Unlock()
+		if have && waits != "" && e.held(waits) {
+			e.mu.Lock()
+			e.waited++
+			e.mu.Unlock()
+		}
 		for have && waits != "" && e.held(waits) {
 			time.Sleep(20 * time.Millisecond)
 		}
@@ -222,7 +228,9 @@ func TestTheDarkRecordingsWriteDownAnEdgeThatGivesItsErrorPage(t *testing.T) {
 // wholly inside it, by the whole seconds the two clocks say. Not the copy
 // the edge served in the second cloudflared stopped, before it did: the
 // clock here stays at one second until the mini has said "stopped". And not
-// the page that came once labd was back, to an ask the edge kept waiting.
+// the page that came once labd was back, to an ask the edge kept waiting:
+// while labd is stopped the clock here says the second after its stop, so
+// that ask began inside the stop, and it ends after it.
 func TestTheDarkRecordingsCountOnlyWhatWasAskedWhileADaemonWasStopped(t *testing.T) {
 	e := newDarkEdge(t, false)
 	e.waits = "labd"
@@ -234,9 +242,29 @@ func TestTheDarkRecordingsCountOnlyWhatWasAskedWhileADaemonWasStopped(t *testing
 	if err := os.WriteFile(filepath.Join(e.state, "now"), []byte(strconv.FormatInt(time.Now().Unix(), 10)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, code, record := e.record(strings.Replace(miniHold, "sleep ", "rm -f \"$STATE/now\"\nsleep ", 1))
+	out, code, record := e.record(`#!/bin/bash
+echo "ssh $*" >> "$STATE/calls"
+part="${*: -2:1}" seconds="${*: -1}"
+printf 'Password:'
+stopped="$(date +%s)"
+[[ $part != labd ]] || echo "$((stopped + 1))" > "$STATE/now"
+: > "$STATE/held.$part"
+echo "stopped $stopped"
+[[ $part == labd ]] || rm -f "$STATE/now"
+sleep "$seconds"
+rm -f "$STATE/now"
+echo "started $(date +%s)"
+rm -f "$STATE/held.$part"
+echo "back $(date +%s)"
+`)
 	if code != 0 {
 		t.Fatalf("exit %d\n%s", code, out)
+	}
+	e.mu.Lock()
+	waited := e.waited
+	e.mu.Unlock()
+	if waited == 0 {
+		t.Fatalf("no ask waited for labd: nothing was asked inside its stop and answered after it\n%s", record)
 	}
 	said := regexp.MustCompile(`so: .*`).FindAllString(record, -1)
 	want := []string{"so: a signed-out visitor got no page for the whole ", "so: nothing can be said, no answer was sampled while labd was stopped"}
