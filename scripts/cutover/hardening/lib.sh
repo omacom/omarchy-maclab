@@ -56,6 +56,7 @@ PROBE=""
 LOCAL_DATA=""
 LOCAL_FLAGS=()
 LABD_ENV=()
+WEB_PASSES=""
 
 # The people of a local run: account ids at the stand-in for GitHub.
 OWNER_ID=1001  # the owner, an Admin
@@ -391,6 +392,12 @@ local_lab() {
   [[ -n $gh && -s $WORK/sign-in/github-client-secret ]] || fail "the stand-in for GitHub did not start: $(plain "$WORK/github.log")"
   GITHUB="$gh"
   echo "$OWNER_ID" > "$WORK/sign-in/admins"
+  if [[ -n $WEB_PASSES ]]; then
+    mkdir -m 700 "$WORK/web"
+    "$PROBE" pass-key --key "$WORK/web-pass.key" --public "$WORK/sign-in/web-pass.pub" > /dev/null \
+      || fail "the probe made no test key for Web passes"
+    export LAB_WEB_SOCKET="$WORK/web/labd.sock"
+  fi
   ( umask 077; head -c 64 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$WORK/machine-id-key" )
   start_labd 0
   "$BIN/labd" break-glass --data="$LOCAL_DATA" --account-id=$OWNER_ID owner 2>/dev/null | "$LAB_CMD" login "$ADDRESS" > /dev/null \
@@ -401,13 +408,16 @@ local_lab() {
 # is picked below the range the system hands out for outgoing connections:
 # a simulated Mac's reconnect could otherwise take it while labd restarts.
 start_labd() {
-  local n port="" try want="$1"
+  local n port="" try want="$1" web=()
   for try in 1 2 3 4 5 6 7 8; do
     [[ $1 != 0 ]] || want=$(( 20000 + RANDOM % 9000 ))
     : > "$WORK/labd.log"
+    if [[ -n $WEB_PASSES ]]; then
+      web=(--public-url="http://127.0.0.1:$want" --web-socket="$LAB_WEB_SOCKET" --web-pass-keys="$WORK/sign-in/web-pass.pub")
+    fi
     clean ${LABD_ENV[@]+"${LABD_ENV[@]}"} "${LABD_BIN:-$BIN/labd}" --listen="127.0.0.1:$want" --data="$LOCAL_DATA" --sign-in="$WORK/sign-in" --github-url="$GITHUB" \
       --machine-id-key="$WORK/machine-id-key" --oobd=http://127.0.0.1:1 --omt=false \
-      ${LOCAL_FLAGS[@]+"${LOCAL_FLAGS[@]}"} >> "$WORK/labd.log" 2>&1 &
+      ${web[@]+"${web[@]}"} ${LOCAL_FLAGS[@]+"${LOCAL_FLAGS[@]}"} >> "$WORK/labd.log" 2>&1 &
     LABD_PID=$!
     for n in $(seq 300); do
       port="$(sed -n 's/.*labd listening on http:\/\/127\.0\.0\.1:\([0-9]*\).*/\1/p' "$WORK/labd.log" | head -n 1)"
@@ -476,6 +486,24 @@ sim_dir() {
 sign_in() {
   "$PROBE" sign-in --session "$WORK/$1.session" --as "$2" > "$WORK/signin-$1.out" 2>&1 \
     || fail "account $2 was not signed in: $(plain "$WORK/signin-$1.out")"
+}
+
+# web_passes: before local_lab, the local labd listens on the web's socket
+# too and takes Web passes signed with a test key the probe makes, standing
+# in for the web's (labd --web-pass-keys); its Lab address is its loopback
+# address. A test can then ask as the lab's web does for a signed-in person
+# (web_ask, or the probe's own --pass-key). Locally only: through the Lab
+# address the web holds its key, and no test does.
+web_passes() { WEB_PASSES=1; }
+
+# web_ask NAME ACCOUNT ARGS...: the probe's ask as the lab's web sends it
+# for the person with that account id, signed in: on the web's socket, with
+# a Web pass; its facts in WORK/NAME.out.
+web_ask() {
+  local name="$1" account="$2"
+  shift 2
+  [[ -n $WEB_PASSES ]] || fail "web_ask needs web_passes before the local lab starts"
+  ask "$name" --pass-key "$WORK/web-pass.key" --as "$account" "$@"
 }
 
 # people: the four people of a local run beside the owner, signed in; the

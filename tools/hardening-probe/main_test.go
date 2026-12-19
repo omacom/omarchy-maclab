@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"flag"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/testhome"
+	"github.com/omacom/omarchy-maclab/internal/webpass"
 )
 
 func TestMain(m *testing.M) { testhome.Main(m) }
@@ -114,5 +116,77 @@ func TestRowsReadAKeyInsideAnObject(t *testing.T) {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("the rows lack %q:\n%s", want, buf.String())
 		}
+	}
+}
+
+// Standing in for the web, the probe makes a test key, and with it a Web
+// pass for each request it sends on the web's socket: one that names the
+// account and that one request, which the key's public half verifies.
+func TestThePassesItMintsAreTheWebs(t *testing.T) {
+	dir, err := os.MkdirTemp("", "probe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	key, pub := filepath.Join(dir, "pass.key"), filepath.Join(dir, "pass.pub")
+	var buf bytes.Buffer
+	out = &buf
+	defer func() { out = os.Stdout }()
+	if err := passKeyCommand(flag.NewFlagSet("pass-key", flag.ContinueOnError), []string{"--key", key, "--public", pub}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := webpass.ParsePublicKeys(b)
+	if err != nil {
+		t.Fatalf("labd would not read the public key: %v", err)
+	}
+	if st, _ := os.Stat(key); st.Mode().Perm() != 0o600 {
+		t.Errorf("the test key is %v", st.Mode().Perm())
+	}
+	sock := filepath.Join(dir, "web.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan webpass.Pass, 4)
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, err := webpass.Parse(r.Header.Get(webpass.Header), keys)
+		if err != nil {
+			t.Errorf("%s %s: %v", r.Method, r.RequestURI, err)
+		}
+		if p.Method != r.Method || p.Path != r.RequestURI {
+			t.Errorf("a pass for %s %s came with %s %s", p.Method, p.Path, r.Method, r.RequestURI)
+		}
+		if err := p.Check(time.Now(), time.Now().Add(-time.Minute)); err != nil {
+			t.Error(err)
+		}
+		if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+			t.Error("a pass came with another credential")
+		}
+		got <- p
+		w.Header().Set("Content-Type", "text/event-stream")
+	})}
+	go srv.Serve(ln)
+	defer srv.Close()
+	t.Setenv("LAB_WEB_SOCKET", sock)
+	t.Setenv("LAB_ADDRESS", "http://127.0.0.1:1")
+	if err := askCommand(flag.NewFlagSet("ask", flag.ContinueOnError), []string{"--pass-key", key, "--as", "1002", "--json", "{}", "POST", "/api/jobs?x=1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := holdCommand(flag.NewFlagSet("hold", flag.ContinueOnError), []string{"--pass-key", key, "--as", "1003", "--pass-session", "s-2", "--for", "1", "/api/stream"}); err != nil {
+		t.Fatal(err)
+	}
+	first, second := <-got, <-got
+	if first.Account != 1002 || first.Path != "/api/jobs?x=1" || first.Session == "" || second.Account != 1003 || second.Session != "s-2" || first.ID == second.ID {
+		t.Errorf("the passes: %+v and %+v", first, second)
+	}
+	if strings.Contains(buf.String(), "eyJ") {
+		t.Errorf("the probe printed a pass:\n%s", buf.String())
+	}
+	if err := askCommand(flag.NewFlagSet("ask", flag.ContinueOnError), []string{"--pass-key", key, "GET", "/api/auth"}); err == nil {
+		t.Error("a pass for nobody was sent")
 	}
 }
