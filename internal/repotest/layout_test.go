@@ -42,8 +42,10 @@ scripts/ci-local
 `
 
 // Docker and Kubernetes went with the fork, maclab's single-page interface
-// when every page got the one header, and lab shell with the serial
-// console; the rest are the paths the two trees were joined under.
+// when every page got the one header, lab shell with the serial console,
+// and the Rails site with its parity gate once the gate was green
+// (docs/acceptance/2026-12-19-parity-gate.md); the rest are the paths the
+// two trees were joined under.
 const gone = `
 Dockerfile
 .dockerignore
@@ -60,6 +62,8 @@ internal/web/static/vendor
 cmd/lab/shell.go
 scripts/fonts.py
 .held
+site
+scripts/parity-gate
 `
 
 func TestLayout(t *testing.T) {
