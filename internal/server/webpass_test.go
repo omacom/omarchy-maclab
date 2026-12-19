@@ -429,7 +429,8 @@ func TestAPassStreamEndsWhenItsPersonsRoleChangesOrTheyAreBlocked(t *testing.T) 
 }
 
 // Lab tokens are taken as before on both sockets, a pass beside one on the
-// tunnel's socket changes nothing, and a Mac's own credential is a Mac's.
+// tunnel's socket changes nothing, and a Mac's and the Builder's own
+// credentials are theirs alone.
 func TestLabTokensAndMacsAreUntouchedOnBothSockets(t *testing.T) {
 	pl := newPassLab(t)
 	for name, c := range map[string]*http.Client{"the tunnel's socket": pl.on.tunnel, "the web's socket": pl.on.web} {
@@ -444,6 +445,9 @@ func TestLabTokensAndMacsAreUntouchedOnBothSockets(t *testing.T) {
 		}
 		if a := pl.send(c, "POST", "/api/agent/checkin", "", `{}`, "Authorization", "Bearer dev_nothing", "Content-Type", "application/json"); a.status != 401 && a.status != 403 {
 			t.Errorf("a Mac's made-up credential on %s: %d %s", name, a.status, a.body)
+		}
+		if a := pl.send(c, "POST", "/api/builder/poll", "", `{}`, "Authorization", "Bearer bldr_nothing", "Content-Type", "application/json"); a.status != 401 {
+			t.Errorf("a Builder's made-up token on %s: %d %s", name, a.status, a.body)
 		}
 	}
 }
