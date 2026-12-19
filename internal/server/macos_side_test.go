@@ -438,6 +438,11 @@ func TestAnAttendedMacsRunBootsMacOSOnlyOnceAPersonIsAtTheMac(t *testing.T) {
 	if w := l.pageAs(ada, (*Server).pMacOSAtMac, "/macs/"+l.name+"/macos/at-mac", at); w.Code != http.StatusSeeOther {
 		t.Fatalf("at the Mac: %d %s", w.Code, w.Body)
 	}
+	// The job is queued by the post, or by labd's Performance scheduler when
+	// its look claimed the Mac first, a moment after.
+	for deadline := time.Now().Add(10 * time.Second); l.s.macOS().run(l.name).Job == "" && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+	}
 	run = l.s.macOS().run(l.name)
 	if run.AtMac == nil || run.AtMacBy != harnessMaintainer || run.Job == "" {
 		t.Fatalf("after a person said so: %+v", run)

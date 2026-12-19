@@ -1053,3 +1053,35 @@ func TestBrowserFlagsIncludeMockKeychain(t *testing.T) {
 		t.Errorf("browserFlags missing --use-mock-keychain: %v", browserFlags)
 	}
 }
+
+// A tool cancelled just as it starts a program of its own is stopped with
+// it, however the kill and the start fall: macOS signals the processes of a
+// group as they are at that moment, and one being started then would live
+// on and hold the tool's output open until it ended.
+func TestACancelledToolStopsWhatItWasStarting(t *testing.T) {
+	dir := t.TempDir()
+	tool, log := filepath.Join(dir, "tool"), filepath.Join(dir, "log")
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\necho started >> \"$1\"\nsleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &session{log: new(strings.Builder)}
+	for i := range 40 {
+		os.Remove(log)
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() {
+			for {
+				if b, _ := os.ReadFile(log); len(b) > 0 {
+					cancel()
+					return
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}()
+		start := time.Now()
+		s.tool(ctx, time.Minute, tool, log)
+		cancel()
+		if d := time.Since(start); d > 5*time.Second {
+			t.Fatalf("cancel %d: the tool held the run %v", i, d.Round(time.Second))
+		}
+	}
+}

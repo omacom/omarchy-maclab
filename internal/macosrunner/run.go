@@ -419,7 +419,7 @@ func (s *session) tool(ctx context.Context, timeout time.Duration, name string, 
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
 	err = cmd.Run()
@@ -428,6 +428,20 @@ func (s *session) tool(ctx context.Context, timeout time.Duration, name string, 
 		fmt.Fprintf(s.log, "(%v)\n", err)
 	}
 	return o.String(), e.String(), err
+}
+
+// killGroup kills the process group pgid, and again until none of it is
+// left: macOS signals the processes of a group as they are at that moment,
+// and one being started then would live on, holding the tool's output open.
+func killGroup(pgid int) error {
+	err := syscall.Kill(-pgid, syscall.SIGKILL)
+	for end := time.Now().Add(time.Second); err == nil && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+		if syscall.Kill(-pgid, syscall.SIGKILL) != nil {
+			break
+		}
+	}
+	return err
 }
 
 func lastLine(s string) string {
