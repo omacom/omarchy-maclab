@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -106,6 +107,61 @@ func TestTheImportsReaderMeetsARealPostgresInCI(t *testing.T) {
 	}
 	if !strings.Contains(read(t, top, "scripts/ci-local"), "-run '^"+test+"$' ./internal/oldsite/pg") {
 		t.Errorf("scripts/ci-local does not run %s as the job does", test)
+	}
+}
+
+// The import's step keeps what go test said by way of a pipe, and GitHub
+// runs a step's lines with bash -e, under which a pipe ends as its last
+// command did. So the step's lines are run here as GitHub runs them, with a
+// stand-in for go: the step passes only when the test ran and passed.
+func TestTheImportsStepPassesOnlyWhenItsTestRanAndPassed(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("needs bash")
+	}
+	_, text := testsWorkflowJobs(t)
+	if strings.Contains(text["import"], "shell:") {
+		t.Fatal("the import's job names a shell, and this test runs its step under GitHub's own choice")
+	}
+	runs := regexp.MustCompile(`(?m)^        run: \|\n((?:          .*\n)+)`).FindAllStringSubmatch(text["import"], -1)
+	if len(runs) != 1 {
+		t.Fatalf("the import's job has %d steps of lines to run, want its one", len(runs))
+	}
+	dir := t.TempDir()
+	step, said := filepath.Join(dir, "step"), filepath.Join(dir, "said")
+	lines := regexp.MustCompile(`(?m)^          `).ReplaceAllString(runs[0][1], "")
+	if err := os.WriteFile(step, []byte(lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte("#!/bin/sh\ncat \"$GO_SAYS\"\nexit \"$GO_ENDS\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		test = "TestTheReaderReadsARealPostgres"
+		ran  = "=== RUN   " + test + "\n"
+		pkg  = "\tgithub.com/omacom/omarchy-maclab/internal/oldsite/pg\t0.255s\n"
+	)
+	for _, c := range []struct {
+		when, says string
+		ends       int
+		passes     bool
+	}{
+		{"the test ran and passed", ran + "--- PASS: " + test + " (0.09s)\nPASS\nok  " + pkg, 0, true},
+		{"the test was skipped", ran + "    pg_test.go:479: no Postgres\n--- SKIP: " + test + " (0.00s)\nPASS\nok  " + pkg, 0, false},
+		{"the test failed", ran + "    pg_test.go:497: the reader read 19 reports, want 20\n--- FAIL: " + test + " (0.09s)\nFAIL\nFAIL" + pkg + "FAIL\n", 1, false},
+		{"the test passed and go test failed all the same", ran + "--- PASS: " + test + " (0.09s)\nFAIL\nFAIL" + pkg + "FAIL\n", 1, false},
+	} {
+		if err := os.WriteFile(said, []byte(c.says), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("bash", "-e", step)
+		cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "RUNNER_TEMP="+dir, "GO_SAYS="+said, "GO_ENDS="+strconv.Itoa(c.ends))
+		out, err := cmd.CombinedOutput()
+		if _, ended := err.(*exec.ExitError); err != nil && !ended {
+			t.Fatal(err)
+		}
+		if passed := err == nil; passed != c.passes {
+			t.Errorf("when %s, the step ended with status %d:\n%s", c.when, cmd.ProcessState.ExitCode(), out)
+		}
 	}
 }
 

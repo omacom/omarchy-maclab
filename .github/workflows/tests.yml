@@ -271,11 +271,13 @@ jobs:
         with:
           go-version-file: go.mod
       # The test is skipped when no Postgres is named, and a skip passes: the
-      # step asks for the line that says the test ran.
+      # step asks for the line that says the test ran. What go test says goes
+      # through a pipe, which fails when go test does only under pipefail.
       - name: The import reads the three tables the committed SQL makes
         env:
           LAB_TEST_POSTGRES: postgres://postgres:postgres@localhost:5432/old_site?sslmode=disable
         run: |
+          set -o pipefail
           go test -count=1 -v -run '^TestTheReaderReadsARealPostgres$' ./internal/oldsite/pg | tee "$RUNNER_TEMP/import.log"
           grep -q '^--- PASS: TestTheReaderReadsARealPostgres ' "$RUNNER_TEMP/import.log"
 
