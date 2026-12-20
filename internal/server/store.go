@@ -99,12 +99,13 @@ ON CONFLICT(id) DO UPDATE SET name=excluded.name, secret_hash=excluded.secret_ha
 // saveDeviceUnderCap saves d, a Volunteer's Mac coming back, only while
 // the other Macs its Volunteer lends, and their unused Join command, are
 // under their cap.
-func (s *store) saveDeviceUnderCap(d *api.Device, secretHash string, admins []int64, now time.Time) error {
+func (s *store) saveDeviceUnderCap(d *api.Device, secretHash string, admins []int64, nowFn func() time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	now := nowFn() // once the writer lock is held: a wait for it expires nothing early
 	most, err := lendCapIn(tx, d.VolunteerID, admins)
 	if err != nil {
 		return err
@@ -123,7 +124,7 @@ func (s *store) saveDeviceUnderCap(d *api.Device, secretHash string, admins []in
 		others++ // an unused Join command counts as a Mac
 	}
 	if most != 0 && others >= most {
-		return refuse(http.StatusConflict, "%s cannot come back: its Volunteer's other Macs and Join commands reach their cap of %d. It stays out of the lab: run lab-agent uninstall again, or lend it again once under the cap.", d.Name, most)
+		return refuse(http.StatusConflict, "%s cannot come back: its Volunteer's other Macs and Join commands reach their cap of %d. It stays out of the lab: run lab-agent uninstall again to finish.", d.Name, most)
 	}
 	b, _ := json.Marshal(d)
 	if _, err := tx.Exec(`UPDATE devices SET name=?, secret_hash=?, data=? WHERE id=?`, d.Name, secretHash, string(b), d.ID); err != nil {
