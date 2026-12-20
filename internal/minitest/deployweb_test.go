@@ -649,3 +649,75 @@ func TestDeployingTheRunningReleaseAsksTheWebToo(t *testing.T) {
 		t.Errorf("the Deploy says:\n%s", out)
 	}
 }
+
+// A job of the web that does not stop on the way back runs from the build
+// of the failed release: that build stays, and the Deploy says so.
+func TestAWebJobThatDoesNotStopOnTheWayBackKeepsItsBuild(t *testing.T) {
+	m, k, r := webDeployed(t)
+	webRelease(t, k, r.dir, "v0.2.0", carry{web: true})
+	webRelease(t, k, r.dir, "v0.2.1", carry{web: true, preview: true, unwell: true})
+	m.ok("deploy", "--from", r.from("v0.2.0"), "v0.2.0")
+	write(t, filepath.Join(filepath.Dir(m.root), "state", "bootout.sticks."+webNextLabel), "", 0o644)
+
+	out := m.refused("deploy", "--from", r.from("v0.2.1"), "v0.2.1")
+
+	if m.current() != "v0.2.0" || !strings.Contains(out, webNextLabel+" did not stop, so the build of v0.2.1 stays at ") {
+		t.Errorf("the Deploy says:\n%s", out)
+	}
+	if !exists(m.path("usr/local/lab/builds/v0.2.1/web-next/server.mjs")) {
+		t.Error("the build a running job of the web runs from was removed")
+	}
+
+	// With no build before it, labd stays stopped and the build stays.
+	m2, k2, r2 := webDeployed(t)
+	webRelease(t, k2, r2.dir, "v0.2.1", carry{web: true, unwell: true})
+	write(t, filepath.Join(filepath.Dir(m2.root), "state", "bootout.sticks."+webLabel), "", 0o644)
+	out = m2.refused("deploy", "--from", r2.from("v0.2.1"), "v0.2.1")
+	if m2.loaded() || !strings.Contains(out, webLabel+" did not stop: the way back is incomplete") {
+		t.Errorf("the Deploy says:\n%s", out)
+	}
+	if !exists(m2.path("usr/local/lab/builds/v0.2.1/web/server.mjs")) || !exists(m2.path("usr/local/lab/current")) {
+		t.Error("the build a running job of the web runs from was removed")
+	}
+}
+
+// A mini never set up for the web takes a bundle that carries the web's
+// LaunchDaemon files and not the web, as a local release built off macOS
+// on arm64 is.
+func TestAMiniNotSetUpForTheWebTakesABundleWithItsFilesAndNotTheWeb(t *testing.T) {
+	m, k, r := deployed(t)
+	more := map[string]string{}
+	for _, label := range []string{webLabel, webNextLabel} {
+		more["deploy/"+label+".plist"] = read(t, filepath.Join(repo(t), "deploy", label+".plist"))
+	}
+	bundleWith(t, k, filepath.Join(r.dir, "v0.2.0"), "v0.2.0", true, more)
+
+	out := m.ok("deploy", "--from", r.from("v0.2.0"), "v0.2.0")
+
+	if m.current() != "v0.2.0" || !strings.Contains(out, "the mini is not set up for the web") {
+		t.Errorf("the Deploy says:\n%s", out)
+	}
+	m.runsTheWeb()
+}
+
+// A mini whose /var/lab-web went while its web's jobs are installed was set
+// up for the web: it is not taken for one never set up.
+func TestAMiniWhoseWebFolderWentIsNotTakenForOneNeverSetUp(t *testing.T) {
+	m, k, r := webDeployed(t)
+	webRelease(t, k, r.dir, "v0.2.0", carry{web: true})
+	webRelease(t, k, r.dir, "v0.2.1", carry{web: true})
+	m.ok("deploy", "--from", r.from("v0.2.0"), "v0.2.0")
+	if err := os.RemoveAll(m.path("var/lab-web")); err != nil {
+		t.Fatal(err)
+	}
+
+	out := m.refused("deploy", "--from", r.from("v0.2.1"), "v0.2.1")
+
+	if m.current() != "v0.2.0" || !strings.Contains(out, "the mini was set up for the web, and there is no /var/lab-web") {
+		t.Errorf("the Deploy says:\n%s", out)
+	}
+	o := m.withOutside()
+	if out := m.refused("dead-man"); len(o.pinged()) != 0 {
+		t.Errorf("the Dead-man switch pinged:\n%s", out)
+	}
+}

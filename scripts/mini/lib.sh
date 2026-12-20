@@ -920,9 +920,11 @@ ping_check() {
 }
 
 # web_never: the mini was never set up for the lab's web: there is no
-# /var/lab-web. Nothing of the web is started then, and neither the check
-# nor the Dead-man switch asks for it.
-web_never() { [[ ! -e $LAB_WEB && ! -L $LAB_WEB ]]; }
+# /var/lab-web, and no job of the web is installed. Nothing of the web is
+# started then, and neither the check nor the Dead-man switch asks for it.
+web_never() {
+  [[ ! -e $LAB_WEB && ! -L $LAB_WEB && ! -f $LAUNCHD_DIR/$WEB_LABEL.plist && ! -f $LAUNCHD_DIR/$WEB_NEXT_LABEL.plist ]]
+}
 
 # web_unready: why the mini is not set up for the lab's web, or nothing when
 # it is: the web's account is there, and /var/lab-web and its folders are as
@@ -930,7 +932,7 @@ web_never() { [[ ! -e $LAB_WEB && ! -L $LAB_WEB ]]; }
 # switches nothing, the check fails and the Dead-man switch is silent.
 web_unready() {
   local pair d want have
-  if web_never; then
+  if [[ ! -e $LAB_WEB && ! -L $LAB_WEB ]]; then
     echo "there is no ${LAB_WEB#"$SYSROOT"}"
     return 0
   fi

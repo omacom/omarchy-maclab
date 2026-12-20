@@ -604,7 +604,7 @@ verify() {
 # back with it. It always ends the Deploy as failed.
 # shellcheck disable=SC2317,SC2329
 way_back() {
-  local lost="" name held="" web_back label
+  local lost="" name held="" web_back label stays
   to_the_end
   switching=0 announced=0
   # A release that failed its check is held before the build before it comes
@@ -637,20 +637,33 @@ way_back() {
   fi
   if [[ -n $previous ]]; then
     switch_to "$previous"
-    unpacked_goes
+    # A job of the web that did not stop runs from the build of $tag.
+    stays=""
+    if [[ -n $web_stuck ]]; then
+      stays=" ${web_stuck# } did not stop, so the build of $tag stays at $LAB_BUILDS/$tag."
+    else
+      unpacked_goes
+    fi
     if ! verify; then
-      tell "Deploy of $tag on the mini $ended, and $previous, put back, does not answer either: the lab is Dark.$lost$held"
+      tell "Deploy of $tag on the mini $ended, and $previous, put back, does not answer either: the lab is Dark.$stays$lost$held"
       fail "$tag was not Deployed, and $previous, put back, does not answer either: the lab is Dark"
     fi
     web_back=""
     verify_web || web_back=" The web of $previous does not answer either: see its log in $WEB_DATA."
-    tell "Deploy of $tag on the mini $ended: $previous is back and answers.$web_back$lost$held"
+    tell "Deploy of $tag on the mini $ended: $previous is back and answers.$web_back$stays$lost$held"
     fail "$tag was not Deployed: $previous is back and answers"
   fi
   stop_labd
+  web_stuck=""
   for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
     unload_web "$label" "there was no build before $tag"
   done
+  # A job of the web runs from the build too: while one runs, the build stays.
+  if [[ -n $web_stuck ]]; then
+    rm -f "$plist"
+    tell "Deploy of $tag on the mini $ended. There was no build before it, so labd is stopped;$web_stuck did not stop, so its build stays at $LAB_BUILDS/$tag: the way back is incomplete.$lost$held"
+    fail "$tag was not Deployed, and$web_stuck did not stop: the way back is incomplete. Stop it (sudo launchctl bootout system/LABEL), then remove $LAB_CURRENT and $LAB_BUILDS/$tag"
+  fi
   # The controller runs from the build, whoever loaded it: this Deploy, or
   # launchd at boot from the file the set-up installed. While it runs, the
   # build stays.
@@ -810,7 +823,9 @@ fi
 [[ -x $new/bin/labd ]] || fail "$what has no bin/labd"
 [[ -f $new/deploy/$LABD_LABEL.plist ]] || fail "$what has no LaunchDaemon file for labd"
 [[ -f $new/deploy/cloudflared.yml ]] || fail "$what has no route file for the tunnel"
-why="$(web_incomplete "$new")"
+# A web that could not run matters only to a mini set up to run it.
+why=""
+[[ -n $web_why ]] || why="$(web_incomplete "$new")"
 [[ -z $why ]] || fail "$what $why: nothing was changed"
 unread=0
 if (( rollback )) && ! reads_holds "$tag"; then
