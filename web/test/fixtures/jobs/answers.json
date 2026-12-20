@@ -1,0 +1,246 @@
+{
+  "_about": "What labd answers each kind of viewer, standing in for the labd client (ticket 143). list is GET /api/jobs: the Jobs list is for M team and up, as page_jobs.go has it. job is GET /api/jobs/{id}, by id, \"*\" for any other; acts is not in api/openapi.yaml yet and is shaped after page_jobs.go's CanCancel and Retry. The M team member is grace, who holds the Lease on m1-pro; the Volunteer is linus, who lends m2-air.",
+  "list": {
+    "signed-out": 401,
+    "no-role": 404,
+    "volunteer": 404,
+    "m-team": 200,
+    "maintainer": 200,
+    "admin": 200
+  },
+  "job": {
+    "signed-out": {
+      "*": {
+        "status": 401
+      }
+    },
+    "no-role": {
+      "*": {
+        "status": 404
+      }
+    },
+    "volunteer": {
+      "1041": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": false
+        }
+      },
+      "1043": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": false
+        }
+      },
+      "*": {
+        "status": 404
+      }
+    },
+    "m-team": {
+      "1039": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": false
+        }
+      },
+      "1040": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": false
+        }
+      },
+      "1041": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": false
+        }
+      },
+      "1042": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": true
+        }
+      },
+      "1043": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": false
+        }
+      },
+      "1044": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": false
+        }
+      },
+      "1045": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": false
+        }
+      },
+      "1046": {
+        "status": 200,
+        "acts": {
+          "cancel": true,
+          "retry": false
+        }
+      },
+      "1047": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": false
+        }
+      },
+      "*": {
+        "status": 404
+      }
+    },
+    "maintainer": {
+      "1039": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": false
+        }
+      },
+      "1040": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": true
+        }
+      },
+      "1041": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": true
+        }
+      },
+      "1042": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": true
+        }
+      },
+      "1043": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": true
+        }
+      },
+      "1044": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": true
+        }
+      },
+      "1045": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": true
+        }
+      },
+      "1046": {
+        "status": 200,
+        "acts": {
+          "cancel": true,
+          "retry": false
+        }
+      },
+      "1047": {
+        "status": 200,
+        "acts": {
+          "cancel": true,
+          "retry": false
+        }
+      },
+      "*": {
+        "status": 404
+      }
+    },
+    "admin": {
+      "1039": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": false
+        }
+      },
+      "1040": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": true
+        }
+      },
+      "1041": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": true
+        }
+      },
+      "1042": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": true
+        }
+      },
+      "1043": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": true
+        }
+      },
+      "1044": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": true
+        }
+      },
+      "1045": {
+        "status": 200,
+        "acts": {
+          "cancel": false,
+          "retry": true
+        }
+      },
+      "1046": {
+        "status": 200,
+        "acts": {
+          "cancel": true,
+          "retry": false
+        }
+      },
+      "1047": {
+        "status": 200,
+        "acts": {
+          "cancel": true,
+          "retry": false
+        }
+      },
+      "*": {
+        "status": 404
+      }
+    }
+  }
+}

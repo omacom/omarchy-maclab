@@ -1,0 +1,274 @@
+{
+  "Name": "MacBook Air (13-inch, M2, 2022)",
+  "Board": "j413",
+  "Cores": "8-core CPU · 10-core GPU",
+  "Chip": "M2",
+  "BackHref": "/performance",
+  "ModelHref": "/models/j413",
+  "Picker": {
+    "Action": "/performance/j413/8c-10g",
+    "Sets": [
+      {
+        "Value": "bench-4",
+        "Label": "bench-4 (current)",
+        "Selected": true
+      },
+      {
+        "Value": "bench-3",
+        "Label": "bench-3",
+        "Selected": false
+      },
+      {
+        "Value": "bench-2",
+        "Label": "bench-2",
+        "Selected": false
+      },
+      {
+        "Value": "bench-1",
+        "Label": "bench-1",
+        "Selected": false
+      }
+    ],
+    "Releases": [
+      {
+        "Value": "6.18.4-aurora7",
+        "Label": "6.18.4-aurora7 · no verdict yet",
+        "Selected": false
+      },
+      {
+        "Value": "6.18.3-aurora4",
+        "Label": "6.18.3-aurora4 · newest qualified",
+        "Selected": true
+      },
+      {
+        "Value": "6.18.2-aurora3",
+        "Label": "6.18.2-aurora3 · qualified",
+        "Selected": false
+      },
+      {
+        "Value": "6.18.1-aurora2",
+        "Label": "6.18.1-aurora2 · qualified",
+        "Selected": false
+      }
+    ],
+    "Volunteers": true,
+    "Older": false
+  },
+  "Kinds": "1 Volunteer",
+  "SSD": "512 GB",
+  "VolunteerHeadline": true,
+  "VolunteersHidden": false,
+  "Comparison": {
+    "Version": "26.1",
+    "Build": "25B78",
+    "Measured": "2026-12-02",
+    "Macs": "1 Mac paired",
+    "Note": ""
+  },
+  "Older": [],
+  "Release": {
+    "key": "6.18.3-aurora4",
+    "kernel": "6.18.3-aurora4",
+    "verdict": "qualified",
+    "position": 1
+  },
+  "MacOS": "macOS 26.1",
+  "Measured": true,
+  "Overall": {
+    "Has": true,
+    "Text": "81%",
+    "Colour": "orange",
+    "Width": "81.4",
+    "Trend": ""
+  },
+  "Gaps": [
+    {
+      "Category": "AI",
+      "Name": "llama.cpp generation, CPU",
+      "Where": "",
+      "WhereHref": "",
+      "API": "",
+      "Of": "of macOS 26.1",
+      "Figure": {
+        "Has": true,
+        "Text": "59%",
+        "Colour": "red",
+        "Width": "59.3",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    },
+    {
+      "Category": "AI",
+      "Name": "MLX fp16 matmul",
+      "Where": "",
+      "WhereHref": "",
+      "API": "",
+      "Of": "of macOS 26.1",
+      "Figure": {
+        "Has": true,
+        "Text": "60%",
+        "Colour": "red",
+        "Width": "59.6",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    },
+    {
+      "Category": "AI",
+      "Name": "llama.cpp generation, GPU",
+      "Where": "",
+      "WhereHref": "",
+      "API": "",
+      "Of": "of macOS 26.1",
+      "Figure": {
+        "Has": true,
+        "Text": "60%",
+        "Colour": "orange",
+        "Width": "60.2",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    },
+    {
+      "Category": "AI",
+      "Name": "llama.cpp prompt, GPU",
+      "Where": "",
+      "WhereHref": "",
+      "API": "",
+      "Of": "of macOS 26.1",
+      "Figure": {
+        "Has": true,
+        "Text": "61%",
+        "Colour": "orange",
+        "Width": "61.1",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    },
+    {
+      "Category": "Video",
+      "Name": "HEVC 4K hardware decode",
+      "Where": "",
+      "WhereHref": "",
+      "API": "",
+      "Of": "of macOS 26.1",
+      "Figure": {
+        "Has": true,
+        "Text": "67%",
+        "Colour": "orange",
+        "Width": "67.1",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    },
+    {
+      "Category": "Video",
+      "Name": "H.264 1080p hardware decode",
+      "Where": "",
+      "WhereHref": "",
+      "API": "",
+      "Of": "of macOS 26.1",
+      "Figure": {
+        "Has": true,
+        "Text": "70%",
+        "Colour": "orange",
+        "Width": "69.9",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    },
+    {
+      "Category": "GPU",
+      "Name": "MotionMark",
+      "Where": "",
+      "WhereHref": "",
+      "API": "",
+      "Of": "of macOS 26.1",
+      "Figure": {
+        "Has": true,
+        "Text": "72%",
+        "Colour": "orange",
+        "Width": "72.2",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    }
+  ],
+  "MoreGaps": 12,
+  "Packages": [
+    "linux-aurora",
+    "m1n1",
+    "mesa"
+  ],
+  "Stacks": [
+    {
+      "Kernel": "6.18.4-aurora7",
+      "Versions": [
+        "6.18.4-aurora7",
+        "1.5.2-1",
+        "26.0.0-2"
+      ]
+    },
+    {
+      "Kernel": "6.18.3-aurora4",
+      "Versions": [
+        "6.18.3-aurora4",
+        "1.5.2-1",
+        "25.3.1-1"
+      ]
+    },
+    {
+      "Kernel": "6.18.2-aurora3",
+      "Versions": [
+        "6.18.2-aurora3",
+        "1.5.2-1",
+        "25.3.1-1"
+      ]
+    },
+    {
+      "Kernel": "6.18.1-aurora2",
+      "Versions": [
+        "6.18.1-aurora2",
+        "1.5.2-1",
+        "25.3.1-1"
+      ]
+    }
+  ],
+  "OmarchyOnly": [
+    {
+      "Name": "Boot time",
+      "Unit": "s · lower is better",
+      "Cells": [
+        {
+          "Value": "13 s",
+          "Change": "−3% on the Release before",
+          "Current": false
+        },
+        {
+          "Value": "13.4 s",
+          "Change": "−2.9% on the Release before",
+          "Current": true
+        },
+        {
+          "Value": "13.8 s",
+          "Change": "−2.8% on the Release before",
+          "Current": false
+        },
+        {
+          "Value": "14.2 s",
+          "Change": "",
+          "Current": false
+        }
+      ]
+    }
+  ],
+  "DataHref": "/api/v1/performance.json?release=6.18.3-aurora4"
+}
