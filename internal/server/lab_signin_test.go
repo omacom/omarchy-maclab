@@ -435,13 +435,16 @@ func TestALabSignInLivesOnlyWithItsLabToken(t *testing.T) {
 // A sign-in's id is a secret: no log line carries it, refused or not.
 func TestALabSignInsIDStaysOutOfTheLogs(t *testing.T) {
 	for path, want := range map[string]string{
-		"/sign-in/mac/abc123":                "/sign-in/mac/-",
-		"/api/devices/m2-max/sign-in/abc123": "/api/devices/m2-max/sign-in/-",
-		"/api/devices/m2-max/sign-in":        "/api/devices/m2-max/sign-in",
-		"/api/sign-in/mac/abc123":            "/api/sign-in/mac/-",
-		"/api/sign-in/mac/abc123/approve":    "/api/sign-in/mac/-/approve",
-		"/api/devices/m2-max/screens/1.jpg":  "/api/devices/m2-max/screens/1.jpg",
-		"/sign-in":                           "/sign-in",
+		"/sign-in/mac/abc123":                    "/sign-in/mac/-",
+		"/api/devices/m2-max/sign-in/abc123":     "/api/devices/m2-max/sign-in/-",
+		"/api/devices/m2-max/sign-in":            "/api/devices/m2-max/sign-in",
+		"/api/sign-in/mac/abc123":                "/api/sign-in/mac/-",
+		"/api/sign-in/mac/abc123/approve":        "/api/sign-in/mac/-/approve",
+		"/lab/sign-in/mac/abc123":                "/lab/sign-in/mac/-",
+		"/lab/api/sign-in/mac/abc123/approve":    "/lab/api/sign-in/mac/-/approve",
+		"/lab/api/devices/m2-max/sign-in/abc123": "/lab/api/devices/m2-max/sign-in/-",
+		"/api/devices/m2-max/screens/1.jpg":      "/api/devices/m2-max/screens/1.jpg",
+		"/sign-in":                               "/sign-in",
 	} {
 		if got := secretFreePath(path); got != want {
 			t.Errorf("%s is logged as %s, want %s", path, got, want)

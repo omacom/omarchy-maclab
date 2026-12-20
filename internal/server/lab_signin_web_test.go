@@ -158,6 +158,10 @@ func TestALabSignInApprovalIsRefusedOnceTheSignInNoLongerCounts(t *testing.T) {
 	if code, _, body := approveSignIn(l, key, maintainerID, ticket.ID); code != http.StatusNotFound || !strings.Contains(body, "stale or used") {
 		t.Errorf("an expired sign-in: %d %s", code, body)
 	}
+	// The Macs check in again on the clock moved on.
+	for _, d := range []*dev{v, lent} {
+		l.backOnline(d)
+	}
 	ravi.mustLease("m2-max", "ravi@desk", 0)
 
 	ticket = ravi.mustStartSignIn("m2-max", true)
@@ -185,7 +189,62 @@ func TestALabSignInApprovalIsRefusedOnceTheSignInNoLongerCounts(t *testing.T) {
 	if code, got, body := approveSignIn(l, key, graceID, ticket.ID); code != http.StatusOK || got.State != api.MacSignInDone || got.Handle != "grace" {
 		t.Errorf("the Volunteer's approval, with no Lease: %d %s", code, body)
 	}
-	if cmds := lentMac.commands(); len(cmds) != 1 || cmds[0].VolunteerLogin != "grace" {
+	// grace is on the M team now: her Mac's challenge still says only that
+	// its Volunteer asked.
+	if cmds := lentMac.commands(); len(cmds) != 1 || cmds[0].VolunteerLogin != "grace" || cmds[0].Maintainer != "" {
 		t.Errorf("the challenge the Volunteer's Mac got: %+v", cmds)
+	}
+}
+
+// backOnline waits until v counts as alive on labd's clock: its agent
+// checks in every few milliseconds.
+func (l *signInLab) backOnline(v *dev) {
+	l.t.Helper()
+	for give := time.Now().Add(5 * time.Second); ; time.Sleep(2 * time.Millisecond) {
+		v.mu.Lock()
+		alive := v.aliveLocked()
+		v.mu.Unlock()
+		if alive {
+			return
+		}
+		if time.Now().After(give) {
+			l.t.Fatalf("%s did not check in again", v.snapshot().Name)
+		}
+	}
+}
+
+// An approval that fails says so in the form the web can act on: a person
+// Blocked, or a session cut, while the Mac answered is the Web pass's
+// refusal; a Mac that does not answer is labd not reaching it.
+func TestAFailedApprovalAnswersAsTheWebCanActOnIt(t *testing.T) {
+	old := labSignInWait
+	labSignInWait = 300 * time.Millisecond
+	t.Cleanup(func() { labSignInWait = old })
+	l, key := webSignInLab(t)
+	ravi := l.lrMaintainer()
+	owner := l.signedIn(ownerID)
+	v := l.lrMac("m2-max", "j416c", nil)
+	mac := l.answersSignIn(v, "m2-max")
+	ravi.mustLease("m2-max", "ravi@desk", 0)
+
+	mac.mu.Lock()
+	mac.quiet = true
+	mac.mu.Unlock()
+	ticket := ravi.mustStartSignIn("m2-max", true)
+	if code, _, body := approveSignIn(l, key, maintainerID, ticket.ID); code != http.StatusServiceUnavailable || !strings.Contains(body, "m2-max did not answer within 300ms") {
+		t.Errorf("an approval the Mac never answered: %d %s", code, body)
+	}
+
+	labSignInWait = old
+	mac.mu.Lock()
+	mac.quiet, mac.first = false, func() { owner.did(personPath(maintainerID, "block"), "reason", "", "sure", "yes") }
+	mac.mu.Unlock()
+	ticket = ravi.mustStartSignIn("m2-max", true)
+	w := l.withPass(key, maintainerID, "POST", "/api/sign-in/mac/"+ticket.ID+"/approve", "")
+	if w.Code != http.StatusForbidden || w.Header().Get(passRefusedHeader) != string(passBlocked) || !strings.Contains(w.Body.String(), blockedSentence) {
+		t.Errorf("an approval whose person was Blocked meanwhile: %d %q %s", w.Code, w.Header().Get(passRefusedHeader), w.Body)
+	}
+	if len(l.macSignIns(maintainerID)) != 0 {
+		t.Error("a person Blocked meanwhile signed the Mac in")
 	}
 }

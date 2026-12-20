@@ -62,6 +62,10 @@ type labSignIn struct {
 	busy bool
 	view api.MacSignIn
 	done chan struct{}
+	// refusedAs is how the web's approval answers a refusal that is not the
+	// Mac's or the sign-in's own (409): labd not reaching the Mac, or the
+	// Web pass's person or session cut on the way.
+	refusedAs *bodyCut
 }
 
 // labSignIns are the `lab sign-in`s under way, by their id's hash. An id is
@@ -169,26 +173,43 @@ func (t *labSignIn) ended() bool {
 }
 
 // secretFreePath is path with the id of a `lab sign-in` in it made "-",
-// for a log: the id is a secret.
+// for a log: the id is a secret. A path under the Lab address's own path
+// is made so after it.
 func secretFreePath(path string) string {
+	for at := 0; at < len(path); {
+		if out, ok := secretFree(path[at:]); ok {
+			return path[:at] + out
+		}
+		next := strings.IndexByte(path[at+1:], '/')
+		if next < 0 {
+			break
+		}
+		at += next + 1
+	}
+	return path
+}
+
+// secretFree is path, a path of labd's own, with a secret in it made "-",
+// and whether it had one.
+func secretFree(path string) (string, bool) {
 	if rest, ok := strings.CutPrefix(path, "/sign-in/mac/"); ok && rest != "" {
-		return "/sign-in/mac/-"
+		return "/sign-in/mac/-", true
 	}
 	if rest, ok := strings.CutPrefix(path, "/api/sign-in/mac/"); ok && rest != "" {
 		if strings.HasSuffix(rest, "/approve") {
-			return "/api/sign-in/mac/-/approve"
+			return "/api/sign-in/mac/-/approve", true
 		}
-		return "/api/sign-in/mac/-"
+		return "/api/sign-in/mac/-", true
 	}
 	if rest, ok := strings.CutPrefix(path, "/api/lend/sessions/"); ok && rest != "" {
-		return "/api/lend/sessions/-"
+		return "/api/lend/sessions/-", true
 	}
 	parts := strings.Split(path, "/")
 	if len(parts) == 6 && parts[1] == "api" && parts[2] == "devices" && parts[4] == "sign-in" {
 		parts[5] = "-"
-		return strings.Join(parts, "/")
+		return strings.Join(parts, "/"), true
 	}
-	return path
+	return path, false
 }
 
 // maySignIn is nil when the person may sign the Mac in from the lab.
@@ -376,12 +397,13 @@ func (s *Server) approverOf(w http.ResponseWriter, r *http.Request) (*signedIn, 
 // hLabSignInPending is GET /api/sign-in/mac/{id}: which Mac and which
 // account the web's page shows the person before they approve.
 func (s *Server) hLabSignInPending(w http.ResponseWriter, r *http.Request) {
-	_, t, ok := s.approverOf(w, r)
+	// The account is the one that ran it, under the handle it has now.
+	si, t, ok := s.approverOf(w, r)
 	if !ok {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, pendingLabSignIn{Mac: t.mac, Account: t.handle, Replace: t.replace, Expires: t.expires})
+	writeJSON(w, pendingLabSignIn{Mac: t.mac, Account: si.Handle, Replace: t.replace, Expires: t.expires})
 }
 
 // hApproveLabSignIn is POST /api/sign-in/mac/{id}/approve: the person who
@@ -404,7 +426,14 @@ func (s *Server) hApproveLabSignIn(w http.ResponseWriter, r *http.Request) {
 	s.labSignIns.end(t, view)
 	w.Header().Set("Cache-Control", "no-store")
 	if view.State != api.MacSignInDone {
-		httpErr(w, http.StatusConflict, "%s", view.Message)
+		code := http.StatusConflict
+		if cut := t.refusedAs; cut != nil {
+			code = cut.code
+			if cut.pass != "" {
+				w.Header().Set(passRefusedHeader, string(cut.pass))
+			}
+		}
+		httpErr(w, code, "%s", view.Message)
 		return
 	}
 	writeJSON(w, view)
@@ -425,13 +454,14 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 	if err := s.labSignsIn(); err != nil {
 		return refused("%v", err)
 	}
-	if cut := s.tokenCut(t.tokenHash, t.tokenID, t.person); cut != nil {
-		return refused("%s%s", strings.TrimPrefix(cut.why, "refused: "), unchanged)
-	}
 	if still != nil {
 		if cut := still(); cut != nil {
+			t.refusedAs = cut
 			return refused("%s%s", strings.TrimPrefix(cut.why, "refused: "), unchanged)
 		}
+	}
+	if cut := s.tokenCut(t.tokenHash, t.tokenID, t.person); cut != nil {
+		return refused("%s%s", strings.TrimPrefix(cut.why, "refused: "), unchanged)
 	}
 	v := s.dev(t.mac)
 	if v == nil || v.snapshot().ID != t.device {
@@ -470,12 +500,17 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 		return *no
 	}
 
-	// The challenge goes as the person's command: a Volunteer's Mac signs
+	// The challenge goes as the person's command, and as no role the
+	// request that approved it was served under: a Volunteer's Mac signs
 	// only for its Volunteer.
 	d := v.snapshot()
-	cctx := context.WithValue(ctx, maintainerKey{}, who.Login)
+	as := func(maintainer, person string, account int64) context.Context {
+		c := context.WithValue(context.WithValue(ctx, maintainerKey{}, maintainer), teamKey{}, "")
+		return context.WithValue(context.WithValue(c, personKey{}, person), accountKey{}, account)
+	}
+	cctx := as(who.Login, "", 0)
 	if d.IsVolunteer() {
-		cctx = context.WithValue(context.WithValue(ctx, personKey{}, who.Login), accountKey{}, who.ID)
+		cctx = as("", who.Login, who.ID)
 	}
 	cctx, cancel := context.WithTimeout(cctx, labSignInWait)
 	defer cancel()
@@ -489,6 +524,7 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 		case errors.As(err, &refusal):
 			return refused("%s did not sign: %s.%s", t.mac, strings.TrimSuffix(refusal.msg, "."), unchanged)
 		}
+		t.refusedAs = &bodyCut{code: http.StatusServiceUnavailable}
 		return refused("%s did not answer within %s: it may be off, asleep or out of reach.%s", t.mac, labSignInWait, unchanged)
 	}
 	machineID, err := s.macSignIns.SignedChallenge(proof.PublicKey, challenge, proof.Signature)
@@ -506,13 +542,14 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 	// a time: what --replace was asked about is what it replaces.
 	s.handleChangeMu.Lock()
 	defer s.handleChangeMu.Unlock()
-	if cut := s.tokenCut(t.tokenHash, t.tokenID, t.person); cut != nil {
-		return refused("%s%s", strings.TrimPrefix(cut.why, "refused: "), unchanged)
-	}
 	if still != nil {
 		if cut := still(); cut != nil {
+			t.refusedAs = cut
 			return refused("%s%s", strings.TrimPrefix(cut.why, "refused: "), unchanged)
 		}
+	}
+	if cut := s.tokenCut(t.tokenHash, t.tokenID, t.person); cut != nil {
+		return refused("%s%s", strings.TrimPrefix(cut.why, "refused: "), unchanged)
 	}
 	if p, err = s.person(who.ID); err != nil {
 		s.log.Printf("lab sign-in of %s as @%s: %v", t.mac, who.Login, err)

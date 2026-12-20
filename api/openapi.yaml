@@ -404,7 +404,7 @@ paths:
   /api/sign-in/mac/{id}:
     get:
       tags: [fleet]
-      summary: "A lab sign-in that waits for its approval: which Mac, which account ran it, and whether it replaces the Mac's handle. Only the person whose Lab token ran it reads it; anyone else is told whose it is (403)."
+      summary: "A lab sign-in that waits for its approval: which Mac, which account ran it, and whether it replaces the Mac's handle. Only the person whose Lab token ran it reads it, under the handle they have now; anyone else is refused (403)."
       x-lab-viewers: ["External volunteer", "M team member", Maintainer, Admin]
       x-lab-credential: "Web pass"
       parameters:
@@ -425,7 +425,7 @@ paths:
   /api/sign-in/mac/{id}/approve:
     post:
       tags: [fleet]
-      summary: "Approve a lab sign-in, once, as the person whose Lab token ran it: the Mac signs the lab's challenge and is signed in as them. A sign-in refused on the way is answered with why (409), and the waiting lab sign-in hears the same; the address is stale after either."
+      summary: "Approve a lab sign-in, once, as the person whose Lab token ran it: the Mac signs the lab's challenge and is signed in as them. A sign-in refused on the way is answered with why: 409 for the Mac's or the sign-in's own refusal, 503 for a Mac labd did not reach, and a Web pass's refusal, with its header, for the person Blocked or the session cut meanwhile. The waiting lab sign-in hears the same, and the address is stale after either."
       x-lab-viewers: ["External volunteer", "M team member", Maintainer, Admin]
       x-lab-credential: "Web pass"
       parameters:
