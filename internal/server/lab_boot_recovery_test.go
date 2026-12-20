@@ -324,10 +324,17 @@ func TestWithNoSightingTheLadderSkipsTheHardResetRung(t *testing.T) {
 func TestTheMacsOwnWatchdogGetsItsTimeWhereNoHardResetReaches(t *testing.T) {
 	l := sightLab(t, labConfig{})
 	l.baseline()
-	go l.sim.Quiet(time.Minute)
+	// labd waits for the watchdog only while it does not hear the Mac, and
+	// until an idle reset and a boot after the Mac's last sign. So the Mac
+	// is off the network, with no check-in left for labd to answer, and the
+	// boot takes an hour: every check below comes inside both, on a slow
+	// machine too.
+	const boot = time.Hour
+	l.offNet.Store(true)
+	l.waitDevice(func(api.Device) bool { return l.fromMac.Load() == 0 })
 	l.waitDevice(func(d api.Device) bool { return l.s.since(d.LastSeen) > 2*aliveWindow })
-	r := &jobRun{s: l.s, v: l.s.dev(l.name), boot: 4 * time.Second}
-	const watchdog = 2*time.Second + 4*time.Second // lab-agent's idle reset here, and a boot
+	r := &jobRun{s: l.s, v: l.s.dev(l.name), boot: boot}
+	const watchdog = 2*time.Second + boot // lab-agent's idle reset here, and a boot
 	check := func(when string, waits bool) {
 		t.Helper()
 		allowance, more := r.watchdogAllowance(), r.watchdogRecovery(time.Second)

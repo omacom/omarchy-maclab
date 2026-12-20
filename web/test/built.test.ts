@@ -25,6 +25,8 @@ import { type IncomingHttpHeaders, request } from "node:http";
 import { type AddressInfo, connect, createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as after } from "node:timers/promises";
+import axe from "axe-core";
+import { JSDOM } from "jsdom";
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
 
 const web = join(import.meta.dirname, "..");
@@ -140,9 +142,9 @@ async function closedPort() {
 
 type Answer = { status: number; headers: IncomingHttpHeaders; body: Buffer; text: string };
 
-function get(socketPath: string, path: string): Promise<Answer> {
+function get(socketPath: string, path: string, host = "lab.test"): Promise<Answer> {
   return new Promise((resolve, reject) => {
-    const asked = request({ socketPath, path, headers: { host: "lab.test" } }, (res) => {
+    const asked = request({ socketPath, path, headers: { host } }, (res) => {
       const parts: Buffer[] = [];
       res.on("data", (part: Buffer) => parts.push(part));
       res.on("end", () => {
@@ -440,6 +442,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     const missing = await get(socket, "/no-such-page");
     expect(missing.status).toBe(404);
     expectEveryScriptToCarryTheNonce(missing);
+    expect(missing.text).toContain(">Omarchy Mac Lab<");
   });
 
   test("gives nobody the error document Next builds ahead", async () => {
@@ -758,5 +761,162 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     const lost = serveForTest();
     expect(await lost.ended).toBe(2);
     expect(lost.said()).toContain("usage: node server.mjs");
+  });
+
+  describe("the Docs address", () => {
+    const docs = "docs.omarchy-mac.org";
+    let docsDir: string;
+    let docsSocket: string;
+    let docsServer: Running;
+    const page = (path: string, host = docs) => get(docsSocket, path, host);
+
+    beforeAll(async () => {
+      docsDir = socketDir();
+      docsSocket = join(docsDir, "web.sock");
+      // The pages the web reads are the ones LAB_DOCS_DIR names.
+      docsServer = run(["server.mjs", "--socket", docsSocket], { LAB_DOCS_DIR: join(web, "test", "fixtures", "docs") });
+      await docsServer.listening;
+    });
+
+    afterAll(async () => {
+      await docsServer?.stop();
+      if (docsDir) rmSync(docsDir, { recursive: true, force: true });
+    });
+
+    test("shows a page at its root, in the docs shell", async () => {
+      const answer = await page("/kernels/boot-once");
+      expect(answer.status).toBe(200);
+      expectEveryScriptToCarryTheNonce(answer);
+      expect(policyOf(answer)).toMatch(/(^|;)\s*default-src 'none'(;|$)/);
+      expect(policyOf(answer)).not.toMatch(/unsafe/);
+
+      const text = answer.text;
+      expect(tags(text, "title")[0] && /<title>([^<]*)/.exec(text)?.[1]).toBe("Boot a kernel once · Omarchy Mac Docs");
+      // The sidebar, from the folders and nav.json, the page marked.
+      for (const title of ["Use the lab", "Lease a Mac", "Kernels", "Available builds", "Default kernel", "Reference"]) {
+        expect(text).toContain(`>${title}<`);
+      }
+      expect(text).toMatch(/<a [^>]*href="\/kernels\/boot-once"[^>]*aria-current="page"|<a [^>]*aria-current="page"[^>]*href="\/kernels\/boot-once"/);
+      // Without script the pages are never folded away.
+      expect(tags(text, "div").find((tag) => attr(tag, "id") === "_pages")).not.toMatch(/class="[^"]*\bhidden\b/);
+      // Breadcrumbs, the contents, previous and next, the day it last changed.
+      expect(text).toMatch(/<nav aria-label="Breadcrumb"/);
+      expect(text).toContain(">On this page<");
+      expect(text).toContain('href="#procedure"');
+      expect(text).toMatch(/<h2 [^>]*id="boot-times"/);
+      expect(text).toMatch(/>Previous<[^]*>Available builds</);
+      expect(text).toMatch(/>Next<[^]*>Default kernel</);
+      expect(text).toMatch(/Last changed <time dateTime="\d{4}-\d{2}-\d{2}">/i);
+      // A link between pages is the other page's address here; one to an ADR
+      // or the spec is the Markdown file on GitHub.
+      expect(text).toContain('href="/kernels/available-builds"');
+      expect(text).toContain('href="https://github.com/omacom/omarchy-maclab/blob/main/docs/adr/0007-the-lab-web-in-nextjs.md"');
+      expect(text).toContain('href="https://github.com/omacom/omarchy-maclab/blob/main/docs/spec/spec.md"');
+      // The lab's own elements: a command to copy, a Note, a Warning, a chart.
+      expect(text).toContain('aria-label="Copy command"');
+      expect(text).toContain(">Note<");
+      expect(text).toContain(">Warning<");
+      expect(text).toMatch(/<svg [^>]*role="img"/);
+
+      // Everything the page fetches is the web's own.
+      const { all } = await fetched(docsSocket, answer);
+      for (const url of all) {
+        expect(url).toMatch(/^\/(?!\/)/);
+        expect((await page(url)).status, url).toBe(200);
+      }
+    });
+
+    test("shows the same pages under /docs on another address", async () => {
+      const answer = await page("/docs/kernels/boot-once", "lab.test");
+      expect(answer.status).toBe(200);
+      expect(answer.text).toContain('href="/docs/kernels/available-builds"');
+      expect((await page("/docs", "lab.test")).status).toBe(200);
+    });
+
+    test("shows a page without what could run in it", async () => {
+      const answer = await page("/reference/odd-markup");
+      expect(answer.status).toBe(200);
+      expect(answer.text).toContain("the word zanzibar stays");
+      expectEveryScriptToCarryTheNonce(answer);
+      for (const left of ["ran-a-", "ran-an-", "ranAFrame", "example.org", "<iframe", "srcdoc", "collect", "secret", "Send it", "javascript:", "data:text/html", "onclick", "display: none"]) {
+        expect(answer.text, left).not.toContain(left);
+      }
+      // The four links are their text alone.
+      for (const link of ["a javascript link", "an encoded one", "a data link", "a protocol-relative link"]) {
+        expect(answer.text).toContain(`<span>${link}</span>`);
+      }
+    });
+
+    test("shows a chart it cannot read as a note", async () => {
+      const answer = await page("/reference/broken-chart");
+      expect(answer.status).toBe(200);
+      expect(answer.text.match(/>A chart is not shown here: its data does not fit the chart schema\.</g)).toHaveLength(2);
+      expect(answer.text).not.toMatch(/<svg [^>]*role="img"/);
+    });
+
+    test("finds a word from any page, in the web alone", async () => {
+      const words: Record<string, string> = {
+        benchmarks: "/use-the-lab/overview",
+        person: "/use-the-lab/lease",
+        builder: "/kernels/available-builds",
+        uname: "/kernels/boot-once",
+        returns: "/kernels/default-kernel",
+        zanzibar: "/reference/odd-markup",
+        schema: "/reference/broken-chart",
+      };
+      // The pages the search page lists, and nothing else of it.
+      const found = (answer: Answer) =>
+        [...new JSDOM(answer.text).window.document.querySelectorAll("main ol a")].map((link) => link.getAttribute("href"));
+      for (const [word, href] of Object.entries(words)) {
+        const answer = await page(`/search?q=${word}`);
+        expect(answer.status, word).toBe(200);
+        expect(found(answer), word).toEqual([href]);
+      }
+      expect(found(await page("/search?q=kernel"))).toEqual(
+        expect.arrayContaining(["/kernels/boot-once", "/kernels/default-kernel", "/use-the-lab/overview"]),
+      );
+      // The field holds the words searched for.
+      expect(new JSDOM((await page("/search?q=uname")).text).window.document.querySelector<HTMLInputElement>('input[name="q"]')?.value).toBe("uname");
+      const none = await page("/search?q=xylophone");
+      expect(found(none)).toEqual([]);
+      expect(none.text).toContain("No page has “xylophone”.");
+      const { all } = await fetched(docsSocket, none);
+      for (const url of all) expect(url).toMatch(/^\/(?!\/)/);
+    });
+
+    test("sets no cookie and shows no sign-in", async () => {
+      const shell = await page("/kernels/boot-once");
+      const { all } = await fetched(docsSocket, shell);
+      for (const path of ["/", "/kernels/boot-once", "/kernels", "/search?q=kernel", "/no-such-page", "/auth/sign-in", ...all]) {
+        const answer = await page(path);
+        expect(answer.headers["set-cookie"], path).toBeUndefined();
+        if (/^text\/html/.test(String(answer.headers["content-type"]))) {
+          // What a reader sees: the page without its scripts.
+          const shown = answer.text.replace(/<script\b[^]*?<\/script>/g, "");
+          expect(shown, path).not.toMatch(/sign[ -]?in|log[ -]?in|account/i);
+        }
+      }
+    });
+
+    test("answers a page it does not have with not found, under the policy", async () => {
+      for (const path of ["/no-such-page", "/kernels/no-such-page", "/kernels/boot-once/more", "/kernels/..%2f..%2fnav.json", "/_global-error"]) {
+        const answer = await page(path);
+        expect(answer.status, path).toBe(404);
+        expectEveryScriptToCarryTheNonce(answer);
+      }
+      expect((await page("/kernels")).headers.location).toBe("/kernels/available-builds");
+    });
+
+    test("passes axe in its shell", async () => {
+      for (const path of ["/kernels/boot-once", "/", "/search?q=kernel", "/reference/broken-chart"]) {
+        const { window } = new JSDOM((await page(path)).text, { runScripts: "outside-only", pretendToBeVisual: true });
+        window.eval(axe.source);
+        const result = await (window as unknown as { axe: typeof axe }).axe.run(window.document, {
+          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] },
+        });
+        const violations = result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" | ")}`);
+        expect(violations, path).toEqual([]);
+      }
+    });
   });
 });

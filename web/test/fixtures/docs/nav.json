@@ -1,0 +1,32 @@
+{
+  "sections": [
+    {
+      "folder": "use-the-lab",
+      "title": "Use the lab",
+      "icon": "laptop",
+      "pages": [
+        { "page": "overview", "title": "Overview" },
+        { "page": "lease", "title": "Lease a Mac" }
+      ]
+    },
+    {
+      "folder": "kernels",
+      "title": "Kernels",
+      "icon": "layers",
+      "pages": [
+        { "page": "available-builds", "title": "Available builds" },
+        { "page": "boot-once", "title": "Boot a kernel once" },
+        { "page": "default-kernel", "title": "Default kernel" }
+      ]
+    },
+    {
+      "folder": "reference",
+      "title": "Reference",
+      "icon": "book",
+      "pages": [
+        { "page": "odd-markup", "title": "Odd markup" },
+        { "page": "broken-chart", "title": "A broken chart" }
+      ]
+    }
+  ]
+}

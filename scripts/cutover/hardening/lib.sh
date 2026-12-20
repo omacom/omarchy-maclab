@@ -380,8 +380,11 @@ local_lab() {
   LOCAL_DATA="$WORK/data"
   mkdir -p "$HOME" "$TMPDIR" "$WORK/sign-in"
   chmod 700 "$WORK/sign-in"
+  # The log is made before the stand-in starts: a background job opens its
+  # redirect only once it runs, and the first read below can come before.
+  : > "$WORK/github.log"
   clean "$BIN/fake-github" --listen 127.0.0.1:0 --files "$WORK/sign-in" --user owner:$OWNER_ID --user member:$MEMBER_ID \
-    --user other:$OTHER_ID --user lender:$LENDER_ID --user nobody:$NOBODY_ID --user maint:$MAINT_ID > /dev/null 2> "$WORK/github.log" &
+    --user other:$OTHER_ID --user lender:$LENDER_ID --user nobody:$NOBODY_ID --user maint:$MAINT_ID > /dev/null 2>> "$WORK/github.log" &
   PIDS+=($!)
   gh=""
   for n in $(seq 100); do
