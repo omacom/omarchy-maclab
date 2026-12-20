@@ -23,6 +23,11 @@
 #     gives, its file naming no path under Homebrew and no environment, its
 #     program inside /usr/local/lab where only root can write, loaded, and
 #     when it runs: under that account, with nothing of Homebrew's loaded;
+#   - on a mini set up for the web (setup --web): its account and folders,
+#     /var/lab closed to it, what only the web reads (its secrets and its
+#     sign-in store) for the web's account alone, and each job of the web
+#     the Deployed build carries as a daemon above and answering its page on
+#     its socket; services asks for those jobs too;
 #   - nothing started by Homebrew's own services or by tailscaled's own
 #     system daemon, no LaunchDaemon file of any kind naming a path under
 #     Homebrew, and the Tailscale Standalone app gone;
@@ -49,7 +54,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 deploy="$(cd "$here/../.." && pwd)/deploy"
 
-usage() { sed -n '2,44p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,49p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 mode="${1:-all}"
 case "$mode" in
@@ -126,71 +131,126 @@ unsealed() {
   find "$1" \( ! -user "$ROOT_OWNER" -o \( ! -type l \( -perm -020 -o -perm -002 \) \) \) -print 2>/dev/null | head -n 1
 }
 
+# daemon LABEL ACCOUNT: one daemon installed, as the spec's table has it.
+daemon() {
+  local label="$1" account="$2" plist user prog real open out pid who files
+  plist="$LAUNCHD_DIR/$label.plist"
+  if grep -q /opt/homebrew "$plist"; then
+    bad "$label: $(shown "$plist") names a path under /opt/homebrew, which the admin account can write"
+    return
+  fi
+  if grep -q '<key>EnvironmentVariables</key>' "$plist"; then
+    bad "$label: $(shown "$plist") holds an environment. A secret is in a file the daemon is told the name of"
+    return
+  fi
+  user="$(plist_value "$plist" UserName)"
+  if [[ ${user:-root} != "$account" ]]; then
+    bad "$label: its file runs it as ${user:-root}; the spec's table says $account"
+    return
+  fi
+  prog="$(program "$plist")"
+  if [[ $prog != /usr/local/lab/* ]]; then
+    bad "$label runs ${prog:-nothing}, outside /usr/local/lab"
+    return
+  fi
+  if ! real="$(resolve "$SYSROOT$prog")" || [[ ! -x $real ]]; then
+    bad "$label: nothing to run at $prog"
+    return
+  fi
+  if [[ $real != "$PHYS/usr/local/lab"/* ]]; then
+    bad "$label: $prog leads to $(shown "$real"), outside /usr/local/lab"
+    return
+  fi
+  open="$(open_to_others "$real")"
+  if [[ -n $open ]]; then
+    bad "$label runs $(shown "$real"), and $(shown "$open") can be changed by another account than $ROOT_OWNER"
+    return
+  fi
+  if ! out="$(launchctl print "system/$label" 2>/dev/null)"; then
+    bad "$label is installed and not loaded"
+    return
+  fi
+  pid="$(awk '$1 == "pid" && $2 == "=" { print $3; exit }' <<<"$out")"
+  if [[ -z $pid ]]; then
+    if grep -q '<key>KeepAlive</key>' "$plist"; then
+      bad "$label is loaded and not running: see its log"
+    else
+      good "$label: as $account, $(shown "$real"); it runs at its times, not now"
+    fi
+    return
+  fi
+  who="$(sys ps -o user= -p "$pid" 2>/dev/null | tr -d ' ')"
+  if [[ $who != "$account" ]]; then
+    bad "$label (pid $pid) runs as ${who:-an account ps does not name}; the spec's table says $account"
+    return
+  fi
+  files="$(sys lsof -nP -p "$pid" 2>/dev/null)"
+  if [[ $files == */opt/homebrew* ]]; then
+    bad "$label (pid $pid) has a file under /opt/homebrew loaded"
+    return
+  fi
+  good "$label: pid $pid as $account, $(shown "$real"), nothing of Homebrew's loaded"
+}
+
 daemons() {
-  local pair label account plist user prog real open out pid who files
+  local pair label
   echo "The lab's daemons, each under its account and run from where only $ROOT_OWNER can write:"
   for pair in $LAB_DAEMONS; do
-    label="${pair%%:*}" account="${pair##*:}"
-    plist="$LAUNCHD_DIR/$label.plist"
-    if [[ ! -f $plist ]]; then
-      bad "$label: no $(shown "$plist"). The set-up installs it once the daemon has what it needs (labd's comes with a Deploy)"
+    label="${pair%%:*}"
+    if [[ ! -f $LAUNCHD_DIR/$label.plist ]]; then
+      bad "$label: no $(shown "$LAUNCHD_DIR/$label.plist"). The set-up installs it once the daemon has what it needs (labd's comes with a Deploy)"
       continue
     fi
-    if grep -q /opt/homebrew "$plist"; then
-      bad "$label: $(shown "$plist") names a path under /opt/homebrew, which the admin account can write"
+    daemon "$label" "${pair##*:}"
+  done
+}
+
+# web: on a mini set up for the web, its account and folders, the modes of
+# what only the web reads, and each job of the web the Deployed build
+# carries, as a daemon of the lab and answering its page on its socket. A
+# job the build does not carry is installed nowhere. The web's account
+# cannot list /var/lab.
+web() {
+  local why jobs pair label f shape
+  echo
+  echo "The lab's web:"
+  why="$(web_unready)"
+  if [[ -n $why ]]; then
+    note "the mini is not set up for the web ($why): nothing of the web is looked at. sudo scripts/mini/setup --web sets it up"
+    return
+  fi
+  good "the mini is set up for the web: the $WEB_OWNER account, and $(shown "$LAB_WEB") and its folders as the set-up leaves them"
+  if [[ "$(looks "$LAB_HOME")" == "drwx------ $LAB_OWNER:$LAB_GROUP" ]]; then
+    good "$(shown "$LAB_HOME") is $LAB_OWNER's alone: the web's account cannot list it"
+  else
+    bad "$(shown "$LAB_HOME") is $(looks "$LAB_HOME"), not drwx------ $LAB_OWNER:$LAB_GROUP: the web's account may reach the lab's data"
+  fi
+  for f in "$WEB_SECRETS"/* "$WEB_STORE" "$WEB_STORE-wal" "$WEB_STORE-shm"; do
+    [[ -e $f || -L $f ]] || continue
+    shape="$(looks "$f")"
+    case "$shape" in
+      "-rw------- $WEB_OWNER:"* | "-r-------- $WEB_OWNER:"*) good "$(shown "$f") is $WEB_OWNER's alone" ;;
+      *) bad "$(shown "$f") is ${shape%% *}, $WEB_OWNER's alone it is not (${shape#* }): only the web's account reads what is in $(shown "$WEB_SECRETS") and $(shown "$WEB_STORE")" ;;
+    esac
+  done
+  jobs="$(web_jobs "$LAB_CURRENT")"
+  [[ -n $jobs ]] || note "the Deployed build carries no web: none of its jobs runs"
+  for pair in $WEB_DAEMONS; do
+    label="${pair%%:*}"
+    if ! grep -qx "$label" <<<"$jobs"; then
+      [[ ! -f $LAUNCHD_DIR/$label.plist ]] || bad "$label is installed, and the Deployed build does not carry it: a Deploy unloads it"
       continue
     fi
-    if grep -q '<key>EnvironmentVariables</key>' "$plist"; then
-      bad "$label: $(shown "$plist") holds an environment. A secret is in a file the daemon is told the name of"
+    if [[ ! -f $LAUNCHD_DIR/$label.plist ]]; then
+      bad "$label: no $(shown "$LAUNCHD_DIR/$label.plist"), though the Deployed build carries it. The next Deploy installs it"
       continue
     fi
-    user="$(plist_value "$plist" UserName)"
-    if [[ ${user:-root} != "$account" ]]; then
-      bad "$label: its file runs it as ${user:-root}; the spec's table says $account"
-      continue
+    daemon "$label" "${pair##*:}"
+    if web_answers "$label"; then
+      good "$label answers $(web_base "$label") on $(shown "$(web_socket "$label")")"
+    else
+      bad "$label does not answer $(web_base "$label") on $(shown "$(web_socket "$label")"): see $(shown "$(web_log "$label")")"
     fi
-    prog="$(program "$plist")"
-    if [[ $prog != /usr/local/lab/* ]]; then
-      bad "$label runs ${prog:-nothing}, outside /usr/local/lab"
-      continue
-    fi
-    if ! real="$(resolve "$SYSROOT$prog")" || [[ ! -x $real ]]; then
-      bad "$label: nothing to run at $prog"
-      continue
-    fi
-    if [[ $real != "$PHYS/usr/local/lab"/* ]]; then
-      bad "$label: $prog leads to $(shown "$real"), outside /usr/local/lab"
-      continue
-    fi
-    open="$(open_to_others "$real")"
-    if [[ -n $open ]]; then
-      bad "$label runs $(shown "$real"), and $(shown "$open") can be changed by another account than $ROOT_OWNER"
-      continue
-    fi
-    if ! out="$(launchctl print "system/$label" 2>/dev/null)"; then
-      bad "$label is installed and not loaded"
-      continue
-    fi
-    pid="$(awk '$1 == "pid" && $2 == "=" { print $3; exit }' <<<"$out")"
-    if [[ -z $pid ]]; then
-      if grep -q '<key>KeepAlive</key>' "$plist"; then
-        bad "$label is loaded and not running: see its log"
-      else
-        good "$label: as $account, $(shown "$real"); it runs at its times, not now"
-      fi
-      continue
-    fi
-    who="$(sys ps -o user= -p "$pid" 2>/dev/null | tr -d ' ')"
-    if [[ $who != "$account" ]]; then
-      bad "$label (pid $pid) runs as ${who:-an account ps does not name}; the spec's table says $account"
-      continue
-    fi
-    files="$(sys lsof -nP -p "$pid" 2>/dev/null)"
-    if [[ $files == */opt/homebrew* ]]; then
-      bad "$label (pid $pid) has a file under /opt/homebrew loaded"
-      continue
-    fi
-    good "$label: pid $pid as $account, $(shown "$real"), nothing of Homebrew's loaded"
   done
 }
 
@@ -504,6 +564,19 @@ services_now() {
       echo "ok    $label"
     fi
   done
+  if [[ -z "$(web_unready)" ]]; then
+    for label in $(web_jobs "$LAB_CURRENT"); do
+      if ! loaded "$label"; then
+        echo "FAIL  $label: the Deployed build carries it, and it is not loaded"
+        failed=$((failed + 1))
+      elif web_answers "$label"; then
+        echo "ok    $label answers $(web_base "$label") on its socket"
+      else
+        echo "FAIL  $label does not answer $(web_base "$label") on its socket: see $(web_log "$label")"
+        failed=$((failed + 1))
+      fi
+    done
+  fi
   if answers "http://$LABD_LISTEN/healthz" && answers --unix-socket "$LABD_SOCKET" -H 'X-Forwarded-Proto: https' "http://$LAB_HOST/healthz"; then
     echo "ok    labd answers on its loopback port and on its socket"
   else
@@ -618,6 +691,7 @@ case "$mode" in
 esac
 
 daemons
+web
 foreign
 copies
 formulas

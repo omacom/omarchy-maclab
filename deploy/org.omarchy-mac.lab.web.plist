@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The lab's web on the mini: the root build, which serves the Docs address and,
+     after the switch to the web, the Lab address. It runs as the web's own account,
+     on the Node the Lab release carries, from the build Deploy switched to,
+     and serves on its socket in /var/lab-web/web, which the tunnel's account
+     may enter and nobody else. It reads nothing of /var/lab. Its log is in
+     the web's own folder. scripts/mini/deploy installs this file and starts
+     it with labd once scripts/mini/setup, asked to set the mini up for the
+     web, has made its account and folders; a release without this build
+     unloads it. Nothing here is a secret. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>org.omarchy-mac.lab.web</string>
+  <key>UserName</key><string>_labweb</string>
+  <key>GroupName</key><string>_labweb</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/lab/current/node/bin/node</string>
+    <string>/usr/local/lab/current/web/server.mjs</string>
+    <string>--socket</string><string>/var/lab-web/web/web.sock</string>
+  </array>
+  <key>WorkingDirectory</key><string>/var/lab-web/data</string>
+  <key>Umask</key><integer>63</integer>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>/var/lab-web/data/web.log</string>
+  <key>StandardErrorPath</key><string>/var/lab-web/data/web.log</string>
+</dict>
+</plist>

@@ -10,6 +10,9 @@
 # lab does not answer sends nothing: the check's silence is what tells the
 # owner, by Signal and email from healthchecks.io itself, that the lab is
 # Dark. Nothing is sent to "Agents": the lab's own sender is Dark with it.
+# On a mini set up for the web (setup --web), each job of the web the
+# Deployed build carries answers its page on its socket as well, or nothing
+# is sent either: a web that is down is the owner's to hear of too.
 #
 #   --dry-run   say what would run, and run nothing
 #
@@ -24,7 +27,7 @@ cd / 2>/dev/null
 . "$here/lib.sh"
 umask 077
 
-usage() { sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 while (( $# )); do
   case "$1" in
@@ -38,6 +41,11 @@ done
 url="$FRONT_DOOR/healthz"
 if (( DRY )); then
   say "would fetch $url and, only if labd answers ok there through Cloudflare, ping the check dead-man"
+  if [[ -z "$(web_unready)" ]]; then
+    for label in $(web_jobs "$LAB_CURRENT"); do
+      say "and only if the web's $(web_build "$label") answers $(web_base "$label") on $(web_socket "$label")"
+    done
+  fi
   say "nothing was run"
   exit 0
 fi
@@ -57,6 +65,12 @@ answer="$(curl -fsS --max-time 20 -A lab-dead-man -D - "$url" 2>/dev/null | tr -
 [[ "$(tail -n 1 <<<"$answer")" == ok ]] || dark "the lab did not answer ok at $url"
 grep -qi '^cf-ray: .' <<<"$answer" || dark "$url answered, but not through Cloudflare"
 ! grep -qi '^cf-cache-status: hit' <<<"$answer" || dark "$url was answered from Cloudflare's cache, not by labd"
+
+if [[ -z "$(web_unready)" ]]; then
+  for label in $(web_jobs "$LAB_CURRENT"); do
+    web_answers "$label" || dark "the web's $(web_build "$label") did not answer $(web_base "$label") on $(web_socket "$label")"
+  done
+fi
 
 ping_check dead-man || exit 1
 [[ ! -t 1 ]] || say "the lab answered through Cloudflare, and the check was pinged"
