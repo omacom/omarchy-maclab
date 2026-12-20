@@ -1,0 +1,166 @@
+{
+  "requests": [
+    {
+      "account_id": 1006,
+      "handle": "alex",
+      "model": "MacBook Air (M2, 2022)",
+      "note": "Spare Mac, free most nights.",
+      "contact": "Signal, through the M team group",
+      "asked": "2026-12-19 20:15 UTC"
+    }
+  ],
+  "forgets": [
+    {
+      "account_id": 1004,
+      "handle": "bob",
+      "asked": "2026-12-19 07:00 UTC",
+      "by": "2027-01-18",
+      "maintainer": false,
+      "sentence": "Forget now: 1 browser signed out, 1 Lab token stopped, 1 Mac signed out, 1 Mac leaves the lab, this account's records erased",
+      "why": ""
+    }
+  ],
+  "people": [
+    {
+      "account_id": 1001,
+      "handle": "hedy",
+      "kind": "Admin",
+      "you": false,
+      "twin": false,
+      "macs": [],
+      "leases": [],
+      "signed_in": 0,
+      "counted": false,
+      "leave_no_mac": false,
+      "last_seen": "2026-12-20 08:41 UTC"
+    },
+    {
+      "account_id": 1002,
+      "handle": "ada",
+      "kind": "Maintainer",
+      "you": true,
+      "twin": false,
+      "macs": [],
+      "leases": [
+        "m2-max"
+      ],
+      "signed_in": 0,
+      "counted": false,
+      "leave_no_mac": false,
+      "last_seen": "2026-12-20 08:55 UTC"
+    },
+    {
+      "account_id": 1003,
+      "handle": "grace",
+      "kind": "M team",
+      "you": false,
+      "twin": false,
+      "macs": [],
+      "leases": [
+        "m1-pro"
+      ],
+      "signed_in": 1,
+      "counted": true,
+      "leave_no_mac": false,
+      "last_seen": "2026-12-19 22:10 UTC"
+    },
+    {
+      "account_id": 1004,
+      "handle": "bob",
+      "kind": "External volunteer",
+      "you": false,
+      "twin": false,
+      "macs": [
+        "m2-air"
+      ],
+      "leases": [],
+      "signed_in": 1,
+      "counted": false,
+      "leave_no_mac": false,
+      "last_seen": "2026-12-18 03:02 UTC"
+    },
+    {
+      "account_id": 1005,
+      "handle": "mina",
+      "kind": "External volunteer",
+      "you": false,
+      "twin": false,
+      "macs": [],
+      "leases": [],
+      "signed_in": 0,
+      "counted": false,
+      "leave_no_mac": true,
+      "last_seen": "2026-12-17 11:30 UTC"
+    },
+    {
+      "account_id": 1006,
+      "handle": "alex",
+      "kind": "no role",
+      "you": false,
+      "twin": true,
+      "macs": [],
+      "leases": [],
+      "signed_in": 0,
+      "counted": false,
+      "leave_no_mac": false,
+      "last_seen": "2026-12-16 09:12 UTC"
+    },
+    {
+      "account_id": 1009,
+      "handle": "alex",
+      "kind": "no role",
+      "you": false,
+      "twin": true,
+      "macs": [],
+      "leases": [],
+      "signed_in": 0,
+      "counted": false,
+      "leave_no_mac": false,
+      "last_seen": "2026-11-02 14:45 UTC"
+    },
+    {
+      "account_id": 1007,
+      "handle": "eve",
+      "kind": "Blocked",
+      "you": false,
+      "twin": false,
+      "macs": [],
+      "leases": [],
+      "signed_in": 0,
+      "counted": false,
+      "leave_no_mac": false,
+      "last_seen": "2026-12-01 17:20 UTC"
+    },
+    {
+      "account_id": 1008,
+      "handle": "",
+      "kind": "Blocked",
+      "you": false,
+      "twin": false,
+      "macs": [],
+      "leases": [],
+      "signed_in": 0,
+      "counted": false,
+      "leave_no_mac": false,
+      "last_seen": "not signed in yet"
+    }
+  ],
+  "record": [
+    {
+      "when": "2026-12-20 08:12 UTC",
+      "line": "@ada ended the Lease on m1-pro of @grace: done for today"
+    },
+    {
+      "when": "2026-12-19 16:40 UTC",
+      "line": "@hedy made @ada a Maintainer"
+    },
+    {
+      "when": "2026-12-18 09:03 UTC",
+      "line": "@ada approved the Request to lend of @bob"
+    },
+    {
+      "when": "2026-12-01 17:25 UTC",
+      "line": "@ada blocked @eve: spam in reports"
+    }
+  ]
+}

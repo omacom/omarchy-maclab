@@ -1,0 +1,18 @@
+{
+  "mark": "GitHub knows no @adda.",
+  "m-team": "@grace is already on the M team.",
+  "m-team-remove": "@grace is not on the M team.",
+  "maintainer": "Only an Admin makes a Maintainer.",
+  "maintainer-remove": "Only an Admin removes a Maintainer.",
+  "approve": "No Request to lend of @alex is waiting.",
+  "decline": "A reason is one line of up to 200 characters.",
+  "cap": "@bob's cap is 2 Macs: raise it to a number from 3 to 10.",
+  "block": "Only an Admin blocks a Maintainer.",
+  "unblock": "@eve is not Blocked.",
+  "forget": "Only an Admin forgets a Maintainer.",
+  "end-all": "@ada is a Maintainer: only an Admin uses \"End all access\" on a Maintainer",
+  "revoke": "Not found.",
+  "sign-out": "Not found.",
+  "end-lease": "@grace holds no Lease on m1-pro.",
+  "end-enrollment": "@bob lends no Mac called m2-air."
+}
