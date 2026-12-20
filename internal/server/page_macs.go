@@ -454,7 +454,7 @@ func (s *Server) pMacsLease(w http.ResponseWriter, r *http.Request) {
 		ttl = time.Duration(hours) * time.Hour
 	}
 	// A Lease taken on the site has the person's handle as its label.
-	_, err := s.takeLease(v, p, p.Handle, ttl)
+	_, err := s.takeLease(v, p, p.Handle, ttl, r)
 	s.backToMacs(w, r, err)
 }
 
@@ -471,7 +471,7 @@ func (s *Server) pMacsRenew(w http.ResponseWriter, r *http.Request) {
 		s.backToMacs(w, r, err)
 		return
 	}
-	_, err := s.takeLease(v, p, l.Holder, 0)
+	_, err := s.takeLease(v, p, l.Holder, 0, r)
 	s.backToMacs(w, r, err)
 }
 
