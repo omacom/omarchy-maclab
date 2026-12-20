@@ -1,0 +1,177 @@
+// The one way the web reaches labd: over labd's socket for the web, with a
+// Web pass made for each call of a signed-in person and none for a
+// signed-out viewer. Every page, server action and the read relay call labd
+// through here.
+
+import { type IncomingMessage, request } from "node:http";
+import { isIP } from "node:net";
+import { type Route, type Routes, routes } from "./contract";
+import { mintPass, passHeader } from "./pass";
+import type { Viewer } from "./viewer";
+
+// Where labd makes the web's socket on the mini (the plan's "Sockets and users").
+const labdSocket = () => process.env.LAB_WEB_LABD_SOCKET || "/var/lab-web/run/labd.sock";
+
+// The header labd takes the browser's address from on the web's socket, and
+// the one the tunnel names it in to the web.
+const clientIPHeader = "X-Lab-Client-IP";
+const tunnelIPHeader = "cf-connecting-ip";
+
+// A call answered from labd's buffer gives up after this long; the relay's
+// calls last as long as the browser's.
+const patience = 20_000;
+
+// What is said when labd cannot be asked.
+export const unreachable = "labd is not answering: try again in a moment.";
+
+// The browser's address, as the tunnel named it to the web, or none.
+export function clientIP(from: Headers | undefined): string | undefined {
+  const named = from?.get(tunnelIPHeader)?.trim();
+  return named && isIP(named) ? named : undefined;
+}
+
+export type Asked = {
+  viewer: Viewer;
+  // The headers of the browser's request to the web: the browser's address
+  // is taken from them.
+  from?: Headers;
+  method: string;
+  target: string;
+  body?: string;
+  signal?: AbortSignal;
+};
+
+// labd's answer as it comes, to be read by the caller. It rejects only when
+// labd cannot be asked.
+export async function openLabd({ viewer, from, method, target, body, signal }: Asked): Promise<IncomingMessage> {
+  const headers: Record<string, string> = { "User-Agent": "lab-web", Accept: "*/*" };
+  const ip = clientIP(from);
+  if (ip) headers[clientIPHeader] = ip;
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    headers["Content-Length"] = String(Buffer.byteLength(body));
+  }
+  // A pass for this call alone, made as it is sent. Why none could be made
+  // is said in the web's log: never the key, a pass or the target, which
+  // may name a token.
+  if (viewer.signedIn) {
+    try {
+      headers[passHeader] = await mintPass(viewer, method, target);
+    } catch (err) {
+      console.error(`web: no Web pass: ${(err as Error).message}`);
+      throw err;
+    }
+  }
+  return new Promise((resolve, reject) => {
+    const req = request({ socketPath: labdSocket(), method, path: target, headers, signal }, resolve);
+    req.once("error", reject);
+    req.end(body);
+  });
+}
+
+// labd's answer, read whole: its status, headers and body.
+export type Answer = {
+  status: number;
+  headers: IncomingMessage["headers"];
+  body: Buffer;
+};
+
+export async function askLabd(asked: Asked): Promise<Answer | undefined> {
+  const signal = AbortSignal.any([AbortSignal.timeout(patience), ...(asked.signal ? [asked.signal] : [])]);
+  try {
+    const res = await openLabd({ ...asked, signal });
+    const chunks: Buffer[] = [];
+    for await (const chunk of res) chunks.push(chunk as Buffer);
+    return { status: res.statusCode ?? 502, headers: res.headers, body: Buffer.concat(chunks) };
+  } catch {
+    return undefined;
+  }
+}
+
+// What a call of a route takes: its path's parameters, its query and its body.
+type Takes<R extends Route> = (Routes[R]["params"] extends Record<string, never>
+  ? { params?: undefined }
+  : { params: Routes[R]["params"] }) & { query?: Routes[R]["query"] } & (undefined extends Routes[R]["body"]
+    ? { body?: Routes[R]["body"] }
+    : { body: Routes[R]["body"] });
+
+// The target of a route with these parameters and query: each parameter
+// escaped as one segment of the path, or, for {name...}, as segments.
+export function targetOf(route: Route, params: Record<string, string> = {}, query: Record<string, string> = {}): string {
+  const path = route
+    .slice(route.indexOf(" ") + 1)
+    .replace(/\{([A-Za-z]+)(\.\.\.)?\}/g, (_, name: string, rest?: string) => {
+      const value = params[name];
+      if (value === undefined || value === "") throw new Error(`${route}: no ${name}`);
+      return rest ? value.split("/").map(encodeURIComponent).join("/") : encodeURIComponent(value);
+    });
+  const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined)).toString();
+  return q ? `${path}?${q}` : path;
+}
+
+// What came of a call, as the web acts on it (lib/labd/answer.ts).
+export type Called<T> =
+  | { ok: true; status: number; data: T }
+  | { ok: false; refusal: Refusal };
+
+export type Refusal =
+  // labd could not be asked, or answered with something it never says.
+  | { kind: "unreachable" }
+  // The person's session has ended: the web signs the browser out.
+  | { kind: "session ended" }
+  // The person is Blocked: labd's sentence says so.
+  | { kind: "blocked"; sentence: string }
+  // Anything else labd refused, with its status and its one sentence.
+  | { kind: "refused"; status: number; sentence: string; passRefused: boolean };
+
+// labd's header that says, of a pass it did not take, what the web can do.
+export const passRefusedHeader = "x-lab-pass-refused";
+
+// A refusal from labd's answer, mapped once: its pass header first, then its
+// status.
+export function refusalOf(answer: Answer | undefined): Refusal {
+  if (!answer) return { kind: "unreachable" };
+  const sentence = answer.body.toString("utf8").trim();
+  switch (answer.headers[passRefusedHeader]) {
+    case "session":
+      return { kind: "session ended" };
+    case "blocked":
+      return { kind: "blocked", sentence };
+    case "pass":
+      return { kind: "refused", status: answer.status, sentence, passRefused: true };
+  }
+  if (answer.status >= 500 && !sentence) return { kind: "unreachable" };
+  return { kind: "refused", status: answer.status, sentence, passRefused: false };
+}
+
+// A route of labd's, called for viewer, its answer read as the contract says.
+export async function callLabd<R extends Route>(
+  viewer: Viewer,
+  route: R,
+  takes: Takes<R>,
+  from?: Headers,
+): Promise<Called<Routes[R]["answer"]>> {
+  const { media } = routes[route];
+  if (media === "stream") throw new Error(`${route} is a stream: open it with openLabd`);
+  const t = takes as { params?: Record<string, string>; query?: Record<string, string>; body?: unknown };
+  const answer = await askLabd({
+    viewer,
+    from,
+    method: route.slice(0, route.indexOf(" ")),
+    target: targetOf(route, t.params, t.query),
+    body: t.body === undefined ? undefined : JSON.stringify(t.body),
+  });
+  if (!answer || answer.status < 200 || answer.status > 299) return { ok: false, refusal: refusalOf(answer) };
+  let data: unknown;
+  try {
+    data =
+      media === "json"
+        ? JSON.parse(answer.body.toString("utf8"))
+        : media === "text"
+          ? answer.body.toString("utf8")
+          : new Uint8Array(answer.body);
+  } catch {
+    return { ok: false, refusal: { kind: "unreachable" } };
+  }
+  return { ok: true, status: answer.status, data: data as Routes[R]["answer"] };
+}

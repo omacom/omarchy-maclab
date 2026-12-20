@@ -1,0 +1,111 @@
+// A real labd for the web's tests, built from this checkout and started on
+// this machine: its loopback port, and the web's socket, which the web calls
+// it on. It knows one person, the Admin with GitHub account 1, and takes the
+// Web passes the key it is given signs.
+
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import { setTimeout as after } from "node:timers/promises";
+
+const repo = join(import.meta.dirname, "..", "..");
+
+export const admin = { account: 1, handle: "ada" };
+
+export type Labd = {
+  // The web's socket.
+  socket: string;
+  // The web's key: PKCS #8 PEM, in a file for the web's user alone.
+  keyFile: string;
+  said: () => string;
+  stop: () => Promise<void>;
+};
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const s = createServer();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const { port } = s.address() as { port: number };
+      s.close(() => resolve(port));
+    });
+  });
+}
+
+// An answer of labd's on a socket, as the web would ask it.
+export function ask(
+  socket: string,
+  path: string,
+  headers: Record<string, string> = {},
+  method = "GET",
+): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = request({ socketPath: socket, path, method, headers }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (d) => (body += d));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
+    });
+    req.once("error", reject);
+    req.end();
+  });
+}
+
+export async function startLabd(): Promise<Labd> {
+  // A short path: a socket's path holds about a hundred bytes.
+  const dir = mkdtempSync("/tmp/lab-labd-");
+  const bin = join(dir, "labd");
+  execFileSync("go", ["build", "-o", bin, "./cmd/labd"], { cwd: repo, stdio: "pipe" });
+
+  const pair = generateKeyPairSync("ed25519");
+  const keyFile = join(dir, "pass.key");
+  writeFileSync(keyFile, pair.privateKey.export({ type: "pkcs8", format: "pem" }));
+  chmodSync(keyFile, 0o600);
+  const pubFile = join(dir, "web-pass.pub");
+  writeFileSync(pubFile, pair.publicKey.export({ type: "spki", format: "pem" }));
+  chmodSync(pubFile, 0o600);
+
+  mkdirSync(join(dir, "web"), { mode: 0o750 });
+  mkdirSync(join(dir, "sign-in"));
+  writeFileSync(join(dir, "sign-in", "admins"), `${admin.account}\n`);
+  const data = join(dir, "data");
+  const socket = join(dir, "web", "labd.sock");
+  const port = await freePort();
+
+  let said = "";
+  const child: ChildProcess = spawn(
+    bin,
+    [
+      `--listen=127.0.0.1:${port}`,
+      `--web-socket=${socket}`,
+      `--web-pass-keys=${pubFile}`,
+      "--public-url=https://lab.omarchy-mac.org",
+      `--data=${data}`,
+      `--sign-in=${join(dir, "sign-in")}`,
+      "--agent-rollout=false",
+    ],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  child.stdout?.on("data", (d) => (said += d));
+  child.stderr?.on("data", (d) => (said += d));
+  const ended = new Promise<void>((resolve) => child.once("close", () => resolve()));
+
+  const stop = async () => {
+    child.kill("SIGTERM");
+    await ended;
+    rmSync(dir, { recursive: true, force: true });
+  };
+  for (let i = 0; ; i++) {
+    if (existsSync(socket) && (await ask(socket, "/healthz").catch(() => undefined))?.status === 200) break;
+    if (child.exitCode !== null || i > 300) {
+      await stop();
+      throw new Error(`labd did not start:\n${said}`);
+    }
+    await after(100);
+  }
+  execFileSync(bin, ["break-glass", `--data=${data}`, `--account-id=${admin.account}`, admin.handle], { stdio: "pipe" });
+  return { socket, keyFile, said: () => said, stop };
+}
