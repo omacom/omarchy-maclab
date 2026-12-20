@@ -1,0 +1,10 @@
+{
+  "terms": {
+    "line": "This Mac is for testing: the lab may install anything on it and run any test, and its data may be lost.",
+    "date": "2026-11-17",
+    "sha256": "95acc62011fc090b81380fb1fc68c514b888ac3558e97b37d652f5b1481c71b7"
+  },
+  "handle": "grace",
+  "address": "https://lab.example.test",
+  "preview": true
+}

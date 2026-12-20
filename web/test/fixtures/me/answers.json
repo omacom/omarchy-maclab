@@ -1,0 +1,9 @@
+{
+  "make-token": { "secret": "lab_example_not_a_real_token_value", "expires": "expires on 2027-03-20 if it is not used" },
+  "revoke-token": { "confirm": "Revoke “{name}”: whatever uses it stops now" },
+  "sign-mac-out": { "confirm": "Sign out: this Mac's runs are Community runs from now on" },
+  "end-session": { "confirm": "End this session: that browser is signed out at its next request" },
+  "sign-out-everywhere": { "confirm": "Sign out everywhere: 2 browsers, this one too, are signed out now" },
+  "end-all-access": { "confirm": "End all access: 2 browsers and 3 Lab tokens stop now" },
+  "forget": { "confirm": "Ask to be forgotten: a Maintainer erases what the lab keeps of you within 30 days. It cannot be undone" }
+}

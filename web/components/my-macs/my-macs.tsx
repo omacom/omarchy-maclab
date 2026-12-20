@@ -1,0 +1,75 @@
+"use client";
+
+import Link from "next/link";
+import type { FormAnswer } from "@/lib/forms";
+import { useLive } from "@/lib/live";
+import { type CardActions, MacCard } from "./mac-card";
+import { TermsChanged } from "./terms-changed";
+import type { MyMacs, MyMacsData } from "./types";
+
+export type MyMacsActions = CardActions & { acceptTerms: () => Promise<FormAnswer> };
+
+const link = "text-link underline underline-offset-2 hover:text-link-hover";
+
+function LendAnother({ mine }: { mine: MyMacs }) {
+  if (!mine.leave)
+    return (
+      <Link href="/lend" className={link}>
+        Lend a Mac
+      </Link>
+    );
+  if (mine.at_cap)
+    return (
+      <p className="text-ui text-ink-body">
+        You lend {mine.cap} Macs, which is your cap: {mine.lends} of {mine.cap}. One has to Leave first, or a Maintainer
+        raises your cap.
+      </p>
+    );
+  return (
+    <p className="flex items-baseline gap-3 text-ui">
+      <Link href="/lend#lend" className={link}>
+        {mine.cards?.length ? "Lend another Mac" : "Lend a Mac"}
+      </Link>
+      <span className="text-caption text-muted-foreground">
+        {mine.lends} of {mine.cap ? mine.cap : "no cap"}
+      </span>
+    </p>
+  );
+}
+
+// My Macs: the Macs a person lends, a card each, and those that left. labd
+// gives only the person's own; the page shows what it is given.
+export function MyMacsView({ data, actions }: { data: MyMacsData; actions: MyMacsActions }) {
+  useLive();
+  const { mine, hands } = data;
+  return (
+    <div className="grid gap-6">
+      <div className="grid gap-1">
+        <h1 className="text-page-title font-medium tracking-heading">My Macs</h1>
+        <p className="text-ui text-ink-secondary">The Macs you lend. Nobody else&apos;s are shown to you.</p>
+      </div>
+      {mine.terms ? <TermsChanged terms={mine.terms} accept={actions.acceptTerms} /> : null}
+      <LendAnother mine={mine} />
+      {mine.cards?.length ? (
+        mine.cards.map((card) => <MacCard key={card.name} card={card} compare={hands[card.name] ?? ""} actions={actions} />)
+      ) : (
+        <p className="text-ui text-muted-foreground">You lend no Mac.</p>
+      )}
+      {mine.left?.length ? (
+        <section id="left-the-lab" aria-labelledby="left-the-lab-title" className="lab-panel grid gap-3">
+          <h2 id="left-the-lab-title" className="text-panel font-medium tracking-heading">
+            Left the lab
+          </h2>
+          <ul className="grid gap-1 text-ui">
+            {mine.left.map((m, i) => (
+              <li key={`${m.name}-${i}`}>
+                <span className="text-muted-foreground">{m.when}</span> <span className="font-mono text-id">{m.name}</span>:{" "}
+                {m.who}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  );
+}

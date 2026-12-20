@@ -1,0 +1,147 @@
+{
+  "mine": {
+    "terms": {
+      "date": "2026-12-15",
+      "sha256": "5d2c0c3f9a1b7e4d8c6a2f0e1b3d5c7a9e8f6d4b2a0c1e3f5a7b9d8c6e4f2a10"
+    },
+    "leave": true,
+    "lends": 1,
+    "cap": 5,
+    "at_cap": false,
+    "cards": [
+      {
+        "name": "study-air",
+        "configuration": "MacBook Air (M2, 2022) · 8 cores",
+        "state": "Idle",
+        "reason": "waiting for its Volunteer to accept the lab's changed terms: until then it takes no job and no Lease",
+        "hands": null,
+        "schedule": "mon-fri 19:00-07:00",
+        "zone": "Europe/Lisbon",
+        "window": "open until Fri 19 Dec 07:00 WET",
+        "rules": [
+          "mon-fri 19:00-07:00"
+        ],
+        "has_always": false,
+        "pending": "",
+        "availability": {
+          "mode": "custom",
+          "from": "19:00",
+          "to": "07:00",
+          "zone": "Europe/Lisbon",
+          "mixed_hours": false,
+          "current_schedule": "mon-fri 19:00-07:00",
+          "days": [
+            {
+              "value": "mon",
+              "label": "Mon",
+              "checked": true
+            },
+            {
+              "value": "tue",
+              "label": "Tue",
+              "checked": true
+            },
+            {
+              "value": "wed",
+              "label": "Wed",
+              "checked": true
+            },
+            {
+              "value": "thu",
+              "label": "Thu",
+              "checked": true
+            },
+            {
+              "value": "fri",
+              "label": "Fri",
+              "checked": true
+            },
+            {
+              "value": "sat",
+              "label": "Sat",
+              "checked": false
+            },
+            {
+              "value": "sun",
+              "label": "Sun",
+              "checked": false
+            }
+          ]
+        },
+        "paused_here": false,
+        "limited": false,
+        "access_level": "Full",
+        "publishing": true,
+        "performance": false,
+        "eligible": true,
+        "topic": "",
+        "topic_refused": "",
+        "job_notices": true,
+        "holder": "",
+        "holder_kind": "",
+        "holder_class": "",
+        "until": "",
+        "agent": "1.42.0",
+        "lab_agent": "",
+        "update_line": "",
+        "agent_change": "",
+        "macos": "Unattended",
+        "macos_wait": "",
+        "jobs": [
+          {
+            "id": "1031",
+            "what": "Known-good run",
+            "by": "",
+            "state": "Passed",
+            "state_class": "badge-passed",
+            "when": "2026-12-17"
+          }
+        ],
+        "reports": [
+          {
+            "id": "r-7f3a21",
+            "job": "1031",
+            "when": "2026-12-17",
+            "hidden": false
+          },
+          {
+            "id": "r-2b9c04",
+            "job": "1018",
+            "when": "2026-12-12",
+            "hidden": true
+          }
+        ],
+        "record": [
+          {
+            "when": "2026-12-18 23:10",
+            "line": "@ravi took a Lease until 02:00 UTC"
+          },
+          {
+            "when": "2026-12-17 20:02",
+            "line": "the first baseline passed"
+          }
+        ],
+        "audit": [
+          {
+            "when": "2026-12-18 23:11",
+            "line": "boot once into 6.12.8-omarchy, asked by the lab"
+          }
+        ],
+        "exec": [],
+        "commands": [
+          {
+            "line": "sudo lab-agent open --until 23:00",
+            "what": "Open now: open to the lab from this moment until that time"
+          },
+          {
+            "line": "sudo lab-agent leave",
+            "what": "leave the lab from the Mac itself, as Leave does here"
+          }
+        ],
+        "leave_sentence": "Leave: study-air leaves the lab now, any job on it stops, and the lab is removed from it when it next reaches the lab"
+      }
+    ],
+    "left": []
+  },
+  "hands": {}
+}
