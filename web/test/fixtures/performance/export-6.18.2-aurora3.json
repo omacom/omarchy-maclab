@@ -1,0 +1,1488 @@
+{
+  "license": {
+    "id": "CC0-1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+  },
+  "generated_at": "2026-12-20T03:00:00Z",
+  "set": "bench-4",
+  "release": {
+    "kernel": "6.18.2-aurora3",
+    "verdict": "qualified"
+  },
+  "volunteers": true,
+  "configurations": [
+    {
+      "board": "j314s",
+      "name": "MacBook Pro (14-inch, M1 Pro, 2021)",
+      "chip": "m1-pro-max-ultra",
+      "cpu_cores": 10,
+      "gpu_cores": 16,
+      "headline": {
+        "volunteer": false,
+        "macos_version": "26.2",
+        "macos_build": "25C56",
+        "macs_paired": 1,
+        "coverage": {
+          "measured": 23,
+          "rows": 24
+        },
+        "overall": 82.4,
+        "categories": [
+          {
+            "name": "CPU",
+            "figure": 105.5,
+            "coverage": {
+              "measured": 3,
+              "rows": 3
+            },
+            "excluded": []
+          },
+          {
+            "name": "GPU",
+            "figure": 75.3,
+            "coverage": {
+              "measured": 3,
+              "rows": 3
+            },
+            "excluded": []
+          },
+          {
+            "name": "Storage",
+            "figure": 91,
+            "coverage": {
+              "measured": 4,
+              "rows": 4
+            },
+            "excluded": []
+          },
+          {
+            "name": "Memory",
+            "figure": 99.4,
+            "coverage": {
+              "measured": 2,
+              "rows": 2
+            },
+            "excluded": []
+          },
+          {
+            "name": "Web",
+            "figure": 90.7,
+            "coverage": {
+              "measured": 2,
+              "rows": 2
+            },
+            "excluded": []
+          },
+          {
+            "name": "Video",
+            "figure": 71.9,
+            "coverage": {
+              "measured": 2,
+              "rows": 2
+            },
+            "excluded": []
+          },
+          {
+            "name": "AI",
+            "figure": 55.1,
+            "coverage": {
+              "measured": 4,
+              "rows": 5
+            },
+            "excluded": [
+              {
+                "metric": "neural-engine-mobilenet-v1",
+                "reason": "no_driver"
+              }
+            ]
+          },
+          {
+            "name": "Power",
+            "figure": 70.2,
+            "coverage": {
+              "measured": 3,
+              "rows": 3
+            },
+            "excluded": []
+          }
+        ],
+        "metrics": [
+          {
+            "metric": "coremark-single",
+            "category": "CPU",
+            "unit": "iterations/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 18843.14,
+            "macos": 17827,
+            "ratio": 105.7,
+            "reason": null
+          },
+          {
+            "metric": "coremark-all",
+            "category": "CPU",
+            "unit": "iterations/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 23489.27,
+            "macos": 22307,
+            "ratio": 105.3,
+            "reason": null
+          },
+          {
+            "metric": "7zip",
+            "category": "CPU",
+            "unit": "MIPS",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 70615.37,
+            "macos": 66934,
+            "ratio": 105.5,
+            "reason": null
+          },
+          {
+            "metric": "motionmark",
+            "category": "GPU",
+            "unit": "score",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 248.51,
+            "macos": 324,
+            "ratio": 76.7,
+            "reason": null
+          },
+          {
+            "metric": "clpeak-global-bandwidth",
+            "category": "GPU",
+            "unit": "GB/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 97.66,
+            "macos": 128,
+            "ratio": 76.3,
+            "reason": null
+          },
+          {
+            "metric": "clpeak-fp32",
+            "category": "GPU",
+            "unit": "GFLOPS",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 2541.45,
+            "macos": 3491,
+            "ratio": 72.8,
+            "reason": null
+          },
+          {
+            "metric": "fio-seq-read",
+            "category": "Storage",
+            "unit": "MB/s",
+            "higher_is_better": true,
+            "capacity": 1000,
+            "macs": 1,
+            "omarchy": 4657.5,
+            "macos": 5175,
+            "ratio": 90,
+            "reason": null
+          },
+          {
+            "metric": "fio-seq-write",
+            "category": "Storage",
+            "unit": "MB/s",
+            "higher_is_better": true,
+            "capacity": 1000,
+            "macs": 1,
+            "omarchy": 5024.19,
+            "macos": 5362,
+            "ratio": 93.7,
+            "reason": null
+          },
+          {
+            "metric": "fio-rand-read-4k",
+            "category": "Storage",
+            "unit": "kIOPS",
+            "higher_is_better": true,
+            "capacity": 1000,
+            "macs": 1,
+            "omarchy": 57.11,
+            "macos": 63.38,
+            "ratio": 90.1,
+            "reason": null
+          },
+          {
+            "metric": "fio-rand-write-4k",
+            "category": "Storage",
+            "unit": "kIOPS",
+            "higher_is_better": true,
+            "capacity": 1000,
+            "macs": 1,
+            "omarchy": 60.26,
+            "macos": 66.88,
+            "ratio": 90.1,
+            "reason": null
+          },
+          {
+            "metric": "stream-triad",
+            "category": "Memory",
+            "unit": "GB/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 147.31,
+            "macos": 144,
+            "ratio": 102.3,
+            "reason": null
+          },
+          {
+            "metric": "stream-copy",
+            "category": "Memory",
+            "unit": "GB/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 128.48,
+            "macos": 133,
+            "ratio": 96.6,
+            "reason": null
+          },
+          {
+            "metric": "speedometer",
+            "category": "Web",
+            "unit": "score",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 231.03,
+            "macos": 255,
+            "ratio": 90.6,
+            "reason": null
+          },
+          {
+            "metric": "jetstream",
+            "category": "Web",
+            "unit": "score",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 282.98,
+            "macos": 312,
+            "ratio": 90.7,
+            "reason": null
+          },
+          {
+            "metric": "decode-h264-1080p",
+            "category": "Video",
+            "unit": "frames/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 244.9,
+            "macos": 343,
+            "ratio": 71.4,
+            "reason": null
+          },
+          {
+            "metric": "decode-hevc-4k",
+            "category": "Video",
+            "unit": "frames/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 262.81,
+            "macos": 363,
+            "ratio": 72.4,
+            "reason": null
+          },
+          {
+            "metric": "neural-engine-mobilenet-v1",
+            "category": "AI",
+            "unit": "inferences/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": null,
+            "macos": 918,
+            "ratio": null,
+            "reason": "no_driver"
+          },
+          {
+            "metric": "llama-prompt-gpu",
+            "category": "AI",
+            "unit": "tokens/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 22.97,
+            "macos": 42.15,
+            "ratio": 54.5,
+            "reason": null
+          },
+          {
+            "metric": "llama-gen-gpu",
+            "category": "AI",
+            "unit": "tokens/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 19.69,
+            "macos": 36.67,
+            "ratio": 53.7,
+            "reason": null
+          },
+          {
+            "metric": "llama-gen-cpu",
+            "category": "AI",
+            "unit": "tokens/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 21,
+            "macos": 40.77,
+            "ratio": 51.5,
+            "reason": null
+          },
+          {
+            "metric": "mlx-matmul-fp16",
+            "category": "AI",
+            "unit": "TFLOPS",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 5.24,
+            "macos": 8.65,
+            "ratio": 60.6,
+            "reason": null
+          },
+          {
+            "metric": "power-idle",
+            "category": "Power",
+            "unit": "W",
+            "higher_is_better": false,
+            "macs": 1,
+            "omarchy": 5.77,
+            "macos": 4.26,
+            "ratio": 73.8,
+            "reason": null
+          },
+          {
+            "metric": "power-playback-1080p",
+            "category": "Power",
+            "unit": "J",
+            "higher_is_better": false,
+            "macs": 1,
+            "omarchy": 1133.24,
+            "macos": 774,
+            "ratio": 68.3,
+            "reason": null
+          },
+          {
+            "metric": "power-all-core",
+            "category": "Power",
+            "unit": "J",
+            "higher_is_better": false,
+            "macs": 1,
+            "omarchy": 1476.68,
+            "macos": 1013,
+            "ratio": 68.6,
+            "reason": null
+          }
+        ]
+      }
+    },
+    {
+      "board": "j414c",
+      "name": "MacBook Pro (14-inch, M2 Max, 2023)",
+      "chip": "m2-pro-max-ultra",
+      "cpu_cores": 12,
+      "gpu_cores": 38,
+      "headline": {
+        "volunteer": false,
+        "macos_version": "26.2",
+        "macos_build": "25C56",
+        "macs_paired": 1,
+        "coverage": {
+          "measured": 23,
+          "rows": 24
+        },
+        "overall": 75.9,
+        "categories": [
+          {
+            "name": "CPU",
+            "figure": 95.2,
+            "coverage": {
+              "measured": 3,
+              "rows": 3
+            },
+            "excluded": []
+          },
+          {
+            "name": "GPU",
+            "figure": 74.8,
+            "coverage": {
+              "measured": 3,
+              "rows": 3
+            },
+            "excluded": []
+          },
+          {
+            "name": "Storage",
+            "figure": 90,
+            "coverage": {
+              "measured": 4,
+              "rows": 4
+            },
+            "excluded": []
+          },
+          {
+            "name": "Memory",
+            "figure": 90.4,
+            "coverage": {
+              "measured": 2,
+              "rows": 2
+            },
+            "excluded": []
+          },
+          {
+            "name": "Web",
+            "figure": 81.2,
+            "coverage": {
+              "measured": 2,
+              "rows": 2
+            },
+            "excluded": []
+          },
+          {
+            "name": "Video",
+            "figure": 60.3,
+            "coverage": {
+              "measured": 2,
+              "rows": 2
+            },
+            "excluded": []
+          },
+          {
+            "name": "AI",
+            "figure": 50.7,
+            "coverage": {
+              "measured": 4,
+              "rows": 5
+            },
+            "excluded": [
+              {
+                "metric": "neural-engine-mobilenet-v1",
+                "reason": "no_driver"
+              }
+            ]
+          },
+          {
+            "name": "Power",
+            "figure": 64.6,
+            "coverage": {
+              "measured": 3,
+              "rows": 3
+            },
+            "excluded": []
+          }
+        ],
+        "metrics": [
+          {
+            "metric": "coremark-single",
+            "category": "CPU",
+            "unit": "iterations/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 18998.82,
+            "macos": 20970,
+            "ratio": 90.6,
+            "reason": null
+          },
+          {
+            "metric": "coremark-all",
+            "category": "CPU",
+            "unit": "iterations/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 25604.54,
+            "macos": 26755,
+            "ratio": 95.7,
+            "reason": null
+          },
+          {
+            "metric": "7zip",
+            "category": "CPU",
+            "unit": "MIPS",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 76525.86,
+            "macos": 77143,
+            "ratio": 99.2,
+            "reason": null
+          },
+          {
+            "metric": "motionmark",
+            "category": "GPU",
+            "unit": "score",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 268.62,
+            "macos": 391,
+            "ratio": 68.7,
+            "reason": null
+          },
+          {
+            "metric": "clpeak-global-bandwidth",
+            "category": "GPU",
+            "unit": "GB/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 127.82,
+            "macos": 166,
+            "ratio": 77,
+            "reason": null
+          },
+          {
+            "metric": "clpeak-fp32",
+            "category": "GPU",
+            "unit": "GFLOPS",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 3324.78,
+            "macos": 4230,
+            "ratio": 78.6,
+            "reason": null
+          },
+          {
+            "metric": "fio-seq-read",
+            "category": "Storage",
+            "unit": "MB/s",
+            "higher_is_better": true,
+            "capacity": 2000,
+            "macs": 1,
+            "omarchy": 5800.98,
+            "macos": 6540,
+            "ratio": 88.7,
+            "reason": null
+          },
+          {
+            "metric": "fio-seq-write",
+            "category": "Storage",
+            "unit": "MB/s",
+            "higher_is_better": true,
+            "capacity": 2000,
+            "macs": 1,
+            "omarchy": 5570.61,
+            "macos": 6381,
+            "ratio": 87.3,
+            "reason": null
+          },
+          {
+            "metric": "fio-rand-read-4k",
+            "category": "Storage",
+            "unit": "kIOPS",
+            "higher_is_better": true,
+            "capacity": 2000,
+            "macs": 1,
+            "omarchy": 65.11,
+            "macos": 70.77,
+            "ratio": 92,
+            "reason": null
+          },
+          {
+            "metric": "fio-rand-write-4k",
+            "category": "Storage",
+            "unit": "kIOPS",
+            "higher_is_better": true,
+            "capacity": 2000,
+            "macs": 1,
+            "omarchy": 67.5,
+            "macos": 73.37,
+            "ratio": 92,
+            "reason": null
+          },
+          {
+            "metric": "stream-triad",
+            "category": "Memory",
+            "unit": "GB/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 155.23,
+            "macos": 168,
+            "ratio": 92.4,
+            "reason": null
+          },
+          {
+            "metric": "stream-copy",
+            "category": "Memory",
+            "unit": "GB/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 155.41,
+            "macos": 176,
+            "ratio": 88.3,
+            "reason": null
+          },
+          {
+            "metric": "speedometer",
+            "category": "Web",
+            "unit": "score",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 257.54,
+            "macos": 326,
+            "ratio": 79,
+            "reason": null
+          },
+          {
+            "metric": "jetstream",
+            "category": "Web",
+            "unit": "score",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 276.05,
+            "macos": 331,
+            "ratio": 83.4,
+            "reason": null
+          },
+          {
+            "metric": "decode-h264-1080p",
+            "category": "Video",
+            "unit": "frames/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 297.19,
+            "macos": 526,
+            "ratio": 56.5,
+            "reason": null
+          },
+          {
+            "metric": "decode-hevc-4k",
+            "category": "Video",
+            "unit": "frames/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 324.35,
+            "macos": 506,
+            "ratio": 64.1,
+            "reason": null
+          },
+          {
+            "metric": "neural-engine-mobilenet-v1",
+            "category": "AI",
+            "unit": "inferences/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": null,
+            "macos": 956,
+            "ratio": null,
+            "reason": "no_driver"
+          },
+          {
+            "metric": "llama-prompt-gpu",
+            "category": "AI",
+            "unit": "tokens/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 25.65,
+            "macos": 45.23,
+            "ratio": 56.7,
+            "reason": null
+          },
+          {
+            "metric": "llama-gen-gpu",
+            "category": "AI",
+            "unit": "tokens/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 18.61,
+            "macos": 40.82,
+            "ratio": 45.6,
+            "reason": null
+          },
+          {
+            "metric": "llama-gen-cpu",
+            "category": "AI",
+            "unit": "tokens/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 20.52,
+            "macos": 46.52,
+            "ratio": 44.1,
+            "reason": null
+          },
+          {
+            "metric": "mlx-matmul-fp16",
+            "category": "AI",
+            "unit": "TFLOPS",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 5.73,
+            "macos": 10.16,
+            "ratio": 56.4,
+            "reason": null
+          },
+          {
+            "metric": "power-idle",
+            "category": "Power",
+            "unit": "W",
+            "higher_is_better": false,
+            "macs": 1,
+            "omarchy": 6.89,
+            "macos": 4.33,
+            "ratio": 62.8,
+            "reason": null
+          },
+          {
+            "metric": "power-playback-1080p",
+            "category": "Power",
+            "unit": "J",
+            "higher_is_better": false,
+            "macs": 1,
+            "omarchy": 1760.06,
+            "macos": 1225,
+            "ratio": 69.6,
+            "reason": null
+          },
+          {
+            "metric": "power-all-core",
+            "category": "Power",
+            "unit": "J",
+            "higher_is_better": false,
+            "macs": 1,
+            "omarchy": 1587.95,
+            "macos": 975,
+            "ratio": 61.4,
+            "reason": null
+          }
+        ]
+      }
+    },
+    {
+      "board": "j413",
+      "name": "MacBook Air (13-inch, M2, 2022)",
+      "chip": "m2",
+      "cpu_cores": 8,
+      "gpu_cores": 10,
+      "headline": {
+        "volunteer": true,
+        "macos_version": "26.1",
+        "macos_build": "25B78",
+        "macs_paired": 1,
+        "coverage": {
+          "measured": 23,
+          "rows": 24
+        },
+        "overall": 78.4,
+        "categories": [
+          {
+            "name": "CPU",
+            "figure": 94.6,
+            "coverage": {
+              "measured": 3,
+              "rows": 3
+            },
+            "excluded": []
+          },
+          {
+            "name": "GPU",
+            "figure": 79.5,
+            "coverage": {
+              "measured": 3,
+              "rows": 3
+            },
+            "excluded": []
+          },
+          {
+            "name": "Storage",
+            "figure": 89.8,
+            "coverage": {
+              "measured": 4,
+              "rows": 4
+            },
+            "excluded": []
+          },
+          {
+            "name": "Memory",
+            "figure": 95.2,
+            "coverage": {
+              "measured": 2,
+              "rows": 2
+            },
+            "excluded": []
+          },
+          {
+            "name": "Web",
+            "figure": 81.2,
+            "coverage": {
+              "measured": 2,
+              "rows": 2
+            },
+            "excluded": []
+          },
+          {
+            "name": "Video",
+            "figure": 64.6,
+            "coverage": {
+              "measured": 2,
+              "rows": 2
+            },
+            "excluded": []
+          },
+          {
+            "name": "AI",
+            "figure": 53.3,
+            "coverage": {
+              "measured": 4,
+              "rows": 5
+            },
+            "excluded": [
+              {
+                "metric": "neural-engine-mobilenet-v1",
+                "reason": "no_driver"
+              }
+            ]
+          },
+          {
+            "name": "Power",
+            "figure": 69,
+            "coverage": {
+              "measured": 3,
+              "rows": 3
+            },
+            "excluded": []
+          }
+        ],
+        "metrics": [
+          {
+            "metric": "coremark-single",
+            "category": "CPU",
+            "unit": "iterations/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 15983.57,
+            "macos": 15841,
+            "ratio": 100.9,
+            "reason": null
+          },
+          {
+            "metric": "coremark-all",
+            "category": "CPU",
+            "unit": "iterations/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 15890.51,
+            "macos": 17578,
+            "ratio": 90.4,
+            "reason": null
+          },
+          {
+            "metric": "7zip",
+            "category": "CPU",
+            "unit": "MIPS",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 40827.65,
+            "macos": 44138,
+            "ratio": 92.5,
+            "reason": null
+          },
+          {
+            "metric": "motionmark",
+            "category": "GPU",
+            "unit": "score",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 160.47,
+            "macos": 206,
+            "ratio": 77.9,
+            "reason": null
+          },
+          {
+            "metric": "clpeak-global-bandwidth",
+            "category": "GPU",
+            "unit": "GB/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 102.97,
+            "macos": 131,
+            "ratio": 78.6,
+            "reason": null
+          },
+          {
+            "metric": "clpeak-fp32",
+            "category": "GPU",
+            "unit": "GFLOPS",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 2898.44,
+            "macos": 3539,
+            "ratio": 81.9,
+            "reason": null
+          },
+          {
+            "metric": "fio-seq-read",
+            "category": "Storage",
+            "unit": "MB/s",
+            "higher_is_better": true,
+            "capacity": 512,
+            "macs": 1,
+            "omarchy": 3793.99,
+            "macos": 4376,
+            "ratio": 86.7,
+            "reason": null
+          },
+          {
+            "metric": "fio-seq-write",
+            "category": "Storage",
+            "unit": "MB/s",
+            "higher_is_better": true,
+            "capacity": 512,
+            "macs": 1,
+            "omarchy": 3675.65,
+            "macos": 4075,
+            "ratio": 90.2,
+            "reason": null
+          },
+          {
+            "metric": "fio-rand-read-4k",
+            "category": "Storage",
+            "unit": "kIOPS",
+            "higher_is_better": true,
+            "capacity": 512,
+            "macs": 1,
+            "omarchy": 42.33,
+            "macos": 46.36,
+            "ratio": 91.3,
+            "reason": null
+          },
+          {
+            "metric": "fio-rand-write-4k",
+            "category": "Storage",
+            "unit": "kIOPS",
+            "higher_is_better": true,
+            "capacity": 512,
+            "macs": 1,
+            "omarchy": 46.97,
+            "macos": 51.62,
+            "ratio": 91,
+            "reason": null
+          },
+          {
+            "metric": "stream-triad",
+            "category": "Memory",
+            "unit": "GB/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 108.81,
+            "macos": 116,
+            "ratio": 93.8,
+            "reason": null
+          },
+          {
+            "metric": "stream-copy",
+            "category": "Memory",
+            "unit": "GB/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 107.23,
+            "macos": 111,
+            "ratio": 96.6,
+            "reason": null
+          },
+          {
+            "metric": "speedometer",
+            "category": "Web",
+            "unit": "score",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 205.4,
+            "macos": 260,
+            "ratio": 79,
+            "reason": null
+          },
+          {
+            "metric": "jetstream",
+            "category": "Web",
+            "unit": "score",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 185.15,
+            "macos": 222,
+            "ratio": 83.4,
+            "reason": null
+          },
+          {
+            "metric": "decode-h264-1080p",
+            "category": "Video",
+            "unit": "frames/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 223.93,
+            "macos": 325,
+            "ratio": 68.9,
+            "reason": null
+          },
+          {
+            "metric": "decode-hevc-4k",
+            "category": "Video",
+            "unit": "frames/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 196.85,
+            "macos": 327,
+            "ratio": 60.2,
+            "reason": null
+          },
+          {
+            "metric": "neural-engine-mobilenet-v1",
+            "category": "AI",
+            "unit": "inferences/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": null,
+            "macos": 742,
+            "ratio": null,
+            "reason": "no_driver"
+          },
+          {
+            "metric": "llama-prompt-gpu",
+            "category": "AI",
+            "unit": "tokens/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 18.55,
+            "macos": 32.71,
+            "ratio": 56.7,
+            "reason": null
+          },
+          {
+            "metric": "llama-gen-gpu",
+            "category": "AI",
+            "unit": "tokens/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 16.37,
+            "macos": 32.68,
+            "ratio": 50.1,
+            "reason": null
+          },
+          {
+            "metric": "llama-gen-cpu",
+            "category": "AI",
+            "unit": "tokens/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 14.45,
+            "macos": 29.2,
+            "ratio": 49.5,
+            "reason": null
+          },
+          {
+            "metric": "mlx-matmul-fp16",
+            "category": "AI",
+            "unit": "TFLOPS",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 3.45,
+            "macos": 6.08,
+            "ratio": 56.7,
+            "reason": null
+          },
+          {
+            "metric": "power-idle",
+            "category": "Power",
+            "unit": "W",
+            "higher_is_better": false,
+            "macs": 1,
+            "omarchy": 4.89,
+            "macos": 3.56,
+            "ratio": 72.8,
+            "reason": null
+          },
+          {
+            "metric": "power-playback-1080p",
+            "category": "Power",
+            "unit": "J",
+            "higher_is_better": false,
+            "macs": 1,
+            "omarchy": 1013.1,
+            "macos": 696,
+            "ratio": 68.7,
+            "reason": null
+          },
+          {
+            "metric": "power-all-core",
+            "category": "Power",
+            "unit": "J",
+            "higher_is_better": false,
+            "macs": 1,
+            "omarchy": 1064.02,
+            "macos": 698,
+            "ratio": 65.6,
+            "reason": null
+          }
+        ]
+      }
+    },
+    {
+      "board": "j514s",
+      "name": "MacBook Pro (14-inch, M3 Pro, Nov 2023)",
+      "chip": "m3-pro",
+      "cpu_cores": 12,
+      "gpu_cores": 18,
+      "headline": {
+        "volunteer": false,
+        "macos_version": "26.2",
+        "macos_build": "25C56",
+        "macs_paired": 1,
+        "coverage": {
+          "measured": 22,
+          "rows": 24
+        },
+        "overall": 55.6,
+        "categories": [
+          {
+            "name": "CPU",
+            "figure": 76.2,
+            "coverage": {
+              "measured": 3,
+              "rows": 3
+            },
+            "excluded": []
+          },
+          {
+            "name": "GPU",
+            "figure": 50.7,
+            "coverage": {
+              "measured": 3,
+              "rows": 3
+            },
+            "excluded": []
+          },
+          {
+            "name": "Storage",
+            "figure": 66.1,
+            "coverage": {
+              "measured": 4,
+              "rows": 4
+            },
+            "excluded": []
+          },
+          {
+            "name": "Memory",
+            "figure": 75.8,
+            "coverage": {
+              "measured": 2,
+              "rows": 2
+            },
+            "excluded": []
+          },
+          {
+            "name": "Web",
+            "figure": 55.5,
+            "coverage": {
+              "measured": 2,
+              "rows": 2
+            },
+            "excluded": []
+          },
+          {
+            "name": "Video",
+            "figure": 39.6,
+            "coverage": {
+              "measured": 1,
+              "rows": 2
+            },
+            "excluded": [
+              {
+                "metric": "decode-hevc-4k",
+                "reason": "no_build"
+              }
+            ]
+          },
+          {
+            "name": "AI",
+            "figure": 31.9,
+            "coverage": {
+              "measured": 4,
+              "rows": 5
+            },
+            "excluded": [
+              {
+                "metric": "neural-engine-mobilenet-v1",
+                "reason": "no_driver"
+              }
+            ]
+          },
+          {
+            "name": "Power",
+            "figure": 48.6,
+            "coverage": {
+              "measured": 3,
+              "rows": 3
+            },
+            "excluded": []
+          }
+        ],
+        "metrics": [
+          {
+            "metric": "coremark-single",
+            "category": "CPU",
+            "unit": "iterations/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 18898.97,
+            "macos": 25266,
+            "ratio": 74.8,
+            "reason": null
+          },
+          {
+            "metric": "coremark-all",
+            "category": "CPU",
+            "unit": "iterations/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 17007.91,
+            "macos": 21529,
+            "ratio": 79,
+            "reason": null
+          },
+          {
+            "metric": "7zip",
+            "category": "CPU",
+            "unit": "MIPS",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 61821.72,
+            "macos": 82760,
+            "ratio": 74.7,
+            "reason": null
+          },
+          {
+            "metric": "motionmark",
+            "category": "GPU",
+            "unit": "score",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 185.09,
+            "macos": 384,
+            "ratio": 48.2,
+            "reason": null
+          },
+          {
+            "metric": "clpeak-global-bandwidth",
+            "category": "GPU",
+            "unit": "GB/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 96.88,
+            "macos": 201,
+            "ratio": 48.2,
+            "reason": null
+          },
+          {
+            "metric": "clpeak-fp32",
+            "category": "GPU",
+            "unit": "GFLOPS",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 2552.85,
+            "macos": 4575,
+            "ratio": 55.8,
+            "reason": null
+          },
+          {
+            "metric": "fio-seq-read",
+            "category": "Storage",
+            "unit": "MB/s",
+            "higher_is_better": true,
+            "capacity": 1000,
+            "macs": 1,
+            "omarchy": 3895.57,
+            "macos": 5858,
+            "ratio": 66.5,
+            "reason": null
+          },
+          {
+            "metric": "fio-seq-write",
+            "category": "Storage",
+            "unit": "MB/s",
+            "higher_is_better": true,
+            "capacity": 1000,
+            "macs": 1,
+            "omarchy": 4556.8,
+            "macos": 6873,
+            "ratio": 66.3,
+            "reason": null
+          },
+          {
+            "metric": "fio-rand-read-4k",
+            "category": "Storage",
+            "unit": "kIOPS",
+            "higher_is_better": true,
+            "capacity": 1000,
+            "macs": 1,
+            "omarchy": 50.67,
+            "macos": 73.11,
+            "ratio": 69.3,
+            "reason": null
+          },
+          {
+            "metric": "fio-rand-write-4k",
+            "category": "Storage",
+            "unit": "kIOPS",
+            "higher_is_better": true,
+            "capacity": 1000,
+            "macs": 1,
+            "omarchy": 39.57,
+            "macos": 63.41,
+            "ratio": 62.4,
+            "reason": null
+          },
+          {
+            "metric": "stream-triad",
+            "category": "Memory",
+            "unit": "GB/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 121.76,
+            "macos": 163,
+            "ratio": 74.7,
+            "reason": null
+          },
+          {
+            "metric": "stream-copy",
+            "category": "Memory",
+            "unit": "GB/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 131.5,
+            "macos": 171,
+            "ratio": 76.9,
+            "reason": null
+          },
+          {
+            "metric": "speedometer",
+            "category": "Web",
+            "unit": "score",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 192.19,
+            "macos": 364,
+            "ratio": 52.8,
+            "reason": null
+          },
+          {
+            "metric": "jetstream",
+            "category": "Web",
+            "unit": "score",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 208,
+            "macos": 358,
+            "ratio": 58.1,
+            "reason": null
+          },
+          {
+            "metric": "decode-h264-1080p",
+            "category": "Video",
+            "unit": "frames/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 162.36,
+            "macos": 410,
+            "ratio": 39.6,
+            "reason": null
+          },
+          {
+            "metric": "decode-hevc-4k",
+            "category": "Video",
+            "unit": "frames/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": null,
+            "macos": 526,
+            "ratio": null,
+            "reason": "no_build"
+          },
+          {
+            "metric": "neural-engine-mobilenet-v1",
+            "category": "AI",
+            "unit": "inferences/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": null,
+            "macos": 1059,
+            "ratio": null,
+            "reason": "no_driver"
+          },
+          {
+            "metric": "llama-prompt-gpu",
+            "category": "AI",
+            "unit": "tokens/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 10.92,
+            "macos": 43.85,
+            "ratio": 24.9,
+            "reason": null
+          },
+          {
+            "metric": "llama-gen-gpu",
+            "category": "AI",
+            "unit": "tokens/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 15.03,
+            "macos": 49.95,
+            "ratio": 30.1,
+            "reason": null
+          },
+          {
+            "metric": "llama-gen-cpu",
+            "category": "AI",
+            "unit": "tokens/s",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 15.23,
+            "macos": 42.67,
+            "ratio": 35.7,
+            "reason": null
+          },
+          {
+            "metric": "mlx-matmul-fp16",
+            "category": "AI",
+            "unit": "TFLOPS",
+            "higher_is_better": true,
+            "macs": 1,
+            "omarchy": 3.02,
+            "macos": 8.22,
+            "ratio": 36.8,
+            "reason": null
+          },
+          {
+            "metric": "power-idle",
+            "category": "Power",
+            "unit": "W",
+            "higher_is_better": false,
+            "macs": 1,
+            "omarchy": 9.75,
+            "macos": 5.12,
+            "ratio": 52.5,
+            "reason": null
+          },
+          {
+            "metric": "power-playback-1080p",
+            "category": "Power",
+            "unit": "J",
+            "higher_is_better": false,
+            "macs": 1,
+            "omarchy": 2292.93,
+            "macos": 1135,
+            "ratio": 49.5,
+            "reason": null
+          },
+          {
+            "metric": "power-all-core",
+            "category": "Power",
+            "unit": "J",
+            "higher_is_better": false,
+            "macs": 1,
+            "omarchy": 2712.98,
+            "macos": 1191,
+            "ratio": 43.9,
+            "reason": null
+          }
+        ]
+      }
+    }
+  ]
+}
