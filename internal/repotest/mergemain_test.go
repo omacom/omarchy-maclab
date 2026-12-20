@@ -293,7 +293,11 @@ func TestMergeMainRefusesUncommittedChanges(t *testing.T) {
 // all added; and merge-main refuses files git does not track under internal/
 // or api/, which the tests would read and the merge commit would not hold.
 func TestMergeMainContinuesOnlyWhatItCanCommitAsWritten(t *testing.T) {
-	needTools(t, "git", "bash", "go")
+	for _, tool := range []string{"git", "bash", "go"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("needs %s", tool)
+		}
+	}
 	conflict := func(t *testing.T) string {
 		work := mergeMainRepo(t)
 		commitOn(t, work, "main", map[string]string{"notes.txt": "main's\n"})

@@ -10,17 +10,13 @@
 # the Node this machine has; release-web, after every other step, the web as
 # a Lab release ships it, started (macOS on arm64).
 # A step this machine cannot run is skipped with its reason; the workflow
-# still runs it. Exit status 1 when anything failed. The workflow shares the
-# go and scripts steps' packages among shards (.github/scripts/go-shard);
-# here each runs whole, every package, as a ready pull request's run does.
+# still runs it. Exit status 1 when anything failed.
 #
 #   --race    go test -race, as the workflow does (slower)
 #   --serial  one step after another, for a busy machine
 set -uo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
-# Only a draft's run in the workflow tests fewer packages than all.
-unset GO_AFFECTED
 ALL=(go scripts tools cli installer catalogue schema spec gpu import web release-web)
 RACE=""
 SERIAL=0
@@ -29,7 +25,7 @@ for arg in "$@"; do
   case "$arg" in
     --race) RACE="-race" ;;
     --serial) SERIAL=1 ;;
-    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option: $arg" >&2; exit 2 ;;
     *) [[ " ${ALL[*]} " == *" $arg "* ]] || { echo "unknown step: $arg (steps: ${ALL[*]})" >&2; exit 2; }
        STEPS+=("$arg") ;;

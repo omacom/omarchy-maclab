@@ -5,19 +5,9 @@ name: tests
 # the nightly run and a manual run test everything. CI result is the one
 # required check. scripts/ci-local runs the same commands on a developer's
 # machine.
-#
-# A draft pull request's Go jobs test only the packages its change affects
-# (.github/scripts/go-affected), and a run that tested fewer than all reports
-# "Draft result" instead of CI result: only a run that tested every package
-# reports CI result, and so passes the required check. Marking the pull
-# request ready starts a run that tests them all.
-#
-# The slow Go jobs run in shards (.github/scripts/go-shard), balanced by
-# .github/go-test-times.
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
     tags: ["v*"]
@@ -27,12 +17,6 @@ on:
 
 permissions:
   contents: read
-
-# A new push to a pull request cancels the run of its earlier head, whose
-# result nothing can merge any more; every other run finishes.
-concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('tests-pr-{0}', github.event.pull_request.number) || format('tests-{0}', github.run_id) }}
-  cancel-in-progress: true
 
 jobs:
   changes:
@@ -46,19 +30,10 @@ jobs:
       web: ${{ steps.changes.outputs.web }}
       docs: ${{ steps.changes.outputs.docs }}
       other: ${{ steps.changes.outputs.other }}
-      # "all", or a draft's affected packages: see the result job.
-      affected: ${{ steps.affected.outputs.packages || 'all' }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - if: github.event.pull_request.draft
-        uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-      - id: affected
-        if: github.event.pull_request.draft
-        run: packages=$(go run ./.github/scripts/go-affected "${{ github.event.pull_request.base.sha }}") && echo "packages=$packages" | tee -a "$GITHUB_OUTPUT"
       # The answers go to GitHub through a pipe, which fails when the script
       # does only under pipefail. With no answer every job that asks for one
       # would be skipped, and a skip passes.
@@ -69,14 +44,9 @@ jobs:
 
   go-linux:
     # labd, oobd and lab-builder run on macOS; lab-agent runs on Linux.
-    # Four shards share the tests; the first also vets and builds.
-    name: Go (ubuntu-latest, ${{ matrix.shard }}/4)
+    name: Go (ubuntu-latest)
     needs: changes
     if: needs.changes.outputs.go == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -84,25 +54,15 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - if: matrix.shard == 1
-        run: go vet ./...
-      - if: matrix.shard == 1
-        run: GOOS=linux GOARCH=arm64 go vet ./...
-      - env:
-          GO_AFFECTED: ${{ needs.changes.outputs.affected }}
-        # The packages are listed on a line of their own: under bash -e a
-        # failure there fails the step, as within go's arguments it would not.
-        run: |
-          pkgs=$(.github/scripts/go-packages unit)
-          go run ./.github/scripts/go-shard ${{ matrix.shard }}/4 -race -timeout 30m -- $pkgs
-      - if: matrix.shard == 1
-        run: make all
-      - if: matrix.shard == 1
-        name: labd on its own host and under a prefix
+      - run: go vet ./...
+      - run: GOOS=linux GOARCH=arm64 go vet ./...
+      - run: go test -race -timeout 30m $(.github/scripts/go-packages unit)
+      - run: make all
+      - name: labd on its own host and under a prefix
         run: |
           bash .github/scripts/labd-smoke.sh bin
           bash .github/scripts/labd-smoke.sh bin https://example.org/lab
-      - if: always() && matrix.shard == 1
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: labd-smoke-log-ubuntu-latest
@@ -123,11 +83,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet $(.github/scripts/go-packages mini)
-      - env:
-          GO_AFFECTED: ${{ needs.changes.outputs.affected }}
-        run: |
-          pkgs=$(.github/scripts/go-packages ${{ github.event_name == 'pull_request' && 'mini' || 'unit' }})
-          go run ./.github/scripts/go-shard 1/1 -timeout 30m -- $pkgs
+      - run: go test -timeout 30m $(.github/scripts/go-packages ${{ github.event_name == 'pull_request' && 'mini' || 'unit' }})
       - run: make all
       - name: labd on its own host and under a prefix
         run: |
@@ -161,15 +117,13 @@ jobs:
 
   go-scripts:
     # The mini's, deploy and cutover scripts against a made-up machine.
-    # Three shards on each runner; a draft's run tests every suite.
-    name: Go script suites (${{ matrix.os }}, ${{ matrix.shard }}/3)
+    name: Go script suites (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.scripts == 'true'
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        shard: [1, 2, 3]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -193,9 +147,7 @@ jobs:
           tar -xJf "$f" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/shellcheck-v0.11.0" >> "$GITHUB_PATH"
       - run: shellcheck --version
-      - run: |
-          pkgs=$(.github/scripts/go-packages scripts)
-          go run ./.github/scripts/go-shard ${{ matrix.shard }}/3 ${{ runner.os == 'Linux' && '-race' || '' }} -timeout 30m -- $pkgs
+      - run: go test ${{ runner.os == 'Linux' && '-race' || '' }} -timeout 30m $(.github/scripts/go-packages scripts)
 
   tools:
     name: Builder, boot-test and workflow tools
@@ -436,35 +388,16 @@ jobs:
   result:
     # The one required check: green when every job that ran passed. A job a
     # pull request did not need is skipped, and a skip passes: a change to
-    # the docs pages alone is green once the docs check is. A matrix job's
-    # result is its shards' together: one that failed or was cancelled fails
-    # it. A run whose Go jobs tested fewer than all their packages, a draft's,
-    # reports under another name, so the required check never passes on it.
-    name: ${{ needs.changes.outputs.affected == 'all' && 'CI result' || 'Draft result, affected packages only' }}
+    # the docs pages alone is green once the docs check is.
+    name: CI result
     if: always()
-    permissions:
-      actions: read
     needs: [changes, go-linux, go-macos, lab-wire, go-scripts, tools, spec, cli, gpu-native, installer, release-web, catalogue, schema, import, web, docs]
     runs-on: ubuntu-latest
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           echo "$RESULTS"
           for r in $RESULTS; do
             case "$r" in success|skipped) ;; *) exit 1 ;; esac
           done
-          # A matrix job can read success with one of its shards cancelled
-          # before a runner took it, so each job of this run's attempt is
-          # asked too: every one ended in success or a skip, but this one.
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" --jq '.jobs[] | "\(.status) \(.conclusion) \(.name)"' > "$RUNNER_TEMP/jobs"
-          unfinished=0
-          while read -r status conclusion name; do
-            if [[ $status != completed ]]; then
-              unfinished=$((unfinished + 1))
-              continue
-            fi
-            case "$conclusion" in success|skipped) ;; *) echo "$name: $conclusion"; exit 1 ;; esac
-          done < "$RUNNER_TEMP/jobs"
-          (( unfinished == 1 ))
