@@ -35,6 +35,7 @@ type stoppedLabd struct {
 	key    ed25519.PrivateKey
 	web    *http.Client
 	exited chan struct{}
+	status error // how it exited, once exited is closed
 	mu     sync.Mutex
 	log    strings.Builder
 }
@@ -83,7 +84,7 @@ func newStoppedLabd(t *testing.T, args ...string) *stoppedLabd {
 				once.Do(func() { close(listening) })
 			}
 		}
-		l.cmd.Wait()
+		l.status = l.cmd.Wait()
 		close(l.exited)
 	}()
 	select {
@@ -91,7 +92,7 @@ func newStoppedLabd(t *testing.T, args ...string) *stoppedLabd {
 	case <-time.After(30 * time.Second):
 		t.Fatalf("labd did not say it listens on the web's socket:\n%s", l.said())
 	}
-	l.web = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+	l.web = &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", l.socket)
 	}}}
 	return l
@@ -156,6 +157,19 @@ func (l *stoppedLabd) slowWrite(account int64, session string, began time.Time) 
 	return c
 }
 
+// exitsCleanly waits for labd to exit, within 30 s, and checks it exited 0.
+func (l *stoppedLabd) exitsCleanly() {
+	l.t.Helper()
+	select {
+	case <-l.exited:
+	case <-time.After(30 * time.Second):
+		l.t.Fatalf("labd did not exit within 30 s of SIGTERM:\n%s", l.said())
+	}
+	if l.status != nil {
+		l.t.Errorf("labd exited with %v:\n%s", l.status, l.said())
+	}
+}
+
 // endKept is whether labd's database keeps session as ended.
 func endKept(t *testing.T, data, session string) bool {
 	t.Helper()
@@ -174,7 +188,8 @@ func endKept(t *testing.T, data, session string) bool {
 // A person signs out of one session while a write under it is still under
 // way; past the grace labd answers the web that it keeps the end once the
 // write is done. labd is then stopped, as every Deploy's restart stops it:
-// the write ends while it stops, and the end is kept before labd exits.
+// the write, its body sent in full after the stop began, is answered, and
+// the end is kept before labd exits.
 func TestASignOutLeftPastTheGraceIsKeptWhenLabdIsStopped(t *testing.T) {
 	l := newStoppedLabd(t)
 	const account = 7700501
@@ -185,6 +200,8 @@ func TestASignOutLeftPastTheGraceIsKeptWhenLabdIsStopped(t *testing.T) {
 	session, began := "a-session-of-petra", time.Now()
 	write := l.slowWrite(account, session, began)
 	defer write.Close()
+	// The 503 below says the write held the session's lock by then; had it
+	// not been let in yet, the end would be kept at once (200).
 	time.Sleep(300 * time.Millisecond)
 	if code, body := l.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`); code != http.StatusServiceUnavailable {
 		t.Fatalf("the report, a write still under way past the grace: %d %s\n%s", code, body, l.said())
@@ -192,14 +209,18 @@ func TestASignOutLeftPastTheGraceIsKeptWhenLabdIsStopped(t *testing.T) {
 	if err := l.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	// The write ends a second into the stop, its person gone.
+	// The rest of the write's body comes a second into the stop: labd
+	// still reads it and answers.
 	time.Sleep(time.Second)
-	write.Close()
-	select {
-	case <-l.exited:
-	case <-time.After(30 * time.Second):
-		t.Fatalf("labd did not exit within 30 s of SIGTERM:\n%s", l.said())
+	write.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := write.Write([]byte(strings.Repeat("0", 1000-len("code=")))); err != nil {
+		t.Fatalf("the rest of the write's body, labd stopping: %v\n%s", err, l.said())
 	}
+	status, err := bufio.NewReader(write).ReadString('\n')
+	if err != nil || !strings.HasPrefix(status, "HTTP/1.1 ") {
+		t.Errorf("the write let in before the stop was not answered: %q %v\n%s", status, err, l.said())
+	}
+	l.exitsCleanly()
 	if !endKept(t, l.data, session) {
 		t.Errorf("labd exited without keeping the end it said it would keep:\n%s", l.said())
 	}
@@ -218,6 +239,7 @@ func TestLabdStopsWithinItsBoundCuttingAWriteThatDoesNotEnd(t *testing.T) {
 	session := "a-session-of-petra"
 	write := l.slowWrite(account, session, time.Now())
 	defer write.Close()
+	// As above: the 503 below says the write held the lock by then.
 	time.Sleep(300 * time.Millisecond)
 	if code, body := l.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`); code != http.StatusServiceUnavailable {
 		t.Fatalf("the report, a write still under way past the grace: %d %s\n%s", code, body, l.said())
@@ -226,11 +248,7 @@ func TestLabdStopsWithinItsBoundCuttingAWriteThatDoesNotEnd(t *testing.T) {
 	if err := l.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-l.exited:
-	case <-time.After(30 * time.Second):
-		t.Fatalf("labd did not exit within 30 s of SIGTERM:\n%s", l.said())
-	}
+	l.exitsCleanly()
 	if took := time.Since(sent); took < 2*time.Second || took > 4*time.Second {
 		t.Errorf("labd exited %s after SIGTERM, with --stop-within=3s and a write that did not end:\n%s", took, l.said())
 	}

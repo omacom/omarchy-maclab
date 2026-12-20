@@ -202,9 +202,11 @@ func (s *Server) notify(n Notification) {
 // dropped. What the notice server refuses is logged and dropped: no cap,
 // queue or retry.
 func (s *Server) postNotice(n Notification) {
-	parent := s.ctx
-	if parent == nil {
-		parent = context.Background()
+	// A Notice on its way when labd stops is still sent, for as long as
+	// labd's stop waits for it (WaitWithin), which names it if it is not.
+	parent := context.Background()
+	if s.ctx != nil {
+		parent = context.WithoutCancel(s.ctx)
 	}
 	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()

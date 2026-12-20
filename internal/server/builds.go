@@ -398,11 +398,9 @@ func (s *Server) hBuilderPoll(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(204)
 			return
 		}
-		ctx, cancel := context.WithCancel(r.Context())
-		stop := context.AfterFunc(s.ctx, cancel)
+		ctx, stop := s.untilStop(r.Context())
 		s.builds.wait(ctx, deadline.Sub(s.now()))
 		stop()
-		cancel()
 	}
 }
 
@@ -685,7 +683,15 @@ func (s *Server) hBuildLog(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		s.builds.wait(r.Context(), min(2*time.Second, left))
+		if s.stopping() {
+			// labd is stopping: what the log has, asked for again once
+			// labd is back.
+			deadline = s.now()
+			continue
+		}
+		ctx, stop := s.untilStop(r.Context())
+		s.builds.wait(ctx, min(2*time.Second, left))
+		stop()
 		if r.Context().Err() != nil {
 			return
 		}

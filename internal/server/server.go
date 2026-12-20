@@ -381,6 +381,14 @@ func (s *Server) startBgFrom(skip int, fn func()) bool {
 	return true
 }
 
+// untilStop is ctx ending also once labd stops (s.ctx), for a long wait that
+// answers what it has then rather than hold the stop up; stop lets it go.
+func (s *Server) untilStop(ctx context.Context) (_ context.Context, stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	after := context.AfterFunc(s.ctx, cancel)
+	return ctx, func() { after(); cancel() }
+}
+
 // after runs fn after d on s's clock unless s.ctx is cancelled first.
 // The wait is registered on s's clock before after returns and tracked in s.bg.
 func (s *Server) after(d time.Duration, fn func()) {
@@ -1914,7 +1922,9 @@ func (s *Server) hCheckin(w http.ResponseWriter, r *http.Request) {
 	hold, _ := strconv.Atoi(r.URL.Query().Get("wait_ms"))
 	wait := min(time.Duration(hold)*time.Millisecond, s.cfg.Interval)
 	if wait > 0 {
-		v.waitFor(r.Context(), wait, func() bool { return len(v.pending) > 0 || v.d.BootID != ci.BootID })
+		ctx, stop := s.untilStop(r.Context())
+		v.waitFor(ctx, wait, func() bool { return len(v.pending) > 0 || v.d.BootID != ci.BootID })
+		stop()
 	}
 	resp := v.deliver(ci.BootID)
 	resp.AuditHave = v.auditHaveNow()
