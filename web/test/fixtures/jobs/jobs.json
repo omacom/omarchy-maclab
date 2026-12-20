@@ -1,0 +1,511 @@
+[
+  {
+    "events": [
+      {
+        "time": "2026-12-20T04:00:00.000Z",
+        "msg": "queued"
+      },
+      {
+        "time": "2026-12-20T04:00:02.000Z",
+        "msg": "acquired m2-max under ada's Lease"
+      },
+      {
+        "time": "2026-12-20T04:00:09.000Z",
+        "msg": "staged 6.18.4-aurora7 as the next boot"
+      },
+      {
+        "time": "2026-12-20T04:00:14.000Z",
+        "msg": "rebooting into 6.18.4-aurora7"
+      },
+      {
+        "time": "2026-12-20T04:00:41.000Z",
+        "msg": "booted 6.18.4-aurora7 in 27 s"
+      },
+      {
+        "time": "2026-12-20T04:00:44.000Z",
+        "msg": "boot-health: running"
+      },
+      {
+        "time": "2026-12-20T04:01:01.000Z",
+        "msg": "boot-health: pass (17s)"
+      },
+      {
+        "time": "2026-12-20T04:01:03.000Z",
+        "msg": "gpu-smoke: running"
+      },
+      {
+        "time": "2026-12-20T04:03:10.000Z",
+        "msg": "gpu-smoke: pass (127s)"
+      }
+    ],
+    "result": {
+      "booted": true,
+      "boot_kernel": "6.18.4-aurora7",
+      "boot_seconds": 27.2
+    },
+    "id": "1047",
+    "state": "testing",
+    "created": "2026-12-20T04:00:00.000Z",
+    "updated": "2026-12-20T04:03:10.000Z",
+    "maintainer": "ada",
+    "under_lease": true,
+    "spec": {
+      "device": "m2-max",
+      "kernel": "6.18.4-aurora7",
+      "tests": [
+        {
+          "name": "gpu-smoke"
+        },
+        {
+          "name": "suspend-devices"
+        }
+      ],
+      "boot_timeout_sec": 300
+    }
+  },
+  {
+    "events": [
+      {
+        "time": "2026-12-20T04:02:00.000Z",
+        "msg": "queued: m1-pro is running job 1039"
+      }
+    ],
+    "result": {
+      "booted": false
+    },
+    "id": "1046",
+    "state": "queued",
+    "created": "2026-12-20T04:02:00.000Z",
+    "updated": "2026-12-20T04:02:00.000Z",
+    "maintainer": "grace",
+    "under_lease": true,
+    "spec": {
+      "device": "m1-pro",
+      "kernel": "3f9c2e1b7d044a1c",
+      "tests": [
+        {
+          "name": "audio-smoke"
+        }
+      ]
+    }
+  },
+  {
+    "events": [
+      {
+        "time": "2026-12-20T03:00:00.000Z",
+        "msg": "queued"
+      },
+      {
+        "time": "2026-12-20T03:00:01.000Z",
+        "msg": "acquired m2-max under ada's Lease"
+      },
+      {
+        "time": "2026-12-20T03:00:08.000Z",
+        "msg": "staged 6.18.4-aurora7 as the next boot"
+      },
+      {
+        "time": "2026-12-20T03:00:12.000Z",
+        "msg": "rebooting into 6.18.4-aurora7"
+      },
+      {
+        "time": "2026-12-20T03:00:25.000Z",
+        "msg": "booted 6.18.4-aurora7 in 13 s"
+      },
+      {
+        "time": "2026-12-20T03:00:42.000Z",
+        "msg": "boot-health: pass (16s)"
+      },
+      {
+        "time": "2026-12-20T03:02:31.000Z",
+        "msg": "omarchy-m-test: pass (108s)"
+      },
+      {
+        "time": "2026-12-20T03:02:38.000Z",
+        "msg": "returned to the Known-good kernel"
+      },
+      {
+        "time": "2026-12-20T03:02:40.000Z",
+        "msg": "done: pass"
+      }
+    ],
+    "result": {
+      "booted": true,
+      "boot_kernel": "6.18.4-aurora7",
+      "boot_seconds": 12.8,
+      "logs": [
+        "journal.txt",
+        "dmesg.txt"
+      ],
+      "tests": [
+        {
+          "name": "boot-health",
+          "passed": true,
+          "exit_code": 0,
+          "seconds": 16,
+          "files": [
+            "boot-health.log"
+          ]
+        },
+        {
+          "name": "omarchy-m-test",
+          "passed": true,
+          "exit_code": 0,
+          "seconds": 108,
+          "files": [
+            "omt/report.json",
+            "omt/summary.txt"
+          ]
+        }
+      ],
+      "omt": {
+        "tool": "omarchy-m-test 0.9.2",
+        "pass": 212,
+        "fail": 0,
+        "skip": 9,
+        "compared_to": "job 1039",
+        "fixed": [
+          {
+            "id": "audio.speakers",
+            "evidence": "speakers play at both channels"
+          }
+        ],
+        "report_id": "r-5521",
+        "report_state": "published"
+      }
+    },
+    "id": "1045",
+    "state": "done",
+    "outcome": "pass",
+    "summary": "booted 6.18.4-aurora7 in 13 s; 2 tests passed",
+    "created": "2026-12-20T03:00:00.000Z",
+    "updated": "2026-12-20T03:02:40.000Z",
+    "maintainer": "ada",
+    "under_lease": true,
+    "spec": {
+      "device": "m2-max",
+      "kernel": "6.18.4-aurora7",
+      "tests": [
+        {
+          "name": "omarchy-m-test"
+        }
+      ]
+    }
+  },
+  {
+    "events": [
+      {
+        "time": "2026-12-20T02:00:00.000Z",
+        "msg": "queued"
+      },
+      {
+        "time": "2026-12-20T02:00:03.000Z",
+        "msg": "build b-311 started"
+      },
+      {
+        "time": "2026-12-20T02:07:00.000Z",
+        "msg": "kernel 6.19.0-rc2-aurora1: built"
+      },
+      {
+        "time": "2026-12-20T02:07:20.000Z",
+        "msg": "staged 6.19.0-rc2-aurora1 as the next boot"
+      },
+      {
+        "time": "2026-12-20T02:07:25.000Z",
+        "msg": "rebooting into 6.19.0-rc2-aurora1"
+      },
+      {
+        "time": "2026-12-20T02:09:20.000Z",
+        "msg": "no answer after 115 s: Hard reset"
+      },
+      {
+        "time": "2026-12-20T02:10:00.000Z",
+        "msg": "back on the Known-good kernel"
+      },
+      {
+        "time": "2026-12-20T02:10:10.000Z",
+        "msg": "done: panicked"
+      }
+    ],
+    "result": {
+      "booted": false,
+      "fell_back": true,
+      "recovery": [
+        "Hard reset after 115 s without an answer"
+      ],
+      "logs": [
+        "build.log",
+        "pstore.txt"
+      ],
+      "kernel_events": [
+        {
+          "time": "2026-12-20T02:08:40.000Z",
+          "kind": "panic",
+          "source": "pstore",
+          "line": "Kernel panic - not syncing: Attempted to kill init! exitcode=0x0000000b"
+        },
+        {
+          "time": "2026-12-20T02:08:39.000Z",
+          "kind": "warning",
+          "source": "pstore",
+          "line": "WARNING: CPU: 3 PID: 1 at drivers/gpu/drm/asahi"
+        },
+        {
+          "time": "2026-12-20T02:08:38.000Z",
+          "kind": "oops",
+          "source": "pstore",
+          "line": "Unable to handle kernel NULL pointer dereference at virtual address 0000000000000010"
+        }
+      ],
+      "new_error_lines": [
+        "apple-dart 382f00000.iommu: DART fault",
+        "asahi 406400000.gpu: firmware timed out"
+      ]
+    },
+    "id": "1044",
+    "state": "done",
+    "outcome": "panicked",
+    "summary": "the kernel panicked during boot; the Mac returned to its Known-good kernel",
+    "created": "2026-12-20T02:00:00.000Z",
+    "updated": "2026-12-20T02:10:10.000Z",
+    "maintainer": "ravi",
+    "spec": {
+      "device": "m3-pro",
+      "source": "https://github.com/omacom/linux-aurora",
+      "build": "b-311",
+      "boot_timeout_sec": 240
+    }
+  },
+  {
+    "events": [
+      {
+        "time": "2026-12-20T01:00:00.000Z",
+        "msg": "queued"
+      },
+      {
+        "time": "2026-12-20T01:00:02.000Z",
+        "msg": "acquired m2-air under grace's Lease"
+      },
+      {
+        "time": "2026-12-20T01:00:30.000Z",
+        "msg": "booted 6.18.4-aurora7 in 15 s"
+      },
+      {
+        "time": "2026-12-20T01:04:50.000Z",
+        "msg": "omarchy-m-test: fail (exit 1)"
+      },
+      {
+        "time": "2026-12-20T01:05:00.000Z",
+        "msg": "done: tests_failed"
+      }
+    ],
+    "result": {
+      "booted": true,
+      "boot_kernel": "6.18.4-aurora7",
+      "boot_seconds": 15.1,
+      "logs": [
+        "journal.txt"
+      ],
+      "tests": [
+        {
+          "name": "boot-health",
+          "passed": true,
+          "exit_code": 0,
+          "seconds": 14
+        },
+        {
+          "name": "omarchy-m-test",
+          "passed": false,
+          "exit_code": 1,
+          "seconds": 241,
+          "tail": "FAIL wifi.reconnect: no association after resume\n211 pass, 1 fail, 9 skipped",
+          "files": [
+            "omt/report.json"
+          ]
+        }
+      ],
+      "omt": {
+        "tool": "omarchy-m-test 0.9.2",
+        "pass": 211,
+        "fail": 1,
+        "skip": 9,
+        "compared_to": "job 1041",
+        "regressions": [
+          {
+            "id": "wifi.reconnect",
+            "evidence": "no association after resume"
+          }
+        ],
+        "report_state": "not published",
+        "publish_note": "a run with a regression is not published by itself"
+      }
+    },
+    "id": "1043",
+    "state": "done",
+    "outcome": "tests_failed",
+    "summary": "booted 6.18.4-aurora7 in 15 s; 1 of 2 tests failed",
+    "created": "2026-12-20T01:00:00.000Z",
+    "updated": "2026-12-20T01:05:00.000Z",
+    "maintainer": "grace",
+    "under_lease": true,
+    "spec": {
+      "device": "m2-air",
+      "kernel": "6.18.4-aurora7",
+      "tests": [
+        {
+          "name": "omarchy-m-test"
+        }
+      ]
+    }
+  },
+  {
+    "events": [
+      {
+        "time": "2026-12-20T00:30:00.000Z",
+        "msg": "queued"
+      },
+      {
+        "time": "2026-12-20T00:30:05.000Z",
+        "msg": "acquired m1-pro under grace's Lease"
+      },
+      {
+        "time": "2026-12-20T00:30:38.000Z",
+        "msg": "canceled by @grace"
+      },
+      {
+        "time": "2026-12-20T00:30:40.000Z",
+        "msg": "done: canceled"
+      }
+    ],
+    "result": {
+      "booted": false
+    },
+    "id": "1042",
+    "state": "done",
+    "outcome": "canceled",
+    "summary": "canceled by @grace",
+    "created": "2026-12-20T00:30:00.000Z",
+    "updated": "2026-12-20T00:30:40.000Z",
+    "maintainer": "grace",
+    "under_lease": true,
+    "canceled": true,
+    "spec": {
+      "device": "m1-pro",
+      "kernel": "b7d0a3f9c2e14411"
+    }
+  },
+  {
+    "events": [
+      {
+        "time": "2026-12-20T00:10:00.000Z",
+        "msg": "queued"
+      },
+      {
+        "time": "2026-12-20T00:10:20.000Z",
+        "msg": "booted the Known-good kernel in 14 s"
+      },
+      {
+        "time": "2026-12-20T00:13:20.000Z",
+        "msg": "done: pass"
+      }
+    ],
+    "result": {
+      "booted": true,
+      "boot_kernel": "6.18.3-aurora4",
+      "boot_seconds": 14.2,
+      "logs": [
+        "journal.txt"
+      ]
+    },
+    "id": "1041",
+    "state": "done",
+    "outcome": "pass",
+    "summary": "baseline of m2-air: booted in 14 s",
+    "created": "2026-12-20T00:10:00.000Z",
+    "updated": "2026-12-20T00:13:20.000Z",
+    "spec": {
+      "device": "m2-air",
+      "baseline": true
+    }
+  },
+  {
+    "events": [
+      {
+        "time": "2026-12-20T00:05:00.000Z",
+        "msg": "queued"
+      },
+      {
+        "time": "2026-12-20T00:11:40.000Z",
+        "msg": "side A: up on 6.18.3-aurora4 in 13s"
+      },
+      {
+        "time": "2026-12-20T00:25:00.000Z",
+        "msg": "side B: up on 6.18.4-aurora7 in 12s"
+      },
+      {
+        "time": "2026-12-20T00:30:00.000Z",
+        "msg": "done: pass"
+      }
+    ],
+    "result": {
+      "booted": true,
+      "compare": {
+        "before": "current",
+        "after": "set-48",
+        "tier": "quick",
+        "regressed": 1,
+        "fixed": 2
+      }
+    },
+    "id": "1040",
+    "state": "done",
+    "outcome": "pass",
+    "summary": "Compare: 1 regressed, 2 fixed",
+    "created": "2026-12-20T00:05:00.000Z",
+    "updated": "2026-12-20T00:30:00.000Z",
+    "maintainer": "ada",
+    "under_lease": true,
+    "spec": {
+      "device": "m2-max",
+      "compare": {
+        "before": "current",
+        "after": "set-48",
+        "tier": "quick",
+        "macos": false,
+        "hands": false
+      }
+    }
+  },
+  {
+    "events": [
+      {
+        "time": "2026-12-20T00:00:00.000Z",
+        "msg": "queued"
+      },
+      {
+        "time": "2026-12-20T00:00:20.000Z",
+        "msg": "booted 6.18.4-aurora7 in 14 s"
+      },
+      {
+        "time": "2026-12-20T00:04:40.000Z",
+        "msg": "done: pass"
+      }
+    ],
+    "result": {
+      "booted": true,
+      "boot_kernel": "6.18.4-aurora7",
+      "boot_seconds": 14
+    },
+    "id": "1039",
+    "state": "done",
+    "outcome": "pass",
+    "summary": "Performance run of Release 6.18.4-aurora7: 46 of 48 measured",
+    "created": "2026-12-20T00:00:00.000Z",
+    "updated": "2026-12-20T00:04:40.000Z",
+    "spec": {
+      "device": "m1-pro",
+      "performance": {
+        "release": "6.18.4-aurora7"
+      }
+    }
+  }
+]
