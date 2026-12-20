@@ -65,17 +65,20 @@ web_copy() {
     return 0
   fi
   for name in $WEB_GITHUB; do
-    value="$(as_lab /bin/cat "$dir/$name")" || fail "$LAB_OWNER could not read $dir/$name"
+    # Read whole, as the file is (a final newline or none), so that the
+    # copy is the same bytes as labd's.
+    value="$(as_lab /bin/cat "$dir/$name" && printf x)" || fail "$LAB_OWNER could not read $dir/$name"
+    value="${value%x}"
     if [[ $name == github-client-id ]]; then
-      [[ $value =~ $ID_SHAPE ]] || fail "$dir/$name holds no client id: run sudo $here/sign-in to give it one. Nothing more was copied"
+      [[ ${value%$'\n'} =~ $ID_SHAPE ]] || fail "$dir/$name holds no client id: run sudo $here/sign-in to give it one. Nothing more was copied"
     else
-      [[ $value =~ $SECRET_SHAPE ]] || fail "$dir/$name holds no client secret: run sudo $here/sign-in to give it one. Nothing more was copied"
+      [[ ${value%$'\n'} =~ $SECRET_SHAPE ]] || fail "$dir/$name holds no client secret: run sudo $here/sign-in to give it one. Nothing more was copied"
     fi
-    had="$(web_read "$WEB_SECRETS/$name" 2>/dev/null || true)"
-    if [[ $had == "$value" ]] && web_secret_ok "$WEB_SECRETS/$name"; then
+    had="$(web_read "$WEB_SECRETS/$name" 2>/dev/null && printf x || true)"
+    if [[ $had == "${value}x" ]] && web_secret_ok "$WEB_SECRETS/$name"; then
       say "the web's $WEB_SECRETS/$name is labd's already"
     else
-      printf '%s\n' "$value" | web_file "$WEB_SECRETS/$name"
+      printf '%s' "$value" | web_file "$WEB_SECRETS/$name"
       say "copied $dir/$name to $WEB_SECRETS/$name"
       changed=1
     fi
@@ -84,9 +87,15 @@ web_copy() {
   (( changed )) || return 0
   for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
     if loaded "$label"; then
-      change "restart $label to read them" launchctl kickstart -k "system/$label"
+      change "restart $label to read them" restart_web "$label"
     fi
   done
+}
+
+# restart_web LABEL: that job of the web, started again to read its copy.
+restart_web() {
+  launchctl kickstart -k "system/$1" ||
+    fail "$1 was not restarted, and runs with the copy it read before: sudo launchctl kickstart -k system/$1 restarts it"
 }
 
 if (( only_web )); then

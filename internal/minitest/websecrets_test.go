@@ -374,7 +374,7 @@ func TestTheWebFactsSayWhatTheSetUpForTheWebLeftAndNoSecret(t *testing.T) {
 	m.web()
 
 	out := m.ok("web-facts")
-	want := "set_up=yes\nlab_listed_by_web=no\nweb_secrets=ok\nlabd_key=web\nlabd_keys_read=1\ngithub_copy=same\njob_web=runs\nanswers_web=200\njob_web_next=not_carried\n"
+	want := "set_up=yes\nlab_listed_by_web=no\nweb_secrets=ok\nlabd_key=web\nlabd_keys_read=1\ngithub_copy=same\njob_web=runs\nanswers_web=yes\njob_web_next=not_carried\n"
 	if out != want {
 		t.Errorf("web-facts says:\n%s\nwant:\n%s", out, want)
 	}
@@ -390,6 +390,137 @@ func TestTheWebFactsSayWhatTheSetUpForTheWebLeftAndNoSecret(t *testing.T) {
 	for _, line := range []string{"web_secrets=open", "labd_key=missing", "github_copy=differs", "job_web=stopped"} {
 		if !strings.Contains(out, line+"\n") {
 			t.Errorf("web-facts does not say %s:\n%s", line, out)
+		}
+	}
+}
+
+func publicPEM(t *testing.T, pub ed25519.PublicKey) string {
+	t.Helper()
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+}
+
+// labd's key file may hold two keys, for a change of key: one that holds
+// the web's, in either place, is kept as it is. One labd would refuse (a
+// third block, something after a key) is given the web's key, and the check
+// fails it meanwhile. A public half labd would not read is refused with its
+// reason, never silently.
+func TestTheSetUpForTheWebKeepsASecondKeyAndReadsKeysAsLabdDoes(t *testing.T) {
+	m, _ := webMini(t)
+	k := newKey(t)
+	m.ok("setup", "--web", "--release-key", k.signers)
+	web := webKey(t, m).Public().(ed25519.PublicKey)
+	next, _, _ := ed25519.GenerateKey(nil)
+	labdFile := m.path("var/lab/secrets/web-pass.pub")
+
+	for _, keys := range [][]ed25519.PublicKey{{web, next}, {next, web}} {
+		text := publicPEM(t, keys[0]) + publicPEM(t, keys[1])
+		write(t, labdFile, text, 0o600)
+		if out := m.ok("setup", "--web"); !strings.Contains(out, "nothing to change") {
+			t.Errorf("a key file holding the web's key and another was changed:\n%s", out)
+		}
+		if read(t, labdFile) != text {
+			t.Error("the second key was dropped")
+		}
+	}
+
+	for name, text := range map[string]string{
+		"three keys":         publicPEM(t, web) + publicPEM(t, next) + publicPEM(t, next),
+		"after a key":        publicPEM(t, web) + "junk\n",
+		"a key cut in two":   strings.Replace(publicPEM(t, web), "\n", "\n\n", 2),
+		"another block type": strings.ReplaceAll(publicPEM(t, web), "PUBLIC KEY", "RSA PUBLIC KEY"),
+	} {
+		write(t, labdFile, text, 0o600)
+		if out := m.ok("setup", "--web"); !strings.Contains(out, "give labd the web's public key") {
+			t.Errorf("%s: labd's file was left as it was:\n%s", name, out)
+		}
+		if keys := labdKeys(t, m); len(keys) != 1 || !keys[0].Equal(web) {
+			t.Errorf("%s: labd's file does not hold the web's key alone", name)
+		}
+	}
+
+	pub := m.path("var/lab-web/secrets/pass.pub")
+	good := read(t, pub)
+	write(t, pub, "-----BEGIN PUBLIC KEY-----\nnot a key\n-----END PUBLIC KEY-----\n", 0o600)
+	if out := m.refused("setup", "--web"); !strings.Contains(out, "holds no Ed25519 public key in the form labd reads") {
+		t.Errorf("a public half labd would not read was not refused with its reason:\n%s", out)
+	}
+	write(t, pub, good, 0o600)
+	key := m.path("var/lab-web/secrets/pass.key")
+	goodKey := read(t, key)
+	write(t, key, "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END PRIVATE KEY-----\n", 0o600)
+	if out := m.refused("setup", "--web"); !strings.Contains(out, "holds no Ed25519 key in the form the web reads") {
+		t.Errorf("a key the web would not read was not refused:\n%s", out)
+	}
+	write(t, key, goodKey, 0o600)
+	m.ok("setup", "--web")
+}
+
+// A value of labd's with no final newline is copied as it is, so that the
+// check, which compares bytes, takes the copy. A web job that does not
+// restart fails sign-in, saying how to restart it.
+func TestSignInCopiesTheBytesAsTheyAreAndSaysWhenTheWebDidNotRestart(t *testing.T) {
+	m, _ := webMini(t)
+	k := newKey(t)
+	m.ok("setup", "--web", "--release-key", k.signers)
+	if out, code := m.answer("Ov23liAbCdEf\n0123456789abcdef0123456789abcdef01234567\n4711\n"); code != 0 {
+		t.Fatalf("sign-in: exit %d\n%s", code, out)
+	}
+	write(t, m.path("var/lab/secrets/github-client-secret"), "fedcba9876543210fedcba9876543210fedcba98", 0o600)
+	m.runsWeb()
+	write(t, filepath.Join(filepath.Dir(m.root), "state", "kickstart.fails"), "", 0o644)
+
+	out, code := m.answer("", "--web")
+	if code == 0 || !strings.Contains(out, "sudo launchctl kickstart -k system/"+webLabel+" restarts it") {
+		t.Errorf("a web that did not restart: exit %d\n%s", code, out)
+	}
+	if read(t, m.path("var/lab-web/secrets/github-client-secret")) != read(t, m.path("var/lab/secrets/github-client-secret")) {
+		t.Error("the copy is not the same bytes as labd's")
+	}
+	os.Remove(filepath.Join(filepath.Dir(m.root), "state", "kickstart.fails"))
+	if out := m.ok("web-facts"); !strings.Contains(out, "github_copy=same\n") {
+		t.Errorf("web-facts does not take the copy:\n%s", out)
+	}
+}
+
+// The check fails what the web could not use, and says so when the web's
+// account could not be asked whether it may list /var/lab; web-facts says
+// unasked then, and a job loaded with no process is stopped.
+func TestTheCheckAndTheWebFactsTellAnUnusableSecretAndAnUnaskedAccount(t *testing.T) {
+	t.Parallel()
+	w := wholeMini(t)
+	w.carriesTheWeb("v0.2.0-rc.1")
+	w.ok("setup", w.flags...)
+	w.running()
+	w.ok("setup", "--web")
+	w.runsWeb()
+	w.web()
+
+	write(t, w.path("var/lab-web/secrets/auth-secret"), "", 0o600)
+	write(t, w.path("var/lab/secrets/web-pass.pub"), read(t, w.path("var/lab-web/secrets/pass.pub"))+"junk\n", 0o600)
+	out := w.refused("check")
+	for _, want := range []string{
+		"FAIL  /var/lab-web/secrets/auth-secret is empty",
+		"FAIL  /var/lab/secrets/web-pass.pub does not hold the web's public key in the form labd reads",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the check does not say: %s\n%s", want, out)
+		}
+	}
+
+	w.env = append(w.env, "LAB_AS_WEB=/usr/bin/false")
+	out = w.refused("check")
+	if !strings.Contains(out, "account could not be asked to list /var/lab") || strings.Contains(out, "asked to list /var/lab, may not") {
+		t.Errorf("the check takes an account it could not ask for one refused:\n%s", out)
+	}
+	os.Remove(filepath.Join(filepath.Dir(w.root), "state", "pid."+webLabel))
+	out = w.ok("web-facts")
+	for _, want := range []string{"lab_listed_by_web=unasked\n", "job_web=stopped\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("web-facts does not say %s:\n%s", want, out)
 		}
 	}
 }

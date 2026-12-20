@@ -510,6 +510,21 @@ web_file() {
 # account: never through a link.
 web_read() { [[ -f $1 && ! -L $1 ]] && as_web /bin/cat "$1"; }
 
+# web_lists_lab: may the web's account list /var/lab, asked as it: no (it
+# was refused for want of permission), yes, or unasked (the web's account
+# could not be asked at all, which proves nothing).
+web_lists_lab() {
+  local said
+  as_web /bin/ls / >/dev/null 2>&1 || { echo unasked; return 0; }
+  if said="$(as_web /bin/ls "$LAB_HOME" 2>&1 >/dev/null)"; then
+    echo yes
+  elif [[ $said == *"Permission denied"* ]]; then
+    echo no
+  else
+    echo unasked
+  fi
+}
+
 # web_secret_ok PATH: the file is there, plain, the web's account's, and no
 # other account may read or write it.
 web_secret_ok() {
@@ -520,16 +535,38 @@ web_secret_ok() {
   esac
 }
 
-# spki_key PEM: the base64 of one Ed25519 public key in the form labd reads
-# (PEM "PUBLIC KEY", SPKI), when PEM is exactly one; nothing otherwise.
-spki_key() {
-  local lines
-  lines="$(printf '%s\n' "$1" | awk 'NF')"
-  [[ "$(printf '%s\n' "$lines" | sed -n 1p)" == "-----BEGIN PUBLIC KEY-----" && "$(printf '%s\n' "$lines" | sed -n 3p)" == "-----END PUBLIC KEY-----" && "$(printf '%s\n' "$lines" | wc -l | tr -d ' ')" == 3 ]] || return 0
-  lines="$(printf '%s\n' "$lines" | sed -n 2p)"
-  # 302a300506032b6570032100 and 32 bytes: the SPKI of an Ed25519 key.
-  [[ $lines =~ ^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$ ]] && echo "$lines"
+# spki_keys PEM: the base64 of each Ed25519 public key PEM holds, a line
+# each, when PEM is what labd reads (internal/webpass): one or two blocks
+# "PUBLIC KEY" in the SPKI form, and nothing else; nothing otherwise.
+spki_keys() {
+  local line state=out keys="" n=0
+  while IFS= read -r line; do
+    [[ -n ${line//[[:space:]]/} ]] || { [[ $state == out ]] && continue; keys=""; break; }
+    case "$state:$line" in
+      "out:-----BEGIN PUBLIC KEY-----") state=body ;;
+      # 302a300506032b6570032100 and 32 bytes: the SPKI of an Ed25519 key.
+      body:MCowBQYDK2VwAyEA*) [[ $line =~ ^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$ ]] || { keys=""; state=bad; break; }; keys+="$line"$'\n' state=end ;;
+      "end:-----END PUBLIC KEY-----") state=out n=$((n + 1)) ;;
+      *) keys="" state=bad; break ;;
+    esac
+  done < <(printf '%s\n' "$1")
+  [[ $state == out ]] && (( n >= 1 && n <= 2 )) && printf '%s' "$keys"
+  return 0
 }
+
+# pkcs8_key PEM: PEM is one Ed25519 private key in the form the web reads
+# (PKCS #8, "PRIVATE KEY"), and nothing else. Nothing of it is shown.
+pkcs8_key() {
+  local lines nl=$'\n' re
+  lines="$(printf '%s\n' "$1" | awk 'NF')"
+  # 302e020100300506032b657004220420 and the 32-byte seed.
+  re="^-----BEGIN PRIVATE KEY-----${nl}MC4CAQAwBQYDK2VwBCIEI[A-Za-z0-9+/]{43}${nl}-----END PRIVATE KEY-----\$"
+  [[ $lines =~ $re ]]
+}
+
+# auth_secret_ok TEXT: the web's own secret as the set-up makes it: 32
+# bytes, in base64, on one line.
+auth_secret_ok() { [[ $1 =~ ^[A-Za-z0-9+/]{43}=$ ]]; }
 
 # The versions held, which the mini takes by itself no more: a file for each
 # in this folder, root's, named by the version, its one line saying since

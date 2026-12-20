@@ -475,7 +475,7 @@ make_pass_key() {
   hex="" seed=""
 }
 
-# give_labd_key: labd's key file holds the web's public half, and only it.
+# give_labd_key: labd's key file holds the web's public half alone.
 give_labd_key() { web_read "$WEB_PASS_PUB" | lab_file "$LABD_WEB_KEYS"; }
 
 # make_auth_secret: 32 random bytes, in base64.
@@ -504,16 +504,23 @@ web_secrets() {
     web_secret_ok "$f" || fail "$f is $(looks "$f"), not a file of $WEB_OWNER's alone (-rw-------). Remove it and run this again: the set-up makes it anew"
   done
   if [[ -e $WEB_PASS_PUB ]]; then
-    mine="$(spki_key "$(web_read "$WEB_PASS_PUB")")"
-    [[ -n $mine ]] || fail "$WEB_PASS_PUB holds no Ed25519 public key in the form labd reads. Remove it and $WEB_PASS_KEY and run this again: a new pair is made"
+    mine="$(spki_keys "$(web_read "$WEB_PASS_PUB")")"
+    [[ -n $mine && $mine != *$'\n'* ]] || fail "$WEB_PASS_PUB holds no Ed25519 public key in the form labd reads. Remove it and $WEB_PASS_KEY and run this again: a new pair is made"
   fi
-  # labd's key file is the lab account's alone and holds the web's key.
+  if [[ -e $WEB_PASS_KEY ]] && ! pkcs8_key "$(web_read "$WEB_PASS_KEY")"; then
+    fail "$WEB_PASS_KEY holds no Ed25519 key in the form the web reads. Remove it and $WEB_PASS_PUB and run this again: a new pair is made"
+  fi
+  if [[ -e $WEB_AUTH_SECRET ]] && ! auth_secret_ok "$(web_read "$WEB_AUTH_SECRET")"; then
+    fail "$WEB_AUTH_SECRET is not a secret as the set-up makes it. Remove it and run this again: a new one is made, and everyone signs in to the web again"
+  fi
+  # labd's key file is the lab account's alone and holds the web's key; a
+  # second key beside it, for a change of key, is kept.
   if [[ -f $LABD_WEB_KEYS && ! -L $LABD_WEB_KEYS && "$(looks "$LABD_WEB_KEYS")" == "-rw------- $LAB_OWNER:"* ]]; then
-    labd="$(as_lab /bin/cat "$LABD_WEB_KEYS" 2>/dev/null || true)"
+    labd=$'\n'"$(spki_keys "$(as_lab /bin/cat "$LABD_WEB_KEYS" 2>/dev/null || true)")"$'\n'
   fi
   if [[ -z $mine ]]; then
     change "give labd the web's public key, in $LABD_WEB_KEYS" true
-  elif [[ "$(spki_key "$labd")" != "$mine" ]]; then
+  elif [[ $labd != *$'\n'"$mine"$'\n'* ]]; then
     change "give labd the web's public key, in $LABD_WEB_KEYS: labd reads the file again by itself" give_labd_key
   fi
 }

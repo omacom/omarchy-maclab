@@ -236,11 +236,11 @@ web() {
   else
     bad "$(shown "$LAB_HOME") is $(looks "$LAB_HOME"), not drwx------ $LAB_OWNER:$LAB_GROUP: the web's account may reach the lab's data"
   fi
-  if as_web /bin/ls "$LAB_HOME" >/dev/null 2>&1; then
-    bad "the $WEB_OWNER account lists $(shown "$LAB_HOME"): the web may reach the lab's data and secrets"
-  else
-    good "the $WEB_OWNER account, asked to list $(shown "$LAB_HOME"), may not"
-  fi
+  case "$(web_lists_lab)" in
+    no) good "the $WEB_OWNER account, asked to list $(shown "$LAB_HOME"), may not" ;;
+    yes) bad "the $WEB_OWNER account lists $(shown "$LAB_HOME"): the web may reach the lab's data and secrets" ;;
+    *) bad "the $WEB_OWNER account could not be asked to list $(shown "$LAB_HOME") (sudo -u $WEB_OWNER): whether it may is not known" ;;
+  esac
   web_keys
   for f in "$WEB_SECRETS"/* "$WEB_STORE" "$WEB_STORE-wal" "$WEB_STORE-shm"; do
     [[ -e $f || -L $f ]] || continue
@@ -277,22 +277,31 @@ web() {
 # file holds the web's public half, and the web's copy of labd's GitHub
 # values is labd's. Nothing of any of it is shown.
 web_keys() {
-  local f mine labd name
+  local f mine="" labd name
   for f in "$WEB_PASS_KEY" "$WEB_PASS_PUB" "$WEB_AUTH_SECRET"; do
-    [[ -e $f || -L $f ]] || bad "no $(shown "$f"): sudo scripts/mini/setup --web makes it"
+    if [[ ! -e $f && ! -L $f ]]; then
+      bad "no $(shown "$f"): sudo scripts/mini/setup --web makes it"
+    elif [[ ! -s $f ]]; then
+      bad "$(shown "$f") is empty: remove it, and sudo scripts/mini/setup --web makes it anew"
+    fi
   done
-  mine=""
-  web_secret_ok "$WEB_PASS_PUB" && mine="$(spki_key "$(web_read "$WEB_PASS_PUB")")"
-  if [[ -z $mine ]]; then
-    [[ ! -e $WEB_PASS_PUB ]] || bad "$(shown "$WEB_PASS_PUB") holds no public key labd reads"
+  if web_secret_ok "$WEB_PASS_KEY" && ! pkcs8_key "$(web_read "$WEB_PASS_KEY")"; then
+    bad "$(shown "$WEB_PASS_KEY") holds no Ed25519 key the web reads"
+  fi
+  if web_secret_ok "$WEB_AUTH_SECRET" && ! auth_secret_ok "$(web_read "$WEB_AUTH_SECRET")"; then
+    bad "$(shown "$WEB_AUTH_SECRET") is not a secret as the set-up makes it"
+  fi
+  web_secret_ok "$WEB_PASS_PUB" && mine="$(spki_keys "$(web_read "$WEB_PASS_PUB")")"
+  if [[ -z $mine || $mine == *$'\n'* ]]; then
+    [[ ! -s $WEB_PASS_PUB ]] || bad "$(shown "$WEB_PASS_PUB") holds no one public key labd reads"
   elif [[ ! -f $LABD_WEB_KEYS || -L $LABD_WEB_KEYS || "$(looks "$LABD_WEB_KEYS")" != "-rw------- $LAB_OWNER:"* ]]; then
     bad "$(shown "$LABD_WEB_KEYS") is $(looks "$LABD_WEB_KEYS" | sed 's/^$/not there/'), not a file of $LAB_OWNER's alone: labd takes no Web pass. sudo scripts/mini/setup --web gives it the web's key"
   else
-    labd="$(as_lab /bin/cat "$LABD_WEB_KEYS" 2>/dev/null || true)"
-    if [[ $labd == *"$mine"* ]]; then
+    labd=$'\n'"$(spki_keys "$(as_lab /bin/cat "$LABD_WEB_KEYS" 2>/dev/null || true)")"$'\n'
+    if [[ $labd == *$'\n'"$mine"$'\n'* ]]; then
       good "$(shown "$LABD_WEB_KEYS"), labd's, holds the web's public key"
     else
-      bad "$(shown "$LABD_WEB_KEYS") does not hold the web's public key: labd refuses the web's passes. sudo scripts/mini/setup --web gives it"
+      bad "$(shown "$LABD_WEB_KEYS") does not hold the web's public key in the form labd reads: labd refuses the web's passes. sudo scripts/mini/setup --web gives it"
     fi
   fi
   for name in $WEB_GITHUB; do
