@@ -143,7 +143,7 @@ func (l *stoppedLabd) own(method, target, body string) (int, string) {
 // slowWrite starts a write under the person's session whose body comes
 // only in part: labd holds the session's lock while it waits for the rest.
 // It is the connection, to close.
-func (l *stoppedLabd) slowWrite(account int64, session string, began time.Time) net.Conn {
+func (l *stoppedLabd) slowWrite(account int64, session string, began time.Time) *slowConn {
 	l.t.Helper()
 	target := "/lend/confirm"
 	now := time.Now()
@@ -156,14 +156,26 @@ func (l *stoppedLabd) slowWrite(account int64, session string, began time.Time) 
 	// With Expect: 100-continue labd says Continue only once the handler
 	// reads the body, which is after the write took its session's lock.
 	fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: labd\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 1000\r\nExpect: 100-continue\r\n%s: %s\r\n\r\n", target, webpass.Header, pass)
+	w := &slowConn{Conn: c, r: bufio.NewReader(c)}
 	c.SetReadDeadline(time.Now().Add(10 * time.Second))
-	line, err := bufio.NewReader(c).ReadString('\n')
+	line, err := w.r.ReadString('\n')
 	if err != nil || !strings.HasPrefix(line, "HTTP/1.1 100 ") {
 		l.t.Fatalf("the write was not let in to read its body: %q %v\n%s", line, err, l.said())
 	}
+	// The interim answer's blank line, which may come on its own.
+	if line, err = w.r.ReadString('\n'); err != nil || line != "\r\n" {
+		l.t.Fatalf("the 100 Continue did not end: %q %v", line, err)
+	}
 	c.SetReadDeadline(time.Time{})
 	fmt.Fprint(c, "code=")
-	return c
+	return w
+}
+
+// slowConn is a write's connection with what labd answered on it read
+// through r.
+type slowConn struct {
+	net.Conn
+	r *bufio.Reader
 }
 
 // exitsCleanly waits for labd to exit, within 30 s, and checks it exited 0.
@@ -222,7 +234,7 @@ func TestASignOutLeftPastTheGraceIsKeptWhenLabdIsStopped(t *testing.T) {
 	if _, err := write.Write([]byte(strings.Repeat("0", 1000-len("code=")))); err != nil {
 		t.Fatalf("the rest of the write's body, labd stopping: %v\n%s", err, l.said())
 	}
-	status, err := bufio.NewReader(write).ReadString('\n')
+	status, err := write.r.ReadString('\n')
 	if err != nil || !strings.HasPrefix(status, "HTTP/1.1 ") {
 		t.Errorf("the write let in before the stop was not answered: %q %v\n%s", status, err, l.said())
 	}
