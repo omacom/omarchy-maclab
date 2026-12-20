@@ -1,0 +1,160 @@
+{
+  "Group": "model",
+  "Views": [
+    {
+      "Value": "model",
+      "Label": "Model",
+      "Href": "/matrix",
+      "Current": true
+    },
+    {
+      "Value": "release",
+      "Label": "Release",
+      "Href": "/matrix?group=release",
+      "Current": false
+    },
+    {
+      "Value": "build",
+      "Label": "Build",
+      "Href": "/matrix?group=build",
+      "Current": false
+    }
+  ],
+  "Bar": {
+    "Action": "/matrix",
+    "Hidden": [
+      {
+        "Name": "group",
+        "Value": "model"
+      }
+    ],
+    "Selects": [
+      {
+        "Key": "model",
+        "Label": "Mac",
+        "Options": [
+          {
+            "Value": "j314s",
+            "Words": "MacBook Pro (14-inch, M1 Pro, 2021)",
+            "Selected": false
+          },
+          {
+            "Value": "j416c",
+            "Words": "MacBook Pro (16-inch, M2 Max, 2023)",
+            "Selected": false
+          },
+          {
+            "Value": "j313",
+            "Words": "MacBook Air (M1, 2020)",
+            "Selected": false
+          }
+        ]
+      },
+      {
+        "Key": "stack",
+        "Label": "stack",
+        "Options": [
+          {
+            "Value": "converged",
+            "Words": "converged",
+            "Selected": false
+          }
+        ]
+      },
+      {
+        "Key": "release",
+        "Label": "release",
+        "Options": [
+          {
+            "Value": "4.0.2",
+            "Words": "4.0.2",
+            "Selected": false
+          },
+          {
+            "Value": "4.0.1",
+            "Words": "4.0.1",
+            "Selected": false
+          }
+        ]
+      }
+    ],
+    "Dates": [
+      {
+        "Name": "from",
+        "Value": ""
+      },
+      {
+        "Name": "to",
+        "Value": ""
+      }
+    ],
+    "HasCheck": true,
+    "Confirmed": false,
+    "Count": 0,
+    "CountWords": "0 runs",
+    "Verb": "match",
+    "Chips": null,
+    "Clear": "",
+    "Exports": [
+      {
+        "Name": "matrix.json",
+        "Href": "/api/v1/matrix.json?group=model"
+      },
+      {
+        "Name": "checks.csv",
+        "Href": "/api/v1/checks.csv"
+      }
+    ],
+    "NoneMatches": true
+  },
+  "ByModel": true,
+  "Card": "model × stack",
+  "Empty": true,
+  "Any": false,
+  "Matrix": {
+    "Grouped": false,
+    "Features": null,
+    "Groups": null
+  },
+  "Legend": {
+    "States": [
+      {
+        "State": "works",
+        "Glyph": "✓",
+        "Words": "works"
+      },
+      {
+        "State": "partial",
+        "Glyph": "~",
+        "Words": "partial"
+      },
+      {
+        "State": "regression",
+        "Glyph": "✗",
+        "Words": "regression"
+      },
+      {
+        "State": "fails",
+        "Glyph": "!",
+        "Words": "doesn't work"
+      },
+      {
+        "State": "missing",
+        "Glyph": "·",
+        "Words": "expected missing"
+      },
+      {
+        "State": "unknown",
+        "Glyph": "?",
+        "Words": "unknown hardware"
+      },
+      {
+        "State": "not-tested",
+        "Glyph": " ",
+        "Words": "not tested"
+      }
+    ],
+    "Works": "✓",
+    "Agreement": 2
+  }
+}

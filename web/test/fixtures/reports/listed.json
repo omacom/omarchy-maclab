@@ -1,0 +1,86 @@
+[
+  {
+    "id": "q4Xh2LmA9pRt",
+    "uploaded": "2026-12-18 09:12 UTC",
+    "model": "MacBook Pro (14-inch, M1 Pro, 2021)",
+    "label": "converged 4.0.2",
+    "build": "b2c4e0",
+    "verified": true,
+    "mac_handle": {
+      "handle": "ada",
+      "state": "validated",
+      "words": "validated"
+    },
+    "hidden": false,
+    "arrived": {
+      "job": "j-1042",
+      "asked": "@ada",
+      "mac": "m1-pro",
+      "queued": "@ada"
+    }
+  },
+  {
+    "id": "Zb7nK3vY1cWe",
+    "uploaded": "2026-12-17 11:02 UTC",
+    "model": "MacBook Pro (16-inch, M2 Max, 2023)",
+    "label": "converged 4.0.2",
+    "build": "b2c4e0",
+    "verified": true,
+    "mac_handle": {
+      "handle": "ada",
+      "state": "validated",
+      "words": "validated"
+    },
+    "hidden": false,
+    "arrived": {
+      "job": "j-1031",
+      "asked": "",
+      "mac": "m2-max",
+      "queued": "the lab"
+    }
+  },
+  {
+    "id": "Hd5sP8gQ2uJx",
+    "uploaded": "2026-12-14 08:20 UTC",
+    "model": "MacBook Pro (16-inch, M2 Max, 2023)",
+    "label": "converged 4.0.1",
+    "build": "",
+    "verified": false,
+    "mac_handle": {
+      "handle": "grace",
+      "state": "not-on-team",
+      "words": "not on M team"
+    },
+    "hidden": true,
+    "arrived": null
+  },
+  {
+    "id": "Lm2tR6wE4yNa",
+    "uploaded": "2026-12-12 16:40 UTC",
+    "model": "MacBook Pro (14-inch, M1 Pro, 2021)",
+    "label": "converged 4.0.1",
+    "build": "b2c4e0",
+    "verified": true,
+    "mac_handle": {
+      "handle": "ada",
+      "state": "validated",
+      "words": "validated"
+    },
+    "hidden": false,
+    "arrived": null
+  },
+  {
+    "id": "Wc9jF1kT7oBs",
+    "uploaded": "2026-12-11 19:30 UTC",
+    "model": "MacBook Air (M1, 2020)",
+    "label": "converged 4.0.2",
+    "build": "",
+    "verified": false,
+    "mac_handle": {
+      "state": "none",
+      "words": "no handle"
+    },
+    "hidden": false,
+    "arrived": null
+  }
+]

@@ -841,6 +841,12 @@ func TestWhoMayActOnAMac(t *testing.T) {
 	heard.askedTheirActs(t)
 	text := strings.Join(got, "\n") + "\n"
 	file := filepath.Join("testdata", "who-may-act.txt")
+	if *update {
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 	want, _ := os.ReadFile(file)
 	if text == string(want) {
 		return
