@@ -370,3 +370,43 @@ func TestAdminsExecRefusedAsItIsQueuedSaysWhy(t *testing.T) {
 	}
 	l.wantUnleasedLines("a refused exec")
 }
+
+// A Volunteer who is also on the M team watches their own Mac as its
+// Volunteer: while another person holds it inside its Availability window,
+// its live journal is theirs to read, with no Lease of their own.
+func TestAVolunteerOnTheMTeamWatchesTheirOwnMacWithoutALease(t *testing.T) {
+	l := leaseLab(t)
+	l.lrMac("vol-air", "j313", lrVolunteers(api.AccessFull, l.s.now().Add(2*time.Hour)))
+	l.lrLend("vol-air", lrLinus)
+	linus, grace := l.lrMember(lrLinus), l.lrMember(lrGrace)
+	grace.mustLease("vol-air", "grace@laptop", 0)
+	page := linus.macPage("vol-air", "live")
+	if got := cards(page); got != "live-screen live-logs" {
+		t.Fatalf("the Live of their own Mac another person holds: %q in %s", got, page)
+	}
+	live := part(t, page, "<div data-live", ">")
+	if strings.Contains(live, "data-not-now") || !strings.Contains(live, "data-view-only") {
+		t.Errorf("their own Mac's Live, read-only and its journal read: %s", live)
+	}
+	p, err := l.s.person(lrLinus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	who, v := actor{Person: p, as: callerAs(p)}, l.s.dev("vol-air")
+	if err := l.s.may(who, v, toWatch); err != nil {
+		t.Errorf("watching their own Mac: %v", err)
+	}
+	if err := l.s.may(who, v, toSeeScreens); err != nil {
+		t.Errorf("their own Mac's kept screens: %v", err)
+	}
+	if err := l.s.may(who, v, toCapture); err == nil {
+		t.Error("a new screen of their own Mac under another person's Lease was let through")
+	}
+	// Outside its window, the window's rule holds for its Volunteer too.
+	v.mu.Lock()
+	v.d.Window = nil
+	v.mu.Unlock()
+	if err := l.s.may(who, v, toWatch); err == nil || !strings.Contains(err.Error(), "inside its Availability window") {
+		t.Errorf("watching their own Mac outside its window: %v", err)
+	}
+}

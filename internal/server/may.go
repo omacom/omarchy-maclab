@@ -91,8 +91,10 @@ type act struct {
 	lease  *api.Lease
 	force  bool
 	mine   bool
-	// proving is that a reset is a Proving reset.
+	// proving is that a reset is a Proving reset; capture that watching
+	// takes a new screen, which is more than watching.
 	proving bool
+	capture bool
 	// why is what a job needs Access level Full for; build that an upload
 	// is a build's input; macs the Macs of a Release's manifest.
 	why   string
@@ -185,9 +187,11 @@ var (
 	// rule, without its Needs hands exception, which is a Hard reset's.
 	toProvingReset = act{kind: resetAct, proving: true}
 	toProve        = act{kind: proveAct}
-	// toWatch is the Mac's live screen and journal; toStreamLive what the
-	// stream carries of them; toSeeScreens its kept screens.
+	// toWatch is the Mac's live screen and journal, toCapture a new screen
+	// of it; toStreamLive what the stream carries of them; toSeeScreens its
+	// kept screens.
 	toWatch      = act{kind: watchAct}
+	toCapture    = act{kind: watchAct, capture: true}
 	toStreamLive = act{kind: streamLiveAct}
 	toSeeScreens = act{kind: screensAct}
 	// toRelease is the person's own Lease released on the lab's pages: what
@@ -697,14 +701,18 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 				return err
 			}
 		}
-		if a.kind == streamLiveAct && who.as.team == "" && !who.isMaintainer() {
+		c := who.as
+		if !a.capture {
+			c = asItsVolunteerLocked(who, v)
+		}
+		if a.kind == streamLiveAct && c.team == "" && !who.isMaintainer() {
 			// The stream carries them to everyone else Scope shows the Mac.
 			return nil
 		}
-		return s.mayDoLocked(who.as, v, actWatch)
+		return s.mayDoLocked(c, v, actWatch)
 	case screensAct:
-		if who.as.team != "" {
-			return s.mayDoLocked(who.as, v, actWatch)
+		if c := asItsVolunteerLocked(who, v); c.team != "" {
+			return s.mayDoLocked(c, v, actWatch)
 		}
 	case scheduleAct:
 		if v.liveLeaseLocked() != nil {
@@ -803,6 +811,21 @@ func (s *Server) watchedWithoutALease(who actor, mac string) {
 	if !seen || now.Sub(last) >= time.Hour {
 		s.withoutALease(who, mac, "is watching "+mac)
 	}
+}
+
+// asItsVolunteerLocked is who as Scope has them watch v: an M team member
+// who lends it, without their own Lease on it, as its Volunteer, in its
+// Availability window and while something holds it, as any Volunteer.
+// Caller holds v.mu.
+func asItsVolunteerLocked(who actor, v *dev) caller {
+	c := who.as
+	if c.team == "" || !v.d.IsVolunteer() || v.d.VolunteerID != c.account {
+		return c
+	}
+	if l := v.liveLeaseLocked(); l != nil && leaseIsOf(l, who.Person) {
+		return c
+	}
+	return caller{login: c.team, account: c.account}
 }
 
 // startsLocked is the rule of a job's start, the same as when it was

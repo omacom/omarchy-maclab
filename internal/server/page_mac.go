@@ -385,7 +385,7 @@ func (s *Server) macLive(r *http.Request, v *dev, d DeviceView, who actor, row m
 		return f, nil
 	}
 	base := s.basePath() + "/api/devices/" + url.PathEscape(d.Name)
-	live := &liveData{API: base, ViewOnly: !c.reads(), Logs: logsOf(r.URL.Query().Get("logs"))}
+	live := &liveData{API: base, ViewOnly: !c.reads() || watch == nil && s.may(who, v, toCapture) != nil, Logs: logsOf(r.URL.Query().Get("logs"))}
 	if !live.ViewOnly {
 		live.CSRF = CSRFToken(r)
 	}

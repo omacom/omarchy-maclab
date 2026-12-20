@@ -255,7 +255,7 @@ func (s *Server) hScreenshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	who, unleased := actorOf(r), false
-	if err := s.may(who, v, toWatch.noting(&unleased)); err != nil {
+	if err := s.may(who, v, toCapture.noting(&unleased)); err != nil {
 		httpErr(w, 409, "%v", err)
 		return
 	}
@@ -263,7 +263,7 @@ func (s *Server) hScreenshot(w http.ResponseWriter, r *http.Request) {
 	defer v.shotMu.Unlock()
 	// Asked again once the capture is this request's: the Mac may have
 	// been taken meanwhile.
-	if err := s.may(who, v, toWatch); err != nil {
+	if err := s.may(who, v, toCapture); err != nil {
 		httpErr(w, 409, "%v", err)
 		return
 	}
