@@ -695,8 +695,9 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 		return s.fenceLocked(v, who.Person, fenceReset, a.unleased)
 	case watchAct, streamLiveAct:
 		// A Maintainer watches under their own Lease, Admin also a free
-		// Mac; the Mac's own Volunteer goes by Scope, as a Volunteer does.
-		if who.isMaintainer() && !(v.d.IsVolunteer() && v.d.VolunteerID == who.AccountID) {
+		// Mac; the Mac's own Volunteer goes by Scope, as a Volunteer does,
+		// and takes a new screen only under their own Lease.
+		if who.isMaintainer() && (a.capture || !(v.d.IsVolunteer() && v.d.VolunteerID == who.AccountID)) {
 			if err := s.fenceLocked(v, who.Person, fenceWatch, a.unleased); err != nil {
 				return err
 			}
@@ -705,7 +706,7 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 		if !a.capture {
 			c = asItsVolunteerLocked(who, v)
 		}
-		if a.kind == streamLiveAct && c.team == "" && !who.isMaintainer() {
+		if a.kind == streamLiveAct && who.as.team == "" && !who.isMaintainer() {
 			// The stream carries them to everyone else Scope shows the Mac.
 			return nil
 		}

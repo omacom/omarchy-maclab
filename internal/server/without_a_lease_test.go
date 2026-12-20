@@ -377,15 +377,34 @@ func TestAVolunteerOnTheMTeamWatchesTheirOwnMacWithoutALease(t *testing.T) {
 	if err := l.s.may(who, v, toSeeScreens); err != nil {
 		t.Errorf("their own Mac's kept screens: %v", err)
 	}
+	if err := l.s.may(who, v, toStreamLive); err != nil {
+		t.Errorf("their own Mac's live stream: %v", err)
+	}
 	if err := l.s.may(who, v, toCapture); err == nil {
 		t.Error("a new screen of their own Mac under another person's Lease was let through")
 	}
-	// Outside its window, the window's rule holds for its Volunteer too.
+	// A Maintainer who lends the Mac takes no new screen of it under
+	// another person's Lease either.
+	l.lrMaintainer()
+	l.lrLend("vol-air", maintainerID)
+	ravi, err := l.s.person(maintainerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.may(actor{Person: ravi, as: callerAs(ravi)}, v, toCapture); err == nil {
+		t.Error("a Maintainer's new screen of the Mac they lend, under another person's Lease, was let through")
+	}
+	l.lrLend("vol-air", lrLinus)
+	// Outside its window, the window's rule holds for its Volunteer too,
+	// on the stream as well.
 	v.mu.Lock()
 	v.d.Window = nil
 	v.mu.Unlock()
 	if err := l.s.may(who, v, toWatch); err == nil || !strings.Contains(err.Error(), "inside its Availability window") {
 		t.Errorf("watching their own Mac outside its window: %v", err)
+	}
+	if err := l.s.may(who, v, toStreamLive); err == nil {
+		t.Error("their own Mac's live stream outside its window was let through")
 	}
 }
 
