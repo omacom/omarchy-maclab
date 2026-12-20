@@ -12,8 +12,12 @@
 # and "End all access" is used: the next request is refused, the stream
 # ends, the Lease ends, the browser is signed out.
 #
-# Locally a Maintainer cuts an M team member, from People. Through the Lab
-# address the owner cuts themselves, from their own page: the script acts
+# Locally a Maintainer cuts an M team member, from People, and the member
+# is signed in at the lab's web too: after "End all access" a Web pass of
+# that session is refused and its stream ends. The member signs in again
+# and is Blocked: a Web pass of the new session and their Lab token are
+# refused, and both their streams end. Through the Lab address the owner
+# cuts themselves, from their own page: the script acts
 # as the owner's browser with the session cookie typed at a prompt that
 # shows nothing, and the saved login is the second credential. After "End
 # all access" the owner signs in again and logs lab in again, by hand.
@@ -39,7 +43,9 @@ $ME: dry run. Through $ADDRESS, as the owner's browser (the session cookie typed
   6. run: lab status $MAC
      expects: the Lease ended by "End all access"
   7. write docs/acceptance/$(today)-hardening-07.md and its line in docs/acceptance/$RESULTS_NAME
-Locally a Maintainer does the same to an M team member from People. Nothing was sent.
+Locally a Maintainer does the same to an M team member from People, the member signed in at the lab's web
+with a stream open: their Web pass refused after "End all access"; then signed in again and Blocked: their
+Web pass and Lab token refused, and both streams ended. Nothing was sent.
 PLAN
   exit 0
 fi
@@ -50,6 +56,7 @@ if playing; then
   people
   who=member who_id="$MEMBER_ID" session="$WORK/member.session" page=/people
 else
+  WEB_CHECK="a cut: a Web pass refused after End all access and after Block, and the person's streams ended"
   owner_session
   who=owner who_id="" session="$OWNER_SESSION" page=/me
 fi
@@ -70,16 +77,36 @@ held() {
 }
 # shellcheck disable=SC2329
 ended() { grep -q '^ended=' "$WORK/$1.out"; }
+# all_ended NAME...: every one of those streams ended (wait_until calls it).
+# shellcheck disable=SC2329
+all_ended() {
+  local name
+  for name in "$@"; do ended "$name" || return 1; done
+}
 # closed NAME WHOSE: the stream ended because labd closed it, not because the
 # hold ran out or broke.
 closed() {
   grep -qx 'ended=closed' "$WORK/$1.out" || give_up "$2 stream $(grep '^ended=' "$WORK/$1.out" | head -n 1), not closed by labd"
 }
-# cut WHAT PATH: the cut, as a browser on the lab's own page sends it.
-cut() {
-  form cut --session "$OWNER_SESSION" --page "$page" "$2" sure=yes
-  [[ "$(status_of cut)" == 303 ]] || give_up "$1 was not done: $(status_of cut) $(said_of cut)"
+# open_now NAME...: each of those streams is still open, right before a
+# cut: one that ended by itself is not counted as ended by the cut.
+open_now() {
+  local name
+  for name in "$@"; do
+    ! ended "$name" || give_up "a stream ended by itself, before the cut: $(tr '\n' ' ' < "$WORK/$name.out")"
+  done
 }
+# cut WHAT PATH [JSON]: the cut, as a browser on the lab's own page sends
+# it, or locally as the lab's web does.
+cut() {
+  local json='{"confirm":true}'
+  [[ -z ${3:-} ]] || json="$3"
+  post cut "$OWNER_SESSION" "$page" "$2" "$json" sure=yes
+  posted cut || give_up "$1 was not done: $(status_of cut) $(said_of cut)"
+}
+# signed_in_at_web WHAT: a request of @who's session at the lab's web: its
+# facts in WORK/WHAT.out.
+signed_in_at_web() { ask "$1" --session "$session" GET /api/me; }
 
 # undo_lease: the Lease taken under the saved login, released.
 # shellcheck disable=SC2329
@@ -110,12 +137,14 @@ rec "with it the event stream is open and GET /api/devices answers 200"
 if playing; then
   id="$(token_id "$who_id" "$tag-one")"
   [[ -n $id ]] || give_up "People shows no Lab token $tag-one of @$who"
+  open_now one
   cut "revoking @$who's token" "/people/$who_id/tokens/$id/revoke"
   rec "a Maintainer revoked @$who's token $tag-one on People"
 else
   "$PROBE" page --session "$OWNER_SESSION" --find "/me/tokens/([0-9]+)/revoke\"[^<]*<input[^>]*>[^<]*<button[^>]*data-sentence=\"[^\"]*$tag-one" /me > "$WORK/tid.out" 2>&1
   id="$(sed -n 's/^found=//p' "$WORK/tid.out" | head -n 1)"
   [[ -n $id ]] || give_up "$ADDRESS/me shows no Lab token $tag-one"
+  open_now one
   cut "revoking the token" "/me/tokens/$id/revoke"
   disarm token
   rec "the owner revoked the token $tag-one on their own page"
@@ -142,12 +171,21 @@ else
 fi
 rec "@$who holds a Lease on $MAC"
 held two ${second[@]+"${second[@]}"}
-"$PROBE" page --session "$session" /me > "$WORK/me-before.out" 2>&1
-grep -qx 'status=200' "$WORK/me-before.out" || give_up "@$who's browser does not open their page before the cut"
 if playing; then
+  held web --session "$session"
+  signed_in_at_web me-before
+  [[ "$(status_of me-before)" == 200 ]] || give_up "@$who's session at the lab's web is refused before the cut: $(status_of me-before) $(said_of me-before)"
+  rec "@$who is signed in at the lab's web, a stream of that session open"
+else
+  "$PROBE" page --session "$session" /me > "$WORK/me-before.out" 2>&1
+  grep -qx 'status=200' "$WORK/me-before.out" || give_up "@$who's browser does not open their page before the cut"
+fi
+if playing; then
+  open_now two web
   cut "\"End all access\" on @$who" "/people/$who_id/end-all-access"
   rec "a Maintainer used \"End all access\" on @$who, on People"
 else
+  open_now two
   cut "\"End all access\"" /me/end-all-access
   disarm lease
   rec "the owner used \"End all access\" on their own page"
@@ -155,12 +193,21 @@ fi
 ask after-all ${second[@]+"${second[@]}"} GET /api/devices
 [[ "$(status_of after-all)" == 401 ]] || give_up "the next request after \"End all access\": $(status_of after-all) $(said_of after-all)"
 rec "the next request after \"End all access\": 401, $(said_of after-all)"
-wait_until 15 ended two || give_up "the stream is still open 15 s after \"End all access\""
+# One deadline from the cut for every stream it ends.
+if playing; then cut_streams=(two web); else cut_streams=(two); fi
+wait_until 15 all_ended "${cut_streams[@]}" || give_up "a stream is still open 15 s after \"End all access\": $(for n in "${cut_streams[@]}"; do ended "$n" || printf '%s ' "$n"; done)"
 closed two "after \"End all access\", the"
 rec "the stream ended: $(grep -E '^(ended|seconds)=' "$WORK/two.out" | tr '\n' ' ')"
-"$PROBE" page --session "$session" /me > "$WORK/me-after.out" 2>&1 || true
-! grep -qx 'status=200' "$WORK/me-after.out" || give_up "@$who's browser still opens their page after \"End all access\""
-rec "@$who's browser is signed out: $ADDRESS/me answers $(sed -n 's/^status=//p' "$WORK/me-after.out")"
+if playing; then
+  signed_in_at_web me-after
+  [[ "$(status_of me-after)" == 401 && "$(fact me-after refused)" == session ]] || give_up "a Web pass of @$who's session after \"End all access\": $(status_of me-after) $(fact me-after refused) $(said_of me-after)"
+  closed web "@$who's"
+  rec "@$who's browser is signed out: a Web pass of their session at the lab's web is refused after \"End all access\" (401, session), and its stream ended: $(grep -E '^(ended|seconds)=' "$WORK/web.out" | tr '\n' ' ')"
+else
+  "$PROBE" page --session "$session" /me > "$WORK/me-after.out" 2>&1 || true
+  ! grep -qx 'status=200' "$WORK/me-after.out" || give_up "@$who's browser still opens their page after \"End all access\""
+  rec "@$who's browser is signed out: $ADDRESS/me answers $(sed -n 's/^status=//p' "$WORK/me-after.out")"
+fi
 
 if ! playing; then
   hands "Sign in again at $ADDRESS, make a Lab token on your page, and run: lab login $ADDRESS"
@@ -169,4 +216,29 @@ fi
 "$LAB_CMD" status "$MAC" > "$WORK/mac-after.out" 2>&1 || give_up "lab status $MAC: $(plain "$WORK/mac-after.out")"
 ! grep -q '^  lease:' "$WORK/mac-after.out" || give_up "the Lease on $MAC did not end with \"End all access\": $(grep '^  lease:' "$WORK/mac-after.out" | head -n 1)"
 rec "the Lease on $MAC ended with it: lab status $MAC shows none"
+
+# Block, locally: @who signs in at the lab's web again and makes a Lab
+# token, each with a stream open; a Maintainer Blocks them.
+if playing; then
+  sign_in "$who" "$who_id"
+  token_for "$who" "$tag-three"
+  held blocked-web --session "$session"
+  held blocked-token --token-file "$WORK/$who.token"
+  signed_in_at_web me-unblocked
+  [[ "$(status_of me-unblocked)" == 200 ]] || give_up "@$who's new session at the lab's web is refused before the Block: $(status_of me-unblocked) $(said_of me-unblocked)"
+  rec "@$who signed in at the lab's web again and made the Lab token $tag-three, a stream open with each"
+  open_now blocked-web blocked-token
+  cut "the Block of @$who" "/people/$who_id/block" '{"reason":"Hardening test 7","confirm":true}'
+  rec "a Maintainer Blocked @$who, on People"
+  signed_in_at_web me-blocked
+  [[ "$(status_of me-blocked)" == 403 && "$(fact me-blocked refused)" == blocked ]] || give_up "a Web pass of @$who's session after the Block: $(status_of me-blocked) $(fact me-blocked refused) $(said_of me-blocked)"
+  rec "a Web pass of @$who's session after the Block: 403, refused (blocked), $(said_of me-blocked)"
+  ask token-blocked --token-file "$WORK/$who.token" GET /api/devices
+  [[ "$(status_of token-blocked)" == 40[13] ]] || give_up "@$who's Lab token after the Block: $(status_of token-blocked) $(said_of token-blocked)"
+  rec "@$who's Lab token after the Block: $(status_of token-blocked), $(said_of token-blocked)"
+  wait_until 15 all_ended blocked-web blocked-token || give_up "a stream of @$who's is still open 15 s after the Block: $(for n in blocked-web blocked-token; do ended "$n" || printf '%s ' "$n"; done)"
+  closed blocked-web "after the Block, @$who's web"
+  closed blocked-token "after the Block, @$who's Lab token's"
+  rec "both of @$who's streams ended with the Block: $(grep -E '^(ended|seconds)=' "$WORK/blocked-web.out" | tr '\n' ' ')and $(grep -E '^(ended|seconds)=' "$WORK/blocked-token.out" | tr '\n' ' ')"
+fi
 passed

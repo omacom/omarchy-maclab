@@ -67,6 +67,7 @@ fi
 title="an Installed run and a Promotion on a Volunteer's Mac are refused through lab, the site and a direct request"
 # A Volunteer's Mac is warned before a job's first reboot: locally, briefly.
 if playing; then begin 14 "$title" --reboot-warning=1s; else begin 14 "$title"; fi
+if ! playing; then WEB_CHECK="Promote on a Release's page and the boot form"; fi
 owner_session
 if playing; then
   people
@@ -108,17 +109,29 @@ code=0
 (( code != 0 )) || give_up "lab installed promote $volunteers was taken: $(plain "$WORK/promote.out")"
 refused_said "lab installed promote $volunteers" "$WORK/promote.out"
 
-form site-promote --session "$OWNER_SESSION" --page /releases "/releases/$release/macs/$volunteers/promote" sure=yes
-[[ "$(status_of site-promote)" != 303 ]] || give_up "Promote on the site was taken for $volunteers"
-python3 - "$WORK/site-promote.body" > "$WORK/site-promote.text" <<'PY'
+if playing; then
+  # labd serves no page of its own: Promote and the boot form as the lab's
+  # web sends and reads them for the owner, under a Web pass.
+  ask site-promote --session "$OWNER_SESSION" --json "{\"device\":\"$volunteers\",\"job\":\"j-h14\",\"confirm\":true}" POST "/api/installed/$release/promote"
+  [[ "$(status_of site-promote)" != 200 ]] || give_up "Promote, as the lab's web sends it, was taken for $volunteers"
+  refused_said "Promote on the Release's page, as the lab's web sends it" "$WORK/site-promote.body"
+  ask boot --session "$OWNER_SESSION" --out "$WORK/boot.json" GET "/api/boot?mac=$volunteers"
+  [[ "$(status_of boot)" == 200 ]] || give_up "the boot form, as the lab's web reads it: $(status_of boot) $(said_of boot)"
+  ! grep -qiE '"installed(_manifest)?"' "$WORK/boot.json" || give_up "the boot form asks an Installed run"
+  rec "the site's boot form has no field for an Installed run: labd's JSON of it, for the lab's web, has none"
+else
+  form site-promote --session "$OWNER_SESSION" --page /releases "/releases/$release/macs/$volunteers/promote" sure=yes
+  [[ "$(status_of site-promote)" != 303 ]] || give_up "Promote on the site was taken for $volunteers"
+  python3 - "$WORK/site-promote.body" > "$WORK/site-promote.text" <<'PY'
 import html, re, sys
 page = open(sys.argv[1], encoding="utf-8").read()
 print(" ".join(html.unescape(re.sub(r"<[^>]+>", " ", page)).split()))
 PY
-refused_said "Promote on the Release's page" "$WORK/site-promote.text"
-"$PROBE" page --session "$OWNER_SESSION" --out "$WORK/boot.html" "/boot?mac=$volunteers" > /dev/null 2>&1 || true
-! grep -qiE 'name="(installed|installed_manifest)"' "$WORK/boot.html" || give_up "the site's boot form asks an Installed run"
-rec "the site's boot form has no field for an Installed run"
+  refused_said "Promote on the Release's page" "$WORK/site-promote.text"
+  "$PROBE" page --session "$OWNER_SESSION" --out "$WORK/boot.html" "/boot?mac=$volunteers" > /dev/null 2>&1 || true
+  ! grep -qiE 'name="(installed|installed_manifest)"' "$WORK/boot.html" || give_up "the site's boot form asks an Installed run"
+  rec "the site's boot form has no field for an Installed run"
+fi
 
 ask api-job --json "{\"device\":\"$volunteers\",\"installed_manifest\":\"$(if [[ -f $manifest ]]; then file_sha "$manifest"; else echo "$manifest"; fi)\"}" POST /api/jobs
 [[ "$(status_of api-job)" == 403 ]] || give_up "POST /api/jobs with the manifest: $(status_of api-job) $(said_of api-job)"

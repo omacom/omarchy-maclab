@@ -685,7 +685,11 @@ func TestPublishDirSyncFailures(t *testing.T) {
 // that fails at any of those points fails the promotion with the previous
 // references and known-good kernel in place, so it can be tried again.
 func TestPromotionDurability(t *testing.T) {
-	l, msha, _ := installedLab(t, nil)
+	// Each of its eight Promotions asks that the Mac is checking in: only the
+	// injected failures may fail one.
+	var c labConfig
+	c.steadyHeartbeat()
+	l, msha, _ := installedLabWith(t, c, nil)
 	j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
 	l.expect(j, api.OutcomePass)
 	kg := l.s.dev("sim-mac").snapshot().KnownGood
@@ -703,7 +707,10 @@ func TestPromotionDurability(t *testing.T) {
 			return next(p)
 		})
 		defer restore()
-		resp, _ := l.post("/api/installed/9.9/promote", map[string]any{"device": "sim-mac", "job": j.ID, "accepted_by": "dave", "confirm": true})
+		resp, body := l.post("/api/installed/9.9/promote", map[string]any{"device": "sim-mac", "job": j.ID, "accepted_by": "dave", "confirm": true})
+		if resp.StatusCode != 200 && resp.StatusCode != 500 {
+			t.Logf("sync failure %d: %s", failAt, body)
+		}
 		return resp.StatusCode, int(calls.Load())
 	}
 	for k := 1; ; k++ {

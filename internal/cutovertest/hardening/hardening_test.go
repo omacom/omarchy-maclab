@@ -235,13 +235,15 @@ func TestTheFourteenRunLocally(t *testing.T) {
 			"https://github.com/hardening/linux#access_token=PASSWORD: 400, a build's source is public: after # comes only a branch, tag or commit", "no build was made for any of them", "labd contacted nothing", "and the port does count"},
 		"h06-no-secret-shown": {"no secret shows in a process or a service definition, and none is given by value"},
 		"h07-cuts": {"the revoked token's next request: 401", "its stream ended: ", "a Maintainer used \"End all access\" on @member, on People",
-			"the next request after \"End all access\": 401", "the stream ended: ", "@member's browser is signed out", "the Lease on m1-pro ended with it"},
+			"the next request after \"End all access\": 401", "the stream ended: ", "@member's browser is signed out",
+			"a Web pass of their session at the lab's web is refused after \"End all access\" (401, session), and its stream ended: seconds=", "the Lease on m1-pro ended with it",
+			"a Maintainer Blocked @member, on People", "a Web pass of @member's session after the Block: 403, refused (blocked)", "@member's Lab token after the Block: 403",
+			"both of @member's streams ended with the Block: seconds="},
 		"h08-agents-lines": {"owner marked member as M team.", "owner made the Lab token \"h08-", "owner revoked member's Lab token \"h08-",
 			"owner used \"End all access\" on member.", "owner removed the M team mark from member.", "People's record shows @owner marked @member"},
-		"h10-browser": {"a signed-in browser's form from a page at https://elsewhere.example: 403", "Sec-Fetch-Site: cross-site: 403", "no Lab token was made by either",
-			"a signed-out browser's upload from a page at https://elsewhere.example: 403", "sign-in asked to return to https://elsewhere.example/ landed on the home page",
-			"sign-in asked to return to //elsewhere.example/ landed on the home page", "it landed there", "/api/themes/default/theme.css: 404",
-			"opening the deletion link: 200, no-store, no referrer, a confirmation form", "opening the link deleted nothing"},
+		"h10-browser": {"a signed-out browser's upload from a page at https://elsewhere.example: 403", "/api/themes/default/theme.css: 404",
+			"opening the deletion link: 200, no-store, no referrer, a confirmation form", "opening the link deleted nothing",
+			"WAITS for slice #144 (Sign in with GitHub through the web): a signed-in post to the lab's web from a page at https://elsewhere.example"},
 		"h11-exec-record-readers": {"@maint, a Maintainer, asked lab exec on m1-pro with no Lease: 409", "@owner, an Admin, ran lab exec on m1-pro with no Lease",
 			"the Lab group got one line for the Admin's lab exec without a Lease: owner ran lab exec on m1-pro without a Lease.", "Exec record: owner|echo h11-", "-admin|ran|true|",
 			"a Maintainer reading the Exec record of loaner: 200, sees: maintainer member", "the Mac's Volunteer (@lender) reading the Exec record of loaner: 200, sees: maintainer member",
@@ -252,7 +254,7 @@ func TestTheFourteenRunLocally(t *testing.T) {
 			"an older lab-agent, 0.9.0, rightly signed: refused by the Mac", "older than the 0.13.0 installed", "lab-agent 0.13.0 -> 0.13.1"},
 		"h13-lab-own-upload": {"in the query, the headers and the User-Agent: 201, stored", "its page does not say \"run by the lab\"",
 			"Reports, for a Maintainer, says it arrived by the Mac's own tool", "a report carrying a lab_job key: 422", "the 31st of the hour: 429"},
-		"h14-volunteers-mac": {"lab run loaner --installed: refused", "lab installed promote loaner: refused", "Promote on the Release's page: refused",
+		"h14-volunteers-mac": {"lab run loaner --installed: refused", "lab installed promote loaner: refused", "Promote on the Release's page, as the lab's web sends it: refused",
 			"the site's boot form has no field for an Installed run", "POST /api/jobs, an Installed run: refused", "POST /api/installed/0.0.0-hardening-14/promote: refused", "no job was made on loaner"},
 		"h09-notice-topic": {"reports its own topic, https://127.0.0.1:PORT/h09", "labd keeps that topic and refuses it: its host 127.0.0.1 is at 127.0.0.1, not a public address",
 			"control's Notice reached the stand-in for the lab's notice server", "nothing connected to the topic's port, nor to the lab's notice server: the Notice was dropped"},
@@ -261,16 +263,27 @@ func TestTheFourteenRunLocally(t *testing.T) {
 			t.Parallel()
 			out, code, record, results := local(t, nil, name)
 			want, word := 0, "pass"
+			// The cross-site post to the lab's web is the web's sign-in's
+			// to refuse, which has not landed.
+			if name == "h10-browser" {
+				want, word = 4, "waits"
+			}
 			if code != want {
 				t.Fatalf("exit %d, want %d\n%s", code, want, out)
 			}
-			for _, w := range append(wants, "It proves the script and the lab's rules, not the mini.", "Result: "+word) {
+			for _, w := range append(wants, "It proves the script and the lab's rules, not the mini.", pagesOff, "Result: "+word) {
 				if !strings.Contains(record, w) {
 					t.Errorf("the record lacks %q:\n%s", w, record)
 				}
 			}
 			if !strings.HasPrefix(results, name[1:3]+" "+word+" 20") || strings.Count(results, "\n") != 1 {
 				t.Errorf("the results file: %q", results)
+			}
+			if pass := regexp.MustCompile(`eyJ[A-Za-z0-9_-]{10,}|web-[0-9a-f]{24}`).FindString(out + record); pass != "" {
+				t.Errorf("a Web pass or a session of the web was printed (%.12s...):\n%s", pass, out)
+			}
+			if page := regexp.MustCompile(`(?i)<!doctype|<html|<body`).FindString(out + record); page != "" {
+				t.Errorf("a page was printed:\n%s", out)
 			}
 			for _, secret := range []string{"enr_", "lab_0", "lab_1", "lab_2", "lab_3", "lab_4", "lab_5", "lab_6", "lab_7", "lab_8", "lab_9", "lab_a", "lab_b", "lab_c", "lab_d", "lab_e", "lab_f"} {
 				if strings.Contains(out, secret) {
@@ -287,6 +300,10 @@ func TestTheFourteenRunLocally(t *testing.T) {
 	})
 }
 
+// pagesOff is what a local run's record says of the labd it ran against:
+// its own pages and browser sign-in off, as after the switch to the web.
+const pagesOff = "labd ran with its own pages and browser sign-in off, as after the switch to the lab's web (labd --pages=false): people signed in as the web signs them in, and asked with the Web passes the probe minted for them."
+
 // The deletion link is a secret: it reaches curl on stdin, never in its
 // arguments, where the process list would show its token.
 func TestH10GivesCurlTheDeletionLinkOnStdin(t *testing.T) {
@@ -301,7 +318,7 @@ func TestH10GivesCurlTheDeletionLinkOnStdin(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, code, record, _ := local(t, []string{"PATH=" + dir + ":" + os.Getenv("PATH")}, "h10-browser")
-	if code != 0 || !strings.Contains(record, "opening the deletion link: 200") {
+	if code != 4 || !strings.Contains(record, "opening the deletion link: 200") {
 		t.Fatalf("exit %d\n%s\n%s", code, out, record)
 	}
 	args := read(t, log)
@@ -1121,9 +1138,9 @@ func TestTheScriptsPassShellcheck(t *testing.T) {
 }
 
 // A gate test can run a signed-in person through the probe as the lab's web
-// does: with web_passes the local labd takes Web passes on the web's socket,
-// and web_ask (or the probe's --pass-key) sends one for an account. labd
-// treats the caller as that person, and refuses a person it does not know.
+// does: the local labd takes Web passes on the web's socket, and web_ask (or
+// the probe's --pass-key) sends one for an account. labd treats the caller
+// as that person, and refuses a person it does not know.
 func TestAGateTestRunsASignedInPersonThroughTheProbe(t *testing.T) {
 	t.Parallel()
 	bin := bins(t)
@@ -1135,7 +1152,6 @@ ME=web-pass-check
 hd_options --local --bin "$2"
 workspace
 need_probe
-web_passes
 local_lab
 people
 web_ask owner "$OWNER_ID" GET /api/auth

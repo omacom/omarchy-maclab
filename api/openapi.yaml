@@ -2123,6 +2123,366 @@ paths:
                 $ref: "#/components/schemas/MeAnswer"
         default:
           $ref: "#/components/responses/Refusal"
+  /api/me/account:
+    get:
+      tags: [account]
+      summary: "The viewer's own account as their page shows it: their kind and what it lets them do, the changed terms their Macs wait for, their Lab tokens (never a secret), the periods a new one may have, the sentence of End all access, the Macs signed in as them and their request to be forgotten. Browser sessions are the web's own."
+      x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MePage"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/me/tokens:
+    post:
+      tags: [account]
+      summary: "Make a Lab token: a name of one line up to 64 characters without a double quote, and a period of 30, 90 or 365 days unused, or never (90 for none); up to 10 a person. Its secret is in this answer and nowhere else. It is made only while the session that asks still counts and its person is not Blocked, in the one transaction: otherwise nothing is made and the answer is the Web pass's refusal."
+      x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenBody"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenMade"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/me/tokens/{token}/renew:
+    post:
+      tags: [account]
+      summary: "Renew one's expired Lab token for its period from now: the same secret works again. One not expired stays as it is. It is renewed only while the session that asks still counts and its person is not Blocked, in the one transaction."
+      x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/me/tokens/{token}/revoke:
+    post:
+      tags: [account]
+      summary: "Revoke one's Lab token: it stops on its next request, and its open streams end. It asks twice."
+      x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmBody"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/FormAsked"
+                  - $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/me/macs/{signin}/sign-out:
+    post:
+      tags: [account]
+      summary: "Sign a Mac signed in as oneself out: its runs are Community runs from then on. It asks twice."
+      x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      parameters:
+        - name: signin
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmBody"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/FormAsked"
+                  - $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/me/sign-out-everywhere:
+    post:
+      tags: [account]
+      summary: "Sign out everywhere: every session of the person's, this one too, is cut, and the web is told of it in its cuts. Lab tokens go on working. It asks twice."
+      x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmBody"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/FormAsked"
+                  - $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/me/end-all-access:
+    post:
+      tags: [account]
+      summary: "End all access for oneself: every session, Lab token, unused Join command and Lease of the person's ends, and the web is told of the cut. It asks twice."
+      x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmBody"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/FormAsked"
+                  - $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/me/forget:
+    post:
+      tags: [account]
+      summary: "Ask to be forgotten: a Maintainer erases what the lab keeps of the person within 30 days. Asked before, it is refused (409) with the day. It asks twice."
+      x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmBody"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/FormAsked"
+                  - $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
+
+  # lending
+  /api/terms:
+    get:
+      tags: [lending]
+      summary: "The Volunteer's terms as shipped: their text, their one line, their date and the sha256 of the text."
+      x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: none
+      x-lab-relay: true
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TermsShown"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/lend:
+    get:
+      tags: [lending]
+      summary: "Lend a Mac as its page shows the viewer: the terms and the install line; signed in, leave to lend and the cap, or the Request to lend that waits or was declined, and the models to ask for."
+      x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: none
+      parameters:
+        - name: model
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendPage"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/lend/request:
+    post:
+      tags: [lending]
+      summary: "Send a Request to lend, for a model of the list, with a note and a contact if one wishes."
+      x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LendRequestBody"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/lend/request/withdraw:
+    post:
+      tags: [lending]
+      summary: "Withdraw one's waiting Request to lend. It asks twice."
+      x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmBody"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/FormAsked"
+                  - $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/lend/confirm:
+    get:
+      tags: [lending]
+      summary: "The confirmation of lending a Mac before a code is typed: the terms, and whether the lab is in Preview and lends no Mac."
+      x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendConfirmOpened"
+        default:
+          $ref: "#/components/responses/Refusal"
+    post:
+      tags: [lending]
+      summary: "Open the code `lab lend` shows: the Mac to confirm, with the name the lab suggests and the account it is signed in as now when that is another's; or, for a person without leave to lend, their Request to lend (the waiting `lab lend` is told so). Refused with why: at the cap, asked to be forgotten, the Mac's key another Mac's, or a code unknown (422; wrong codes are limited, 429)."
+      x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LendCodeBody"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/LendToConfirm"
+                  - $ref: "#/components/schemas/LendAskFirst"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/lend/confirm/approve:
+    post:
+      tags: [lending]
+      summary: "Approve lending the Mac a code opened, under a name, accepting the terms by their sha256: its Join command goes to the waiting `lab lend`, stored only while the session that asks still counts. A Mac signed in as another person is replaced only when the approval names that same sign-in."
+      x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LendApproveBody"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendConfirmDone"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/lend/confirm/cancel:
+    post:
+      tags: [lending]
+      summary: "Cancel lending the Mac a code opened: nothing changes, and the waiting `lab lend` is told."
+      x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LendCodeBody"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LendConfirmDone"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/my-macs/accept-terms:
+    post:
+      tags: [lending]
+      summary: "Accept the lab's changed terms for all of one's Macs that wait for them: each one's row keeps the sha256 of the text and the time, its record says so, and each takes from the lab again. Refused (409) when none waits."
+      x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
 
   # releases
   /api/builds:
@@ -5484,6 +5844,211 @@ components:
         - Works
         - Agreement
       additionalProperties: false
+    LendApproveBody:
+      type: object
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        accept_terms:
+          type: string
+        replace_signin:
+          type: string
+        replace_account_id:
+          type: integer
+        replace_signed_at:
+          type: integer
+      required:
+        - code
+        - accept_terms
+      additionalProperties: false
+    LendAskFirst:
+      type: object
+      properties:
+        request:
+          $ref: "#/components/schemas/LendNeedsRequest"
+      required:
+        - request
+      additionalProperties: false
+    LendAsked:
+      type: object
+      properties:
+        when:
+          type: string
+        model:
+          type: string
+        reason:
+          type: string
+      required:
+        - when
+        - model
+        - reason
+      additionalProperties: false
+    LendCode:
+      type: object
+      properties:
+        code:
+          type: string
+        model_id:
+          type: string
+        model_name:
+          type: string
+        name:
+          type: string
+        replacing_handle:
+          type: string
+        replacing_account_id:
+          type: integer
+        replacing_signed_at:
+          type: integer
+      required:
+        - code
+        - model_id
+        - model_name
+        - name
+        - replacing_handle
+        - replacing_account_id
+        - replacing_signed_at
+      additionalProperties: false
+    LendCodeBody:
+      type: object
+      properties:
+        code:
+          type: string
+      required:
+        - code
+      additionalProperties: false
+    LendConfirmDone:
+      type: object
+      properties:
+        done:
+          type: string
+        my_macs:
+          type: boolean
+      required:
+        - done
+        - my_macs
+      additionalProperties: false
+    LendConfirmOpened:
+      type: object
+      properties:
+        terms:
+          $ref: "#/components/schemas/TermsShown"
+        handle:
+          type: string
+        address:
+          type: string
+        preview:
+          type: boolean
+      required:
+        - terms
+        - handle
+        - address
+        - preview
+      additionalProperties: false
+    LendModel:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        portable:
+          type: boolean
+      required:
+        - id
+        - name
+        - portable
+      additionalProperties: false
+    LendNeedsRequest:
+      type: object
+      properties:
+        model_id:
+          type: string
+        model_name:
+          type: string
+        waiting:
+          anyOf:
+            - $ref: "#/components/schemas/LendAsked"
+            - type: "null"
+        declined:
+          anyOf:
+            - $ref: "#/components/schemas/LendAsked"
+            - type: "null"
+      required:
+        - model_id
+        - model_name
+        - waiting
+        - declined
+      additionalProperties: false
+    LendPage:
+      type: object
+      properties:
+        terms:
+          $ref: "#/components/schemas/TermsShown"
+        address:
+          type: string
+        install_url:
+          type: string
+        signed_in:
+          type: boolean
+        leave:
+          type: boolean
+        waiting:
+          anyOf:
+            - $ref: "#/components/schemas/LendAsked"
+            - type: "null"
+        declined:
+          anyOf:
+            - $ref: "#/components/schemas/LendAsked"
+            - type: "null"
+        models:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/LendModel"
+        model:
+          type: string
+        lends:
+          type: integer
+        cap:
+          type: integer
+        at_cap:
+          type: boolean
+      required:
+        - terms
+        - address
+        - install_url
+        - signed_in
+        - leave
+        - waiting
+        - declined
+        - models
+        - model
+        - lends
+        - cap
+        - at_cap
+      additionalProperties: false
+    LendRequestBody:
+      type: object
+      properties:
+        model:
+          type: string
+        note:
+          type: string
+        contact:
+          type: string
+      required:
+        - model
+      additionalProperties: false
+    LendToConfirm:
+      type: object
+      properties:
+        lend:
+          $ref: "#/components/schemas/LendCode"
+      required:
+        - lend
+      additionalProperties: false
     LentEnrollment:
       type: object
       properties:
@@ -6253,6 +6818,23 @@ components:
         - expires
         - state
       additionalProperties: false
+    MacSignedIn:
+      type: object
+      properties:
+        id:
+          type: integer
+        model:
+          type: string
+        since:
+          type: string
+        reports:
+          type: string
+      required:
+        - id
+        - model
+        - since
+        - reports
+      additionalProperties: false
     MacWindowBody:
       type: object
       properties:
@@ -6683,6 +7265,72 @@ components:
         - leave_to_lend
         - volunteer
       additionalProperties: false
+    MePage:
+      type: object
+      properties:
+        handle:
+          type: string
+        kind:
+          type: string
+        allows:
+          type: string
+        terms:
+          anyOf:
+            - $ref: "#/components/schemas/ChangedTerms"
+            - type: "null"
+        tokens:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/MeToken"
+        count:
+          type: integer
+        cap:
+          type: integer
+        periods:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/MePeriod"
+        end_all:
+          type: string
+        macs:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/MacSignedIn"
+        counted:
+          type: boolean
+        forget_asked:
+          type: string
+        forget_by:
+          type: string
+      required:
+        - handle
+        - kind
+        - allows
+        - terms
+        - tokens
+        - count
+        - cap
+        - periods
+        - end_all
+        - macs
+        - counted
+        - forget_asked
+        - forget_by
+      additionalProperties: false
+    MePeriod:
+      type: object
+      properties:
+        value:
+          type: string
+        label:
+          type: string
+        default:
+          type: boolean
+      required:
+        - value
+        - label
+        - default
+      additionalProperties: false
     MePerson:
       type: object
       properties:
@@ -6706,6 +7354,38 @@ components:
       required:
         - name
         - pages
+      additionalProperties: false
+    MeToken:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        made:
+          type: string
+        expires:
+          type: string
+        period:
+          type: string
+        last_used:
+          type: string
+        address:
+          type: string
+        expired:
+          type: boolean
+        never:
+          type: boolean
+      required:
+        - id
+        - name
+        - made
+        - expires
+        - period
+        - last_used
+        - address
+        - expired
+        - never
       additionalProperties: false
     MesaOfficialResult:
       type: object
@@ -9291,6 +9971,23 @@ components:
         - Glyph
         - Words
       additionalProperties: false
+    TermsShown:
+      type: object
+      properties:
+        body:
+          type: string
+        line:
+          type: string
+        date:
+          type: string
+        sha256:
+          type: string
+      required:
+        - body
+        - line
+        - date
+        - sha256
+      additionalProperties: false
     TestResult:
       type: object
       properties:
@@ -9381,6 +10078,30 @@ components:
         - Confidence
         - Heading
         - Lines
+      additionalProperties: false
+    TokenBody:
+      type: object
+      properties:
+        name:
+          type: string
+        period:
+          type: string
+      required:
+        - name
+      additionalProperties: false
+    TokenMade:
+      type: object
+      properties:
+        name:
+          type: string
+        secret:
+          type: string
+        expires:
+          type: string
+      required:
+        - name
+        - secret
+        - expires
       additionalProperties: false
     UnclaimedRow:
       type: object
@@ -9716,86 +10437,102 @@ x-lab-pages:
     access: SignedIn
     json:
       - "GET /api/me"
-    tickets: [137]
+      - "GET /api/me/account"
     credential: "Web pass"
     either: ["GET /api/me"]
     page: ""
   - route: "POST /me/tokens"
     access: SignedIn
-    tickets: [137]
+    json:
+      - "POST /api/me/tokens"
     credential: "Web pass"
     page: ""
   - route: "POST /me/tokens/{token}/renew"
     access: SignedIn
-    tickets: [137]
+    json:
+      - "POST /api/me/tokens/{token}/renew"
     credential: "Web pass"
     page: ""
   - route: "POST /me/tokens/{token}/revoke"
     access: SignedIn
-    tickets: [137]
+    json:
+      - "POST /api/me/tokens/{token}/revoke"
     credential: "Web pass"
     page: ""
   - route: "POST /me/macs/{signin}/sign-out"
     access: SignedIn
-    tickets: [137]
+    json:
+      - "POST /api/me/macs/{signin}/sign-out"
     credential: "Web pass"
     page: ""
   - route: "POST /me/sign-out-everywhere"
     access: SignedIn
-    tickets: [137]
+    json:
+      - "POST /api/me/sign-out-everywhere"
     credential: "Web pass"
     page: ""
   - route: "POST /me/end-all-access"
     access: SignedIn
-    tickets: [137]
+    json:
+      - "POST /api/me/end-all-access"
     credential: "Web pass"
     page: ""
   - route: "POST /me/forget"
     access: SignedIn
-    tickets: [137]
+    json:
+      - "POST /api/me/forget"
     credential: "Web pass"
     page: ""
   - route: "GET /terms"
     access: Anyone
-    tickets: [138]
+    json:
+      - "GET /api/terms"
     page: ""
   - route: "GET /lend"
     access: Anyone
-    tickets: [138]
+    json:
+      - "GET /api/lend"
     page: ""
   - route: "POST /lend/request"
     access: SignedIn
-    tickets: [138]
+    json:
+      - "POST /api/lend/request"
     credential: "Web pass"
     page: ""
   - route: "POST /lend/request/withdraw"
     access: SignedIn
-    tickets: [138]
+    json:
+      - "POST /api/lend/request/withdraw"
     credential: "Web pass"
     page: ""
   - route: "GET /lend/confirm"
     access: SignedIn
-    tickets: [138]
+    json:
+      - "GET /api/lend/confirm"
     credential: "Web pass"
     page: ""
   - route: "POST /lend/confirm"
     access: SignedIn
-    tickets: [138]
+    json:
+      - "POST /api/lend/confirm"
     credential: "Web pass"
     page: ""
   - route: "POST /lend/confirm/approve"
     access: SignedIn
-    tickets: [138]
+    json:
+      - "POST /api/lend/confirm/approve"
     credential: "Web pass"
     page: ""
   - route: "POST /lend/confirm/cancel"
     access: SignedIn
-    tickets: [138]
+    json:
+      - "POST /api/lend/confirm/cancel"
     credential: "Web pass"
     page: ""
   - route: "POST /my-macs/accept-terms"
     access: SignedIn
-    tickets: [138]
+    json:
+      - "POST /api/my-macs/accept-terms"
     credential: "Web pass"
     page: ""
   - route: "GET /my-macs"

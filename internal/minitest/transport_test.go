@@ -215,14 +215,16 @@ func TestTransportGoesBackWhenTheTunnelDoesNotConnect(t *testing.T) {
 	}
 }
 
-// page-times reads labd's own times for the pages it asked for, and for the
-// day's pages, and prints numbers only: no path, no address, no line of
-// the caller log.
+// page-times reads labd's own times for the reads of its JSON the
+// signed-out pages are made of, which it asked for, and for the day's, and
+// prints numbers only: no path, no address, no line of the caller log.
 func TestPageTimesReadsLabdsOwnTimesAndPrintsNumbersOnly(t *testing.T) {
 	m := newMini(t)
 	log := m.path("var/lab/data/callers/" + time.Now().UTC().Format("2006-01-02") + ".log")
-	// The day so far: a slow page someone signed in loaded, and what is no page.
-	write(t, log, `{"time":"t","addr":"203.0.113.9","who":"person:grace","method":"GET","path":"/people","status":200,"ms":900,"agent":"Mozilla/5.0"}
+	// The day so far: a slow Status someone signed in loaded, and what is no
+	// page's read.
+	write(t, log, `{"time":"t","addr":"203.0.113.9","who":"person:grace","method":"GET","path":"/api/status","status":200,"ms":900,"agent":"lab-web/0"}
+{"time":"t","addr":"203.0.113.9","who":"person:grace","method":"GET","path":"/people","status":200,"ms":800,"agent":"Mozilla/5.0"}
 {"time":"t","addr":"203.0.113.9","method":"GET","path":"/api/devices","status":200,"ms":5000,"agent":"lab/0.2.0"}
 {"time":"t","addr":"203.0.113.9","method":"GET","path":"/assets/app-0123456789abcdef.css","status":200,"ms":7000,"agent":"Mozilla/5.0"}
 {"time":"t","addr":"203.0.113.9","method":"POST","path":"/sign-out","status":200,"ms":8000,"agent":"Mozilla/5.0"}
@@ -235,11 +237,11 @@ func TestPageTimesReadsLabdsOwnTimesAndPrintsNumbersOnly(t *testing.T) {
 		defer mu.Unlock()
 		status, ms := 200, 7
 		switch r.URL.Path {
-		case "/status":
+		case "/api/status", "/api/terms":
 			if failing {
 				status = 404
 			}
-		case "/matrix":
+		case "/api/matrix":
 			ms = 40
 		}
 		asked++
@@ -265,20 +267,21 @@ func TestPageTimesReadsLabdsOwnTimesAndPrintsNumbersOnly(t *testing.T) {
 	m.env = append(m.env, "LAB_LOOPBACK="+strings.TrimPrefix(labd.URL, "http://"))
 
 	out := m.ok("page-times")
-	// Twelve pages answer, twenty requests each: 240, of which twenty take
+	// Twelve reads answer, twenty requests each: 240, of which twenty take
 	// 40 ms and one 333, so the 95th percentile is the 228th: 40.
 	want := "probe_pages=12\nprobe_requests=240\nprobe_failed=0\nprobe_p95_ms=40\nprobe_max_ms=333\nday_requests=241\nday_p95_ms=40\n"
 	if out != want {
 		t.Fatalf("page-times printed:\n%s\nwant:\n%s", out, want)
 	}
 
-	// A page that does not answer, and a request that fails among the
-	// twenty: no 95th percentile is said, which leaves a page out.
+	// Two reads that do not answer, the terms' and Status's, and a request
+	// that fails among the twenty: no 95th percentile is said, which leaves
+	// a page out.
 	mu.Lock()
 	asked, failing = 0, true
 	mu.Unlock()
 	out = m.ok("page-times")
-	if !strings.Contains(out, "probe_failed=2\n") || strings.Contains(out, "probe_p95_ms=") || strings.Contains(out, "probe_max_ms=") {
+	if !strings.Contains(out, "probe_failed=3\n") || strings.Contains(out, "probe_p95_ms=") || strings.Contains(out, "probe_max_ms=") {
 		t.Fatalf("with failing pages page-times printed:\n%s", out)
 	}
 	if strings.Contains(m.calls(), "launchctl") {

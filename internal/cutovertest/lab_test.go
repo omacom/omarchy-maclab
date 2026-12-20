@@ -3,6 +3,7 @@ package cutovertest
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -49,7 +50,7 @@ func TestFD04CutsAnUploadAndResumesIt(t *testing.T) {
 		t.Fatalf("records: %v", files)
 	}
 	record := read(t, files[0])
-	for _, want := range []string{"# Front door test 4:", "--local", "It proves the script, not the Front door.", "- resume: labd held", "Result: pass"} {
+	for _, want := range []string{"# Front door test 4:", "--local", pagesOff, "It proves the script, not the Front door.", "- resume: labd held", "Result: pass"} {
 		if !strings.Contains(record, want) {
 			t.Errorf("the record lacks %q:\n%s", want, record)
 		}
@@ -235,7 +236,7 @@ func TestTheTransferTestsRunAgainstALocalLabd(t *testing.T) {
 	routes := read(t, filepath.Join(repo(t), "deploy", "cloudflared.yml"))
 	for name, wants := range map[string][]string{
 		"fd15-transport":   {"quic, up: 50331648 bytes in ", "quic, down: 50331648 bytes in ", "http2, up: ", "http2, down: ", "of a core", "Mbit/s over both directions", ": pass"},
-		"fd16-performance": {"target 1: pass. first byte in ", "target 2: pass. labd took ", " requests for 1", "target 3: pass.", "target 4: pass. labd, standing in for cloudflared, used ", " while downloading: there is no tunnel here to hold under one core", ": pass"},
+		"fd16-performance": {"target 1: pass. first byte of /api/v1/matrix.json in ", "target 2: pass. labd took ", " requests for the 12 reads the signed-out pages are made of", "target 3: pass.", "target 4: pass. labd, standing in for cloudflared, used ", " while downloading: there is no tunnel here to hold under one core", ": pass"},
 	} {
 		out, code := local(t, name)
 		if code != 0 {
@@ -349,7 +350,7 @@ func newMadeUpLab(t *testing.T) *madeUpLab {
 		t.Fatal(err)
 	}
 	data := filepath.Join(l.root, "var", "lab", "data")
-	l.url = start(t, regexp.MustCompile(`labd listening on (http://127\.0\.0\.1:\d+)`), filepath.Join(l.bin, "labd"), "--listen=127.0.0.1:0", "--data="+data, "--sign-in="+signIn, "--github-url="+github, "--omt=false")
+	l.url = start(t, regexp.MustCompile(`labd listening on (http://127\.0\.0\.1:\d+)`), filepath.Join(l.bin, "labd"), "--listen=127.0.0.1:0", "--data="+data, "--sign-in="+signIn, "--github-url="+github, "--omt=false", "--pages=false")
 
 	token, code := run(t, l.env(l.ownerHome), "", "/bin/sh", "-c", `"$0" break-glass --data="$1" --account-id=1001 owner 2>/dev/null`, filepath.Join(l.bin, "labd"), data)
 	if code != 0 {
@@ -529,23 +530,31 @@ func TestFD15SwitchesTheTunnelMeasuresBothAndPutsItBack(t *testing.T) {
 
 // The Front door's test 16 as the owner runs it, with the edge and the
 // mini played: each of the four targets is judged, and one missed fails
-// the run.
+// the run. labd serves no page of its own, as after the switch: the home
+// page is the lab's web's, played here, and the rest is labd's.
 func TestFD16JudgesEachOfTheFourTargets(t *testing.T) {
 	l := newMadeUpLab(t)
 	job := l.transferJob()
 	target, _ := url.Parse(l.url)
 	proxy := httputil.NewSingleHostReverseProxy(target)
-	proxy.ModifyResponse = func(r *http.Response) error {
-		if r.Request.URL.Path == "/" {
-			r.Header.Set("CF-Cache-Status", "HIT")
-		}
-		return nil
+	// front is the Lab address: the web answers the home page, from the
+	// edge's copy (a HIT) when hit, and labd everything else.
+	front := func(hit bool) *httptest.Server {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/" {
+				if hit {
+					w.Header().Set("CF-Cache-Status", "HIT")
+				}
+				io.WriteString(w, "<!doctype html><title>Omarchy Mac Lab</title>")
+				return
+			}
+			r.Host = target.Host
+			proxy.ServeHTTP(w, r)
+		}))
+		t.Cleanup(s.Close)
+		return s
 	}
-	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Host = target.Host
-		proxy.ServeHTTP(w, r)
-	}))
-	t.Cleanup(edge.Close)
+	edge, noEdge := front(true), front(false)
 
 	fd16 := func(address string, more []string, args ...string) (string, string, int) {
 		t.Helper()
@@ -571,7 +580,7 @@ func TestFD16JudgesEachOfTheFourTargets(t *testing.T) {
 	if code != 0 || verdicts(record) != "1pass 2pass 3pass 4pass" || !strings.Contains(record, "Result: pass") {
 		t.Fatalf("exit %d\n%s\n%s", code, out, record)
 	}
-	for _, re := range []string{`18 of 18 were an edge HIT`, `labd took \d+ ms at the 95th percentile over 2\d\d requests for 1\d signed-out pages`, `up [0-9.]+ Mbit/s, \d+% of a 1 Mbit/s link`, `cloudflared used 0\.\d+ of a core while uploading and 0\.\d+ while downloading`} {
+	for _, re := range []string{`18 of 18 were an edge HIT`, `labd took \d+ ms at the 95th percentile over 2\d\d requests for the 1\d reads the signed-out pages are made of`, `up [0-9.]+ Mbit/s, \d+% of a 1 Mbit/s link`, `cloudflared used 0\.\d+ of a core while uploading and 0\.\d+ while downloading`} {
 		if !regexp.MustCompile(re).MatchString(record) {
 			t.Errorf("the record lacks %s:\n%s", re, record)
 		}
@@ -581,7 +590,7 @@ func TestFD16JudgesEachOfTheFourTargets(t *testing.T) {
 	}
 
 	// No edge in front: the page is no HIT.
-	if out, record, code := fd16(l.url, nil, "--link-up", "1", "--link-down", "1"); code != 1 || verdicts(record) != "1FAIL 2pass 3pass 4pass" || !strings.Contains(record, "0 of 18 were an edge HIT") || !strings.Contains(record, "Result: fail") {
+	if out, record, code := fd16(noEdge.URL, nil, "--link-up", "1", "--link-down", "1"); code != 1 || verdicts(record) != "1FAIL 2pass 3pass 4pass" || !strings.Contains(record, "0 of 18 were an edge HIT") || !strings.Contains(record, "Result: fail") {
 		t.Errorf("with no edge: exit %d\n%s\n%s", code, out, record)
 	}
 	// A link the transfers do not fill to 80%.

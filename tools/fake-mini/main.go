@@ -9,8 +9,10 @@
 //   - the Out-of-band controller: the controller's own code (internal/oobd)
 //     over made-up ports and a made-up reset tool, whose resets land on
 //     simulated Macs that this same process runs;
-//   - a stand-in for GitHub (internal/githubtest), so that one account can
-//     sign in and lend a Volunteer's Mac;
+//   - a stand-in for GitHub (internal/githubtest), which labd asks of the
+//     account that lends a Volunteer's Mac; that account signs in through
+//     the lab's web as the web does (--web-pass-key, --web-socket), and
+//     confirms the lend through labd's JSON under Web passes;
 //   - a control port, which plays the owner's hands: a cable plugged, pulled
 //     or moved, a Mac hung or shut down, the controller stopped, the mini
 //     restarted.
@@ -32,11 +34,8 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/http/cookiejar"
-	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,6 +48,7 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/oob"
 	"github.com/omacom/omarchy-maclab/internal/oobd"
 	"github.com/omacom/omarchy-maclab/internal/sshsig"
+	"github.com/omacom/omarchy-maclab/internal/webpass"
 )
 
 // Product ids the real mini read on the M1 Pro and the M2 Max.
@@ -91,7 +91,12 @@ type mini struct {
 	// sloppy is a reset tool that does not keep to its port: every cabled
 	// Mac restarts.
 	sloppy bool
-	ctx    context.Context
+	// github is the stand-in for GitHub; webKey and webSocket are the test
+	// key of the lab's web and labd's socket for it, where a Volunteer
+	// signs in.
+	github            *githubtest.Server
+	webKey, webSocket string
+	ctx               context.Context
 }
 
 func newUUID() string {
@@ -216,17 +221,96 @@ func (n named) RoundTrip(r *http.Request) (*http.Response, error) {
 	return n.RoundTripper.RoundTrip(r)
 }
 
-var (
-	csrfField  = regexp.MustCompile(`name="csrf_token" value="([^"]+)"`)
-	termsField = regexp.MustCompile(`name="accept_terms" value="([0-9a-f]{64})"`)
-)
+// web is the lab's web as far as a Volunteer needs it: a person signed in
+// there, whose every request goes on labd's web socket with a Web pass of
+// its own, signed with the test key the probe made, and no cookie.
+type web struct {
+	key     ed25519.PrivateKey
+	http    *http.Client
+	account int64
+	session string
+	began   time.Time
+}
 
-// volunteer has the account sign in at the lab as a browser would, confirm a
-// `lab lend` session for a Mac to lend, and Join a simulated Mac with it.
-func (m *mini) volunteer(lab, name, account string) error {
+func randomID() string {
+	b := make([]byte, 12)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// signInAtWeb signs the account in as the lab's web does: labd is told
+// under the web's own pass, and the session begins once it answered.
+func (m *mini) signInAtWeb(account int64) (*web, error) {
+	if m.webKey == "" || m.webSocket == "" {
+		return nil, fmt.Errorf("the made-up mini was started without --web-pass-key and --web-socket: no Volunteer signs in")
+	}
+	b, err := os.ReadFile(m.webKey)
+	if err != nil {
+		return nil, err
+	}
+	key, err := webpass.ParsePrivateKey(b)
+	if err != nil {
+		return nil, err
+	}
+	handle := m.github.Login(account)
+	if handle == "" {
+		return nil, fmt.Errorf("the stand-in for GitHub knows no account %d", account)
+	}
+	socket := m.webSocket
+	wb := &web{key: key, account: account, http: &http.Client{Timeout: time.Minute, Transport: named{&http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+		}}}}}
+	body, _ := json.Marshal(map[string]any{"account": account, "handle": handle})
+	if _, err := wb.do("POST", "/api/web/sign-in", body, true); err != nil {
+		return nil, err
+	}
+	wb.session, wb.began = "fake-mini-"+randomID(), time.Now()
+	return wb, nil
+}
+
+// do sends one request as the web does, with a fresh pass for it: the web's
+// own when own, else the signed-in person's.
+func (wb *web) do(method, path string, body []byte, own bool) ([]byte, error) {
+	req, err := http.NewRequest(method, "http://lab"+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	now := time.Now()
+	p := webpass.Pass{Own: own, ID: randomID(), Method: method, Path: req.URL.RequestURI(), Made: now, Expires: now.Add(30 * time.Second)}
+	if !own {
+		p.Account, p.Session, p.SessionBegan = wb.account, wb.session, wb.began
+	}
+	req.Header.Set(webpass.Header, webpass.Mint(wb.key, p))
+	resp, err := wb.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if len(resp.Header.Values("Set-Cookie")) > 0 {
+		return nil, fmt.Errorf("%s %s set a cookie: the web holds none of labd's", method, path)
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("%s %s: %s", method, path, resp.Status)
+	}
+	return b, nil
+}
+
+// volunteer has the account sign in at the lab's web, confirm a `lab lend`
+// session for a Mac to lend through labd's JSON, and Join a simulated Mac
+// with it. It says how it went.
+func (m *mini) volunteer(lab, name, account string) (string, error) {
+	id, err := strconv.ParseInt(account, 10, 64)
+	if err != nil {
+		return "", fmt.Errorf("account %q is no GitHub account id", account)
+	}
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
-		return err
+		return "", err
 	}
 	pubStr := sshsig.PublicKey(pub)
 	startBody, _ := json.Marshal(api.LendStartRequest{
@@ -234,34 +318,25 @@ func (m *mini) volunteer(lab, name, account string) error {
 		MachinePublicKey: pubStr,
 		Portable:         true,
 	})
-	jar, _ := cookiejar.New(nil)
-	c := &http.Client{Jar: jar, Transport: named{http.DefaultTransport}, Timeout: time.Minute}
-	c.CheckRedirect = func(req *http.Request, _ []*http.Request) error {
-		if strings.HasSuffix(req.URL.Path, "/login/oauth/authorize") {
-			q := req.URL.Query()
-			q.Set("as", account)
-			req.URL.RawQuery = q.Encode()
-		}
-		return nil
-	}
-	page := func(resp *http.Response, err error) (string, error) {
+	c := &http.Client{Transport: named{http.DefaultTransport}, Timeout: time.Minute}
+	answer := func(resp *http.Response, err error) ([]byte, error) {
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		defer resp.Body.Close()
 		b, _ := io.ReadAll(resp.Body)
 		if resp.StatusCode >= 400 {
-			return "", fmt.Errorf("%s %s: %s", resp.Request.Method, resp.Request.URL.Path, resp.Status)
+			return nil, fmt.Errorf("%s %s: %s", resp.Request.Method, resp.Request.URL.Path, resp.Status)
 		}
-		return string(b), nil
+		return b, nil
 	}
-	startResp, err := page(c.Post(lab+"/api/lend/start", "application/json", bytes.NewReader(startBody)))
+	startResp, err := answer(c.Post(lab+"/api/lend/start", "application/json", bytes.NewReader(startBody)))
 	if err != nil {
-		return err
+		return "", err
 	}
 	var start api.LendStart
-	if err := json.Unmarshal([]byte(startResp), &start); err != nil {
-		return err
+	if err := json.Unmarshal(startResp, &start); err != nil {
+		return "", err
 	}
 	sig := sshsig.Sign(priv, api.SignInNamespace, []byte(start.Challenge))
 	proof := &api.SignInProof{PublicKey: pubStr, Signature: string(sig)}
@@ -269,54 +344,66 @@ func (m *mini) volunteer(lab, name, account string) error {
 	proofReq, _ := http.NewRequest("POST", lab+"/api/lend/session/proof", bytes.NewReader(proofBody))
 	proofReq.Header.Set("Content-Type", "application/json")
 	proofReq.Header.Set("Authorization", "Bearer "+start.ID)
-	if _, err := page(c.Do(proofReq)); err != nil {
-		return err
+	if _, err := answer(c.Do(proofReq)); err != nil {
+		return "", err
 	}
-	if _, err := page(c.Get(lab + "/sign-in")); err != nil {
-		return err
-	}
-	confirmPage, err := page(c.Get(lab + "/lend/confirm"))
+
+	wb, err := m.signInAtWeb(id)
 	if err != nil {
-		return err
+		return "", err
 	}
-	csrf := csrfField.FindStringSubmatch(confirmPage)
-	if csrf == nil {
-		return fmt.Errorf("account %s is not signed in, or /lend/confirm has no form", account)
-	}
-	lookupForm := url.Values{"csrf_token": {csrf[1]}, "code": {start.Code}}
-	req, _ := http.NewRequest("POST", lab+"/lend/confirm", strings.NewReader(lookupForm.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Origin", lab)
-	looked, err := page(c.Do(req))
+	b, err := wb.do("GET", "/api/lend/confirm", nil, false)
 	if err != nil {
-		return err
+		return "", err
 	}
-	terms := termsField.FindStringSubmatch(looked)
-	csrf2 := csrfField.FindStringSubmatch(looked)
-	if terms == nil || csrf2 == nil {
-		return fmt.Errorf("the lab showed no lend confirmation form for %s", name)
+	var opened struct {
+		Terms struct {
+			SHA256 string `json:"sha256"`
+		} `json:"terms"`
 	}
-	approveForm := url.Values{"csrf_token": {csrf2[1]}, "code": {start.Code}, "name": {name}, "accept_terms": {terms[1]}}
-	req2, _ := http.NewRequest("POST", lab+"/lend/confirm/approve", strings.NewReader(approveForm.Encode()))
-	req2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req2.Header.Set("Origin", lab)
-	if _, err := page(c.Do(req2)); err != nil {
-		return err
+	if err := json.Unmarshal(b, &opened); err != nil || opened.Terms.SHA256 == "" {
+		return "", fmt.Errorf("the confirmation named no terms to accept")
 	}
+	code, _ := json.Marshal(map[string]string{"code": start.Code})
+	if b, err = wb.do("POST", "/api/lend/confirm", code, false); err != nil {
+		return "", err
+	}
+	var looked struct {
+		Lend    *struct{ Code string } `json:"lend"`
+		Request json.RawMessage        `json:"request"`
+	}
+	if err := json.Unmarshal(b, &looked); err != nil || looked.Lend == nil {
+		return "", fmt.Errorf("the code opened no Mac to lend for %s: account %d has no leave to lend", name, id)
+	}
+	approve, _ := json.Marshal(map[string]string{"code": start.Code, "name": name, "accept_terms": opened.Terms.SHA256})
+	if b, err = wb.do("POST", "/api/lend/confirm/approve", approve, false); err != nil {
+		return "", err
+	}
+	var done struct {
+		Done   string `json:"done"`
+		MyMacs bool   `json:"my_macs"`
+	}
+	if err := json.Unmarshal(b, &done); err != nil || done.Done == "" {
+		return "", fmt.Errorf("the approval of %s did not say it was done", name)
+	}
+
 	pollReq, _ := http.NewRequest("GET", lab+"/api/lend/session?wait=1", nil)
 	pollReq.Header.Set("Authorization", "Bearer "+start.ID)
-	statusBody, err := page(c.Do(pollReq))
+	statusBody, err := answer(c.Do(pollReq))
 	if err != nil {
-		return err
+		return "", err
 	}
 	var st api.LendStatus
-	if err := json.Unmarshal([]byte(statusBody), &st); err != nil {
-		return err
+	if err := json.Unmarshal(statusBody, &st); err != nil {
+		return "", err
 	}
 	if st.Token == "" {
-		return fmt.Errorf("the lab handed out no token for %s (%s: %s)", name, st.State, st.Message)
+		return "", fmt.Errorf("the lab handed out no token for %s (%s: %s)", name, st.State, st.Message)
 	}
-	return m.joinWithSignIn(lab, name, st.Token, proof)
+	if err := m.joinWithSignIn(lab, name, st.Token, proof); err != nil {
+		return "", err
+	}
+	return "its code and its approval as labd's JSON under Web passes, no cookie", nil
 }
 
 func ridOf(r *http.Request) (int, error) {
@@ -341,8 +428,13 @@ func (m *mini) control() http.Handler {
 	do("POST /join", func(r *http.Request) error {
 		return m.join(r.FormValue("lab"), r.FormValue("name"), r.FormValue("token"))
 	})
-	do("POST /volunteer", func(r *http.Request) error {
-		return m.volunteer(r.FormValue("lab"), r.FormValue("name"), r.FormValue("account"))
+	mux.HandleFunc("POST /volunteer", func(w http.ResponseWriter, r *http.Request) {
+		said, err := m.volunteer(r.FormValue("lab"), r.FormValue("name"), r.FormValue("account"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		fmt.Fprintln(w, said)
 	})
 	do("POST /plug", func(r *http.Request) error {
 		rid, err := ridOf(r)
@@ -461,12 +553,14 @@ func main() {
 	encrypted := flag.String("encrypted", "", "a Mac that stops at its passphrase after every reset: no auto-unlock")
 	watchdog := flag.Bool("watchdog", false, "a hung Mac comes back by itself after a second: its watchdog was left on")
 	sloppy := flag.Bool("reset-disturbs-all", false, "a reset restarts every cabled Mac, not only the one on its port")
+	webKey := flag.String("web-pass-key", "", "the test key of the lab's web (hardening-probe pass-key), which a Volunteer's Web passes are signed with")
+	webSocket := flag.String("web-socket", "", "labd's socket for the lab's web (labd --web-socket), where a Volunteer signs in")
 	flag.Parse()
 	if *files == "" || flag.NArg() != 0 {
 		log.Fatal("usage: fake-mini --files DIR")
 	}
 	m := &mini{dir: *files, cables: map[int]*cable{}, plugs: map[int]int{1: 27, 0: 42, 2: 40}, sims: map[string]*agent.Sim{},
-		silent: map[string]bool{}, between: map[int]bool{}, toolFor: *toolFor, replug: *replug, encrypted: *encrypted, watchdog: *watchdog, sloppy: *sloppy, ctx: context.Background()}
+		silent: map[string]bool{}, between: map[int]bool{}, toolFor: *toolFor, replug: *replug, encrypted: *encrypted, watchdog: *watchdog, sloppy: *sloppy, webKey: *webKey, webSocket: *webSocket, ctx: context.Background()}
 
 	secret := make([]byte, 32)
 	rand.Read(secret)
@@ -477,6 +571,7 @@ func main() {
 	}
 	g := githubtest.New("fake-client-id", "fake-client-secret")
 	g.AddUser(1001, "owner")
+	m.github = g
 	for name, value := range map[string]string{"oobd.token": token, "sign-in/github-client-id": g.ClientID, "sign-in/github-client-secret": g.ClientSecret, "sign-in/admins": "1001"} {
 		if err := os.WriteFile(filepath.Join(*files, name), []byte(value+"\n"), 0o600); err != nil {
 			log.Fatal(err)

@@ -48,7 +48,7 @@ $ME: dry run. Through $ADDRESS, under the saved login of a Maintainer, and on th
   6. see that the lab places $M2, then stop the controller on the mini: sudo launchctl bootout system/$OOBD_LABEL (the owner types the password)
   7. ask: lab reset $M2
      expects: refused, "the Out-of-band controller is not healthy"; $M2 keeps its boot id; lab oob $M2 says it has no Hard reset
-  8. read $ADDRESS/status, for up to 90 s
+  8. read Status as labd's JSON, $ADDRESS/api/status, for up to 90 s
      expects: "Out-of-band controller: not answering since ..."
   9. wait 4 minutes, then ask the owner whether "Agents" got: $TROUBLE ...
      expects: yes
@@ -113,6 +113,7 @@ if playing; then
   volunteers=loaner
   [[ -e $BIN/lab-agent-linux-arm64 ]] || fail "no lab-agent-linux-arm64 in $BIN: labd makes no Join command for a Volunteer's Mac without it; run make all"
   fake volunteer "lab=$ADDRESS" "name=$volunteers" "account=1001"
+  rec "$volunteers was lent by @owner, signed in through the lab's web: $(plain "$WORK/fake.out")"
   fake plug "port=left" "mac=$volunteers"
   sleep 16
 fi

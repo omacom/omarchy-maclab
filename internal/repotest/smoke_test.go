@@ -33,8 +33,10 @@ elif (( post )); then
   say "<h1>Report deleted</h1>"
 elif (( code )); then
   printf 404
-elif [[ $url != *token=* && $FAKE_MODE != ok && $FAKE_MODE != older-labd ]]; then
+elif [[ $url != *token=* && $FAKE_MODE != ok && $FAKE_MODE != older-labd && $FAKE_MODE != other-json ]]; then
   exit 22
+elif [[ $url == */api/reports/abc ]]; then
+  if [[ $FAKE_MODE == other-json ]]; then say '{"id":"xyz"}'; else say '{"id":"abc","url":"https://lab.test/reports/abc"}'; fi
 else
   say page
 fi
@@ -125,6 +127,20 @@ func TestTheSmokeTestConfirmsADeletionAsABrowserDoes(t *testing.T) {
 	if strings.Contains(sent[0], "?") || strings.Count(sent[0], "s3cret") != 1 || strings.Contains(sent[0], "_method") {
 		t.Errorf("the confirmation carries the secret in its address, or a field the page's form has not: %s", sent[0])
 	}
+	// The report is read from labd's JSON, which a lab serves with its own
+	// pages on or off, never from labd's page for it.
+	var reads []string
+	for _, c := range curls {
+		if strings.HasSuffix(c, " https://lab.test/api/reports/abc") {
+			reads = append(reads, c)
+		}
+		if !strings.Contains(c, "-X POST") && strings.HasSuffix(c, " https://lab.test/reports/abc") {
+			t.Errorf("the smoke test asked for the report's page: %s", c)
+		}
+	}
+	if len(reads) != 3 {
+		t.Errorf("the report read from labd's JSON %d times, want after the upload, after the link was opened and after the deletion: %q", len(reads), curls)
+	}
 }
 
 // A smoke test that fails after its upload leaves no report on the lab: it
@@ -133,8 +149,8 @@ func TestTheSmokeTestConfirmsADeletionAsABrowserDoes(t *testing.T) {
 func TestAFailedSmokeTestDeletesItsReport(t *testing.T) {
 	const link = "https://lab.test/reports/abc/deletion?token=s3cret"
 	status, said, curls := smoke(t, "page-down")
-	if status == 0 || !strings.Contains(said, "FAIL: report page not reachable") {
-		t.Fatalf("the smoke test against a lab whose report page is down: exit %d\n%s", status, said)
+	if status == 0 || !strings.Contains(said, "FAIL: the report is not in labd's JSON") {
+		t.Fatalf("the smoke test against a lab whose report JSON is down: exit %d\n%s", status, said)
 	}
 	if sent := confirmations(curls); len(sent) != 1 || !strings.Contains(sent[0], "--data-urlencode token=s3cret") || !strings.Contains(sent[0], "-X POST https://lab.test/reports/abc/deletion ") {
 		t.Fatalf("the failed run sent these confirmations: %q\n%s", sent, said)
@@ -149,6 +165,18 @@ func TestAFailedSmokeTestDeletesItsReport(t *testing.T) {
 	}
 	if !strings.Contains(said, link) {
 		t.Errorf("the report is left on the lab and its deletion link is not said:\n%s", said)
+	}
+}
+
+// An answer at the report's JSON address that is not the uploaded report,
+// though it says 200, fails the smoke test, and the report is still deleted.
+func TestASmokeTestFailsWhenTheReportsJSONIsAnotherReport(t *testing.T) {
+	status, said, curls := smoke(t, "other-json")
+	if status == 0 || !strings.Contains(said, "FAIL: labd's JSON at https://lab.test/api/reports/abc is not the report uploaded") {
+		t.Fatalf("the smoke test against a lab whose report JSON is another report's: exit %d\n%s", status, said)
+	}
+	if sent := confirmations(curls); len(sent) != 1 || !strings.Contains(sent[0], "-X POST https://lab.test/reports/abc/deletion ") {
+		t.Errorf("the failed run sent these confirmations: %q\n%s", sent, said)
 	}
 }
 
