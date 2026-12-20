@@ -1545,6 +1545,10 @@ func (s *Server) hRevokeEnrollTokens(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"name": name, "revoked": n})
 }
 
+// afterLendActivated, when set, runs once a lend's Join command is activated
+// and before its Mac is signed in; tests change the sign-in and cut there.
+var afterLendActivated func()
+
 // hVolunteerGone answers the two routes of the retired ./volunteer.
 func (s *Server) hVolunteerGone(w http.ResponseWriter, r *http.Request) {
 	httpErr(w, http.StatusGone, "./volunteer is retired: sign in at %s and open Lend a Mac", s.publicBase(r))
@@ -1737,11 +1741,16 @@ func (s *Server) hEnroll(w http.ResponseWriter, r *http.Request) {
 	var macHandle *reports.MacHandle
 	var replacedHandle string
 	if grant != nil {
+		if afterLendActivated != nil {
+			afterLendActivated()
+		}
 		var serr error
 		macHandle, replacedHandle, serr = s.commitLendSignIn(d.ID, deviceKey, grant, machineID)
 		if serr != nil {
-			if rbErr := s.store.rollbackActivation(tokHash, keyHash, d.ID); rbErr != nil {
+			if spent, rbErr := s.store.rollbackActivation(tokHash, keyHash, d.ID); rbErr != nil {
 				s.log.Printf("enrolling %s: rollback activation after sign-in error (%v): %v", d.Name, serr, rbErr)
+			} else if spent {
+				s.lendTokensGone([]string{tokHash})
 			}
 			s.refusedEnrollment(w, d.Name, serr)
 			return
@@ -1899,7 +1908,12 @@ func (s *Server) hCheckin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := agentDev(r)
-	v.heartbeat(ci)
+	if !v.heartbeat(ci) {
+		// Its enrollment is ending: the agent keeps what it sent and tries
+		// again, so nothing is lost if the ending fails.
+		httpErr(w, http.StatusServiceUnavailable, "this Mac's enrollment is ending; try again")
+		return
+	}
 	// Long poll: hold the check-in until there is a command for this boot.
 	hold, _ := strconv.Atoi(r.URL.Query().Get("wait_ms"))
 	wait := min(time.Duration(hold)*time.Millisecond, s.cfg.Interval)
