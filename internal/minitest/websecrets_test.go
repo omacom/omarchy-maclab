@@ -416,8 +416,15 @@ func TestTheSetUpForTheWebKeepsASecondKeyAndReadsKeysAsLabdDoes(t *testing.T) {
 	next, _, _ := ed25519.GenerateKey(nil)
 	labdFile := m.path("var/lab/secrets/web-pass.pub")
 
-	for _, keys := range [][]ed25519.PublicKey{{web, next}, {next, web}} {
-		text := publicPEM(t, keys[0]) + publicPEM(t, keys[1])
+	for _, keys := range [][]ed25519.PublicKey{{web, next}, {next, web}, {web}} {
+		text := publicPEM(t, keys[0])
+		if len(keys) == 2 {
+			text += publicPEM(t, keys[1])
+		}
+		text = strings.ReplaceAll(text, "\n", "\r\n")
+		if len(keys) == 2 {
+			text = strings.ReplaceAll(text, "\r\n", "\n")
+		}
 		write(t, labdFile, text, 0o600)
 		if out := m.ok("setup", "--web"); !strings.Contains(out, "nothing to change") {
 			t.Errorf("a key file holding the web's key and another was changed:\n%s", out)
@@ -455,6 +462,14 @@ func TestTheSetUpForTheWebKeepsASecondKeyAndReadsKeysAsLabdDoes(t *testing.T) {
 	if out := m.refused("setup", "--web"); !strings.Contains(out, "holds no Ed25519 key in the form the web reads") {
 		t.Errorf("a key the web would not read was not refused:\n%s", out)
 	}
+	// A key whose inner length is not 32 bytes: the character after the
+	// prefix carries it.
+	bad := strings.Split(goodKey, "\n")
+	bad[1] = bad[1][:21] + "Q" + bad[1][22:]
+	write(t, key, strings.Join(bad, "\n"), 0o600)
+	if out := m.refused("setup", "--web"); !strings.Contains(out, "holds no Ed25519 key in the form the web reads") {
+		t.Errorf("a key of another inner length was not refused:\n%s", out)
+	}
 	write(t, key, goodKey, 0o600)
 	m.ok("setup", "--web")
 }
@@ -470,11 +485,12 @@ func TestSignInCopiesTheBytesAsTheyAreAndSaysWhenTheWebDidNotRestart(t *testing.
 		t.Fatalf("sign-in: exit %d\n%s", code, out)
 	}
 	write(t, m.path("var/lab/secrets/github-client-secret"), "fedcba9876543210fedcba9876543210fedcba98", 0o600)
+	write(t, m.path("var/lab/secrets/github-client-id"), "Ov23liAbCdEf\n\n", 0o600)
 	m.runsWeb()
 	write(t, filepath.Join(filepath.Dir(m.root), "state", "kickstart.fails"), "", 0o644)
 
 	out, code := m.answer("", "--web")
-	if code == 0 || !strings.Contains(out, "sudo launchctl kickstart -k system/"+webLabel+" restarts it") {
+	if code == 0 || !strings.Contains(out, "not restarted, so running with the copy each read before: "+webLabel+". sudo launchctl kickstart -k system/LABEL restarts each") {
 		t.Errorf("a web that did not restart: exit %d\n%s", code, out)
 	}
 	if read(t, m.path("var/lab-web/secrets/github-client-secret")) != read(t, m.path("var/lab/secrets/github-client-secret")) {

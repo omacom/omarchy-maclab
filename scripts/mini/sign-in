@@ -50,7 +50,7 @@ have() { [[ -s $dir/$1 ]]; }
 # for it. Each value is read as the lab account and checked for its shape
 # before it is written as the web's account; a value is never an argument.
 web_copy() {
-  local why name value had changed=0 label
+  local why name value had shaped changed=0 label
   if web_never; then
     (( ! only_web )) || fail "the mini is not set up for the web: sudo $here/setup --web sets it up. Nothing was changed"
     return 0
@@ -69,10 +69,12 @@ web_copy() {
     # copy is the same bytes as labd's.
     value="$(as_lab /bin/cat "$dir/$name" && printf x)" || fail "$LAB_OWNER could not read $dir/$name"
     value="${value%x}"
+    # Its shape is judged as labd reads it: space around it is no matter.
+    shaped="${value#"${value%%[![:space:]]*}"}" shaped="${shaped%"${shaped##*[![:space:]]}"}"
     if [[ $name == github-client-id ]]; then
-      [[ ${value%$'\n'} =~ $ID_SHAPE ]] || fail "$dir/$name holds no client id: run sudo $here/sign-in to give it one. Nothing more was copied"
+      [[ $shaped =~ $ID_SHAPE ]] || fail "$dir/$name holds no client id: run sudo $here/sign-in to give it one. Nothing more was copied"
     else
-      [[ ${value%$'\n'} =~ $SECRET_SHAPE ]] || fail "$dir/$name holds no client secret: run sudo $here/sign-in to give it one. Nothing more was copied"
+      [[ $shaped =~ $SECRET_SHAPE ]] || fail "$dir/$name holds no client secret: run sudo $here/sign-in to give it one. Nothing more was copied"
     fi
     had="$(web_read "$WEB_SECRETS/$name" 2>/dev/null && printf x || true)"
     if [[ $had == "${value}x" ]] && web_secret_ok "$WEB_SECRETS/$name"; then
@@ -83,20 +85,22 @@ web_copy() {
       changed=1
     fi
   done
-  value="" had=""
+  value="" had="" shaped=""
   (( changed )) || return 0
+  # Each running job is restarted, and any that was not is named at the
+  # end with the command that restarts it: a run again finds nothing to
+  # copy and restarts nothing.
   for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
     if loaded "$label"; then
       change "restart $label to read them" restart_web "$label"
     fi
   done
+  [[ -z $unrestarted ]] || fail "not restarted, so running with the copy each read before:$unrestarted. sudo launchctl kickstart -k system/LABEL restarts each"
 }
 
 # restart_web LABEL: that job of the web, started again to read its copy.
-restart_web() {
-  launchctl kickstart -k "system/$1" ||
-    fail "$1 was not restarted, and runs with the copy it read before: sudo launchctl kickstart -k system/$1 restarts it"
-}
+unrestarted=""
+restart_web() { launchctl kickstart -k "system/$1" || unrestarted+=" $1"; }
 
 if (( only_web )); then
   web_copy

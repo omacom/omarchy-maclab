@@ -537,10 +537,12 @@ web_secret_ok() {
 
 # spki_keys PEM: the base64 of each Ed25519 public key PEM holds, a line
 # each, when PEM is what labd reads (internal/webpass): one or two blocks
-# "PUBLIC KEY" in the SPKI form, and nothing else; nothing otherwise.
+# "PUBLIC KEY" in the SPKI form, and nothing else, a line ending in LF or
+# CR LF; nothing otherwise.
 spki_keys() {
   local line state=out keys="" n=0
   while IFS= read -r line; do
+    line="${line%$'\r'}"
     [[ -n ${line//[[:space:]]/} ]] || { [[ $state == out ]] && continue; keys=""; break; }
     case "$state:$line" in
       "out:-----BEGIN PUBLIC KEY-----") state=body ;;
@@ -559,8 +561,9 @@ spki_keys() {
 pkcs8_key() {
   local lines nl=$'\n' re
   lines="$(printf '%s\n' "$1" | awk 'NF')"
-  # 302e020100300506032b657004220420 and the 32-byte seed.
-  re="^-----BEGIN PRIVATE KEY-----${nl}MC4CAQAwBQYDK2VwBCIEI[A-Za-z0-9+/]{43}${nl}-----END PRIVATE KEY-----\$"
+  # 302e020100300506032b657004220420 and the 32-byte seed: the last byte of
+  # the prefix, 0x20, leaves its low bits to the character after "I".
+  re="^-----BEGIN PRIVATE KEY-----${nl}MC4CAQAwBQYDK2VwBCIEI[A-P][A-Za-z0-9+/]{42}${nl}-----END PRIVATE KEY-----\$"
   [[ $lines =~ $re ]]
 }
 
