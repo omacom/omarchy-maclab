@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -212,10 +213,68 @@ func (st *store) lendCapOf(accountID int64) (int, error) {
 	return int(n.Int64), err
 }
 
-func (st *store) setLendCap(accountID int64, macs int) error {
-	_, err := st.db.Exec(`UPDATE people SET lend_cap = ? WHERE account_id = ?`, macs, accountID)
-	return err
+// setLendCap raises the person's cap to macs, never lowers it: of two
+// raises at once, the higher stands. It says whether it raised it.
+func (st *store) setLendCap(accountID int64, macs int) (bool, error) {
+	res, err := st.db.Exec(`UPDATE people SET lend_cap = ? WHERE account_id = ? AND COALESCE(lend_cap, 0) < ?`, macs, accountID, macs)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }
+
+// macsLentIn is how many Macs accountID lends as q has them: every enrolled
+// Mac of theirs but those that left.
+func macsLentIn(q rowQuerier, accountID int64) (int, error) {
+	var n int
+	err := q.QueryRow(`SELECT count(*) FROM devices
+		WHERE json_extract(data, '$.volunteer_id') = ?
+		  AND COALESCE(json_extract(data, '$.state'), '') != ?`, accountID, string(api.StateLeft)).Scan(&n)
+	return n, err
+}
+
+// lendCapIn is accountID's cap as q has it, 0 for none: an Admin or a
+// Maintainer has none.
+func lendCapIn(q rowQuerier, accountID int64, admins []int64) (int, error) {
+	if slices.Contains(admins, accountID) {
+		return 0, nil
+	}
+	var maintainer bool
+	var raised sql.NullInt64
+	switch err := q.QueryRow(`SELECT maintainer, lend_cap FROM people WHERE account_id = ?`, accountID).Scan(&maintainer, &raised); {
+	case errors.Is(err, sql.ErrNoRows):
+		return lendCap, nil
+	case err != nil:
+		return 0, err
+	case maintainer:
+		return 0, nil
+	}
+	return max(lendCap, int(raised.Int64)), nil
+}
+
+// atCap refuses accountID one more Mac when the Macs they lend, as q has
+// them, reach their cap.
+func atCap(q rowQuerier, accountID int64, admins []int64) error {
+	most, err := lendCapIn(q, accountID, admins)
+	if err != nil || most == 0 {
+		return err
+	}
+	lent, err := macsLentIn(q, accountID)
+	if err != nil {
+		return err
+	}
+	if lent >= most {
+		return capReached{&refusal{http.StatusConflict, fmt.Sprintf("You lend %d Macs, which is your cap. One has to Leave first, or a Maintainer raises your cap.", lent)}}
+	}
+	return nil
+}
+
+// capReached is the store's refusal of one more Mac at the cap: the lend
+// session it ends is refused with it, whatever the page counted before.
+type capReached struct{ *refusal }
+
+func (c capReached) Unwrap() error { return c.refusal }
 
 // joinCommand is a Join command as the lab keeps it: never its raw token.
 type joinCommand struct {
@@ -355,11 +414,19 @@ func (st *store) addJoinCommand(hash string, req api.EnrollTokenRequest, madeBy 
 // request was let in either finds the command and sweeps it, or comes first
 // and the command is not stored (errAskerCut).
 func (st *store) addJoinCommandAsked(hash string, req api.EnrollTokenRequest, madeBy int64, by asker, now, exp time.Time) (cancelled *joinCommand, err error) {
-	cancelled, _, err = st.addJoinCommandAndGrant(hash, req, madeBy, by, func() time.Time { return now }, time.Time{}, exp, nil)
+	cancelled, _, err = st.addJoinCommandAndGrant(hash, req, madeBy, by, func() time.Time { return now }, time.Time{}, exp, nil, nil)
 	return cancelled, err
 }
 
-func (st *store) addJoinCommandAndGrant(hash string, req api.EnrollTokenRequest, madeBy int64, by asker, nowFn func() time.Time, deadline, exp time.Time, grant *lendGrant) (cancelled *joinCommand, finalExp time.Time, err error) {
+// addJoinCommandAndGrant is addJoinCommandAsked for a lend: with its
+// grant, saved by deadline. A name a Mac in the lab has is errMacNamed, as
+// the store has it: a Mac enrolling now is in the fleet only after.
+//
+// With capped (the lab's Admins), a Volunteer's command is refused when the
+// Macs they lend reach their cap, both as this transaction has them, as
+// enrollment's activateAndSave counts them: a Mac enrolling meanwhile and a
+// cap changed meanwhile are counted.
+func (st *store) addJoinCommandAndGrant(hash string, req api.EnrollTokenRequest, madeBy int64, by asker, nowFn func() time.Time, deadline, exp time.Time, grant *lendGrant, capped []int64) (cancelled *joinCommand, finalExp time.Time, err error) {
 	if beforeJoinCommandStored != nil {
 		beforeJoinCommandStored()
 	}
@@ -402,6 +469,11 @@ func (st *store) addJoinCommandAndGrant(hash string, req api.EnrollTokenRequest,
 		if _, err := tx.Exec(dropUnusedOf, req.VolunteerID); err != nil {
 			return nil, time.Time{}, err
 		}
+		if capped != nil {
+			if err := atCap(tx, req.VolunteerID, capped); err != nil {
+				return nil, time.Time{}, err
+			}
+		}
 	}
 	var held int
 	if err := tx.QueryRow(`SELECT count(*) FROM tokens t LEFT JOIN join_commands j ON j.token_hash = t.token_hash
@@ -412,16 +484,14 @@ func (st *store) addJoinCommandAndGrant(hash string, req api.EnrollTokenRequest,
 	if held > 0 {
 		return nil, time.Time{}, errNameHeld
 	}
-	if req.VolunteerID != 0 {
-		// A Mac of that name enrolled since the name was checked: its first
-		// check-in would spend this command with its own (spendTokens).
-		var taken bool
-		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM devices WHERE name = ?)`, req.Name).Scan(&taken); err != nil {
-			return nil, time.Time{}, err
-		}
-		if taken {
-			return nil, time.Time{}, errMacNamed
-		}
+	// A Mac of that name enrolled since the name was checked: its first
+	// check-in would spend this command with its own (spendTokens).
+	var taken bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM devices WHERE name = ?)`, req.Name).Scan(&taken); err != nil {
+		return nil, time.Time{}, err
+	}
+	if taken {
+		return nil, time.Time{}, errMacNamed
 	}
 	if _, err := tx.Exec(`INSERT INTO tokens(token_hash,name,label,model,volunteer,requester,volunteer_name,contact,volunteer_login,expires)
 		VALUES(?,?,?,?,?,'','','','',?)`, hash, req.Name, req.Label, req.Model, req.Volunteer, exp.Unix()); err != nil {
@@ -697,8 +767,15 @@ func (s *Server) raiseCap(r *http.Request, k knownPerson, macs int) error {
 	if macs <= had.Cap || macs > lendCapMost {
 		return refuse(http.StatusUnprocessableEntity, "@%s's cap is %d Macs: raise it to a number from %d to %d.", k.Handle, had.Cap, had.Cap+1, lendCapMost)
 	}
-	if err := s.store.setLendCap(k.AccountID, macs); err != nil {
+	if raised, err := s.store.setLendCap(k.AccountID, macs); err != nil {
 		return err
+	} else if !raised {
+		if _, err := s.store.lendCapOf(k.AccountID); errors.Is(err, sql.ErrNoRows) {
+			return refuse(http.StatusNotFound, "@%s is not known to the lab any more: nothing was changed.", k.Handle)
+		} else if err != nil {
+			return err
+		}
+		return refuse(http.StatusConflict, "@%s's cap was raised to %d Macs or more meanwhile: nothing was changed.", k.Handle, macs)
 	}
 	s.labGroup.CapRaised(PersonOf(r).Handle, macs)
 	return s.record(r, fmt.Sprintf("raised the cap to %d Macs for", macs), &k.Person)
@@ -716,7 +793,7 @@ func macName(raw string) (string, error) {
 // suggestedNameFor is the name the lab suggests for a Mac of this model: for
 // an uncatalogued Apple board fallback, the board id itself; otherwise the
 // model name, numbered on a clash.
-func (s *Server) suggestedNameFor(model lendModel) string {
+func (s *Server) suggestedNameFor(model lendModel) (string, error) {
 	base := strings.Trim(reNameRun.ReplaceAllString(strings.ReplaceAll(strings.ToLower(model.Name), "-inch", ""), "-"), "-")
 	if isFallbackBoardModel(model.ID) {
 		base = model.ID
@@ -730,21 +807,21 @@ func (s *Server) suggestedNameFor(model lendModel) string {
 			number = fmt.Sprintf("-%d", i)
 		}
 		name := strings.TrimRight(base[:min(len(base), 31-len(number))], "-") + number
-		if s.nameFree(name) {
-			return name
+		if free, err := s.nameFree(name); err != nil || free {
+			return name, err
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // nameFree is whether no Mac's record and no unused Join command has the
 // name.
-func (s *Server) nameFree(name string) bool {
+func (s *Server) nameFree(name string) (bool, error) {
 	if s.dev(name) != nil {
-		return false
+		return false, nil
 	}
 	n, err := s.store.unusedTokensFor(name, s.now())
-	return err == nil && n == 0
+	return err == nil && n == 0, err
 }
 
 // makeLendToken mints the short-lived one-time enrollment token and persists
@@ -761,7 +838,9 @@ func (s *Server) makeLendToken(r *http.Request, model lendModel, rawName string,
 	s.expireJoinCommands()
 	name = strings.TrimSpace(rawName)
 	if name == "" {
-		if name = s.suggestedNameFor(model); name == "" {
+		if name, err = s.suggestedNameFor(model); err != nil {
+			return "", "", "", time.Time{}, err
+		} else if name == "" {
 			return "", "", "", time.Time{}, refuse(http.StatusConflict, "Every name the lab would suggest is taken: type one.")
 		}
 	} else {
@@ -788,7 +867,7 @@ func (s *Server) makeLendToken(r *http.Request, model lendModel, rawName string,
 	}
 	token = "enr_" + randHex(16)
 	tokHash := hashSecret(token)
-	cancelled, exp, err := s.store.addJoinCommandAndGrant(tokHash, req, p.AccountID, s.askerOf(r), s.now, deadline, time.Time{}, grant)
+	cancelled, exp, err := s.store.addJoinCommandAndGrant(tokHash, req, p.AccountID, s.askerOf(r), s.now, deadline, time.Time{}, grant, append([]int64{}, s.cfg.Admins...))
 	if errors.Is(err, errNameHeld) {
 		return "", "", "", time.Time{}, refuse(http.StatusConflict, "A Join command for a Mac called %s is waiting already: names are unique.", name)
 	} else if errors.Is(err, errMacNamed) {
@@ -908,6 +987,8 @@ func (s *Server) mayEnroll(t *tokenState) error {
 		}
 		p, err := s.person(t.VolunteerID)
 		switch {
+		case err != nil && !errors.Is(err, sql.ErrNoRows):
+			return err
 		case err != nil:
 			return refuse(http.StatusForbidden, "The person who made this Join command is not known to the lab any more.")
 		case p.Blocked:
@@ -923,7 +1004,11 @@ func (s *Server) mayEnroll(t *tokenState) error {
 			return refuse(http.StatusConflict, "Cap reached: you lend %d Macs, which is your cap. One has to Leave first, or a Maintainer raises your cap.", len(l.Macs))
 		}
 	} else if t.MadeBy != 0 {
-		if p, err := s.person(t.MadeBy); err != nil || p.Blocked || !p.isMaintainer() {
+		p, err := s.person(t.MadeBy)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err != nil || p.Blocked || !p.isMaintainer() {
 			return refuse(http.StatusForbidden, "The person who made this Join command is no longer a Maintainer.")
 		}
 	}

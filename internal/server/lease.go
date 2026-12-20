@@ -700,7 +700,8 @@ func (s *Server) cutSessions(mac string, l *api.Lease) {
 // on the Mac now. why is said on each job, and a queued one says how to run
 // it again.
 func (s *Server) cutHolder(v *dev, l *api.Lease, why string, running bool) {
-	name := v.snapshot().Name
+	d := v.snapshot()
+	name := d.Name
 	s.cutSessions(name, l)
 	jobs, err := s.store.jobs(name, 1000, true)
 	if err != nil {
@@ -708,8 +709,8 @@ func (s *Server) cutHolder(v *dev, l *api.Lease, why string, running bool) {
 		return
 	}
 	for _, j := range jobs {
-		if !leaseCovers(l, ownerOf(j)) {
-			continue
+		if !leaseCovers(l, ownerOf(j)) || (j.DeviceID != "" && j.DeviceID != d.ID) {
+			continue // not the holder's, or the name is another Mac's now
 		}
 		switch {
 		case v.snapshot().ActiveJob != j.ID:

@@ -660,6 +660,7 @@ type fakeLabd struct {
 	stopped atomic.Bool // lab-agent.service was stopped
 	early   bool        // a call came before that
 	old     bool        // an older labd, which takes an undo for a leave
+	refuses bool        // labd refuses the undo: the Mac's Volunteer is at their cap
 }
 
 func newFakeLabd(t *testing.T) *fakeLabd {
@@ -675,6 +676,10 @@ func newFakeLabd(t *testing.T) *fakeLabd {
 		f.reqs, f.auth = append(f.reqs, req), append(f.auth, r.Header.Get("Authorization"))
 		f.early = !f.stopped.Load()
 		f.mu.Unlock()
+		if req.Undo && f.refuses {
+			http.Error(w, "m1air cannot come back: its Volunteer's other Macs and Join commands reach their cap of 5", http.StatusConflict)
+			return
+		}
 		json.NewEncoder(w).Encode(api.LeaveResponse{Name: "m1air", Canceled: req.Jobs, Back: req.Undo && !f.old})
 	}))
 	t.Cleanup(f.srv.Close)
@@ -887,6 +892,31 @@ func TestUninstallTakesBackItsLeave(t *testing.T) {
 			}
 			m.kept(t, ConfigPath, workDir)
 		})
+	}
+}
+
+// A leave labd refuses to take back stays: uninstall says why, and names no
+// lab reset, which no one may run on a Volunteer's Mac.
+func TestUninstallSaysWhyLabdKeepsTheLeave(t *testing.T) {
+	f := newFakeLabd(t)
+	f.refuses = true
+	m := labMacFor(t, f.srv.URL, &f.stopped)
+	record := m.u.cmd
+	m.u.cmd = func(name string, args ...string) error {
+		if err := record(name, args...); err != nil {
+			return err
+		}
+		if strings.Join(args, " ") == "disable --now lab-agent.service" {
+			return errors.New("exit status 1: Failed")
+		}
+		return nil
+	}
+	if err := m.u.uninstall(); err == nil {
+		t.Fatal("uninstall went on with the agent running")
+	}
+	out := strings.Join(m.out, "\n")
+	if !strings.Contains(out, "keeps m1air out of the lab") || strings.Contains(out, "lab reset") {
+		t.Errorf("said:\n%s", out)
 	}
 }
 
