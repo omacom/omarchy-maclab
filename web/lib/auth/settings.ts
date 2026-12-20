@@ -21,9 +21,6 @@ export function signInOn(): boolean {
 // own, so that they never meet the root build's or labd's.
 export const cookiePrefix = () => (basePath === "/next" ? "lab-next" : "lab");
 
-// The request header proxy.ts names the page asked for in.
-export const pageHeader = "x-lab-page";
-
 // Where Better Auth's routes are, under the build's base path.
 export const authPath = () => `${basePath}/auth`;
 

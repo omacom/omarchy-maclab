@@ -209,6 +209,15 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
     test("a first sign-in returns to the page it came from, with no role; signing out ends the session", async (t) => {
       if (!browser) t.skip();
       const page = await newBrowser();
+      // The header stays as the browser moves between pages; its link
+      // follows the page.
+      await page.goto(at("/status?from=header"));
+      const link = page.locator("header").getByRole("link", { name: "Sign in", exact: true });
+      expect(await link.getAttribute("href")).toBe(`${base}/sign-in?return=${encodeURIComponent("/status?from=header")}`);
+      await page.locator("header").getByRole("link", { name: "Omarchy Mac Lab" }).click();
+      await page.waitForURL((url) => url.pathname === (base || "/"));
+      await expect.poll(() => link.getAttribute("href")).toBe(`${base}/sign-in?return=${encodeURIComponent("/")}`);
+
       await signIn(page, grace);
       const back = new URL(page.url());
       expect(`${back.pathname}${back.search}`).toBe(`${base}/status?from=header`);
@@ -310,6 +319,8 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       // The next request signs the browser out.
       await page.goto(at("/status"));
       expect(await header(page)).not.toMatch(/@bob/);
+      expect(await header(page)).not.toMatch(/Sign out/);
+      expect(await header(page)).toMatch(/Sign in/);
 
       const had = sessionsOf(bob.account).map((s) => s.id);
       const again = await newBrowser();
@@ -337,43 +348,57 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
 
       const ended = Date.now();
       await asAdmin("end-all-access", grace.account);
+      // At the next request: the browser is signed out.
       await one.goto(at("/status"));
       expect(await header(one)).not.toMatch(/@grace/);
+      // Within a minute the poll has deleted the session of the browser that
+      // made no request. That poll has just run: the next is 30 s away.
+      await vi.waitFor(() => expect(sessionsOf(grace.account)).toEqual([]), { timeout: minute, interval: 250 });
+      const polled = Date.now();
+      expect(polled - ended).toBeLessThan(minute);
+      await two.goto(at("/status"));
+      expect(await header(two)).not.toMatch(/@grace/);
 
-      // Forgotten, and signing in again before the web's next poll: the sign-in
-      // brings the cut, and the old account is erased first.
+      // Forgotten, and signing in again with no poll between: the sign-in
+      // brings the cut, and the old account is erased before the new one is
+      // made.
       await asAdmin("forget", hedy.account);
       const back = await newBrowser();
       await signIn(back, hedy);
+      expect(Date.now() - polled).toBeLessThan(25_000);
       expect(await header(back)).toMatch(/@hedy · Signed in, no role/);
       const newHedy = userOf(hedy.account);
       expect(newHedy?.id).not.toBe(oldHedy?.id);
       expect(rows("user").filter((u) => u.id === oldHedy?.id)).toEqual([]);
 
-      // Within a minute the poll has deleted grace's other sessions; hedy's
-      // new account and session survive it.
-      await vi.waitFor(() => expect(sessionsOf(grace.account)).toEqual([]), { timeout: minute, interval: 1000 });
-      expect(Date.now() - ended).toBeLessThan(minute);
-      await two.goto(at("/status"));
-      expect(await header(two)).not.toMatch(/@grace/);
+      // Forgotten, with the poll first: the account is gone from the store
+      // within a minute. That poll came after hedy's sign-in, and her new
+      // account and session survive it.
+      const forgotten = Date.now();
+      const oldGrace = userOf(grace.account);
+      expect(oldGrace).toBeDefined();
+      await asAdmin("forget", grace.account);
+      await vi.waitFor(() => expect(userOf(grace.account)).toBeUndefined(), { timeout: minute, interval: 250 });
+      expect(Date.now() - forgotten).toBeLessThan(minute);
+      expect(rows("user").filter((u) => u.id === oldGrace?.id)).toEqual([]);
       expect(userOf(hedy.account)?.id).toBe(newHedy?.id);
       expect(sessionsOf(hedy.account)).toHaveLength(1);
       await back.goto(at("/status"));
       expect(await header(back)).toMatch(/@hedy/);
 
-      // Forgotten with the poll first: the account is gone from the store
-      // within a minute, and signing in again makes a new person.
-      const forgotten = Date.now();
-      const oldGrace = userOf(grace.account);
-      expect(oldGrace).toBeDefined();
-      await asAdmin("forget", grace.account);
-      await vi.waitFor(() => expect(userOf(grace.account)).toBeUndefined(), { timeout: minute, interval: 1000 });
-      expect(Date.now() - forgotten).toBeLessThan(minute);
-      expect(rows("user").filter((u) => u.id === oldGrace?.id)).toEqual([]);
+      // Signing in again makes a new person, and the poll after the sign-in
+      // (the one that ends hedy's access) leaves the new account and session.
       const after = await newBrowser();
       await signIn(after, grace);
       expect(await header(after)).toMatch(/@grace · Signed in, no role/);
-      expect(userOf(grace.account)?.id).not.toBe(oldGrace?.id);
+      const newGrace = userOf(grace.account);
+      expect(newGrace?.id).not.toBe(oldGrace?.id);
+      await asAdmin("end-all-access", hedy.account);
+      await vi.waitFor(() => expect(sessionsOf(hedy.account)).toEqual([]), { timeout: minute, interval: 250 });
+      expect(userOf(grace.account)?.id).toBe(newGrace?.id);
+      expect(sessionsOf(grace.account)).toHaveLength(1);
+      await after.goto(at("/status"));
+      expect(await header(after)).toMatch(/@grace/);
     });
 
     test("with the store's file deleted, the web starts with an empty one and sign-in works", async (t) => {

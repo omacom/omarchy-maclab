@@ -73,12 +73,23 @@ test("a page's answer moves the session's end on once a day; a session left 30 d
   expect(kept(await page())).not.toMatch(/=[^;]+\./);
 });
 
-test("the Docs address's answers never carry the cookie", async () => {
+test("the Docs address's answers never carry the cookie, where the Lab address's would", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const { auth } = await import("./auth");
   const { proxy } = await import("@/proxy");
-  const answer = await proxy(
-    new NextRequest("https://docs.omarchy-mac.org/", {
-      headers: { host: "docs.omarchy-mac.org", cookie: "__Secure-lab.session_token=x.y" },
-    }),
+  const ctx = await (await auth()).$context;
+  const user = await ctx.internalAdapter.createUser(
+    { name: "grace", email: "1002@github.invalid", emailVerified: false },
+    { method: "oauth", oauth: { providerId: "github" } },
   );
-  expect(answer.headers.getSetCookie()).toEqual([]);
+  await ctx.internalAdapter.linkAccount({ userId: user.id, providerId: "github", accountId: "1002" });
+  const made = await ctx.internalAdapter.createSession(user.id);
+  const mac = createHmac("sha256", ctx.secret).update(made.token).digest("base64");
+  const cookie = `${ctx.authCookies.sessionToken.name}=${encodeURIComponent(`${made.token}.${mac}`)}`;
+  // Due for its daily move on.
+  vi.setSystemTime(Date.now() + 2 * day);
+  const at = (host: string) =>
+    proxy(new NextRequest(`https://${host}/`, { headers: { host, cookie } })).then((a) => a.headers.getSetCookie());
+  expect(await at("docs.omarchy-mac.org")).toEqual([]);
+  expect(kept(await at("lab.omarchy-mac.org"))).toBeDefined();
 });

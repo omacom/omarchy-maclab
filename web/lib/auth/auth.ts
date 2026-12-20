@@ -105,12 +105,17 @@ export async function migrate(db: DatabaseSync, secret: string) {
 // Better Auth over the store at path, its tables brought up to date.
 export async function startAuth(path: string, secret: string): Promise<Auth> {
   const db = openStore(path);
-  await migrate(db, secret);
-  const made = make(db, secret);
-  // Better Auth sets itself up in the background: a failure there is this
-  // start's failure, not a later request's.
-  await made.$context;
-  return made;
+  try {
+    await migrate(db, secret);
+    const made = make(db, secret);
+    // Better Auth sets itself up in the background: a failure there is this
+    // start's failure, not a later request's.
+    await made.$context;
+    return made;
+  } catch (err) {
+    db.close();
+    throw err;
+  }
 }
 
 // The web's one instance, made the first time it is asked for, and kept

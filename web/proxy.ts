@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
-import { github, pageHeader, signInOn } from "@/lib/auth/settings";
+import { github, signInOn } from "@/lib/auth/settings";
 import { contentSecurityPolicy } from "@/lib/csp";
 import { docsPath, onDocsAddress } from "@/lib/docs/address";
 import { relayPrefix } from "@/lib/labd/relay-prefix";
@@ -55,9 +55,6 @@ export async function proxy(request: NextRequest) {
 
   const headers = new Headers(request.headers);
   headers.set("Content-Security-Policy", policy);
-  // The page asked for, below the base path, for the header's sign-in link to
-  // come back to. Never what the browser sent under that name.
-  headers.set(pageHeader, `${request.nextUrl.pathname}${request.nextUrl.search}`);
   // The Docs address shows the docs pages at its root, and nothing else.
   const docs = onDocsAddress(request.headers.get("host")) ? docsPath(request.nextUrl.pathname) : undefined;
   const response =
