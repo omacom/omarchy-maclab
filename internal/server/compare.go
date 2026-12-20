@@ -807,7 +807,14 @@ func (s *Server) hCompareDone(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		j = &api.Job{ID: id}
 	}
-	if s.may(actorFor(p), s.dev(j.Spec.Device), toPressDone(j)) != nil {
+	v := s.dev(j.Spec.Device)
+	if s.may(actorFor(p), v, toPressDone(j)) != nil {
+		httpErr(w, http.StatusNotFound, "no job %s", id)
+		return
+	}
+	// A job its caller does not see is not found, but while it waits for
+	// the Mac's Volunteer.
+	if !s.seesJobAs(p, j) && !s.waitsForHands(id) {
 		httpErr(w, http.StatusNotFound, "no job %s", id)
 		return
 	}
@@ -816,6 +823,14 @@ func (s *Server) hCompareDone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, compareHandsDone{Hands: "done", Job: r.PathValue("id")})
+}
+
+// waitsForHands is whether the job id waits for a person now.
+func (s *Server) waitsForHands(id string) bool {
+	h := s.hands()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.m[id] != nil
 }
 
 // handsWaiting is the Compare on v waiting for a person now, or "".

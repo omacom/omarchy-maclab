@@ -187,7 +187,19 @@ func TestTheLendingVolunteerPressesDoneThroughJSON(t *testing.T) {
 	if got := <-ch; got != "linus" {
 		t.Errorf("Done was pressed by %q", got)
 	}
+	hands := pl.s.hands()
+	hands.mu.Lock()
+	delete(hands.m, "c-hands")
+	hands.mu.Unlock()
 	wantSaid(t, "a Maintainer, on a job nothing waits for", pl.asJSON(maintainerID, "POST", "/api/compares/c-none/done", nil), "409 job c-none is not waiting for a person")
+	// Nothing waits now: the unpublished Compare is a Maintainer's alone,
+	// and not found to the Volunteer, as an unknown job is.
+	wantSaid(t, "the lending Volunteer, nothing waiting", pl.asJSON(linusID, "POST", "/api/compares/c-hands/done", nil), "404 no job c-hands")
+	wantSaid(t, "a Maintainer, nothing waiting", pl.asJSON(maintainerID, "POST", "/api/compares/c-hands/done", nil), "409 job c-hands is not waiting for a person")
+	var mine myMacs
+	if got := pl.asJSON(linusID, "GET", "/api/my-macs", nil); got.status != http.StatusOK || json.Unmarshal([]byte(got.body), &mine) != nil || len(mine.Cards) != 1 || len(mine.Cards[0].Jobs) != 0 {
+		t.Errorf("the card lists an unpublished Compare: %s", got.said())
+	}
 	wantSaid(t, "an M team member", pl.asJSON(graceID, "POST", "/api/compares/c-hands/done", nil), "404 no job c-hands")
 }
 

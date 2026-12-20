@@ -322,7 +322,8 @@ func (s *Server) macCard(v *dev, p Person) macCard {
 		if j.DeviceID == "" || j.DeviceID != d.ID {
 			continue
 		}
-		if len(c.Jobs) < cardJobsShown {
+		// An unpublished Compare is a Maintainer's alone.
+		if len(c.Jobs) < cardJobsShown && s.seesJobAs(p, j) {
 			job := macJobRow{ID: j.ID, What: jobWhat(j), By: j.Maintainer, When: whenDay(j.Created)}
 			job.State, job.StateClass = jobState(j)
 			c.Jobs = append(c.Jobs, job)
