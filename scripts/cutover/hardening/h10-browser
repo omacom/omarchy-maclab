@@ -13,6 +13,13 @@
 # /api/themes and what was under it answer as gone. Opening a report's
 # deletion link shows a confirmation and deletes nothing.
 #
+# The cross-site write the gate must show refused is one to the lab's web:
+# a signed-in person's post from another site's page, and the return
+# address after the web's own sign-in. Both are the web's, which signs
+# nobody in until slice #144 lands: until then the test ends as "waits"
+# once the rest has passed. Locally labd's own pages and browser sign-in
+# are off, as after the switch: labd's own forms and sign-in are not asked.
+#
 # Through the Lab address the script acts as the owner's browser with the
 # session cookie typed at a prompt that shows nothing; the sign-in through
 # GitHub is the owner's, by hand, and the deletion link is typed at a
@@ -26,6 +33,9 @@ usage() { sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2;
 hd_options "$@"
 no_rest
 ELSEWHERE="https://elsewhere.example"
+# A cross-site post to the lab's web, and the return address after its
+# sign-in, are refused by the web's sign-in, not landed yet.
+WAITS_FOR="#144 (Sign in with GitHub through the web)"
 
 if [[ $MODE == dry ]]; then
   cat <<PLAN
@@ -40,44 +50,44 @@ $ME: dry run. Through $ADDRESS, as the owner's browser (the session cookie typed
      expects: 404 each
   5. open a report's deletion link (typed at a hidden prompt), then the report's page
      expects: a confirmation page (no-store, no referrer) with a form; the report still there
-  6. write docs/acceptance/$(today)-hardening-10.md and its line in docs/acceptance/$RESULTS_NAME
+  6. a signed-in post to the lab's web from a page at $ELSEWHERE, and the web's sign-in asked to return there
+     expects: refused; it waits for slice $WAITS_FOR, and the test ends as waits
+  7. write docs/acceptance/$(today)-hardening-10.md and its line in docs/acceptance/$RESULTS_NAME
+Locally labd's own pages and browser sign-in are off, as after the switch: steps 1 and 3 are labd's own and are not asked.
 Nothing was sent.
 PLAN
   exit 0
 fi
 
 begin 10 "cross-site writes, the return address, /api/themes, the deletion link"
-owner_session
+if ! playing; then
+  WEB_CHECK="a cross-site write and the return address after sign-in"
+  owner_session
+fi
 : > "$WORK/out.session"
 
-# A cross-site write, signed in and signed out.
-tokens() { "$PROBE" page --session "$OWNER_SESSION" --find '(h10-[0-9a-f]+)' /me > "$WORK/tokens.out" 2>&1; grep -c '^found=' "$WORK/tokens.out" || true; }
-before="$(tokens)"
-tag="h10-$(nonce)"
-form cross --session "$OWNER_SESSION" --origin "$ELSEWHERE" /me/tokens "name=$tag" period=30
-answered cross 403 "refused: a page from $ELSEWHERE" || give_up "a signed-in form from $ELSEWHERE: $(status_of cross) $(said_of cross)"
-rec "a signed-in browser's form from a page at $ELSEWHERE: 403, $(said_of cross)"
-form fetch-site --session "$OWNER_SESSION" --no-origin --fetch-site cross-site /me/tokens "name=$tag" period=30
-answered fetch-site 403 "refused: a cross-site page" || give_up "a signed-in form saying Sec-Fetch-Site: cross-site: $(status_of fetch-site) $(said_of fetch-site)"
-rec "the same with no Origin and Sec-Fetch-Site: cross-site: 403"
-[[ "$(tokens)" == "$before" ]] || give_up "a refused cross-site form made a Lab token all the same"
-rec "no Lab token was made by either"
+# A cross-site write to labd, signed in through the Lab address until the
+# switch (locally labd has no form of its own), and signed out.
+if ! playing; then
+  tokens() { "$PROBE" page --session "$OWNER_SESSION" --find '(h10-[0-9a-f]+)' /me > "$WORK/tokens.out" 2>&1; grep -c '^found=' "$WORK/tokens.out" || true; }
+  before="$(tokens)"
+  tag="h10-$(nonce)"
+  form cross --session "$OWNER_SESSION" --origin "$ELSEWHERE" /me/tokens "name=$tag" period=30
+  answered cross 403 "refused: a page from $ELSEWHERE" || give_up "a signed-in form from $ELSEWHERE: $(status_of cross) $(said_of cross)"
+  rec "a signed-in browser's form from a page at $ELSEWHERE: 403, $(said_of cross)"
+  form fetch-site --session "$OWNER_SESSION" --no-origin --fetch-site cross-site /me/tokens "name=$tag" period=30
+  answered fetch-site 403 "refused: a cross-site page" || give_up "a signed-in form saying Sec-Fetch-Site: cross-site: $(status_of fetch-site) $(said_of fetch-site)"
+  rec "the same with no Origin and Sec-Fetch-Site: cross-site: 403"
+  [[ "$(tokens)" == "$before" ]] || give_up "a refused cross-site form made a Lab token all the same"
+  rec "no Lab token was made by either"
+fi
 ask out-upload --session "$WORK/out.session" --header "Origin: $ELSEWHERE" --json '{}' POST /api/v1/reports
 answered out-upload 403 "refused: a page from $ELSEWHERE asked labd" || give_up "a signed-out upload from $ELSEWHERE: $(status_of out-upload) $(said_of out-upload)"
 rec "a signed-out browser's upload from a page at $ELSEWHERE: 403, $(said_of out-upload)"
 
-# The return address after sign-in.
-if playing; then
-  for back in "$ELSEWHERE/" "//elsewhere.example/" '/\elsewhere.example/' "/%2F%2Felsewhere.example/" "javascript:alert(1)"; do
-    "$PROBE" sign-in --session "$WORK/back.session" --as "$OWNER_ID" --return "$back" > "$WORK/back.out" 2>&1 || give_up "sign-in asked to return to $back: $(plain "$WORK/back.out")"
-    landed="$(sed -n 's/^landed=//p' "$WORK/back.out")"
-    [[ $landed == "$ADDRESS/" ]] || give_up "sign-in asked to return to $back landed on $landed"
-    rec "sign-in asked to return to $back landed on the home page"
-  done
-  "$PROBE" sign-in --session "$WORK/back.session" --as "$OWNER_ID" --return "/macs?x=1" > "$WORK/back.out" 2>&1
-  [[ "$(sed -n 's/^landed=//p' "$WORK/back.out")" == "$ADDRESS/macs?x=1" ]] || give_up "sign-in asked to return to /macs?x=1 did not land there: $(plain "$WORK/back.out")"
-  rec "and asked to return to the lab's own /macs?x=1, it landed there"
-else
+# The return address after labd's own sign-in, through the Lab address
+# until the switch. Locally labd signs no browser in.
+if ! playing; then
   hands "In a private window of your browser, open $ADDRESS/sign-in?return=$ELSEWHERE/ and sign in with GitHub"
   confirm "Did you land on the lab's own home page ($ADDRESS/), and not at $ELSEWHERE?" || give_up "after sign-in the browser was sent outside the lab"
   rec "sign-in asked to return to $ELSEWHERE/ landed on the home page (the owner saw it)"
@@ -128,7 +138,11 @@ grep -qi '^cache-control:.*no-store' "$WORK/deletion.headers" || give_up "the de
 grep -qi '^referrer-policy: *no-referrer' "$WORK/deletion.headers" || give_up "the deletion page sends a referrer"
 grep -qiE '<form[^>]*method="post"' "$WORK/deletion.html" || give_up "the deletion page has no form to confirm with"
 rec "opening the deletion link: 200, no-store, no referrer, a confirmation form"
+if playing; then
+  # labd serves no page of its own: the report as its JSON has it.
+  report_url="${report_url%/reports/*}/api/reports/${report_url##*/reports/}"
+fi
 code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "$report_url")" || code=000
-[[ $code == 200 ]] || give_up "after the deletion link was opened, the report's page answers $code: it was deleted"
-rec "the report's page still answers 200: opening the link deleted nothing"
-passed
+[[ $code == 200 ]] || give_up "after the deletion link was opened, the report answers $code: it was deleted"
+rec "the report still answers 200: opening the link deleted nothing"
+waits_for "$WAITS_FOR" "a signed-in post to the lab's web from a page at $ELSEWHERE, and the return address after the web's sign-in, are the web's to refuse: it signs nobody in yet"

@@ -50,6 +50,13 @@ fi
 # External volunteer, no role), or nothing when People has no row for them.
 # It fails when People does not open.
 kind_of() {
+  if playing; then
+    ask kind --session "$OWNER_SESSION" --find "(?i)\"handle\":\"$1\",\"kind\":\"([^\"]*)\"" GET /api/people
+    rm -f "$WORK/kind.body"
+    grep -qx 'status=200' "$WORK/kind.out" || return 1
+    found_of kind
+    return 0
+  fi
   "$PROBE" page --session "$OWNER_SESSION" --find "(?i)<b>@$1</b></a>[^\\n]*</td>\\s*<td data-label=\"Kind\"><span class=\"badge[^\"]*\">([^<]*)</span>" /people > "$WORK/kind.out" 2>&1 || true
   grep -qx 'status=200' "$WORK/kind.out" || return 1
   sed -n 's/^found=//p' "$WORK/kind.out" | head -n 1
@@ -57,6 +64,12 @@ kind_of() {
 
 # account_of HANDLE: the person's account id, read from their row on People.
 account_of() {
+  if playing; then
+    ask pid --session "$OWNER_SESSION" --find "(?i)\"account_id\":([0-9]+),\"handle\":\"$1\"" GET /api/people
+    rm -f "$WORK/pid.body"
+    found_of pid
+    return 0
+  fi
   "$PROBE" page --session "$OWNER_SESSION" --find "/people/([0-9]+)/end-all-access\"[^<]*<input[^>]*>[^<]*<button[^>]*data-sentence=\"[^\"]*@$1\\b" /people > "$WORK/pid.out" 2>&1
   if ! grep -q '^found=' "$WORK/pid.out"; then
     "$PROBE" page --session "$OWNER_SESSION" --find "id=\"person-([0-9]+)\"[^<]*<td[^>]*><a[^>]*>[^<]*<b>@$1</b>" /people > "$WORK/pid.out" 2>&1
@@ -66,12 +79,24 @@ account_of() {
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 # owner_handle: the handle of the owner's browser, from their own page.
 owner_handle() {
+  if playing; then
+    ask me-handle --session "$OWNER_SESSION" --find '"handle":"([A-Za-z0-9-]+)"' GET /api/me/account
+    rm -f "$WORK/me-handle.body"
+    found_of me-handle
+    return 0
+  fi
   "$PROBE" page --session "$OWNER_SESSION" --find "<h1>@([A-Za-z0-9-]+)</h1>" /me > "$WORK/me-handle.out" 2>&1 || true
   sed -n 's/^found=//p' "$WORK/me-handle.out" | head -n 1
 }
 # marked_by HANDLE ID: who gave the person's newest M team mark, as their
 # record on People says it (newest first), or nothing.
 marked_by() {
+  if playing; then
+    ask marked-by --session "$OWNER_SESSION" --find "(?i)\"line\":\"@([A-Za-z0-9-]+) marked as M team[^\"]* @$1\"" "GET" "/api/people/$2"
+    rm -f "$WORK/marked-by.body"
+    found_of marked-by
+    return 0
+  fi
   "$PROBE" page --session "$OWNER_SESSION" --find "(?i)<li><span class=\"when\">[^<]*</span> @([A-Za-z0-9-]+) marked as M team[^<]* @$1</li>" "/people?open=$2" > "$WORK/marked-by.out" 2>&1 || true
   sed -n 's/^found=//p' "$WORK/marked-by.out" | head -n 1
 }
@@ -126,8 +151,8 @@ check_mark() {
     rec "left: @$by marked $1 as M team, not this test"
     return 0
   fi
-  form undo-mark --session "$OWNER_SESSION" --page /people "/people/$id/m-team/remove" sure=yes
-  if [[ "$(status_of undo-mark)" == 303 ]]; then
+  post undo-mark "$OWNER_SESSION" /people "/people/$id/m-team/remove" '{"confirm":true}' sure=yes
+  if posted undo-mark; then
     MARK=off
     rec "$done"
   else
@@ -147,6 +172,7 @@ if playing; then
   [[ -n $me && "$(lower "$(marked_by member "$(account_of member)")")" == "$(lower "$me")" ]] || fail "People's record does not show @member marked by @${me:-the owner}: the test would not know its own mark"
   rec "People's record shows @$me marked @member"
 else
+  WEB_CHECK="the lines \"Agents\" gets for a people change, a new Lab token and a cut"
   owner_session
   if [[ -n $other ]]; then
     # The test marks the person and takes the mark off again: someone who
@@ -161,16 +187,15 @@ tag="h08-$(nonce)"
 
 # A new Lab token, then revoked by its own person (no line for that).
 arm token undo_own_token "$tag"
-form token --session "$OWNER_SESSION" /me/tokens "name=$tag" period=30
+post token "$OWNER_SESSION" /me /me/tokens "{\"name\":\"$tag\",\"period\":\"30\"}" "name=$tag" period=30
 { [[ "$(status_of token)" == 200 ]] && grep -qE 'lab_[0-9a-f]{40}' "$WORK/token.body"; } || give_up "no Lab token was made on $ADDRESS/me: $(status_of token) $(said_of token)"
 rm -f "$WORK/token.body"
 rec "the owner made the Lab token $tag on their own page"
 told_agents "made the Lab token \"$tag\"" "a new Lab token"
-"$PROBE" page --session "$OWNER_SESSION" --find "/me/tokens/([0-9]+)/revoke\"[^<]*<input[^>]*>[^<]*<button[^>]*data-sentence=\"[^\"]*$tag" /me > "$WORK/tid.out" 2>&1
-id="$(sed -n 's/^found=//p' "$WORK/tid.out" | head -n 1)"
+id="$(own_token_id "$tag")" || true
 [[ -n $id ]] || give_up "$ADDRESS/me shows no Lab token $tag"
-form revoke --session "$OWNER_SESSION" "/me/tokens/$id/revoke" sure=yes
-[[ "$(status_of revoke)" == 303 ]] || give_up "the token $tag was not revoked: $(status_of revoke) $(said_of revoke)"
+post revoke "$OWNER_SESSION" /me "/me/tokens/$id/revoke" '{"confirm":true}' sure=yes
+posted revoke || give_up "the token $tag was not revoked: $(status_of revoke) $(said_of revoke)"
 disarm token
 rec "and revoked it again on their own page"
 
@@ -206,13 +231,13 @@ if playing; then
   token_for member "$tag-member"
   tid="$(token_id "$account" "$tag-member")"
   [[ -n $tid ]] || give_up "People shows no Lab token $tag-member of @member"
-  form cut-token --session "$OWNER_SESSION" --page /people "/people/$account/tokens/$tid/revoke" sure=yes
-  [[ "$(status_of cut-token)" == 303 ]] || give_up "@member's token was not revoked: $(status_of cut-token) $(said_of cut-token)"
+  post cut-token "$OWNER_SESSION" /people "/people/$account/tokens/$tid/revoke" '{"confirm":true}' sure=yes
+  posted cut-token || give_up "@member's token was not revoked: $(status_of cut-token) $(said_of cut-token)"
   rec "the owner revoked @member's Lab token $tag-member on People"
   told_agents "revoked member's Lab token \"$tag-member\"" "a cut (another person's Lab token revoked)"
 fi
-form cut --session "$OWNER_SESSION" --page /people "/people/$account/end-all-access" sure=yes
-[[ "$(status_of cut)" == 303 ]] || give_up "\"End all access\" on $other was not done: $(status_of cut) $(said_of cut)"
+post cut "$OWNER_SESSION" /people "/people/$account/end-all-access" '{"confirm":true}' sure=yes
+posted cut || give_up "\"End all access\" on $other was not done: $(status_of cut) $(said_of cut)"
 rec "the owner used \"End all access\" on $other on People"
 told_agents "used \"End all access\" on $other." "a cut (\"End all access\" on another person)"
 disarm mark
