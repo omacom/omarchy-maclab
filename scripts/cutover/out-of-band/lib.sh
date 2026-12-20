@@ -1,6 +1,7 @@
 # What the Out-of-band wiring's eight tests share (spec section 16, Ready
-# item 2; section 7). Sourced by the scripts beside it; needs bash, curl and
-# the lab command. It keeps to the bash macOS has (3.2).
+# item 2; section 7). Sourced by the scripts beside it; needs bash, curl,
+# python3 (to read Status as JSON) and the lab command. It keeps to the bash
+# macOS has (3.2).
 #
 # Every test runs three ways:
 #
@@ -425,9 +426,18 @@ mini_controller() {
 # its JSON has it (/api/status: each part's name, state and text), which
 # the Status page shows.
 status_part() {
-  curl -sS --max-time 20 "$ADDRESS/api/status" 2> /dev/null | tr -d '\n' | sed 's/},{/}\
-{/g' |
-    sed -n "s/.*\"name\":\"$1\",\"state\":\"[^\"]*\",\"text\":\"\([^\"]*\)\".*/\1/p" | head -n 1
+  curl -sS --max-time 20 "$ADDRESS/api/status" 2> /dev/null | python3 -I -c '
+import json, sys
+try:
+    status = json.load(sys.stdin)
+except ValueError:
+    sys.exit(0)
+parts = status.get("parts") if isinstance(status, dict) else None
+for part in parts or []:
+    if isinstance(part, dict) and part.get("name") == sys.argv[1]:
+        print(str(part.get("text", "")).replace("\n", " "))
+        break
+' "$1"
 }
 # shellcheck disable=SC2053
 status_says() { [[ "$(status_part "$1")" == $2 ]]; }
