@@ -6,12 +6,15 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, expect, test } from "vitest";
+import { afterAll, expect, test, vi } from "vitest";
 
 const web = join(import.meta.dirname, "..");
 const contract = join(web, "..", "api", "openapi.yaml");
 const dir = mkdtempSync(join(tmpdir(), "contract-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+// Each test starts node once or more: a slow runner outlasts the default 5 s.
+vi.setConfig({ testTimeout: 30_000 });
 
 const script = (...args: string[]) =>
   spawnSync(process.execPath, [join(web, "scripts", "contract.mjs"), ...args], { encoding: "utf8" });
