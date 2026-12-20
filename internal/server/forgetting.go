@@ -226,8 +226,9 @@ func mayForget(by *Person, k knownPerson) error {
 // forgetEnds is the sentence Forget states before it is pressed again.
 func (s *Server) forgetEnds(k knownPerson) string {
 	var ends []string
-	if n, _ := s.store.countSessions(k.AccountID, s.now()); n > 0 {
-		ends = append(ends, counted(n, "browser", "browsers")+" signed out")
+	if !k.Blocked {
+		// A Block signed every browser session out already.
+		ends = append(ends, "every browser session signed out")
 	}
 	if tokens, _ := s.store.labTokens(k.AccountID); len(tokens) > 0 && !k.Blocked {
 		ends = append(ends, counted(len(tokens), "Lab token", "Lab tokens")+" stopped")
@@ -581,7 +582,7 @@ func (st *store) forget(f forgetting) error {
 			_, err = tx.Exec(q, args...)
 		}
 	}
-	exec(`DELETE FROM browser_sessions WHERE account_id = ?`, f.id)
+	err = endBrowserSessionsOf(tx, f.id)
 	if err == nil {
 		// The web erases the account, made before now, with its sessions,
 		// if it has it.

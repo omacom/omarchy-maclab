@@ -159,6 +159,11 @@ type Config struct {
 	// GitHub is the OAuth app people sign in through with a browser; nil
 	// leaves sign-in off (see ReadSignIn).
 	GitHub *GitHubApp
+	// browserSignInOff, for tests alone, turns labd's own browser sign-in
+	// off as the switch to the web is to (the plan's step 5.3): no browser
+	// session is made and no session cookie is read, while GitHub still
+	// signs Macs in.
+	browserSignInOff bool
 	// Admins are the GitHub account ids of the lab's Admins: Maintainers
 	// who may also add and remove Maintainers. They are named here and on
 	// no screen.
@@ -1473,10 +1478,14 @@ func (s *Server) hEnrollToken(w http.ResponseWriter, r *http.Request) {
 	tok := "enr_" + randHex(16)
 	now := s.now()
 	exp := now.Add(joinCommandTTL)
-	if _, err := s.store.addJoinCommandAsked(hashSecret(tok), req, by, askerOf(r), now, exp); errors.Is(err, errNameHeld) {
+	if _, err := s.store.addJoinCommandAsked(hashSecret(tok), req, by, s.askerOf(r), now, exp); errors.Is(err, errNameHeld) {
 		httpErr(w, 409, "a Join command for a Mac called %s is waiting already: names are unique", req.Name)
 		return
 	} else if errors.Is(err, errAskerCut) {
+		if si := signedInOf(r); si != nil && si.web != nil {
+			s.answerPassCut(w, r, si)
+			return
+		}
 		s.refuse(w, r, 401, "%v", err)
 		return
 	} else if err != nil {

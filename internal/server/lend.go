@@ -264,21 +264,60 @@ func scanJoinCommand(scan func(...any) error) (*joinCommand, error) {
 // stored; tests cut its asker there.
 var beforeJoinCommandStored func()
 
-// asker is the credential a request came with: a browser session's hash or
-// a Lab token's id, both zero for neither.
+// asker is the credential a request came with: a browser session's hash,
+// a Lab token's id or the web's session a Web pass named, all zero for
+// none. ending is whether that session's end is under way (webPasses).
 type asker struct {
 	session string
 	token   int64
+	web     *webSession
+	ending  func() bool
 }
 
-func askerOf(r *http.Request) asker {
+func (s *Server) askerOf(r *http.Request) asker {
 	if u := tokenUseOf(r); u != nil {
 		return asker{token: u.token.ID}
 	}
 	if si := signedInOf(r); si != nil {
+		if si.web != nil {
+			ws := *si.web
+			return asker{web: &ws, ending: func() bool { return s.passes.isEnding(ws.id) }}
+		}
 		return asker{session: si.hash}
 	}
 	return asker{}
+}
+
+// standsIn reports, in tx, whether by still stands for the account, so
+// that the write tx guards is done only while it does: its person not
+// Blocked, and its browser session or Lab token still theirs, or the web's
+// session it names one that counts (webSessionCountsIn) and not ending. A
+// web's session reported ended is kept as ended only under the session's
+// lock, which a write under it holds while it is done (passRequest), and
+// its end is under way from before it waits for that lock: so an end that
+// came before this check is seen here, and one that comes after it waits
+// for the write. None stands always.
+func (by asker) standsIn(tx *sql.Tx, accountID int64) (bool, error) {
+	switch {
+	case by.web != nil:
+		if by.ending != nil && by.ending() {
+			return false, nil
+		}
+		counts, blocked, err := webSessionCountsIn(tx, accountID, by.web.id, by.web.began)
+		return counts && !blocked, err
+	case by.session == "" && by.token == 0:
+		return true, nil
+	}
+	var blocked bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM people WHERE account_id = ? AND blocked_at IS NOT NULL)`, accountID).Scan(&blocked); err != nil || blocked {
+		return false, err
+	}
+	if by.session != "" {
+		return browserSessionIs(tx, by.session, accountID)
+	}
+	var is bool
+	err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM lab_tokens WHERE id = ? AND account_id = ?)`, by.token, accountID).Scan(&is)
+	return is, err
 }
 
 // errAskerCut is a Join command whose asker's credential was cut, or whose
@@ -327,13 +366,9 @@ func (st *store) addJoinCommandAndGrant(hash string, req api.EnrollTokenRequest,
 	if grant != nil {
 		grant.Expires = exp
 	}
-	var live bool
-	if err := tx.QueryRow(`SELECT (?1 = '' AND ?2 = 0) OR (NOT EXISTS (SELECT 1 FROM people WHERE account_id = ?3 AND blocked_at IS NOT NULL)
-		AND (EXISTS (SELECT 1 FROM browser_sessions WHERE hash = ?1 AND ?1 != '' AND account_id = ?3)
-		OR EXISTS (SELECT 1 FROM lab_tokens WHERE id = ?2 AND ?2 != 0 AND account_id = ?3)))`, by.session, by.token, madeBy).Scan(&live); err != nil {
+	if live, err := by.standsIn(tx, madeBy); err != nil {
 		return nil, time.Time{}, err
-	}
-	if !live {
+	} else if !live {
 		return nil, time.Time{}, errAskerCut
 	}
 	if req.VolunteerID != 0 {
@@ -707,7 +742,7 @@ func (s *Server) makeLendToken(r *http.Request, model lendModel, rawName string,
 	}
 	token = "enr_" + randHex(16)
 	tokHash := hashSecret(token)
-	cancelled, exp, err := s.store.addJoinCommandAndGrant(tokHash, req, p.AccountID, askerOf(r), s.now, deadline, time.Time{}, grant)
+	cancelled, exp, err := s.store.addJoinCommandAndGrant(tokHash, req, p.AccountID, s.askerOf(r), s.now, deadline, time.Time{}, grant)
 	if errors.Is(err, errNameHeld) {
 		return "", "", "", time.Time{}, refuse(http.StatusConflict, "A Join command for a Mac called %s is waiting already: names are unique.", name)
 	} else if err != nil {

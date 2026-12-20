@@ -345,10 +345,6 @@ func (s *Server) passRequest(w http.ResponseWriter, r *http.Request) (_ *http.Re
 		done()
 		return r, func() {}, false
 	}
-	// hash names no browser session: what checks that the asking browser
-	// session still exists (a Lab token made, a Join command stored, a
-	// request to lend approved) refuses it until ticket 133 has those take
-	// it from the pass's session.
 	si := &signedIn{Person: person, hash: webSessionConnKey(ws.id), web: &ws}
 	noteCaller(r, "person:"+person.Handle)
 	noteSession(r, ws.id)
@@ -379,4 +375,16 @@ func (s *Server) passCut(si *signedIn) *bodyCut {
 		return roleCut(p)
 	}
 	return nil
+}
+
+// answerPassCut answers a write under a Web pass that found, as it came to
+// be done, its session cut or ended or its person Blocked: nothing was
+// done, and the web is told which, as for a body cut on its way.
+func (s *Server) answerPassCut(w http.ResponseWriter, r *http.Request, si *signedIn) {
+	cut := s.passCut(si)
+	if cut == nil || cut.pass == "" {
+		cut = &bodyCut{http.StatusUnauthorized, "refused: the session has ended, and what it sent was not done", passSessionUp}
+	}
+	w.Header().Set(passRefusedHeader, string(cut.pass))
+	s.refuse(w, r, cut.code, "%s", cut.why)
 }

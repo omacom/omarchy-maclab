@@ -432,7 +432,7 @@ func TestSignOutEverywhereEndsBrowsersOnly(t *testing.T) {
 	if body := here.do("GET", "/me", "").Body.String(); !strings.Contains(body, "2 browsers") {
 		t.Errorf("the own page does not count 2 browsers:\n%s", body)
 	}
-	if w := here.form("/me/sign-out-everywhere"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Sign out everywhere: 2 browsers") || l.count(`SELECT count(*) FROM browser_sessions WHERE account_id = ?`, ownerID) != 2 {
+	if w := here.form("/me/sign-out-everywhere"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Sign out everywhere: every browser session, this one too, is signed out now") || l.count(`SELECT count(*) FROM browser_sessions WHERE account_id = ?`, ownerID) != 2 {
 		t.Fatalf("the first click: %d\n%s", w.Code, w.Body)
 	}
 	w := here.form("/me/sign-out-everywhere", "sure", "yes")
@@ -470,7 +470,7 @@ func TestEndAllAccessEndsEveryBrowserSessionAndLabToken(t *testing.T) {
 	theirs := someoneElse.makeToken("theirs", "90")
 	one, two := here.makeToken("one", "90"), here.makeToken("two", "never")
 	streams := []chan error{l.stream(one, nil), l.stream(two, nil), l.stream("", there.session())}
-	if w := here.form("/me/end-all-access"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "End all access: 2 browsers and 2 Lab tokens stop now") {
+	if w := here.form("/me/end-all-access"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "End all access: every browser session and 2 Lab tokens stop now") {
 		t.Fatalf("the first click: %d\n%s", w.Code, w.Body)
 	}
 	if w := here.form("/me/end-all-access", "sure", "yes"); w.Code != http.StatusSeeOther || here.session() != nil {

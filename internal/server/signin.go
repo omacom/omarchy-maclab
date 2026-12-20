@@ -140,7 +140,7 @@ func (s *Server) home(origin string) string { return origin + s.basePath() + "/"
 
 func (s *Server) hSignIn(w http.ResponseWriter, r *http.Request) {
 	app := s.cfg.GitHub
-	if app == nil {
+	if app == nil || s.cfg.browserSignInOff {
 		httpErr(w, 404, "sign-in is not set up on this lab")
 		return
 	}
@@ -204,6 +204,10 @@ func (s *Server) hSignInCallback(w http.ResponseWriter, r *http.Request) {
 		s.finishLabSignIn(w, r, pending.labSignIn, who)
 		return
 	}
+	if s.cfg.browserSignInOff {
+		httpErr(w, 404, "sign-in is not set up on this lab")
+		return
+	}
 	if k, err := s.store.knownPerson(who.ID); err == nil && k.Blocked {
 		httpErr(w, 403, "%s", blockedSentence)
 		return
@@ -262,7 +266,7 @@ func (s *Server) hSignOut(w http.ResponseWriter, r *http.Request) {
 // are when it has come, so a form let in before a cut does nothing after it.
 // Any other body is read through liveBody, which holds each read to the same.
 func (s *Server) browserSession(w http.ResponseWriter, r *http.Request, origin string) (*http.Request, bool) {
-	if r.Header.Get("Authorization") != "" {
+	if r.Header.Get("Authorization") != "" || s.cfg.browserSignInOff {
 		return r, true
 	}
 	c, err := r.Cookie(sessionCookie(strings.HasPrefix(origin, "https://")))
