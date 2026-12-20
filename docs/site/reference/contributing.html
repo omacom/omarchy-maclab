@@ -1,0 +1,61 @@
+<h1>Contributing</h1>
+<p>One repository, <a href="https://github.com/omacom/omarchy-maclab">omacom/omarchy-maclab</a>, holds all of the lab: its Go programs, the test suite, the report schema, the feature catalogue, the installer, the release build, the lab's web and these pages. Changes come as pull requests against <code>main</code>.</p>
+
+<h2>Where things are</h2>
+<table>
+  <thead>
+    <tr><th scope="col">Path</th><th scope="col">Holds</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>cmd/</code>, <code>internal/</code></td><td>the lab's Go programs: <code>labd</code>, <code>lab</code>, <code>lab-agent</code>, <code>lab-builder</code>, <code>oobd</code> and the rest</td></tr>
+    <tr><td><code>cli/</code></td><td>the test suite's engine, which <code>lab test</code> runs</td></tr>
+    <tr><td><code>schema/</code>, <code>catalogue/</code></td><td>the report schema with its golden reports, and the feature catalogue</td></tr>
+    <tr><td><code>builder/</code>, <code>specs/</code>, <code>tools/</code></td><td>the Builder's images, the TLA+ specs, and the lab's test and bench helpers (fakes, probes, benchmarks)</td></tr>
+    <tr><td><code>installer/</code>, <code>release/</code></td><td>the install lines and the release build</td></tr>
+    <tr><td><code>deploy/</code>, <code>scripts/</code></td><td>what is installed on the lab server, and what is run</td></tr>
+    <tr><td><code>web/</code></td><td>the lab's web, in Next.js</td></tr>
+    <tr><td><code>docs/</code></td><td>decisions (<code>adr/</code>), the spec (<code>spec/</code>), acceptance records, guides and plans; <code>docs/site/</code> is these pages</td></tr>
+    <tr><td><code>GLOSSARY.md</code></td><td>the words the lab uses</td></tr>
+  </tbody>
+</table>
+
+<h2>Build and test</h2>
+<lab-code prompt="$">make</lab-code>
+<lab-code prompt="$">make test</lab-code>
+<lab-code prompt="$">scripts/ci-local</lab-code>
+<p><code>make</code> puts the binaries in <code>bin/</code>, <code>lab-agent</code> built for Linux on arm64. <code>make test</code> runs the unit tests and the end-to-end scenarios against a simulated Mac. <code>scripts/ci-local</code> runs what the tests workflow runs; run it before a pull request. A step this machine cannot run is skipped with its reason, and CI still runs it.</p>
+
+<h3>A lab of your own</h3>
+<ol>
+  <li>Make a folder whose <code>admins</code> file names the Admins by GitHub account id, one a line (<code>gh api user --jq .id</code> prints yours; 1234 here is made up):
+    <lab-code prompt="$">mkdir lab-sign-in</lab-code>
+    <lab-code prompt="$">echo 1234 &gt; lab-sign-in/admins</lab-code></li>
+  <li>Start labd. It stays in the foreground, so leave this terminal to it:
+    <lab-code prompt="$">bin/labd --sign-in ./lab-sign-in</lab-code></li>
+  <li>In another terminal, make yourself a Lab token. It is printed once and carries the permissions that person has, here Admin's:
+    <lab-code prompt="$">bin/labd break-glass --account-id 1234 your-handle</lab-code></li>
+  <li>Log in; <code>lab</code> asks for that token:
+    <lab-code prompt="$">bin/lab login http://127.0.0.1:7770</lab-code></li>
+  <li>Make a Join command for a Lab-owned Mac:
+    <lab-code prompt="$">bin/lab enroll m1air --label "MacBook Air M1, left desk"</lab-code></li>
+</ol>
+<p>labd listens on its own machine only. <code>lab-agent sim --server … --token …</code> enrolls a simulated Mac against a real labd.</p>
+
+<h2>Rules</h2>
+<ul>
+  <li><strong>Privacy is a hard requirement.</strong> Reports never carry serial numbers, MAC addresses, hostnames, usernames, Wi-Fi network names, IP addresses, disk identifiers, key slots or home-directory content, and neither do tests, fixtures, docs or pull requests.</li>
+  <li><strong>Use the glossary's words</strong> and invent none (<a href="glossary.html">Glossary</a>).</li>
+  <li><code>lab test</code> never reboots a machine and never touches disk encryption or boot files; every change it makes is restored.</li>
+  <li>No Docker or Kubernetes. Node is for the lab's web alone, built in <code>web/</code>.</li>
+  <li>Scripts under <code>scripts/mini/</code> run on the lab server with only what macOS has: no <code>python3</code>, <code>git</code> or <code>cc</code>.</li>
+  <li>Names an enrolled Mac or a stored record carries keep their <code>maclab</code> spelling: the <code>MACLAB_*</code> variables, <code>/var/lib/maclab</code>, the systemd units and the rest.</li>
+  <li>Decisions are ADRs in <a href="https://github.com/omacom/omarchy-maclab/tree/main/docs/adr">docs/adr/</a>; the lab's spec is <a href="https://github.com/omacom/omarchy-maclab/blob/main/docs/spec/spec.md">docs/spec/spec.md</a>. Issues live in this repository's GitHub Issues.</li>
+</ul>
+<p><a href="https://github.com/omacom/omarchy-maclab/blob/main/AGENTS.md">AGENTS.md</a> has every rule.</p>
+
+<h2>What a merge does</h2>
+<ul>
+  <li>A pull request runs the tests workflow; the check that must pass is "CI result".</li>
+  <li>A merge into <code>main</code> builds the next Lab release; once the owner approves it, it is published, and the lab server's auto-deploy takes it by itself (<a href="../releases/deploy.html">Deploy and the Maintenance run</a>). So a pull request must be safe to deploy alone.</li>
+  <li>A change only under <code>docs/site/</code> runs only the docs check and makes no Lab release: <a href="writing-docs.html">Writing a docs page</a>.</li>
+</ul>

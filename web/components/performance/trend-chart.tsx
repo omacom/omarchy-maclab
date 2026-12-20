@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
-import { ChartContainer } from "@/components/ui/chart";
+import { BrowserChart } from "@/components/browser-chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { dashes, drawn, figure, maxSeries, rowsOf, type Series, type Trend } from "@/lib/performance/shape";
 import { cn } from "@/lib/utils";
@@ -160,7 +160,7 @@ export function TrendChart({ id, title, description, trend, of, colourOf, refere
         </Table>
       ) : (
         <>
-          <ChartContainer config={{}} className="aspect-auto h-64 w-full" role="figure" aria-label={title}>
+          <BrowserChart config={{}} className="aspect-auto h-64 w-full" role="figure" aria-label={title}>
             <LineChart data={rows} margin={{ top: 8, right: 88, bottom: 0, left: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--rule-grid)" />
               <XAxis dataKey="release" tickLine={false} axisLine={false} tickMargin={8} className="font-mono text-axis" />
@@ -220,7 +220,7 @@ export function TrendChart({ id, title, description, trend, of, colourOf, refere
                 );
               })}
             </LineChart>
-          </ChartContainer>
+          </BrowserChart>
           <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label={`${title}: series`}>
             {shown.series.map((s, at) => (
               <li key={s.key}>

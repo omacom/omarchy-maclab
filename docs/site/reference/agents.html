@@ -1,0 +1,24 @@
+<h1>AI agents and MCP</h1>
+<p><code>lab mcp</code> is an MCP server on standard input and output. Give your agent the command <code>lab mcp</code>: it acts as the person whose login <code>lab</code> holds, and the lab records what it does under their name.</p>
+
+<h2>Set it up</h2>
+<ol>
+  <li>Install <code>lab</code> and log in yourself (<a href="../start/the-lab-command.html">The lab command</a>). The Lab token is typed by its person and never handed to an agent.</li>
+  <li>Add an MCP server to your agent whose command is:
+    <lab-code prompt="$">lab mcp</lab-code></li>
+  <li>Tell the agent, once, which Macs it may use and what it must not touch: a short Markdown file handed over with a prompt is enough.</li>
+</ol>
+
+<h2>The tools</h2>
+<p>The tools follow the commands one for one, each named after its command: <code>lab_status</code>, <code>lab_lease</code>, <code>lab_run</code>, <code>lab_job</code>, <code>lab_wait</code>, <code>lab_logs</code>, <code>lab_exec</code>, <code>lab_build</code>, <code>lab_build_log</code>, <code>lab_gate</code> and the rest. Agents use <code>lab_exec</code> instead of SSH. Some commands have no tool: <code>login</code>, which is the person's, and <code>mcp</code> itself; <code>pack</code> and <code>boot-test</code>, which work on files of your own machine; <code>test</code>, <code>lend</code> and <code>autounlock</code>, which run at the Mac; and <code>sign-in</code>, <code>controller</code>, <code>bench</code> and <code>docs</code>.</p>
+
+<h2>Rules an agent works by</h2>
+<ul>
+  <li>Jobs, <code>lab_exec</code>, <code>lab_reset</code>, <code>lab_installed_promote</code> and the Mac's screen and journal need your own Lease (<code>lab_lease</code>), a Maintainer's too. Admin may also act on a free Mac without one, and a Maintainer may ask for a Hard reset of a Mac in Needs hands that nobody holds.</li>
+  <li>Take <code>lab_lease</code> before a series of jobs that must not interleave with others', such as benchmarks. A Mac someone else leases is theirs until the Lease ends: wait, or use another Mac.</li>
+  <li>A Mac in <code>needs_hands</code> is waiting for a person. Tell the user; do not retry.</li>
+  <li>A tool never answers with a token. <code>lab_enroll</code>, <code>lab_macos_enroll</code> and <code>lab_builder_add</code> write the Join command, the macOS runner's line or the builder's token into a new file you name, and say only where it is.</li>
+  <li><code>lab_installed_verdict</code> and <code>lab_installed_promote</code> without <code>confirm</code> answer only with what the lab is about to do, warnings included; called again with <code>confirm</code>, they do it. <code>confirm</code> on the first call goes on at once, as <code>--yes</code> does: use it only when the person has already said yes to exactly this. The verdict is a person's, never the agent's.</li>
+  <li>The text of a <code>lab_exec</code> command is kept in the Exec record for 12 months: never put a secret in one.</li>
+</ul>
+<p>A tool's refusal is the lab's, word for word: a refusal for lack of a Lease says how to take one.</p>

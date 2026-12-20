@@ -28,6 +28,7 @@ import { setTimeout as after } from "node:timers/promises";
 import axe from "axe-core";
 import { JSDOM } from "jsdom";
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
+import { refusedStyles } from "./served-styles";
 
 const web = join(import.meta.dirname, "..");
 const minute = 60_000;
@@ -400,6 +401,33 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
       "Hard reset",
     ]) {
       expect(page.text).toContain(`>${word}<`);
+    }
+  });
+
+  test("serves no style its policy refuses, on the pages that draw charts and SVG marks", async () => {
+    // The same build, started as a developer starts it to see the pages with
+    // their fixtures: Recharts' style attributes, and React's hidden
+    // <svg style="display:none"> when its stream breaks inside an SVG, show
+    // only on pages with data, and only as a server streams them.
+    const own = socketDir();
+    onTestFinished(() => rmSync(own, { recursive: true, force: true }));
+    const at = join(own, "web.sock");
+    const played = forTest(run(["server.mjs", "--socket", at], { LAB_WEB_FIXTURES: "1", LAB_WEB_FIXTURE_VIEWER: "maintainer" }));
+    await played.listening;
+    for (const path of [
+      "/performance",
+      "/performance/j414c/12c-38g",
+      "/performance/j314s/10c-16g",
+      "/performance/j413/8c-10g",
+      "/fleet",
+      "/fleet?mac=m2-max",
+      "/macs/m2-max",
+      "/jobs/1047",
+    ]) {
+      const answer = await get(at, path);
+      expect(answer.status, path).toBe(200);
+      expectEveryScriptToCarryTheNonce(answer);
+      expect(refusedStyles(answer.text, nonceOf(answer)), path).toEqual([]);
     }
   });
 

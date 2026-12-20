@@ -1,0 +1,40 @@
+<h1>Qualification and Promotion</h1>
+<p>A Release is a kernel package together with what the Omarchy installer puts on a Mac, versioned as one unit. Qualification is the fleet-wide verdict on one Release, qualified or not qualified, reached by running it as installed on Macs and recorded by a named member of the Omarchy M team.</p>
+
+<h2>Freeze the Release</h2>
+<p>A Release is listed from the moment its manifest is frozen, with its name, who froze it and when, its packages and its Macs:</p>
+<lab-code prompt="$">lab installed freeze-manifest --release 12.0 manifest.json payload.sha256</lab-code>
+<p>An M team member holds a Lease on one of the Release's Macs and names it with <code>--for</code>.</p>
+
+<h2>Run it as installed</h2>
+<p>An Installed run boots the Release as the Omarchy installer installs it, and is never published. Each step needs your own Lease on the Mac.</p>
+<ol>
+  <li>Take a Lease: <code>lab lease m1air</code>.</li>
+  <li>After the install, freeze the Mac's installer entry. labd has the Mac run its read-only identity check, which is not an exec:
+    <lab-code prompt="$">lab installed freeze-entry m1air --release 12.0</lab-code></li>
+  <li>Run it:
+    <lab-code prompt="$">lab run m1air --installed manifest.json</lab-code></li>
+</ol>
+<lab-callout kind="warning"><p>Installed runs run on Lab-owned Macs only. Until Rollback exists on real Macs, labd refuses an Installed run, freeze-entry and Promotion on a Volunteer's Mac, and it sends no Install operation to any Mac.</p></lab-callout>
+
+<h2>Record the verdict</h2>
+<p>Give one of these, with your own note:</p>
+<lab-code prompt="$">lab installed verdict --release 12.0 qualified --note "passed on both Lab-owned Macs"</lab-code>
+<lab-code prompt="$">lab installed verdict --release 12.0 not-qualified --note "the display stays dark after the install"</lab-code>
+<lab-code prompt="$">lab installed verdict --release 12.0 --revoke --note "recorded against the wrong Release"</lab-code>
+<ul>
+  <li>A Release has one of four states: no verdict, qualified, not qualified, revoked.</li>
+  <li>The first verdict is any M team member's; every later one (a change, a revoke, a new one after a revoke) is a Maintainer's.</li>
+  <li>A note is required every time. "qualified" with no passed Installed run of the Release is refused.</li>
+  <li>Every verdict stays in the history with who, when and the note. Nothing changes by itself: an Installed run that fails later adds a warning to the Release.</li>
+</ul>
+<p><code>lab installed list</code> shows every Release with its verdict; <code>lab installed status --release 12.0</code> adds its Macs, their Installed runs, the verdict history and the frozen files.</p>
+
+<h2>Promotion</h2>
+<p>Promotion makes an accepted Installed run a Mac's new Reference and Known-good kernel. It is a Maintainer's, under their own Lease (or Admin's on a free Mac). It needs that Mac's own passed Installed run of the Release, from its current enrollment, and the Mac online, idle, running that installed kernel outside a Lab boot, with <code>lab-agent</code> 0.7.3 or later:</p>
+<lab-code prompt="$">lab installed promote m1air --release 12.0 --job &lt;id&gt;</lab-code>
+<p>It does not wait for the verdict, and says so when the Release is not qualified. Revoking undoes nothing: a Mac already promoted stays promoted, marked "promoted from a revoked Release". A Volunteer's Mac is never promoted.</p>
+<p>The verdict and Promotion first say what they are about to do, warnings included, and ask once; <code>--yes</code> answers.</p>
+
+<h2>On the site</h2>
+<p>The Releases page shows the same to the Omarchy M team and Maintainers: Record verdict while there is none, and for a Maintainer Change, Revoke and Promote. It starts nothing: freezing and Installed runs stay in <code>lab</code>. A visitor sees one line on Candidates, beside the Candidate set a Release matches: "Qualified by the lab", "Not qualified" or "Qualification revoked", with the date.</p>
