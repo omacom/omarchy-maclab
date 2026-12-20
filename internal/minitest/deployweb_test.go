@@ -19,6 +19,9 @@ import (
 const (
 	webLabel     = "org.omarchy-mac.lab.web"
 	webNextLabel = "org.omarchy-mac.lab.web-next"
+	// webEnvironment is the one environment a LaunchDaemon file of the lab
+	// sets: the web's, the folder labd publishes the docs pages into.
+	webEnvironment = "  <key>EnvironmentVariables</key><dict><key>LAB_DOCS_DIR</key><string>/var/lab-web/docs/current</string></dict>"
 )
 
 // carry is what a test's release carries of the web.
@@ -26,8 +29,9 @@ type carry struct {
 	// web and preview: the root build and the preview, each with its
 	// LaunchDaemon file and the Node.
 	web, preview bool
-	// unwell: its web does not answer its page.
-	unwell bool
+	// unwell: its web does not answer its page; truncated: it sends less of
+	// it than it says.
+	unwell, truncated bool
 	// before: its Deploy is the one from before this ticket, which knows
 	// nothing of the web. Otherwise it is this tree's.
 	before bool
@@ -60,6 +64,9 @@ func webRelease(t *testing.T, k key, dir, tag string, c carry) {
 	if c.unwell {
 		page += "// unhealthy\n"
 	}
+	if c.truncated {
+		page += "// truncated\n"
+	}
 	if c.web || c.preview {
 		more["node/bin/node"] = "#!/bin/sh\n# the Node the release pins\n"
 	}
@@ -76,14 +83,21 @@ func webRelease(t *testing.T, k key, dir, tag string, c carry) {
 
 // web plays the web's two jobs as launchd would run them: each answers its
 // page on its socket while its LaunchDaemon is loaded and the Deployed
-// build holds a healthy build of it.
+// build holds a healthy build of it. A build that says "truncated" sends
+// less of its page than it said it would.
 func (m *mini) web() {
+	m.t.Helper()
+	m.webAt(m.path("var/lab-web/web"))
+}
+
+// webAt is web with the sockets in dir.
+func (m *mini) webAt(dir string) {
 	m.t.Helper()
 	for _, j := range []struct{ label, build, base string }{{webLabel, "web", "/"}, {webNextLabel, "web-next", "/next"}} {
 		state := filepath.Join(filepath.Dir(m.root), "state", "loaded."+j.label)
 		server := m.path("usr/local/lab/current/" + j.build + "/server.mjs")
 		base := j.base
-		ln, err := net.Listen("unix", m.path("var/lab-web/web/"+j.build+".sock"))
+		ln, err := net.Listen("unix", filepath.Join(dir, j.build+".sock"))
 		if err != nil {
 			m.t.Fatal(err)
 		}
@@ -91,6 +105,10 @@ func (m *mini) web() {
 			page, err := os.ReadFile(server)
 			if !exists(state) || err != nil || bytes.Contains(page, []byte("unhealthy")) || r.URL.Path != base {
 				http.Error(w, "no", http.StatusServiceUnavailable)
+				return
+			}
+			if bytes.Contains(page, []byte("truncated")) {
+				cutShort(w, "cut:<!doctype html>")
 				return
 			}
 			w.Write([]byte("<!doctype html>"))
@@ -426,10 +444,13 @@ func TestTheWebsLaunchDaemons(t *testing.T) {
 			}
 		}
 		text := read(t, file)
-		for _, never := range []string{"/opt/homebrew", "EnvironmentVariables", "/var/lab/"} {
+		for _, never := range []string{"/opt/homebrew", "/var/lab/"} {
 			if strings.Contains(text, never) {
 				t.Errorf("%s names %s", j.label, never)
 			}
+		}
+		if !strings.Contains(text, "\n"+webEnvironment+"\n") || strings.Count(text, "EnvironmentVariables") != 1 {
+			t.Errorf("%s sets another environment than the docs pages' folder", j.label)
 		}
 		if got := shellIn(t, `. scripts/mini/lib.sh; web_socket `+j.label+`; web_log `+j.label); got != "/var/lab-web/web/"+j.build+".sock\n/var/lab-web/data/"+j.build+".log" {
 			t.Errorf("scripts/mini/lib.sh has %s's socket and log at %q", j.label, got)
@@ -469,5 +490,162 @@ func TestTheBackupsHaveNoWayIntoTheWebsFolder(t *testing.T) {
 		if !strings.Contains(setup, want) {
 			t.Errorf("the set-up does not make %s", want)
 		}
+	}
+}
+
+// A job of the web that does not stop at the switch fails the Deploy's
+// check, since what answers on its socket may be the build before: both go
+// back, and the version is held. The job keeps its file while it runs.
+func TestAWebJobThatDoesNotStopFailsTheDeploy(t *testing.T) {
+	m, k, r := webDeployed(t)
+	webRelease(t, k, r.dir, "v0.2.0", carry{web: true, preview: true})
+	webRelease(t, k, r.dir, "v0.2.1", carry{web: true})
+	m.ok("deploy", "--from", r.from("v0.2.0"), "v0.2.0")
+	write(t, filepath.Join(filepath.Dir(m.root), "state", "bootout.sticks."+webNextLabel), "", 0o644)
+
+	out := m.refused("deploy", "--from", r.from("v0.2.1"), "v0.2.1")
+
+	for _, want := range []string{
+		webNextLabel + " did not stop (20 s): it stays installed",
+		webNextLabel + " did not stop at the switch: what answers on its socket may be of the build before",
+		"the web of v0.2.1 failed its check; labd answered",
+		"v0.2.1 is held",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the Deploy does not say: %s\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "unloaded "+webNextLabel) {
+		t.Errorf("a job that did not stop is said unloaded:\n%s", out)
+	}
+	if m.current() != "v0.2.0" || !m.loaded() {
+		t.Errorf("the mini runs %q; want v0.2.0 back with labd", m.current())
+	}
+	m.runsTheWeb(webLabel, webNextLabel)
+}
+
+// A web that sends less of its page than it said fails the check.
+func TestAWebThatCutsItsPageShortFailsTheDeploy(t *testing.T) {
+	m, k, r := webDeployed(t)
+	webRelease(t, k, r.dir, "v0.2.0", carry{web: true})
+	webRelease(t, k, r.dir, "v0.2.1", carry{web: true, truncated: true})
+	m.ok("deploy", "--from", r.from("v0.2.0"), "v0.2.0")
+
+	out := m.refused("deploy", "--from", r.from("v0.2.1"), "v0.2.1")
+
+	if m.current() != "v0.2.0" || !strings.Contains(out, "the web of v0.2.1 failed its check") {
+		t.Errorf("a web that cut its page short passed:\n%s", out)
+	}
+}
+
+// A release whose LaunchDaemon file for the web has nothing to run is
+// refused before anything is switched, as one with no labd is: it is not
+// taken for a release without the web.
+func TestAReleaseWhoseWebCannotRunIsRefused(t *testing.T) {
+	for name, more := range map[string]map[string]string{
+		"no Node":   {"web/server.mjs": "//\n"},
+		"no server": {"node/bin/node": "#!/bin/sh\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, k, r := webDeployed(t)
+			webRelease(t, k, r.dir, "v0.2.0", carry{web: true})
+			m.ok("deploy", "--from", r.from("v0.2.0"), "v0.2.0")
+			more["deploy/"+webLabel+".plist"] = read(t, filepath.Join(repo(t), "deploy", webLabel+".plist"))
+			bundleWith(t, k, filepath.Join(r.dir, "v0.2.1"), "v0.2.1", true, more)
+			os.Remove(m.log)
+
+			out := m.refused("deploy", "--from", r.from("v0.2.1"), "v0.2.1")
+
+			if !strings.Contains(out, "the bundle has a LaunchDaemon file for "+webLabel+" and no ") || !strings.Contains(out, "nothing was changed") {
+				t.Errorf("the Deploy says:\n%s", out)
+			}
+			if m.current() != "v0.2.0" || strings.Contains(m.calls(), "bootout") || exists(m.path("usr/local/lab/held-versions/v0.2.1")) {
+				t.Errorf("something was switched or held:\n%s", m.calls())
+			}
+			m.runsTheWeb(webLabel)
+		})
+	}
+}
+
+// A mini set up for the web once, and no longer as the set-up left it, is
+// not taken for one never set up: Deploy switches nothing, the check fails
+// and the Dead-man switch is silent.
+func TestAMiniSetUpForTheWebThatNoLongerIsSwitchesNothing(t *testing.T) {
+	m, k, r := webDeployed(t)
+	webRelease(t, k, r.dir, "v0.2.0", carry{web: true})
+	webRelease(t, k, r.dir, "v0.2.1", carry{web: true})
+	m.ok("deploy", "--from", r.from("v0.2.0"), "v0.2.0")
+	if err := os.Chmod(m.path("var/lab-web/data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(m.log)
+
+	out := m.refused("deploy", "--from", r.from("v0.2.1"), "v0.2.1")
+
+	if !strings.Contains(out, "the mini was set up for the web, and /var/lab-web/data is drwxr-xr-x") || !strings.Contains(out, "nothing was changed") {
+		t.Errorf("the Deploy says:\n%s", out)
+	}
+	if m.current() != "v0.2.0" || strings.Contains(m.calls(), "bootout") {
+		t.Errorf("something was switched:\n%s", m.calls())
+	}
+	m.runsTheWeb(webLabel)
+
+	o := m.withOutside()
+	out = m.refused("dead-man")
+	if len(o.pinged()) != 0 || !strings.Contains(out, "the mini was set up for the web, and /var/lab-web/data is drwxr-xr-x") {
+		t.Errorf("the Dead-man switch pinged %v:\n%s", o.pinged(), out)
+	}
+}
+
+// The set-up for the web may finish while a Deploy downloads: the Deploy
+// reads it again under its lock, and starts the web.
+func TestADeployReadsTheSetUpForTheWebAgainUnderItsLock(t *testing.T) {
+	m, _ := webMini(t)
+	k := newKey(t)
+	m.pinned(k)
+	m.labd()
+	r := newRelease(t)
+	webRelease(t, k, r.dir, "v0.2.0", carry{web: true})
+	elsewhere, err := os.MkdirTemp("/tmp", "labweb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(elsewhere) })
+	m.webAt(elsewhere)
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Skip("no curl")
+	}
+	write(t, m.bin+"/curl", `#!/bin/bash
+if [[ "$*" == *`+bundleName+` ]] && [[ ! -d $LAB_SYSROOT/var/lab-web ]]; then
+  "`+m.tree+`/scripts/mini/setup" --web >/dev/null 2>&1
+  ln -s "`+elsewhere+`/web.sock" "$LAB_SYSROOT/var/lab-web/web/web.sock"
+fi
+exec `+curl+` "$@"
+`, 0o755)
+
+	out := m.ok("deploy", "--from", r.from("v0.2.0"), "v0.2.0")
+
+	if !exists(m.path("var/lab-web")) {
+		t.Fatal("the set-up did not run during the download")
+	}
+	if !strings.Contains(out, "The web answers: web.") {
+		t.Errorf("the Deploy did not start the web the set-up readied meanwhile:\n%s", out)
+	}
+	m.runsTheWeb(webLabel)
+}
+
+// Deploying the release that runs asks the web too.
+func TestDeployingTheRunningReleaseAsksTheWebToo(t *testing.T) {
+	m, k, r := webDeployed(t)
+	webRelease(t, k, r.dir, "v0.2.0", carry{web: true})
+	m.ok("deploy", "--from", r.from("v0.2.0"), "v0.2.0")
+	m.ok("deploy", "--from", r.from("v0.2.0"), "v0.2.0")
+	os.Remove(filepath.Join(filepath.Dir(m.root), "state", "loaded."+webLabel))
+
+	out := m.refused("deploy", "--from", r.from("v0.2.0"), "v0.2.0")
+
+	if !strings.Contains(out, "v0.2.0 is already the running build, and labd answers; the web does not") {
+		t.Errorf("the Deploy says:\n%s", out)
 	}
 }

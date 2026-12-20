@@ -133,14 +133,15 @@ unsealed() {
 
 # daemon LABEL ACCOUNT: one daemon installed, as the spec's table has it.
 daemon() {
-  local label="$1" account="$2" plist user prog real open out pid who files
+  local label="$1" account="$2" plist user prog real open out pid who files why
   plist="$LAUNCHD_DIR/$label.plist"
   if grep -q /opt/homebrew "$plist"; then
     bad "$label: $(shown "$plist") names a path under /opt/homebrew, which the admin account can write"
     return
   fi
-  if grep -q '<key>EnvironmentVariables</key>' "$plist"; then
-    bad "$label: $(shown "$plist") holds an environment. A secret is in a file the daemon is told the name of"
+  why="$(environment_wrong "$plist")"
+  if [[ -n $why ]]; then
+    bad "$label: $(shown "$plist") $why"
     return
   fi
   user="$(plist_value "$plist" UserName)"
@@ -205,7 +206,8 @@ daemons() {
   done
 }
 
-# web: on a mini set up for the web, its account and folders, the modes of
+# web: on a mini set up for the web, its account and folders (a mini set up
+# once and no longer as the set-up left it fails), the modes of
 # what only the web reads, and each job of the web the Deployed build
 # carries, as a daemon of the lab and answering its page on its socket. A
 # job the build does not carry is installed nowhere. The web's account
@@ -214,9 +216,13 @@ web() {
   local why jobs pair label f shape
   echo
   echo "The lab's web:"
+  if web_never; then
+    note "the mini is not set up for the web (there is no $(shown "$LAB_WEB")): nothing of the web is looked at. sudo scripts/mini/setup --web sets it up"
+    return
+  fi
   why="$(web_unready)"
   if [[ -n $why ]]; then
-    note "the mini is not set up for the web ($why): nothing of the web is looked at. sudo scripts/mini/setup --web sets it up"
+    bad "the mini was set up for the web, and $why: Deploy switches nothing until sudo scripts/mini/setup --web puts it back"
     return
   fi
   good "the mini is set up for the web: the $WEB_OWNER account, and $(shown "$LAB_WEB") and its folders as the set-up leaves them"
@@ -238,7 +244,9 @@ web() {
   for pair in $WEB_DAEMONS; do
     label="${pair%%:*}"
     if ! grep -qx "$label" <<<"$jobs"; then
-      [[ ! -f $LAUNCHD_DIR/$label.plist ]] || bad "$label is installed, and the Deployed build does not carry it: a Deploy unloads it"
+      if [[ -f $LAUNCHD_DIR/$label.plist ]] || loaded "$label"; then
+        bad "$label is installed or loaded, and the Deployed build does not carry it"
+      fi
       continue
     fi
     if [[ ! -f $LAUNCHD_DIR/$label.plist ]]; then
@@ -564,7 +572,11 @@ services_now() {
       echo "ok    $label"
     fi
   done
-  if [[ -z "$(web_unready)" ]]; then
+  wrong="$(web_unready)"
+  if ! web_never && [[ -n $wrong ]]; then
+    echo "FAIL  the mini was set up for the web, and $wrong"
+    failed=$((failed + 1))
+  elif ! web_never; then
     for label in $(web_jobs "$LAB_CURRENT"); do
       if ! loaded "$label"; then
         echo "FAIL  $label: the Deployed build carries it, and it is not loaded"

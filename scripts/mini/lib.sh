@@ -919,12 +919,21 @@ ping_check() {
   fi
 }
 
+# web_never: the mini was never set up for the lab's web: there is no
+# /var/lab-web. Nothing of the web is started then, and neither the check
+# nor the Dead-man switch asks for it.
+web_never() { [[ ! -e $LAB_WEB && ! -L $LAB_WEB ]]; }
+
 # web_unready: why the mini is not set up for the lab's web, or nothing when
 # it is: the web's account is there, and /var/lab-web and its folders are as
-# setup --web leaves them. Until then nothing of the web is started, and
-# neither the check nor the Dead-man switch asks for it.
+# setup --web leaves them. On a mini set up once and no longer so, Deploy
+# switches nothing, the check fails and the Dead-man switch is silent.
 web_unready() {
   local pair d want have
+  if web_never; then
+    echo "there is no ${LAB_WEB#"$SYSROOT"}"
+    return 0
+  fi
   id -u "$WEB_OWNER" >/dev/null 2>&1 || { echo "there is no $WEB_OWNER account"; return 0; }
   for pair in "$LAB_WEB|drwxr-xr-x $ROOT_OWNER:$ROOT_GROUP" "$LAB_WEB/run|drwxr-x--- $LAB_OWNER:$WEB_GROUP" \
     "$LAB_WEB/web|drwxr-x--- $WEB_OWNER:$LAB_GROUP" "$LAB_WEB/docs|drwxr-x--- $LAB_OWNER:$WEB_GROUP" \
@@ -946,20 +955,54 @@ web_base() { if [[ $1 == "$WEB_NEXT_LABEL" ]]; then echo /next; else echo /; fi;
 web_socket() { echo "$LAB_WEB/web/$(web_build "$1").sock"; }
 web_log() { echo "$WEB_DATA/$(web_build "$1").log"; }
 
+# The one environment a LaunchDaemon file of the lab may set: the web's, the
+# folder labd swaps each published commit's docs pages into. It names a
+# folder and holds no secret.
+WEB_ENVIRONMENT='  <key>EnvironmentVariables</key><dict><key>LAB_DOCS_DIR</key><string>/var/lab-web/docs/current</string></dict>'
+
+# environment_wrong FILE: why the environment a LaunchDaemon file sets is
+# not allowed, or nothing: it sets none, or it is a job of the web's and
+# sets WEB_ENVIRONMENT alone.
+environment_wrong() {
+  local label
+  grep -q EnvironmentVariables "$1" || return 0
+  label="$(basename "$1" .plist)"
+  if [[ $label == "$WEB_LABEL" || $label == "$WEB_NEXT_LABEL" ]] && [[ "$(grep -c EnvironmentVariables "$1")" == 1 ]] && grep -qxF "$WEB_ENVIRONMENT" "$1"; then
+    return 0
+  fi
+  echo "holds an environment. A secret is in a file the daemon is told the name of"
+}
+
 # web_jobs BUILD: the web's jobs BUILD carries, a label a line: one for each
-# build of the web in it with the Node it runs on and its LaunchDaemon file.
-# None for a build from before the web, and no preview for one after the
-# clean-up.
+# LaunchDaemon file of the web in its deploy/. None for a build from before
+# the web, and no preview for one after the clean-up.
 web_jobs() {
   local label
   for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
-    [[ -x $1/node/bin/node && -f $1/$(web_build "$label")/server.mjs && -f $1/deploy/$label.plist ]] && echo "$label"
+    [[ ! -f $1/deploy/$label.plist ]] || echo "$label"
   done
-  return 0
 }
 
-# web_answers LABEL: that job of the web answers its page on its socket.
+# web_incomplete BUILD: why a job of the web BUILD carries could not run, or
+# nothing: each has its build of the web and the Node it runs on.
+web_incomplete() {
+  local label
+  for label in $(web_jobs "$1"); do
+    if [[ ! -f $1/node/bin/node || ! -x $1/node/bin/node ]]; then
+      echo "has a LaunchDaemon file for $label and no node/bin/node to run it on"
+      return 0
+    fi
+    if [[ ! -f $1/$(web_build "$label")/server.mjs ]]; then
+      echo "has a LaunchDaemon file for $label and no $(web_build "$label")/server.mjs"
+      return 0
+    fi
+  done
+}
+
+# web_answers LABEL: that job of the web answers its page, whole, on its
+# socket.
 web_answers() {
-  [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -A lab-web-check --unix-socket "$(web_socket "$1")" "http://$LAB_HOST$(web_base "$1")" 2>/dev/null)" == 200 ]]
+  local code
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 -A lab-web-check --unix-socket "$(web_socket "$1")" "http://$LAB_HOST$(web_base "$1")" 2>/dev/null)" || return 1
+  [[ $code == 200 ]]
 }
-

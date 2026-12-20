@@ -144,8 +144,16 @@ from="${from:-$RELEASE_URL/$tag}"
 [[ -s $LAB_SIGNERS ]] || fail "no release key is pinned at $LAB_SIGNERS: run scripts/mini/setup --release-key FILE first"
 
 plist="$LAUNCHD_DIR/$LABD_LABEL.plist"
-# Why the mini is not set up for the web, or nothing when it is.
+# Why the mini is not set up for the web, or nothing when it is. A mini set
+# up once and no longer as the set-up left it switches nothing: the web
+# could not be started, and labd runs on as it is.
 web_why="$(web_unready)"
+web_broken() {
+  web_never || [[ -z $web_why ]] || fail "the mini was set up for the web, and $web_why: nothing was changed. sudo $here/setup --web puts it back"
+}
+web_broken
+# The web's jobs that did not stop at the last switch.
+web_stuck=""
 work="$(mktemp -d "${TMPDIR:-/tmp}/lab-deploy.XXXXXX")"
 lock=""
 stage=""
@@ -297,19 +305,31 @@ stop_labd() { stopped "$LABD_LABEL" || fail "labd did not stop (20 s): nothing w
 # does, labd is switched and started: a job that does not stop is said, and
 # fails the check of the build that follows when its socket is still taken.
 
-# stop_web: each job of the web that is installed is stopped.
+# web_known LABEL: that job of the web is installed, or loaded. launchd is
+# not asked on a mini never set up for the web.
+web_known() { [[ -f $LAUNCHD_DIR/$1.plist ]] || { ! web_never && loaded "$1"; }; }
+
+# stop_web: each job of the web that is installed or loaded is stopped.
 stop_web() {
   local label
   for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
-    [[ -f $LAUNCHD_DIR/$label.plist ]] || continue
-    stopped "$label" || say "$label did not stop (20 s)"
+    web_known "$label" || continue
+    if ! stopped "$label"; then
+      say "$label did not stop (20 s)"
+      web_stuck+=" $label"
+    fi
   done
 }
 
 # unload_web LABEL WHY: that job of the web is stopped and its file removed.
+# One that does not stop keeps its file.
 unload_web() {
-  [[ -f $LAUNCHD_DIR/$1.plist ]] || return 0
-  stopped "$1" || say "$1 did not stop (20 s)"
+  web_known "$1" || return 0
+  if ! stopped "$1"; then
+    say "$1 did not stop (20 s): it stays installed"
+    web_stuck+=" $1"
+    return 0
+  fi
   rm -f "$LAUNCHD_DIR/$1.plist"
   say "unloaded $1: $2"
 }
@@ -359,12 +379,24 @@ web_runs() {
   echo " The web answers: $names."
 }
 
-# verify_web: each job of the web the Deployed build carries is loaded and
-# answers its page on its socket. True on a mini not set up for the web.
+# verify_web: each job of the web that did not stop at the switch is named,
+# and fails it; each job the Deployed build carries is loaded and answers its
+# page on its socket, and no other is loaded. True on a mini never set up
+# for the web.
 verify_web() {
   local n label jobs wrong=""
+  if [[ -n $web_stuck ]]; then
+    for label in $web_stuck; do say "$label did not stop at the switch: what answers on its socket may be of the build before"; done
+    return 1
+  fi
   [[ -z $web_why ]] || return 0
   jobs="$(web_jobs "$LAB_CURRENT")"
+  for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
+    if ! grep -qx "$label" <<<"$jobs" && loaded "$label"; then
+      say "$label is loaded, and the build of $(running) does not carry it"
+      return 1
+    fi
+  done
   [[ -n $jobs ]] || return 0
   for (( n = ${LAB_VERIFY_TRIES:-30}; n > 0; n-- )); do
     wrong=""
@@ -487,6 +519,7 @@ switch_to() {
   local routes=0 label fresh=""
   if tunnel_installed && ! cmp -s "$LAB_CURRENT/deploy/cloudflared.yml" "$LAB_BUILDS/$1/deploy/cloudflared.yml"; then routes=1; fi
   stop_labd
+  web_stuck=""
   stop_web
   ln -sfn "builds/$1" "$LAB_CURRENT"
   touch "$LAB_BUILDS/$1"
@@ -705,6 +738,7 @@ builds_kept() {
 decide
 if [[ $previous == "$tag" ]]; then
   if verify; then
+    verify_web || fail "$tag is already the running build, and labd answers; the web does not"
     say "$tag is already the running build, and labd answers"
     exit 0
   fi
@@ -755,6 +789,9 @@ else
   ! not_newer || fail "$previous became the running build while this Deploy downloaded $tag, which is not newer: nothing was changed (--if-newer)"
   ! held_back || fail "$tag was held while this Deploy downloaded it ($(held_since "$tag")): nothing was changed (--if-newer). To clear the hold: $(clears_hold "$tag")"
   (( ! rollback )) || kept
+  # The set-up for the web may have run while this Deploy downloaded.
+  web_why="$(web_unready)"
+  web_broken
   if loaded "$LITESTREAM_LABEL"; then litestream_ran=1; fi
   rm -rf "$LAB_BUILDS"/.incoming.*
   (( rollback )) || stage="$LAB_BUILDS/.incoming.$$"
@@ -773,6 +810,8 @@ fi
 [[ -x $new/bin/labd ]] || fail "$what has no bin/labd"
 [[ -f $new/deploy/$LABD_LABEL.plist ]] || fail "$what has no LaunchDaemon file for labd"
 [[ -f $new/deploy/cloudflared.yml ]] || fail "$what has no route file for the tunnel"
+why="$(web_incomplete "$new")"
+[[ -z $why ]] || fail "$what $why: nothing was changed"
 unread=0
 if (( rollback )) && ! reads_holds "$tag"; then
   # Its auto-deploy would take the version left again within minutes: going

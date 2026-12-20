@@ -1,14 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The lab's web on the mini: the preview, which serves the Lab address's pages
-     under /next until the clean-up after the switch to the web drops it
-     from the Lab release. It runs as the web's own account,
-     on the Node the Lab release carries, from the build Deploy switched to,
-     and serves on its socket in /var/lab-web/web, which the tunnel's account
-     may enter and nobody else. It reads nothing of /var/lab. Its log is in
-     the web's own folder. scripts/mini/deploy installs this file and starts
-     it with labd once scripts/mini/setup, asked to set the mini up for the
-     web, has made its account and folders; a release without this build
-     unloads it. Nothing here is a secret. -->
+<!-- The lab's web on the mini: the preview, which serves the Lab
+     address's pages under /next until the clean-up after the switch to the
+     web drops it from the Lab release.
+     It runs as the web's own account, on the Node the Lab release carries,
+     from the build Deploy switched to, and serves on its socket in
+     /var/lab-web/web, which the tunnel's account may enter and nobody else.
+     It reads nothing of /var/lab. Its log is in the web's own folder. Its
+     one setting is the folder labd publishes the docs pages into, the one
+     environment a LaunchDaemon file of the lab may set. scripts/mini/deploy
+     installs this file and starts it with labd once scripts/mini/setup,
+     asked to set the mini up for the web, has made its account and folders;
+     a release without this build unloads it. Nothing here is a secret. -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -21,6 +23,7 @@
     <string>/usr/local/lab/current/web-next/server.mjs</string>
     <string>--socket</string><string>/var/lab-web/web/web-next.sock</string>
   </array>
+  <key>EnvironmentVariables</key><dict><key>LAB_DOCS_DIR</key><string>/var/lab-web/docs/current</string></dict>
   <key>WorkingDirectory</key><string>/var/lab-web/data</string>
   <key>Umask</key><integer>63</integer>
   <key>RunAtLoad</key><true/>

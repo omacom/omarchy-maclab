@@ -52,7 +52,7 @@ func TestNoLaunchDaemonNamesAPathUnderHomebrew(t *testing.T) {
 }
 
 // No LaunchDaemon file holds a secret, only the name of the file one is in;
-// none sets an environment; none is a service file of Homebrew's own or the
+// none sets an environment but the web's, the docs pages' folder; none is a service file of Homebrew's own or the
 // one tailscaled writes for itself; and there is one for each daemon the
 // scripts know, under the account the spec's table gives.
 func TestNoLaunchDaemonFileHoldsASecretOrIsHomebrewsOwn(t *testing.T) {
@@ -70,7 +70,9 @@ func TestNoLaunchDaemonFileHoldsASecretOrIsHomebrewsOwn(t *testing.T) {
 		if strings.HasPrefix(label, "homebrew.mxcl.") || label == "com.tailscale.tailscaled" || strings.Contains(text, "brew services") {
 			t.Errorf("%s is a service file of Homebrew's or of tailscaled's own", base)
 		}
-		if strings.Contains(text, "EnvironmentVariables") {
+		// The web's jobs alone are told where the docs pages are, a folder.
+		web := label == webLabel || label == webNextLabel
+		if strings.Contains(text, "EnvironmentVariables") && !(web && strings.Count(text, "EnvironmentVariables") == 1 && strings.Contains(text, "\n"+webEnvironment+"\n")) {
 			t.Errorf("%s sets an environment: a secret is in a file the daemon is told the name of", base)
 		}
 		args := arrays["ProgramArguments"]

@@ -101,6 +101,12 @@ func TestTheCheckWatchesTheWebOnAMiniSetUpForItOnly(t *testing.T) {
 	if out, _ := w.run("check", "services"); !strings.Contains(out, "FAIL  "+webLabel+": the Deployed build carries it, and it is not loaded") {
 		t.Errorf("the services check does not fail a stopped web:\n%s", out)
 	}
+
+	// Set up once, and no longer as the set-up left it, is no note.
+	os.Chmod(w.path("var/lab-web/data"), 0o755)
+	if out := w.refused("check"); !strings.Contains(out, "FAIL  the mini was set up for the web, and /var/lab-web/data is drwxr-xr-x") {
+		t.Errorf("the check does not fail a mini whose set-up for the web was undone:\n%s", out)
+	}
 }
 
 // The Dead-man switch pings only while the web answers too, on a mini set
