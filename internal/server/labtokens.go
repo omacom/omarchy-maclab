@@ -324,12 +324,25 @@ func (st *store) countSessions(accountID int64, now time.Time) (n int, err error
 	return n, err
 }
 
+// endSessions ends every browser session of the person, the web's too
+// (cutWebSessions).
 func (st *store) endSessions(accountID int64) error {
-	_, err := st.db.Exec(`DELETE FROM browser_sessions WHERE account_id = ?`, accountID)
-	return err
+	tx, err := st.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM browser_sessions WHERE account_id = ?`, accountID); err != nil {
+		return err
+	}
+	if err := st.cutWebSessions(tx, accountID, false); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-// endAllAccess removes every browser session and Lab token of the person.
+// endAllAccess removes every browser session, the web's too
+// (cutWebSessions), and Lab token of the person.
 func (st *store) endAllAccess(accountID int64) error {
 	tx, err := st.db.Begin()
 	if err != nil {
@@ -337,6 +350,9 @@ func (st *store) endAllAccess(accountID int64) error {
 	}
 	defer tx.Rollback()
 	if _, err := tx.Exec(`DELETE FROM browser_sessions WHERE account_id = ?`, accountID); err != nil {
+		return err
+	}
+	if err := st.cutWebSessions(tx, accountID, false); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM lab_tokens WHERE account_id = ?`, accountID); err != nil {

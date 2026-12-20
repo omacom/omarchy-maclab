@@ -13,7 +13,9 @@ package server
 // webpass reads, was made after labd started and less than a minute ago,
 // has not been used before, and names this request's method and target as
 // sent, its query included. Its person must be known to the lab, not
-// Blocked, and in a session that still counts (sessionCounts).
+// Blocked, and in a session that still counts (sessionCounts). The web's own
+// pass, which names no person, is taken under webItselfPrefix alone, for
+// the web's own calls (websessions.go).
 //
 // Its times are judged on the wall clock, the one the web signs by, not on
 // labd's own (which a test may run fast). A pass's id is kept in memory
@@ -26,6 +28,7 @@ package server
 // labd's log alone, never to the caller.
 
 import (
+	"context"
 	"crypto/ed25519"
 	"database/sql"
 	"errors"
@@ -34,7 +37,9 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -58,6 +63,14 @@ type webPasses struct {
 	keys   []ed25519.PublicKey
 	used   map[string]time.Time // a pass's id, until it expires
 	pruned time.Time
+	// sessions are the locks of the web's sessions with a write or an end
+	// on its way (sessionLock).
+	sessions map[string]*sessionLock
+
+	// hook, which only a test sets, hears a write under a pass before it
+	// waits for its session's lock ("waits") and once it holds it and its
+	// session was judged ("checked").
+	hook atomic.Pointer[func(stage string)]
 }
 
 // keyFileSeen is what the key file was when it was last read: a change to
@@ -163,13 +176,6 @@ type webSession struct {
 // so that a cut of that session ends them.
 func webSessionConnKey(id string) string { return "web-session:" + id }
 
-// sessionCounts reports whether the web's session still counts for p.
-// Ticket 131 brings the cuts (Block, End all access, "Sign out everywhere"
-// and Forgotten set a time before which no session counts) and the
-// sessions the web reports ended; until then every session of a person the
-// lab knows, who is not Blocked, counts.
-func (s *Server) sessionCounts(p Person, ws webSession) bool { return true }
-
 type passRefusal string
 
 const (
@@ -205,21 +211,24 @@ func (s *Server) refusePass(w http.ResponseWriter, r *http.Request, what passRef
 const personUnread = "labd could not read the person the Web pass names: try again"
 
 // passRequest finds the person r's Web pass names and passes them on, as
-// browserSession does a browser's (see signedInOf). It is for the web's
-// socket: there labd reads no browser's cookie, and a call with no pass is
-// a signed-out viewer's, or a Lab token's. Otherwise it answers w and
-// reports false.
-func (s *Server) passRequest(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+// browserSession does a browser's (see signedInOf), or marks the web's own
+// call. It is for the web's socket: there labd reads no browser's cookie,
+// and a call with no pass is a signed-out viewer's, or a Lab token's.
+// Otherwise it answers w and reports false. done is called once r has been
+// served: a write under a pass holds its session's lock until then, so that
+// the session cannot be reported ended in the middle of it.
+func (s *Server) passRequest(w http.ResponseWriter, r *http.Request) (_ *http.Request, done func(), _ bool) {
+	done = func() {}
 	values := r.Header.Values(webpass.Header)
 	switch {
 	case len(values) == 0:
-		return r, true
+		return r, done, true
 	case len(values) > 1:
 		s.refusePass(w, r, passNotTaken, "more than one pass")
-		return r, false
+		return r, done, false
 	case r.Header.Get("Authorization") != "":
 		s.refusePass(w, r, passNotTaken, "a pass and another credential on one call")
-		return r, false
+		return r, done, false
 	}
 	p, err := webpass.Parse(values[0], s.passes.current())
 	if err == nil {
@@ -228,29 +237,60 @@ func (s *Server) passRequest(w http.ResponseWriter, r *http.Request) (*http.Requ
 	if err == nil && (p.Method != r.Method || p.Path != r.RequestURI) {
 		err = errors.New("it is for another request")
 	}
+	if err == nil && p.Own && !strings.HasPrefix(r.URL.Path, webItselfPrefix) {
+		err = errors.New("the web's own pass, for a call that is not the web's own")
+	}
 	if err == nil && !s.passes.use(p.ID, p.Expires, time.Now()) {
 		err = errors.New("it was used before")
 	}
 	if err != nil {
 		s.refusePass(w, r, passNotTaken, err.Error())
-		return r, false
+		return r, done, false
+	}
+	if p.Own {
+		noteCaller(r, "web")
+		return r.WithContext(context.WithValue(r.Context(), webItselfKey{}, true)), done, true
 	}
 	ws := webSession{id: p.Session, began: p.SessionBegan}
+	writes := true
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		writes = false
+	}
+	if writes {
+		hook := s.passes.hook.Load()
+		if hook != nil {
+			(*hook)("waits")
+		}
+		l := s.passes.sessionLock(ws.id)
+		l.RLock()
+		done = func() {
+			l.RUnlock()
+			s.passes.sessionUnlock(ws.id, l)
+		}
+		if hook != nil {
+			defer func() { (*hook)("checked") }()
+		}
+	}
 	person, err := s.person(p.Account)
+	var counts bool
+	if err == nil && !person.Blocked {
+		counts, err = s.sessionCounts(person, ws)
+	}
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		s.refusePass(w, r, passSessionUp, fmt.Sprintf("account %d is no person the lab knows", p.Account))
-		return r, false
 	case err != nil:
 		s.log.Printf("Web pass of account %d: %v", p.Account, err)
 		httpErr(w, http.StatusServiceUnavailable, "%s", personUnread)
-		return r, false
 	case person.Blocked:
 		s.refusePass(w, r, passBlocked, "@"+person.Handle+" is Blocked")
-		return r, false
-	case !s.sessionCounts(person, ws):
+	case !counts:
 		s.refusePass(w, r, passSessionUp, "@"+person.Handle+"'s session no longer counts")
-		return r, false
+	}
+	if err != nil || person.Blocked || !counts {
+		done()
+		return r, func() {}, false
 	}
 	// hash names no browser session: what checks that the asking browser
 	// session still exists (a Lab token made, a Join command stored, a
@@ -259,20 +299,20 @@ func (s *Server) passRequest(w http.ResponseWriter, r *http.Request) (*http.Requ
 	si := &signedIn{Person: person, hash: webSessionConnKey(ws.id), web: &ws}
 	noteCaller(r, "person:"+person.Handle)
 	noteSession(r, ws.id)
-	switch r.Method {
-	case http.MethodGet, http.MethodHead, http.MethodOptions:
-	default:
-		if r.Body != nil && r.Body != http.NoBody {
-			r.Body = &liveBody{ReadCloser: r.Body, live: func() *bodyCut { return s.passCut(si) }}
-		}
+	if writes && r.Body != nil && r.Body != http.NoBody {
+		r.Body = &liveBody{ReadCloser: r.Body, live: func() *bodyCut { return s.passCut(si) }}
 	}
-	return r.WithContext(withPerson(r.Context(), si)), true
+	return r.WithContext(withPerson(r.Context(), si)), done, true
 }
 
 // passCut is nil while the person si's pass let in is as they were, in a
 // session that counts; otherwise it is why not.
 func (s *Server) passCut(si *signedIn) *bodyCut {
 	p, err := s.person(si.AccountID)
+	counts := false
+	if err == nil {
+		counts, err = s.sessionCounts(p, *si.web)
+	}
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return &bodyCut{http.StatusUnauthorized, "refused: the session has ended, and what it sent was not done", passSessionUp}
@@ -280,7 +320,7 @@ func (s *Server) passCut(si *signedIn) *bodyCut {
 		return &bodyCut{http.StatusServiceUnavailable, personUnread + ", and what it sent was not done", ""}
 	case p.Blocked:
 		return &bodyCut{http.StatusForbidden, blockedSentence, passBlocked}
-	case !s.sessionCounts(p, *si.web):
+	case !counts:
 		return &bodyCut{http.StatusUnauthorized, "refused: the session has ended, and what it sent was not done", passSessionUp}
 	case p.Role() != si.Role():
 		return roleCut(p)

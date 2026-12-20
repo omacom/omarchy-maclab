@@ -553,13 +553,15 @@ func (f forgetting) job(j *api.Job) {
 }
 
 // unscrubbed are the tables a forgetting leaves alone: the Exec record keeps
-// the handle until each line is 12 months old.
-var unscrubbed = map[string]bool{"exec_record": true}
+// the handle until each line is 12 months old, and the web's cut list the
+// account id until the web has erased the account and acknowledged it.
+var unscrubbed = map[string]bool{"exec_record": true, "web_cuts": true}
 
 // forget erases the person's record, or for a Blocked person keeps only the
 // Blocked state, and takes their handle and account id off every other
-// table but the Exec record, in one transaction. Whether they are Blocked is
-// read inside it: a Block that landed since the person was read holds.
+// table but the Exec record and the web's cut list, in one transaction.
+// Whether they are Blocked is read inside it: a Block that landed since the
+// person was read holds.
 func (st *store) forget(f forgetting) error {
 	tx, err := st.db.Begin()
 	if err != nil {
@@ -599,6 +601,10 @@ func (st *store) forget(f forgetting) error {
 		exec(`DELETE FROM people WHERE account_id = ?`, f.id)
 	}
 	if err != nil {
+		return err
+	}
+	// The web erases the account, made before now, with its sessions.
+	if err := st.cutWebSessions(tx, f.id, true); err != nil {
 		return err
 	}
 	if err := forgetRetired(tx, f); err != nil {

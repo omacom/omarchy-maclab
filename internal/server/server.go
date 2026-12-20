@@ -691,6 +691,7 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	s := &Server{cfg: cfg, store: st, reports: rep, catalogue: features, installScript: installLine, installLabScript: installLabLine, installOpen: installOpen, installLabOpen: installLabOpen, log: logger, ctx: ctx, devs: map[string]*dev{}, cancels: map[string]context.CancelFunc{}, cancelWhy: map[string]string{}, callers: callers, perfWake: make(chan struct{}, 1)}
 	s.start = s.now()
 	s.passes = newWebPasses(cfg.WebPassKeys, logger, time.Now())
+	st.cutsListed = func() bool { return s.passes.current() != nil }
 	opened, err := st.liveAt()
 	if err != nil {
 		st.db.Close()
@@ -1136,6 +1137,11 @@ var webRoutes = []webRoute{
 	{route: "GET /api/devices/{name}/screens", area: inLive, says: "The Mac's kept screens, the latest first.", gives: []screenFile{}, relay: true},
 	{route: "GET /api/devices/{name}/screens/{file}", area: inLive, says: "One kept screen; latest is the newest, whose name is in X-Screen-Name.", gives: media("image/jpeg"), tells: []string{"X-Screen-Name"}, relay: true},
 	{route: "GET /api/devices/{name}/logs", area: inLive, says: "The Mac's journal or kernel log, read from the Mac now.", query: []string{"source", "lines", "unit"}, gives: plainText, relay: true},
+
+	{route: "POST /api/web/sign-in", area: inWeb, says: "Tell labd who signed in, before the session is made: labd makes the person or updates their handle and when they were last seen. A Blocked account is refused with the Blocked sentence (403). The answer carries the person's cuts not acknowledged yet, which are applied before the session is made.", takes: webSignIn{}, gives: webSignedIn{}},
+	{route: "POST /api/web/sessions/ended", area: inWeb, says: "Tell labd that a person ended one of their sessions, before it is deleted: a Web pass that names it is refused from then on, and its streams end.", takes: webSessionEnded{}, gives: plainText},
+	{route: "GET /api/web/cuts", area: inWeb, says: "The cuts not acknowledged yet, the oldest first: for each, delete the account's sessions begun before at, and with erase (a forgetting) the account itself if it was made before at. Asked when the web starts and twice a minute.", gives: webCuts{}},
+	{route: "DELETE /api/web/cuts/{id}", area: inWeb, says: "Acknowledge a cut once it is applied: it leaves the list. A cut acknowledged before is no error.", gives: plainText},
 }
 
 // routes is every API route and who may reach it (see reach).
@@ -1225,6 +1231,11 @@ func (s *Server) routes() []route {
 		{"POST /api/devices/{name}/agent-update", maintainers, s.hAgentUpdate},
 		{"GET /api/join/terms", invited, s.hJoinTerms},
 		{"POST /api/join/check", invited, s.hJoinCheck},
+		// The lab's web, for itself (websessions.go).
+		{"POST /api/web/sign-in", webItself, s.hWebSignIn},
+		{"POST /api/web/sessions/ended", webItself, s.hWebSessionEnded},
+		{"GET /api/web/cuts", webItself, s.hWebCuts},
+		{"DELETE /api/web/cuts/{id}", webItself, s.hWebCutDone},
 		{"DELETE /api/enroll-tokens/{name}", maintainers, s.hRevokeEnrollTokens},
 		{"POST /api/devices/{name}/artifact-grants", maintainers, s.hArtifactGrants},
 		{"POST /api/artifacts", teamBuilds, s.teamUpload(s.hPutArtifact)},

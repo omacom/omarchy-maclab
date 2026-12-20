@@ -173,6 +173,7 @@ const (
 	ownMac                   // a Mac, by its device secret; it only touches itself
 	builder                  // the builder, by its token
 	invited                  // someone joining with an enrollment token (enr_...), see joinToken
+	webItself                // the lab's web, by its own pass on its socket: its own calls (websessions.go)
 	maintainers              // a Maintainer's token: the fleet's own, and every change
 	team                     // a Maintainer or an M team member: a Lease
 	teamBuilds               // a Maintainer, or an M team member by the Builder's rules (builders.go)
@@ -203,6 +204,8 @@ func (s *Server) register(m *http.ServeMux, rt route) {
 		h = s.builderAuth(h)
 	case invited:
 		h = s.joinToken(h)
+	case webItself:
+		h = s.webItselfOnly(h)
 	case maintainers:
 		h = s.maintainer(h)
 	case team:

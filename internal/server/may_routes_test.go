@@ -106,6 +106,8 @@ var noActOnAMac = map[string]string{
 		POST /people/{id}/block, POST /people/{id}/unblock, POST /people/{id}/forget, POST /people/{id}/cap,
 		POST /people/{id}/request/approve, POST /people/{id}/request/decline, POST /people/{id}/macs/{signin}/sign-out,
 		POST /people/{account}/tokens/{token}/revoke, POST /people/{account}/end-all-access`,
+	"the lab's web asks for itself, with its own pass, of no Mac": `
+		POST /api/web/sign-in, POST /api/web/sessions/ended, GET /api/web/cuts, DELETE /api/web/cuts/{id}`,
 }
 
 // noActHolds is what a reason of noActOnAMac asks of each route listed
@@ -121,6 +123,7 @@ var noActHolds = map[string]func(pattern string, reach any, gone bool) bool{
 	},
 	"the serial console":   func(_ string, reach any, gone bool) bool { return gone && reach == team },
 	"it asks nothing of a": func(pattern string, _ any, _ bool) bool { return !namesAMac(pattern) },
+	"the lab's web asks":   func(pattern string, reach any, _ bool) bool { return reach == webItself && !namesAMac(pattern) },
 }
 
 // A reason excuses only the routes it is true of: a route that acts on a
