@@ -518,7 +518,10 @@ func (v *dev) heartbeat(ci api.Checkin) {
 		now = v.heard
 	}
 	name, rebooted = v.d.Name, v.d.BootID != "" && ci.BootID != v.d.BootID
-	if v.d.BootID == "" {
+	// A Mac that left the lab spends nothing: its name may be another Mac's
+	// now, whose Join command spendTokens would take (a first check-in let
+	// in before it left and coming after).
+	if v.d.BootID == "" && !v.forgotten {
 		if err := v.s.store.spendTokens(v.d.Name); err != nil {
 			v.s.log.Printf("spend enrollment tokens for %s: %v", v.d.Name, err)
 		}

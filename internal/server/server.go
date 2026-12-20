@@ -1747,8 +1747,10 @@ func (s *Server) hEnroll(w http.ResponseWriter, r *http.Request) {
 		var serr error
 		macHandle, replacedHandle, serr = s.commitLendSignIn(d.ID, deviceKey, grant, machineID)
 		if serr != nil {
-			if rbErr := s.store.rollbackActivation(tokHash, keyHash, d.ID); rbErr != nil {
+			if spent, rbErr := s.store.rollbackActivation(tokHash, keyHash, d.ID); rbErr != nil {
 				s.log.Printf("enrolling %s: rollback activation after sign-in error (%v): %v", d.Name, serr, rbErr)
+			} else if spent {
+				s.lendTokensGone([]string{tokHash})
 			}
 			s.refusedEnrollment(w, d.Name, serr)
 			return
