@@ -54,6 +54,8 @@ func (s *Server) OpsServer() *http.Server {
 //	DELETE /drain                 start jobs again
 //	GET /parts                    "builder ok|silent|none" and
 //	                              "controller ok|bad|none"
+//	GET /web-cuts                 "late N": the cuts of the web's sessions
+//	                              left unacknowledged for a day
 //
 //	POST /open?m-team=N           the opening (opening.go): N is how many M
 //	                              team members are marked; "live <time>"
@@ -93,6 +95,7 @@ func (s *Server) OpsHandler() http.Handler {
 	m.HandleFunc("POST /drain", s.opsDrain)
 	m.HandleFunc("DELETE /drain", s.opsLift)
 	m.HandleFunc("GET /parts", s.opsParts)
+	m.HandleFunc("GET /web-cuts", s.opsWebCuts)
 	m.HandleFunc("POST /open", s.opsOpen)
 	m.HandleFunc("GET /stage", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, s.stage()+"\n") })
 	m.HandleFunc("POST /summary", func(w http.ResponseWriter, r *http.Request) {

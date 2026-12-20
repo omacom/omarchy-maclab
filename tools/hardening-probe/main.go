@@ -184,12 +184,13 @@ func (o *passOptions) passer() (*passer, error) {
 	return &passer{key: key, account: o.account, session: o.session}, nil
 }
 
-// mint is a fresh pass for one request.
+// mint is a fresh pass for one request, in a session begun now: after the
+// person's record, as a session of the web's is.
 func (p *passer) mint(method, target string) string {
 	now := time.Now()
 	id := make([]byte, 12)
 	rand.Read(id)
-	return webpass.Mint(p.key, webpass.Pass{ID: hex.EncodeToString(id), Account: p.account, Session: p.session, SessionBegan: now.Add(-time.Hour),
+	return webpass.Mint(p.key, webpass.Pass{ID: hex.EncodeToString(id), Account: p.account, Session: p.session, SessionBegan: now,
 		Method: method, Path: target, Made: now, Expires: now.Add(30 * time.Second)})
 }
 
