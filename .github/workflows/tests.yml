@@ -1,8 +1,10 @@
 name: tests
 
-# A pull request runs what its files can break; a push to main, a v* tag, the
-# nightly run and a manual run test everything. CI result is the one required
-# check. scripts/ci-local runs the same commands on a developer's machine.
+# A pull request runs what its files can break, and one that changes only the
+# docs pages (docs/site/) runs only their check; a push to main, a v* tag,
+# the nightly run and a manual run test everything. CI result is the one
+# required check. scripts/ci-local runs the same commands on a developer's
+# machine.
 
 on:
   pull_request:
@@ -26,6 +28,8 @@ jobs:
       import: ${{ steps.changes.outputs.import }}
       cli: ${{ steps.changes.outputs.cli }}
       web: ${{ steps.changes.outputs.web }}
+      docs: ${{ steps.changes.outputs.docs }}
+      other: ${{ steps.changes.outputs.other }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -147,6 +151,8 @@ jobs:
 
   tools:
     name: Builder, boot-test and workflow tools
+    needs: changes
+    if: needs.changes.outputs.other == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -165,6 +171,8 @@ jobs:
 
   spec:
     name: TLA+ specs
+    needs: changes
+    if: needs.changes.outputs.other == 'true'
     # Today's design must pass, and each replayed bug must fail.
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -178,6 +186,8 @@ jobs:
 
   cli:
     name: omarchy-m-test
+    needs: changes
+    if: needs.changes.outputs.other == 'true'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -195,6 +205,8 @@ jobs:
 
   gpu-native:
     name: GPU helper compile and CPU-only guards
+    needs: changes
+    if: needs.changes.outputs.other == 'true'
     strategy:
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
@@ -215,6 +227,8 @@ jobs:
 
   installer:
     name: Installer and release tarball
+    needs: changes
+    if: needs.changes.outputs.other == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -230,6 +244,8 @@ jobs:
 
   catalogue:
     name: Feature catalogue
+    needs: changes
+    if: needs.changes.outputs.other == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -241,6 +257,8 @@ jobs:
 
   schema:
     name: Report schema
+    needs: changes
+    if: needs.changes.outputs.other == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -289,7 +307,8 @@ jobs:
 
   web:
     # The lab's web (web/): its types, its lint, its unit tests, and the app
-    # built and asked over a Unix socket, at the root and under /next.
+    # built and asked over a Unix socket, at the root and under /next; and
+    # the docs pages, read by the web as it is now.
     name: The lab's web
     needs: changes
     if: needs.changes.outputs.web == 'true'
@@ -311,13 +330,39 @@ jobs:
       - run: corepack pnpm --filter web lint
       - run: corepack pnpm --filter web test
       - run: corepack pnpm --filter web build
+      - run: corepack pnpm --filter web docs-check
+
+  docs:
+    # The docs pages (docs/site/), read as the web reads them: valid HTML,
+    # links that lead somewhere, every page in nav.json, charts the schema
+    # takes and nothing private. A change to the pages alone runs this job
+    # and no other.
+    name: The docs pages
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.node-version
+      - name: Corepack 0.37.0, which no Node brings any more, for the pnpm package.json pins
+        run: |
+          f="$RUNNER_TEMP/corepack.tgz"
+          curl -fsSL --retry 5 --retry-all-errors -o "$f" https://registry.npmjs.org/corepack/-/corepack-0.37.0.tgz
+          echo "6d6d915f2ff791d251248003ba839842735be525adec278f7058755c51f5ef60  $f" | shasum -a 256 -c -
+          npm install --global "$f"
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm --filter web docs-check
 
   result:
     # The one required check: green when every job that ran passed. A job a
-    # pull request did not need is skipped, and a skip passes.
+    # pull request did not need is skipped, and a skip passes: a change to
+    # the docs pages alone is green once the docs check is.
     name: CI result
     if: always()
-    needs: [changes, go-linux, go-macos, lab-wire, go-scripts, tools, spec, cli, gpu-native, installer, catalogue, schema, import, web]
+    needs: [changes, go-linux, go-macos, lab-wire, go-scripts, tools, spec, cli, gpu-native, installer, catalogue, schema, import, web, docs]
     runs-on: ubuntu-latest
     steps:
       - env:

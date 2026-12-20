@@ -16,7 +16,7 @@ export function docsFolder() {
 }
 
 // A page larger than this is not a page: not listed, shown or searched.
-const maxPageBytes = 1024 * 1024;
+export const maxPageBytes = 1024 * 1024;
 
 // The pages there are. Only names a path may take, only folders and regular
 // files no larger than a page may be: a link is not followed, whatever it

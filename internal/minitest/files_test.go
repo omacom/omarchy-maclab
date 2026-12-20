@@ -259,6 +259,10 @@ func TestLabdsLaunchDaemon(t *testing.T) {
 		"--public-url": "https://" + shell(t, "LAB_HOST"),
 		"--alias":      "maclab.omarchy.org",
 		"--sign-in":    "/var/lab/secrets",
+		// The docs pages go where the web reads them, in a folder only the
+		// set-up for the web makes; the hook's secret is lab's own file.
+		"--docs":                  "/var/lab-web/docs",
+		"--docs-hook-secret-file": "/var/lab/secrets/docs-hook-secret",
 		// labd's copy of the Out-of-band controller's token is the lab
 		// account's own file, and the controller is on this machine.
 		"--oobd":            "http://" + shell(t, "OOBD_LISTEN"),

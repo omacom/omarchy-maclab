@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -300,7 +301,10 @@ func TestTheWorkflowAsksChangesOnlyForWhatItAnswers(t *testing.T) {
 // golden reports its corpus is made of, the modules or the workflow; the
 // web's job only for the web, the contract its types are made from, the
 // design its stylesheet is held to, pnpm's files or the workflow. labd's
-// own pages are Go, and none of the web.
+// own pages are Go, and none of the web. The docs check's job runs for the
+// docs pages, docs/site/, alone (the web's job runs the check too); every
+// other job runs for anything but the docs pages, as it did for every change
+// before the docs lane.
 func TestAPullRequestRunsWhatItsFilesCanBreak(t *testing.T) {
 	for _, tool := range []string{"git", "bash"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -311,30 +315,45 @@ func TestAPullRequestRunsWhatItsFilesCanBreak(t *testing.T) {
 	git(t, repo, "init", "--quiet")
 	git(t, repo, "commit", "--quiet", "--allow-empty", "-m", "the base")
 	for _, c := range []struct{ file, needs string }{
-		{"internal/server/server.go", "go"},
-		{"internal/web/web.go", "go"},
-		{"internal/oldsite/pg/pg.go", "go import"},
-		{"internal/oldsite/oldsitetest/oldsitetest.go", "go import"},
-		{"schema/golden/production/reports.json", "go import"},
-		{"go.sum", "go scripts import"},
-		{".github/workflows/tests.yml", "go scripts import web"},
-		{"web/app/page.tsx", "go web"},
-		{"web/.node-version", "go web"},
-		{"api/openapi.yaml", "go web"},
-		{"package.json", "go web"},
-		{"pnpm-lock.yaml", "go web"},
-		{"pnpm-workspace.yaml", "go web"},
-		{"cmd/labd/import.go", "go scripts"},
-		{"scripts/mini/deploy", "go scripts"},
-		{"cli/omarchy_m_test/network.py", "cli"},
-		{"docs/spec/spec.md", ""},
-		{"docs/design/DESIGN.md", "web"},
-		{"README.md", ""},
+		{"internal/server/server.go", "go other"},
+		{"internal/web/web.go", "go other"},
+		{"internal/oldsite/pg/pg.go", "go import other"},
+		{"internal/oldsite/oldsitetest/oldsitetest.go", "go import other"},
+		{"schema/golden/production/reports.json", "go import other"},
+		{"go.sum", "go scripts import other"},
+		{".github/workflows/tests.yml", "go scripts import web other"},
+		{"web/app/page.tsx", "go web other"},
+		{"web/lib/docs/check.ts", "go web other"},
+		{"web/.node-version", "go web other"},
+		{"api/openapi.yaml", "go web other"},
+		{"package.json", "go web other"},
+		{"pnpm-lock.yaml", "go web other"},
+		{"pnpm-workspace.yaml", "go web other"},
+		{"cmd/labd/import.go", "go scripts other"},
+		{"scripts/mini/deploy", "go scripts other"},
+		{"cli/omarchy_m_test/network.py", "cli other"},
+		{"docs/spec/spec.md", "other"},
+		{"docs/plans/lab-web.md", "other"},
+		{"docs/adr/0007-the-lab-web-in-nextjs.md", "other"},
+		{"docs/design/DESIGN.md", "web other"},
+		{"README.md", "other"},
+		{"AGENTS.md", "other"},
+		// The docs pages, and nothing else, are the docs lane's.
+		{"docs/site/kernels/boot-once.html", "docs"},
+		{"docs/site/nav.json", "docs"},
+		{"docs/site/index.html", "docs"},
+		{"docs/sitemap.html", "other"},
+		{"docs/site.html", "other"},
+		{"site/docs/site/boot-once.html", "go other"},
 		// A name Git would print in quotes counts as any other, and a name
 		// with a newline in it is one name.
-		{"web/app/café/page.tsx", "go web"},
-		{"docs/guía.md", ""},
-		{"docs/note\npackage.json", ""},
+		{"web/app/café/page.tsx", "go web other"},
+		{"docs/guía.md", "other"},
+		{"docs/note\npackage.json", "other"},
+		{"docs/site/guía/página.html", "docs"},
+		{"docs/site/a\nweb/b.ts", "docs"},
+		{"web/a\ndocs/site/b.html", "go web other"},
+		{"docs/a\ndocs/site/b.html", "other"},
 	} {
 		base := git(t, repo, "rev-parse", "HEAD")
 		path := filepath.Join(repo, filepath.FromSlash(c.file))
@@ -347,15 +366,189 @@ func TestAPullRequestRunsWhatItsFilesCanBreak(t *testing.T) {
 		git(t, repo, "add", c.file)
 		git(t, repo, "commit", "--quiet", "-m", c.file)
 		if needed, _ := changes(t, repo, base); needed != c.needs {
-			t.Errorf("a change to %s needs %q, want %q", c.file, needed, c.needs)
+			t.Errorf("a change to %q needs %q, want %q", c.file, needed, c.needs)
 		}
 	}
-	// A file that moves is a change where it was as well as where it is.
+	// A file that moves is a change where it was as well as where it is; a
+	// file that goes is a change where it was; and a change of several files
+	// needs what each does.
+	for _, c := range []struct {
+		what  string
+		git   [][]string
+		needs string
+	}{
+		{"moving web/app/page.tsx to docs/page.md", [][]string{{"mv", "web/app/page.tsx", "docs/page.md"}}, "go web other"},
+		{"moving a docs page within docs/site", [][]string{{"mv", "docs/site/kernels/boot-once.html", "docs/site/kernels/boot-twice.html"}}, "docs"},
+		{"moving Go code into docs/site", [][]string{{"mv", "internal/server/server.go", "docs/site/kernels/server.html"}}, "go docs other"},
+		{"moving a docs page out of docs/site", [][]string{{"mv", "docs/site/index.html", "docs/index.html"}}, "docs other"},
+		{"deleting a docs page", [][]string{{"rm", "--quiet", "docs/site/nav.json"}}, "docs"},
+		{"deleting Go code", [][]string{{"rm", "--quiet", "internal/web/web.go"}}, "go other"},
+		{"making a docs page executable", [][]string{{"update-index", "--chmod=+x", "docs/site/kernels/boot-twice.html"}}, "docs"},
+		{"a docs page and Go code at once", [][]string{{"mv", "docs/site/kernels/boot-twice.html", "docs/site/kernels/boot-once.html"}, {"rm", "--quiet", "go.sum"}}, "go scripts import docs other"},
+	} {
+		base := git(t, repo, "rev-parse", "HEAD")
+		for _, args := range c.git {
+			git(t, repo, args...)
+		}
+		git(t, repo, "commit", "--quiet", "-m", c.what)
+		if needed, _ := changes(t, repo, base); needed != c.needs {
+			t.Errorf("%s needs %q, want %q", c.what, needed, c.needs)
+		}
+	}
+	// A change of no file at all runs what any change ran before.
 	base := git(t, repo, "rev-parse", "HEAD")
-	git(t, repo, "mv", "web/app/page.tsx", "docs/page.md")
-	git(t, repo, "commit", "--quiet", "-m", "a move out of the web")
-	if needed, _ := changes(t, repo, base); needed != "go web" {
-		t.Errorf("moving web/app/page.tsx to docs/page.md needs %q, want %q", needed, "go web")
+	git(t, repo, "commit", "--quiet", "--allow-empty", "-m", "nothing")
+	if needed, _ := changes(t, repo, base); needed != "go other" {
+		t.Errorf("a change of no file needs %q, want %q", needed, "go other")
+	}
+}
+
+// jobRuns says whether a job of the tests workflow runs for the changes
+// script's answers. Every job but changes and CI result waits for changes
+// and asks it for one or more answers, joined by ||: a job with any other
+// condition, or with none, fails here, so none can run for a docs-only
+// pull request unseen.
+func jobRuns(t *testing.T, id, job string, answers map[string]bool) bool {
+	t.Helper()
+	if !strings.Contains(job, "    needs: changes\n") {
+		t.Fatalf("%s does not wait for what the change needs", id)
+	}
+	cond := regexp.MustCompile(`(?m)^    if: (.*)$`).FindStringSubmatch(job)
+	if cond == nil {
+		t.Fatalf("%s runs whatever the change needs", id)
+	}
+	runs := false
+	for _, term := range strings.Split(cond[1], " || ") {
+		m := regexp.MustCompile(`^needs\.changes\.outputs\.([a-z]+) == 'true'$`).FindStringSubmatch(term)
+		if m == nil {
+			t.Fatalf("%s runs when %s, which this test cannot read", id, cond[1])
+		}
+		runs = runs || answers[m[1]]
+	}
+	return runs
+}
+
+// A pull request that changes only the docs pages runs the docs check
+// alone, and CI result after it; one that changes anything else runs every
+// job it ran before the docs lane, the docs check too where the pages are
+// among its files. With no base, as on main, every job runs.
+func TestEveryJobRunsOnlyForWhatTheChangeNeeds(t *testing.T) {
+	for _, tool := range []string{"git", "bash"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("needs %s", tool)
+		}
+	}
+	ids, text := testsWorkflowJobs(t)
+	if text["changes"] == "" || strings.Contains(text["changes"], "\n    if:") {
+		t.Fatal("the changes job does not run for every change")
+	}
+	running := func(dir, base string) string {
+		needed, _ := changes(t, dir, base)
+		answers := map[string]bool{}
+		for _, name := range strings.Fields(needed) {
+			answers[name] = true
+		}
+		var jobs []string
+		for _, id := range ids {
+			if id != "changes" && id != "result" && jobRuns(t, id, text[id], answers) {
+				jobs = append(jobs, id)
+			}
+		}
+		return strings.Join(jobs, " ")
+	}
+	if got, want := running(t.TempDir(), ""), strings.Join(slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == "changes" || id == "result" }), " "); got != want {
+		t.Errorf("with no base the workflow runs %q, want every job: %q", got, want)
+	}
+
+	// What a change of anything but the docs pages ran before the docs lane,
+	// whatever its files: these jobs asked nothing of changes.
+	const always = "tools spec cli gpu-native installer catalogue schema"
+	repo := t.TempDir()
+	git(t, repo, "init", "--quiet")
+	git(t, repo, "commit", "--quiet", "--allow-empty", "-m", "the base")
+	for _, c := range []struct {
+		files []string
+		jobs  string
+	}{
+		{[]string{"docs/site/kernels/boot-once.html"}, "docs"},
+		{[]string{"docs/site/nav.json", "docs/site/index.html", "docs/site/kernels/boot-twice.html"}, "docs"},
+		{[]string{"docs/spec/spec.md"}, always},
+		{[]string{"README.md"}, always},
+		{[]string{"docs/design/DESIGN.md"}, always + " web"},
+		{[]string{"cli/omarchy_m_test/network.py"}, "lab-wire " + always},
+		{[]string{"internal/server/server.go"}, "go-linux go-macos lab-wire " + always},
+		{[]string{"docs/site/kernels/boot-once.html", "internal/server/server.go"}, "go-linux go-macos lab-wire " + always + " docs"},
+		{[]string{"web/lib/docs/check.ts"}, "go-linux go-macos lab-wire " + always + " web"},
+	} {
+		base := git(t, repo, "rev-parse", "HEAD")
+		for _, file := range c.files {
+			path := filepath.Join(repo, filepath.FromSlash(file))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(base+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			git(t, repo, "add", file)
+		}
+		git(t, repo, "commit", "--quiet", "-m", "a change")
+		if got := running(repo, base); got != c.jobs {
+			t.Errorf("a change to %q runs %q, want %q", c.files, got, c.jobs)
+		}
+	}
+}
+
+// CI result's step is run here as GitHub runs it, with the results of the
+// jobs it waits for: it passes when the docs check alone ran and passed,
+// and fails when any job failed or was cancelled.
+func TestCIResultPassesTheDocsLaneAloneAndNoFailure(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("needs bash")
+	}
+	ids, text := testsWorkflowJobs(t)
+	m := regexp.MustCompile(`(?m)^        run: \|\n((?:          .*\n)+)`).FindAllStringSubmatch(text["result"], -1)
+	if len(m) != 1 {
+		t.Fatal("CI result does not have one step of lines to run")
+	}
+	step := filepath.Join(t.TempDir(), "step")
+	if err := os.WriteFile(step, []byte(regexp.MustCompile(`(?m)^          `).ReplaceAllString(m[0][1], "")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	results := func(docs, others string) string {
+		var r []string
+		for _, id := range ids {
+			switch id {
+			case "result":
+			case "changes":
+				r = append(r, "success")
+			case "docs":
+				r = append(r, docs)
+			default:
+				r = append(r, others)
+			}
+		}
+		return strings.Join(r, " ")
+	}
+	for _, c := range []struct {
+		when, results string
+		passes        bool
+	}{
+		{"the docs check alone ran and passed", results("success", "skipped"), true},
+		{"the docs check alone ran and failed", results("failure", "skipped"), false},
+		{"the docs check was cancelled", results("cancelled", "skipped"), false},
+		{"every job ran and passed", results("success", "success"), true},
+		{"every job but the docs check ran, and one failed", results("skipped", "success") + " failure", false},
+		{"changes failed and every other job was skipped", "failure " + results("skipped", "skipped"), false},
+	} {
+		cmd := exec.Command("bash", "-e", step)
+		cmd.Env = append(os.Environ(), "RESULTS="+c.results)
+		out, err := cmd.CombinedOutput()
+		if _, ended := err.(*exec.ExitError); err != nil && !ended {
+			t.Fatal(err)
+		}
+		if passed := err == nil; passed != c.passes {
+			t.Errorf("when %s, CI result ended with status %d:\n%s", c.when, cmd.ProcessState.ExitCode(), out)
+		}
 	}
 }
 
