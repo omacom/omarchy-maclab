@@ -2,12 +2,15 @@ package server
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -92,6 +95,14 @@ func (pl *passLab) withLabToken(secret, method, target string) passAnswer {
 	return pl.send(pl.on.tunnel, method, target, "", "", "Authorization", "Bearer "+secret)
 }
 
+var reJoinToken = regexp.MustCompile(`enr_[0-9a-f]{32}`)
+
+// noSecrets is an answer as a failing test may print it: without the Lab
+// tokens and Join commands' tokens it shows.
+func noSecrets(body string) string {
+	return reJoinToken.ReplaceAllString(reLabToken.ReplaceAllString(refusalIn(body), "lab_…"), "enr_…")
+}
+
 // webLending is a lab of webOnlyLab with ravi (a Maintainer) and lena (who
 // has leave to lend) signed in at the web, and the owner too.
 type webLending struct {
@@ -165,7 +176,10 @@ func TestUnderAPassALabTokenIsMadeWithTheSameLimits(t *testing.T) {
 	wl.s.log.SetOutput(logs)
 	a, secret := wl.makeToken(wl.lena, "laptop")
 	if a.status != http.StatusOK || secret == "" {
-		t.Fatalf("a Lab token made under a pass: %d %s", a.status, refusalIn(a.body))
+		t.Fatalf("a Lab token made under a pass: %d %s", a.status, noSecrets(a.body))
+	}
+	if strings.Contains(a.body, "You are signed in on") {
+		t.Error("the own page under a pass counts labd's own browser sessions")
 	}
 	if n := wl.count(`SELECT count(*) FROM lab_tokens WHERE account_id = ? AND name = 'laptop' AND hash = ?`, webLenderID, hashSecret(secret)); n != 1 {
 		t.Errorf("%d tokens kept by the secret's hash", n)
@@ -181,11 +195,11 @@ func TestUnderAPassALabTokenIsMadeWithTheSameLimits(t *testing.T) {
 	}
 	for i := 2; i <= labTokenCap; i++ {
 		if a, s := wl.makeToken(wl.lena, "token "+strconv.Itoa(i)); a.status != http.StatusOK || s == "" {
-			t.Fatalf("token %d: %d %s", i, a.status, refusalIn(a.body))
+			t.Fatalf("token %d: %d %s", i, a.status, noSecrets(a.body))
 		}
 	}
-	if a, s := wl.makeToken(wl.lena, "one too many"); a.status != http.StatusConflict || s != "" || !strings.Contains(refusalIn(a.body), "most a person has") {
-		t.Errorf("the 11th token: %d %s", a.status, refusalIn(a.body))
+	if a, s := wl.makeToken(wl.lena, "one too many"); a.status != http.StatusConflict || s != "" || !strings.Contains(noSecrets(a.body), "most a person has") {
+		t.Errorf("the 11th token: %d %s", a.status, noSecrets(a.body))
 	}
 	if n := wl.count(`SELECT count(*) FROM lab_tokens WHERE account_id = ?`, webLenderID); n != labTokenCap {
 		t.Errorf("%d tokens kept, want %d", n, labTokenCap)
@@ -210,16 +224,16 @@ func TestUnderAPassAJoinCommandIsStoredAndLendingApprovedWithTheSameLimits(t *te
 	a := wl.enroll(wl.ravi, "lab-mini")
 	var made api.EnrollTokenResponse
 	if a.status != http.StatusOK || json.Unmarshal([]byte(a.body), &made) != nil || !strings.HasPrefix(made.Token, "enr_") {
-		t.Fatalf("a Join command under a Maintainer's pass: %d %s", a.status, a.body)
+		t.Fatalf("a Join command under a Maintainer's pass: %d %s", a.status, noSecrets(a.body))
 	}
 	if n := wl.count(`SELECT count(*) FROM join_commands j JOIN tokens t ON t.token_hash = j.token_hash WHERE t.name = 'lab-mini' AND j.made_by = ?`, maintainerID); n != 1 {
 		t.Errorf("%d Join commands kept as ravi's", n)
 	}
 	if a := wl.enroll(wl.lena, "her-mini"); a.status != http.StatusForbidden || wl.unusedJoinCommands("her-mini") != 0 {
-		t.Errorf("a Join command for a Lab-owned Mac under a pass of someone who is no Maintainer: %d %s", a.status, a.body)
+		t.Errorf("a Join command for a Lab-owned Mac under a pass of someone who is no Maintainer: %d %s", a.status, noSecrets(a.body))
 	}
 	if a := wl.lend(wl.lena, "lena-air"); a.status != http.StatusOK || !strings.Contains(a.body, "Confirmed for lena-air") {
-		t.Fatalf("lending approved under a pass: %d %s", a.status, refusalIn(a.body))
+		t.Fatalf("lending approved under a pass: %d %s", a.status, noSecrets(a.body))
 	}
 	if n := wl.count(`SELECT count(*) FROM join_commands j JOIN tokens t ON t.token_hash = j.token_hash WHERE t.name = 'lena-air' AND j.volunteer_id = ?`, webLenderID); n != 1 {
 		t.Errorf("%d Join commands kept for lena's own Mac", n)
@@ -324,7 +338,7 @@ func TestACutBetweenThePassesRequestAndItsWriteMakesNothing(t *testing.T) {
 					t.Error("the answer shows a secret made across the cut")
 				}
 				if a.status != c.write || a.refused != c.pass {
-					t.Errorf("the write: %d %q %s", a.status, a.refused, a.body)
+					t.Errorf("the write: %d %q %s", a.status, a.refused, noSecrets(a.body))
 				}
 				if got := within(t, cutDone, "the cut"); got.status != c.ok {
 					t.Errorf("the cut: %d %s", got.status, got.body)
@@ -341,8 +355,8 @@ func TestACutBetweenThePassesRequestAndItsWriteMakesNothing(t *testing.T) {
 // a Join command for a Lab-owned Mac and an approved lending's Join command
 // for their own Mac. A session's end, one or every one, leaves all three:
 // they are the person's, not the session's. End all access, a Block and a
-// forgetting end all three (a Blocked person's tokens stay listed and open
-// nothing). Losing the Maintainer role ends the Join commands for Lab-owned
+// forgetting end all three (a Blocked person's tokens are kept, unlisted,
+// so that lab is told the Blocked sentence, and open nothing). Losing the Maintainer role ends the Join commands for Lab-owned
 // Macs alone, and the session goes on.
 func TestWhatEachCutDoesToTokensJoinCommandsAndLending(t *testing.T) {
 	type after struct {
@@ -368,10 +382,10 @@ func TestWhatEachCutDoesToTokensJoinCommandsAndLending(t *testing.T) {
 				t.Fatal("no token made")
 			}
 			if a := wl.enroll(wl.ravi, "lab-mini"); a.status != http.StatusOK {
-				t.Fatalf("the Join command: %d %s", a.status, a.body)
+				t.Fatalf("the Join command: %d %s", a.status, noSecrets(a.body))
 			}
 			if a := wl.lend(wl.ravi, "ravi-air"); a.status != http.StatusOK {
-				t.Fatalf("lending: %d %s", a.status, refusalIn(a.body))
+				t.Fatalf("lending: %d %s", a.status, noSecrets(a.body))
 			}
 			if a := c.cut(wl, maintainerID, wl.ravi, wl.raviLater); a.status != c.ok {
 				t.Fatalf("%s: %d %s", c.name, a.status, a.body)
@@ -419,5 +433,70 @@ func TestOnlyLabdsOwnBrowserSignInNamesTheSessionsTable(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Losing the Maintainer role once a Join command for a Lab-owned Mac was
+// asked for under a pass, before it is stored, wins too: the removal swept
+// the Lab-owned Join commands made before it, and none is stored after it.
+func TestTheMaintainerRoleTakenAwayBeforeAJoinCommandIsStoredWins(t *testing.T) {
+	wl := newWebLending(t)
+	var once sync.Once
+	beforeJoinCommandStored = func() {
+		once.Do(func() {
+			if a := wl.fw.form(wl.owner, "/people/"+strconv.Itoa(maintainerID)+"/maintainer/remove", "sure", "yes"); a.status != http.StatusSeeOther {
+				t.Errorf("the removal: %d %s", a.status, a.body)
+			}
+		})
+	}
+	t.Cleanup(func() { beforeJoinCommandStored = nil })
+	a := wl.enroll(wl.ravi, "late-mini")
+	beforeJoinCommandStored = nil
+	if a.status != http.StatusForbidden || a.refused != "" || strings.Contains(a.body, "enr_") {
+		t.Errorf("the Join command: %d %q %s", a.status, a.refused, noSecrets(a.body))
+	}
+	if n := wl.count(`SELECT count(*) FROM tokens WHERE name = 'late-mini'`); n != 0 {
+		t.Errorf("%d Join commands stored for a Lab-owned Mac after the role went", n)
+	}
+	if a := wl.fw.json(wl.ravi, "GET", "/api/auth", ""); a.status != http.StatusOK {
+		t.Errorf("the session after the role went: %d %q", a.status, a.refused)
+	}
+}
+
+// What each cut does to a waiting Request to lend, sent under a Web pass:
+// a session's end, one or every one, and End all access leave it waiting;
+// a Block withdraws it; a forgetting erases it. Becoming M team, which
+// gives leave to lend, leaves it waiting for a Maintainer's answer.
+func TestWhatEachCutDoesToAWaitingRequestToLend(t *testing.T) {
+	roleChange := webCutCase{"made M team", func(wl *webLending, account int64, _, _ string) passAnswer {
+		return wl.fw.form(wl.owner, "/people/"+strconv.FormatInt(account, 10)+"/m-team", "sure", "yes")
+	}, http.StatusSeeOther, 0, ""}
+	want := map[string]string{
+		"a single sign-out":   "waiting",
+		"Sign out everywhere": "waiting",
+		"End all access":      "waiting",
+		"a Block":             requestWithdrawn,
+		"Forgotten":           "",
+		"made M team":         "waiting",
+	}
+	for _, c := range append(webCutCases[:len(webCutCases):len(webCutCases)], roleChange) {
+		t.Run(c.name, func(t *testing.T) {
+			wl := newWebLending(t)
+			petra := wl.fw.signedInAtWeb(petraID, petraHandle)
+			later := wl.fw.signedInAtWeb(petraID, petraHandle)
+			if a := wl.fw.form(petra, "/lend/request", "model", lendModelID, "note", "a Mac on the desk"); a.status != http.StatusSeeOther {
+				t.Fatalf("the Request to lend: %d %s", a.status, noSecrets(a.body))
+			}
+			if a := c.cut(wl, petraID, petra, later); a.status != c.ok {
+				t.Fatalf("%s: %d %s", c.name, a.status, a.body)
+			}
+			var state string
+			if err := wl.s.store.db.QueryRow(`SELECT state FROM requests_to_lend WHERE account_id = ? ORDER BY id DESC LIMIT 1`, petraID).Scan(&state); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				t.Fatal(err)
+			}
+			if state != want[c.name] {
+				t.Errorf("the Request to lend after it: %q, want %q", state, want[c.name])
+			}
+		})
 	}
 }

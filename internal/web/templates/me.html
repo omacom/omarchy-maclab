@@ -38,7 +38,7 @@
 {{end}}</section>
 <section class="card">
 <h2 class="card-title">browsers</h2>
-<p>You are signed in on {{.Browsers}}.</p>
+{{if .Browsers}}<p>You are signed in on {{.Browsers}}.</p>{{end}}
 <p>{{template "take" ($.Take "/me/sign-out-everywhere" "Sign out everywhere" "Sign out everywhere: every browser session, this one too, is signed out now")}} <span class="dim">Browsers only: your Lab tokens go on working.</span></p>
 <p>{{template "take" ($.Take "/me/end-all-access" "End all access" .EndAll)}} <span class="dim">Every browser and every Lab token of yours stops. You can sign in again.</span></p>
 </section>

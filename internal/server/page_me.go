@@ -119,9 +119,13 @@ func (s *Server) me(r *http.Request) (*mePage, error) {
 	if err != nil {
 		return nil, err
 	}
-	browsers, err := s.store.countSessions(p.AccountID, now)
-	if err != nil {
-		return nil, err
+	// labd counts only its own browser sessions, for a browser signed in
+	// with labd: under a Web pass the web counts its own.
+	browsers := 0
+	if signedInOf(r).web == nil {
+		if browsers, err = s.store.countSessions(p.AccountID, now); err != nil {
+			return nil, err
+		}
 	}
 	macs, err := s.macsSignedInAs(p.AccountID)
 	if err != nil {
@@ -129,7 +133,10 @@ func (s *Server) me(r *http.Request) (*mePage, error) {
 	}
 	kind := s.viewerOf(r).Kind
 	page := &mePage{Macs: macs, Counted: p.OnMTeam(), Handle: p.Handle, Kind: kind.String(), Allows: kindAllows[kind], Tokens: tokenRows(tokens, now), Count: len(tokens), Cap: labTokenCap,
-		Browsers: counted(browsers, "browser", "browsers"), EndAll: endAllSentence(len(tokens))}
+		EndAll: endAllSentence(len(tokens))}
+	if signedInOf(r).web == nil {
+		page.Browsers = counted(browsers, "browser", "browsers")
+	}
 	if asked, err := s.store.forgetAsked(p.AccountID); err != nil {
 		return nil, err
 	} else if !asked.IsZero() {

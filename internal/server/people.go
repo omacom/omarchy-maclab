@@ -180,6 +180,11 @@ func (st *store) endSession(hash string) error {
 	return err
 }
 
+// browserSessionsTable is the table of labd's own browser sessions. A
+// forgetting ends the person's (endBrowserSessionsOf) and scrubs nothing
+// else of it: the rows left are others', each an id's hash and whose it is.
+const browserSessionsTable = "browser_sessions"
+
 // browserSessionIs reports, in tx, whether the browser session with this
 // hash is still the account's.
 func browserSessionIs(tx *sql.Tx, hash string, accountID int64) (is bool, err error) {

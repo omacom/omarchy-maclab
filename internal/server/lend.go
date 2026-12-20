@@ -266,27 +266,32 @@ var beforeJoinCommandStored func()
 
 // asker is the credential a request came with: a browser session's hash,
 // a Lab token's id or the web's session a Web pass named, all zero for
-// none. ending is whether that session's end is under way (webPasses).
+// none. ending is whether that session's end is under way (webPasses);
+// admin whether its person is an Admin, which labd's configuration says.
 type asker struct {
 	session string
 	token   int64
 	web     *webSession
 	ending  func() bool
+	admin   bool
 }
 
-func (s *Server) askerOf(r *http.Request) asker {
+func (s *Server) askerOf(r *http.Request) (by asker) {
+	if p := credentialOf(r); p != nil {
+		by.admin = p.Admin
+	}
 	if u := tokenUseOf(r); u != nil {
-		return asker{token: u.token.ID}
+		by.token = u.token.ID
+	} else if si := signedInOf(r); si != nil && si.web != nil {
+		ws := *si.web
+		by.web, by.ending = &ws, func() bool { return s.passes.isEnding(ws.id) }
+	} else if si != nil {
+		by.session = si.hash
 	}
-	if si := signedInOf(r); si != nil {
-		if si.web != nil {
-			ws := *si.web
-			return asker{web: &ws, ending: func() bool { return s.passes.isEnding(ws.id) }}
-		}
-		return asker{session: si.hash}
-	}
-	return asker{}
+	return by
 }
+
+func (by asker) asks() bool { return by.session != "" || by.token != 0 || by.web != nil }
 
 // standsIn reports, in tx, whether by still stands for the account, so
 // that the write tx guards is done only while it does: its person not
@@ -323,6 +328,10 @@ func (by asker) standsIn(tx *sql.Tx, accountID int64) (bool, error) {
 // errAskerCut is a Join command whose asker's credential was cut, or whose
 // person was Blocked, while the request was on the way.
 var errAskerCut = errors.New("refused: the access that asked for this Join command was cut while the request was on the way")
+
+// errNoLongerMaintainer is a Join command for a Lab-owned Mac whose asker
+// was no Maintainer any more by the time it was stored.
+var errNoLongerMaintainer = errors.New("refused: the role in the lab that asked for this Join command was taken away while the request was on the way")
 
 // errNameHeld is a Join command asked for a name another unused one holds.
 var errNameHeld = errors.New("another Join command holds the name")
@@ -370,6 +379,16 @@ func (st *store) addJoinCommandAndGrant(hash string, req api.EnrollTokenRequest,
 		return nil, time.Time{}, err
 	} else if !live {
 		return nil, time.Time{}, errAskerCut
+	}
+	if req.VolunteerID == 0 && by.asks() && !by.admin {
+		// Only a Maintainer makes one: a removal that came first has swept
+		// the Join commands they made for Lab-owned Macs already.
+		var maintainer bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM people WHERE account_id = ? AND maintainer)`, madeBy).Scan(&maintainer); err != nil {
+			return nil, time.Time{}, err
+		} else if !maintainer {
+			return nil, time.Time{}, errNoLongerMaintainer
+		}
 	}
 	if req.VolunteerID != 0 {
 		if cancelled, err = scanJoinCommand(tx.QueryRow(unusedOf, req.VolunteerID, now.Unix()).Scan); err != nil {

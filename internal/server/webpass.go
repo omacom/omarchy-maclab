@@ -378,13 +378,16 @@ func (s *Server) passCut(si *signedIn) *bodyCut {
 }
 
 // answerPassCut answers a write under a Web pass that found, as it came to
-// be done, its session cut or ended or its person Blocked: nothing was
-// done, and the web is told which, as for a body cut on its way.
+// be done, its session cut or ended, its person Blocked or their role
+// changed: nothing was done, and the web is told which, as for a body cut
+// on its way.
 func (s *Server) answerPassCut(w http.ResponseWriter, r *http.Request, si *signedIn) {
 	cut := s.passCut(si)
-	if cut == nil || cut.pass == "" {
+	if cut == nil {
 		cut = &bodyCut{http.StatusUnauthorized, "refused: the session has ended, and what it sent was not done", passSessionUp}
 	}
-	w.Header().Set(passRefusedHeader, string(cut.pass))
+	if cut.pass != "" {
+		w.Header().Set(passRefusedHeader, string(cut.pass))
+	}
 	s.refuse(w, r, cut.code, "%s", cut.why)
 }

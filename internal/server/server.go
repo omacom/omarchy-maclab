@@ -1488,6 +1488,13 @@ func (s *Server) hEnrollToken(w http.ResponseWriter, r *http.Request) {
 		}
 		s.refuse(w, r, 401, "%v", err)
 		return
+	} else if errors.Is(err, errNoLongerMaintainer) {
+		if si := signedInOf(r); si != nil && si.web != nil {
+			s.answerPassCut(w, r, si)
+			return
+		}
+		httpErr(w, 403, "%v", err)
+		return
 	} else if err != nil {
 		httpErr(w, 500, "%v", err)
 		return
