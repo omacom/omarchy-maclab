@@ -201,6 +201,21 @@ func (s *Server) signedInOnly(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// admits is whether a request with access a gets past the reach: what the
+// route wrappers (maintainer, teamUp, viewer) let through, and what
+// /api/me asks of each act's route.
+func (r reach) admits(a access) bool {
+	switch r {
+	case maintainers:
+		return a == adminAccess
+	case team:
+		return a == adminAccess || a == teamAccess
+	case people, scoped, macNamed, jobNamed:
+		return a == adminAccess || a == viewAccess || a == teamAccess || a == ownAccess
+	}
+	return false
+}
+
 // letsPeopleIn reports whether a person without a Maintainer's token may
 // reach a route at all: the reaches from people on, in the order above.
 func (r reach) letsPeopleIn() bool { return r >= people }
