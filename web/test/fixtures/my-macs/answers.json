@@ -1,0 +1,19 @@
+{
+  "pause": {
+    "confirm": "Pause: {name} takes nothing from the lab, any job on it stops, and its Lease ends"
+  },
+  "limit": {
+    "confirm": "Limit to Qualification: any job on {name} stops, and its Lease ends"
+  },
+  "leave": {
+    "confirm": "Leave: {name} leaves the lab now, any job on it stops, and the lab is removed from it when it next reaches the lab"
+  },
+  "delete-report": {
+    "confirm": "Delete this report and its evidence for good"
+  },
+  "macos": {
+    "line": "echo mos_enr_0000example0000 | sudo /usr/local/lab/bin/lab-macos-runner enroll --server https://lab.example.test --token-stdin",
+    "expires": "2026-12-19 22:00 UTC"
+  },
+  "accept-terms": {}
+}
