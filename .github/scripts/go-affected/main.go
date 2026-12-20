@@ -10,8 +10,8 @@
 // reads the whole repository, is always among them.
 //
 // It prints "all" with no BASE, and whenever it cannot tell: go.mod or go.sum
-// changed, or a file outside every package's folder did (cli/, docs/ and
-// Markdown aside, which no Go job but internal/repotest's reads). A run that
+// changed, or a file outside every package's folder did, which any test may
+// read (the docs, the CLI and its fixtures among them). A run that
 // tests fewer packages than all reports no "CI result": see the result job
 // of .github/workflows/tests.yml.
 package main
@@ -95,7 +95,6 @@ func find(base string) (string, error) {
 		case file == "":
 		case file == "go.mod" || file == "go.sum":
 			return "all", nil
-		case strings.HasPrefix(file, "cli/") || strings.HasPrefix(file, "docs/") || strings.HasSuffix(file, ".md"):
 		default:
 			owner := ""
 			for dir := filepath.ToSlash(filepath.Dir(file)); ; dir = filepath.ToSlash(filepath.Dir(dir)) {

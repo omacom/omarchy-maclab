@@ -90,7 +90,11 @@ jobs:
         run: GOOS=linux GOARCH=arm64 go vet ./...
       - env:
           GO_AFFECTED: ${{ needs.changes.outputs.affected }}
-        run: go run ./.github/scripts/go-shard ${{ matrix.shard }}/4 -race -timeout 30m -- $(.github/scripts/go-packages unit)
+        # The packages are listed on a line of their own: under bash -e a
+        # failure there fails the step, as within go's arguments it would not.
+        run: |
+          pkgs=$(.github/scripts/go-packages unit)
+          go run ./.github/scripts/go-shard ${{ matrix.shard }}/4 -race -timeout 30m -- $pkgs
       - if: matrix.shard == 1
         run: make all
       - if: matrix.shard == 1
@@ -121,7 +125,9 @@ jobs:
       - run: go vet $(.github/scripts/go-packages mini)
       - env:
           GO_AFFECTED: ${{ needs.changes.outputs.affected }}
-        run: go run ./.github/scripts/go-shard 1/1 -timeout 30m -- $(.github/scripts/go-packages ${{ github.event_name == 'pull_request' && 'mini' || 'unit' }})
+        run: |
+          pkgs=$(.github/scripts/go-packages ${{ github.event_name == 'pull_request' && 'mini' || 'unit' }})
+          go run ./.github/scripts/go-shard 1/1 -timeout 30m -- $pkgs
       - run: make all
       - name: labd on its own host and under a prefix
         run: |
@@ -187,7 +193,9 @@ jobs:
           tar -xJf "$f" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/shellcheck-v0.11.0" >> "$GITHUB_PATH"
       - run: shellcheck --version
-      - run: go run ./.github/scripts/go-shard ${{ matrix.shard }}/3 ${{ runner.os == 'Linux' && '-race' || '' }} -timeout 30m -- $(.github/scripts/go-packages scripts)
+      - run: |
+          pkgs=$(.github/scripts/go-packages scripts)
+          go run ./.github/scripts/go-shard ${{ matrix.shard }}/3 ${{ runner.os == 'Linux' && '-race' || '' }} -timeout 30m -- $pkgs
 
   tools:
     name: Builder, boot-test and workflow tools

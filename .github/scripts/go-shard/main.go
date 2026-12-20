@@ -8,10 +8,10 @@
 // that file gives, so that the shards end together. A test or package it
 // does not list weighs what defaultWeight says.
 //
-// The tests of a split package are read from its source as the go command
-// would build it here (GOOS, GOARCH and the -race and -tags flags given), so
-// every Test, Fuzz and Example function lands in exactly one shard:
-// internal/repotest checks that against go test -list.
+// The tests of a split package are what go test -list says, with the go test
+// flags given, on this runner: every Test, Fuzz and Example function the go
+// command would run lands in exactly one shard, whatever its build tags.
+// internal/repotest checks that.
 //
 // A draft pull request's run tests only what its change affects (see
 // .github/scripts/go-affected): with GO_AFFECTED naming packages, an empty
@@ -26,10 +26,6 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
-	"go/ast"
-	"go/build"
-	"go/parser"
-	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,8 +33,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"unicode"
-	"unicode/utf8"
 )
 
 const (
@@ -129,11 +123,11 @@ func cut(args []string) (flags, pkgs []string, ok bool) {
 }
 
 func moduleRoot() (root, module string) {
-	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}} {{.Path}}").Output()
+	out, err := exec.Command("go", "list", "-m", "-f", "{{.Path}}\t{{.Dir}}").Output()
 	if err != nil {
 		fail(fmt.Errorf("go list -m: %v", err))
 	}
-	root, module, _ = strings.Cut(strings.TrimSpace(string(out)), " ")
+	module, root, _ = strings.Cut(strings.TrimRight(string(out), "\n"), "\t")
 	return root, module
 }
 
@@ -191,16 +185,24 @@ func (t times) of(key string) float64 {
 // plan returns the go test commands of one shard, each as its arguments,
 // and a line on each that says what it runs.
 func plan(root, module string, t times, flags, pkgs []string, shard, shards int) (cmds [][]string, said []string, err error) {
-	var whole []string
+	var whole, split []string
 	for _, pkg := range pkgs {
 		rel := strings.TrimPrefix(strings.TrimPrefix(pkg, module), "/")
 		if !t.split[rel] || shards == 1 {
 			whole = append(whole, pkg)
-			continue
+		} else {
+			split = append(split, pkg)
 		}
-		names, err := testFuncs(filepath.Join(root, filepath.FromSlash(rel)), flags)
-		if err != nil {
-			return nil, nil, err
+	}
+	tests, err := list(root, flags, split)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, pkg := range split {
+		rel := strings.TrimPrefix(strings.TrimPrefix(pkg, module), "/")
+		names := tests[pkg]
+		if len(names) == 0 {
+			return nil, nil, fmt.Errorf("go test -list found no tests in %s", pkg)
 		}
 		var mine []string
 		var weight float64
@@ -259,59 +261,49 @@ func share(items []string, weight func(string) float64, n int) [][]int {
 	return out
 }
 
-// testFuncs returns the Test, Fuzz and Example functions of the package in
-// dir that go test would build with these flags, in no order.
-func testFuncs(dir string, flags []string) ([]string, error) {
-	ctx := build.Default
-	for i, f := range flags {
-		switch {
-		case f == "-race" || f == "--race":
-			ctx.BuildTags = append(ctx.BuildTags, "race")
-		case strings.HasPrefix(f, "-tags="):
-			ctx.BuildTags = append(ctx.BuildTags, strings.Split(strings.TrimPrefix(f, "-tags="), ",")...)
-		case f == "-tags" && i+1 < len(flags):
-			ctx.BuildTags = append(ctx.BuildTags, strings.Split(flags[i+1], ",")...)
+// list returns the Test, Fuzz and Example functions go test -list finds in
+// each package, built with the flags given. -run, the shards' own, is left
+// out of them.
+func list(root string, flags, pkgs []string) (map[string][]string, error) {
+	tests := map[string][]string{}
+	if len(pkgs) == 0 {
+		return tests, nil
+	}
+	var args []string
+	for i := 0; i < len(flags); i++ {
+		switch f := flags[i]; {
+		case f == "-run" || f == "-list":
+			i++
+		case strings.HasPrefix(f, "-run=") || strings.HasPrefix(f, "-list="):
+		default:
+			args = append(args, f)
 		}
 	}
-	p, err := ctx.ImportDir(dir, 0)
+	cmd := exec.Command("go", append(append(append([]string{"test"}, args...), "-list", "^(Test|Fuzz|Example)"), pkgs...)...)
+	cmd.Dir = root
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("go test -list: %v\n%s%s", err, out, stderr.Bytes())
 	}
-	seen := map[string]bool{}
+	// Each package's names come before the line that ends it: ok, the
+	// package's path, its time.
 	var names []string
-	fset := token.NewFileSet()
-	for _, f := range append(append([]string{}, p.TestGoFiles...), p.XTestGoFiles...) {
-		file, err := parser.ParseFile(fset, filepath.Join(dir, f), nil, parser.SkipObjectResolution)
-		if err != nil {
-			return nil, err
-		}
-		for _, d := range file.Decls {
-			fn, ok := d.(*ast.FuncDecl)
-			if !ok || fn.Recv != nil || seen[fn.Name.Name] {
-				continue
-			}
-			for _, prefix := range []string{"Test", "Fuzz", "Example"} {
-				if isTest(fn.Name.Name, prefix) && fn.Name.Name != "TestMain" {
-					seen[fn.Name.Name] = true
-					names = append(names, fn.Name.Name)
-				}
-			}
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		switch {
+		case len(f) == 0:
+		case f[0] == "ok" && len(f) >= 2:
+			tests[f[1]] = names
+			names = nil
+		case len(f) == 1 && (strings.HasPrefix(line, "Test") || strings.HasPrefix(line, "Fuzz") || strings.HasPrefix(line, "Example")):
+			names = append(names, line)
+		default:
+			return nil, fmt.Errorf("go test -list said %q", line)
 		}
 	}
-	return names, nil
-}
-
-// isTest is the go command's own rule: the prefix, then nothing or anything
-// but a lower-case letter.
-func isTest(name, prefix string) bool {
-	if !strings.HasPrefix(name, prefix) {
-		return false
-	}
-	if len(name) == len(prefix) {
-		return true
-	}
-	r, _ := utf8.DecodeRuneInString(name[len(prefix):])
-	return !unicode.IsLower(r)
+	return tests, nil
 }
 
 func run(cmds [][]string) int {

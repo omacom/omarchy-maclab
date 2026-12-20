@@ -288,3 +288,53 @@ func TestMergeMainRefusesUncommittedChanges(t *testing.T) {
 		t.Error("scripts/merge-main names git stash")
 	}
 }
+
+// --continue finishes only a merge of origin/main whose settled files are
+// all added; and merge-main refuses files git does not track under internal/
+// or api/, which the tests would read and the merge commit would not hold.
+func TestMergeMainContinuesOnlyWhatItCanCommitAsWritten(t *testing.T) {
+	needTools(t, "git", "bash", "go")
+	conflict := func(t *testing.T) string {
+		work := mergeMainRepo(t)
+		commitOn(t, work, "main", map[string]string{"notes.txt": "main's\n"})
+		commitOn(t, work, "work", map[string]string{"notes.txt": "the branch's\n"})
+		if said, status := mergeMain(t, work); status != 1 {
+			t.Fatalf("merge-main ended with status %d:\n%s", status, said)
+		}
+		return work
+	}
+	t.Run("a settled file not added", func(t *testing.T) {
+		work := conflict(t)
+		git(t, work, "add", "notes.txt")
+		writeFile(t, work, "notes.txt", "both, after the add\n")
+		if said, status := mergeMain(t, work, "--continue"); status == 0 || !strings.Contains(said, "not added") {
+			t.Errorf("merge-main --continue ended with status %d:\n%s", status, said)
+		}
+	})
+	t.Run("a merge of another branch", func(t *testing.T) {
+		work := mergeMainRepo(t)
+		git(t, work, "switch", "--quiet", "-c", "other")
+		commitOn(t, work, "other", map[string]string{"notes.txt": "other's\n"})
+		git(t, work, "switch", "--quiet", "work")
+		commitOn(t, work, "work", map[string]string{"notes.txt": "the branch's\n"})
+		cmd := exec.Command("git", "-C", work, "merge", "--quiet", "other")
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@example.org", "GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@example.org")
+		cmd.Run()
+		writeFile(t, work, "notes.txt", "both\n")
+		git(t, work, "add", "notes.txt")
+		if said, status := mergeMain(t, work, "--continue"); status == 0 || !strings.Contains(said, "not of origin/main") {
+			t.Errorf("merge-main --continue ended with status %d:\n%s", status, said)
+		}
+	})
+	t.Run("a file git does not track", func(t *testing.T) {
+		work := mergeMainRepo(t)
+		commitOn(t, work, "main", map[string]string{"internal/server/routes/m": "/m\n"})
+		writeFile(t, work, "internal/server/routes/z", "/z\n")
+		if said, status := mergeMain(t, work); status == 0 || !strings.Contains(said, "internal/server/routes/z") {
+			t.Errorf("merge-main ended with status %d:\n%s", status, said)
+		}
+		if _, err := os.Stat(filepath.Join(work, ".git", "MERGE_HEAD")); err == nil {
+			t.Error("merge-main started the merge")
+		}
+	})
+}

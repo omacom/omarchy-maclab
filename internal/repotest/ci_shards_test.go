@@ -129,7 +129,8 @@ func TestGoPackagesNarrowsOnlyADraftsLanes(t *testing.T) {
 
 // go-affected names the packages whose folder a change touched and every
 // package that imports one, in code or tests, directly or not, with
-// internal/repotest always; and all whenever it cannot tell.
+// internal/repotest always; and all whenever it cannot tell, as for a file
+// outside every package's folder, which any test may read.
 func TestGoAffectedFollowsTheImportGraph(t *testing.T) {
 	needTools(t, "git", "go")
 	tool := buildTool(t, "go-affected")
@@ -162,7 +163,8 @@ func TestGoAffectedFollowsTheImportGraph(t *testing.T) {
 		{[]string{"a/testdata/case.txt"}, m + "a " + m + "b " + m + "c " + m + "internal/repotest"},
 		{[]string{"d/d.go"}, m + "d " + m + "e " + m + "internal/repotest"},
 		{[]string{"c/c_test.go"}, m + "c " + m + "internal/repotest"},
-		{[]string{"docs/page.md", "cli/tool.py"}, m + "internal/repotest"},
+		{[]string{"docs/page.md"}, "all"},
+		{[]string{"cli/tool.py"}, "all"},
 		{[]string{"deploy/thing.plist", "c/c.go"}, "all"},
 		{[]string{"go.mod"}, "all"},
 		{[]string{"newdir/x.go"}, m + "internal/repotest " + m + "newdir"},
@@ -210,7 +212,7 @@ func TestEveryTestLandsInExactlyOneShard(t *testing.T) {
 	_, text := testsWorkflowJobs(t)
 	for _, job := range []shardedJob{{"go-linux", "unit"}, {"go-scripts", "scripts"}} {
 		t.Run(job.id, func(t *testing.T) {
-			step := regexp.MustCompile(`go run \./\.github/scripts/go-shard \$\{\{ matrix\.shard \}\}/(\d+) .*-- \$\(\.github/scripts/go-packages ` + job.lane + `\)\n`).FindStringSubmatch(text[job.id])
+			step := regexp.MustCompile(`          pkgs=\$\(\.github/scripts/go-packages ` + job.lane + `\)\n          go run \./\.github/scripts/go-shard \$\{\{ matrix\.shard \}\}/(\d+) .*-- \$pkgs\n`).FindStringSubmatch(text[job.id])
 			if step == nil {
 				t.Fatalf("%s does not run go-shard on the %s lane", job.id, job.lane)
 			}
@@ -295,7 +297,7 @@ func TestEveryTestLandsInExactlyOneShard(t *testing.T) {
 						}
 					}
 					names = nil
-				} else if regexp.MustCompile(`^(Test|Fuzz|Example)\w*$`).MatchString(line) {
+				} else if len(strings.Fields(line)) == 1 && regexp.MustCompile(`^(Test|Fuzz|Example)`).MatchString(line) {
 					names = append(names, line)
 				}
 			}
@@ -341,5 +343,48 @@ func TestAShardFailsWhenATestOfItsShareFails(t *testing.T) {
 	}
 	if status["2/2"] != 0 || !strings.Contains(said["2/2"], "ok  \texample.org/fake/p") || strings.Contains(said["2/2"], "fake/q") {
 		t.Errorf("shard 2/2 ended with status %d:\n%s", status["2/2"], said["2/2"])
+	}
+}
+
+// Each Go job's step of tests lists its packages first, on a line of its
+// own: a go-packages that printed some packages and then failed fails the
+// step, before any shard runs a share of too few. The step's lines are run
+// here as GitHub runs them, with bash -e and stand-ins for go-packages and go.
+func TestAGoStepFailsWhenItsPackagesCannotBeListed(t *testing.T) {
+	needTools(t, "bash")
+	_, text := testsWorkflowJobs(t)
+	for _, id := range []string{"go-linux", "go-macos", "go-scripts"} {
+		m := regexp.MustCompile(`(?m)^      (?:- |  )run: \|\n((?:          .*\n)*          go run \./\.github/scripts/go-shard .*\n)`).FindStringSubmatch(text[id])
+		if m == nil {
+			t.Errorf("%s has no step of lines that runs go-shard", id)
+			continue
+		}
+		lines := regexp.MustCompile(`\$\{\{[^}]*\}\}`).ReplaceAllString(regexp.MustCompile(`(?m)^          `).ReplaceAllString(m[1], ""), "1")
+		dir := t.TempDir()
+		writeFile(t, dir, "step", lines)
+		writeFile(t, dir, ".github/scripts/go-packages", "#!/bin/sh\necho example.org/a\nexit \"$LISTED\"\n")
+		writeFile(t, dir, "bin/go", "#!/bin/sh\necho \"$@\" >> \"$RAN\"\n")
+		for _, f := range []string{".github/scripts/go-packages", "bin/go"} {
+			if err := os.Chmod(filepath.Join(dir, f), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, listed := range []int{0, 1} {
+			ran := filepath.Join(dir, "ran-"+strconv.Itoa(listed))
+			cmd := exec.Command("bash", "-e", "step")
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"), "LISTED="+strconv.Itoa(listed), "RAN="+ran)
+			out, err := cmd.CombinedOutput()
+			if _, ended := err.(*exec.ExitError); err != nil && !ended {
+				t.Fatal(err)
+			}
+			b, _ := os.ReadFile(ran)
+			switch {
+			case listed == 0 && (err != nil || !strings.Contains(string(b), "-- example.org/a")):
+				t.Errorf("%s's step, with the packages listed, ended %v and ran %q:\n%s", id, err, b, out)
+			case listed == 1 && (err == nil || len(b) > 0):
+				t.Errorf("%s's step, with go-packages failing, ended %v and ran %q", id, err, b)
+			}
+		}
 	}
 }
