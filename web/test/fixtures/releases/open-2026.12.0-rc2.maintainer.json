@@ -1,0 +1,34 @@
+{
+  "Kernel": "7.2.0-rc7-aurora2",
+  "Packages": [
+    {
+      "name": "linux-aurora",
+      "version": "7.2.0rc7.aurora2-1"
+    }
+  ],
+  "ApprovedBy": [],
+  "Coverage": "1 of 2 Configurations has a passed run",
+  "Macs": [
+    {
+      "ID": "release-2026.12.0-rc2-mac-m1-pro",
+      "Mac": "m1-pro",
+      "Configuration": "MacBook Pro (14-inch, 2021) \u00b7 M1 Pro",
+      "Run": "j1209-0101",
+      "RunPath": "/jobs/j1209-0101",
+      "RunWords": "failed",
+      "RunOutcome": "regression",
+      "Runs": 1,
+      "Promoted": "",
+      "Mark": "",
+      "PromoteAction": "",
+      "Never": ""
+    }
+  ],
+  "Warnings": [],
+  "History": [],
+  "VerdictAction": "/releases/2026.12.0-rc2/verdict",
+  "Record": true,
+  "Change": false,
+  "Told": "",
+  "Asking": null
+}

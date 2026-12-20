@@ -1,0 +1,45 @@
+[
+  {
+    "name": "aurora-7.2-rc3",
+    "created_by": "ada",
+    "created": "2026-12-18T07:00:00Z",
+    "captured_from": "m1-pro",
+    "items": [
+      {
+        "package": "linux-aurora",
+        "source": "build",
+        "ref": "b1219-221030-9d8e",
+        "version": "7.2.0.aurora1-1",
+        "sha256": "a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2",
+        "file": "linux-aurora-7.2.0.aurora1-1-aarch64.pkg.tar.zst"
+      },
+      {
+        "package": "mesa",
+        "source": "repo",
+        "ref": "omarchy",
+        "version": "25.3.0-2"
+      },
+      {
+        "package": "omarchy",
+        "source": "upload",
+        "ref": "e5f6e5f6e5f6",
+        "version": "4.0.2-1",
+        "sha256": "e5f6e5f6e5f6e5f6e5f6e5f6e5f6e5f6e5f6e5f6e5f6e5f6e5f6e5f6e5f6e5f6",
+        "file": "omarchy-4.0.2-1-any.pkg.tar.zst"
+      }
+    ]
+  },
+  {
+    "name": "mesa-25.3-test",
+    "created_by": "",
+    "created": "2026-12-10T12:00:00Z",
+    "items": [
+      {
+        "package": "mesa",
+        "source": "repo",
+        "ref": "omarchy",
+        "version": "25.3.0-1"
+      }
+    ]
+  }
+]
