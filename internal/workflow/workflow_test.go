@@ -694,3 +694,41 @@ func TestWaitCompletionPreservesIdentityGateAndDefaultFailureStop(t *testing.T) 
 		}
 	}
 }
+
+// waitingBackend has labd's job wait: the job reads done at once, as labd
+// has it done before it frees the Mac, but the wait answers only once the
+// Mac is freed.
+type waitingBackend struct {
+	fakeBackend
+	Waits int
+	Until time.Duration
+}
+
+func (f *waitingBackend) Wait(ctx context.Context, id string, until time.Duration) (*api.Job, error) {
+	f.Waits++
+	f.Until = until
+	return f.Actual, nil
+}
+
+// A wait phase reads its job through the backend's job wait when it has
+// one, through M1Backend too, so the next phase finds the Mac freed of the
+// job, not still being freed; within the phase's time.
+func TestAWaitPhaseHoldsUntilLabdFreesTheMac(t *testing.T) {
+	for _, m1 := range []bool{false, true} {
+		r := fixture(t, jobPhases()...)
+		f := &waitingBackend{}
+		r.Backend = f
+		if m1 {
+			r.Backend = &M1Backend{Backend: f}
+		}
+		if e := r.Run(context.Background(), authFor(t, r, time.Now().Add(time.Hour), "boot-test"), false); e != nil {
+			t.Fatal(m1, e)
+		}
+		if f.Waits != 1 || f.Reads != 0 || f.Until <= 0 || f.Until > 2*time.Second {
+			t.Fatalf("M1Backend %v: %d waits for up to %s, %d reads", m1, f.Waits, f.Until, f.Reads)
+		}
+		if s := readState(t, r); s.Records["wait"].State != "done" {
+			t.Fatalf("M1Backend %v: the wait phase %+v", m1, s.Records["wait"])
+		}
+	}
+}
