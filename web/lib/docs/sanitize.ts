@@ -40,7 +40,7 @@ const strip = [
   "head",
 ];
 
-const schema: Schema = {
+export const schema: Schema = {
   allowComments: false,
   allowDoctypes: false,
   clobber: [],

@@ -18,11 +18,17 @@ name: Release
 # release/notes/X.Y.Z.txt when that file exists.
 #
 # release/local.sh does the same on one machine with a throwaway key.
+#
+# A merge that changes only the docs pages (docs/site/) makes no release:
+# the pages go live through the docs hook. GitHub then starts no run at all,
+# so no number is taken, nothing waits for the owner and no check is left
+# waiting. GitHub reads no path filter for a tag.
 
 on:
   push:
     branches: ["main"]
     tags: ["v*"]
+    paths-ignore: ["docs/site/**"]
 
 concurrency:
   group: release
