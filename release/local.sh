@@ -11,6 +11,9 @@
 # toolchain; clpeak and mlx-bench, CMake), the Omarchy ones on arm64 Linux
 # with clang, CMake and libOpenCL. Each archive this machine cannot build is
 # left out, with its reason; LAB_RELEASE_WITHOUT names more to leave out.
+# The web is built by release/web.sh, on macOS on arm64 alone, and fetches the
+# Node and Corepack release/node-pin pins: elsewhere the bundle carries no
+# web, and the script says so.
 #
 #   dist/release/TAG/                  the Lab release: every file and its .sig
 #   dist/release/TAG.allowed_signers   the public half of the key that signed
@@ -77,6 +80,12 @@ for system in darwin linux; do
     built=1
   fi
 done
+if [[ "$(uname -s)-$(uname -m)" == Darwin-arm64 ]]; then
+  "$repo/release/web.sh" "$t/web"
+  export LAB_WEB="$t/web"
+else
+  echo "release/local.sh: leaving out the web: it is built on macOS on arm64" >&2
+fi
 export LAB_RELEASE_WITHOUT="${without[*]-}"
 release_without
 if (( built )); then export BENCH_PROGRAMS="$t/bench"; fi
@@ -100,4 +109,5 @@ echo "A local $tag, signed with a throwaway key:"
 (cd "$out/$tag" && for f in "${RELEASE_FILES[@]}"; do printf '  %10s  %s\n' "$(wc -c < "$f" | tr -d ' ')" "$f"; done)
 echo "in $out/$tag, each with its .sig"
 [[ -z $LAB_RELEASE_WITHOUT ]] || echo "left out: $LAB_RELEASE_WITHOUT"
+[[ -n ${LAB_WEB:-} ]] || echo "left out: the web"
 echo "pin: $out/$tag.allowed_signers"
