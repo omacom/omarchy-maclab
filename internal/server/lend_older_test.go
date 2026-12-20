@@ -5,11 +5,13 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
+	"github.com/omacom/omarchy-maclab/internal/reports"
 	"github.com/omacom/omarchy-maclab/internal/sshsig"
 )
 
@@ -38,6 +40,9 @@ func TestALateFirstCheckInOfAMacThatLeftSpendsNoLendOfItsName(t *testing.T) {
 	}
 	// The old Mac's first check-in, let in before it left, comes now.
 	old.heartbeat(api.Checkin{BootID: "late-boot"})
+	if got := old.snapshot().BootID; got != "" {
+		t.Errorf("the late check-in of the Mac that left was taken: its boot is %q", got)
+	}
 	if n := l.count(`SELECT count(*) FROM tokens WHERE name = 'shelf-mac'`); n != 1 {
 		t.Errorf("the old Mac's late check-in spent the new Mac's Join command: %d left", n)
 	}
@@ -83,19 +88,13 @@ func enrollingVolunteer(t *testing.T, mac string) (l *signInLab, grace *browser,
 // again, and a lend approved meanwhile is the Volunteer's one unused Join
 // command.
 func TestAJoinCommandWhoseEnrollmentFailsAfterActivationIsSpent(t *testing.T) {
-	for name, meanwhile := range map[string]func(l *signInLab, grace *browser, by cutters){
-		"End all access by a Maintainer": func(l *signInLab, _ *browser, by cutters) {
-			lendCuts["End all access by a Maintainer"](l, by, "")
-		},
-		"another lend approved": func(l *signInLab, grace *browser, _ cutters) {
-			start, _ := l.startLend([]string{"apple," + lendModelID}, true)
-			if w := grace.post("/lend/confirm/approve", "code", start.Code, "name", "second-mac", "accept_terms", termsSum()); !strings.Contains(w.Body.String(), `id="lend-done"`) {
-				l.t.Errorf("the second approval: %d %s", w.Code, refusalIn(w.Body.String()))
-			}
-		},
-	} {
+	for _, name := range []string{"End all access by a Maintainer", "another lend approved"} {
 		t.Run(name, func(t *testing.T) {
 			l, grace, by, told, proof, machineID, sessionID := enrollingVolunteer(t, "failing-mac")
+			// The second lend is asked for before, so that nothing beside the
+			// enrollment can stop the test.
+			second, secondProof := l.startLend([]string{"apple," + lendModelID}, true)
+			var secondAnswer *httptest.ResponseRecorder
 			afterLendActivated = func() {
 				afterLendActivated = nil
 				// The Mac's sign-in changes, so signing it in fails.
@@ -105,7 +104,11 @@ func TestAJoinCommandWhoseEnrollmentFailsAfterActivationIsSpent(t *testing.T) {
 				done := make(chan struct{})
 				go func() {
 					defer close(done)
-					meanwhile(l, grace, by)
+					if name == "End all access by a Maintainer" {
+						lendCuts[name](l, by, "")
+					} else {
+						secondAnswer = grace.post("/lend/confirm/approve", "code", second.Code, "name", "second-mac", "accept_terms", termsSum())
+					}
 				}()
 				select {
 				case <-done:
@@ -121,12 +124,52 @@ func TestAJoinCommandWhoseEnrollmentFailsAfterActivationIsSpent(t *testing.T) {
 			if n := l.count(`SELECT count(*) FROM tokens WHERE name = 'failing-mac'`); n != 0 {
 				t.Errorf("the Join command whose enrollment failed is kept, %d", n)
 			}
-			if n := l.count(`SELECT count(*) FROM tokens t JOIN join_commands j ON j.token_hash = t.token_hash WHERE j.volunteer_id = ? AND t.activated_by = ''`, graceID); n > 1 {
-				t.Errorf("grace has %d unused Join commands", n)
-			}
 			if code, st := l.macSees(sessionID); code != http.StatusNotFound {
 				t.Errorf("the Mac whose enrollment failed sees %d %s, want no lend session", code, st.State)
 			}
+			unused := l.count(`SELECT count(*) FROM tokens t JOIN join_commands j ON j.token_hash = t.token_hash WHERE j.volunteer_id = ? AND t.activated_by = ''`, graceID)
+			if name == "End all access by a Maintainer" {
+				if unused != 0 {
+					t.Errorf("after End all access grace has %d unused Join commands", unused)
+				}
+				return
+			}
+			if secondAnswer == nil || !strings.Contains(secondAnswer.Body.String(), `id="lend-done"`) {
+				t.Fatalf("the second approval was not confirmed")
+			}
+			if unused != 1 {
+				t.Errorf("grace has %d unused Join commands, want the second lend's", unused)
+			}
+			if told2 := l.pollLend(second.ID); told2.State != api.LendStateApproved || !l.enrolls(told2.Token, secondProof) {
+				t.Errorf("the second lend's Mac does not enroll: %s", told2.State)
+			}
 		})
+	}
+}
+
+// A lend enrollment that labd had not finished when it stopped is undone at
+// its start the same way: its Join command is spent, so a cut that came
+// between its activation and the stop stands.
+func TestALendEnrollmentUndoneAtStartupSpendsItsJoinCommand(t *testing.T) {
+	l, _, by, told, _, _, _ := enrollingVolunteer(t, "crashed-mac")
+	hash := hashSecret(told.Token)
+	ts, err := l.s.store.tokenState(hash, l.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := api.Device{ID: "d-crashed", Name: "crashed-mac", Model: api.ModelLaptop, DeviceKey: reports.NewDeviceKey(),
+		Enrollment: api.Enrollment{Kind: api.KindVolunteer, VolunteerID: graceID}, Volunteer: true}
+	if ok, err := l.s.store.activateAndSave(hash, hashSecret(keyA), l.clock.Now(), &d, hashSecret("secret"), ts, l.s.cfg.Admins); err != nil || !ok {
+		t.Fatalf("activateAndSave: %v %v", ok, err)
+	}
+	lendCuts["End all access by a Maintainer"](l, by, "")
+	if err := l.s.reconcilePendingLends(); err != nil {
+		t.Fatal(err)
+	}
+	if n := l.count(`SELECT count(*) FROM tokens WHERE name = 'crashed-mac'`); n != 0 {
+		t.Errorf("the Join command cut while its enrollment was pending works again after the restart: %d", n)
+	}
+	if n := l.count(`SELECT count(*) FROM devices WHERE id = 'd-crashed'`); n != 0 {
+		t.Errorf("the pending device is kept")
 	}
 }
