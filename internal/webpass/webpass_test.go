@@ -154,3 +154,36 @@ func TestTheKeyFileHoldsOneOrTwoKeys(t *testing.T) {
 		t.Errorf("the private key read back: %v", err)
 	}
 }
+
+// The web's own pass names no person: it reads back as the web's own, and
+// a pass of either type with the other's members is not read.
+func TestTheWebsOwnPassNamesNoPerson(t *testing.T) {
+	key := newKey(t)
+	keys := []ed25519.PublicKey{key.Public().(ed25519.PublicKey)}
+	now := time.Now()
+	p := good(now)
+	own := Pass{Own: true, ID: p.ID, Method: "GET", Path: "/api/web/cuts", Made: p.Made, Expires: p.Expires}
+	got, err := Parse(Mint(key, own), keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Own || got.Account != 0 || got.Session != "" || !got.SessionBegan.IsZero() || got.ID != own.ID || got.Method != own.Method || got.Path != own.Path || !got.Made.Equal(own.Made) || !got.Expires.Equal(own.Expires) {
+		t.Errorf("read back %+v, made %+v", got, own)
+	}
+	if got, err := Parse(Mint(key, p), keys); err != nil || got.Own {
+		t.Errorf("a person's pass read as the web's own: %+v %v", got, err)
+	}
+	ownHdr, hdr := `{"alg":"EdDSA","typ":"`+OwnType+`"}`, `{"alg":"EdDSA","typ":"`+Type+`"}`
+	ownClaims, claims := string(ownClaimsJSON(own)), string(claimsJSON(p))
+	for _, c := range []struct{ name, token string }{
+		{"the web's own type with a person's claims", Sign(key, []byte(ownHdr), []byte(claims))},
+		{"a person's type with the web's own claims", Sign(key, []byte(hdr), []byte(ownClaims))},
+		{"the web's own pass naming an account", Sign(key, []byte(ownHdr), []byte(strings.Replace(ownClaims, `"sub":"web"`, `"sub":"1001"`, 1)))},
+		{"the web's own pass with a session", Sign(key, []byte(ownHdr), []byte(strings.Replace(ownClaims, `{`, `{"sid":"s-1",`, 1)))},
+		{"a person's pass naming the web", Sign(key, []byte(hdr), []byte(strings.Replace(claims, `"sub":"1001"`, `"sub":"web"`, 1)))},
+	} {
+		if got, err := Parse(c.token, keys); err == nil {
+			t.Errorf("%s was read: %+v", c.name, got)
+		}
+	}
+}

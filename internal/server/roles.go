@@ -148,10 +148,10 @@ func (st *store) knownPeople() ([]knownPerson, error) {
 
 // know keeps the account GitHub names with this handle without a sign-in:
 // a new Person who has not been seen, or the one the lab has, under the
-// handle it has now.
+// handle it has now. A new Person's sessions of the web's count from now.
 func (st *store) know(id int64, handle string, now time.Time) error {
-	_, err := st.db.Exec(`INSERT INTO people (account_id, handle, added) VALUES (?, ?, ?)
-		ON CONFLICT (account_id) DO UPDATE SET handle = excluded.handle`, id, handle, now.UnixMicro())
+	_, err := st.db.Exec(`INSERT INTO people (account_id, handle, added, sessions_from) VALUES (?, ?, ?, ?)
+		ON CONFLICT (account_id) DO UPDATE SET handle = excluded.handle`, id, handle, now.UnixMicro(), wallMillis().UnixMicro())
 	return err
 }
 
@@ -171,7 +171,7 @@ func (st *store) setMark(accountID int64, column string, on bool) error {
 }
 
 // block shuts the account out: its marks and its leave to lend go, and so
-// does every browser session, in one step. Its Lab tokens stay as rows that
+// does every browser session, the web's too (cutWebSessions), in one step. Its Lab tokens stay as rows that
 // open nothing, without the address of their last use, so that lab is told
 // the one sentence; unblock takes them away.
 func (st *store) block(accountID, by int64, reason string, now time.Time) error {
@@ -189,6 +189,9 @@ func (st *store) block(accountID, by int64, reason string, now time.Time) error 
 		return sql.ErrNoRows
 	}
 	if _, err := tx.Exec(`DELETE FROM browser_sessions WHERE account_id = ?`, accountID); err != nil {
+		return err
+	}
+	if err := st.cutWebSessions(tx, accountID, false); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE lab_tokens SET last_used = NULL, last_used_address = '' WHERE account_id = ?`, accountID); err != nil {
