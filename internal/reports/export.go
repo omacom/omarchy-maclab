@@ -119,6 +119,7 @@ func (p *Published) ReportJSON(run *Run, url string) []byte {
 	entry.put("mac_handle_state", run.Mac.State())
 	entry.put("verified", run.Verified)
 	entry.put("hidden", run.Hidden)
+	entry.put("by_lab", run.ByLab())
 	return JSON(entry)
 }
 

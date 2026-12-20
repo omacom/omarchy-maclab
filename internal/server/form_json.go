@@ -139,6 +139,9 @@ func jsonFormFields(body io.Reader, of any) (map[string][]string, error) {
 		if err := dec.Decode(v.Interface()); err != nil {
 			return nil, errors.New("The body is not what this takes: " + err.Error())
 		}
+		if dec.Decode(&struct{}{}) != io.EOF {
+			return nil, errors.New("The body is not what this takes: one JSON object, and nothing after it")
+		}
 	}
 	e := v.Elem()
 	for i := range e.NumField() {

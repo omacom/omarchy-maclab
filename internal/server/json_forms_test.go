@@ -64,6 +64,11 @@ func TestPeoplesActionsAnswerAsJSONAsTheirFormsDo(t *testing.T) {
 	wantSaid(t, "a mark of no kind", pl.asJSON(maintainerID, "POST", "/api/people/mark", markBody{Handle: "edith"}), "422 Mark as M team, or give an Invite.")
 	wantSaid(t, "a body with a field the form has not", pl.as(maintainerID, "POST", "/api/people/mark", `{"handle":"edith","as":"m-team","role":"Admin"}`, "Content-Type", "application/json"),
 		`400 The body is not what this takes: json: unknown field "role"`)
+	wantSaid(t, "a body with more after it", pl.as(maintainerID, "POST", "/api/people/mark", `{"handle":"edith","as":"m-team"}{"handle":"linus"}`, "Content-Type", "application/json"),
+		"400 The body is not what this takes: one JSON object, and nothing after it")
+	if pl.who(edithID).MTeam {
+		t.Error("a body with more after it marked edith")
+	}
 
 	// Maintainer is an Admin's to grant and take away.
 	wantSaid(t, "a Maintainer makes a Maintainer", pl.asJSON(maintainerID, "POST", people(graceID, "maintainer"), nil), "403 This is an Admin's to do.")
@@ -139,8 +144,12 @@ func TestPeopleAsJSONIsWhatThePageShows(t *testing.T) {
 	if err := json.Unmarshal([]byte(got.body), &opened); got.status != http.StatusOK || err != nil {
 		t.Fatalf("GET /api/people/%d: %s %v", maintainerID, got.said(), err)
 	}
-	if !opened.You || len(opened.Tokens) != 1 || opened.Tokens[0].Name != "laptop" || opened.MayBlock {
+	if !opened.You || len(opened.Tokens) != 1 || opened.Tokens[0].Name != "laptop" || opened.MayBlock || opened.LeavesTeam != "" {
 		t.Errorf("ravi's row opened for ravi: %s", got.body)
+	}
+	got = pl.asJSON(maintainerID, "GET", "/api/people/"+strconv.Itoa(graceID), nil)
+	if err := json.Unmarshal([]byte(got.body), &opened); err != nil || opened.LeavesTeam == "" {
+		t.Errorf("grace's row opened has no Remove from M team: %s", got.body)
 	}
 	wantSaid(t, "an unknown person", pl.asJSON(maintainerID, "GET", "/api/people/424242", nil), "404 The lab knows no such person.")
 	wantSaid(t, "an M team member", pl.asJSON(graceID, "GET", "/api/people", nil), "403 @grace is an M team member; this needs a Maintainer")
@@ -295,6 +304,7 @@ func TestAVolunteersOwnMacAnswersAsJSONAsItsCardDoes(t *testing.T) {
 	if got := as(linusID, "GET", "/api/reports/"+one, nil); got != "404 No report has that id." {
 		t.Errorf("the deleted report: %s", got)
 	}
+
 }
 
 // Hide, Show and Delete are a Maintainer's, as their forms are; only Delete
@@ -328,8 +338,9 @@ func TestReportsHideShowAndDeleteAsJSON(t *testing.T) {
 	unknown("signed out, an unknown id", strconv.Itoa(w.Code)+" "+strings.TrimSpace(w.Body.String()))
 	var shown struct {
 		Hidden bool `json:"hidden"`
+		ByLab  bool `json:"by_lab"`
 	}
-	if got := as(maintainerID, "GET", path, nil); !strings.HasPrefix(got, "200 ") || json.Unmarshal([]byte(got[4:]), &shown) != nil || !shown.Hidden {
+	if got := as(maintainerID, "GET", path, nil); !strings.HasPrefix(got, "200 ") || json.Unmarshal([]byte(got[4:]), &shown) != nil || !shown.Hidden || !shown.ByLab {
 		t.Errorf("a Maintainer, a Hidden report: %s", got)
 	}
 	var listed []reportListed

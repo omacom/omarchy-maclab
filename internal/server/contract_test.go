@@ -1201,15 +1201,20 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	results := newPublicLab(t, nil)
 	results.h = kept.of(results.h)
 	results.production()
-	results.add(goldenDoc(t, "m2-max-image2"), "verified:a")
-	results.add(goldenDoc(t, "m2-max-converged"), "verified:b")
-	results.add(goldenDoc(t, "m1-pro-converged"), "c")
+	ids := []string{
+		results.add(goldenDoc(t, "m2-max-image2"), "verified:a"),
+		results.add(goldenDoc(t, "m2-max-converged"), "verified:b"),
+		results.add(goldenDoc(t, "m1-pro-converged"), "c"),
+	}
 	bare := goldenDoc(t, "m1-pro-mx-mac")
 	bare["system"].(doc)["packages"] = []any{doc{"name": "omarchy", "version": "4.0.0-1"}}
-	results.add(bare, "d")
+	ids = append(ids, results.add(bare, "d"))
 	reference := goldenDoc(t, "m1-pro-mx-mac")
 	reference["system"].(doc)["stack"] = "reference"
-	results.add(reference, "e")
+	ids = append(ids, results.add(reference, "e"))
+	for _, id := range ids {
+		results.export("/api/reports/" + id)
+	}
 	for _, export := range []string{
 		"reports.json", "reports.json?gen=m2&tool=0.2.0",
 		"matrix.json", "matrix.json?gen=m2&layer=asahi", "matrix.json?group=release", "matrix.json?group=model", "matrix.json?confirmed=1",

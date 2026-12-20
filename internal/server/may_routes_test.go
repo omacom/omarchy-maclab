@@ -674,7 +674,7 @@ var readsWhoAsks = map[string]string{
 		releases.go verdict 3, page_releases.go openRelease 1, mac_signin.go onMTeam 2`,
 	"people, what they lend and the terms: of no Mac": `
 		forgetting.go mayForget 2, lend.go lendsOf 1, lend.go mayEnroll 1, lend.go raiseCap 1, terms.go acceptsNoTerms 1,
-		page_me.go me 1, page_me.go pEndAccess 2, page_people.go openPerson 3, page_people.go peopleOf 5, page_people.go kindID 1,
+		page_me.go me 1, page_me.go pEndAccess 2, page_people.go openPerson 3, page_people.go peopleOf 5, people_json.go hPerson 2, page_people.go kindID 1,
 		labtokens.go tokenCut 2, signin.go sessionCut 2, webpass.go passCut 2,
 		leaving.go lenderRole 1`,
 }

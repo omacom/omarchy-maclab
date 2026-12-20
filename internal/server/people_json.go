@@ -143,7 +143,19 @@ func (s *Server) hPerson(w http.ResponseWriter, r *http.Request) {
 				MayBlock: o.MayBlock, BlockSentence: o.BlockSentence, LeavesTeam: o.LeavesTeam, Tokens: []personToken{}, MacsSignedIn: []personMacSignIn{},
 				EndAll: o.EndAll, Forget: o.Forget, ForgetWhy: o.ForgetWhy, Record: orNone(o.Record), LeaseRecord: orNone(o.Leases),
 				Lends: o.Lends, Cap: o.Cap, JoinCommand: o.JoinCommand}
+			// As the page: Remove from M team only on an M team member's
+			// row, no token of a Blocked person, and of an expired token
+			// only when it expired.
+			if row.Blocked || row.Admin || row.Maintainer || !row.MTeam {
+				p.LeavesTeam = ""
+			}
 			for _, t := range o.Tokens {
+				if row.Blocked {
+					break
+				}
+				if t.Expired {
+					t.LastUsed, t.Address = "", ""
+				}
 				p.Tokens = append(p.Tokens, personToken{ID: t.ID, Name: t.Name, Expired: t.Expired, Expires: t.Expires, LastUsed: t.LastUsed, Address: t.Address})
 			}
 			for _, m := range o.MacsSignedIn {

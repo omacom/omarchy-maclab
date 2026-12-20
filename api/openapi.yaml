@@ -5447,23 +5447,18 @@ components:
             words:
               type: string
           required:
-            - candidate_set
-            - candidate_set_source
-            - commit
             - id
-            - image
             - label
-            - linux_aurora
-            - omarchy_mac_boot
-            - stamp
             - tool_version
             - words
+        by_lab:
+          type: boolean
         hidden:
           type: boolean
         id:
           type: string
         mac_handle:
-          type: string
+          type: [string, "null"]
         mac_handle_state:
           type: string
         report:
@@ -5475,7 +5470,7 @@ components:
         verified:
           type: boolean
       required:
-        - build
+        - by_lab
         - hidden
         - id
         - mac_handle
