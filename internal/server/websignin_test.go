@@ -182,6 +182,12 @@ type namedTest struct {
 // asPeople sign their people in through the lab's web, who ask under Web
 // passes.
 var asPeople = []namedTest{
+	{"TestAJoinCommandCancelledBeforeTheMacIsToldIsNeverTold", TestAJoinCommandCancelledBeforeTheMacIsToldIsNeverTold},
+	{"TestACutAfterTheMacIsToldEndsItsLendSession", TestACutAfterTheMacIsToldEndsItsLendSession},
+	{"TestTheLineAMacIsToldEnrollsItWithNoCut", TestTheLineAMacIsToldEnrollsItWithNoCut},
+	{"TestACutAsTheMacIsToldEndsItsLendSessionAfterTheTelling", TestACutAsTheMacIsToldEndsItsLendSessionAfterTheTelling},
+	{"TestForgettingTheReplacedSignInEndsTheLendSessionThatReplacesIt", TestForgettingTheReplacedSignInEndsTheLendSessionThatReplacesIt},
+	{"TestALendIsNotSavedForTheNameOfAMacEnrolledMeanwhile", TestALendIsNotSavedForTheNameOfAMacEnrolledMeanwhile},
 	{"TestABuildsCancelAsksTwiceAsItsPageDoes", TestABuildsCancelAsksTwiceAsItsPageDoes},
 	{"TestAMacsJSONIsWhatItsPageShowsThePerson", TestAMacsJSONIsWhatItsPageShowsThePerson},
 	{"TestAPublicCompareShowsNoJournalLine", TestAPublicCompareShowsNoJournalLine},
