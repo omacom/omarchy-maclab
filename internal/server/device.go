@@ -489,6 +489,11 @@ func (s *Server) firstBaselineEnded(v *dev, job, outcome string) {
 	s.labGroup.FirstBaseline(name, passed)
 }
 
+// beforeMacOSNotTaken, when set, runs after a check-in of a new boot lets go
+// of its Mac and before the Mac's macOS run is ended; tests retire the Mac
+// there.
+var beforeMacOSNotTaken func()
+
 // heartbeat records a check-in, and says whether it was taken. Commands are
 // handed out separately by deliver.
 func (v *dev) heartbeat(ci api.Checkin) (taken bool) {
@@ -502,7 +507,10 @@ func (v *dev) heartbeat(ci api.Checkin) (taken bool) {
 			v.s.publishPerf()
 		}
 		if rebooted {
-			v.s.macOSNotTaken(name)
+			if beforeMacOSNotTaken != nil {
+				beforeMacOSNotTaken()
+			}
+			v.s.macOSNotTakenBy(v, name)
 		}
 		v.s.decideTerms(v)
 		if retryFirstBaseline {

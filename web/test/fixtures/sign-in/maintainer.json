@@ -1,0 +1,22 @@
+{
+  "read": {
+    "status": 200,
+    "body": {
+      "mac": "m2-max",
+      "account": "ravi",
+      "expires": "2026-12-20T08:14:00Z",
+      "replace": true
+    }
+  },
+  "approve": {
+    "status": 200,
+    "body": {
+      "id": "maintainer",
+      "expires": "2026-12-20T08:14:00Z",
+      "state": "done",
+      "handle": "ravi",
+      "verified": true,
+      "message": "m2-max is signed in as @ravi. Its runs are published as Verified runs."
+    }
+  }
+}

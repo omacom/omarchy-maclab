@@ -1,0 +1,6 @@
+{
+  "read": {
+    "status": 404,
+    "body": "That lab sign-in address is stale or used. Run lab sign-in again.\n"
+  }
+}
