@@ -5916,10 +5916,16 @@ components:
       properties:
         terms:
           $ref: "#/components/schemas/TermsShown"
+        handle:
+          type: string
+        address:
+          type: string
         preview:
           type: boolean
       required:
         - terms
+        - handle
+        - address
         - preview
       additionalProperties: false
     LendModel:

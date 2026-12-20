@@ -85,6 +85,7 @@ func (s *Server) showLend(w http.ResponseWriter, r *http.Request, status int, ch
 		Address:    base,
 		InstallURL: base + "/install/lab",
 		SignedIn:   p != nil,
+		Models:     []lendModel{},
 	}
 	if p != nil {
 		s.expireJoinCommands()

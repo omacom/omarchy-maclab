@@ -699,6 +699,8 @@ type (
 	// lendConfirmOpened is the page before a code is typed.
 	lendConfirmOpened struct {
 		Terms   termsShown `json:"terms"`
+		Handle  string     `json:"handle"`  // the viewer's, whom a Mac is lent under
+		Address string     `json:"address"` // the Lab address
 		Preview bool       `json:"preview"` // the lab is in Preview and lends no Mac
 	}
 	// lendToConfirm is a code that opens a Mac to lend: the Mac, the name
@@ -739,7 +741,7 @@ type (
 func (s *Server) pLendConfirm(w http.ResponseWriter, r *http.Request) {
 	page := lendConfirmPage{Terms: s.termsText(), Preview: s.Preview()}
 	if asPageJSON(r) {
-		writePageJSON(w, 0, lendConfirmOpened{Terms: termsShown(page.Terms), Preview: page.Preview})
+		writePageJSON(w, 0, lendConfirmOpened{Terms: termsShown(page.Terms), Handle: PersonOf(r).Handle, Address: s.publicBase(r), Preview: page.Preview})
 		return
 	}
 	s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Data: page})
@@ -866,7 +868,13 @@ func (s *Server) renderConfirmForSession(w http.ResponseWriter, r *http.Request,
 			resolved = s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRequestNeeded,
 				Message: "Lending needs leave from a Maintainer first. Finish your Request to lend in your browser; once approved, run lab lend again."}, claimed)
 		}
-		s.confirmAnswer(w, r, http.StatusOK, page)
+		// The page shows the Request to lend in place of the Mac; asked as
+		// JSON, an approval that finds no leave is refused with its status.
+		shown := http.StatusOK
+		if asJSONForm(r) && status >= http.StatusBadRequest {
+			shown = status
+		}
+		s.confirmAnswer(w, r, shown, page)
 		return resolved
 	}
 	s.expireJoinCommands()

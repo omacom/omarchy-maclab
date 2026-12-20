@@ -40,7 +40,7 @@ func TestARequestToLendAndItsConfirmationWorkEndToEndAsJSON(t *testing.T) {
 		t.Errorf("the terms: %+v", terms)
 	}
 	out := decoded[lendPage](t, "Lend a Mac, signed out", wl.web("GET", "/api/lend", "", ""))
-	if out.SignedIn || out.Leave || out.Terms != terms || !strings.HasSuffix(out.InstallURL, "/install/lab") || len(out.Models) != 0 {
+	if out.SignedIn || out.Leave || out.Terms != terms || !strings.HasSuffix(out.InstallURL, "/install/lab") || out.Models == nil || len(out.Models) != 0 {
 		t.Errorf("Lend a Mac, signed out: %+v", out)
 	}
 	page := decoded[lendPage](t, "Lend a Mac", wl.fw.json(petra, "GET", "/api/lend", ""))
@@ -65,7 +65,7 @@ func TestARequestToLendAndItsConfirmationWorkEndToEndAsJSON(t *testing.T) {
 
 	// A code without leave opens the request, and the terminal is told.
 	opened := decoded[lendConfirmOpened](t, "the confirmation", wl.fw.json(petra, "GET", "/api/lend/confirm", ""))
-	if opened.Terms != terms || opened.Preview {
+	if opened.Terms != terms || opened.Preview || opened.Handle != petraHandle || opened.Address != out.Address || opened.Address == "" {
 		t.Errorf("the confirmation before a code: %+v", opened)
 	}
 	start, _ := wl.startLend([]string{"apple," + lendModelID}, true)
@@ -108,6 +108,21 @@ func TestARequestToLendAndItsConfirmationWorkEndToEndAsJSON(t *testing.T) {
 	}
 	if page := decoded[lendPage](t, "Lend a Mac", wl.fw.json(petra, "GET", "/api/lend", "")); page.Lends != 1 {
 		t.Errorf("Lend a Mac once lent: %+v", page)
+	}
+
+	// Leave lost between a code and its approval refuses the approval.
+	start, _ = wl.startLend([]string{"apple," + lendModelID}, true)
+	decoded[lendToConfirm](t, "a code with leave", wl.fw.json(petra, "POST", "/api/lend/confirm", `{"code":"`+start.Code+`"}`))
+	if err := wl.s.store.setMark(petraID, "leave_to_lend", false); err != nil {
+		t.Fatal(err)
+	}
+	wantSaid(t, "an approval once leave was lost", wl.fw.json(petra, "POST", "/api/lend/confirm/approve", `{"code":"`+start.Code+`","name":"petra-two","accept_terms":"`+termsSum()+`"}`),
+		"403 Lending a Mac needs leave from a Maintainer first: send a Request to lend.")
+	if wl.unusedJoinCommands("petra-two") != 0 {
+		t.Error("a Join command was stored once leave was lost")
+	}
+	if err := wl.s.store.setMark(petraID, "leave_to_lend", true); err != nil {
+		t.Fatal(err)
 	}
 
 	// Another code is cancelled, and a code no session has is refused.
