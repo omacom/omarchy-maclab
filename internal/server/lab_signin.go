@@ -4,7 +4,8 @@ package server
 // user typing anything and without a token on the Mac. The person runs it
 // on their own computer with their Lab token; labd gives them an address
 // that their browser opens, and there they sign in with GitHub, as on the
-// site. Once GitHub names the account, labd sends the Mac's lab-agent a
+// site, or, signed in to the lab's web, approve it there under their Web
+// pass. Once the account is known, labd sends the Mac's lab-agent a
 // challenge (CmdSignIn, a command of no job, as a screenshot is), lab-agent
 // signs it with the Machine key of the Mac's desktop user, and labd signs
 // that key in as the account: what `omarchy-m-test --sign-in` does from the
@@ -13,7 +14,9 @@ package server
 // Who may: a Lab-owned Mac a Maintainer under their own Lease, or Admin on
 // a free Mac (may); a Volunteer's Mac its Volunteer alone. The GitHub
 // account must be the person's own, the one their Lab token is of: an
-// address sent to someone else signs nothing in.
+// address sent to someone else signs nothing in. Either way of the browser
+// takes a sign-in once: labd's own GitHub step serves the address until the
+// switch to the web, and the web's approval from then on.
 // The Mac's handle stays the account it is, unless --replace makes the
 // account that signed in its handle. A Mac that does not answer in
 // labSignInWait changes nothing.
@@ -59,6 +62,10 @@ type labSignIn struct {
 	busy bool
 	view api.MacSignIn
 	done chan struct{}
+	// refusedAs is how the web's approval answers a refusal that is not the
+	// Mac's or the sign-in's own (409): labd not reaching the Mac, or the
+	// Web pass's person or session cut on the way.
+	refusedAs *bodyCut
 }
 
 // labSignIns are the `lab sign-in`s under way, by their id's hash. An id is
@@ -101,13 +108,16 @@ func (p *labSignIns) get(id string, now time.Time) *labSignIn {
 	return t
 }
 
-// waiting reports whether the sign-in with that id waits for a browser's
-// GitHub sign-in: not taken by one, not ended and not past its time.
-func (p *labSignIns) waiting(id string, now time.Time) bool {
+// waiting is the sign-in with that id while it waits for a browser:
+// not taken by one, not ended and not past its time; nil otherwise.
+func (p *labSignIns) waiting(id string, now time.Time) *labSignIn {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	t := p.m[hashSecret(id)]
-	return t != nil && !t.busy && !t.ended() && !now.After(t.expires)
+	if t == nil || t.busy || t.ended() || now.After(t.expires) {
+		return nil
+	}
+	return t
 }
 
 // status is how t stands now.
@@ -163,20 +173,43 @@ func (t *labSignIn) ended() bool {
 }
 
 // secretFreePath is path with the id of a `lab sign-in` in it made "-",
-// for a log: the id is a secret.
+// for a log: the id is a secret. A path under the Lab address's own path
+// is made so after it, which is a few segments at most: no more are tried.
 func secretFreePath(path string) string {
+	for at, tries := 0, 0; at < len(path) && tries < 4; tries++ {
+		if out, ok := secretFree(path[at:]); ok {
+			return path[:at] + out
+		}
+		next := strings.IndexByte(path[at+1:], '/')
+		if next < 0 {
+			break
+		}
+		at += next + 1
+	}
+	return path
+}
+
+// secretFree is path, a path of labd's own, with a secret in it made "-",
+// and whether it had one.
+func secretFree(path string) (string, bool) {
 	if rest, ok := strings.CutPrefix(path, "/sign-in/mac/"); ok && rest != "" {
-		return "/sign-in/mac/-"
+		return "/sign-in/mac/-", true
+	}
+	if rest, ok := strings.CutPrefix(path, "/api/sign-in/mac/"); ok && rest != "" {
+		if strings.HasSuffix(rest, "/approve") {
+			return "/api/sign-in/mac/-/approve", true
+		}
+		return "/api/sign-in/mac/-", true
 	}
 	if rest, ok := strings.CutPrefix(path, "/api/lend/sessions/"); ok && rest != "" {
-		return "/api/lend/sessions/-"
+		return "/api/lend/sessions/-", true
 	}
 	parts := strings.Split(path, "/")
 	if len(parts) == 6 && parts[1] == "api" && parts[2] == "devices" && parts[4] == "sign-in" {
 		parts[5] = "-"
-		return strings.Join(parts, "/")
+		return strings.Join(parts, "/"), true
 	}
-	return path
+	return path, false
 }
 
 // maySignIn is nil when the person may sign the Mac in from the lab.
@@ -296,7 +329,7 @@ func (s *Server) hLabSignInBrowser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if !s.labSignIns.waiting(id, s.now()) {
+	if s.labSignIns.waiting(id, s.now()) == nil {
 		if !s.tooManyRefused(w, r) {
 			httpErr(w, 400, "That lab sign-in address is stale or used. Run lab sign-in again.")
 		}
@@ -322,7 +355,7 @@ func (s *Server) finishLabSignIn(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	// The browser going away does not cut a sign-in half done.
-	view := s.labSignIn(context.WithoutCancel(r.Context()), t, who)
+	view := s.labSignIn(context.WithoutCancel(r.Context()), t, who, nil)
 	s.labSignIns.end(t, view)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -332,9 +365,89 @@ func (s *Server) finishLabSignIn(w http.ResponseWriter, r *http.Request, id stri
 	fmt.Fprintf(w, "%s\n\nYou can close this tab: lab sign-in has the answer too.\n", view.Message)
 }
 
+// labSignInStale is the answer to an address of a sign-in that waits no
+// more: approved, refused, past its time, or never there.
+const labSignInStale = "That lab sign-in address is stale or used. Run lab sign-in again."
+
+// approverOf is the person of r's Web pass and the `lab sign-in` r's path
+// names, while it waits for its approval and that person ran it. Otherwise
+// it answers w and reports false: to a caller without a Web pass, to a
+// sign-in that waits no more, and to an account other than the one whose
+// Lab token ran it, saying which.
+func (s *Server) approverOf(w http.ResponseWriter, r *http.Request) (*signedIn, *labSignIn, bool) {
+	si := signedInOf(r)
+	if si == nil || si.web == nil {
+		httpErr(w, http.StatusForbidden, "A lab sign-in is approved in the lab's web, signed in as the account that ran it: open the address lab sign-in gave.")
+		return nil, nil, false
+	}
+	t := s.labSignIns.waiting(r.PathValue("id"), s.now())
+	if t == nil {
+		if !s.tooManyRefused(w, r) {
+			httpErr(w, http.StatusNotFound, "%s", labSignInStale)
+		}
+		return nil, nil, false
+	}
+	if t.accountID != si.AccountID {
+		httpErr(w, http.StatusForbidden, "You are signed in as @%s, but lab sign-in was run as @%s. Sign in as @%s to approve it.", si.Handle, t.handle, t.handle)
+		return nil, nil, false
+	}
+	return si, t, true
+}
+
+// hLabSignInPending is GET /api/sign-in/mac/{id}: which Mac and which
+// account the web's page shows the person before they approve.
+func (s *Server) hLabSignInPending(w http.ResponseWriter, r *http.Request) {
+	// The account is the one that ran it, under the handle it has now.
+	si, t, ok := s.approverOf(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, pendingLabSignIn{Mac: t.mac, Account: si.Handle, Replace: t.replace, Expires: t.expires})
+}
+
+// hApproveLabSignIn is POST /api/sign-in/mac/{id}/approve: the person who
+// ran the sign-in approves it in the web, once, as GitHub's callback ends
+// it at labd's own step. The waiting `lab` hears how it ended; a refusal
+// is answered as one.
+func (s *Server) hApproveLabSignIn(w http.ResponseWriter, r *http.Request) {
+	si, t, ok := s.approverOf(w, r)
+	if !ok {
+		return
+	}
+	if s.labSignIns.begin(r.PathValue("id"), s.now()) != t {
+		httpErr(w, http.StatusNotFound, "%s", labSignInStale)
+		return
+	}
+	// The browser going away does not cut a sign-in half done; the pass's
+	// person and session are asked again with every recheck.
+	who := githubIdentity{ID: si.AccountID, Login: si.Handle}
+	view := s.labSignIn(context.WithoutCancel(r.Context()), t, who, func() *bodyCut { return s.passCut(si) })
+	s.labSignIns.end(t, view)
+	w.Header().Set("Cache-Control", "no-store")
+	if view.State != api.MacSignInDone {
+		code := http.StatusConflict
+		if cut := t.refusedAs; cut != nil {
+			code = cut.code
+			if cut.pass != "" {
+				w.Header().Set(passRefusedHeader, string(cut.pass))
+			}
+			if cut.pass == passBlocked {
+				httpErr(w, code, "%s", blockedSentence)
+				return
+			}
+		}
+		httpErr(w, code, "%s", view.Message)
+		return
+	}
+	writeJSON(w, view)
+}
+
 // labSignIn signs the Mac of t in as who, or says why not; nothing is
-// changed by a sign-in refused.
-func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity) api.MacSignIn {
+// changed by a sign-in refused. still, when not nil, is asked with every
+// recheck whether who's own credential still counts: it is the Web pass's
+// person and session when the web approved.
+func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity, still func() *bodyCut) api.MacSignIn {
 	refused := func(format string, args ...any) api.MacSignIn {
 		return api.MacSignIn{ID: t.id, Expires: t.expires, State: api.MacSignInRefused, Message: fmt.Sprintf(format, args...)}
 	}
@@ -344,6 +457,16 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 	}
 	if err := s.labSignsIn(); err != nil {
 		return refused("%v", err)
+	}
+	if still != nil {
+		if cut := still(); cut != nil {
+			// The person Blocked or the session cut is the pass's to say;
+			// a role changed is a refusal as the Lab token's.
+			if cut.pass != "" {
+				t.refusedAs = cut
+			}
+			return refused("%s%s", strings.TrimPrefix(cut.why, "refused: "), unchanged)
+		}
 	}
 	if cut := s.tokenCut(t.tokenHash, t.tokenID, t.person); cut != nil {
 		return refused("%s%s", strings.TrimPrefix(cut.why, "refused: "), unchanged)
@@ -385,12 +508,17 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 		return *no
 	}
 
-	// The challenge goes as the person's command: a Volunteer's Mac signs
+	// The challenge goes as the person's command, and as no role the
+	// request that approved it was served under: a Volunteer's Mac signs
 	// only for its Volunteer.
 	d := v.snapshot()
-	cctx := context.WithValue(ctx, maintainerKey{}, who.Login)
+	as := func(maintainer, person string, account int64) context.Context {
+		c := context.WithValue(context.WithValue(ctx, maintainerKey{}, maintainer), teamKey{}, "")
+		return context.WithValue(context.WithValue(c, personKey{}, person), accountKey{}, account)
+	}
+	cctx := as(who.Login, "", 0)
 	if d.IsVolunteer() {
-		cctx = context.WithValue(context.WithValue(ctx, personKey{}, who.Login), accountKey{}, who.ID)
+		cctx = as("", who.Login, who.ID)
 	}
 	cctx, cancel := context.WithTimeout(cctx, labSignInWait)
 	defer cancel()
@@ -404,6 +532,7 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 		case errors.As(err, &refusal):
 			return refused("%s did not sign: %s.%s", t.mac, strings.TrimSuffix(refusal.msg, "."), unchanged)
 		}
+		t.refusedAs = &bodyCut{code: http.StatusServiceUnavailable}
 		return refused("%s did not answer within %s: it may be off, asleep or out of reach.%s", t.mac, labSignInWait, unchanged)
 	}
 	machineID, err := s.macSignIns.SignedChallenge(proof.PublicKey, challenge, proof.Signature)
@@ -421,6 +550,16 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 	// a time: what --replace was asked about is what it replaces.
 	s.handleChangeMu.Lock()
 	defer s.handleChangeMu.Unlock()
+	if still != nil {
+		if cut := still(); cut != nil {
+			// The person Blocked or the session cut is the pass's to say;
+			// a role changed is a refusal as the Lab token's.
+			if cut.pass != "" {
+				t.refusedAs = cut
+			}
+			return refused("%s%s", strings.TrimPrefix(cut.why, "refused: "), unchanged)
+		}
+	}
 	if cut := s.tokenCut(t.tokenHash, t.tokenID, t.person); cut != nil {
 		return refused("%s%s", strings.TrimPrefix(cut.why, "refused: "), unchanged)
 	}
@@ -498,4 +637,13 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 	}
 	return api.MacSignIn{ID: t.id, Expires: t.expires, State: api.MacSignInDone, Handle: who.Login, Verified: verified,
 		Message: fmt.Sprintf("%s is signed in as @%s. %s", t.mac, who.Login, runs)}
+}
+
+// pendingLabSignIn is a `lab sign-in` waiting for its approval, as the
+// lab's web shows it to the person who ran it.
+type pendingLabSignIn struct {
+	Mac     string    `json:"mac"`
+	Account string    `json:"account"` // the handle of the account that ran it
+	Replace bool      `json:"replace,omitempty"`
+	Expires time.Time `json:"expires"`
 }
