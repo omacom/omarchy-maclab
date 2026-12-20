@@ -1494,11 +1494,18 @@ func (s *Server) hEnrollToken(w http.ResponseWriter, r *http.Request) {
 func (s *Server) hRevokeEnrollTokens(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	unused, _ := s.store.unusedTokensFor(name, s.now())
-	n, err := s.store.revokeTokens(name)
+	gone, err := s.store.revokeTokens(name)
 	if err != nil {
 		httpErr(w, 500, "%v", err)
 		return
 	}
+	// As endJoinCommandsOf drops the lend sessions of what it cancels.
+	s.lendApproveMu.Lock()
+	for _, h := range gone {
+		s.lendSessions.dropByTokenHash(h)
+	}
+	s.lendApproveMu.Unlock()
+	n := len(gone)
 	s.log.Printf("Maintainer %s revoked %d enrollment token(s) for %s", maintainerName(r), n, name)
 	if unused > 0 {
 		s.saidOfJoinCommand(r, "cancelled the Join command for "+name)

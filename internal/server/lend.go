@@ -416,6 +416,13 @@ func (st *store) cancelJoinCommandsMadeBy(accountID int64, labOwned bool, now ti
 	return out, tx.Commit()
 }
 
+// joinCommandWaiting is whether the Join command with this token hash is
+// still saved and unused: neither cancelled nor run.
+func (st *store) joinCommandWaiting(tokenHash string) (waiting bool, err error) {
+	err = st.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM tokens WHERE token_hash = ? AND activated_by = '')`, tokenHash).Scan(&waiting)
+	return waiting, err
+}
+
 // unusedTokensFor are the unused, unexpired Join commands for a name.
 func (st *store) unusedTokensFor(name string, now time.Time) (n int, err error) {
 	err = st.db.QueryRow(`SELECT count(*) FROM tokens WHERE name = ? AND activated_by = '' AND expires >= ?`, name, now.Unix()).Scan(&n)
@@ -745,10 +752,16 @@ func (s *Server) endJoinCommandsOf(p, by Person, labOwned bool) {
 		s.log.Printf("the Join commands @%s made: %v", p.Handle, err)
 		return
 	}
+	// An approval of a lend tells its Mac under lendApproveMu, once it has
+	// found its Join command still waiting: the lend sessions of those
+	// cancelled are dropped after it has told the Mac, or it finds the
+	// command gone and never tells it (pLendConfirmApprove).
+	s.lendApproveMu.Lock()
 	for _, c := range gone {
-		if c.TokenHash != "" {
-			s.lendSessions.dropByTokenHash(c.TokenHash)
-		}
+		s.lendSessions.dropByTokenHash(c.TokenHash)
+	}
+	s.lendApproveMu.Unlock()
+	for _, c := range gone {
 		l := recordLine{At: s.now(), ActorID: by.AccountID, Actor: by.Handle, What: "cancelled the Join command for " + c.Name}
 		if by.AccountID != p.AccountID {
 			l.What += " made by"

@@ -404,8 +404,8 @@ func (s *store) lendGrant(hash string, now time.Time) (*lendGrant, error) {
 }
 
 // revokeTokens deletes the enrollment tokens for a name, used or not, and
-// says how many there were.
-func (s *store) revokeTokens(name string) (int64, error) {
+// gives the hash of each.
+func (s *store) revokeTokens(name string) (gone []string, err error) {
 	return s.dropTokens(name)
 }
 
@@ -416,33 +416,40 @@ func (s *store) spendTokens(name string) error {
 }
 
 // dropTokens deletes the tokens for a name with what was kept beside them
-// (see join_commands), and says how many tokens there were.
-func (s *store) dropTokens(name string) (int64, error) {
+// (see join_commands), and gives the hash of each token there was.
+func (s *store) dropTokens(name string) (gone []string, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`DELETE FROM tokens WHERE name=?`, name)
+	rows, err := tx.Query(`DELETE FROM tokens WHERE name=? RETURNING token_hash`, name)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, err
+	for rows.Next() {
+		var h string
+		if err := rows.Scan(&h); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		gone = append(gone, h)
 	}
-	if n > 0 {
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if len(gone) > 0 {
 		if _, err := tx.Exec(dropOrphans); err != nil {
-			return 0, err
+			return nil, err
 		}
 		if _, err := tx.Exec(dropGrantOrphans); err != nil {
-			return 0, err
+			return nil, err
 		}
 		if _, err := tx.Exec(`DELETE FROM lend_enrolled WHERE token_hash NOT IN (SELECT token_hash FROM tokens)`); err != nil {
-			return 0, err
+			return nil, err
 		}
 	}
-	return n, tx.Commit()
+	return gone, tx.Commit()
 }
 
 func (s *store) saveJob(j *api.Job) error {
