@@ -93,6 +93,8 @@ test.each<[string, Record<string, string>, RegExp]>([
   ["a hostname as hostnamectl gives it", { "docs/site/lab/power-ladder.html": "<pre>Static hostname: mini-office</pre>" }, /a hostname/],
   ["a machine ssh is sent to", { "docs/site/lab/power-ladder.html": "<pre>ssh mini.example.org</pre>" }, /a hostname/],
   ["a machine ssh is sent to as someone", { "docs/site/lab/power-ladder.html": "<pre>ssh -A ada@mini</pre>" }, /a hostname/],
+  ["a machine ssh is sent to past its options", { "docs/site/lab/power-ladder.html": "<pre>ssh -p 22 mini-office</pre>" }, /a hostname/],
+  ["a machine scp copies to", { "docs/site/lab/power-ladder.html": "<pre>scp file ada@mini-office:/tmp/</pre>" }, /a hostname/],
   ["a link to a machine by its name alone", { "docs/site/lab/power-ladder.html": '<p><a href="http://lab-mini:8080/">it</a></p>' }, /a hostname/],
   ["a GitHub token", { "docs/site/lab/power-ladder.html": `<p>${"gh" + "p_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"}</p>` }, /a token-like string/],
   ["a private key", { "docs/site/lab/power-ladder.html": `<pre>-----BEGIN OPENSSH ${"PRIVATE"} KEY-----</pre>` }, /a token-like string/],
@@ -112,6 +114,8 @@ test.each<[string, Record<string, string>, RegExp]>([
   ["a link to no host", { "docs/site/lab/power-ladder.html": '<p><a href="https://">x</a></p>' }, /a link that leads nowhere/],
   ["a link to the Docs address's page there is not", { "docs/site/lab/power-ladder.html": '<p><a href="https://docs.omarchy-mac.org/kernels/gone">x</a></p>' }, /a link that leads nowhere/],
   ["a link to the repository's file there is not", { "docs/site/lab/power-ladder.html": '<p><a href="https://github.com/omacom/omarchy-maclab/blob/main/docs/none.md">x</a></p>' }, /a link that leads nowhere/],
+  ["a link to the Docs address, written with its last dot, to a page there is not", { "docs/site/lab/power-ladder.html": '<p><a href="https://docs.omarchy-mac.org./kernels/gone">x</a></p>' }, /a link that leads nowhere/],
+  ["a link to another page's heading that does not decode", { "docs/site/lab/power-ladder.html": '<p><a href="../kernels/default-kernel#%E0%A4%A">x</a></p>' }, /a link that leads nowhere/],
   ["a link to a heading of its own, after a query", { "docs/site/lab/power-ladder.html": '<p><a href="?x=1#nowhere">x</a></p>' }, /a link that leads nowhere/],
   ["a javascript: link", { "docs/site/lab/power-ladder.html": '<p><a href="javascript:alert(1)">x</a></p>' }, /a link the web takes out: javascript:alert\(1\)/],
   ["a link to another host with no scheme", { "docs/site/lab/power-ladder.html": '<p><a href="//example.org/x">x</a></p>' }, /a link the web takes out/],
@@ -133,6 +137,7 @@ test.each<[string, Record<string, string>, RegExp]>([
   ["headings closed crosswise", { "docs/site/lab/power-ladder.html": "<h2>one</h3>" }, /<h2> is never closed/],
   ["a reference to a character there is not", { "docs/site/lab/power-ladder.html": "<p>a &bogus; b</p>" }, /power-ladder\.html:1: not valid HTML/],
   ["a list that holds other than items", { "docs/site/lab/power-ladder.html": "<ul><p>wrong</p></ul>" }, /<p> within <ul>, which holds only <li>/],
+  ["a description list with no term", { "docs/site/lab/power-ladder.html": "<dl><dd>none</dd></dl>" }, /<dl> holds groups of <dt> then <dd>/],
   ["an item outside a list", { "docs/site/lab/power-ladder.html": "<li>alone</li>" }, /<li> outside <ol> or <ul> is taken out by the web/],
   ["a script", { "docs/site/lab/power-ladder.html": "<p>x</p><script>alert(1)</script>" }, /power-ladder\.html:1: <script> is taken out by the web/],
   ["an image", { "docs/site/lab/power-ladder.html": '<p><img src="x.png" alt="x"></p>' }, /<img> is taken out by the web/],
@@ -173,6 +178,7 @@ test("finds no private data where there is none", () => {
     "http://localhost:3000/ and http://127.0.0.1:3000/ and ::1",
     "ssh into the Mac, or use ssh to reach it; ssh -p 22 omarchy; ssh-keygen -t ed25519",
     "hostname: omarchy; the hostname is yours",
+    "Enable SSH access. Use SSH keys. Give ssh access.",
   ]) {
     expect(privateData(text)).toEqual([]);
   }
@@ -201,4 +207,18 @@ test("never prints the private data a link holds", async () => {
   expect(said).toMatch(/a link that leads nowhere: \.\.\/kernels\/gone\?key=<token-like string>/);
   expect(said).not.toContain("bob@example.org");
   expect(said).not.toContain(secret);
+});
+
+test("never prints the private data a file's name holds", async () => {
+  const token = "lab" + "_" + "0123456789abcdef".repeat(2) + "01234567";
+  write({ ...good, [`docs/site/lab/${token}.txt`]: "x" });
+  const said = (await check()).join("\n");
+  expect(said).toContain("docs/site/lab/<token-like string>.txt: the web never shows it");
+  expect(said).not.toContain(token);
+});
+
+test("reads a long page in time linear in its length", () => {
+  const started = performance.now();
+  privateData(`<pre>${" ".repeat(64_000)}ssh ${"\t".repeat(64_000)}hostname: ${" ".repeat(64_000)}x</pre>`);
+  expect(performance.now() - started).toBeLessThan(500);
 });

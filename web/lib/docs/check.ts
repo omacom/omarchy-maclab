@@ -160,7 +160,7 @@ function written(problems: Problem[]) {
   return problems
     .map((problem, n) => ({ ...problem, n }))
     .sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : (a.line ?? 0) - (b.line ?? 0) || a.n - b.n))
-    .map(({ file, line, text }) => `${file}${line ? `:${line}` : ""}: ${hidden(text)}`);
+    .map(({ file, line, text }) => `${hidden(file)}${line ? `:${line}` : ""}: ${hidden(text)}`);
 }
 
 // A problem names what it found in a page, a link for one: never with the
@@ -211,6 +211,8 @@ function checkHTML(html: string, say: Say): Root {
     if (within && !parents.some((parent) => within.includes(parent.tagName))) {
       say(`<${node.tagName}> outside ${within.map((tag) => `<${tag}>`).join(" or ")} is taken out by the web`, line);
     }
+    const terms = node.children.flatMap((child) => (child.type === "element" ? [child.tagName === "dt" ? "t" : "d"] : []));
+    if (node.tagName === "dl" && !/^(t+d+)*$/.test(terms.join(""))) say("<dl> holds groups of <dt> then <dd>", line);
     const holds = lists[node.tagName];
     for (const child of node.children) {
       if (holds && child.type === "element" && !holds.includes(child.tagName)) {
@@ -265,7 +267,7 @@ function checkLinks(tree: Root, page: Page, articles: Map<string, Article>, nav:
     } else if (/^https?:/i.test(address)) {
       const url = URL.canParse(address) ? new URL(address) : undefined;
       if (!url || !url.hostname) leads = false;
-      else if (url.hostname === docsHost) leads = docsPage(url);
+      else if (url.hostname.replace(/\.$/, "") === docsHost) leads = docsPage(url);
       else if (url.href.startsWith(`${repository}/`)) leads = inRepository(url, tracked);
       else continue;
     } else if (address === "" || address.startsWith("#") || address.startsWith("?")) {
@@ -302,7 +304,7 @@ function decode(text: string) {
 function leadsToAPage(url: URL, articles: Map<string, Article>, nav: Nav, headings: (at?: { section: string; page: string }) => Set<string>) {
   const parts = url.pathname.split("/").filter(Boolean).map(decode);
   const fragment = url.hash ? decode(url.hash.slice(1)) : undefined;
-  if (parts.some((part) => part === undefined) || fragment === "") return false;
+  if (parts.some((part) => part === undefined) || (url.hash && !fragment)) return false;
   if (parts.length === 0) return !fragment || (articles.has("") && headings(undefined).has(fragment));
   if (parts.length === 1) return !fragment && (parts[0] === "search" || nav.sections.some((section) => section.folder === parts[0]));
   if (parts.length !== 2) return false;
@@ -444,21 +446,27 @@ const rules: { kind: string; pattern: RegExp; allow?: (match: string, text: stri
   {
     // A machine's name as hostnamectl and /etc/hostname's readers give it.
     kind: "a hostname",
-    pattern: /(?<=\b(?:static |pretty |transient )?hostname\s*[:=]\s*["']?)[A-Za-z0-9][\w.-]*/gi,
+    pattern: /\b(?:[Ss]tatic |[Pp]retty |[Tt]ransient )?[Hh]ostname[ \t]*[:=][ \t]*["']?(?<found>[A-Za-z0-9][\w.-]*)/dg,
     allow: (host) => notPersonal.has(host.toLowerCase()),
   },
   {
     // The machine ssh and its kin are sent to: after a user@, or a name
-    // with a hyphen, a dot or a digit in it, as no word of prose has.
+    // with a hyphen, a digit or a dot within it, as no word of prose has.
     kind: "a hostname",
     pattern:
-      /(?<=\b(?:ssh|scp|sftp|mosh|rsync)\s+(?:-\S+\s+)*)(?:[\w.-]+@[A-Za-z0-9][\w.-]*|(?=[\w.-]*[-.\d])(?![\d.]+\b)[A-Za-z0-9][\w.-]*)/gi,
-    allow: (host) => notPersonal.has(host.toLowerCase().replace(/^.*@/, "")),
+      /\b(?:ssh|scp|sftp|mosh|rsync)[ \t]+(?:-[^\s]+(?:[ \t]+\d+)?[ \t]+)*(?<found>[\w.-]+@[A-Za-z0-9][\w-]*(?:\.[\w-]+)*|(?![\d.]+\b)[A-Za-z0-9][\w-]*(?:\.[\w-]+)*)/dg,
+    allow: (host) => notPersonal.has(host.toLowerCase().replace(/^.*@/, "")) || !/@|[-.\d]/.test(host),
+  },
+  {
+    // user@host:path, as scp and rsync take it.
+    kind: "a hostname",
+    pattern: /(?<![\w.%+-])[\w.-]+@(?<found>[A-Za-z0-9][\w-]*(?:\.[\w-]+)*)(?=:[\w~/.])/dg,
+    allow: (host) => notPersonal.has(host.toLowerCase()),
   },
   {
     // A link to a machine by its name alone.
     kind: "a hostname",
-    pattern: /(?<=\b[a-z][a-z0-9+.-]*:\/\/(?:[^/\s?#@"'<>]*@)?)[A-Za-z0-9-]+(?=[:/?#\s"'<>]|$)/gi,
+    pattern: /\b[a-z][a-z0-9+.-]*:\/\/(?:[^/\s?#@"'<>]*@)?(?<found>[A-Za-z0-9-]+)(?=[:/?#\s"'<>]|$)/dgi,
     allow: (host) => host.toLowerCase() === "localhost",
   },
   {
@@ -484,9 +492,12 @@ export function privateData(text: string): Finding[] {
   const found: Finding[] = [];
   for (const { kind, pattern, allow } of rules) {
     for (const m of text.matchAll(pattern)) {
-      if (allow?.(m[0], text, m.index)) continue;
-      if (found.some((one) => one.index === m.index && one.kind === kind)) continue;
-      found.push({ kind, match: m[0], index: m.index });
+      // A rule that reads its finding in context names it as "found".
+      const [index, end] = m.indices?.groups?.found ?? [m.index, m.index + m[0].length];
+      const match = text.slice(index, end);
+      if (allow?.(match, text, index)) continue;
+      if (found.some((one) => one.index === index && one.kind === kind)) continue;
+      found.push({ kind, match, index });
     }
   }
   return found.sort((a, b) => a.index - b.index);
