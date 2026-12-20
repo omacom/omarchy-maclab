@@ -392,7 +392,8 @@ case "$*" in
   "page "*'data-label="Kind"'*)
     echo status=200
     if [ -f "$S/marked" ]; then kind="${H08_KIND_AFTER-M team}"; else kind="${H08_KIND:-}"; fi
-    [ -z "$kind" ] || echo "found=$kind" ;;
+    [ -z "$kind" ] || echo "found=$kind"
+    [ ! -f "$S/late" ] || touch "$S/marked" ;;
   "page "*"marked as M team"*" /people?open=42")
     [ -z "${H08_RECORD_AT:-}" ] || LAB_ADDRESS="$H08_RECORD_AT" exec "$H08_REAL_PROBE" "$@"
     by="${H08_MARKED_BY-owner}"
@@ -407,11 +408,12 @@ case "$*" in
   "form "*" /people/mark handle=someone as=m-team")
     if [ -n "${H08_MARK_HANGS:-}" ]; then
       # labd answers once the test writes the answer: 303 with the mark
-      # written, or the post's own deadline (0) with the write still to land.
+      # written, or the post's own deadline (0) with the write still to land:
+      # it lands just after the run's next look at the person's Kind.
       touch "$S/posted"
       until [ -f "$S/answer" ]; do sleep 0.05; done
       a="$(cat "$S/answer")"
-      if [ "$a" = 0 ]; then (sleep 1; touch "$S/marked") & else touch "$S/marked"; fi
+      if [ "$a" = 0 ]; then touch "$S/late"; else touch "$S/marked"; fi
       echo "status=$a"
       exit 0
     fi
