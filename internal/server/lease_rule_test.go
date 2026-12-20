@@ -184,7 +184,7 @@ func TestOnlyTheMTeamAndMaintainersTakeALease(t *testing.T) {
 	l.signedIn(nobodyID).refusedLease("m1-pro", "x@y", 0, http.StatusForbidden, "no role", "M team")
 	// The rule itself refuses whoever is neither, whatever let them in.
 	v := l.s.dev("m1-pro")
-	if _, err := l.s.takeLease(v, Person{AccountID: nobodyID, Handle: "nobody-yet"}, "x@y", 0); err == nil || statusOf(err) != http.StatusForbidden {
+	if _, err := l.s.takeLease(v, Person{AccountID: nobodyID, Handle: "nobody-yet"}, "x@y", 0, nil); err == nil || statusOf(err) != http.StatusForbidden {
 		t.Errorf("the Lease rule for a person with no role: %v", err)
 	}
 	if q := l.leaseOn("m1-pro"); q != nil {
@@ -240,7 +240,7 @@ func TestOnlyTheMTeamAndMaintainersTakeALease(t *testing.T) {
 	if w := byToken(token); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), blockedSentence) {
 		t.Errorf("a Blocked person's Lab token: %d %s", w.Code, w.Body)
 	}
-	if _, err := l.s.takeLease(v, Person{AccountID: lrGrace, Handle: "grace", MTeam: true, Blocked: true}, "x@y", 0); err == nil || statusOf(err) != http.StatusForbidden {
+	if _, err := l.s.takeLease(v, Person{AccountID: lrGrace, Handle: "grace", MTeam: true, Blocked: true}, "x@y", 0, nil); err == nil || statusOf(err) != http.StatusForbidden {
 		t.Errorf("the Lease rule for a Blocked person: %v", err)
 	}
 }

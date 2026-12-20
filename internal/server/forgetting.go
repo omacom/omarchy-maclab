@@ -379,6 +379,9 @@ func (s *Server) forgetHeld(by Person, k knownPerson, f forgetting) error {
 	if err := s.store.forget(f); err != nil {
 		return fmt.Errorf("labd.db: %w", err)
 	}
+	// A request opened while the forgetting swept, under a session of a
+	// sign-in made meanwhile, which counts no more.
+	s.conns.end(accountConnKey(f.id))
 	s.forgetInFleet(f)
 	// Once more, for what was written to them while the databases were.
 	if err := s.forgetInFilesOf(f); err != nil {
@@ -556,13 +559,17 @@ func (f forgetting) job(j *api.Job) {
 }
 
 // unscrubbed are the tables a forgetting leaves alone: the Exec record keeps
-// the handle until each line is 12 months old.
-var unscrubbed = map[string]bool{"exec_record": true}
+// the handle until each line is 12 months old, the web's cut list the
+// account id until the web has erased the account and acknowledged it, and
+// the sessions reported ended are ids the web made, which name nobody: one
+// that held a handle by chance must still be refused.
+var unscrubbed = map[string]bool{"exec_record": true, "web_cuts": true, "web_sessions_ended": true}
 
 // forget erases the person's record, or for a Blocked person keeps only the
 // Blocked state, and takes their handle and account id off every other
-// table but the Exec record, in one transaction. Whether they are Blocked is
-// read inside it: a Block that landed since the person was read holds.
+// table but the Exec record and the web's cut list, in one transaction.
+// Whether they are Blocked is read inside it: a Block that landed since the
+// person was read holds.
 func (st *store) forget(f forgetting) error {
 	tx, err := st.db.Begin()
 	if err != nil {
@@ -575,6 +582,11 @@ func (st *store) forget(f forgetting) error {
 		}
 	}
 	exec(`DELETE FROM browser_sessions WHERE account_id = ?`, f.id)
+	if err == nil {
+		// The web erases the account, made before now, with its sessions,
+		// if it has it.
+		err = st.cutWebSessions(tx, f.id, true)
+	}
 	var blocked bool
 	if err == nil {
 		// After a write: no Block commits between this read and the rest.
@@ -597,7 +609,7 @@ func (st *store) forget(f forgetting) error {
 	exec(`UPDATE people_record SET note = '' WHERE about_id = ?`, f.id)
 	if blocked {
 		exec(`UPDATE people SET handle = '', blocked_reason = '', last_seen = NULL, added = blocked_at, lend_cap = NULL, forget_asked = NULL,
-			maintainer = 0, m_team = 0, leave_to_lend = 0 WHERE account_id = ?`, f.id)
+			maintainer = 0, m_team = 0, leave_to_lend = 0, web_signed_in = 0 WHERE account_id = ?`, f.id)
 	} else {
 		exec(`DELETE FROM people WHERE account_id = ?`, f.id)
 	}

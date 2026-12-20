@@ -1244,3 +1244,58 @@ func TestCompareReadsABenchmarkSetsEntries(t *testing.T) {
 		t.Errorf("read %+v", rs[1])
 	}
 }
+
+// A Compare, and a Compare queued again, let in before its asker's access
+// ended takes no Lease after it: the Lease it takes for its job asks again
+// whether the credential the Compare came with still stands.
+func TestACompareLetInBeforeEndAllAccessTakesNoLease(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		name := "a Compare"
+		if again {
+			name = "a Compare queued again"
+		}
+		t.Run(name, func(t *testing.T) {
+			l, _ := compareLab(t, nil)
+			m := l.addMaintainer("", "grace")
+			ask := func() (*http.Response, string) {
+				return l.as(m.Token, "POST", "/api/compares", api.CompareRequest{Mac: l.name, Before: api.CompareCurrent, After: "7.3"})
+			}
+			if again {
+				r, body := ask()
+				if r.StatusCode != 200 {
+					t.Fatalf("the first Compare: %s %s", r.Status, body)
+				}
+				first := decodeInto[api.Job](t, body)
+				l.expect(l.wait(first.ID, 90*time.Second), api.OutcomePass)
+				l.waitDevice(func(d api.Device) bool { return d.State == api.StateReady && d.Lease == nil })
+				ask = func() (*http.Response, string) { return l.as(m.Token, "POST", "/api/jobs/"+first.ID+"/retry", nil) }
+			}
+			jobsBefore, _ := l.s.store.jobs(l.name, 100, false)
+			reached, release := pauseFirstOn(l.s, "lease")
+			defer release()
+			type answer struct {
+				status int
+				body   string
+			}
+			asked := make(chan answer, 1)
+			go func() {
+				r, body := ask()
+				asked <- answer{r.StatusCode, body}
+			}()
+			within(t, reached, name+" on its way to its Lease")
+			if err := l.s.store.endAllAccess(testAccount("grace")); err != nil {
+				t.Fatal(err)
+			}
+			release()
+			if a := within(t, asked, name); a.status != http.StatusUnauthorized {
+				t.Errorf("%s let in before End all access: %d %s", name, a.status, a.body)
+			}
+			if d := l.s.dev(l.name).snapshot(); d.Lease != nil {
+				t.Errorf("%s took a Lease after End all access: %+v", name, d.Lease)
+			}
+			if jobs, _ := l.s.store.jobs(l.name, 100, false); len(jobs) != len(jobsBefore) {
+				t.Errorf("%s queued a job after End all access: %d jobs, were %d", name, len(jobs), len(jobsBefore))
+			}
+		})
+	}
+}

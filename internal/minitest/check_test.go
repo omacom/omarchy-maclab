@@ -371,6 +371,36 @@ func TestTheCheckNotesEachHeldVersion(t *testing.T) {
 	}
 }
 
+// The check asks labd whether the web has left a cut of its sessions
+// unacknowledged for a day: one is a failure; with no ops socket, or a labd
+// too old to say, it is a note.
+func TestTheCheckSaysWhenTheWebLeavesACutForADay(t *testing.T) {
+	t.Parallel()
+	w := wholeMini(t)
+	w.ok("setup", w.flags...)
+	w.running()
+	if out := w.ok("check"); !strings.Contains(out, "note  labd has no ops socket here: the web's cuts were not asked after\n") {
+		t.Errorf("with no ops socket the check says:\n%s", out)
+	}
+	o := w.ops()
+	if out := w.ok("check"); !strings.Contains(out, "ok    the web has acknowledged every cut of its sessions within a day\n") {
+		t.Errorf("with no cut late the check says:\n%s", out)
+	}
+	o.set(func(o *ops) { o.webCuts = "late 2\n" })
+	out, code := w.run("check")
+	if code == 0 || !strings.Contains(out, "FAIL  2 cuts of the web's sessions left unacknowledged for a day: the web does not apply labd's cuts (GET /api/web/cuts)\n") {
+		t.Errorf("with two cuts late the check exits %d and says:\n%s", code, out)
+	}
+	o.set(func(o *ops) { o.webCuts = "nothing to say\n" })
+	if out, _ := w.run("check"); !strings.Contains(out, "FAIL  labd did not say whether the web acknowledges its cuts (status 200 on its ops socket)\n") {
+		t.Errorf("with an answer it cannot read the check says:\n%s", out)
+	}
+	o.set(func(o *ops) { o.old = true })
+	if out := w.ok("check"); !strings.Contains(out, "note  the Deployed labd does not say whether the web acknowledges its cuts\n") {
+		t.Errorf("with a labd too old to say the check says:\n%s", out)
+	}
+}
+
 // While a build from before versions were held runs, the check does not say
 // that the mini leaves a held version alone: that build reads no hold.
 func TestTheCheckSaysWhenTheDeployedBuildReadsNoHold(t *testing.T) {
