@@ -67,23 +67,6 @@
   "Gaps": [
     {
       "Category": "AI",
-      "Name": "llama.cpp generation, CPU",
-      "Where": "MacBook Air (13-inch, M2, 2022) · 8 CPU · 10 GPU",
-      "WhereHref": "/performance/j413/8c-10g?release=6.18.1-aurora2&volunteers=false",
-      "API": "",
-      "Of": "of macOS 26.1",
-      "Figure": {
-        "Has": true,
-        "Text": "49%",
-        "Colour": "red",
-        "Width": "49.3",
-        "Trend": ""
-      },
-      "Reason": "",
-      "Trend": ""
-    },
-    {
-      "Category": "AI",
       "Name": "MLX fp16 matmul",
       "Where": "MacBook Pro (14-inch, M1 Pro, 2021) · 10 CPU · 16 GPU",
       "WhereHref": "/performance/j314s/10c-16g?release=6.18.1-aurora2&volunteers=false",
@@ -149,9 +132,26 @@
       },
       "Reason": "",
       "Trend": ""
+    },
+    {
+      "Category": "AI",
+      "Name": "llama.cpp generation, CPU",
+      "Where": "MacBook Pro (14-inch, M2 Max, 2023) · 12 CPU · 38 GPU",
+      "WhereHref": "/performance/j414c/12c-38g?release=6.18.1-aurora2&volunteers=false",
+      "API": "",
+      "Of": "of macOS 26.2",
+      "Figure": {
+        "Has": true,
+        "Text": "54%",
+        "Colour": "red",
+        "Width": "54.1",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
     }
   ],
-  "MoreGaps": 56,
+  "MoreGaps": 35,
   "Families": [
     {
       "Name": "M1",

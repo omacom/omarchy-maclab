@@ -57,6 +57,13 @@ describe("Jobs", () => {
     expect([value("mac"), value("state"), value("kind"), value("by"), value("sort")]).toEqual(["m1-pro", "done", "", "grace", "asked"]);
   });
 
+  test("offers every Mac while one is chosen", async () => {
+    as("maintainer");
+    const root = await list({ mac: "m1-pro" });
+    const macs = [...root.querySelectorAll<HTMLOptionElement>("select[name=mac] option")].map((o) => o.value);
+    expect(macs).toEqual(["", "m1-pro", "m2-air", "m2-max", "m3-pro"]);
+  });
+
   test("a changed filter asks for its address, leaving out what is not filtered", async () => {
     as("maintainer");
     const root = await list();

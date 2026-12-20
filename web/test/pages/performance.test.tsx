@@ -108,6 +108,12 @@ describe("Performance, for anyone", () => {
     expect(gap.getAttribute("href")).toMatch(/\?release=6\.18\.2-aurora3&volunteers=false$/);
   });
 
+  test("with Volunteers' Macs hidden, no gap is theirs", async () => {
+    as("signed-out");
+    const gaps = byText(await overview({ release: "6.18.1-aurora2", volunteers: "false" }), "section", /^Biggest gaps/)!;
+    expect(gaps.textContent).not.toContain("MacBook Air (13-inch, M2, 2022)");
+  });
+
   test("says where a gap's two systems use different APIs", async () => {
     as("signed-out");
     const gaps = byText(await overview(), "section", /^Biggest gaps/)!;
@@ -312,6 +318,13 @@ describe("a Configuration's page", () => {
     as("signed-out");
     expect((await configuration("j413", "8c-10g")).querySelector("h1")!.textContent).toContain("M2");
     await expect(configuration("j413", "8c-10g", { volunteers: "false" })).rejects.toBeInstanceOf(NotFound);
+  });
+
+  test("one that waits for its macOS result opens, and says so", async () => {
+    as("signed-out");
+    const root = await configuration("j293", "8c-8g");
+    expect(root.querySelector("h1")!.textContent).toBe("MacBook Pro (13-inch, M1, 2020)");
+    expect(root.textContent).toContain("Its Macs wait for their macOS result.");
   });
 
   test("one labd does not have is not found", async () => {

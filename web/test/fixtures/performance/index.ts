@@ -1,6 +1,10 @@
 // Every answer of this folder by its name, written by its generator.
 
 import f_answers from "./answers.json";
+import f_config_j293_8c_8g_6_18_1_aurora2 from "./config-j293-8c-8g-6.18.1-aurora2.json";
+import f_config_j293_8c_8g_6_18_2_aurora3 from "./config-j293-8c-8g-6.18.2-aurora3.json";
+import f_config_j293_8c_8g_6_18_3_aurora4 from "./config-j293-8c-8g-6.18.3-aurora4.json";
+import f_config_j293_8c_8g_6_18_4_aurora7 from "./config-j293-8c-8g-6.18.4-aurora7.json";
 import f_config_j314s_10c_16g_6_18_1_aurora2 from "./config-j314s-10c-16g-6.18.1-aurora2.json";
 import f_config_j314s_10c_16g_6_18_2_aurora3 from "./config-j314s-10c-16g-6.18.2-aurora3.json";
 import f_config_j314s_10c_16g_6_18_3_aurora4 from "./config-j314s-10c-16g-6.18.3-aurora4.json";
@@ -38,6 +42,10 @@ import f_page_empty from "./page-empty.json";
 
 export const answers: Record<string, unknown> = {
   "answers": f_answers,
+  "config-j293-8c-8g-6.18.1-aurora2": f_config_j293_8c_8g_6_18_1_aurora2,
+  "config-j293-8c-8g-6.18.2-aurora3": f_config_j293_8c_8g_6_18_2_aurora3,
+  "config-j293-8c-8g-6.18.3-aurora4": f_config_j293_8c_8g_6_18_3_aurora4,
+  "config-j293-8c-8g-6.18.4-aurora7": f_config_j293_8c_8g_6_18_4_aurora7,
   "config-j314s-10c-16g-6.18.1-aurora2": f_config_j314s_10c_16g_6_18_1_aurora2,
   "config-j314s-10c-16g-6.18.2-aurora3": f_config_j314s_10c_16g_6_18_2_aurora3,
   "config-j314s-10c-16g-6.18.3-aurora4": f_config_j314s_10c_16g_6_18_3_aurora4,

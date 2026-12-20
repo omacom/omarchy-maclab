@@ -18,7 +18,9 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   if (answer.kind === "sign-in") return <SignInFirst />;
   const jobs = answer.kind === "ok" ? answer.data : [];
   const shown = narrow(jobs, filters);
-  const { macs, people } = choices(jobs);
+  // The pickers offer every Mac and person, not only the Mac shown's.
+  const every = filters.mac ? await load() : answer;
+  const { macs, people } = choices(every.kind === "ok" ? every.data : jobs);
   const filtered = query({ ...filters, sort: "asked" }) !== "";
   return (
     <main className="mx-auto grid max-w-6xl gap-6 px-(--shell-gutter) pt-(--page-top) pb-16">
@@ -29,7 +31,8 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
           {shown.length === jobs.length ? `${jobs.length} shown` : `${shown.length} of ${jobs.length} shown`}
         </span>
       </div>
-      <JobFilters filters={filters} macs={macs} people={people} />
+      {/* A new address, Back included, sets the pickers afresh. */}
+      <JobFilters key={query(filters)} filters={filters} macs={macs} people={people} />
       {answer.kind === "error" ? <NotAnswered sentence={answer.sentence} /> : null}
       {answer.kind === "ok" && shown.length > 0 ? <JobsTable jobs={shown} /> : null}
       {answer.kind === "ok" && shown.length === 0 ? (
