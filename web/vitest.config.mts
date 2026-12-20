@@ -1,6 +1,7 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
-// The tests resolve the app's own imports, @/..., as Next does: from tsconfig.json.
+// The tests resolve @/ as the app does (tsconfig.json).
 export default defineConfig({
-  resolve: { tsconfigPaths: true },
+  resolve: { alias: { "@": fileURLToPath(new URL(".", import.meta.url)) } },
 });

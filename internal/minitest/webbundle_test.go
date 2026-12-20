@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -15,7 +16,8 @@ import (
 // webEntries is what a bundle carries of the web from the Lab release that
 // first carries it on (release/lib.sh): the Node, and two builds that share
 // their dependencies' files, a link from node_modules into pnpm's store and a
-// second name for each shared file, as GNU tar packs them.
+// second name for each shared file, as GNU tar packs them; and from ticket
+// 147 on, the LaunchDaemon file of each build.
 var webEntries = []tar.Header{
 	{Name: "lab-server/node/bin/node", Typeflag: tar.TypeReg, Mode: 0o755},
 	{Name: "lab-server/node/LICENSE", Typeflag: tar.TypeReg, Mode: 0o644},
@@ -27,6 +29,8 @@ var webEntries = []tar.Header{
 	{Name: "lab-server/web-next/.next/BUILD_ID", Typeflag: tar.TypeReg, Mode: 0o644},
 	{Name: "lab-server/web-next/node_modules/.pnpm/next@16.5.3/node_modules/next/package.json", Typeflag: tar.TypeLink, Linkname: "lab-server/web/node_modules/.pnpm/next@16.5.3/node_modules/next/package.json"},
 	{Name: "lab-server/web-next/node_modules/next", Typeflag: tar.TypeSymlink, Linkname: ".pnpm/next@16.5.3/node_modules/next", Mode: 0o777},
+	{Name: "lab-server/deploy/org.omarchy-mac.lab.web.plist", Typeflag: tar.TypeReg, Mode: 0o644},
+	{Name: "lab-server/deploy/org.omarchy-mac.lab.web-next.plist", Typeflag: tar.TypeReg, Mode: 0o644},
 }
 
 // carryTheWeb adds webEntries to the bundle of tag in dir and signs it again.
@@ -79,11 +83,11 @@ func carryTheWeb(t *testing.T, k key, dir string) {
 }
 
 // The Deploy installed on the mini when the first Lab release that carries
-// the web comes is one that has never heard of it (ticket 147 teaches it).
-// It takes that release as any other: what it does and says for labd is
+// the web comes is one that has never heard of it: main's before ticket
+// 147. It takes that release as any other: what it does and says for labd is
 // what it does and says for the same release without the web, the web is
 // unpacked into the build with its links, and nothing of it is started.
-func TestTodaysDeployTakesABundleThatCarriesTheWebAndStartsNothingOfIt(t *testing.T) {
+func TestTheDeployFromBeforeTheWebTakesABundleThatCarriesItAndStartsNothingOfIt(t *testing.T) {
 	tag := "v0.2.0-rc.1"
 	deploy := func(web bool) (m *mini, said, calls string) {
 		m, k, r := deployed(t)
@@ -92,7 +96,17 @@ func TestTodaysDeployTakesABundleThatCarriesTheWebAndStartsNothingOfIt(t *testin
 		if web {
 			carryTheWeb(t, k, dir)
 		}
-		said = m.ok("deploy", "--from", r.from(tag), tag)
+		before := filepath.Join(filepath.Dir(m.tree), "before")
+		for name, text := range beforeWeb(t) {
+			write(t, filepath.Join(before, name), text, 0o755)
+		}
+		cmd := exec.Command(filepath.Join(before, "scripts", "mini", "deploy"), "--from", r.from(tag), tag)
+		cmd.Env = m.env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("the Deploy from before: %v\n%s", err, out)
+		}
+		said = string(out)
 		// What tells one made-up machine from another: its folders, its
 		// release server's address, and the number of the Deploy's process.
 		same := func(s string) string {

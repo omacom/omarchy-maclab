@@ -111,6 +111,18 @@ LABD_LOG="$LAB_HOME/log/labd.log"
 # the web.
 LAB_WEB="$SYSROOT/var/lab-web"
 WEB_LABD_SOCKET="$LAB_WEB/run/labd.sock"
+# The lab's web: two jobs, each run by launchd as the web's account from the
+# build Deploy switched to, and each serving on its own socket in web/, which
+# the tunnel's account may enter. The root build is the Docs address's and,
+# after the switch, the Lab address's; the preview serves /next until the
+# clean-up. What only the web reads, its secrets and its sign-in store, is
+# in data/ and secrets/, which no other account may enter: the backups run
+# as the lab account and carry none of it. Each job's log is in data/.
+WEB_LABEL="org.omarchy-mac.lab.web"
+WEB_NEXT_LABEL="org.omarchy-mac.lab.web-next"
+WEB_DATA="$LAB_WEB/data"
+WEB_SECRETS="$LAB_WEB/secrets"
+WEB_STORE="$WEB_DATA/auth.db"
 LABD_OOBD_TOKEN="$LAB_HOME/secrets/oobd.token"
 # The tunnel's credential, as cloudflared reads it with --token-file.
 TUNNEL_TOKEN="$LAB_HOME/secrets/cloudflared.token"
@@ -186,6 +198,9 @@ SSHD_KEYS_ONLY="$SYSROOT/etc/ssh/sshd_config.d/000-lab.conf"
 UPDATE_PREFS="$SYSROOT/Library/Preferences/com.apple.SoftwareUpdate"
 # Every daemon of the lab and the account it runs as (the spec's table).
 LAB_DAEMONS="$LABD_LABEL:lab $LITESTREAM_LABEL:lab $BACKUP_LABEL:lab $DRILL_LABEL:lab $DEAD_MAN_LABEL:lab $CLOUDFLARED_LABEL:lab $SIGNAL_LABEL:lab $OOBD_LABEL:root $CONTAINER_LABEL:root $BUILDER_LABEL:root $TAILSCALED_LABEL:root $AUTO_DEPLOY_LABEL:root"
+# The web's two daemons, on a mini set up for the web, as a build carries
+# them (web_jobs), and the account they run as.
+WEB_DAEMONS="$WEB_LABEL:_labweb $WEB_NEXT_LABEL:_labweb"
 
 umask 022
 ME="$(basename "$0")"
@@ -902,4 +917,94 @@ ping_check() {
     say "the check $1 was not reached"
     return 1
   fi
+}
+
+# web_never: the mini was never set up for the lab's web: there is no
+# /var/lab-web, and no job of the web is installed. Nothing of the web is
+# started then, and neither the check nor the Dead-man switch asks for it.
+web_never() {
+  [[ ! -e $LAB_WEB && ! -L $LAB_WEB && ! -f $LAUNCHD_DIR/$WEB_LABEL.plist && ! -f $LAUNCHD_DIR/$WEB_NEXT_LABEL.plist ]]
+}
+
+# web_unready: why the mini is not set up for the lab's web, or nothing when
+# it is: the web's account is there, and /var/lab-web and its folders are as
+# setup --web leaves them. On a mini set up once and no longer so, Deploy
+# switches nothing, the check fails and the Dead-man switch is silent.
+web_unready() {
+  local pair d want have
+  if [[ ! -e $LAB_WEB && ! -L $LAB_WEB ]]; then
+    echo "there is no ${LAB_WEB#"$SYSROOT"}"
+    return 0
+  fi
+  id -u "$WEB_OWNER" >/dev/null 2>&1 || { echo "there is no $WEB_OWNER account"; return 0; }
+  for pair in "$LAB_WEB|drwxr-xr-x $ROOT_OWNER:$ROOT_GROUP" "$LAB_WEB/run|drwxr-x--- $LAB_OWNER:$WEB_GROUP" \
+    "$LAB_WEB/web|drwxr-x--- $WEB_OWNER:$LAB_GROUP" "$LAB_WEB/docs|drwxr-x--- $LAB_OWNER:$WEB_GROUP" \
+    "$WEB_DATA|drwx------ $WEB_OWNER:$WEB_GROUP" "$WEB_SECRETS|drwx------ $WEB_OWNER:$WEB_GROUP"; do
+    d="${pair%%|*}" want="${pair#*|}"
+    have=""
+    [[ -L $d ]] || have="$(looks "$d")"
+    if [[ $have != "$want" ]]; then
+      echo "${d#"$SYSROOT"} is ${have:-not there}, not $want"
+      return 0
+    fi
+  done
+}
+
+# web_build LABEL: the folder of a build that web job serves; web_base
+# LABEL: the path it serves its page under; web_socket LABEL: where.
+web_build() { if [[ $1 == "$WEB_NEXT_LABEL" ]]; then echo web-next; else echo web; fi; }
+web_base() { if [[ $1 == "$WEB_NEXT_LABEL" ]]; then echo /next; else echo /; fi; }
+web_socket() { echo "$LAB_WEB/web/$(web_build "$1").sock"; }
+web_log() { echo "$WEB_DATA/$(web_build "$1").log"; }
+
+# The one environment a LaunchDaemon file of the lab may set: the web's, the
+# folder labd swaps each published commit's docs pages into. It names a
+# folder and holds no secret.
+WEB_ENVIRONMENT='  <key>EnvironmentVariables</key><dict><key>LAB_DOCS_DIR</key><string>/var/lab-web/docs/current</string></dict>'
+
+# environment_wrong FILE: why the environment a LaunchDaemon file sets is
+# not allowed, or nothing: it sets none, or it is a job of the web's and
+# sets WEB_ENVIRONMENT alone.
+environment_wrong() {
+  local label
+  grep -q EnvironmentVariables "$1" || return 0
+  label="$(basename "$1" .plist)"
+  if [[ $label == "$WEB_LABEL" || $label == "$WEB_NEXT_LABEL" ]] && [[ "$(grep -c EnvironmentVariables "$1")" == 1 ]] && grep -qxF "$WEB_ENVIRONMENT" "$1"; then
+    return 0
+  fi
+  echo "holds an environment. A secret is in a file the daemon is told the name of"
+}
+
+# web_jobs BUILD: the web's jobs BUILD carries, a label a line: one for each
+# LaunchDaemon file of the web in its deploy/. None for a build from before
+# the web, and no preview for one after the clean-up.
+web_jobs() {
+  local label
+  for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
+    [[ ! -f $1/deploy/$label.plist ]] || echo "$label"
+  done
+}
+
+# web_incomplete BUILD: why a job of the web BUILD carries could not run, or
+# nothing: each has its build of the web and the Node it runs on.
+web_incomplete() {
+  local label
+  for label in $(web_jobs "$1"); do
+    if [[ ! -f $1/node/bin/node || ! -x $1/node/bin/node ]]; then
+      echo "has a LaunchDaemon file for $label and no node/bin/node to run it on"
+      return 0
+    fi
+    if [[ ! -f $1/$(web_build "$label")/server.mjs ]]; then
+      echo "has a LaunchDaemon file for $label and no $(web_build "$label")/server.mjs"
+      return 0
+    fi
+  done
+}
+
+# web_answers LABEL: that job of the web answers its page, whole, on its
+# socket.
+web_answers() {
+  local code
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 -A lab-web-check --unix-socket "$(web_socket "$1")" "http://$LAB_HOST$(web_base "$1")" 2>/dev/null)" || return 1
+  [[ $code == 200 ]]
 }

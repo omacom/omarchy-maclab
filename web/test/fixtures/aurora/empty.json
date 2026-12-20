@@ -1,0 +1,66 @@
+{
+  "catalogue_version": 19,
+  "generated_at": "2026-12-19T22:00:00Z",
+  "license": {
+    "id": "CC0-1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+  },
+  "method": "Verified runs on linux-aurora",
+  "features": [
+    {
+      "id": "gpu",
+      "name": "GPU",
+      "layer": "asahi"
+    },
+    {
+      "id": "dcp",
+      "name": "Display coprocessor (DCP)",
+      "layer": "asahi"
+    },
+    {
+      "id": "suspend-sleep",
+      "name": "Suspend and sleep",
+      "layer": "asahi"
+    },
+    {
+      "id": "usb4-displays",
+      "name": "External displays over USB-C (DP alt mode and USB4)",
+      "layer": "aurora"
+    },
+    {
+      "id": "vrr",
+      "name": "Variable refresh rate (ProMotion)",
+      "layer": "aurora"
+    },
+    {
+      "id": "notch-bar",
+      "name": "Bar clear of the notch",
+      "layer": "omarchy"
+    },
+    {
+      "id": "disk-encryption",
+      "name": "Disk encryption",
+      "layer": "omarchy"
+    }
+  ],
+  "chips": [],
+  "sources": {
+    "asahi": {
+      "title": "Asahi Linux feature support",
+      "url": "https://github.com/AsahiLinux/docs/tree/main/docs/platform/feature-support"
+    },
+    "aurora": {
+      "title": "Aurora kernel (omacom/linux)",
+      "url": "https://github.com/omacom/linux",
+      "note": "Aurora status \"asahi\" means Aurora is expected to match linux-asahi for that feature, not independently verified."
+    },
+    "runs": "Verified runs only"
+  },
+  "untested_chips": [
+    "m1",
+    "m1-pro-max-ultra",
+    "m2",
+    "m2-pro-max-ultra",
+    "m3"
+  ]
+}
