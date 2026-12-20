@@ -67,15 +67,17 @@ function root(id: string): string {
 }
 
 function replyOf(p: Played, id: string): Reply {
-  return p.replies[root(id)] ?? p.replies["*"];
+  const key = root(id);
+  return Object.hasOwn(p.replies, key) ? p.replies[key] : p.replies["*"];
 }
 
 type Answered = { status: number; job?: Job; acts: JobActs };
 
 function answer(p: Played, id: string): Answered {
-  const job = base(p, id);
   const reply = replyOf(p, id);
-  if (!job || reply.status !== 200) return { status: job ? reply.status : 404, acts: none };
+  if (reply.status !== 200) return { status: reply.status, acts: none };
+  const job = base(p, id);
+  if (!job) return { status: 404, acts: none };
   const now = canceled.get(id);
   if (now) {
     job.state = "done";

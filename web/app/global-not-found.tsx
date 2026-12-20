@@ -1,7 +1,9 @@
 import RootLayout from "./layout";
-import NotFound from "./not-found";
+import NotFound, { isDocsMiss } from "./not-found";
 
-export const metadata = { title: "Not found · Omarchy Mac Lab" };
+export async function generateMetadata() {
+  return { title: (await isDocsMiss()) ? "Not found · Omarchy Mac Docs" : "Not found · Omarchy Mac Lab" };
+}
 
 export default function GlobalNotFound() {
   return (

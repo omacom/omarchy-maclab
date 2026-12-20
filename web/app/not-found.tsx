@@ -8,9 +8,13 @@ import { notFoundOf } from "@/lib/not-found";
 
 // The Docs address serves docs at its root. The Lab address also previews
 // them under /docs, which the proxy marks on its rewrite.
-export default async function NotFound() {
+export async function isDocsMiss() {
   const request = await headers();
-  if (!onDocsAddress(request.get("host")) && request.get(notFoundOf) !== "docs") return <LabNotFound />;
+  return onDocsAddress(request.get("host")) || request.get(notFoundOf) === "docs";
+}
+
+export default async function NotFound() {
+  if (!(await isDocsMiss())) return <LabNotFound />;
   const { base, lab } = await docsRequest();
   return (
     <DocsChrome base={base} lab={lab}>
