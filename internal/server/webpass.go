@@ -380,14 +380,19 @@ func (s *Server) passCut(si *signedIn) *bodyCut {
 // answerPassCut answers a write under a Web pass that found, as it came to
 // be done, its session cut or ended, its person Blocked or their role
 // changed: nothing was done, and the web is told which, as for a body cut
-// on its way.
-func (s *Server) answerPassCut(w http.ResponseWriter, r *http.Request, si *signedIn) {
+// on its way. why is the write's own refusal, for a person who is as they
+// were again by the time it is answered.
+func (s *Server) answerPassCut(w http.ResponseWriter, r *http.Request, si *signedIn, why *bodyCut) {
 	cut := s.passCut(si)
 	if cut == nil {
-		cut = &bodyCut{http.StatusUnauthorized, "refused: the session has ended, and what it sent was not done", passSessionUp}
+		cut = why
 	}
 	if cut.pass != "" {
 		w.Header().Set(passRefusedHeader, string(cut.pass))
 	}
 	s.refuse(w, r, cut.code, "%s", cut.why)
 }
+
+// passSessionEnded is a write under a Web pass refused as its session
+// ended, answered so (answerPassCut).
+var passSessionEnded = &bodyCut{http.StatusUnauthorized, "refused: the session has ended, and what it sent was not done", passSessionUp}

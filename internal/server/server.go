@@ -1483,14 +1483,14 @@ func (s *Server) hEnrollToken(w http.ResponseWriter, r *http.Request) {
 		return
 	} else if errors.Is(err, errAskerCut) {
 		if si := signedInOf(r); si != nil && si.web != nil {
-			s.answerPassCut(w, r, si)
+			s.answerPassCut(w, r, si, passSessionEnded)
 			return
 		}
 		s.refuse(w, r, 401, "%v", err)
 		return
 	} else if errors.Is(err, errNoLongerMaintainer) {
 		if si := signedInOf(r); si != nil && si.web != nil {
-			s.answerPassCut(w, r, si)
+			s.answerPassCut(w, r, si, &bodyCut{http.StatusForbidden, errNoLongerMaintainer.Error(), ""})
 			return
 		}
 		httpErr(w, 403, "%v", err)

@@ -205,7 +205,7 @@ func (s *Server) pMakeToken(w http.ResponseWriter, r *http.Request) {
 	secret, t, err := s.store.makeLabToken(p.AccountID, name, period, s.now(), true, s.askerOf(r))
 	switch {
 	case errors.Is(err, errSessionEnded) && signedInOf(r).web != nil:
-		s.answerPassCut(w, r, signedInOf(r))
+		s.answerPassCut(w, r, signedInOf(r), passSessionEnded)
 		return
 	case errors.Is(err, errSessionEnded):
 		// The answer a signed-out browser gets on this route.

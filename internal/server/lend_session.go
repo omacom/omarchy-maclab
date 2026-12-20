@@ -960,7 +960,7 @@ func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if asked := signedInOf(r); errors.Is(err, errAskerCut) && asked != nil && asked.web != nil {
-			s.answerPassCut(w, r, asked)
+			s.answerPassCut(w, r, asked, passSessionEnded)
 			return
 		}
 		if errors.Is(err, errAskerCut) {
