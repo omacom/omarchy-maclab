@@ -288,35 +288,13 @@ func TestAProvingResetOfAMacInNeedsHandsAsksTheLease(t *testing.T) {
 // Limit its Volunteer set after it was taken holds it back, the answer says
 // why, and the Exec record has it refused.
 func TestAdminsExecIsHeldBackByALimitSetBeforeItReachesTheMac(t *testing.T) {
-	// The Mac's check-ins do not hold for a command. Once the gate is up,
-	// each waits for the command to be queued, and the Volunteer limits the
-	// Mac before labd hands it over.
 	var l *lab
-	var gate, limited atomic.Bool
-	c := labConfig{lender: veraID, wrap: func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/api/agent/checkin" {
-				next.ServeHTTP(w, r)
-				return
-			}
-			r.URL.RawQuery = ""
-			if gate.Load() {
-				v := l.s.dev(l.name)
-				queued := false
-				for end := time.Now().Add(5 * time.Second); !queued && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-					v.mu.Lock()
-					queued = len(v.still) > 0
-					v.mu.Unlock()
-				}
-				if queued && limited.CompareAndSwap(false, true) {
-					if err := l.s.limitMac(v, l.vera()); err != nil {
-						t.Error(err)
-					}
-				}
-			}
-			next.ServeHTTP(w, r)
-		})
+	held := &heldCheckins{then: func(v *dev) {
+		if err := l.s.limitMac(v, l.vera()); err != nil {
+			t.Error(err)
+		}
 	}}
+	c := labConfig{lender: veraID, wrap: held.wrap(&l)}
 	l, _ = windowEndLab(t, c)
 	l.mustVolunteer("access", "full")
 	l.waitDevice(func(d api.Device) bool { return d.AccessLevel == api.AccessFull })
@@ -325,11 +303,10 @@ func TestAdminsExecIsHeldBackByALimitSetBeforeItReachesTheMac(t *testing.T) {
 		reached.Add(1)
 		return "", true
 	}
-	gate.Store(true)
-	time.Sleep(time.Second) // a check-in past the gate ends
-	r, body := l.execAs(l.admin(), "id")
-	gate.Store(false)
-	if !limited.Load() {
+	var r *http.Response
+	var body string
+	held.during(func() { r, body = l.execAs(l.admin(), "id") })
+	if !held.ran.Load() {
 		t.Fatalf("the Limit was not set while the command waited for the Mac: %s %s", r.Status, body)
 	}
 	if r.StatusCode != http.StatusConflict || !strings.Contains(body, "limited to Access level Qualification") || !strings.Contains(body, "was not sent") || strings.Contains(body, "Lease on") {
@@ -408,5 +385,73 @@ func TestAVolunteerOnTheMTeamWatchesTheirOwnMacWithoutALease(t *testing.T) {
 	v.mu.Unlock()
 	if err := l.s.may(who, v, toWatch); err == nil || !strings.Contains(err.Error(), "inside its Availability window") {
 		t.Errorf("watching their own Mac outside its window: %v", err)
+	}
+}
+
+// heldCheckins stands between labd and the Mac. During ask, its check-ins
+// do not hold for a command: each waits for one to be queued, and then
+// runs once before labd hands it over.
+type heldCheckins struct {
+	up, ran atomic.Bool
+	then    func(v *dev)
+}
+
+func (h *heldCheckins) wrap(l **lab) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/agent/checkin" {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if h.up.Load() {
+				r.URL.RawQuery = ""
+				v := (*l).s.dev((*l).name)
+				queued := false
+				for end := time.Now().Add(5 * time.Second); !queued && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+					v.mu.Lock()
+					queued = len(v.pending) > 0
+					v.mu.Unlock()
+				}
+				if queued && h.ran.CompareAndSwap(false, true) {
+					h.then(v)
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func (h *heldCheckins) during(ask func()) {
+	h.up.Store(true)
+	time.Sleep(100 * time.Millisecond) // a check-in already past the gate ends: labd holds one for its Interval, 200 ms of the lab's clock
+	ask()
+	h.up.Store(false)
+}
+
+// A new screen asked for under a Lease that ends before the capture
+// reaches the Mac is not taken, and none is returned.
+func TestACaptureIsNotTakenOnceItsLeaseEnded(t *testing.T) {
+	var l *lab
+	held := &heldCheckins{then: func(v *dev) {
+		if r, body := l.as(harnessToken, "DELETE", "/api/devices/"+l.name+"/lease", nil); r.StatusCode != 200 {
+			t.Errorf("ada releasing: %s %s", r.Status, body)
+		}
+	}}
+	l = newLabWith(t, labConfig{wrap: held.wrap(&l)})
+	l.baseline()
+	l.leaseAs(harnessAda, 0)
+	var r *http.Response
+	var body string
+	held.during(func() {
+		r, body = l.as(harnessToken, "POST", "/api/devices/"+l.name+"/screenshot", nil)
+	})
+	if !held.ran.Load() {
+		t.Fatalf("the Lease did not end while the capture waited for the Mac: %s %s", r.Status, body)
+	}
+	if r.StatusCode != http.StatusConflict || strings.Contains(body, `"name"`) {
+		t.Fatalf("a capture whose Lease ended before it reached the Mac: %s %s", r.Status, body)
+	}
+	if kept := l.s.screens(l.name); len(kept) != 0 {
+		t.Errorf("the Mac took a screen after the Lease ended: %+v", kept)
 	}
 }
