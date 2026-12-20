@@ -394,6 +394,7 @@ func TestAVolunteerOnTheMTeamWatchesTheirOwnMacWithoutALease(t *testing.T) {
 // runs once before labd hands it over.
 type heldCheckins struct {
 	up, ran atomic.Bool
+	through atomic.Int32 // check-ins let through, not yet answered
 	then    func(v *dev)
 }
 
@@ -416,7 +417,11 @@ func (h *heldCheckins) wrap(l **lab) func(http.Handler) http.Handler {
 				if queued && h.ran.CompareAndSwap(false, true) {
 					h.then(v)
 				}
+				next.ServeHTTP(w, r)
+				return
 			}
+			h.through.Add(1)
+			defer h.through.Add(-1)
 			next.ServeHTTP(w, r)
 		})
 	}
@@ -425,7 +430,10 @@ func (h *heldCheckins) wrap(l **lab) func(http.Handler) http.Handler {
 func (h *heldCheckins) during(ask func()) {
 	h.ran.Store(false)
 	h.up.Store(true)
-	time.Sleep(100 * time.Millisecond) // a check-in already past the gate ends: labd holds one for its Interval, 200 ms of the lab's clock
+	// A check-in let through before ends first: labd holds one for its
+	// Interval, and it would hand the Mac what is queued meanwhile.
+	for end := time.Now().Add(5 * time.Second); h.through.Load() > 0 && time.Now().Before(end); time.Sleep(time.Millisecond) {
+	}
 	ask()
 	h.up.Store(false)
 }
