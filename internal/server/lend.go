@@ -41,9 +41,10 @@ const (
 
 // lendModel is one Mac of the site's list of models.
 type lendModel struct {
-	ID, Name string
+	ID   string `json:"id"`
+	Name string `json:"name"`
 	// Portable is a Mac with a battery: a laptop to the lab.
-	Portable bool
+	Portable bool `json:"portable"`
 }
 
 var lendBoardAll = sync.OnceValue(func() map[string]lendModel {

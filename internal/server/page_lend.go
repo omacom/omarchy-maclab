@@ -40,27 +40,35 @@ func init() {
 
 // lendAsked is a Request to lend as its own person sees it.
 type lendAsked struct {
-	When, Model, Reason string
+	When   string `json:"when"`
+	Model  string `json:"model"`
+	Reason string `json:"reason"`
 }
 
+// lendPage is what "Lend a Mac" shows, and its JSON for the lab's web (GET
+// /api/lend). A refusal is never in the JSON: an action answers in its own
+// words.
 type lendPage struct {
-	Terms      terms.Text
-	Address    string // the Lab address, as the page names it
-	InstallURL string // <Lab address>/install/lab
-	SignedIn   bool
-	Refused    string
+	Terms      termsShown `json:"terms"`
+	Address    string     `json:"address"`     // the Lab address, as the page names it
+	InstallURL string     `json:"install_url"` // <Lab address>/install/lab
+	SignedIn   bool       `json:"signed_in"`
+	Refused    string     `json:"-"`
 	// Leave is whether the signed-in person has leave to lend. Without it,
 	// Waiting is their request no Maintainer has answered and Declined the one
 	// a Maintainer declined; with neither the page asks for one.
-	Leave    bool
-	Waiting  *lendAsked
-	Declined *lendAsked
-	Models   []lendModel
-	Model    string
+	Leave    bool        `json:"leave"`
+	Waiting  *lendAsked  `json:"waiting"`
+	Declined *lendAsked  `json:"declined"`
+	Models   []lendModel `json:"models"`
+	// Model is the model the Request to lend form has chosen: the one asked
+	// for, or the declined request's.
+	Model string `json:"model"`
 	// Lends counts toward Cap, which is 0 for a Maintainer; AtCap leaves no
 	// room for another Mac.
-	Lends, Cap int
-	AtCap      bool
+	Lends int  `json:"lends"`
+	Cap   int  `json:"cap"`
+	AtCap bool `json:"at_cap"`
 }
 
 func (s *Server) pLend(w http.ResponseWriter, r *http.Request) {
@@ -73,7 +81,7 @@ func (s *Server) showLend(w http.ResponseWriter, r *http.Request, status int, ch
 	p := PersonOf(r)
 	base := s.publicBase(r)
 	page := &lendPage{
-		Terms:      terms.Shipped(),
+		Terms:      termsShown(terms.Shipped()),
 		Address:    base,
 		InstallURL: base + "/install/lab",
 		SignedIn:   p != nil,
@@ -121,9 +129,15 @@ func (s *Server) lendDone(w http.ResponseWriter, r *http.Request, err error) {
 	case err == nil:
 		http.Redirect(w, r, s.basePath()+"/lend", http.StatusSeeOther)
 	case errors.As(err, &no):
+		if formRefused(w, r, no.code, no.msg) {
+			return
+		}
 		s.showLend(w, r, no.code, func(page *lendPage) { page.Refused = no.msg })
 	default:
 		s.log.Printf("Lend a Mac, %s: %v", r.URL.Path, err)
+		if formRefused(w, r, http.StatusInternalServerError, "The lab couldn't do that.") {
+			return
+		}
 		s.showLend(w, r, http.StatusInternalServerError, func(page *lendPage) { page.Refused = "The lab couldn't do that." })
 	}
 }
