@@ -18,7 +18,8 @@ function Labelled({ label, children }: { label: string; children: React.ReactNod
 
 // Where labd refuses an act for want of the viewer's own Lease, its words
 // say the command; the button beside them takes one, where labd would give
-// one now.
+// one now. It offers no Undo: once the Lease is taken this button gives way
+// to the act it was refused, and the Lease panel beside it ends the Lease.
 function TakeOne({ row, why }: { row: MacRow; why: string }) {
   if (!row.can_lease || !/`lab lease /.test(why)) return null;
   return (

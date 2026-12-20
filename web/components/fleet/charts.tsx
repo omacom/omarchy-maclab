@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts";
 import { ViewToggle } from "@/components/performance/view-toggle";
 import { ChartContainer } from "@/components/ui/chart";
@@ -10,6 +10,18 @@ import type { BootLatency, FleetTimeline } from "@/lib/fleet/types";
 import { macColour } from "@/lib/mac-colour";
 import { dashes } from "@/lib/performance/shape";
 import { cn } from "@/lib/utils";
+
+// drawn is false while the server renders and the page hydrates, then true.
+// Recharts sizes its chart with style attributes, which the production
+// policy refuses in the served page (lib/csp.ts); drawn in the browser, its
+// styles are set through the DOM, which the policy lets through.
+const never = () => () => {};
+const useDrawn = () =>
+  useSyncExternalStore(
+    never,
+    () => true,
+    () => false,
+  );
 
 type Point = { payload?: { t: number; s: number; job: string }; name?: unknown };
 
@@ -33,6 +45,7 @@ function Tip({ active, payload }: { active?: boolean; payload?: Point[] }) {
 export function LatencyChart({ latency }: { latency: BootLatency }) {
   const [table, setTable] = useState(false);
   const [only, setOnly] = useState<string | null>(null);
+  const drawn = useDrawn();
   const series = latencySeries(latency);
   const from = Date.parse(latency.from);
   const to = Date.parse(latency.to);
@@ -95,6 +108,8 @@ export function LatencyChart({ latency }: { latency: BootLatency }) {
             )}
           </TableBody>
         </Table>
+      ) : !drawn ? (
+        <div className="h-64 w-full" role="figure" aria-label={`${title}, as a chart; its table has every boot`} />
       ) : (
         <>
           <ChartContainer config={{}} className="aspect-auto h-64 w-full" role="figure" aria-label={`${title}, as a chart; its table has every boot`}>
@@ -212,6 +227,9 @@ function Swatch({ state }: { state: Span["state"] }) {
 // them all, Unknown included.
 export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
   const [table, setTable] = useState(false);
+  // The interval under the pointer or the keyboard's focus, said in words
+  // under the tracks, so that a sighted keyboard user reads it too.
+  const [pointed, setPointed] = useState("");
   const from = Date.parse(timeline.from);
   const to = Date.parse(timeline.to);
   const length = Math.max(1, to - from);
@@ -291,6 +309,10 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
                         vectorEffect="non-scaling-stroke"
                         tabIndex={0}
                         aria-label={say(r.name, s)}
+                        onFocus={() => setPointed(say(r.name, s))}
+                        onBlur={() => setPointed("")}
+                        onMouseEnter={() => setPointed(say(r.name, s))}
+                        onMouseLeave={() => setPointed("")}
                         className="outline-none focus-visible:stroke-ring focus-visible:stroke-2"
                       >
                         <title>{say(r.name, s)}</title>
@@ -301,6 +323,9 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
               </li>
             ))}
           </ul>
+          <p aria-hidden="true" className="min-h-5 font-mono text-data text-ink-primary">
+            {pointed}
+          </p>
           <div className="grid grid-cols-[5rem_1fr] gap-3" aria-hidden="true">
             <span />
             <div className="flex justify-between font-mono text-axis text-muted-foreground">

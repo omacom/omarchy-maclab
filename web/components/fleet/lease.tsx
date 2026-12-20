@@ -70,7 +70,8 @@ export function LeaseControls({
       {row.mine ? (
         <div className="flex flex-wrap items-start gap-3">
           {picker}
-          <Ask label="Renew" name={`Renew the Lease on ${name}`} act={() => takeLease(name, offerHours ? hours : 0)} />
+          {/* Renew stands where Take stood, under one key, so that Take's Undo outlives the answer that turns it into Renew. */}
+          <Ask key="lease" label="Renew" name={`Renew the Lease on ${name}`} act={() => takeLease(name, offerHours ? hours : 0)} />
           <Ask
             label="End the Lease"
             name={`End the Lease on ${name}`}
@@ -84,6 +85,7 @@ export function LeaseControls({
         <div className="flex flex-wrap items-start gap-3">
           {picker}
           <Ask
+            key="lease"
             label="Take a Lease"
             name={`Take a Lease on ${name}`}
             primary

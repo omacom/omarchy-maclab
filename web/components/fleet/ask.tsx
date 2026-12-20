@@ -42,7 +42,10 @@ type Props = {
 export function Ask({ label, name, sentence, go, askWhy, risky, primary, act, undo, why, says, check, className }: Props) {
   const router = useRouter();
   const [asking, setAsking] = useState(false);
-  const [said, setSaid] = useState<{ words: string; refused: boolean; undo?: Extract<Done, { done: true }> } | null>(null);
+  // Undo keeps the undo it was given when the action was done: after the
+  // page asks labd again, the same button may stand for another action (Take
+  // becomes Renew) and come with no undo of its own.
+  const [said, setSaid] = useState<{ words: string; refused: boolean; undo?: () => Promise<Done> } | null>(null);
   const [undoable, setUndoable] = useState(false);
   const [held, setHeld] = useState(false);
   const [busy, start] = useTransition();
@@ -87,15 +90,20 @@ export function Ask({ label, name, sentence, go, askWhy, risky, primary, act, un
       refocus.current = asking;
       setAsking(false);
       setReason("");
-      setSaid({ words: done.said, refused: !done.done, undo: done.done && undo ? done : undefined });
+      setSaid({ words: done.said, refused: !done.done, undo: done.done && undo ? () => undo(done) : undefined });
       setUndoable(done.done && !!undo);
       if (done.done) router.refresh();
     });
   }
 
-  function undoIt(done: Extract<Done, { done: true }>) {
+  function undoIt(asked: () => Promise<Done>) {
     start(async () => {
-      const back = await undo!(done);
+      let back: Done;
+      try {
+        back = await asked();
+      } catch {
+        back = { done: false, said: "The lab's web could not send that: nothing has changed." };
+      }
       setUndoable(false);
       setSaid({ words: back.said, refused: !back.done });
       router.refresh();

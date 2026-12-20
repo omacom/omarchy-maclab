@@ -1,7 +1,7 @@
 // What labd answers Fleet and a Mac's page, as api/openapi.yaml has it, and
 // what the pages need that no route answers yet (each marked so).
 
-import type { AvailabilityEditor, MacJobRow, RecordShownLine } from "@/components/my-macs/types";
+import type { AvailabilityBody, AvailabilityEditor, MacJobRow, RecordShownLine } from "@/components/my-macs/types";
 
 export type { MacJobRow, RecordShownLine };
 
@@ -172,4 +172,8 @@ export type Lease = { holder: string; expires: string; warning?: string };
 
 // What labd answered an action: done, with its sentence (and the job it
 // queued), or refused in its words.
+// MacWindowBody: an Admin's change of a Volunteer's Mac's window, for the
+// enrollment the page showed (POST /api/macs/{name}/window).
+export type MacWindowBody = AvailabilityBody & { device_id: string };
+
 export type Done = { done: true; said: string; job?: string } | { done: false; said: string };

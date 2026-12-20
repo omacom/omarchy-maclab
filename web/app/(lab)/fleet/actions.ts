@@ -84,11 +84,13 @@ export async function markCounted(mac: string, counted: boolean): Promise<Done> 
 }
 
 // The Admin's override of a Volunteer's Mac's Availability window, in the
-// form labd's editor answers (AvailabilityBody), as a form's answer.
-export async function changeWindow(mac: string, body: AvailabilityBody): Promise<FormAnswer> {
+// form labd's editor answers (AvailabilityBody), for the enrollment the page
+// showed (device_id), as a form's answer.
+export async function changeWindow(mac: string, deviceId: string, body: AvailabilityBody): Promise<FormAnswer> {
   if (!fixturesOn()) return { refused: notReached };
   if (!reMac.test(mac)) return { refused: noSuchMac.said };
   if (!["always", "custom", "closed"].includes(body?.mode)) return { refused: "An Availability window is always, custom or closed." };
-  const d = await overrideWindow(mac);
+  if (typeof deviceId !== "string" || !deviceId) return { refused: `The page showed no enrollment of ${mac}: nothing has changed.` };
+  const d = await overrideWindow(mac, { ...body, device_id: deviceId });
   return d.done ? { done: true } : { refused: d.said };
 }

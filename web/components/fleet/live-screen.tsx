@@ -2,7 +2,7 @@
 
 import { Expand, X } from "lucide-react";
 import { useRef } from "react";
-import { hardReset, takeLease } from "@/app/(lab)/fleet/actions";
+import { endLease, hardReset, takeLease } from "@/app/(lab)/fleet/actions";
 import { Button } from "@/components/ui/button";
 import type { LiveData, LiveFence } from "@/lib/fleet/types";
 import { Ask } from "./ask";
@@ -23,7 +23,7 @@ export function Fenced({ name, fence }: { name: string; fence: LiveFence }) {
           <p className="text-caption text-ink-secondary">
             Take one here, or with <code className="font-mono text-id">lab lease {name}</code>.
           </p>
-          <Ask label="Take a Lease" name={`Take a Lease on ${name}`} primary act={() => takeLease(name, 0)} />
+          <Ask label="Take a Lease" name={`Take a Lease on ${name}`} primary act={() => takeLease(name, 0)} undo={() => endLease(name)} />
         </>
       ) : fence.Why ? (
         <p className="text-caption text-ink-secondary">It takes no Lease now: {fence.Why}.</p>

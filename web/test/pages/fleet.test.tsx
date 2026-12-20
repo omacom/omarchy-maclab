@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
-import { act, useState } from "react";
+import { act, type ReactNode, useState } from "react";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { endLease, queueJob, takeLease } from "@/app/(lab)/fleet/actions";
+import { changeWindow, endLease, queueJob, takeLease } from "@/app/(lab)/fleet/actions";
 import { inspect } from "@/app/(lab)/fleet/data";
 import FleetLayout from "@/app/(lab)/fleet/layout";
 import FleetLoading from "@/app/(lab)/fleet/loading";
@@ -11,8 +12,11 @@ import { forget as forgetJobs } from "@/app/(lab)/jobs/fixtures";
 import MacsLayout from "@/app/(lab)/macs/layout";
 import MacLoading from "@/app/(lab)/macs/[name]/loading";
 import MacPage from "@/app/(lab)/macs/[name]/page";
+import { LatencyChart } from "@/components/fleet/charts";
 import { Inspector } from "@/components/fleet/inspector";
-import { forget } from "@/lib/fleet/played";
+import { forget, labdWhen } from "@/lib/fleet/played";
+import type { BootLatency } from "@/lib/fleet/types";
+import latency from "@/test/fixtures/fleet/latency.json";
 import type { Job } from "@/lib/jobs/types";
 import jobs from "@/test/fixtures/jobs/jobs.json";
 import { axeViolations, byText, click, render } from "./render";
@@ -187,7 +191,57 @@ describe("Fleet", () => {
   });
 });
 
+// A page that is asked again in place, as router.refresh() does: the same
+// React tree takes the new answer, so what a button held survives it.
+async function asked(page: () => Promise<ReactNode>) {
+  let show!: (n: ReactNode) => void;
+  function Harness({ first }: { first: ReactNode }) {
+    const [n, setN] = useState(first);
+    show = setN;
+    return n;
+  }
+  const root = await render(<Harness first={await page()} />);
+  return { root, again: async () => act(async () => show(await page())) };
+}
+
 describe("the Lease, from the list", () => {
+  test("Undo still ends a Lease once the page is asked again and Take has become Renew", async () => {
+    as("maintainer");
+    const { root, again } = await asked(() => FleetPage({ searchParams: Promise.resolve({}) } as never));
+    const row = () => rowOf(root, "m4-max");
+    await click(enabled(row(), "Take a Lease on m4-max"));
+    await once(() => !!row().querySelector("[role=status]")!.textContent);
+    await again();
+    expect(enabled(row(), "Renew the Lease on m4-max")).toBeDefined();
+    await click(byText(row(), "button", "Undo"));
+    await once(() => /has ended/.test(row().querySelector("[role=status]")!.textContent ?? ""));
+    expect(row().querySelector("[role=status]")!.textContent).toContain("Your Lease on m4-max has ended.");
+    await again();
+    expect(text(row().querySelectorAll("td")[4])).toBe("—");
+  });
+
+  test("a Lease taken with no length asked lasts labd's 4 hours", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-20T04:10:00Z"));
+      as("maintainer");
+      expect(await takeLease("m4-max", 0)).toMatchObject({ done: true, said: `You hold m4-max's Lease until ${labdWhen(Date.now() + 4 * 3600_000)}.` });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a row's Hard reset follows its Lease", async () => {
+    as("maintainer");
+    const reset = async (name: string) => rowOf(await fleet(), name).querySelector<HTMLButtonElement>(`button[aria-label='Hard reset ${name}']`);
+    expect((await reset("m2-max"))?.disabled).toBe(false);
+    await endLease("m2-max");
+    expect(await reset("m2-max")).toBeNull();
+    expect(await reset("m4-max")).toBeNull();
+    await takeLease("m4-max", 0);
+    expect((await reset("m4-max"))?.disabled).toBe(false);
+  });
+
   test("a Maintainer takes a Lease from a row's menu, with Undo", async () => {
     as("maintainer");
     let root = await fleet();
@@ -331,6 +385,18 @@ describe("the job side panel", () => {
 });
 
 describe("the charts", () => {
+  test("serve no style attribute, which the production policy refuses", () => {
+    expect(renderToString(<LatencyChart latency={latency as BootLatency} />)).not.toMatch(/\sstyle="/);
+  });
+
+  test("a focused interval is said under the tracks too", async () => {
+    as("maintainer");
+    const root = await fleet();
+    const rect = root.querySelector<SVGRectElement>("rect[aria-label^='m1-mini: Needs hands']")!;
+    await act(async () => rect.dispatchEvent(new FocusEvent("focusin", { bubbles: true })));
+    expect(text(root.querySelector("[aria-labelledby=timeline-title] p.font-mono"))).toBe("m1-mini: Needs hands from 08:00 to 24:00");
+  });
+
   test("draw boot latency and the fleet timeline for M team, each with its table", async () => {
     as("m-team");
     const root = await fleet();
@@ -451,6 +517,15 @@ describe("a Mac's page", () => {
     expect(root.querySelector("img")).toBeNull();
     expect(root.textContent).toContain("You need your own Lease on m4-max to watch its screen and journal.");
     expect(await axeViolations(root)).toEqual([]);
+  });
+
+  test("Admin changes a Volunteer's window for the enrollment the page showed", async () => {
+    as("admin");
+    const body = { mode: "custom", day: ["mon", "tue"], from: "09:00", to: "17:00" };
+    expect(await changeWindow("m1-air", "d-old", body)).toMatchObject({ refused: expect.stringContaining("enrolled again") });
+    expect(await changeWindow("m1-air", "d-m1-air", body)).toEqual({ done: true });
+    const root = await mac("m1-air");
+    expect(root.textContent).toContain("Mon, Tue 09:00-17:00");
   });
 
   test("Records: the Audit log for Maintainers, not for M team", async () => {

@@ -1,3 +1,4 @@
+import type { AvailabilityBody } from "@/components/my-macs/types";
 import { fixture, fixtureViewer, type ViewerKind } from "@/lib/fixtures";
 import type {
   ActKind,
@@ -7,6 +8,7 @@ import type {
   FleetTimeline,
   MacActs,
   MacPageData,
+  MacWindowBody,
   MacRow,
   MacsShown,
   MyMacs,
@@ -37,12 +39,14 @@ type Held = { holder: string; kind: string; until: number } | null;
 const leases = new Map<string, Held>();
 const marks = new Map<string, { handle?: string; counted?: boolean }>();
 const queued = new Map<string, { mac: string; what: string }>();
+const windows = new Map<string, AvailabilityBody>();
 let next = 1060;
 
 // forget undoes everything done, for the tests.
 export function forget() {
   leases.clear();
   marks.clear();
+  windows.clear();
   queued.clear();
   next = 1060;
 }
@@ -80,7 +84,7 @@ function rowNow(p: Played, row: MacRow): MacRow {
     Object.assign(out, { holder: "", holder_kind: "", holder_class: "", until: "", mine: false, can_lease: team(p.kind), why: "" });
     out.menu.live = p.kind === "admin";
     if (out.state === "Leased") out.state = "Free";
-    return out;
+    return withReset(p, out);
   }
   const mine = held.holder === p.handle;
   Object.assign(out, {
@@ -94,7 +98,22 @@ function rowNow(p: Played, row: MacRow): MacRow {
   });
   out.menu.live = mine;
   if (out.state === "Free") out.state = "Leased";
-  return out;
+  return withReset(p, out);
+}
+
+// The row's Hard reset as labd's menu offers it after what was done to the
+// Lease: to who may send one now, or greyed with why when the Mac itself
+// takes none; not offered to one the Lease fences out.
+function withReset(p: Played, row: MacRow): MacRow {
+  const why = actsNow(p, row.name, row).reset;
+  if (why === undefined) return row;
+  const fencedOut = why !== "" && why !== row.no_hard_reset;
+  Object.assign(row.menu, {
+    reset: !fencedOut,
+    reset_why: fencedOut ? "" : why,
+    reset_sentence: fencedOut ? "" : `Hard reset: ${row.name} is forced to restart now, whatever it is doing`,
+  });
+  return row;
 }
 
 // The acts as labd would answer them after what was done to the Lease:
@@ -170,6 +189,13 @@ export async function macPageOf(p: Played, name: string): Promise<Got<{ page: Ma
     page.Facts.Marked = mark.counted;
     page.Facts.Counted = mark.counted ? "Counted: marked by a Maintainer" : "Not counted: no Maintainer has marked it";
   }
+  const window = windows.get(name);
+  if (window && page.Facts.Availability) {
+    page.Facts.Window = windowWords(window);
+    const a = page.Facts.Availability;
+    Object.assign(a, { mode: window.mode, from: window.from ?? a.from, to: window.to ?? a.to, current_schedule: page.Facts.Window });
+    a.days = (a.days ?? []).map((d) => ({ ...d, checked: (window.day ?? []).includes(d.value) }));
+  }
   const held = leases.get(name);
   if (held !== undefined && page.Team) {
     const watching = held ? held.holder === p.handle : p.kind === "admin";
@@ -216,7 +242,8 @@ export async function lease(name: string, hours: number): Promise<Done> {
     return { done: true, said: `Your Lease on ${name} runs until ${labdWhen(until)}.` };
   }
   if (!at.row.can_lease) return { done: false, said: at.row.why ? `${name} takes no Lease now: ${at.row.why}.` : `You may not take a Lease on ${name}.` };
-  const until = Date.now() + (maintainer(p.kind) ? Math.min(Math.max(hours, 1), 24) : 4) * 3600_000;
+  // As labd: no length asked is 4 hours (lease.go, leaseDefault).
+  const until = Date.now() + (maintainer(p.kind) ? Math.min(hours || 4, 24) : 4) * 3600_000;
   leases.set(name, { holder: p.handle, kind, until });
   return { done: true, said: `You hold ${name}'s Lease until ${labdWhen(until)}.` };
 }
@@ -288,11 +315,23 @@ export async function mark(name: string, m: { handle?: string; counted?: boolean
   return { done: true, said: m.handle !== undefined ? `${name}'s handle is @${m.handle}.` : m.counted ? `${name} is Counted.` : `${name} is not Counted.` };
 }
 
-// POST /api/macs/{name}/window, the Admin's override.
-export async function overrideWindow(name: string): Promise<Done> {
+// POST /api/macs/{name}/window, the Admin's override, for the enrollment
+// the page showed (device_id): a Mac enrolled again since is not changed.
+export async function overrideWindow(name: string, body: MacWindowBody): Promise<Done> {
   const p = await played();
   const got = p && (await macPageOf(p, name));
   if (!p || !got?.data) return notFound;
   if (!got.data.page.Admin) return { done: false, said: "Only Admin overrides a Volunteer's Availability window." };
+  if (!body.device_id || body.device_id !== got.data.page.Facts.DeviceID) return { done: false, said: `${name} was enrolled again since this page was shown: nothing has changed.` };
+  windows.set(name, { mode: body.mode, day: body.day, from: body.from, to: body.to });
   return { done: true, said: `${name}'s Availability window is changed.` };
+}
+
+const dayName: Record<string, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+
+// A window as the Mac's facts word it.
+function windowWords(w: AvailabilityBody): string {
+  if (w.mode === "always") return "always";
+  if (w.mode === "closed") return "closed";
+  return `${(w.day ?? []).map((d) => dayName[d] ?? d).join(", ")} ${w.from}-${w.to}`;
 }

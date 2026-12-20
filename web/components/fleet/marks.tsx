@@ -64,7 +64,7 @@ export function Marks({ page, handle }: { page: MacPageData; handle: string | un
         <div className="grid gap-2">
           <h3 className="text-ui font-medium">Availability window</h3>
           <p className="text-caption text-ink-secondary">{page.Facts.Window}. Admin&apos;s override of its Volunteer&apos;s window.</p>
-          <AvailabilityForm mac={name} editor={editor} save={(body) => changeWindow(name, body)} />
+          <AvailabilityForm mac={name} editor={editor} save={(body) => changeWindow(name, page.Facts.DeviceID, body)} />
         </div>
       ) : null}
     </section>
