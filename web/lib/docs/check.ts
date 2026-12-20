@@ -397,10 +397,12 @@ function checkCommands(tree: Root, say: Say) {
 }
 
 // The commands a block's text holds, read as a shell reads them: a
-// backslash outside single quotes takes the next character as it is (a new
-// line among them, which joins two lines), quotes hold separators and new
-// lines, and a # that starts a word comments out the rest of its line.
-export function commandCount(text: string): number {
+// backslash and the new line after it are taken out first, joining two
+// lines; then a backslash outside single quotes takes the next character as
+// it is, quotes hold separators and new lines, and a # that starts a word
+// comments out the rest of its line.
+export function commandCount(block: string): number {
+  const text = joinLines(block);
   let count = 0;
   let words = false; // the command being read has a word yet
   let quote = ""; // ' or ", while inside one
@@ -418,7 +420,7 @@ export function commandCount(text: string): number {
     }
     if (c === "\\") {
       at += 1; // the next character, whatever it is, is taken as it is
-      if (text[at] !== "\n") words = true;
+      words = true;
       wordStart = false;
       continue;
     }
@@ -448,6 +450,30 @@ export function commandCount(text: string): number {
   }
   end();
   return count;
+}
+
+// The text with each line continuation taken out, as a shell does before it
+// reads words: a backslash, not itself escaped and outside single quotes,
+// that is the last character of its line, with that line's end.
+function joinLines(text: string): string {
+  let out = "";
+  let single = false;
+  for (let at = 0; at < text.length; at++) {
+    const c = text[at];
+    if (single) {
+      if (c === "'") single = false;
+      out += c;
+    } else if (c === "\\" && text[at + 1] === "\n") {
+      at += 1;
+    } else if (c === "\\") {
+      out += c + (text[at + 1] ?? "");
+      at += 1;
+    } else {
+      if (c === "'") single = true;
+      out += c;
+    }
+  }
+  return out;
 }
 
 function textOf(node: Element): string {

@@ -179,6 +179,9 @@ test.each<[string, string, number]>([
   ["||", "lab gate k || lab jobs", 2],
   ["a backslash then a space before the line's end", "lab status \\ \nlab jobs", 2],
   ["a doubled backslash before the line's end", "lab status \\\\\nlab jobs", 2],
+  ["&& split by a line continuation", "lab lease m1air &\\\n& lab run m1air", 2],
+  ["a comment after a continued line", "lab status \\\n# don't go on\nlab jobs", 2],
+  ["a word joined across a continuation", "lab sta\\\ntus", 1],
 ])("counts commands: %s", (_, text, count) => {
   expect(commandCount(text)).toBe(count);
 });
