@@ -756,6 +756,37 @@ exec `+curl+` "$@"
 	}
 }
 
+// A Deploy stopped while it drains tells what its lift of the drain left,
+// and asks for no lift after it told that.
+func TestADeployStoppedWhileItDrainsTellsWhatItsLiftLeft(t *testing.T) {
+	m, o, _, old, next := twoDeployed(t)
+	o.set(func(o *ops) { o.drain = []string{"1 0", "0 0"} })
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Skip("no curl")
+	}
+	write(t, m.bin+"/curl", `#!/bin/bash
+if [[ "$*" == *"-X POST "*"/drain" && ! -e $STUB_STATE/there ]]; then
+  `+waitsThere+`
+fi
+if [[ "$*" == *"-X DELETE "*"/drain" ]]; then
+  n=$(( $(cat "$STUB_STATE/lifts" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" > "$STUB_STATE/lifts"
+  (( n > 2 )) || exit 7
+fi
+exec `+curl+` "$@"
+`, 0o755)
+
+	out, _ := m.stoppedThere("--rollback", old)
+
+	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], next+" runs as before, but labd did not answer either lift of the drain") {
+		t.Errorf("\"Agents\" was told %q\n%s", got, out)
+	}
+	if strings.Contains(m.calls(), "ops DELETE /drain") {
+		t.Errorf("the drain was lifted after \"Agents\" heard it may not be:\n%s", m.calls())
+	}
+}
+
 // A lift of the drain that did not reach labd is asked for once more: labd
 // is not left starting no job.
 func TestALiftOfTheDrainThatDidNotReachLabdIsTriedAgain(t *testing.T) {
@@ -785,6 +816,28 @@ exec `+curl+` "$@"
 		t.Errorf("the mini runs %q (loaded %v)\n%s", m.current(), m.loaded(), out)
 	}
 	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], "did not go on") {
+		t.Errorf("\"Agents\" was told %q", got)
+	}
+}
+
+// A lift of the drain that labd takes neither time is not told as done:
+// labd still starts no job, and "Agents" hears what clears it.
+func TestALiftOfTheDrainThatLabdNeverTakesIsToldSo(t *testing.T) {
+	m, o, _, old, _ := twoDeployed(t)
+	o.set(func(o *ops) { o.drain = []string{"2 1"} })
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Skip("no curl")
+	}
+	write(t, m.bin+"/curl", `#!/bin/bash
+[[ "$*" != *"-X DELETE "*"/drain" ]] || exit 7
+exec `+curl+` "$@"
+`, 0o755)
+
+	m.refused("deploy", "--wait", "0", "--rollback", old)
+
+	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], "did not go on") || strings.Contains(got[1], "jobs start again") ||
+		!strings.Contains(got[1], "labd did not answer either lift of the drain: it may start no job until it restarts") || !strings.Contains(got[1], "kickstart -k system/"+labdLabel) {
 		t.Errorf("\"Agents\" was told %q", got)
 	}
 }
