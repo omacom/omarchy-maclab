@@ -15,3 +15,12 @@ func init() { addPage("GET /status", roles.Anyone, (*Server).pStatus) }
 func (s *Server) pStatus(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "status", web.Page{Title: "Status", Data: s.statusNow()})
 }
+
+// hStatus is /status as JSON: everything the page shows.
+func (s *Server) hStatus(w http.ResponseWriter, r *http.Request) {
+	st := s.statusNow()
+	if st.Parts == nil {
+		st.Parts = []StatusPart{}
+	}
+	writeJSON(w, st)
+}

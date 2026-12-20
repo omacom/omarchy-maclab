@@ -275,12 +275,15 @@ func (st *store) forgetAsked(accountID int64) (time.Time, error) {
 
 // forgetRequest is a request to be Forgotten, waiting on People.
 type forgetRequest struct {
-	AccountID         int64
-	Handle, Asked, By string
+	AccountID int64  `json:"account_id"`
+	Handle    string `json:"handle"`
+	Asked     string `json:"asked"`
+	By        string `json:"by"`
 	// Maintainer is a request only an Admin carries out.
-	Maintainer bool
+	Maintainer bool `json:"maintainer"`
 	// Sentence is Forget's for the viewer, Why why they may not.
-	Sentence, Why string
+	Sentence string `json:"sentence"`
+	Why      string `json:"why"`
 }
 
 func (st *store) forgetRequests() ([]forgetRequest, error) {

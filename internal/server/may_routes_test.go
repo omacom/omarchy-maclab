@@ -66,11 +66,13 @@ var noActOnAMac = map[string]string{
 		GET /api/devices/{name}/sign-in/{id}, GET /api/jobs, GET /api/jobs/{id}, GET /api/jobs/{id}/wait, GET /api/jobs/{id}/files/{name...},
 		GET /api/recovery, GET /api/mesa, GET /api/retired, GET /api/gate/{kernel}, GET /api/installed, GET /api/installed/{release},
 		GET /jobs, GET /compares, GET /compares/{id}`,
+	"it only reads: the Macs it lists, and what it offers of each, are asked of may Mac by Mac": `
+		GET /api/macs, GET /api/my-macs`,
 	"its reach is the whole decision: a Maintainer's to do on any Mac, with or without a Lease": `
 		PATCH /api/devices/{name}, DELETE /api/devices/{name}, POST /api/devices/{name}/end-enrollment, POST /people/{id}/enrollments/{mac}/end,
 		POST /api/devices/{name}/artifact-grants, POST /macs/{name}/handle, POST /api/macos/enroll-tokens,
 		POST /api/jobs/{id}/exclude, DELETE /api/jobs/{id}/exclude,
-		POST /api/compares/{id}/done, POST /api/compares/{id}/publish, POST /compares/{id}/publish`,
+		POST /api/compares/{id}/publish, POST /compares/{id}/publish, POST /api/people/{id}/enrollments/{mac}/end`,
 	"the Mac's own agent, its macOS runner, the Builder or a Mac that is joining asks, by its own secret": `
 		POST /api/agent/enroll, POST /api/agent/checkin, POST /api/agent/report, GET /api/agent/enrollment, POST /api/agent/left,
 		GET /api/agent/artifacts/{sha}, POST /api/agent/leave, GET /api/agent/published, POST /api/agent/screen,
@@ -106,7 +108,12 @@ var noActOnAMac = map[string]string{
 		GET /people, POST /people/mark, POST /people/{id}/m-team, POST /people/{id}/m-team/remove, POST /people/{id}/maintainer, POST /people/{id}/maintainer/remove,
 		POST /people/{id}/block, POST /people/{id}/unblock, POST /people/{id}/forget, POST /people/{id}/cap,
 		POST /people/{id}/request/approve, POST /people/{id}/request/decline, POST /people/{id}/macs/{signin}/sign-out,
-		POST /people/{account}/tokens/{token}/revoke, POST /people/{account}/end-all-access`,
+		POST /people/{account}/tokens/{token}/revoke, POST /people/{account}/end-all-access,
+		GET /api/people, GET /api/people/{id}, POST /api/people/mark, POST /api/people/{id}/m-team, POST /api/people/{id}/m-team/remove,
+		POST /api/people/{id}/maintainer, POST /api/people/{id}/maintainer/remove, POST /api/people/{id}/block, POST /api/people/{id}/unblock,
+		POST /api/people/{id}/forget, POST /api/people/{id}/cap, POST /api/people/{id}/request/approve, POST /api/people/{id}/request/decline,
+		POST /api/people/{id}/macs/{signin}/sign-out, POST /api/people/{account}/tokens/{token}/revoke, POST /api/people/{account}/end-all-access,
+		GET /api/status, GET /api/reports, GET /api/reports/{id}, POST /api/reports/{id}/hide, POST /api/reports/{id}/show, POST /api/reports/{id}/delete`,
 }
 
 // noActHolds is what a reason of noActOnAMac asks of each route listed
@@ -147,7 +154,7 @@ var readsOfAMac = map[string]bool{
 // enrollment and handle, what its runs are compared with and published as.
 var recordsOfAMac = map[string]bool{
 	"PATCH /api/devices/{name}": true, "DELETE /api/devices/{name}": true, "POST /api/devices/{name}/end-enrollment": true,
-	"POST /people/{id}/enrollments/{mac}/end": true, "POST /api/devices/{name}/artifact-grants": true, "POST /macs/{name}/handle": true,
+	"POST /people/{id}/enrollments/{mac}/end": true, "POST /api/people/{id}/enrollments/{mac}/end": true, "POST /api/devices/{name}/artifact-grants": true, "POST /macs/{name}/handle": true,
 	"POST /api/jobs/{id}/exclude": true, "DELETE /api/jobs/{id}/exclude": true,
 	"POST /api/compares/{id}/done": true, "POST /api/compares/{id}/publish": true, "POST /compares/{id}/publish": true,
 }
@@ -701,7 +708,7 @@ var readsWhoAsks = map[string]string{
 		scope.go callerOfCtx 1, scope.go jobInScope 1, scope.go reads 2, scope.go register 1, scope.go sees 2, scope.go seesJob 1, scope.go viewFor 2,
 		access.go hAudit 2, live.go hStream 1, live.go streamsTo 1`,
 	"who may open a page, by the route's reach, and who the page is drawn for": `
-		pages.go pageHandler 2, pages.go viewerOf 1, pages.go render 2, page_reports.go issues 1, page_reports.go maintains 1`,
+		pages.go pageHandler 2, pages.go viewerOf 1, form_json.go formAsJSON 1, pages.go render 2, page_reports.go issues 1, page_reports.go maintains 1`,
 	"whose name goes with a command or a line of the log": `
 		agent_software.go updateAgent 1, builders.go askedBy 4, device.go sendIf 2`,
 	"a page's words, links and tabs for the role: what it offers of a Mac asks may": `
@@ -712,7 +719,7 @@ var readsWhoAsks = map[string]string{
 		releases.go verdict 3, page_releases.go openRelease 1, mac_signin.go onMTeam 2`,
 	"people, what they lend and the terms: of no Mac": `
 		forgetting.go mayForget 2, lend.go lendsOf 1, lend.go mayEnroll 1, lend.go raiseCap 1, terms.go acceptsNoTerms 1,
-		page_me.go me 1, page_me.go pEndAccess 2, page_people.go openPerson 3, page_people.go showPeople 5, page_people.go kindID 1,
+		page_me.go me 1, page_me.go pEndAccess 2, page_people.go openPerson 3, page_people.go peopleOf 5, people_json.go hPerson 2, page_people.go kindID 1,
 		labtokens.go tokenCut 2, signin.go sessionCut 2, webpass.go passCut 2,
 		leaving.go lenderRole 1`,
 	"the docs pages, which only an Admin syncs by hand: of no Mac": `
