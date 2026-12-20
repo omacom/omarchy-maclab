@@ -65,7 +65,7 @@ var noActOnAMac = map[string]string{
 		GET /api/devices/{name}/audit, GET /api/devices/{name}/execs, GET /api/devices/{name}/macos, GET /api/devices/{name}/macos-runs,
 		GET /api/devices/{name}/sign-in/{id}, GET /api/jobs, GET /api/jobs/{id}, GET /api/jobs/{id}/wait, GET /api/jobs/{id}/files/{name...},
 		GET /api/recovery, GET /api/mesa, GET /api/retired, GET /api/gate/{kernel}, GET /api/installed, GET /api/installed/{release},
-		GET /jobs, GET /compares, GET /compares/{id}`,
+		GET /jobs, GET /compares, GET /compares/{id}, GET /api/compares, GET /api/compares/{id}, GET /api/me`,
 	"it only reads: the Macs it lists, and what it offers of each, are asked of may Mac by Mac": `
 		GET /api/macs, GET /api/my-macs`,
 	"its reach is the whole decision: a Maintainer's to do on any Mac, with or without a Lease": `
@@ -100,6 +100,8 @@ var noActOnAMac = map[string]string{
 		POST /api/installed/{release}/verdict, POST /releases/{release}/verdict,
 		GET /{$}, GET /status, GET /terms, GET /data, GET /features, GET /features/{id}, GET /gaps, GET /aurora, GET /matrix,
 		GET /models, GET /models/{board}, GET /performance, GET /performance/{board}/{cores}, GET /benchmarks, GET /candidates, GET /candidates/{set},
+		GET /api/home, GET /api/matrix, GET /api/gaps, GET /api/features, GET /api/features/{id}, GET /api/models, GET /api/models/{board},
+		GET /api/candidates, GET /api/candidates/{set}, GET /api/performance, GET /api/performance/{board}/{cores}, GET /api/data,
 		GET /reports, POST /reports/{id}/hide, POST /reports/{id}/show, POST /reports/{id}/delete,
 		GET /builds, GET /builds/{id}, POST /builds/{id}/cancel, GET /builds/sets, GET /builds/sets/{name},
 		GET /lend, POST /lend/request, POST /lend/request/withdraw, GET /lend/confirm, POST /lend/confirm, POST /lend/confirm/approve, POST /lend/confirm/cancel,
@@ -352,9 +354,9 @@ func (h *wmHeard) hear(l *signInLab) {
 		defer func() {
 			h.mu.Lock()
 			defer h.mu.Unlock()
-			// A page is drawn for whoever may open it; what acts on a Mac,
-			// or shows it live, is let through only by may.
-			page := r.Method == "GET" && !strings.HasPrefix(r.URL.Path, "/api/")
+			// A page, or its JSON, is drawn for whoever may open it; what
+			// acts on a Mac, or shows it live, is let through only by may.
+			page := r.Method == "GET" && (!strings.HasPrefix(r.URL.Path, "/api/") || slices.ContainsFunc(pagesAsJSON, func(p pageAsJSONRow) bool { return p.route == pattern }))
 			if kind, acts := macActs[pattern]; acts && !page && !h.now[kind] && letThrough(l.t, w) {
 				h.skipped = append(h.skipped, fmt.Sprintf("%s did what %s asked without asking may about %q", pattern, r.URL.Path, kind))
 			}
@@ -731,11 +733,14 @@ var readsWhoAsks = map[string]string{
 		scope.go callerOfCtx 1, scope.go jobInScope 1, scope.go reads 2, scope.go register 1, scope.go sees 2, scope.go seesJob 1, scope.go viewFor 2,
 		access.go hAudit 2, live.go hStream 1, live.go streamsTo 1`,
 	"who may open a page, by the route's reach, and who the page is drawn for": `
-		pages.go pageHandler 2, pages.go viewerOf 1, form_json.go formAsJSON 1, pages.go render 2, page_reports.go issues 1, page_reports.go maintains 1`,
+		pages.go pageHandler 2, pages.go viewerOf 1, form_json.go formAsJSON 1, pages.go render 2, page_reports.go issues 1, page_reports.go maintains 1,
+		page_json.go pageAsJSON 2, page_compare.go pCompare 1`,
+	"who the person is and which pages they may open, told to them: what they may do on a Mac is may's own answer (/api/me)": `
+		me_json.go whoIsAsking 4`,
 	"whose name goes with a command or a line of the log": `
 		agent_software.go updateAgent 1, builders.go askedBy 4, device.go sendIf 2`,
 	"a page's words, links and tabs for the role: what it offers of a Mac asks may": `
-		page_boot.go renderBoot 2, page_jobs.go pJobs 1, page_jobs.go renderJob 4, page_mac.go renderMac 3, page_mac.go macLive 1,
+		page_boot.go renderBoot 2, page_jobs.go pJobs 1, page_jobs.go renderJob 4, page_mac.go renderMac 4, page_mac.go macLive 1,
 		page_macs.go renderMacsWith 2, page_macs.go macRow 1, page_my_macs.go myMacsPath 2, page_my_macs.go pMyMac 2, page_my_macs.go pMyMacs 2,
 		page_my_macs.go renderMyMacsWith 2`,
 	"a Release's verdict and a Verified run: of no Mac": `
@@ -744,7 +749,7 @@ var readsWhoAsks = map[string]string{
 		forgetting.go mayForget 2, lend.go lendsOf 1, lend.go mayEnroll 1, lend.go raiseCap 1, terms.go acceptsNoTerms 1,
 		page_me.go me 1, page_me.go pEndAccess 2, page_people.go openPerson 3, page_people.go peopleOf 5, people_json.go hPerson 2, page_people.go kindID 1,
 		labtokens.go tokenCut 2, signin.go sessionCut 2, webpass.go passCut 2,
-		leaving.go lenderRole 1`,
+		leaving.go lenderRole 1, lend.go askerOf 1`,
 	"the docs pages, which only an Admin syncs by hand: of no Mac": `
 		docs.go hDocsSync 1`,
 }

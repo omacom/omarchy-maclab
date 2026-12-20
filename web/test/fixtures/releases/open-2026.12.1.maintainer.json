@@ -1,0 +1,96 @@
+{
+  "Kernel": "7.2.0-aurora1",
+  "Packages": [
+    {
+      "name": "linux-aurora",
+      "version": "7.2.0.aurora1-1"
+    },
+    {
+      "name": "mesa",
+      "version": "25.3.0-2"
+    },
+    {
+      "name": "omarchy",
+      "version": "4.0.2-1"
+    }
+  ],
+  "ApprovedBy": [
+    "ada"
+  ],
+  "Coverage": "2 of 2 Configurations have a passed run",
+  "Macs": [
+    {
+      "ID": "release-2026.12.1-mac-m1-pro",
+      "Mac": "m1-pro",
+      "Configuration": "MacBook Pro (14-inch, 2021) \u00b7 M1 Pro",
+      "Run": "j1216-0412",
+      "RunPath": "/jobs/j1216-0412",
+      "RunWords": "passed",
+      "RunOutcome": "pass",
+      "Runs": 2,
+      "Promoted": "promoted by @ada 2026-12-18 05:00 UTC",
+      "Mark": "",
+      "PromoteAction": "",
+      "Never": ""
+    },
+    {
+      "ID": "release-2026.12.1-mac-m2-max",
+      "Mac": "m2-max",
+      "Configuration": "MacBook Pro (16-inch, 2023) \u00b7 M2 Max",
+      "Run": "j1217-1130",
+      "RunPath": "/jobs/j1217-1130",
+      "RunWords": "passed",
+      "RunOutcome": "pass",
+      "Runs": 1,
+      "Promoted": "",
+      "Mark": "",
+      "PromoteAction": "/releases/2026.12.1/macs/m2-max/promote",
+      "Never": ""
+    },
+    {
+      "ID": "release-2026.12.1-mac-m4-max",
+      "Mac": "m4-max",
+      "Configuration": "MacBook Pro (16-inch, 2024) \u00b7 M4 Max",
+      "Run": "j1217-1402",
+      "RunPath": "/jobs/j1217-1402",
+      "RunWords": "passed",
+      "RunOutcome": "pass",
+      "Runs": 1,
+      "Promoted": "",
+      "Mark": "",
+      "PromoteAction": "",
+      "Never": ""
+    },
+    {
+      "ID": "release-2026.12.1-mac-m2-air",
+      "Mac": "m2-air",
+      "Configuration": "MacBook Air (M2, 2022) \u00b7 M2",
+      "Run": "",
+      "RunPath": "",
+      "RunWords": "",
+      "RunOutcome": "",
+      "Runs": 0,
+      "Promoted": "",
+      "Mark": "",
+      "PromoteAction": "",
+      "Never": "a Volunteer's Mac is never promoted"
+    }
+  ],
+  "Warnings": [],
+  "History": [
+    {
+      "State": {
+        "Class": "state-qualified",
+        "Words": "qualified"
+      },
+      "By": "grace",
+      "When": "2026-12-18 04:10 UTC",
+      "Note": "Both Configurations passed their Installed runs; no new kernel errors."
+    }
+  ],
+  "VerdictAction": "/releases/2026.12.1/verdict",
+  "Record": false,
+  "Change": true,
+  "Told": "",
+  "Asking": null
+}

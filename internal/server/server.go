@@ -160,6 +160,11 @@ type Config struct {
 	// GitHub is the OAuth app people sign in through with a browser; nil
 	// leaves sign-in off (see ReadSignIn).
 	GitHub *GitHubApp
+	// browserSignInOff, for tests alone, turns labd's own browser sign-in
+	// off as the switch to the web is to (the plan's step 5.3): no browser
+	// session is made and no session cookie is read, while GitHub still
+	// signs Macs in.
+	browserSignInOff bool
 	// Admins are the GitHub account ids of the lab's Admins: Maintainers
 	// who may also add and remove Maintainers. They are named here and on
 	// no screen.
@@ -1138,7 +1143,7 @@ func (s *Server) Handler() http.Handler {
 
 // apiRoutes is labd's whole route table, the pages' own aside.
 func (s *Server) apiRoutes() []route {
-	return slices.Concat(s.routes(), s.jsonRoutes(), s.exportRoutes(), s.macosRoutes(), s.compareRoutes(), s.perfRoutes(), s.perfPublishRoutes(), s.perfRunRoutes())
+	return slices.Concat(s.routes(), s.jsonRoutes(), s.exportRoutes(), s.macosRoutes(), s.compareRoutes(), s.perfRoutes(), s.perfPublishRoutes(), s.perfRunRoutes(), s.pageJSONRoutes(), s.meRoutes())
 }
 
 // webRoutes are the routes the lab's web calls, and what api/openapi.yaml
@@ -1172,6 +1177,7 @@ var webRoutes = []webRoute{
 	{route: "GET /api/devices/{name}/macos", area: inFleet, says: "The Mac's macOS side.", gives: api.MacOSSide{}, relay: true},
 	{route: "GET /api/devices/{name}/macos-runs", area: inFleet, says: "The Mac's macOS run, the one that waits or the last; a Mac that had none is not found.", gives: &api.MacOSRun{}, relay: true},
 	{route: "POST /api/devices/{name}/macos/at-mac", area: inFleet, says: "Say one is at the Mac for its macOS run: a Maintainer, the Mac's Volunteer, or an M team member at a Lab-owned Mac.", gives: &api.MacOSRun{}},
+	{route: "GET /api/macs/{name}", area: inFleet, says: "A Mac's page as it shows the viewer: one of its tabs, the Overview, the live view or its records, with what the viewer may do there.", query: []string{"tab", "logs"}, gives: macPageData{}, relay: true},
 	{route: "GET /api/sign-in/mac/{id}", area: inFleet, says: "A lab sign-in that waits for its approval: which Mac, which account ran it, and whether it replaces the Mac's handle. Only the person whose Lab token ran it reads it, under the handle they have now; anyone else is refused (403).", gives: pendingLabSignIn{}},
 	{route: "POST /api/sign-in/mac/{id}/approve", area: inFleet, says: "Approve a lab sign-in, once, as the person whose Lab token ran it: the Mac signs the lab's challenge and is signed in as them. A sign-in refused on the way is answered with why: 409 for the Mac's or the sign-in's own refusal, 503 for a Mac labd did not reach, and a Web pass's refusal, with its header, for the person Blocked or the session cut meanwhile. The waiting lab sign-in hears the same, and the address is stale after either.", gives: api.MacSignIn{}},
 
@@ -1182,6 +1188,7 @@ var webRoutes = []webRoute{
 	{route: "POST /api/jobs/{id}/cancel", area: inJobs, says: "Cancel a job.", gives: plainText},
 	{route: "POST /api/jobs/{id}/retry", area: inJobs, says: "Queue a job again.", query: []string{"holder"}, gives: &api.Job{}},
 	{route: "POST /api/jobs/{id}/publish", area: inJobs, says: "Publish a job's report.", gives: publishedReport{}},
+	{route: "GET /api/boot", area: inJobs, says: "The boot form as it shows the viewer: the Macs they may boot a kernel on, and what it offers them.", query: []string{"mac"}, gives: bootData{}, relay: true},
 
 	{route: "GET /api/v1/reports.json", area: inReports, says: "Every Published report exactly as uploaded, with its link and upload time.", query: reports.ListKeys,
 		gives: seen{name: "ReportsExport", byName: []string{"filters", "reports.build.image"}, asCame: []string{"reports.report"}}},
@@ -1189,21 +1196,38 @@ var webRoutes = []webRoute{
 		gives: seen{name: "MatrixExport", byName: []string{"filters", "rows.build.image", "rows.cells", "rows.cells.machines", "rows.cells.tester_machines"}}},
 	{route: "GET /api/v1/aurora.json", area: inReports, says: "The Aurora feature-support table per chip generation, from Verified runs.",
 		gives: seen{name: "AuroraExport", byName: []string{"chips.cells", "chips.cells.tester_machines"}}},
+	{route: "GET /api/home", area: inReports, says: "The home page: the install line, and each model's latest results with its builds under it.", gives: homePage{}, relay: true},
+	{route: "GET /api/matrix", area: inReports, says: "The compatibility matrix as its page shows it, with its filters.", query: append([]string{"group"}, reports.FilterKeys...), gives: matrixPage{}, relay: true},
+	{route: "GET /api/gaps", area: inReports, says: "The kernel gaps: open regressions, reported gaps, unclaimed results and what the catalogue lacks.", gives: gapsPage{}, relay: true},
+	{route: "GET /api/features", area: inReports, says: "Every feature of the catalogue with its results.", query: reports.FeatureKeys, gives: featuresPage{}, relay: true},
+	{route: "GET /api/features/{id}", area: inReports, says: "One feature, with its results per model.", query: reports.FeatureKeys, gives: featurePage{}, relay: true},
+	{route: "GET /api/models", area: inReports, says: "Every model the lab has results of, and those it has none of.", gives: modelsPage{}, relay: true},
+	{route: "GET /api/models/{board}", area: inReports, says: "One model, with its results.", gives: modelPage{}, relay: true},
+	{route: "GET /api/data", area: inReports, says: "What the exports hold, and where reports are uploaded.", gives: dataPage{}, relay: true},
 
 	{route: "GET /api/v1/performance.json", area: inPerformance, says: "Omarchy against macOS on the same Macs, per Configuration, for one Benchmark set and Release.", query: []string{"set", "release", "volunteers"}, gives: reports.PerfExport{}},
 	{route: "POST /api/compares/{id}/done", area: inPerformance, says: "Say the hands-on part of a Compare is done.", gives: compareHandsDone{}},
 	{route: "POST /api/compares/{id}/publish", area: inPerformance, says: "Publish a Compare.", gives: &api.Job{}},
+	{route: "GET /api/performance", area: inPerformance, says: "Performance as its page shows it: Omarchy against macOS per Configuration, for one Benchmark set and Release.", query: []string{"set", "release", "volunteers", "older"}, gives: perfPage{}, relay: true},
+	{route: "GET /api/performance/{board}/{cores}", area: inPerformance, says: "One Configuration's performance, as its page shows it.", query: []string{"set", "release", "volunteers", "older"}, gives: perfConfigPage{}, relay: true},
+	{route: "GET /api/compares", area: inPerformance, says: "The Compares, the newest first.", gives: comparesPage{}, relay: true},
+	{route: "GET /api/compares/{id}", area: inPerformance, says: "A published Compare, as its public page shows it; one not published is not found.", gives: comparePage{}, relay: true},
 
 	{route: "GET /api/builds", area: inReleases, says: "The latest builds.", query: []string{"limit"}, gives: []*api.Build{}, relay: true},
 	{route: "GET /api/builds/{id}", area: inReleases, says: "One build.", gives: &api.Build{}, relay: true},
 	{route: "GET /api/builds/{id}/log", area: inReleases, says: "A build's log: all of it, or with offset what it holds from that byte on, with where it now ends (X-Log-Offset) and the build's state (X-Build-State). With wait, in seconds, an answer with nothing new is held until there is more or the build ends.", query: []string{"offset", "wait"}, gives: plainText, tells: []string{"X-Log-Offset", "X-Build-State"}, relay: true},
 	{route: "GET /api/builds/{id}/files/{name}", area: inReleases, says: "One of the files a build made.", gives: media("*/*"), relay: true},
-	{route: "POST /api/builds/{id}/cancel", area: inReleases, says: "Cancel a build.", gives: plainText},
+	{route: "POST /api/builds/{id}/cancel", area: inReleases, says: "Cancel a build. A person asks twice: without confirm a build still open is not canceled, and the answer is the sentence to confirm. A Lab token's cancel is done at once.", takes: confirmBody{}, mayOmit: true, gives: oneOf{formAsked{}, formDone{}}},
 	{route: "GET /api/sets", area: inReleases, says: "The package sets.", gives: []api.PackageSet{}, relay: true},
 	{route: "GET /api/sets/{name}", area: inReleases, says: "One package set.", gives: &api.PackageSet{}, relay: true},
 	{route: "GET /api/installed", area: inReleases, says: "The Releases, each with its verdict.", gives: []api.Release{}, relay: true},
 	{route: "POST /api/installed/{release}/verdict", area: inReleases, says: "Give a Release its verdict, change it or revoke it.", takes: api.VerdictRequest{}, gives: api.ReleaseAnswer{}},
 	{route: "POST /api/installed/{release}/promote", area: inReleases, says: "Promote a Mac from a Release's Installed run that passed on it. Without confirm nothing changes and the answer is the sentence to confirm; with it, what was promoted.", takes: promoteReq{}, gives: oneOf{promotionAsked{}, promotionDone{}}},
+	{route: "GET /api/releases", area: inReleases, says: "The Releases as their page shows the viewer, one opened in place: its Macs, its verdict history and what the viewer may record or promote.", query: []string{"open"}, gives: releasesData{}, relay: true},
+	{route: "GET /api/candidates", area: inReleases, says: "The candidate sets, each with its results and the lab's verdict.", gives: candidatesPage{}, relay: true},
+	{route: "GET /api/candidates/{set}", area: inReleases, says: "One candidate set, with its runs.", gives: candidatePage{}, relay: true},
+
+	{route: "GET /api/me", area: inAccount, says: "Who the caller is to the lab: the person, their role with Admin and Maintainer told apart, their marks, their own Leases, the sections they may open and what they may do on each Mac they see now. Signed out, it says so. Never cached.", gives: meAnswer{}},
 
 	{route: "GET /api/stream", area: inLive, says: "The live stream of what changes on the Macs, jobs and builds the viewer sees. The web relays it at /live.", query: []string{"device"}, gives: media("text/event-stream")},
 	{route: "POST /api/devices/{name}/screenshot", area: inLive, says: "Capture the Mac's screen now.", gives: api.ScreenResult{}},
@@ -1220,6 +1244,7 @@ var webRoutes = []webRoute{
 	{route: "POST /api/my-macs/{name}/resume", area: inFleet, says: "End the Pause taken on the site.", gives: formDone{}},
 	{route: "POST /api/my-macs/{name}/limit", area: inFleet, says: "Limit one's own Mac to Qualification. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
 	{route: "POST /api/my-macs/{name}/remove-limit", area: inFleet, says: "End the Limit taken on the site.", gives: formDone{}},
+	{route: "POST /api/macs/{name}/window", area: inFleet, says: "An Admin's change of a Volunteer's Mac's Availability window, as the Mac's page makes it: device_id is the enrollment the page showed, and a Mac enrolled again since is not changed.", takes: macWindowBody{}, gives: formDone{}, refuses: "Maintainer"},
 	{route: "POST /api/my-macs/{name}/window", area: inFleet, says: "Set one's own Mac's weekly Availability window: always, closed, or custom days and hours.", takes: availabilityBody{}, gives: formDone{}},
 	{route: "POST /api/my-macs/{name}/leave", area: inFleet, says: "One's own Mac leaves the lab. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
 	{route: "POST /api/my-macs/{name}/macos", area: inFleet, says: "Set up macOS on one's own Mac: the macOS runner's one-time line, shown once.", gives: macOSLine{}},
@@ -1532,11 +1557,22 @@ func (s *Server) hEnrollToken(w http.ResponseWriter, r *http.Request) {
 	tok := "enr_" + randHex(16)
 	now := s.now()
 	exp := now.Add(joinCommandTTL)
-	if _, err := s.store.addJoinCommandAsked(hashSecret(tok), req, by, askerOf(r), now, exp); errors.Is(err, errNameHeld) {
+	if _, err := s.store.addJoinCommandAsked(hashSecret(tok), req, by, s.askerOf(r), now, exp); errors.Is(err, errNameHeld) {
 		httpErr(w, 409, "a Join command for a Mac called %s is waiting already: names are unique", req.Name)
 		return
 	} else if errors.Is(err, errAskerCut) {
+		if si := signedInOf(r); si != nil && si.web != nil {
+			s.answerPassCut(w, r, si, passSessionEnded)
+			return
+		}
 		s.refuse(w, r, 401, "%v", err)
+		return
+	} else if errors.Is(err, errNoLongerMaintainer) {
+		if si := signedInOf(r); si != nil && si.web != nil {
+			s.answerPassCut(w, r, si, &bodyCut{http.StatusForbidden, errNoLongerMaintainer.Error(), ""})
+			return
+		}
+		httpErr(w, 403, "%v", err)
 		return
 	} else if err != nil {
 		httpErr(w, 500, "%v", err)
@@ -1553,11 +1589,13 @@ func (s *Server) hEnrollToken(w http.ResponseWriter, r *http.Request) {
 func (s *Server) hRevokeEnrollTokens(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	unused, _ := s.store.unusedTokensFor(name, s.now())
-	n, err := s.store.revokeTokens(name)
+	gone, err := s.store.revokeTokens(name)
 	if err != nil {
 		httpErr(w, 500, "%v", err)
 		return
 	}
+	s.lendTokensGone(gone)
+	n := len(gone)
 	s.log.Printf("Maintainer %s revoked %d enrollment token(s) for %s", maintainerName(r), n, name)
 	if unused > 0 {
 		s.saidOfJoinCommand(r, "cancelled the Join command for "+name)
