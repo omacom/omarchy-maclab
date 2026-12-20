@@ -4,7 +4,7 @@ import { load as loadSet } from "@/app/(lab)/candidates/[set]/data";
 import { load } from "@/app/(lab)/candidates/data";
 import { CandidatesView, CandidateView } from "@/components/candidates/candidates-view";
 import { forPage, viewers } from "@/lib/fixture-labd";
-import { render } from "./render";
+import { render } from "./dom";
 
 vi.mock("next/navigation", () => ({
   notFound: () => {

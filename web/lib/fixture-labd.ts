@@ -11,30 +11,19 @@
 //   LAB_WEB_FIXTURE_VIEWER  signed-out (when unset), no-role, volunteer, m-team, maintainer or admin
 //   LAB_WEB_FIXTURE_STATE   empty (labd has nothing to list), unreachable (labd does not answer),
 //                           refusing (labd refuses every write, in its own words) or slow
-// The gate and the reader keep web/lib/results/played.ts's contract (pull
-// request 213), so that the two become one.
+// The gate and the reader are web/lib/results/played.ts's.
 
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { notFound, redirect } from "next/navigation";
 import type { Reply } from "@/components/ask-twice";
+import { fixturesOn, fixture as read } from "@/lib/results/played";
 import type { MeAnswer } from "@/lib/shapes";
 
-export const fixturesOn = () => process.env.LAB_WEB_FIXTURES === "1";
+export { fixturesOn };
 
-const root = () => join(process.cwd(), "test", "fixtures");
-
-// fixture is one answer, or undefined where there is none: labd's "not found".
-export async function fixture<T>(page: string, name: string): Promise<T | undefined> {
-  if (!fixturesOn()) return undefined;
-  if (!/^[\w-]+$/.test(page) || !/^[\w.-]+$/.test(name) || name.startsWith(".")) return undefined;
-  try {
-    return JSON.parse(await readFile(join(root(), page, `${name}.json`), "utf8")) as T;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw err;
-  }
-}
+// fixture is one answer, or undefined where there is none (labd's "not
+// found") or where fixtures are not read.
+export const fixture = async <T>(page: string, name: string): Promise<T | undefined> =>
+  fixturesOn() ? read<T>(page, name) : undefined;
 
 // An answer the fixtures must hold.
 export async function held<T>(page: string, name: string): Promise<T> {
@@ -57,7 +46,7 @@ export const contractName: Record<ViewerKind, string> = {
 };
 
 // Who the viewer is to the lab (GET /api/me), which labd answers anyone.
-export const me = (viewer: ViewerKind) => held<MeAnswer>("me", viewer);
+export const me = (viewer: ViewerKind) => held<MeAnswer>("viewer", viewer);
 
 export type Refused = { ok: false; status: number; sentence: string };
 export type Called<T> = { ok: true; data: T } | Refused;

@@ -7,7 +7,7 @@ import type { Reply } from "@/components/ask-twice";
 import { type PeopleSend, PeopleView } from "@/components/people/people-view";
 import { forPage, viewers } from "@/lib/fixture-labd";
 import refusals from "./fixtures/people/refusals.json";
-import { byText, press, render, type } from "./render";
+import { byText, press, render, type } from "./dom";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {} }),

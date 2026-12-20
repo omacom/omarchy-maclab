@@ -1,1 +1,46 @@
-{"signed_in":true,"person":{"account_id":1006,"handle":"alex"},"role":"Signed in, no role","marks":{"m_team":false,"leave_to_lend":false,"volunteer":false},"sections":[{"name":"Home","pages":["GET /{$}"]},{"name":"Results","pages":["GET /matrix","GET /models","GET /features","GET /gaps","GET /aurora","GET /reports","GET /data","GET /compares"]},{"name":"Performance","pages":["GET /performance"]},{"name":"Builds & Releases","pages":["GET /candidates"]},{"name":"People & Access","pages":["GET /me","GET /lend"]},{"name":"Status","pages":["GET /status","GET /terms"]}],"leases":[],"macs":[]}
+{
+  "account": {
+    "handle": "linus",
+    "kind": "Signed in, no role",
+    "allows": "You see the public site, and can ask to lend a Mac.",
+    "terms": null,
+    "tokens": [],
+    "count": 0,
+    "cap": 10,
+    "periods": [
+      {
+        "value": "30",
+        "label": "30 days unused",
+        "default": false
+      },
+      {
+        "value": "90",
+        "label": "90 days unused",
+        "default": true
+      },
+      {
+        "value": "365",
+        "label": "1 year unused",
+        "default": false
+      },
+      {
+        "value": "never",
+        "label": "never",
+        "default": false
+      }
+    ],
+    "end_all": "End all access: 1 browser and 0 Lab tokens stop now",
+    "macs": [],
+    "counted": false,
+    "forget_asked": "",
+    "forget_by": ""
+  },
+  "sessions": [
+    {
+      "id": "s-here",
+      "began": "2026-12-18 09:12 UTC",
+      "last_used": "2026-12-20 08:40 UTC",
+      "here": true
+    }
+  ]
+}

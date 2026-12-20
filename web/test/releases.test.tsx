@@ -7,7 +7,7 @@ import type { Reply } from "@/components/ask-twice";
 import { type ReleasesSend, ReleasesView } from "@/components/releases/releases-view";
 import { type FixtureState, forPage, replyOf, type ViewerKind, viewers } from "@/lib/fixture-labd";
 import refusals from "./fixtures/releases/refusals.json";
-import { byText, press, render, soon, type } from "./render";
+import { byText, press, render, soon, type } from "./dom";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {} }),

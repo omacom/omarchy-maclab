@@ -15,7 +15,7 @@ import { SetView, SetsView } from "@/components/builds/sets-view";
 import { rowOf, took, whenDay } from "@/components/builds/words";
 import { type Called, forPage, type ViewerKind, viewers } from "@/lib/fixture-labd";
 import builds from "./fixtures/builds/builds.json";
-import { byText, press, render, soon } from "./render";
+import { byText, press, render, soon } from "./dom";
 
 const refreshed = vi.fn();
 vi.mock("next/navigation", () => ({

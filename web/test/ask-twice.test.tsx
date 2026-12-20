@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from "vitest";
 import { Ask, type Reply } from "@/components/ask-twice";
-import { byText, press, render, type } from "./render";
+import { byText, press, render, type } from "./dom";
 
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));

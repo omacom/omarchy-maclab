@@ -124,4 +124,4 @@ export async function submit(viewer: ViewerKind, spec: JobSpec, state: FixtureSt
   return { ok: true, data: { id: "j1220-0930" } };
 }
 
-export const holderOf = async (viewer: ViewerKind) => (await fixture<MeAnswer>("me", viewer))?.person?.handle ?? "";
+export const holderOf = async (viewer: ViewerKind) => (await fixture<MeAnswer>("viewer", viewer))?.person?.handle ?? "";

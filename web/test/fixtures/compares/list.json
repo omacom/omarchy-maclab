@@ -1,0 +1,34 @@
+{
+  "Compares": [
+    {
+      "ID": "j-1050",
+      "Mac": "m1-pro",
+      "Before": "set-41",
+      "After": "set-42",
+      "Tier": "quick",
+      "MacOS": true,
+      "Hands": false,
+      "State": "done",
+      "StateClass": "job-ok",
+      "Verdicts": "2 better, 1 no change; omarchy-m-test 0 regressed, 1 fixed",
+      "Published": "2026-12-18",
+      "Href": "/compares/j-1050",
+      "When": "2026-12-18"
+    },
+    {
+      "ID": "j-1057",
+      "Mac": "m2-max",
+      "Before": "set-42",
+      "After": "set-43",
+      "Tier": "full",
+      "MacOS": false,
+      "Hands": true,
+      "State": "done",
+      "StateClass": "job-ok",
+      "Verdicts": "1 worse, 2 no change; omarchy-m-test 1 regressed, 0 fixed",
+      "Published": "",
+      "Href": "",
+      "When": "2026-12-19"
+    }
+  ]
+}

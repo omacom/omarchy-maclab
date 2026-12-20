@@ -9,7 +9,7 @@ import type { Reply } from "@/components/ask-twice";
 import { BootView } from "@/components/boot/boot-view";
 import { type FixtureState, forPage, type ViewerKind, viewers } from "@/lib/fixture-labd";
 import refusals from "./fixtures/boot/refusals.json";
-import { byText, press, render, soon, type } from "./render";
+import { byText, press, render, soon, type } from "./dom";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {} }),

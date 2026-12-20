@@ -1,1 +1,170 @@
-{"signed_in":true,"person":{"account_id":1002,"handle":"ada"},"role":"Maintainer","marks":{"m_team":true,"leave_to_lend":false,"volunteer":false},"sections":[{"name":"Home","pages":["GET /{$}"]},{"name":"Fleet","pages":["GET /macs","GET /boot"]},{"name":"Jobs","pages":["GET /jobs"]},{"name":"Results","pages":["GET /matrix","GET /models","GET /features","GET /gaps","GET /aurora","GET /reports","GET /data","GET /compares"]},{"name":"Performance","pages":["GET /performance"]},{"name":"Builds & Releases","pages":["GET /builds","GET /builds/sets","GET /candidates","GET /releases"]},{"name":"People & Access","pages":["GET /people","GET /me","GET /lend"]},{"name":"Status","pages":["GET /status","GET /terms"]}],"leases":[{"mac":"m2-max","holder":"ada","expires":"2026-12-20T14:00:00Z","extended":false}],"macs":[{"name":"m1-pro","may":["lease"]},{"name":"m2-max","may":["renew","release","job","exec","reset","watch","screenshot","screens","promote","sign_in"]}]}
+{
+  "account": {
+    "handle": "ada",
+    "kind": "Maintainer",
+    "allows": "You do everything on any Mac: baselines, Promotion, verdicts, Macs, builders, reports and People.",
+    "terms": null,
+    "tokens": [
+      {
+        "id": 100,
+        "name": "token 1",
+        "made": "2026-11-02",
+        "expires": "2027-03-02",
+        "period": "90 days unused",
+        "last_used": "2026-12-01 18:20 UTC",
+        "address": "",
+        "expired": false,
+        "never": false
+      },
+      {
+        "id": 101,
+        "name": "token 2",
+        "made": "2026-11-02",
+        "expires": "2027-03-02",
+        "period": "90 days unused",
+        "last_used": "2026-12-01 18:20 UTC",
+        "address": "",
+        "expired": false,
+        "never": false
+      },
+      {
+        "id": 102,
+        "name": "token 3",
+        "made": "2026-11-02",
+        "expires": "2027-03-02",
+        "period": "90 days unused",
+        "last_used": "2026-12-01 18:20 UTC",
+        "address": "",
+        "expired": false,
+        "never": false
+      },
+      {
+        "id": 103,
+        "name": "token 4",
+        "made": "2026-11-02",
+        "expires": "2027-03-02",
+        "period": "90 days unused",
+        "last_used": "2026-12-01 18:20 UTC",
+        "address": "",
+        "expired": false,
+        "never": false
+      },
+      {
+        "id": 104,
+        "name": "token 5",
+        "made": "2026-11-02",
+        "expires": "2027-03-02",
+        "period": "90 days unused",
+        "last_used": "2026-12-01 18:20 UTC",
+        "address": "",
+        "expired": false,
+        "never": false
+      },
+      {
+        "id": 105,
+        "name": "token 6",
+        "made": "2026-11-02",
+        "expires": "2027-03-02",
+        "period": "90 days unused",
+        "last_used": "2026-12-01 18:20 UTC",
+        "address": "",
+        "expired": false,
+        "never": false
+      },
+      {
+        "id": 106,
+        "name": "token 7",
+        "made": "2026-11-02",
+        "expires": "2027-03-02",
+        "period": "90 days unused",
+        "last_used": "2026-12-01 18:20 UTC",
+        "address": "",
+        "expired": false,
+        "never": false
+      },
+      {
+        "id": 107,
+        "name": "token 8",
+        "made": "2026-11-02",
+        "expires": "2027-03-02",
+        "period": "90 days unused",
+        "last_used": "2026-12-01 18:20 UTC",
+        "address": "",
+        "expired": false,
+        "never": false
+      },
+      {
+        "id": 108,
+        "name": "token 9",
+        "made": "2026-11-02",
+        "expires": "2027-03-02",
+        "period": "90 days unused",
+        "last_used": "2026-12-01 18:20 UTC",
+        "address": "",
+        "expired": false,
+        "never": false
+      },
+      {
+        "id": 109,
+        "name": "token 10",
+        "made": "2026-11-02",
+        "expires": "2027-03-02",
+        "period": "90 days unused",
+        "last_used": "2026-12-01 18:20 UTC",
+        "address": "",
+        "expired": false,
+        "never": false
+      }
+    ],
+    "count": 10,
+    "cap": 10,
+    "periods": [
+      {
+        "value": "30",
+        "label": "30 days unused",
+        "default": false
+      },
+      {
+        "value": "90",
+        "label": "90 days unused",
+        "default": true
+      },
+      {
+        "value": "365",
+        "label": "1 year unused",
+        "default": false
+      },
+      {
+        "value": "never",
+        "label": "never",
+        "default": false
+      }
+    ],
+    "end_all": "End all access: 2 browsers and 10 Lab tokens stop now",
+    "macs": [
+      {
+        "id": 7,
+        "model": "MacBook Air (M2, 2022)",
+        "since": "2026-11-20",
+        "reports": "4 reports"
+      }
+    ],
+    "counted": true,
+    "forget_asked": "",
+    "forget_by": ""
+  },
+  "sessions": [
+    {
+      "id": "s-here",
+      "began": "2026-12-18 09:12 UTC",
+      "last_used": "2026-12-20 08:40 UTC",
+      "here": true
+    },
+    {
+      "id": "s-phone",
+      "began": "2026-12-02 21:05 UTC",
+      "last_used": "2026-12-15 07:30 UTC",
+      "here": false
+    }
+  ]
+}
