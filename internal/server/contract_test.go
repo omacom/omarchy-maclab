@@ -64,6 +64,7 @@ var areas = []struct {
 	{inReleases, "Builds, package sets, Releases and their Promotion."},
 	{inStatus, "The lab's status."},
 	{inLive, "What is read from a Mac as it happens: the stream, its screen and its logs."},
+	{inWeb, "The web's own calls, for no person: a sign-in, a session ended, and the cuts of its sessions."},
 }
 
 // credential is what a caller shows labd to call a route.
@@ -74,6 +75,7 @@ const (
 	withLabToken credential = "Lab token"
 	withWebPass  credential = "Web pass"
 	withEither   credential = "either"
+	withWebOwn   credential = "the web's own pass"
 )
 
 // credentials are the contract's four words for a credential, and what
@@ -86,6 +88,7 @@ var credentials = []struct {
 	{withLabToken, "A Lab token, and no Web pass."},
 	{withWebPass, "A Web pass, which the lab's web makes for a signed-in person, and never a Lab token. What only a browser session reaches today is reached this way: making a Lab token, approving a request to lend, marking a person and the like. So is every route that joins this contract, but one that `lab` or MCP is to call too. It goes in the " + webpass.Header + " header, on the web's socket only. A pass labd does not take is answered with " + passRefusedHeader + ": `pass` (401: that pass was not taken, and a new one may be), `session` (401: the session has ended) or `blocked` (403: the person is Blocked). A pass refused as `pass` or `session` counts as a refused credential from the browser's address: past the limit, labd answers such a pass 429 with no " + passRefusedHeader + " until the limit lifts. A Blocked person's pass is answered 403 all the same."},
 	{withEither, "A Lab token or a Web pass."},
+	{withWebOwn, "The web's own pass, which names no person, for the web's own calls under /api/web/ alone: the Web pass's form with the type " + webpass.OwnType + ", sub `" + webpass.OwnSubject + "` and no sid or auth_time, in the same header, on the web's socket only. Its refusals are a Web pass's."},
 }
 
 // tokenRoutes are the routes of the contract that a Lab token reaches
@@ -173,6 +176,9 @@ func kindsFrom(from roles.Kind) []string {
 	}
 	return kinds
 }
+
+// webViewer is who calls the web's own routes: the web, for no person.
+const webViewer = "the lab's web"
 
 // viewersOf are the kinds of viewer a reach lets in, nil for a reach that
 // is no person's.
@@ -312,6 +318,9 @@ func (l labdSays) write() (*written, error) {
 func (l labdSays) operation(m webRoute, r reach, shapes *contract.Shapes, w *written) (*contract.Node, error) {
 	method, _, _ := strings.Cut(m.route, " ")
 	viewers := viewersOf(r)
+	if r == webItself {
+		viewers = []string{webViewer}
+	}
 	if viewers == nil {
 		return nil, fmt.Errorf("its reach is for no viewer of the web")
 	}
@@ -324,6 +333,10 @@ func (l labdSays) operation(m webRoute, r reach, shapes *contract.Shapes, w *wri
 	}
 	with := withWebPass
 	switch token := slices.Contains(l.tokens, m.route); {
+	case r == webItself && token:
+		return nil, fmt.Errorf("only the web calls it, so it is no route for a Lab token to reach (tokenRoutes)")
+	case r == webItself:
+		with = withWebOwn
 	case r == anyone && token:
 		return nil, fmt.Errorf("anyone may call it, so it is no route for a Lab token to reach (tokenRoutes)")
 	case r == anyone:
@@ -867,6 +880,9 @@ func viewerOf(labd http.Handler, r *http.Request, key ed25519.PrivateKey) string
 		if err != nil {
 			return ""
 		}
+		if p.Own {
+			return webViewer
+		}
 		who.Header.Set(webpass.Header, testPass(key, p.Account, "GET", "/api/auth"))
 	}
 	said := httptest.NewRecorder()
@@ -896,7 +912,7 @@ func (w *written) unlike(marks []webRoute, got map[string][]labdAnswer) []string
 	var out []string
 	for _, m := range marks {
 		good := slices.DeleteFunc(slices.Clone(got[m.route]), func(a labdAnswer) bool { return a.status != http.StatusOK })
-		if w.with[m.route] == withWebPass {
+		if w.with[m.route] == withWebPass || w.with[m.route] == withWebOwn {
 			tokens := slices.DeleteFunc(slices.Clone(got[m.route]), func(a labdAnswer) bool { return a.pass })
 			if len(tokens) == 0 {
 				out = append(out, fmt.Sprintf("%s is called with a Web pass only, and the contract's lab never called it with a Lab token to see it refused (theContractsLab)", m.route))
@@ -1120,6 +1136,39 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	ticket := runner.mustStartSignIn("m2-max", true)
 	asked(ravi, "GET", "/api/sign-in/mac/"+ticket.ID, "")
 	asked(ravi, "POST", "/api/sign-in/mac/"+ticket.ID+"/approve", "")
+
+	// The web's own calls, with its own pass; a Lab token is refused there.
+	own := func(method, target, body string) {
+		t.Helper()
+		for _, token := range []bool{false, true} {
+			r := httptest.NewRequest(method, target, strings.NewReader(body))
+			r = r.WithContext(onListener(r.Context(), webSocket))
+			r.RemoteAddr = "@"
+			r.Header.Set(webAddrHeader, "203.0.113.9")
+			r.Header.Set("User-Agent", "lab-web/0 (test)")
+			r.Header.Set("Content-Type", "application/json")
+			if token {
+				r.Header.Set("Authorization", "Bearer "+harnessToken)
+			} else {
+				now := time.Now()
+				r.Header.Set(webpass.Header, webpass.Mint(kept.passKey, webpass.Pass{Own: true, ID: nextPassID(), Method: method, Path: target, Made: now, Expires: now.Add(30 * time.Second)}))
+			}
+			w := httptest.NewRecorder()
+			p.h.ServeHTTP(w, r)
+			if !token && w.Code != http.StatusOK {
+				t.Errorf("%s %s with the web's own pass: %d %s", method, target, w.Code, w.Body)
+			}
+		}
+	}
+	p.gh.AddUser(petraID, petraHandle)
+	own("POST", "/api/web/sign-in", `{"account":7700501,"handle":"petra"}`)
+	p.signedIn(maintainerID).did(personPath(petraID, "end-all-access"), "sure", "yes")
+	own("POST", "/api/web/sign-in", `{"account":7700501,"handle":"petra"}`)
+	own("GET", "/api/web/cuts", "")
+	own("POST", "/api/web/sessions/ended", `{"session":"web-session-1"}`)
+	var cut int64
+	p.s.store.db.QueryRow(`SELECT id FROM web_cuts`).Scan(&cut)
+	own("DELETE", "/api/web/cuts/"+strconv.FormatInt(cut, 10), "")
 
 	// What only a page gave before, as the lab's web asks it: People, a
 	// Volunteer's own Macs, the Maintainers' actions on reports, Macs by

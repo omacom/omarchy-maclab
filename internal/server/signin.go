@@ -306,8 +306,12 @@ func (s *Server) browserSession(w http.ResponseWriter, r *http.Request, origin s
 			httpErr(w, 403, "refused: this page is out of date. Open it again and retry")
 			return r, false
 		}
-		if !form && r.Body != nil && r.Body != http.NoBody {
-			r.Body = &liveBody{ReadCloser: r.Body, live: func() *bodyCut { return s.sessionCut(c.Value, si) }}
+		live := func() *bodyCut { return s.sessionCut(c.Value, si) }
+		if form {
+			// Read already, at the session's check above.
+			r = r.WithContext(context.WithValue(r.Context(), liveKey{}, &liveCheck{live: live}))
+		} else {
+			r = withLive(r, live)
 		}
 	}
 	return r.WithContext(withPerson(r.Context(), si)), true
@@ -359,6 +363,50 @@ type bodyCut struct {
 }
 
 func (c *bodyCut) Error() string { return c.why }
+
+type liveKey struct{}
+
+// liveCheck is what tells whether the credential a change came with still
+// stands as it was let in, and the body it cuts (liveBody), if any.
+type liveCheck struct {
+	live func() *bodyCut
+	body *liveBody
+}
+
+// withLive is r carrying live (credentialCut), and its body read through it
+// if it has one.
+func withLive(r *http.Request, live func() *bodyCut) *http.Request {
+	c := &liveCheck{live: live}
+	if r.Body != nil && r.Body != http.NoBody {
+		c.body = &liveBody{ReadCloser: r.Body, live: live}
+		r.Body = c.body
+	}
+	return r.WithContext(context.WithValue(r.Context(), liveKey{}, c))
+}
+
+// credentialCut is why the credential the change r came with no longer
+// stands as it was let in, read now, or nil, answered as its body would be
+// cut (liveBody). A request that changes nothing, or none (nil), is not
+// read again.
+func credentialCut(r *http.Request) error {
+	if r == nil {
+		return nil
+	}
+	c, _ := r.Context().Value(liveKey{}).(*liveCheck)
+	if c == nil {
+		return nil
+	}
+	why := c.live()
+	switch {
+	case why == nil:
+		return nil
+	case c.body != nil:
+		// answerCuts answers it, as a cut on the body's way.
+		c.body.cut.Store(why)
+		return why
+	}
+	return refuse(why.code, "%s", why.why)
+}
 
 // answerCuts answers a request whose body was cut on its way (see liveBody)
 // with the cut's own answer, through refuse, whatever its handler makes of
