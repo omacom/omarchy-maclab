@@ -22,14 +22,14 @@ func takeTestLease(t *testing.T, l *lab, p Person, holder string) {
 	if v == nil {
 		t.Fatalf("device %s not found", l.name)
 	}
-	if _, err := l.s.takeLease(v, p, holder, time.Hour); err != nil {
+	if _, err := l.s.takeLease(v, p, holder, time.Hour, nil); err != nil {
 		t.Fatalf("takeLease: %v", err)
 	}
 }
 
 func runAsMaintainer(t *testing.T, l *lab, spec api.JobSpec) *api.Job {
 	t.Helper()
-	j, code, err := l.s.submit(imageTestMaintainer, spec, "")
+	j, code, err := l.s.submit(actorFor(imageTestMaintainer), spec, "")
 	if err != nil {
 		t.Fatalf("submit (code %d): %v", code, err)
 	}
@@ -40,7 +40,7 @@ func TestImageJobAdmissionGates(t *testing.T) {
 	t.Run("refuses Volunteer Mac", func(t *testing.T) {
 		l := newLabWith(t, labConfig{volunteer: true})
 
-		_, code, err := l.s.submit(imageTestMaintainer, api.JobSpec{
+		_, code, err := l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Holder: "tester",
 			Image: &api.ImageJobSpec{
@@ -57,7 +57,7 @@ func TestImageJobAdmissionGates(t *testing.T) {
 		l := newLabWith(t, labConfig{oob: true})
 		l.baseline()
 
-		_, code, err := l.s.submit(imageTestMaintainer, api.JobSpec{
+		_, code, err := l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Image: &api.ImageJobSpec{
 				Source: api.ImageSource{Channel: "edge"},
@@ -73,7 +73,7 @@ func TestImageJobAdmissionGates(t *testing.T) {
 		l.baseline()
 		takeTestLease(t, l, imageTestMaintainer, "tester")
 
-		_, code, err := l.s.submit(imageTestMaintainer, api.JobSpec{
+		_, code, err := l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Holder: "tester",
 			Image: &api.ImageJobSpec{
@@ -85,7 +85,7 @@ func TestImageJobAdmissionGates(t *testing.T) {
 		}
 
 		// LocalPath must always be refused by labd.
-		_, code, err = l.s.submit(imageTestMaintainer, api.JobSpec{
+		_, code, err = l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Holder: "tester",
 			Image: &api.ImageJobSpec{
@@ -98,7 +98,7 @@ func TestImageJobAdmissionGates(t *testing.T) {
 		}
 
 		// Plain HTTP catalog_url and metadata_url must be refused by labd.
-		_, code, err = l.s.submit(imageTestMaintainer, api.JobSpec{
+		_, code, err = l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Holder: "tester",
 			Image: &api.ImageJobSpec{
@@ -112,7 +112,7 @@ func TestImageJobAdmissionGates(t *testing.T) {
 
 		// Non-sha256 Script path (including a real file reached via ../labd.db
 		// traversal in DataDir) must be refused by labd.
-		_, code, err = l.s.submit(imageTestMaintainer, api.JobSpec{
+		_, code, err = l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Holder: "tester",
 			Tests:  []api.TestSpec{{Name: "exfil", Script: "../labd.db"}},
@@ -126,7 +126,7 @@ func TestImageJobAdmissionGates(t *testing.T) {
 		}
 
 		// Unsupported offline omarchy-m-test builtin must be refused by labd.
-		_, code, err = l.s.submit(imageTestMaintainer, api.JobSpec{
+		_, code, err = l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Holder: "tester",
 			Tests:  []api.TestSpec{{Name: "omarchy-m-test", Builtin: "omarchy-m-test", GUI: true}},
@@ -146,7 +146,7 @@ func TestImageJobAdmissionGates(t *testing.T) {
 		member := Person{AccountID: 42, Handle: "alice", MTeam: true}
 		takeTestLease(t, l, member, "alice")
 
-		_, code, err := l.s.submit(member, api.JobSpec{
+		_, code, err := l.s.submit(actorFor(member), api.JobSpec{
 			Device: l.name,
 			Holder: "alice",
 			Image: &api.ImageJobSpec{
@@ -155,6 +155,23 @@ func TestImageJobAdmissionGates(t *testing.T) {
 		}, "")
 		if err == nil || code != 403 {
 			t.Fatalf("expected 403 non-Maintainer refusal, got code=%d err=%v", code, err)
+		}
+	})
+
+	t.Run("refuses Admin without own Lease", func(t *testing.T) {
+		l := newLabWith(t, labConfig{oob: true})
+		l.baseline()
+		admin := Person{AccountID: 7, Handle: "boss", Admin: true}
+
+		_, code, err := l.s.submit(actorFor(admin), api.JobSpec{
+			Device: l.name,
+			Holder: "boss",
+			Image: &api.ImageJobSpec{
+				Source: api.ImageSource{Channel: "edge"},
+			},
+		}, "")
+		if err == nil || code != 409 || !strings.Contains(err.Error(), "Lease") {
+			t.Fatalf("expected 409 Lease refusal for unleased Admin, got code=%d err=%v", code, err)
 		}
 	})
 }
@@ -382,7 +399,7 @@ func TestImageJobFailureModes(t *testing.T) {
 			FlashCanceled:   canceled,
 			IgnoreCtxCancel: true,
 		})
-		j, code, err := l.s.submit(imageTestMaintainer, api.JobSpec{
+		j, code, err := l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Holder: "tester",
 			Image:  &api.ImageJobSpec{Source: api.ImageSource{Channel: "edge"}},
@@ -430,7 +447,7 @@ func TestImageJobFailureModes(t *testing.T) {
 			FlashStarted: started2,
 		})
 		imageFlashTimeout = time.Minute
-		j2, code, err := l.s.submit(imageTestMaintainer, api.JobSpec{
+		j2, code, err := l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Holder: "tester",
 			Image:  &api.ImageJobSpec{Source: api.ImageSource{Channel: "edge"}},
@@ -484,7 +501,7 @@ func TestImageJobFailureModes(t *testing.T) {
 			SlotBEntered:    entered,
 			SlotBReturnGate: returnGate,
 		})
-		j, code, err := l.s.submit(imageTestMaintainer, api.JobSpec{
+		j, code, err := l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Holder: "tester",
 			Image: &api.ImageJobSpec{
@@ -981,7 +998,7 @@ func TestImageJobFailureModes(t *testing.T) {
 			FlashStarted:    started1,
 			IgnoreCtxCancel: true,
 		})
-		j1, code, err := l.s.submit(imageTestMaintainer, api.JobSpec{
+		j1, code, err := l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Holder: "tester",
 			Image:  &api.ImageJobSpec{Source: api.ImageSource{Channel: "edge"}},
@@ -1004,7 +1021,7 @@ func TestImageJobFailureModes(t *testing.T) {
 		l.sim.SetImageBehavior(&agent.SimImageBehavior{
 			FlashStarted: started2,
 		})
-		j2, code, err := l.s.submit(imageTestMaintainer, api.JobSpec{
+		j2, code, err := l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Holder: "tester",
 			Image:  &api.ImageJobSpec{Source: api.ImageSource{Channel: "edge"}},
@@ -1035,7 +1052,7 @@ func TestImageJobFailureModes(t *testing.T) {
 			FlashStarted:  started3,
 			FlashCanceled: canceled3,
 		})
-		j3, code, err := l.s.submit(imageTestMaintainer, api.JobSpec{
+		j3, code, err := l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Holder: "tester",
 			Image:  &api.ImageJobSpec{Source: api.ImageSource{Channel: "edge"}},
@@ -1070,7 +1087,7 @@ func TestImageJobFailureModes(t *testing.T) {
 			FlashGate:    gate1,
 			FlashStarted: started1,
 		})
-		j1, code, err := l.s.submit(imageTestMaintainer, api.JobSpec{
+		j1, code, err := l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Holder: "tester",
 			Image:  &api.ImageJobSpec{Source: api.ImageSource{Channel: "edge"}},
@@ -1080,7 +1097,7 @@ func TestImageJobFailureModes(t *testing.T) {
 		}
 		<-started1
 
-		j2, code, err := l.s.submit(imageTestMaintainer, api.JobSpec{
+		j2, code, err := l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Holder: "tester",
 			Image:  &api.ImageJobSpec{Source: api.ImageSource{Channel: "edge"}},
@@ -1203,7 +1220,7 @@ func TestImageJobFailureModes(t *testing.T) {
 			FlashStarted:    started1,
 			IgnoreCtxCancel: true,
 		})
-		j1, code, err := l.s.submit(imageTestMaintainer, api.JobSpec{
+		j1, code, err := l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Holder: "tester",
 			Image:  &api.ImageJobSpec{Source: api.ImageSource{Channel: "edge"}},
@@ -1234,7 +1251,7 @@ func TestImageJobFailureModes(t *testing.T) {
 		l.sim.SetImageBehavior(&agent.SimImageBehavior{
 			FlashStarted: started2,
 		})
-		j2, code, err := l.s.submit(imageTestMaintainer, api.JobSpec{
+		j2, code, err := l.s.submit(actorFor(imageTestMaintainer), api.JobSpec{
 			Device: l.name,
 			Holder: "tester",
 			Image:  &api.ImageJobSpec{Source: api.ImageSource{Channel: "edge"}},

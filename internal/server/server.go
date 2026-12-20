@@ -2632,7 +2632,7 @@ func (s *Server) submitLocked(v *dev, by actor, spec api.JobSpec, retryOf string
 		}
 	}
 	if spec.Image != nil {
-		if code, err := s.validateImageJob(by, v, spec, v.snapshot()); err != nil {
+		if code, err := s.validateImageJob(by, v, spec, s.view(v).Device); err != nil {
 			return nil, code, err
 		}
 	}

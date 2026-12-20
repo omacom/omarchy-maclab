@@ -29,31 +29,16 @@ var (
 //   - Out-of-band Sighting required unless --allow-no-oob is set.
 //   - Valid ImageSource (no local_path; uploaded CAS artifact must exist).
 //   - No incompatible job specs (kernel, source, baseline, crash, mesa, etc.).
-func (s *Server) validateImageJob(by Person, v *dev, spec api.JobSpec, d api.Device) (int, error) {
+func (s *Server) validateImageJob(by actor, v *dev, spec api.JobSpec, d api.Device) (int, error) {
 	im := spec.Image
 	if im == nil {
 		return 0, nil
 	}
-	if by.AccountID != 0 && !by.isMaintainer() {
-		return 403, errors.New("A/B image flashing is a Maintainer's to run")
+	if err := s.may(by, v, toRunImageHere); err != nil {
+		return statusOf(err), err
 	}
-	if d.IsVolunteer() {
-		return 403, fmt.Errorf("A/B image flashing is only allowed on Lab-owned Macs, never on a Volunteer's Mac (%s)", d.Name)
-	}
-	if by.AccountID != 0 {
-		if !s.holdsLease(v, by) {
-			return 409, fmt.Errorf("A/B image flashing requires your own active Lease on %s (run `lab lease %s`)", d.Name, d.Name)
-		}
-	} else {
-		v.mu.Lock()
-		l := v.liveLeaseLocked()
-		v.mu.Unlock()
-		if l == nil {
-			return 409, fmt.Errorf("A/B image flashing requires an active Lease on %s (run `lab lease %s`)", d.Name, d.Name)
-		}
-		if spec.Holder != "" && l.Holder != spec.Holder {
-			return 409, fmt.Errorf("%s is leased by %s, not %s", d.Name, l.Who(), spec.Holder)
-		}
+	if err := s.may(by, v, toRunImage(spec.Holder, d.Lease)); err != nil {
+		return statusOf(err), err
 	}
 	if spec.Kernel != "" || spec.Source != "" || spec.Baseline || spec.Crash != "" ||
 		spec.Mesa != nil || spec.Compare != nil || spec.Performance != nil ||
@@ -100,6 +85,9 @@ func (r *jobRun) imageRun(ctx context.Context) (string, string) {
 	// An A/B image job never stages a kernel or bootloader entry on Slot A,
 	// so runner.go's generic restore/cleanup is never applicable.
 	r.skipRestore = true
+	if err := r.s.may(r.s.actorOfJob(j), v, toRunImageHere); err != nil {
+		return api.OutcomeInfra, err.Error()
+	}
 
 	deadlineSec := im.RunDeadlineSec
 	if deadlineSec <= 0 {
