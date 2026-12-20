@@ -112,10 +112,10 @@ func (s *Server) endMacSignInsOf(accountID int64) {
 // knows such a Mac by its Machine key alone, and shows the key to nobody:
 // the row says what the Mac's reports say of it.
 type macSignedIn struct {
-	ID      int64
-	Model   string // "" for a Mac that sent no report yet
-	Since   string
-	Reports string
+	ID      int64  `json:"id"`
+	Model   string `json:"model"` // "" for a Mac that sent no report yet
+	Since   string `json:"since"`
+	Reports string `json:"reports"`
 }
 
 // macsSignedInAs are the Macs signed in as the person, oldest sign-in first.

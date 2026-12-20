@@ -34,5 +34,8 @@ func (s *Server) pAcceptTerms(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.log.Printf("My Macs, accepting the terms: %v", err)
 	}
+	if formRefused(w, r, code, said) {
+		return
+	}
 	s.render(w, r, "terms_accept", web.Page{Title: "My Macs", Nav: "my-macs", Status: code, Data: said})
 }
