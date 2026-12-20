@@ -132,6 +132,25 @@ func (n *Night) waitReady(ctx context.Context) (*client.Device, error) {
 	}
 }
 
+// freedOf is the Mac once it no longer holds job, a done job: labd has a
+// job done before the step that frees the Mac, and what the Mac came back
+// as is known only then. With job "", or after ReadyTimeout, it is the Mac
+// as it is.
+func (n *Night) freedOf(ctx context.Context, job string) (*client.Device, error) {
+	deadline := time.Now().Add(n.ReadyTimeout)
+	for {
+		d, err := n.Lab.Device(ctx, n.Device)
+		if err == nil && (job == "" || d.ActiveJob != job) || time.Now().After(deadline) {
+			return d, err
+		}
+		select {
+		case <-ctx.Done():
+			return d, err
+		case <-time.After(n.Poll):
+		}
+	}
+}
+
 // boot runs one job and judges it. done is false when the job never
 // finished, so the Mac may still be running it; err is set only when ctx
 // ended, and then the entry is not worth keeping.
@@ -194,7 +213,11 @@ func (n *Night) boot(ctx context.Context, b Boot, d *client.Device) (e Entry, do
 		}
 	}
 	e.AsPredicted = slices.Contains(e.Predicted, e.Outcome)
-	if d, err := n.Lab.Device(ctx, n.Device); err == nil {
+	held := "" // a job not done still holds the Mac
+	if done {
+		held = e.Job
+	}
+	if d, err := n.freedOf(ctx, held); err == nil {
 		e.DeviceState = string(d.State)
 		e.NeedsHands = d.State == api.StateNeedsHands
 		if v := d.Facts.AgentVersion; v != "" {

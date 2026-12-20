@@ -121,6 +121,11 @@ type fakeLab struct {
 	jobs       []api.JobSpec
 	leased     bool
 	released   bool
+	// busyAfter is how many looks at the Mac after a job is done still find
+	// it busy with that job, as labd shows it until it frees the Mac.
+	busyAfter int
+	busy      int
+	active    string
 }
 
 func (f *fakeLab) Device(_ context.Context, name string) (*client.Device, error) {
@@ -129,6 +134,10 @@ func (f *fakeLab) Device(_ context.Context, name string) (*client.Device, error)
 	d.Facts.AgentVersion = "0.9.1"
 	if d.State == "" {
 		d.State = api.StateReady
+	}
+	if f.busy > 0 {
+		f.busy--
+		d.State, d.ActiveJob = api.StateBusy, f.active
 	}
 	return d, nil
 }
@@ -152,6 +161,7 @@ func (f *fakeLab) Wait(_ context.Context, id string, _ time.Duration) (*api.Job,
 	if m == f.handsAfter {
 		f.state = api.StateNeedsHands
 	}
+	f.busy, f.active = f.busyAfter, id
 	j := &api.Job{ID: id, Spec: spec, State: api.JobDone, Outcome: out,
 		Result: api.JobResult{Tests: []api.TestResult{{Name: "chaos-check", Passed: true}}, Logs: []string{"boot0/journal.txt"}}}
 	if Lost(j) {

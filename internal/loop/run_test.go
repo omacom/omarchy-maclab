@@ -104,3 +104,27 @@ func TestCancelingMidWaitAppendsNothing(t *testing.T) {
 		t.Errorf("%d entries, %d judge calls, want the first boot only", len(es), j.calls)
 	}
 }
+
+// labd has a job done before it frees the Mac: the boot is scored on the
+// Mac once it no longer holds the job, ready or needing hands, not on the
+// busy Mac of that moment.
+func TestABootIsScoredOnTheMacOnceTheJobFreesIt(t *testing.T) {
+	lab := &fakeLab{outcome: asPredicted, busyAfter: 3}
+	n, path := night(t, lab, map[Mode]int{None: 1})
+	if err := n.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	es := readLedger(t, path)
+	if len(es) != 1 || es[0].DeviceState != string(api.StateReady) || es[0].Lab == nil || !es[0].Lab.NoHands {
+		t.Fatalf("a Mac that came back ready once its job freed it: %+v", es)
+	}
+
+	lab = &fakeLab{outcome: asPredicted, busyAfter: 3, handsAfter: None}
+	n, path = night(t, lab, map[Mode]int{None: 1})
+	if err := n.Run(context.Background()); !IsStop(err) || !strings.Contains(err.Error(), "needs hands") {
+		t.Fatalf("a Mac that needs hands once its job freed it: %v", err)
+	}
+	if es := readLedger(t, path); len(es) != 1 || !es[0].NeedsHands || es[0].Lab.NoHands {
+		t.Fatalf("a Mac that needs hands once its job freed it: %+v", es)
+	}
+}
