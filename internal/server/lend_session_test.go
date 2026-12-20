@@ -395,17 +395,19 @@ func TestLabLendCrashReconciliationAndWithdrawnRequest(t *testing.T) {
 
 func TestLabLendMigration19To20Upgrade(t *testing.T) {
 	// Verify v19 (original 11-col), v19 (14-col), AND v20 (a2147ddc without
-	// lend_enrolled) all upgrade cleanly to v21 without duplicate-column or
-	// missing-table errors.
+	// lend_enrolled) all upgrade cleanly to the latest without duplicate-column
+	// or missing-table errors. Each has the people table every labd.db has,
+	// which a later migration adds to.
+	const people = `CREATE TABLE people (account_id INTEGER PRIMARY KEY, handle TEXT NOT NULL); `
 	schemas := map[string]string{
-		"v19-orig-11col": `CREATE TABLE lend_grants (
+		"v19-orig-11col": people + `CREATE TABLE lend_grants (
 			token_hash TEXT PRIMARY KEY, challenge TEXT NOT NULL, pub_key TEXT NOT NULL,
 			machine_id TEXT NOT NULL, account_id INTEGER NOT NULL, handle TEXT NOT NULL,
 			replace_signin INTEGER NOT NULL DEFAULT 0, was_account_id INTEGER NOT NULL DEFAULT 0,
 			was_handle TEXT NOT NULL DEFAULT '', was_signed_at INTEGER NOT NULL DEFAULT 0,
 			expires INTEGER NOT NULL
 		); PRAGMA user_version = 19;`,
-		"v19-extended-14col": `CREATE TABLE lend_grants (
+		"v19-extended-14col": people + `CREATE TABLE lend_grants (
 			token_hash TEXT PRIMARY KEY, challenge TEXT NOT NULL, pub_key TEXT NOT NULL,
 			machine_id TEXT NOT NULL, account_id INTEGER NOT NULL, handle TEXT NOT NULL,
 			replace_signin INTEGER NOT NULL DEFAULT 0, was_account_id INTEGER NOT NULL DEFAULT 0,
@@ -413,7 +415,7 @@ func TestLabLendMigration19To20Upgrade(t *testing.T) {
 			expires INTEGER NOT NULL, device_id TEXT NOT NULL DEFAULT '',
 			device_key TEXT NOT NULL DEFAULT '', committed INTEGER NOT NULL DEFAULT 0
 		); PRAGMA user_version = 19;`,
-		"v20-without-lend-enrolled": `CREATE TABLE lend_grants (
+		"v20-without-lend-enrolled": people + `CREATE TABLE lend_grants (
 			token_hash TEXT PRIMARY KEY, challenge TEXT NOT NULL, pub_key TEXT NOT NULL,
 			machine_id TEXT NOT NULL, account_id INTEGER NOT NULL, handle TEXT NOT NULL,
 			replace_signin INTEGER NOT NULL DEFAULT 0, was_account_id INTEGER NOT NULL DEFAULT 0,
