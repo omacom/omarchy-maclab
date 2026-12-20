@@ -162,11 +162,15 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
 
     // Signs in as one of the stand-in's people, from the header's link on
     // the page back.
-    async function signIn(page: Page, who: { handle: string }, back = "/status?from=header") {
+    // atGitHub runs while the browser is at GitHub, before it comes back.
+    async function signIn(page: Page, who: { handle: string }, back = "/status?from=header", atGitHub = () => {}) {
       await page.goto(at(back));
       await page.locator("header").getByRole("link", { name: "Sign in", exact: true }).click();
       await page.getByRole("button", { name: "Sign in with GitHub" }).click();
-      await page.getByRole("link", { name: `Sign in as @${who.handle}` }).click();
+      const approve = page.getByRole("link", { name: `Sign in as @${who.handle}` });
+      await approve.waitFor();
+      atGitHub();
+      await approve.click();
       await page.waitForLoadState("load");
     }
 
@@ -214,9 +218,12 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       await page.goto(at("/status?from=header"));
       const link = page.locator("header").getByRole("link", { name: "Sign in", exact: true });
       expect(await link.getAttribute("href")).toBe(`${base}/sign-in?return=${encodeURIComponent("/status?from=header")}`);
+      // Marked, so that a page loaded anew would show.
+      await page.evaluate(() => Object.assign(window, { sameDocument: true }));
       await page.locator("header").getByRole("link", { name: "Omarchy Mac Lab" }).click();
       await page.waitForURL((url) => url.pathname === (base || "/"));
       await expect.poll(() => link.getAttribute("href")).toBe(`${base}/sign-in?return=${encodeURIComponent("/")}`);
+      expect(await page.evaluate(() => (window as { sameDocument?: boolean }).sameDocument)).toBe(true);
 
       await signIn(page, grace);
       const back = new URL(page.url());
@@ -354,18 +361,17 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       // Within a minute the poll has deleted the session of the browser that
       // made no request. That poll has just run: the next is 30 s away.
       await vi.waitFor(() => expect(sessionsOf(grace.account)).toEqual([]), { timeout: minute, interval: 250 });
-      const polled = Date.now();
-      expect(polled - ended).toBeLessThan(minute);
+      expect(Date.now() - ended).toBeLessThan(minute);
       await two.goto(at("/status"));
       expect(await header(two)).not.toMatch(/@grace/);
 
-      // Forgotten, and signing in again with no poll between: the sign-in
-      // brings the cut, and the old account is erased before the new one is
-      // made.
+      // Forgotten, and signing in again with no poll between: the old
+      // account is still in the store as the browser leaves GitHub, so the
+      // sign-in brings the cut, and the old account is erased before the new
+      // one is made.
       await asAdmin("forget", hedy.account);
       const back = await newBrowser();
-      await signIn(back, hedy);
-      expect(Date.now() - polled).toBeLessThan(25_000);
+      await signIn(back, hedy, undefined, () => expect(userOf(hedy.account)?.id).toBe(oldHedy?.id));
       expect(await header(back)).toMatch(/@hedy · Signed in, no role/);
       const newHedy = userOf(hedy.account);
       expect(newHedy?.id).not.toBe(oldHedy?.id);
