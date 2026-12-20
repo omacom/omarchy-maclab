@@ -1,0 +1,20 @@
+{
+  "Issues": false,
+  "Regressions": null,
+  "Reported": [
+    {
+      "Outcome": "fails",
+      "Title": "Doesn't work, but should",
+      "Gaps": null
+    }
+  ],
+  "Unclaimed": null,
+  "Missing": {
+    "Issues": false,
+    "Gaps": null
+  },
+  "Unverified": {
+    "Issues": false,
+    "Gaps": null
+  }
+}

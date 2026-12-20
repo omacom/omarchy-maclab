@@ -1,0 +1,113 @@
+{
+  "Mac": "m2-max",
+  "C": {
+    "ID": "j-1057",
+    "Before": "set-42",
+    "After": "set-43",
+    "Tier": "full",
+    "Bench": "geekbench",
+    "MacOS": true,
+    "Regressed": 0,
+    "Fixed": 1,
+    "Published": "",
+    "Hands": "",
+    "CanPublish": true,
+    "Waiting": false,
+    "Rows": [
+      {
+        "Name": "Geekbench CPU multi-core",
+        "Unit": "points",
+        "A": "11800",
+        "B": "12104",
+        "Delta": "+2.6%",
+        "Verdict": "better",
+        "Class": "job-ok",
+        "Tolerance": "\u00b12%",
+        "Note": "",
+        "MacOS": "12880",
+        "MacOSDelta": "-6.0%",
+        "MacOSVerdict": "worse",
+        "MacOSClass": "job-bad",
+        "MacOSNote": ""
+      },
+      {
+        "Name": "Boot",
+        "Unit": "s, lower is better",
+        "A": "12.8",
+        "B": "12.6",
+        "Delta": "-1.6%",
+        "Verdict": "no change",
+        "Class": "dim",
+        "Tolerance": "\u00b15%",
+        "Note": "within tolerance",
+        "MacOS": "-",
+        "MacOSDelta": "-",
+        "MacOSVerdict": "not compared",
+        "MacOSClass": "dim",
+        "MacOSNote": ""
+      }
+    ],
+    "Checks": [
+      {
+        "id": "power.suspend",
+        "a": "fail",
+        "b": "pass",
+        "change": "fixed",
+        "note": ""
+      }
+    ],
+    "Sides": [
+      {
+        "Side": "A",
+        "Set": "set-42",
+        "Boot": "booted",
+        "Kernel": "7.1.11-1-ARCH",
+        "BootIn": "13 s",
+        "GPUFirmware": "13.5",
+        "SIO": "-",
+        "Thunderbolt": "ok",
+        "FailedUnits": "none",
+        "OMT": "omarchy-m-test 0.2.0: 78 pass, 3 fail, 4 skipped",
+        "Error": "",
+        "Journal": "",
+        "Packages": [
+          {
+            "name": "linux-aurora",
+            "version": "7.1.11.aurora1-3",
+            "sha256": "0f3a\u2026"
+          }
+        ]
+      },
+      {
+        "Side": "B",
+        "Set": "set-43",
+        "Boot": "booted",
+        "Kernel": "7.1.12-2-ARCH",
+        "BootIn": "13 s",
+        "GPUFirmware": "13.5",
+        "SIO": "-",
+        "Thunderbolt": "ok",
+        "FailedUnits": "none",
+        "OMT": "omarchy-m-test 0.2.0: 79 pass, 2 fail, 4 skipped",
+        "Error": "",
+        "Journal": "",
+        "Packages": null
+      },
+      {
+        "Side": "macos",
+        "Set": "",
+        "Boot": "macOS",
+        "Kernel": "",
+        "BootIn": "",
+        "GPUFirmware": "-",
+        "SIO": "-",
+        "Thunderbolt": "-",
+        "FailedUnits": "none",
+        "OMT": "",
+        "Error": "",
+        "Journal": "",
+        "Packages": null
+      }
+    ]
+  }
+}
