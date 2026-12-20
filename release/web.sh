@@ -67,7 +67,7 @@ pnpm install --frozen-lockfile
 for b in web-next web; do
   LAB_WEB_BASE_PATH="$(web_base "$b")" pnpm --filter web build
   pnpm --filter ./web deploy --prod "$out/$b"
-  rm -rf "${out:?}/$b/.next/cache" "${out:?}/$b/node_modules/.modules.yaml" "${out:?}/$b/node_modules/.pnpm-workspace-state-v1.json"
+  rm -rf "${out:?}/$b/test" "${out:?}/$b/.next/cache" "${out:?}/$b/node_modules/.modules.yaml" "${out:?}/$b/node_modules/.pnpm-workspace-state-v1.json"
   find "$out/$b/node_modules" -type d -name .bin -prune -exec rm -rf {} +
 done
 web_links "$out"

@@ -1,0 +1,60 @@
+[
+  {
+    "name": "2026.12.1",
+    "state": "qualified",
+    "macs": [
+      {
+        "mac": "m1-pro",
+        "board": "j314s",
+        "configuration": "MacBook Pro (14-inch, 2021) \u00b7 M1 Pro",
+        "runs": 2,
+        "latest_run": "j1216-0412",
+        "latest_outcome": "pass",
+        "passed_run": "j1216-0412"
+      },
+      {
+        "mac": "m2-max",
+        "board": "j416c",
+        "configuration": "MacBook Pro (16-inch, 2023) \u00b7 M2 Max",
+        "runs": 1,
+        "latest_run": "j1217-1130",
+        "latest_outcome": "pass",
+        "passed_run": "j1217-1130"
+      },
+      {
+        "mac": "m4-max",
+        "board": "j616c",
+        "configuration": "MacBook Pro (16-inch, 2024) \u00b7 M4 Max",
+        "runs": 1,
+        "latest_run": "j1217-1402",
+        "latest_outcome": "pass",
+        "passed_run": "j1217-1402"
+      },
+      {
+        "mac": "m2-air",
+        "board": "j413",
+        "configuration": "MacBook Air (M2, 2022) \u00b7 M2",
+        "runs": 0
+      }
+    ]
+  },
+  {
+    "name": "2026.12.0-rc2",
+    "state": "no_verdict",
+    "macs": [
+      {
+        "mac": "m1-pro",
+        "board": "j314s",
+        "configuration": "MacBook Pro (14-inch, 2021) \u00b7 M1 Pro",
+        "runs": 1,
+        "latest_run": "j1209-0101",
+        "latest_outcome": "regression"
+      }
+    ]
+  },
+  {
+    "name": "2026.11.3",
+    "state": "revoked",
+    "macs": []
+  }
+]
