@@ -110,6 +110,18 @@ func (p *Published) ReportsJSON(filter *Filter, urlFor func(*Run) string, at tim
 	return JSON(export)
 }
 
+// ReportJSON is one report as its own page has it: as reports.json carries
+// it, with whether it is a Verified run and whether it is Hidden, which only
+// a Maintainer is shown.
+func (p *Published) ReportJSON(run *Run, url string) []byte {
+	entry := obj("id", run.PublicID, "url", url, "uploaded_at", iso8601(run.CreatedAt), "build", buildJSON(run), "report", run.doc).compact()
+	entry.put("mac_handle", orNull(run.Mac.Name()))
+	entry.put("mac_handle_state", run.Mac.State())
+	entry.put("verified", run.Verified)
+	entry.put("hidden", run.Hidden)
+	return JSON(entry)
+}
+
 // ReportsCSV is one row per published report the filter passes. With
 // confirmed only, the check counts leave out the answers given by a bare Enter.
 func (p *Published) ReportsCSV(filter *Filter, urlFor func(*Run) string) []byte {

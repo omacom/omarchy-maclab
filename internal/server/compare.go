@@ -47,7 +47,7 @@ const (
 func (s *Server) compareRoutes() []route {
 	return []route{
 		{"POST /api/compares", maintainers, s.hCompare},
-		{"POST /api/compares/{id}/done", maintainers, s.hCompareDone},
+		{"POST /api/compares/{id}/done", scoped, s.hCompareDone},
 		{"POST /api/compares/{id}/publish", maintainers, s.hComparePublish},
 	}
 }
@@ -798,8 +798,20 @@ type compareHandsDone struct {
 	Job   string `json:"job"`
 }
 
+// hCompareDone is Done for whoever may press it: a Maintainer, or the
+// Volunteer who lends the Mac. To anyone else a Compare is not found, as
+// on its page; a job nothing waits for says so, as it always did.
 func (s *Server) hCompareDone(w http.ResponseWriter, r *http.Request) {
-	if err := s.compareDone(r.PathValue("id"), leaser(r)); err != nil {
+	id, p := r.PathValue("id"), leaser(r)
+	j, err := s.store.job(id)
+	if err != nil {
+		j = &api.Job{ID: id}
+	}
+	if s.may(actorFor(p), s.dev(j.Spec.Device), toPressDone(j)) != nil {
+		httpErr(w, http.StatusNotFound, "no job %s", id)
+		return
+	}
+	if err := s.compareDone(id, p); err != nil {
 		httpErr(w, statusOf(err), "%v", err)
 		return
 	}

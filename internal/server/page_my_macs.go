@@ -44,19 +44,23 @@ type myMacsPage struct {
 type myMacs struct {
 	// Terms is the banner of changed terms; nil while the terms are the
 	// ones the person accepted.
-	Terms *changedTerms
+	Terms *changedTerms `json:"terms"`
 	// Leave is whether the person has leave to lend. Lends counts toward
 	// Cap, which is 0 for a Maintainer; AtCap leaves no room for another.
-	Leave      bool
-	Lends, Cap int
-	AtCap      bool
-	Cards      []macCard
+	Leave bool      `json:"leave"`
+	Lends int       `json:"lends"`
+	Cap   int       `json:"cap"`
+	AtCap bool      `json:"at_cap"`
+	Cards []macCard `json:"cards"`
 	// Left are the person's Macs whose enrollment ended, newest first.
-	Left []leftMac
+	Left []leftMac `json:"left"`
 }
 
 // changedTerms is the terms a Volunteer has not accepted yet.
-type changedTerms struct{ Date, SHA256 string }
+type changedTerms struct {
+	Date   string `json:"date"`
+	SHA256 string `json:"sha256"`
+}
 
 // changedTermsFor is the banner My Macs shows a Volunteer whose Macs wait
 // for the lab's changed terms, with Accept (terms.go); nil when none does.
@@ -69,65 +73,85 @@ func (s *Server) changedTermsFor(p Person) *changedTerms {
 }
 
 type macCard struct {
-	Name, Page    string
-	Configuration string
+	Name          string `json:"name"`
+	Page          string `json:"-"`
+	Configuration string `json:"configuration"`
 	// State is the Mac's state in plain words and Reason what the lab adds
 	// to it; Hands the steps of a Mac that Needs hands.
-	State, Reason string
-	Hands         *cardHands
+	State  string     `json:"state"`
+	Reason string     `json:"reason"`
+	Hands  *cardHands `json:"hands"`
 	// Schedule is the weekly window as the Mac holds it, Zone the Mac's own
 	// time zone and Window what holds now. Rules are the windows to remove
 	// on the card, and Pending the schedule set here that the Mac does not
 	// hold yet ("none" for no window).
-	Schedule, Zone, Window string
-	Rules                  []string
-	HasAlways              bool
-	Pending                string
-	Availability           *availabilityEditor
+	Schedule     string              `json:"schedule"`
+	Zone         string              `json:"zone"`
+	Window       string              `json:"window"`
+	Rules        []string            `json:"rules"`
+	HasAlways    bool                `json:"has_always"`
+	Pending      string              `json:"pending"`
+	Availability *availabilityEditor `json:"availability"`
 	// PausedHere and Limited are what the site took and can give back.
-	PausedHere, Limited bool
-	AccessLevel         string
-	Publishing          bool
-	Performance         bool
-	Eligible            bool
-	Topic               string
+	PausedHere  bool   `json:"paused_here"`
+	Limited     bool   `json:"limited"`
+	AccessLevel string `json:"access_level"`
+	Publishing  bool   `json:"publishing"`
+	Performance bool   `json:"performance"`
+	Eligible    bool   `json:"eligible"`
+	Topic       string `json:"topic"`
 	// TopicRefused is why labd refuses the Volunteer's own topic.
-	TopicRefused string
-	JobNotices   bool
+	TopicRefused string `json:"topic_refused"`
+	JobNotices   bool   `json:"job_notices"`
 	// Holder is who holds its Lease, HolderKind their kind, Until its end.
-	Holder, HolderKind, HolderClass, Until string
+	Holder      string `json:"holder"`
+	HolderKind  string `json:"holder_kind"`
+	HolderClass string `json:"holder_class"`
+	Until       string `json:"until"`
 	// Agent is the Mac's lab-agent; LabAgent the lab's when the Mac's is
 	// older, and UpdateLine what its Volunteer runs at the Mac then.
-	Agent, LabAgent, UpdateLine string
+	Agent      string `json:"agent"`
+	LabAgent   string `json:"lab_agent"`
+	UpdateLine string `json:"update_line"`
 	// AgentChange is the last change of lab-agent on the Mac and how it ended.
-	AgentChange string
+	AgentChange string `json:"agent_change"`
 	// MacOS is its macOS side in words; MacOSLine the runner's one-time
 	// line, on the answer to Set up macOS only.
-	MacOS     string
-	MacOSLine *macOSLine
+	MacOS     string     `json:"macos"`
+	MacOSLine *macOSLine `json:"-"`
 	// MacOSWait is until when its macOS run waits for its Volunteer at
 	// the Mac, "" when it waits for nobody.
-	MacOSWait           string
-	Jobs                []macJobRow
-	Reports             []cardReport
-	Record, Audit, Exec []recordShownLine
-	Commands            []cardCommand
-	LeaveSentence       string
+	MacOSWait     string            `json:"macos_wait"`
+	Jobs          []macJobRow       `json:"jobs"`
+	Reports       []cardReport      `json:"reports"`
+	Record        []recordShownLine `json:"record"`
+	Audit         []recordShownLine `json:"audit"`
+	Exec          []recordShownLine `json:"exec"`
+	Commands      []cardCommand     `json:"commands"`
+	LeaveSentence string            `json:"leave_sentence"`
 }
 
 type cardHands struct {
-	Title, Why, LastLog, Since string
-	Steps                      []string
+	Title   string   `json:"title"`
+	Why     string   `json:"why"`
+	LastLog string   `json:"last_log"`
+	Since   string   `json:"since"`
+	Steps   []string `json:"steps"`
 }
 
 // cardReport is a report the lab published from one of the Mac's jobs.
 type cardReport struct {
-	ID, Job, When string
-	Hidden        bool
+	ID     string `json:"id"`
+	Job    string `json:"job"`
+	When   string `json:"when"`
+	Hidden bool   `json:"hidden"`
 }
 
 // cardCommand is something only the Mac can give, as the command typed there.
-type cardCommand struct{ Line, What string }
+type cardCommand struct {
+	Line string `json:"line"`
+	What string `json:"what"`
+}
 
 // cardLines is one record on a card: its newest lines, where all of it is,
 // and what is said when it is empty.
@@ -142,10 +166,12 @@ func (c macCard) Lines(lines []recordShownLine, none string) cardLines {
 
 // leftMac is a Mac of the person's whose enrollment ended.
 type leftMac struct {
-	Name, When, Who string
+	Name string `json:"name"`
+	When string `json:"when"`
+	Who  string `json:"who"`
 	// Anchor is the place the link of a Notice opens, unless a Mac enrolled
 	// under the name since has it.
-	Anchor string
+	Anchor string `json:"-"`
 }
 
 // How many jobs and how many lines of each record a card shows; the rest is
@@ -404,6 +430,9 @@ func (s *Server) renderMyMacs(w http.ResponseWriter, r *http.Request, refused er
 // renderMyMacsWith is renderMyMacs with the macOS runner's lines just made,
 // by Mac, each shown on its card.
 func (s *Server) renderMyMacsWith(w http.ResponseWriter, r *http.Request, refused error, lines map[string]*macOSLine) {
+	if refused != nil && formRefused(w, r, statusOf(refused), refused.Error()) {
+		return
+	}
 	p := leaser(r)
 	if roles.MTeamUp.Allows(p.Role()) {
 		s.renderMacsWith(w, r, showMine, refused, lines)
@@ -496,4 +525,19 @@ func (s *Server) pDeleteMyReport(w http.ResponseWriter, r *http.Request) {
 		s.log.Printf("My Macs, %s: %v", r.URL.Path, err)
 	}
 	http.Redirect(w, r, s.basePath()+myMacsPath(p)+"#mac-"+d.Name, http.StatusSeeOther)
+}
+
+// hMyMacs is My Macs as JSON: the cards of the Macs the person lends, and
+// the Macs that left. Each card is what its page shows its Volunteer, its
+// macOS side and the wait of its macOS run among it.
+func (s *Server) hMyMacs(w http.ResponseWriter, r *http.Request) {
+	if !s.personAsks(w, r) {
+		return
+	}
+	mine, err := s.myMacsOf(leaser(r))
+	if err != nil {
+		s.pageFailed(w, err)
+		return
+	}
+	writeJSON(w, mine)
 }

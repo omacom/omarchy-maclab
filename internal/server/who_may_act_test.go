@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -167,6 +168,34 @@ func (c *wmCell) api(method, path string, body any) string {
 	w := httptest.NewRecorder()
 	c.l.h.ServeHTTP(w, r)
 	return c.said(w)
+}
+
+// json asks a JSON route as the lab's web does for the cell's caller: with
+// a Web pass, on the web's socket.
+func (c *wmCell) json(method, path string, body any) *httptest.ResponseRecorder {
+	c.l.t.Helper()
+	var sent []byte
+	if body != nil {
+		sent, _ = json.Marshal(body)
+	}
+	return c.l.withPass(c.l.passKey, c.who.id, method, strings.ReplaceAll(path, "{mac}", c.mac), string(sent))
+}
+
+func wmJSON(name, method, path string, body any) wmAct {
+	return wmAct{name: name, ask: func(c *wmCell) string { return c.said(c.json(method, path, body)) }}
+}
+
+// jsonLists is whether a JSON answer of the lab's web carries this.
+func (c *wmCell) jsonLists(path, what string) string {
+	c.l.t.Helper()
+	w := c.json("GET", path, nil)
+	switch {
+	case w.Code != 200:
+		return c.said(w)
+	case strings.Contains(strings.ReplaceAll(w.Body.String(), " ", ""), strings.ReplaceAll(what, "{mac}", c.mac)):
+		return "200 with it"
+	}
+	return "200 without it"
 }
 
 // form posts a form of the lab's own pages as the cell's caller.
@@ -457,6 +486,21 @@ var wmActs = []wmAct{
 	wmPage("the Mac leaving the lab", "/my-macs/{mac}/leave", nil),
 	wmPage("a report of the Mac's, deleted on My Macs", "/my-macs/{mac}/reports/r1/delete", nil),
 
+	// The same, as JSON for the lab's web.
+	wmJSON("a Pause, as JSON", "POST", "/api/my-macs/{mac}/pause", confirmBody{Confirm: true}),
+	wmJSON("the end of a Pause, as JSON", "POST", "/api/my-macs/{mac}/resume", nil),
+	wmJSON("a Limit, as JSON", "POST", "/api/my-macs/{mac}/limit", confirmBody{Confirm: true}),
+	wmJSON("the end of a Limit, as JSON", "POST", "/api/my-macs/{mac}/remove-limit", nil),
+	wmJSON("the Mac's Availability window on My Macs, as JSON", "POST", "/api/my-macs/{mac}/window", availabilityBody{Mode: "always"}),
+	wmJSON("the Mac's macOS set-up, as JSON", "POST", "/api/my-macs/{mac}/macos", nil),
+	wmJSON("the Mac leaving the lab, as JSON", "POST", "/api/my-macs/{mac}/leave", confirmBody{Confirm: true}),
+	wmJSON("a report of the Mac's, deleted on My Macs, as JSON", "POST", "/api/my-macs/{mac}/reports/r1/delete", confirmBody{Confirm: true}),
+	{name: "My Macs, as JSON", ask: func(c *wmCell) string { return c.jsonLists("/api/my-macs", `"name":"{mac}"`) }},
+	{name: "the Macs, as JSON", ask: func(c *wmCell) string { return c.jsonLists("/api/macs", `"name":"{mac}"`) }},
+	{name: "the end of another person's Lease on People, as JSON", ask: func(c *wmCell) string {
+		return c.said(c.json("POST", fmt.Sprintf("/api/people/%d/leases/{mac}/end", c.other.id), whyBody{Why: "the Mac is needed", Confirm: true}))
+	}},
+
 	// What is read.
 	{name: "the fleet", ask: func(c *wmCell) string { return c.lists("/api/devices", `"name":"`+c.mac+`"`) }},
 	{name: "the jobs", ask: func(c *wmCell) string {
@@ -642,11 +686,16 @@ type wmLab struct {
 	heard                                                *wmHeard
 	// set is a Package set the lab keeps: a kernel from the repository.
 	set string
+	// passKey signs the Web passes of the lab's web.
+	passKey ed25519.PrivateKey
 }
 
 func newWMLab(t *testing.T, heard *wmHeard) *wmLab {
 	t.Helper()
-	l := &wmLab{heard: heard, signInLab: pagesLab(t, func(c *Config) {
+	passKey, passKeys := newKey(t), filepath.Join(t.TempDir(), "web-pass.pub")
+	writeKeys(t, passKeys, passKey)
+	l := &wmLab{heard: heard, passKey: passKey, signInLab: pagesLab(t, func(c *Config) {
+		c.WebPassKeys = passKeys
 		c.MachineIDKey = testMachineIDKey()
 		c.MTeamBuilds = true
 		c.AgentBinary = filepath.Join(c.DataDir, "lab-agent")
