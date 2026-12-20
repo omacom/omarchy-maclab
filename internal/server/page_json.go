@@ -75,6 +75,10 @@ var pagesAsJSON = []pageAsJSONRow{
 	{"GET /boot", "GET /api/boot", team},
 	{"GET /releases", "GET /api/releases", team},
 	{"GET /macs/{name}", "GET /api/macs/{name}", macNamed},
+	{"GET /me", "GET /api/me/account", personal},
+	{"GET /terms", "GET /api/terms", anyone},
+	{"GET /lend", "GET /api/lend", anyone},
+	{"GET /lend/confirm", "GET /api/lend/confirm", personal},
 }
 
 // pageJSONRoutes are the routes of pagesAsJSON, and the Admin's window
