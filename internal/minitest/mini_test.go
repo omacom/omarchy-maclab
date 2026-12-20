@@ -405,16 +405,29 @@ func bundleWith(t *testing.T, k key, dir, tag string, healthy bool, more map[str
 		// every release from now on carries it.
 		{"lab-server/scripts/mini/auto-deploy", read(t, filepath.Join(repo(t), "scripts", "mini", "auto-deploy")), 0o755},
 	}
+	// A file of more takes the place of the one above by its name.
+	kept := files[:0]
+	for _, f := range files {
+		if _, ok := more[strings.TrimPrefix(f.name, "lab-server/")]; !ok {
+			kept = append(kept, f)
+		}
+	}
+	files = kept
 	names := make([]string, 0, len(more))
 	for name := range more {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
+		// What runs is executable, as in a build.
+		mode := int64(0o644)
+		if strings.HasPrefix(name, "scripts/") || strings.HasPrefix(name, "bin/") || strings.HasPrefix(name, "node/bin/") {
+			mode = 0o755
+		}
 		files = append(files, struct {
 			name, text string
 			mode       int64
-		}{"lab-server/" + name, more[name], 0o644})
+		}{"lab-server/" + name, more[name], mode})
 	}
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
