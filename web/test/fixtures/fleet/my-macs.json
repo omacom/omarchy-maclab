@@ -1,0 +1,69 @@
+{
+  "terms": null,
+  "leave": true,
+  "lends": 1,
+  "cap": 5,
+  "at_cap": false,
+  "left": null,
+  "cards": [
+    {
+      "name": "m2-air",
+      "configuration": "MacBook Air (M2, 2022) · 8 cores",
+      "state": "Leased",
+      "reason": "",
+      "hands": null,
+      "schedule": "mon-fri 19:00-07:00",
+      "zone": "Australia/Brisbane",
+      "window": "open until Mon 07:00 AEST",
+      "rules": [
+        "mon-fri 19:00-07:00"
+      ],
+      "has_always": false,
+      "pending": "",
+      "availability": null,
+      "paused_here": false,
+      "limited": false,
+      "access_level": "Full",
+      "publishing": true,
+      "performance": false,
+      "eligible": true,
+      "topic": "",
+      "topic_refused": "",
+      "job_notices": true,
+      "holder": "ravi",
+      "holder_kind": "M team",
+      "holder_class": "badge-team",
+      "until": "Sun 15:30 AEST",
+      "agent": "1.42.0",
+      "lab_agent": "",
+      "update_line": "",
+      "agent_change": "",
+      "macos": "Unattended",
+      "macos_wait": "",
+      "jobs": [
+        {
+          "id": "1043",
+          "what": "Boot 6.18.4-aurora7",
+          "by": "grace",
+          "state": "tests_failed",
+          "state_class": "badge-failed",
+          "when": "2026-12-20 11:00 AEST"
+        },
+        {
+          "id": "1041",
+          "what": "Known-good run",
+          "by": "",
+          "state": "pass",
+          "state_class": "badge-passed",
+          "when": "2026-12-20 10:10 AEST"
+        }
+      ],
+      "reports": [],
+      "record": [],
+      "audit": [],
+      "exec": [],
+      "commands": [],
+      "leave_sentence": "Leave: m2-air leaves the lab now"
+    }
+  ]
+}

@@ -917,6 +917,21 @@ func (s *Server) renderConfirmForSession(w http.ResponseWriter, r *http.Request,
 	return false
 }
 
+// What the Volunteer's browser and the Mac are told of a lend whose Join
+// command was cancelled after it was saved and before the Mac was told.
+const (
+	lendCancelledSentence  = "Lending was cancelled as it was confirmed: its Join command was cancelled before the Mac was told, and nothing was changed on the Mac."
+	lendCancelledForTheMac = "Lending was cancelled before this Mac was told: nothing was changed."
+)
+
+// afterLendTokenSaved, when set, runs once an approval's Join command is
+// saved and before its Mac is told; tests cancel the Join command there.
+var afterLendTokenSaved func()
+
+// beforeLendTold, when set, runs once an approval has found its Join command
+// still waiting and before it tells the Mac; tests cancel it there.
+var beforeLendTold func()
+
 func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 	if s.Preview() {
 		s.confirmAnswer(w, r, http.StatusForbidden, lendConfirmPage{Terms: s.termsText(), Preview: true, Refused: "Omarchy Mac Lab is not open yet and lends no Mac."})
@@ -1060,8 +1075,35 @@ func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 		s.pageFailed(w, err)
 		return
 	}
+	if afterLendTokenSaved != nil {
+		afterLendTokenSaved()
+	}
 	if cancelledHash != "" {
 		s.lendSessions.dropByTokenHash(cancelledHash)
+	}
+	// A cut (End all access, a Block) may have cancelled the Join command
+	// since it was saved. Its cancel drops lend sessions only under
+	// lendApproveMu (endJoinCommandsOf), so a Join command still waiting
+	// here is the one the Mac is told, and one gone is never told.
+	if waiting, err := s.store.joinCommandWaiting(hashSecret(token)); err != nil {
+		// Unread: the Mac is told nothing, and keeps waiting until its code
+		// runs out; the command, told to nobody, runs out in its hour.
+		s.lendApproveMu.Unlock()
+		s.forgetting.RUnlock()
+		s.pageFailed(w, err)
+		return
+	} else if !waiting {
+		if s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRefused, Message: lendCancelledForTheMac}, true) {
+			claimed = false
+		}
+		s.lendApproveMu.Unlock()
+		s.forgetting.RUnlock()
+		s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusConflict,
+			Data: lendConfirmPage{Terms: terms, Refused: lendCancelledSentence}})
+		return
+	}
+	if beforeLendTold != nil {
+		beforeLendTold()
 	}
 	ls.mu.Lock()
 	ls.tokenHash = hashSecret(token)

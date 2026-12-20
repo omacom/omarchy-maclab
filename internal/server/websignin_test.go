@@ -182,6 +182,18 @@ type namedTest struct {
 // asPeople sign their people in through the lab's web, who ask under Web
 // passes.
 var asPeople = []namedTest{
+	{"TestAJoinCommandCancelledBeforeTheMacIsToldIsNeverTold", TestAJoinCommandCancelledBeforeTheMacIsToldIsNeverTold},
+	{"TestACutAfterTheMacIsToldEndsItsLendSession", TestACutAfterTheMacIsToldEndsItsLendSession},
+	{"TestTheLineAMacIsToldEnrollsItWithNoCut", TestTheLineAMacIsToldEnrollsItWithNoCut},
+	{"TestACutAsTheMacIsToldEndsItsLendSessionAfterTheTelling", TestACutAsTheMacIsToldEndsItsLendSessionAfterTheTelling},
+	{"TestForgettingTheReplacedSignInEndsTheLendSessionThatReplacesIt", TestForgettingTheReplacedSignInEndsTheLendSessionThatReplacesIt},
+	{"TestALendIsNotSavedForTheNameOfAMacEnrolledMeanwhile", TestALendIsNotSavedForTheNameOfAMacEnrolledMeanwhile},
+	{"TestABuildsCancelAsksTwiceAsItsPageDoes", TestABuildsCancelAsksTwiceAsItsPageDoes},
+	{"TestAMacsJSONIsWhatItsPageShowsThePerson", TestAMacsJSONIsWhatItsPageShowsThePerson},
+	{"TestAPublicCompareShowsNoJournalLine", TestAPublicCompareShowsNoJournalLine},
+	{"TestEachPagesJSONAnswersWhomItsPageDoes", TestEachPagesJSONAnswersWhomItsPageDoes},
+	{"TestMeIsOneAnswerForATokenASessionAndAWebPass", TestMeIsOneAnswerForATokenASessionAndAWebPass},
+	{"TestMeTellsAdminFromMaintainer", TestMeTellsAdminFromMaintainer},
 	{"TestAPersonMakesUpToTenLabTokensEachShownOnce", TestAPersonMakesUpToTenLabTokensEachShownOnce},
 	{"TestALabTokenExpiresUnusedAndRenewMakesTheSameSecretWorkAgain", TestALabTokenExpiresUnusedAndRenewMakesTheSameSecretWorkAgain},
 	{"TestTheLastUseAddressIsReplacedAtTheNextUseAndGoneAtRevoke", TestTheLastUseAddressIsReplacedAtTheNextUseAndGoneAtRevoke},
@@ -288,12 +300,6 @@ var asPeople = []namedTest{
 	{"TestTheSiteOnlyTakesAwayAndUndoesOnlyWhatItTook", TestTheSiteOnlyTakesAwayAndUndoesOnlyWhatItTook},
 	{"TestTheStreamAsksMayBeforeItShowsAMacLive", TestTheStreamAsksMayBeforeItShowsAMacLive},
 	{"TestTheWebsOwnCallsAnswerOnlyItsOwnPassOnItsSocket", TestTheWebsOwnCallsAnswerOnlyItsOwnPassOnItsSocket},
-	{"TestABuildsCancelAsksTwiceAsItsPageDoes", TestABuildsCancelAsksTwiceAsItsPageDoes},
-	{"TestAMacsJSONIsWhatItsPageShowsThePerson", TestAMacsJSONIsWhatItsPageShowsThePerson},
-	{"TestAPublicCompareShowsNoJournalLine", TestAPublicCompareShowsNoJournalLine},
-	{"TestEachPagesJSONAnswersWhomItsPageDoes", TestEachPagesJSONAnswersWhomItsPageDoes},
-	{"TestMeIsOneAnswerForATokenASessionAndAWebPass", TestMeIsOneAnswerForATokenASessionAndAWebPass},
-	{"TestMeTellsAdminFromMaintainer", TestMeTellsAdminFromMaintainer},
 }
 
 // asTokens sign nobody in: their Join commands are made with a token, as lab
