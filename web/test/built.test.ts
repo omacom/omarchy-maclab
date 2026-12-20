@@ -324,6 +324,13 @@ describe("a build made to be served under /next", { timeout: minute }, () => {
     expectEveryScriptToCarryTheNonce(built);
   });
 
+  test("keeps the base path when the docs page decides it is missing", async () => {
+    const answer = await get(socket, "/next/docs/%73earch");
+    expect(answer.status).toBe(404);
+    const shown = new JSDOM(answer.text).window.document;
+    expect(shown.querySelector("main a")?.getAttribute("href")).toBe("/next/docs");
+  });
+
   test("serves nothing at the root", async () => {
     expect((await get(socket, "/")).status).toBe(404);
     const [stylesheet = ""] = (await fetched(socket, await get(socket, "/next"))).stylesheets;
@@ -600,10 +607,45 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     expect(built.text).toContain("Not found");
   });
 
+  // The encoded name misses the literal search route. Like an unknown
+  // report or job, it needs a complete document even without scripts.
+  test.each([
+    ["/results/reports/missing", "lab.test", "The lab has no page at this address.", "Lab"],
+    ["/jobs/999999", "lab.test", "The lab has no page at this address.", "Lab"],
+    ["/%73earch", "docs.omarchy-mac.org", "The docs have no page at this address.", "Docs"],
+    ["/docs/%73earch", "lab.test", "The docs have no page at this address.", "Docs"],
+  ])("draws a 404 decided by the page at %s", async (path, host, words, site) => {
+    const own = socketDir();
+    onTestFinished(() => rmSync(own, { recursive: true, force: true }));
+    const at = join(own, "web.sock");
+    const played = forTest(run(["server.mjs", "--socket", at], { LAB_WEB_FIXTURES: "1", LAB_WEB_FIXTURE_VIEWER: "maintainer" }));
+    await played.listening;
+    const answer = await get(at, path, host);
+    expect(answer.status).toBe(404);
+    expectEveryScriptToCarryTheNonce(answer);
+    const shown = new JSDOM(answer.text.replace(/<script\b[^]*?<\/script>/g, "")).window.document;
+    expect(shown.title).toBe(`Not found · Omarchy Mac ${site}`);
+    expect(shown.documentElement.id).not.toBe("__next_error__");
+    expect(shown.querySelector("h1")?.textContent).toBe("Not found");
+    expect(shown.querySelector("main")?.textContent).toContain(words);
+  });
+
+  test("asks a signed-out viewer to sign in even for a missing job", async () => {
+    const own = socketDir();
+    onTestFinished(() => rmSync(own, { recursive: true, force: true }));
+    const at = join(own, "web.sock");
+    const played = forTest(run(["server.mjs", "--socket", at], { LAB_WEB_FIXTURES: "1" }));
+    await played.listening;
+    const answer = await get(at, "/jobs/999999");
+    expect(answer.status).toBe(200);
+    expectEveryScriptToCarryTheNonce(answer);
+    const shown = new JSDOM(answer.text.replace(/<script\b[^]*?<\/script>/g, "")).window.document;
+    // The stream also carries the busy job loading screen.
+    expect(shown.querySelector("main:not([aria-busy]) h1")?.textContent).toBe("Sign in to see this page");
+    expect(shown.querySelector("main a")?.getAttribute("href")).toBe("/sign-in");
+  });
+
   test("draws its not-found page on the server for every page that is not found", async () => {
-    // A notFound() thrown while a page renders would leave an empty document
-    // for scripts to fill in (lib/not-found.ts): what a reader sees without
-    // them is the designed page, under the policy and in the app's language.
     for (const path of [...fixturePages, "/me", "/lend", "/results", "/no-such-page", "/_global-error", "/docs/no-such", "/docs/kernels/nope"]) {
       const answer = await get(socket, path);
       expect(answer.status, path).toBe(404);
