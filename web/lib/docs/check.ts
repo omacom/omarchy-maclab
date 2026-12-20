@@ -376,37 +376,52 @@ function checkCharts(article: Article, say: Say): unknown[] {
 
 // A <lab-code> block is one command: its copy button copies the whole block,
 // so a block of several would run them all at one paste, the second whether
-// or not the first did what it should. A command may go on over several
-// lines, each but the last ending in a backslash, and may pipe into another
-// (`|`); a new line, `;`, `&&` or `||` outside quotes starts another command.
-// Output, or anything else not to be run, is shown in <pre><code>, which has
-// no copy button.
+// or not the first did what it should. The rule is kept simpler and stricter
+// than a shell: a command may go on over several lines, each but the last
+// ending in a backslash, and may pipe into another (`|`); a new line, `;`,
+// `&&` or `||` outside quotes starts another command; a continued line may
+// not end in `&`, `|` or `;` before its backslash; and a block holds no `#`
+// comment. Output, or anything else not to be run, is shown in <pre><code>,
+// which has no copy button.
 function checkCommands(tree: Root, say: Say) {
   walk(tree, (node) => {
     if (node.type !== "element" || node.tagName !== "lab-code") return;
-    const count = commandCount(textOf(node));
-    if (count !== 1) {
-      say(
-        count === 0
-          ? "a <lab-code> block holds no command"
-          : `a <lab-code> block holds ${count} commands, and its copy button copies them all: give each its own block, or show output in <pre><code>`,
-        node.position?.start.line,
-      );
-    }
+    const problem = commandProblem(textOf(node));
+    if (problem) say(problem, node.position?.start.line);
   });
 }
 
-// The commands a block's text holds, read as a shell reads them: a
-// backslash and the new line after it are taken out first, joining two
-// lines; then a backslash outside single quotes takes the next character as
-// it is, quotes hold separators and new lines, and a # that starts a word
-// comments out the rest of its line.
-export function commandCount(block: string): number {
-  const text = joinLines(block);
+// What is wrong with a <lab-code> block's text, or undefined.
+export function commandProblem(text: string): string | undefined {
+  const read = readCommands(text);
+  if (read.comment) return "a <lab-code> block holds a # comment: explain it outside the block";
+  if (read.danglingContinuation) return "a <lab-code> line ends in &, | or ; before its backslash: the copied command would not be what it shows";
+  if (read.count === 0) return "a <lab-code> block holds no command";
+  if (read.count > 1) {
+    return `a <lab-code> block holds ${read.count} commands, and its copy button copies them all: give each its own block, or show output in <pre><code>`;
+  }
+  return undefined;
+}
+
+// The commands a block's text holds, read as below.
+export function commandCount(text: string): number {
+  return readCommands(text).count;
+}
+
+// A block's text read as a shell would, near enough for the rule: a
+// backslash that ends a line joins it to the next; outside single quotes a
+// backslash takes the next character as it is; single quotes hold
+// everything, double quotes everything but a backslash's escape (an
+// apostrophe within them is a letter); and a # that starts a word outside
+// quotes is a comment.
+function readCommands(text: string) {
   let count = 0;
+  let comment = false;
+  let danglingContinuation = false;
   let words = false; // the command being read has a word yet
   let quote = ""; // ' or ", while inside one
   let wordStart = true;
+  let last = ""; // the last character outside quotes that is not a space
   const end = () => {
     if (words) count += 1;
     words = false;
@@ -418,10 +433,17 @@ export function commandCount(block: string): number {
       if (c === "'") quote = "";
       continue;
     }
+    if (c === "\\" && text[at + 1] === "\n") {
+      // A line continued: the two characters go, as a shell takes them out.
+      if (!quote && /[&|;]/.test(last)) danglingContinuation = true;
+      at += 1;
+      continue;
+    }
     if (c === "\\") {
       at += 1; // the next character, whatever it is, is taken as it is
       words = true;
       wordStart = false;
+      last = "x";
       continue;
     }
     if (quote === '"') {
@@ -432,48 +454,30 @@ export function commandCount(block: string): number {
       quote = c;
       words = true;
       wordStart = false;
+      last = c;
     } else if (c === "#" && wordStart) {
+      comment = true;
       while (at + 1 < text.length && text[at + 1] !== "\n") at += 1;
     } else if (c === "\n" || c === ";") {
       end();
+      last = c;
     } else if ((c === "&" || c === "|") && text[at + 1] === c) {
       at += 1;
       end();
+      last = c;
     } else if (c === "|") {
       wordStart = true; // a pipe goes on into the next command of the same line
+      last = c;
     } else if (/\s/.test(c)) {
       wordStart = true;
     } else {
       words = true;
       wordStart = false;
+      last = c;
     }
   }
   end();
-  return count;
-}
-
-// The text with each line continuation taken out, as a shell does before it
-// reads words: a backslash, not itself escaped and outside single quotes,
-// that is the last character of its line, with that line's end.
-function joinLines(text: string): string {
-  let out = "";
-  let single = false;
-  for (let at = 0; at < text.length; at++) {
-    const c = text[at];
-    if (single) {
-      if (c === "'") single = false;
-      out += c;
-    } else if (c === "\\" && text[at + 1] === "\n") {
-      at += 1;
-    } else if (c === "\\") {
-      out += c + (text[at + 1] ?? "");
-      at += 1;
-    } else {
-      if (c === "'") single = true;
-      out += c;
-    }
-  }
-  return out;
+  return { count, comment, danglingContinuation };
 }
 
 function textOf(node: Element): string {
