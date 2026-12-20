@@ -7,24 +7,21 @@ import { ArticleBody } from "@/components/docs/article-body";
 import { Contents } from "@/components/docs/contents";
 import { DocsShell } from "@/components/docs/shell";
 import { lastChanged, pageFile, readPage } from "@/lib/docs/folder";
-import { find, type NavPage } from "@/lib/docs/nav";
+import { docsAt, type NavPage } from "@/lib/docs/nav";
 import { docsForRequest, docsRequest } from "@/lib/docs/request";
 
 // A docs page, or the docs' front page: index.html if there is one, else the
 // list of the pages.
 const pageFor = cache(async (slug: string[]) => {
   const [{ base }, docs] = await Promise.all([docsRequest(), docsForRequest()]);
-  if (slug.length === 0) {
+  const at = docsAt(docs.nav, slug);
+  if (!at) notFound();
+  if (at.kind === "front") {
     const article = docs.home ? await readPage(docs.folder, undefined, base) : undefined;
     return { base, docs, article, found: undefined };
   }
-  if (slug.length === 1) {
-    const section = docs.nav.sections.find((entry) => entry.folder === slug[0]);
-    if (section) redirect(`${base}/${section.folder}/${section.pages[0].page}`);
-    notFound();
-  }
-  const found = slug.length === 2 ? find(docs.nav, slug[0], slug[1]) : undefined;
-  if (!found) notFound();
+  if (at.kind === "section") redirect(`${base}/${at.section.folder}/${at.section.pages[0].page}`);
+  const { found } = at;
   const article = await readPage(docs.folder, { section: found.page.section, page: found.page.page }, base);
   if (!article) notFound();
   return { base, docs, article, found };

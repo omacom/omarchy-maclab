@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -1217,6 +1218,25 @@ var webRoutes = []webRoute{
 	{route: "POST /api/people/{id}/leases/{mac}/end", area: inPeople, says: "End the Lease the person holds on the Mac, saying why if one wishes. It asks twice.", takes: whyBody{}, gives: oneOf{formAsked{}, formDone{}}},
 	{route: "POST /api/people/{id}/enrollments/{mac}/end", area: inPeople, says: "End the enrollment of a Mac the person lends. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
 
+	{route: "GET /api/me/account", area: inAccount, says: "The viewer's own account as their page shows it: their kind and what it lets them do, the changed terms their Macs wait for, their Lab tokens (never a secret), the periods a new one may have, the sentence of End all access, the Macs signed in as them and their request to be forgotten. Browser sessions are the web's own.", gives: mePage{}},
+	{route: "POST /api/me/tokens", area: inAccount, says: "Make a Lab token: a name of one line up to 64 characters without a double quote, and a period of 30, 90 or 365 days unused, or never (90 for none); up to 10 a person. Its secret is in this answer and nowhere else. It is made only while the session that asks still counts and its person is not Blocked, in the one transaction: otherwise nothing is made and the answer is the Web pass's refusal.", takes: tokenBody{}, gives: tokenMade{}},
+	{route: "POST /api/me/tokens/{token}/renew", area: inAccount, says: "Renew one's expired Lab token for its period from now: the same secret works again. One not expired stays as it is. It is renewed only while the session that asks still counts and its person is not Blocked, in the one transaction.", gives: formDone{}},
+	{route: "POST /api/me/tokens/{token}/revoke", area: inAccount, says: "Revoke one's Lab token: it stops on its next request, and its open streams end. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "POST /api/me/macs/{signin}/sign-out", area: inAccount, says: "Sign a Mac signed in as oneself out: its runs are Community runs from then on. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "POST /api/me/sign-out-everywhere", area: inAccount, says: "Sign out everywhere: every session of the person's, this one too, is cut, and the web is told of it in its cuts. Lab tokens go on working. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "POST /api/me/end-all-access", area: inAccount, says: "End all access for oneself: every session, Lab token, unused Join command and Lease of the person's ends, and the web is told of the cut. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "POST /api/me/forget", area: inAccount, says: "Ask to be forgotten: a Maintainer erases what the lab keeps of the person within 30 days. Asked before, it is refused (409) with the day. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+
+	{route: "GET /api/terms", area: inLending, says: "The Volunteer's terms as shipped: their text, their one line, their date and the sha256 of the text.", gives: termsShown{}, relay: true},
+	{route: "GET /api/lend", area: inLending, says: "Lend a Mac as its page shows the viewer: the terms and the install line; signed in, leave to lend and the cap, or the Request to lend that waits or was declined, and the models to ask for.", query: []string{"model"}, gives: lendPage{}},
+	{route: "POST /api/lend/request", area: inLending, says: "Send a Request to lend, for a model of the list, with a note and a contact if one wishes.", takes: lendRequestBody{}, gives: formDone{}},
+	{route: "POST /api/lend/request/withdraw", area: inLending, says: "Withdraw one's waiting Request to lend. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "GET /api/lend/confirm", area: inLending, says: "The confirmation of lending a Mac before a code is typed: the terms, and whether the lab is in Preview and lends no Mac.", gives: lendConfirmOpened{}},
+	{route: "POST /api/lend/confirm", area: inLending, says: "Open the code `lab lend` shows: the Mac to confirm, with the name the lab suggests and the account it is signed in as now when that is another's; or, for a person without leave to lend, their Request to lend (the waiting `lab lend` is told so). Refused with why: at the cap, asked to be forgotten, the Mac's key another Mac's, or a code unknown (422; wrong codes are limited, 429).", takes: lendCodeBody{}, gives: oneOf{lendToConfirm{}, lendAskFirst{}}},
+	{route: "POST /api/lend/confirm/approve", area: inLending, says: "Approve lending the Mac a code opened, under a name, accepting the terms by their sha256: its Join command goes to the waiting `lab lend`, stored only while the session that asks still counts. A Mac signed in as another person is replaced only when the approval names that same sign-in.", takes: lendApproveBody{}, gives: lendConfirmDone{}},
+	{route: "POST /api/lend/confirm/cancel", area: inLending, says: "Cancel lending the Mac a code opened: nothing changes, and the waiting `lab lend` is told.", takes: lendCodeBody{}, gives: lendConfirmDone{}},
+	{route: "POST /api/my-macs/accept-terms", area: inLending, says: "Accept the lab's changed terms for all of one's Macs that wait for them: each one's row keeps the sha256 of the text and the time, its record says so, and each takes from the lab again. Refused (409) when none waits.", gives: formDone{}},
+
 	{route: "GET /api/status", area: inStatus, says: "The lab's parts as labd last saw them, and when it looked: empty until it has looked once.", gives: Status{}},
 
 	{route: "POST /api/web/sign-in", area: inWeb, says: "Tell labd who signed in, before the session is made: labd makes the person or updates their handle and when they were last seen. A Blocked account is refused with the Blocked sentence (403). The answer carries the person's cuts not acknowledged yet, which are applied before the session is made.", takes: webSignIn{}, gives: webSignedIn{}},
@@ -1501,6 +1521,9 @@ func (s *Server) hEnrollToken(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.store.addJoinCommandAsked(hashSecret(tok), req, by, s.askerOf(r), now, exp); errors.Is(err, errNameHeld) {
 		httpErr(w, 409, "a Join command for a Mac called %s is waiting already: names are unique", req.Name)
 		return
+	} else if errors.Is(err, errMacNamed) {
+		httpErr(w, 409, "device %s already enrolled", req.Name)
+		return
 	} else if errors.Is(err, errAskerCut) {
 		if si := signedInOf(r); si != nil && si.web != nil {
 			s.answerPassCut(w, r, si, passSessionEnded)
@@ -1544,6 +1567,10 @@ func (s *Server) hRevokeEnrollTokens(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]any{"name": name, "revoked": n})
 }
+
+// afterLendActivated, when set, runs once a lend's Join command is activated
+// and before its Mac is signed in; tests change the sign-in and cut there.
+var afterLendActivated func()
 
 // hVolunteerGone answers the two routes of the retired ./volunteer.
 func (s *Server) hVolunteerGone(w http.ResponseWriter, r *http.Request) {
@@ -1606,9 +1633,29 @@ func (s *Server) hJoinAgent(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "lab-agent", st.ModTime(), f)
 }
 
-func (s *Server) tokenValid(hash string) bool {
+func (s *Server) tokenValid(hash string) (bool, error) {
 	_, err := s.store.token(hash, s.now())
-	return err == nil
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// boundTo binds the token to the Mac whose activation key hashes to keyHash
+// and says whether it is that Mac's; if not, it has answered: a token gone
+// meanwhile as unknown, another Mac's as such, and the lab's own failure as
+// one.
+func (s *Server) boundTo(w http.ResponseWriter, r *http.Request, name, tokHash, keyHash string) bool {
+	mine, err := s.store.bindToken(tokHash, keyHash)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		s.refusedToken(w, r, 403, tokenRefused)
+	case err != nil:
+		s.refusedEnrollment(w, name, err)
+	case !mine:
+		s.refusedToken(w, r, 403, tokenOtherMacs)
+	}
+	return err == nil && mine
 }
 
 // refusedToken answers a request whose enrollment token labd does not
@@ -1622,6 +1669,9 @@ func (s *Server) refusedToken(w http.ResponseWriter, r *http.Request, code int, 
 	}
 	httpErr(w, code, "%s", why)
 }
+
+// enrollFailed answers an enrollment the lab failed on its side.
+const enrollFailed = "The lab couldn't enroll %s: it failed on its side, not this Mac's. Run lab lend (or the Join command) again; if it fails again, tell a Maintainer."
 
 const (
 	tokenRefused   = "enrollment token unknown, used or expired"
@@ -1648,8 +1698,11 @@ func (s *Server) hEnroll(w http.ResponseWriter, r *http.Request) {
 	}
 	tokHash := hashSecret(req.Token)
 	t, err := s.store.tokenState(tokHash, s.now())
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		s.refusedToken(w, r, 403, tokenRefused)
+		return
+	} else if err != nil {
+		s.refusedEnrollment(w, "a Mac", err)
 		return
 	}
 	if _, sum := s.terms(); req.TermsSHA256 != sum {
@@ -1682,8 +1735,7 @@ func (s *Server) hEnroll(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		keyHash = "none-" + randHex(16)
-	} else if mine, err := s.store.bindToken(tokHash, keyHash); err != nil || !mine {
-		s.refusedToken(w, r, 403, tokenOtherMacs)
+	} else if !s.boundTo(w, r, t.Name, tokHash, keyHash) {
 		return
 	}
 	// Hold forgetting.RLock -> handleChangeMu (never s.mu across SQLite or
@@ -1737,11 +1789,16 @@ func (s *Server) hEnroll(w http.ResponseWriter, r *http.Request) {
 	var macHandle *reports.MacHandle
 	var replacedHandle string
 	if grant != nil {
+		if afterLendActivated != nil {
+			afterLendActivated()
+		}
 		var serr error
 		macHandle, replacedHandle, serr = s.commitLendSignIn(d.ID, deviceKey, grant, machineID)
 		if serr != nil {
-			if rbErr := s.store.rollbackActivation(tokHash, keyHash, d.ID); rbErr != nil {
+			if spent, rbErr := s.store.rollbackActivation(tokHash, keyHash, d.ID); rbErr != nil {
 				s.log.Printf("enrolling %s: rollback activation after sign-in error (%v): %v", d.Name, serr, rbErr)
+			} else if spent {
+				s.lendTokensGone([]string{tokHash})
 			}
 			s.refusedEnrollment(w, d.Name, serr)
 			return
@@ -1780,8 +1837,10 @@ func (s *Server) hEnroll(w http.ResponseWriter, r *http.Request) {
 func (s *Server) refusedEnrollment(w http.ResponseWriter, name string, err error) {
 	var no *refusal
 	if !errors.As(err, &no) {
+		// The lab's own failure: nothing the person does about it but try
+		// again.
 		s.log.Printf("enrolling %s: %v", name, err)
-		no = &refusal{http.StatusConflict, fmt.Sprintf("Name taken: a Mac called %s is in the lab already. Choose another name.", name)}
+		no = &refusal{http.StatusInternalServerError, fmt.Sprintf(enrollFailed, name)}
 	}
 	s.log.Printf("refused to enroll %s: %s", name, no.msg)
 	httpErr(w, no.code, "%s", no.msg)
@@ -1803,7 +1862,11 @@ func (s *Server) enrollAgain(w http.ResponseWriter, r *http.Request, t *api.Enro
 			return
 		}
 		grant, err := s.store.lendGrant(tokHash, s.now())
-		if err != nil || grant == nil {
+		if err != nil {
+			s.refusedEnrollment(w, t.Name, err)
+			return
+		}
+		if grant == nil {
 			s.refusedToken(w, r, 403, tokenRefused)
 			return
 		}
@@ -1820,15 +1883,26 @@ func (s *Server) enrollAgain(w http.ResponseWriter, r *http.Request, t *api.Enro
 	}
 	v.mu.Lock()
 	ok := !v.forgotten && v.d.BootID == "" && v.enrolledWith == tokHash
+	var saveErr error
 	if ok {
+		// The new secret is the Mac's only once it is saved: one a restart
+		// would lose is never handed out.
+		had := v.secretHash
 		v.secretHash = hashSecret(secret)
-		v.grants, v.fetchGrant = nil, nil
-		v.saveLocked()
+		if saveErr = v.storeLocked(); saveErr != nil {
+			v.secretHash = had
+		} else {
+			v.grants, v.fetchGrant = nil, nil
+		}
 	}
 	d := v.d
 	v.mu.Unlock()
 	if !ok {
 		s.refusedToken(w, r, 403, tokenRefused)
+		return
+	}
+	if saveErr != nil {
+		s.refusedEnrollment(w, t.Name, saveErr)
 		return
 	}
 	s.log.Printf("enrolled %s again with its own activation, before its first check-in", t.Name)
@@ -1899,7 +1973,12 @@ func (s *Server) hCheckin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := agentDev(r)
-	v.heartbeat(ci)
+	if !v.heartbeat(ci) {
+		// Its enrollment is ending: the agent keeps what it sent and tries
+		// again, so nothing is lost if the ending fails.
+		httpErr(w, http.StatusServiceUnavailable, "this Mac's enrollment is ending; try again")
+		return
+	}
 	// Long poll: hold the check-in until there is a command for this boot.
 	hold, _ := strconv.Atoi(r.URL.Query().Get("wait_ms"))
 	wait := min(time.Duration(hold)*time.Millisecond, s.cfg.Interval)
@@ -2790,7 +2869,9 @@ func (s *Server) hJob(w http.ResponseWriter, r *http.Request) {
 // hWait holds until the job is done, the job has more events than the
 // caller says it has seen (?events=), or the time asked for passes (?timeout=,
 // in seconds): 50 s at most, so the caller asks again. A waiter that is cut
-// leaves its job as it is.
+// leaves its job as it is. A done job is answered once labd is through
+// with it, as the caller then leases or reads the Mac: the job is done
+// before the step that takes the Mac out of Busy or Recovering.
 func (s *Server) hWait(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	deadline := s.now().Add(waitFor(r, "timeout", maxWait))
@@ -2808,7 +2889,7 @@ func (s *Server) hWait(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		left := deadline.Sub(s.now())
-		if j.State == api.JobDone || (seen >= 0 && len(j.Events) > seen) || left <= 0 {
+		if done := j.State == api.JobDone; done && s.freedOf(j) || !done && seen >= 0 && len(j.Events) > seen || left <= 0 {
 			writeJSON(w, s.withReport(j))
 			return
 		}
@@ -2818,6 +2899,16 @@ func (s *Server) hWait(w http.ResponseWriter, r *http.Request) {
 		case <-s.clock().After(min(500*time.Millisecond, left)):
 		}
 	}
+}
+
+// freedOf is whether labd is through with done job j: its run, the step
+// that frees its Mac included, has ended. The device loop holds a job's
+// cancel from before it runs until then.
+func (s *Server) freedOf(j *api.Job) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, running := s.cancels[j.ID]
+	return !running
 }
 
 // publishedReport is where a job's report was published.

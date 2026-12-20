@@ -85,6 +85,35 @@ type (
 		From string   `json:"from,omitempty"`
 		To   string   `json:"to,omitempty"`
 	}
+	// tokenBody names a Lab token to make, and its period: 30, 90 or 365
+	// days unused, or never; 90 for none.
+	tokenBody struct {
+		Name   string `json:"name"`
+		Period string `json:"period,omitempty"`
+	}
+	// lendRequestBody is a Request to lend: the Mac's model as the list of
+	// models names it, a note and how to reach the person.
+	lendRequestBody struct {
+		Model   string `json:"model"`
+		Note    string `json:"note,omitempty"`
+		Contact string `json:"contact,omitempty"`
+	}
+	// lendCodeBody is the code `lab lend` shows.
+	lendCodeBody struct {
+		Code string `json:"code"`
+	}
+	// lendApproveBody approves lending the Mac a code opened, under a name:
+	// accept_terms is the sha256 of the terms accepted. A Mac signed in as
+	// another person is replaced only with replace_signin "yes" and the
+	// account and time of that same sign-in, as the code's answer gave them.
+	lendApproveBody struct {
+		Code             string `json:"code"`
+		Name             string `json:"name,omitempty"`
+		AcceptTerms      string `json:"accept_terms"`
+		ReplaceSignIn    string `json:"replace_signin,omitempty"`
+		ReplaceAccountID int    `json:"replace_account_id,omitempty"`
+		ReplaceSignedAt  int    `json:"replace_signed_at,omitempty"`
+	}
 )
 
 type formJSONKey struct{}
@@ -221,8 +250,9 @@ func formRefused(w http.ResponseWriter, r *http.Request, status int, refused str
 }
 
 // jsonRoutes are the JSON routes of what only a page gives today: People,
-// a Volunteer's own Macs, the Maintainers' actions on reports, Macs by Chip
-// and Status. A form's route is its page's address under /api.
+// a Volunteer's own Macs, the Maintainers' actions on reports, Macs by Chip,
+// Status, a person's own account, lending a Mac and changed terms. A form's
+// route is its page's address under /api.
 func (s *Server) jsonRoutes() []route {
 	form := func(page string, reach reach, body any) route {
 		method, path, _ := strings.Cut(page, " ")
@@ -265,5 +295,20 @@ func (s *Server) jsonRoutes() []route {
 		form("POST /reports/{id}/hide", maintainers, nil),
 		form("POST /reports/{id}/show", maintainers, nil),
 		form("POST /reports/{id}/delete", maintainers, nil),
+
+		form("POST /me/tokens", personal, tokenBody{}),
+		form("POST /me/tokens/{token}/renew", personal, nil),
+		form("POST /me/tokens/{token}/revoke", personal, nil),
+		form("POST /me/macs/{signin}/sign-out", personal, nil),
+		form("POST /me/sign-out-everywhere", personal, nil),
+		form("POST /me/end-all-access", personal, nil),
+		form("POST /me/forget", personal, nil),
+
+		form("POST /lend/request", personal, lendRequestBody{}),
+		form("POST /lend/request/withdraw", personal, nil),
+		form("POST /lend/confirm", personal, lendCodeBody{}),
+		form("POST /lend/confirm/approve", personal, lendApproveBody{}),
+		form("POST /lend/confirm/cancel", personal, lendCodeBody{}),
+		form("POST /my-macs/accept-terms", personal, nil),
 	}
 }

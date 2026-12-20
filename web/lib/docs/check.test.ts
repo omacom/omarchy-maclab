@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { checkDocs, privateData } from "./check";
+import { checkDocs, commandCount, commandProblem, privateData } from "./check";
 
 // A repository with docs pages in docs/site, as a pull request has them.
 let repository: string;
@@ -45,7 +45,7 @@ const good = {
     ' <a href="/kernels">the kernels</a>, <a href="/">the docs</a>, <a href="#before-you-start">above</a>,',
     ' <a href="../../spec/spec.md#the-spec">the spec</a> and <a href="https://github.com/omacom/omarchy-maclab/commit/7e4c6c28a3f1e0b2d4c6e8f0a1b3c5d7e9f1a2b4">the commit</a>.</p>',
     "<lab-callout kind=note><p>Clone with git@github.com:omacom/omarchy-maclab.git.</p></lab-callout>",
-    '<lab-code prompt="$">pnpm docs # http://127.0.0.1:3000/docs</lab-code>',
+    '<lab-code prompt="$">pnpm docs</lab-code><p>Then open http://127.0.0.1:3000/docs.</p>',
     `<lab-chart>${chart}</lab-chart>`,
     "<ul><li>user@1000.service<li>3440x1440@59.97<li>ssh into the Mac, as <code>ssh omarchy</code></ul>",
     "<table><tr><th>Mac<td>m2-max</table>",
@@ -144,10 +144,65 @@ test.each<[string, Record<string, string>, RegExp]>([
   // Charts.
   ["a chart the schema refuses", { "docs/site/kernels/default-kernel.html": `<h1>x</h1><lab-chart>${chart.replace('"line"', '"pie"')}</lab-chart>` }, /default-kernel\.html: chart 1 is not a chart: type/],
   ["a chart that is not JSON", { "docs/site/kernels/default-kernel.html": "<h1>x</h1><lab-chart>{type: line}</lab-chart>" }, /chart 1 is not JSON/],
+  // Commands: one to a copyable block.
+  ["two commands in one copyable block", { "docs/site/kernels/default-kernel.html": '<h1>x</h1>\n<lab-code prompt="$">lab builder add spare\nlab builder remove spare</lab-code>' }, /default-kernel\.html:2: a <lab-code> block holds 2 commands/],
+  ["two commands joined by && in one copyable block", { "docs/site/kernels/default-kernel.html": '<h1>x</h1><lab-code prompt="$">lab lease m1air &amp;&amp; lab run m1air</lab-code>' }, /a <lab-code> block holds 2 commands/],
+  ["a copyable block with no command", { "docs/site/kernels/default-kernel.html": '<h1>x</h1><lab-code prompt="$">  </lab-code>' }, /a <lab-code> block holds no command/],
 ])("refuses %s", async (_, change, problem) => {
   write({ ...good, ...change });
   const problems = await check();
   expect(problems).toEqual(expect.arrayContaining([expect.stringMatching(problem)]));
+});
+
+test("counts a command continued with a backslash as one, and output in <pre><code> as none", async () => {
+  expect(commandCount("lab run m1air \\\n  --kernel k.tar.zst\n")).toBe(1);
+  expect(commandCount("lab status\n\nlab jobs")).toBe(2);
+  write({
+    ...good,
+    "docs/site/lab/power-ladder.html":
+      '<h1>x</h1><lab-code prompt="$">lab run m1air \\\n  --kernel k.tar.zst</lab-code><pre><code>job j1 queued\njob j1 passed</code></pre>',
+  });
+  expect(await check()).toEqual([]);
+});
+
+test.each<[string, string, number]>([
+  ["a pipe", "curl -fsSL https://lab.omarchy-mac.org/install/lab | LAB_NO_PROMPT=1 bash", 1],
+  ["a redirection", "bin/labd >log 2>&1", 1],
+  ["a line continued", "lab run m1air \\\n  --kernel k.tar.zst", 1],
+  ["separators inside double quotes", 'lab exclude j1 --reason "the AP went; down && up || not"', 1],
+  ["separators inside single quotes", "echo 'a; b && c || d'", 1],
+  ["an escaped separator", "find . -exec ls {} \\;", 1],
+  ["two lines", "lab status\nlab jobs", 2],
+  ["a semicolon", "lab status; lab jobs", 2],
+  ["&&", "lab lease m1air && lab run m1air", 2],
+  ["||", "lab gate k || lab jobs", 2],
+  ["a backslash then a space before the line's end", "lab status \\ \nlab jobs", 2],
+  ["a doubled backslash before the line's end", "lab status \\\\\nlab jobs", 2],
+  ["a word joined across a continuation", "lab sta\\\ntus", 1],
+])("counts commands: %s", (_, text, count) => {
+  expect(commandCount(text)).toBe(count);
+});
+
+test.each<[string, string, RegExp]>([
+  ["&& split by a line continuation", "lab lease m1air &\\\n& lab run m1air", /ends in &, \| or ; before its backslash/],
+  ["an apostrophe in double quotes, then & split by a continuation", "printf \"don't\" &\\\n& printf second", /ends in &, \| or ; before its backslash/],
+  ["a pipe before a continuation", "lab jobs |\\\n  head", /ends in &, \| or ; before its backslash/],
+  ["a comment", "pnpm docs # then open it", /holds a # comment/],
+  ["a comment line within a continued command", "lab run m1air \\\n  # the kernel \\\n  --kernel k.tar.zst", /holds a # comment/],
+  ["a comment after a continued line", "lab status \\\n# don't go on\nlab jobs", /holds a # comment/],
+  ["two commands", "lab status\nlab jobs", /holds 2 commands/],
+])("refuses a copyable block with %s", (_, text, problem) => {
+  expect(commandProblem(text)).toMatch(problem);
+});
+
+test.each<[string]>([
+  ["curl -fsSL https://lab.omarchy-mac.org/install/lab | bash"],
+  ["curl -fsSL https://lab.omarchy-mac.org/install/lab | LAB_NO_PROMPT=1 bash"],
+  ["lab run m1air \\\n  --kernel k.tar.zst"],
+  ['lab exclude j1 --reason "the access point\'s fault; not the kernel\'s"'],
+  ["git clone https://github.com/omacom/omarchy-maclab#readme"],
+])("takes the copyable block %s", (text) => {
+  expect(commandProblem(text)).toBeUndefined();
 });
 
 test("refuses a page that is a link, whatever it points at", async () => {

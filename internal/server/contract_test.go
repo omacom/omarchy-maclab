@@ -1053,7 +1053,15 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	kept.passKey = newKey(t)
 	keyFile := filepath.Join(t.TempDir(), "web-pass.pub")
 	writeKeys(t, keyFile, kept.passKey)
-	p := macLab(t, func(c *Config) { c.OMT, c.OMTPublish = true, true; c.WebPassKeys = keyFile })
+	agentBinary := filepath.Join(t.TempDir(), "lab-agent")
+	if err := os.WriteFile(agentBinary, fakeArm64AgentELF(true), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := macLab(t, func(c *Config) {
+		c.OMT, c.OMTPublish = true, true
+		c.WebPassKeys = keyFile
+		c.AgentBinary = agentBinary // what `lab lend` hands a Mac
+	})
 	p.h = kept.of(p.h)
 	p.signedIn(maintainerID)
 	p.signedIn(ownerID)
@@ -1272,6 +1280,42 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	twice(ravi, fmt.Sprintf("/api/people/%d/block", edith), `{"reason":"spam"}`)
 	asked(ravi, "POST", fmt.Sprintf("/api/people/%d/unblock", edith), "")
 	twice(ravi, fmt.Sprintf("/api/people/%d/forget", edith), "{}")
+	// A person's own account, as the lab's web asks it.
+	asked(grace, "GET", "/api/me/account", "")
+	asked(grace, "POST", "/api/me/tokens", `{"name":"contract laptop","period":"30"}`)
+	graceToken := p.tokenID(graceID, "contract laptop")
+	asked(grace, "POST", fmt.Sprintf("/api/me/tokens/%d/renew", graceToken), "")
+	twice(grace, fmt.Sprintf("/api/me/tokens/%d/revoke", graceToken), "{}")
+	p.mustMacSignIn("graces-desk", graceID)
+	twice(grace, fmt.Sprintf("/api/me/macs/%d/sign-out", p.macSignIns(graceID)[0].ID), "{}")
+	twice(grace, "/api/me/forget", "{}")
+	twice(grace, "/api/me/sign-out-everywhere", "{}")
+	twice(linus, "/api/me/end-all-access", "{}")
+
+	// Lending a Mac, and the terms: a Request to lend, a code without leave
+	// and with it, its approval and its cancelling, and changed terms.
+	const petra = int64(petraID)
+	asked(petra, "GET", "/api/terms", "")
+	asked(petra, "GET", "/api/lend", "")
+	asked(petra, "POST", "/api/lend/request", `{"model":"`+lendModelID+`","note":"a Mac on the desk"}`)
+	twice(petra, "/api/lend/request/withdraw", "{}")
+	asked(petra, "POST", "/api/lend/request", `{"model":"`+lendModelID+`"}`)
+	asked(petra, "GET", "/api/lend", "")
+	asked(petra, "GET", "/api/lend/confirm", "")
+	lending, _ := p.startLend([]string{"apple," + lendModelID}, true)
+	asked(petra, "POST", "/api/lend/confirm", `{"code":"`+lending.Code+`"}`)
+	asked(ravi, "POST", fmt.Sprintf("/api/people/%d/request/approve", petra), "")
+	lending, _ = p.startLend([]string{"apple," + lendModelID}, true)
+	asked(petra, "POST", "/api/lend/confirm", `{"code":"`+lending.Code+`"}`)
+	asked(petra, "POST", "/api/lend/confirm/approve", `{"code":"`+lending.Code+`","name":"petra-air","accept_terms":"`+termsSum()+`"}`)
+	lending, _ = p.startLend([]string{"apple," + lendModelID}, true)
+	asked(petra, "POST", "/api/lend/confirm/cancel", `{"code":"`+lending.Code+`"}`)
+	p.lrMac("petra-mini", "j314s", func(d *api.Device) {
+		lrVolunteers(api.AccessFull, now.Add(24*time.Hour))(d)
+		d.VolunteerID, d.TermsSHA256 = petraID, strings.Repeat("0", 64)
+	})
+	asked(petra, "POST", "/api/my-macs/accept-terms", "")
+
 	// A Lab token reaches none of what only a browser session reached.
 	token := p.signedIn(maintainerID).makeToken("contract", "90")
 	for _, m := range marks {

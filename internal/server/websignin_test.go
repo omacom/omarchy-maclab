@@ -182,6 +182,14 @@ type namedTest struct {
 // asPeople sign their people in through the lab's web, who ask under Web
 // passes.
 var asPeople = []namedTest{
+	{"TestALendRefusedAtTheCapWhenSavedIsRefusedToTheMac", TestALendRefusedAtTheCapWhenSavedIsRefusedToTheMac},
+	{"TestALeaveTakenBackCountsTheUnusedJoinCommand", TestALeaveTakenBackCountsTheUnusedJoinCommand},
+	{"TestALabOwnedJoinCommandIsRefusedForTheNameOfAMacEnrollingNow", TestALabOwnedJoinCommandIsRefusedForTheNameOfAMacEnrollingNow},
+	{"TestALeaveTakenBackStaysUnderTheCap", TestALeaveTakenBackStaysUnderTheCap},
+	{"TestALendApprovedWhileTheLastMacUnderTheCapEnrollsIsRefused", TestALendApprovedWhileTheLastMacUnderTheCapEnrollsIsRefused},
+	{"TestALateFirstCheckInOfAMacThatLeftSpendsNoLendOfItsName", TestALateFirstCheckInOfAMacThatLeftSpendsNoLendOfItsName},
+	{"TestAJoinCommandWhoseEnrollmentFailsAfterActivationIsSpent", TestAJoinCommandWhoseEnrollmentFailsAfterActivationIsSpent},
+	{"TestALendEnrollmentUndoneAtStartupSpendsItsJoinCommand", TestALendEnrollmentUndoneAtStartupSpendsItsJoinCommand},
 	{"TestAJoinCommandCancelledBeforeTheMacIsToldIsNeverTold", TestAJoinCommandCancelledBeforeTheMacIsToldIsNeverTold},
 	{"TestACutAfterTheMacIsToldEndsItsLendSession", TestACutAfterTheMacIsToldEndsItsLendSession},
 	{"TestTheLineAMacIsToldEnrollsItWithNoCut", TestTheLineAMacIsToldEnrollsItWithNoCut},
@@ -322,9 +330,9 @@ var asTokens = []namedTest{
 // no browser sign-in of labd's to turn off, or a lab with it off already
 // (tokens_web_test.go), or no lab at all.
 var asTheyAre = []string{
-	"TestAPersonsPromotionOfAMacGoneAnswersAsItsForm",
 	"TestAControllerWithNoTokenYetIsNotSetUpAndNotTold",
 	"TestACutBetweenThePassesRequestAndItsWriteMakesNothing",
+	"TestALabTokenIsMadeAndRevokedAsJSONAsOnItsPage",
 	"TestALabdThatStartsEndsTheLimitersTrouble",
 	"TestALineIsOneLine",
 	"TestAMacOSEnrollTokenIsForOneEnrollment",
@@ -333,8 +341,12 @@ var asTheyAre = []string{
 	"TestAMacOSRunnerSecretIsRevokedWhenItsVolunteerLeaves",
 	"TestAMaintainerMakesNoTokenForAVolunteersMac",
 	"TestAMaintainersOpenRequestsEndWithTheRoleOrTheToken",
+	"TestAPersonsPromotionOfAMacGoneAnswersAsItsForm",
+	"TestARequestToLendAndItsConfirmationWorkEndToEndAsJSON",
+	"TestARevokedTokenStopsOnItsNextRequestAndItsStreamsEnd",
 	"TestAgentRoutesRefuseMaintainerTokens",
 	"TestAnAnswerThatSetsACookieIsNeverKept",
+	"TestAnExpiredLabTokenIsRenewedAsJSON",
 	"TestBothInstallLinesServeTheReleaseCandidateInPreviewAndTheLatestAfter",
 	"TestBuilderRoutesRefuseMaintainerTokens",
 	"TestEndAllAccessEndsThePersonsLeases",
@@ -355,6 +367,7 @@ var asTheyAre = []string{
 	"TestMaintainerLinksVolunteerLogin",
 	"TestMaintainerRoutesRefuseEverythingButAMaintainersLabToken",
 	"TestNamedBuilderTokenOpensNothingElse",
+	"TestNoLabTokenIsMadeOrRenewedUnderASessionEndedOrCut",
 	"TestNoNetworkGetsInWithoutAToken",
 	"TestNoSharedBuilderToken",
 	"TestOnlyAMaintainerCanEndAnEnrollmentNotAMacNorAnUnknownToken",
@@ -364,6 +377,8 @@ var asTheyAre = []string{
 	"TestRemovedMaintainersTokenCannotEndAnEnrollment",
 	"TestRoles",
 	"TestStartupCleanupSkipsOnlyNeverUsedMacs",
+	"TestTheCapOfFiveHoldsForLendingAsJSON",
+	"TestTheCutsOfOnesOwnAccountAnswerAsJSON",
 	"TestTheEdgesCacheRulesNameThePathsLabdKeeps",
 	"TestTheEleventhRefusedCredentialFromOneAddressGets429",
 	"TestTheJoinCommandChecksTheAgentsSignatureAgainstTheKeyInItsScript",

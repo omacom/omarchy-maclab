@@ -1,0 +1,14 @@
+{
+  "read": {
+    "status": 200,
+    "body": {
+      "mac": "m2-max",
+      "account": "ravi",
+      "expires": "2026-12-20T08:14:00Z"
+    }
+  },
+  "approve": {
+    "status": 409,
+    "body": "@ravi needs their own Lease on m2-max for lab sign-in: `lab lease m2-max`\n"
+  }
+}

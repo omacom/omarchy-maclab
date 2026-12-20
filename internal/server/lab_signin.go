@@ -465,11 +465,11 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 			if cut.pass != "" {
 				t.refusedAs = cut
 			}
-			return refused("%s%s", strings.TrimPrefix(cut.why, "refused: "), unchanged)
+			return refused("%s.%s", strings.TrimSuffix(strings.TrimPrefix(cut.why, "refused: "), "."), unchanged)
 		}
 	}
 	if cut := s.tokenCut(t.tokenHash, t.tokenID, t.person); cut != nil {
-		return refused("%s%s", strings.TrimPrefix(cut.why, "refused: "), unchanged)
+		return refused("%s.%s", strings.TrimSuffix(strings.TrimPrefix(cut.why, "refused: "), "."), unchanged)
 	}
 	v := s.dev(t.mac)
 	if v == nil || v.snapshot().ID != t.device {
@@ -557,11 +557,11 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 			if cut.pass != "" {
 				t.refusedAs = cut
 			}
-			return refused("%s%s", strings.TrimPrefix(cut.why, "refused: "), unchanged)
+			return refused("%s.%s", strings.TrimSuffix(strings.TrimPrefix(cut.why, "refused: "), "."), unchanged)
 		}
 	}
 	if cut := s.tokenCut(t.tokenHash, t.tokenID, t.person); cut != nil {
-		return refused("%s%s", strings.TrimPrefix(cut.why, "refused: "), unchanged)
+		return refused("%s.%s", strings.TrimSuffix(strings.TrimPrefix(cut.why, "refused: "), "."), unchanged)
 	}
 	if p, err = s.person(who.ID); err != nil {
 		s.log.Printf("lab sign-in of %s as @%s: %v", t.mac, who.Login, err)

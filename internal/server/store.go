@@ -96,6 +96,43 @@ ON CONFLICT(id) DO UPDATE SET name=excluded.name, secret_hash=excluded.secret_ha
 	return err
 }
 
+// saveDeviceUnderCap saves d, a Volunteer's Mac coming back, only while
+// the other Macs its Volunteer lends, and their unused Join command, are
+// under their cap.
+func (s *store) saveDeviceUnderCap(d *api.Device, secretHash string, admins []int64, nowFn func() time.Time) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := nowFn() // once the writer lock is held: a wait for it expires nothing early
+	most, err := lendCapIn(tx, d.VolunteerID, admins)
+	if err != nil {
+		return err
+	}
+	var others int
+	if err := tx.QueryRow(`SELECT count(*) FROM devices
+		WHERE json_extract(data, '$.volunteer_id') = ? AND id != ?
+		  AND COALESCE(json_extract(data, '$.state'), '') != ?`, d.VolunteerID, d.ID, string(api.StateLeft)).Scan(&others); err != nil {
+		return err
+	}
+	unused, err := scanJoinCommand(tx.QueryRow(unusedOf, d.VolunteerID, now.Unix()).Scan)
+	if err != nil {
+		return err
+	}
+	if unused != nil {
+		others++ // an unused Join command counts as a Mac
+	}
+	if most != 0 && others >= most {
+		return refuse(http.StatusConflict, "%s cannot come back: its Volunteer's other Macs and Join commands reach their cap of %d. It stays out of the lab: run lab-agent uninstall again to finish.", d.Name, most)
+	}
+	b, _ := json.Marshal(d)
+	if _, err := tx.Exec(`UPDATE devices SET name=?, secret_hash=?, data=? WHERE id=?`, d.Name, secretHash, string(b), d.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // deleteDevice drops a device's record. Its jobs stay in the history.
 func (s *store) deleteDevice(id string) error {
 	_, err := s.db.Exec(`DELETE FROM devices WHERE id=?`, id)
@@ -220,11 +257,8 @@ func (s *store) activateAndSave(hash, keyHash string, now time.Time, d *api.Devi
 				if capRow.Valid && int(capRow.Int64) > cap {
 					cap = int(capRow.Int64)
 				}
-				var active int
-				if err := tx.QueryRow(`SELECT count(*) FROM devices
-					WHERE json_extract(data, '$.volunteer_id') = ?
-					  AND COALESCE(json_extract(data, '$.state'), '') != ?`,
-					t.VolunteerID, string(api.StateLeft)).Scan(&active); err != nil {
+				active, err := macsLentIn(tx, t.VolunteerID)
+				if err != nil {
 					return false, err
 				}
 				if active >= cap {
@@ -339,47 +373,66 @@ func (s *store) enrolledTokenFor(deviceID, name string) string {
 }
 
 // rollbackActivation undoes activateAndSave if atomic post-activation work
-// (such as Mac sign-in in reports.db) fails before the device is exposed.
-func (s *store) rollbackActivation(hash, keyHash, deviceID string) error {
+// (the lend's Mac sign-in) fails, and spends the token: while it was
+// activated a cut (End all access) or another lend of its Volunteer passed it
+// by as used, so making it unused again would undo the one or leave two
+// unused Join commands. It says whether the token was there to spend.
+func (s *store) rollbackActivation(hash, keyHash, deviceID string) (spent bool, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
 	if _, err := tx.Exec(`DELETE FROM devices WHERE id=?`, deviceID); err != nil {
-		return err
+		return false, err
 	}
-	if _, err := tx.Exec(`UPDATE tokens SET activated_by='' WHERE token_hash=? AND activated_by=?`, hash, keyHash); err != nil {
-		return err
+	res, err := tx.Exec(`DELETE FROM tokens WHERE token_hash=? AND activated_by=?`, hash, keyHash)
+	if err != nil {
+		return false, err
 	}
-	if _, err := tx.Exec(`DELETE FROM lend_pending WHERE device_id=?`, deviceID); err != nil {
-		return err
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
 	}
-	if _, err := tx.Exec(`DELETE FROM lend_enrolled WHERE device_id=?`, deviceID); err != nil {
-		return err
+	for _, q := range []string{`DELETE FROM lend_pending WHERE device_id=?`, `DELETE FROM lend_enrolled WHERE device_id=?`} {
+		if _, err := tx.Exec(q, deviceID); err != nil {
+			return false, err
+		}
 	}
-	return tx.Commit()
+	for _, q := range []string{dropOrphans, dropGrantOrphans} {
+		if _, err := tx.Exec(q); err != nil {
+			return false, err
+		}
+	}
+	return n > 0, tx.Commit()
 }
 
 // rollbackPendingLend undoes an uncommitted labd.db enrollment on startup when
-// reports.db has no lend_receipts entry for deviceID.
+// reports.db has no lend_receipts entry for deviceID, and spends its token as
+// rollbackActivation does.
 func (s *store) rollbackPendingLend(hash, deviceID string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM devices WHERE id=?`, deviceID); err != nil {
-		return err
+	for _, q := range []struct {
+		sql string
+		arg string
+	}{
+		{`DELETE FROM devices WHERE id=?`, deviceID},
+		{`DELETE FROM tokens WHERE token_hash=?`, hash},
+		{`DELETE FROM lend_pending WHERE device_id=?`, deviceID},
+		{`DELETE FROM lend_enrolled WHERE device_id=?`, deviceID},
+	} {
+		if _, err := tx.Exec(q.sql, q.arg); err != nil {
+			return err
+		}
 	}
-	if _, err := tx.Exec(`UPDATE tokens SET activated_by='' WHERE token_hash=?`, hash); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM lend_pending WHERE device_id=?`, deviceID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM lend_enrolled WHERE device_id=?`, deviceID); err != nil {
-		return err
+	for _, q := range []string{dropOrphans, dropGrantOrphans} {
+		if _, err := tx.Exec(q); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

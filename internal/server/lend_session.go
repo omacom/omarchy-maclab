@@ -691,9 +691,87 @@ type lendConfirmPage struct {
 	Preview bool
 }
 
+// The confirmation as JSON, for the lab's web: the page before a code is
+// typed (GET /api/lend/confirm), what a code opens (POST
+// /api/lend/confirm), and the approval or cancelling once done. A refusal
+// is its sentence as text, with the page's status.
+type (
+	// lendConfirmOpened is the page before a code is typed.
+	lendConfirmOpened struct {
+		Terms   termsShown `json:"terms"`
+		Handle  string     `json:"handle"`  // the viewer's, whom a Mac is lent under
+		Address string     `json:"address"` // the Lab address
+		Preview bool       `json:"preview"` // the lab is in Preview and lends no Mac
+	}
+	// lendToConfirm is a code that opens a Mac to lend: the Mac, the name
+	// the lab suggests, and the account it is signed in as now when that is
+	// another person's, which approving replaces only when the approval
+	// names that same sign-in.
+	lendToConfirm struct {
+		Lend lendCode `json:"lend"`
+	}
+	lendCode struct {
+		Code               string `json:"code"`
+		ModelID            string `json:"model_id"`
+		ModelName          string `json:"model_name"`
+		Name               string `json:"name"`
+		ReplacingHandle    string `json:"replacing_handle"`
+		ReplacingAccountID int64  `json:"replacing_account_id"`
+		ReplacingSignedAt  int64  `json:"replacing_signed_at"`
+	}
+	// lendAskFirst is a code of a person without leave to lend: the Mac,
+	// and their Request to lend, waiting or declined, or none yet.
+	lendAskFirst struct {
+		Request lendNeedsRequest `json:"request"`
+	}
+	lendNeedsRequest struct {
+		ModelID   string     `json:"model_id"`
+		ModelName string     `json:"model_name"`
+		Waiting   *lendAsked `json:"waiting"`
+		Declined  *lendAsked `json:"declined"`
+	}
+	// lendConfirmDone is a lending approved or cancelled: the page's
+	// sentence, and whether My Macs has the Mac now.
+	lendConfirmDone struct {
+		Done   string `json:"done"`
+		MyMacs bool   `json:"my_macs"`
+	}
+)
+
 func (s *Server) pLendConfirm(w http.ResponseWriter, r *http.Request) {
 	page := lendConfirmPage{Terms: s.termsText(), Preview: s.Preview()}
+	if asPageJSON(r) {
+		writePageJSON(w, 0, lendConfirmOpened{Terms: termsShown(page.Terms), Handle: PersonOf(r).Handle, Address: s.publicBase(r), Preview: page.Preview})
+		return
+	}
 	s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Data: page})
+}
+
+// confirmAnswer answers an action on the confirmation page with page, and
+// status: the page itself, or as JSON for a form asked so.
+func (s *Server) confirmAnswer(w http.ResponseWriter, r *http.Request, status int, page lendConfirmPage) {
+	if !asJSONForm(r) {
+		s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: status, Data: page})
+		return
+	}
+	switch {
+	case status >= http.StatusBadRequest:
+		refused := page.Refused
+		if refused == "" {
+			refused = "Lending a Mac needs leave from a Maintainer first: send a Request to lend."
+		}
+		httpErr(w, status, "%s", refused)
+	case page.Done != "":
+		writeJSON(w, lendConfirmDone{Done: page.Done, MyMacs: page.Name != ""})
+	case page.NeedRequest:
+		writeJSON(w, lendAskFirst{Request: lendNeedsRequest{ModelID: page.ModelID, ModelName: page.ModelName, Waiting: page.Waiting, Declined: page.Declined}})
+	case page.ShowConfirm:
+		writeJSON(w, lendToConfirm{Lend: lendCode{Code: page.Code, ModelID: page.ModelID, ModelName: page.ModelName, Name: page.Name,
+			ReplacingHandle: page.ReplacingHandle, ReplacingAccountID: page.ReplacingAccountID, ReplacingSignedAt: page.ReplacingSignedAt}})
+	default:
+		s.log.Printf("%s %s asked as JSON drew a confirmation with nothing to say", r.Method, r.URL.Path)
+		httpErr(w, http.StatusInternalServerError, "The lab couldn't answer this.")
+	}
 }
 
 func (s *Server) reserveLendGuess(w http.ResponseWriter, r *http.Request) (accountID int64, stamp time.Time, ok bool) {
@@ -703,8 +781,7 @@ func (s *Server) reserveLendGuess(w http.ResponseWriter, r *http.Request) (accou
 	if p := PersonOf(r); p != nil {
 		stamp, ok = s.lendSessions.tryReserveGuess(p.AccountID, s.now())
 		if !ok {
-			s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusTooManyRequests,
-				Data: lendConfirmPage{Terms: s.termsText(), Refused: "Too many wrong codes: wait 15 minutes and try again."}})
+			s.confirmAnswer(w, r, http.StatusTooManyRequests, lendConfirmPage{Terms: s.termsText(), Refused: "Too many wrong codes: wait 15 minutes and try again."})
 			return 0, time.Time{}, false
 		}
 		return p.AccountID, stamp, true
@@ -716,14 +793,12 @@ func (s *Server) lendBadCode(w http.ResponseWriter, r *http.Request, rawCode str
 	if s.tooManyRefused(w, r) {
 		return
 	}
-	s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusUnprocessableEntity,
-		Data: lendConfirmPage{Terms: s.termsText(), Code: rawCode, Refused: "That code is unknown, expired or already used. Run lab lend again."}})
+	s.confirmAnswer(w, r, http.StatusUnprocessableEntity, lendConfirmPage{Terms: s.termsText(), Code: rawCode, Refused: "That code is unknown, expired or already used. Run lab lend again."})
 }
 
 func (s *Server) pLendConfirmLookup(w http.ResponseWriter, r *http.Request) {
 	if s.Preview() {
-		s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusForbidden,
-			Data: lendConfirmPage{Terms: s.termsText(), Preview: true, Refused: "Omarchy Mac Lab is not open yet and lends no Mac."}})
+		s.confirmAnswer(w, r, http.StatusForbidden, lendConfirmPage{Terms: s.termsText(), Preview: true, Refused: "Omarchy Mac Lab is not open yet and lends no Mac."})
 		return
 	}
 	acctID, stamp, ok := s.reserveLendGuess(w, r)
@@ -769,7 +844,7 @@ func (s *Server) renderConfirmForSession(w http.ResponseWriter, r *http.Request,
 		msg := "You asked to be forgotten: you cannot lend a Mac."
 		resolved = s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRefused, Message: msg}, claimed)
 		page.Refused = msg
-		s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusConflict, Data: page})
+		s.confirmAnswer(w, r, http.StatusConflict, page)
 		return resolved
 	}
 	if !p.MayLend() {
@@ -793,7 +868,13 @@ func (s *Server) renderConfirmForSession(w http.ResponseWriter, r *http.Request,
 			resolved = s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRequestNeeded,
 				Message: "Lending needs leave from a Maintainer first. Finish your Request to lend in your browser; once approved, run lab lend again."}, claimed)
 		}
-		s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusOK, Data: page})
+		// The page shows the Request to lend in place of the Mac; asked as
+		// JSON, an approval that finds no leave is refused with its status.
+		shown := http.StatusOK
+		if asJSONForm(r) && status >= http.StatusBadRequest {
+			shown = status
+		}
+		s.confirmAnswer(w, r, shown, page)
 		return resolved
 	}
 	s.expireJoinCommands()
@@ -802,11 +883,18 @@ func (s *Server) renderConfirmForSession(w http.ResponseWriter, r *http.Request,
 		s.pageFailed(w, err)
 		return false
 	}
-	if l.Cap != 0 && len(l.Macs) >= l.Cap {
-		msg := fmt.Sprintf("You lend %d Macs, which is your cap. One has to Leave first, or a Maintainer raises your cap.", len(l.Macs))
+	// A Mac enrolling now is in the store before it is in the fleet.
+	lent, err := macsLentIn(s.store.db, p.AccountID)
+	if err != nil {
+		s.pageFailed(w, err)
+		return false
+	}
+	lent = max(lent, len(l.Macs))
+	if l.Cap != 0 && lent >= l.Cap {
+		msg := fmt.Sprintf("You lend %d Macs, which is your cap. One has to Leave first, or a Maintainer raises your cap.", lent)
 		resolved = s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRefused, Message: msg}, claimed)
 		page.Refused = msg
-		s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusConflict, Data: page})
+		s.confirmAnswer(w, r, http.StatusConflict, page)
 		return resolved
 	}
 	if free, err := s.reports.MachineKeyFree("", ls.machineID); err != nil {
@@ -816,7 +904,7 @@ func (s *Server) renderConfirmForSession(w http.ResponseWriter, r *http.Request,
 		msg := "This Mac's Machine key already belongs to another enrolled Mac in this lab."
 		resolved = s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRefused, Message: msg}, claimed)
 		page.Refused = msg
-		s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusConflict, Data: page})
+		s.confirmAnswer(w, r, http.StatusConflict, page)
 		return resolved
 	}
 	if si, err := s.reports.SignInOf(ls.machineID); err != nil {
@@ -829,10 +917,13 @@ func (s *Server) renderConfirmForSession(w http.ResponseWriter, r *http.Request,
 	}
 	page.Name = strings.TrimSpace(typedName)
 	if page.Name == "" {
-		page.Name = s.suggestedNameFor(ls.model)
+		if page.Name, err = s.suggestedNameFor(ls.model); err != nil {
+			s.pageFailed(w, err)
+			return false
+		}
 	}
 	page.ShowConfirm = true
-	s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: status, Data: page})
+	s.confirmAnswer(w, r, status, page)
 	return false
 }
 
@@ -853,8 +944,7 @@ var beforeLendTold func()
 
 func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 	if s.Preview() {
-		s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusForbidden,
-			Data: lendConfirmPage{Terms: s.termsText(), Preview: true, Refused: "Omarchy Mac Lab is not open yet and lends no Mac."}})
+		s.confirmAnswer(w, r, http.StatusForbidden, lendConfirmPage{Terms: s.termsText(), Preview: true, Refused: "Omarchy Mac Lab is not open yet and lends no Mac."})
 		return
 	}
 	acctID, stamp, ok := s.reserveLendGuess(w, r)
@@ -894,7 +984,7 @@ func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 		if s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRefused, Message: msg}, true) {
 			claimed = false
 		}
-		s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusConflict, Data: lendConfirmPage{Terms: terms, Refused: msg}})
+		s.confirmAnswer(w, r, http.StatusConflict, lendConfirmPage{Terms: terms, Refused: msg})
 		return
 	}
 	if !p.MayLend() {
@@ -933,7 +1023,7 @@ func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 		if s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRefused, Message: msg}, true) {
 			claimed = false
 		}
-		s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusConflict, Data: lendConfirmPage{Terms: terms, Refused: msg}})
+		s.confirmAnswer(w, r, http.StatusConflict, lendConfirmPage{Terms: terms, Refused: msg})
 		return
 	}
 	if s.now().After(ls.expires) {
@@ -942,8 +1032,7 @@ func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 		if s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRefused, Message: msg}, true) {
 			claimed = false
 		}
-		s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusUnprocessableEntity,
-			Data: lendConfirmPage{Terms: terms, Refused: "That code expired before lending was confirmed. Run lab lend again."}})
+		s.confirmAnswer(w, r, http.StatusUnprocessableEntity, lendConfirmPage{Terms: terms, Refused: "That code expired before lending was confirmed. Run lab lend again."})
 		return
 	}
 	grant := &lendGrant{
@@ -970,8 +1059,11 @@ func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 			if s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRefused, Message: msg}, true) {
 				claimed = false
 			}
-			s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusUnprocessableEntity,
-				Data: lendConfirmPage{Terms: terms, Refused: "That code expired before lending was confirmed. Run lab lend again."}})
+			s.confirmAnswer(w, r, http.StatusUnprocessableEntity, lendConfirmPage{Terms: terms, Refused: "That code expired before lending was confirmed. Run lab lend again."})
+			return
+		}
+		if asked := signedInOf(r); errors.Is(err, errAskerCut) && asked != nil && asked.web != nil {
+			s.answerPassCut(w, r, asked, passSessionEnded)
 			return
 		}
 		if asked := signedInOf(r); errors.Is(err, errAskerCut) && asked != nil && asked.web != nil {
@@ -981,6 +1073,15 @@ func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, errAskerCut) {
 			w.Header().Set("Location", "/sign-in")
 			w.WriteHeader(http.StatusSeeOther)
+			return
+		}
+		var full capReached
+		if errors.As(err, &full) {
+			if s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRefused, Message: full.msg}, true) {
+				claimed = false
+			}
+			s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: full.code,
+				Data: lendConfirmPage{Terms: terms, Refused: full.msg, MyMacsHref: myMacsPath(*PersonOf(r))}})
 			return
 		}
 		var no *refusal
@@ -1042,17 +1143,16 @@ func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 	s.forgetting.RUnlock()
 	if !okResolved {
 		_, _ = s.store.revokeTokens(name)
-		s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusConflict,
-			Data: lendConfirmPage{Terms: terms, Refused: "That lend session has already ended. Run lab lend again."}})
+		s.confirmAnswer(w, r, http.StatusConflict, lendConfirmPage{Terms: terms, Refused: "That lend session has already ended. Run lab lend again."})
 		return
 	}
 	claimed = false
-	s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Data: lendConfirmPage{
+	s.confirmAnswer(w, r, 0, lendConfirmPage{
 		Terms:      terms,
 		Name:       name,
 		Done:       fmt.Sprintf("Confirmed for %s. Return to your terminal to enter your sudo password and finish setup.", name),
 		MyMacsHref: myMacsPath(*p),
-	}})
+	})
 }
 
 func (s *Server) pLendConfirmCancel(w http.ResponseWriter, r *http.Request) {
@@ -1072,10 +1172,10 @@ func (s *Server) pLendConfirmCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.lendSessions.refundGuess(acctID, stamp)
-	s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Data: lendConfirmPage{
+	s.confirmAnswer(w, r, 0, lendConfirmPage{
 		Terms: s.termsText(),
 		Done:  "Cancelled. Nothing was changed on the Mac.",
-	}})
+	})
 }
 
 var reFallbackBoard = regexp.MustCompile(`^apple-[a-z0-9][a-z0-9-]{0,30}$`)
@@ -1166,6 +1266,9 @@ func (s *Server) precheckLendSignIn(grant *lendGrant, machineID string) error {
 		return refuse(http.StatusConflict, "You asked to be forgotten: you cannot lend a Mac.")
 	}
 	p, err := s.person(grant.AccountID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	if err != nil || p.Blocked || !p.MayLend() {
 		if err == nil && p.Blocked {
 			return refuse(http.StatusForbidden, "%s", blockedSentence)

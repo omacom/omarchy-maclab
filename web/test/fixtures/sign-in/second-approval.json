@@ -1,0 +1,14 @@
+{
+  "read": {
+    "status": 200,
+    "body": {
+      "mac": "m2-max",
+      "account": "ravi",
+      "expires": "2026-12-20T08:14:00Z"
+    }
+  },
+  "approve": {
+    "status": 404,
+    "body": "That lab sign-in address is stale or used. Run lab sign-in again.\n"
+  }
+}

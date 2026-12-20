@@ -1,0 +1,7 @@
+{
+  "read": {
+    "status": 401,
+    "body": "refused: the session has ended: sign in again\n",
+    "refused": "session"
+  }
+}
