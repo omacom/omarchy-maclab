@@ -121,6 +121,12 @@ describe("what the pages show", () => {
     const { document } = await render(MatrixPage, { search: { view: "table" } });
     for (const link of document.querySelectorAll('nav[aria-label="Group by"] a')) expect(link.getAttribute("href")).toMatch(/[?&]view=table\b/);
     expect(document.querySelector<HTMLInputElement>('form[role="search"] input[type="hidden"][name="view"]')?.value).toBe("table");
+    // A filter chip and clear, labd's links too, keep it.
+    const { FilterBar } = await import("@/components/results/filter-bar");
+    const bar = { ...(await import("@/test/fixtures/matrix/default.json")).Bar, Chips: [{ Key: "stack", Words: "stack converged", Href: "/matrix?model=j314s" }], Clear: "/matrix" };
+    const filtered = shown(<FilterBar bar={bar as never} keep={{ view: "table" }} />).document;
+    expect(filtered.querySelector('a[aria-label="Remove the filter stack converged"]')?.getAttribute("href")).toBe("/results?model=j314s&view=table");
+    expect([...filtered.querySelectorAll("a")].find((a) => a.textContent === "clear")?.getAttribute("href")).toBe("/results?view=table");
     const heat = await render(MatrixPage);
     expect(heat.document.querySelector('form[role="search"] input[name="view"]')).toBeNull();
   });

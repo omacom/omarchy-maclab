@@ -122,11 +122,12 @@ export function reportView(shown: ReportShown): ReportView {
     build
       ? { label: "build", value: build.words || build.label, href: `/reports?build=${encodeURIComponent(build.words || build.label)}` }
       : { label: "build", value: "–" },
-    ...(build?.candidate_set ? [{ label: "candidate set", value: build.candidate_set }] : []),
+    ...(build?.candidate_set ? [{ label: "candidate set", value: build.candidate_set, href: `/candidates/${encodeURIComponent(build.candidate_set)}` }] : []),
     ...(build?.image && Object.keys(build.image).length
       ? [{ label: "image", value: Object.entries(build.image).map(([k, v]) => `${k} ${v}`).join(", ") }]
       : []),
-    ...(build?.stamp ? [{ label: "built", value: build.stamp }] : []),
+    // When the image was built, as its record says; a package's stamp is not that.
+    ...(build?.image?.built ? [{ label: "built", value: build.image.built }] : []),
     { label: "system", value: `${s.distro ?? ""}, ${s.boot_loader ?? ""}, encryption ${s.encryption ?? ""}` },
     { label: "tool", value: `${doc.tool?.name ?? ""} ${doc.tool?.version ?? ""}`.trim() },
     { label: "catalogue", value: `feature catalogue v${doc.catalogue_version ?? ""}` },

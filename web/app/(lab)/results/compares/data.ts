@@ -10,6 +10,6 @@ export async function load(search: Search): Promise<ComparesPage | null> {
   const page = await fixture<ComparesPage>("compares", p.state === "empty" ? "empty" : "list");
   if (!page) return null;
   // A Compare a played Maintainer published shows so here too.
-  const Compares = (page.Compares ?? []).map((c) => (!c.Published && playedActs.published.has(c.ID) ? { ...c, Published: "just now" } : c));
+  const Compares = (page.Compares ?? []).map((c) => (!c.Published && playedActs.published.has(c.ID) ? { ...c, Published: "just now", Href: `/compares/${c.ID}` } : c));
   return { ...page, Compares };
 }

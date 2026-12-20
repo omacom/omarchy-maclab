@@ -169,14 +169,9 @@ function Every({ rows }: { rows: ReportListed[] }) {
                   <td className={`${td} whitespace-nowrap`}>{r.model}</td>
                   <td className={td}>
                     {r.label}
-                    {r.build ? (
-                      <>
-                        {" "}
-                        <LabLink href={`/reports?build=${encodeURIComponent(r.build)}`} className="font-mono text-id">
-                          {r.build}
-                        </LabLink>
-                      </>
-                    ) : null}
+                    {/* Only the label: runtime variants can share it, so it
+                        filters nothing exactly, and labd's list gives no more. */}
+                    {r.build ? <Quiet className="font-mono text-id"> {r.build}</Quiet> : null}
                   </td>
                   <td className={td}>
                     <RunBadge verified={r.verified} />

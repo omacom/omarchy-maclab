@@ -11,6 +11,10 @@ import { LabLink } from "./bits";
 // keep is what the web adds to labd's form of its own: the matrix's look,
 // which labd does not know, so that filtering keeps it.
 export function FilterBar({ bar, keep = {} }: { bar: FilterBarView; keep?: Record<string, string> }) {
+  const kept = (href: string) => {
+    const extra = new URLSearchParams(keep).toString();
+    return extra ? `${href}${href.includes("?") ? "&" : "?"}${extra}` : href;
+  };
   const control =
     "h-8 rounded-md border border-input bg-surface-inset px-2 text-ui text-foreground hover:border-rule-essential";
   return (
@@ -62,14 +66,14 @@ export function FilterBar({ bar, keep = {} }: { bar: FilterBarView; keep?: Recor
         {(bar.Chips ?? []).map((chip) => (
           <LabLink
             key={chip.Key}
-            href={chip.Href}
+            href={kept(chip.Href)}
             aria-label={`Remove the filter ${chip.Words}`}
             className="rounded-sm border border-rule-control px-1.5 text-ink-body"
           >
             {chip.Words} <span aria-hidden="true">×</span>
           </LabLink>
         ))}
-        {bar.Clear ? <LabLink href={bar.Clear}>clear</LabLink> : null}
+        {bar.Clear ? <LabLink href={kept(bar.Clear)}>clear</LabLink> : null}
         {bar.Exports?.length ? <Exports links={bar.Exports} /> : null}
       </p>
     </div>
