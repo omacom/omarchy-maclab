@@ -8,10 +8,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1051,5 +1053,45 @@ func TestAppleDoubleIgnoredInUntarAndModelDigest(t *testing.T) {
 func TestBrowserFlagsIncludeMockKeychain(t *testing.T) {
 	if !slices.Contains(browserFlags, "--use-mock-keychain") {
 		t.Errorf("browserFlags missing --use-mock-keychain: %v", browserFlags)
+	}
+}
+
+// A tool cancelled just as it starts a program of its own does not hold the
+// run, however the kill and the start fall: macOS signals the processes of a
+// group as they are at that moment, and one being started then would live
+// on and hold the tool's output open until it ended.
+func TestACancelledToolDoesNotWaitForWhatItWasStarting(t *testing.T) {
+	dir := t.TempDir()
+	tool, log := filepath.Join(dir, "tool"), filepath.Join(dir, "log")
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\necho started >> \"$1\"\n/bin/sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &session{log: new(strings.Builder)}
+	for i := range 40 {
+		os.Remove(log)
+		ctx, cancel := context.WithCancel(context.Background())
+		seen := make(chan bool)
+		go func() {
+			for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+				if b, _ := os.ReadFile(log); len(b) > 0 {
+					cancel()
+					seen <- true
+					return
+				}
+			}
+			seen <- false
+		}()
+		start := time.Now()
+		_, _, err := s.tool(ctx, time.Minute, tool, log)
+		d := time.Since(start)
+		cancel()
+		var exit *exec.ExitError
+		killed := errors.As(err, &exit) && exit.Sys().(syscall.WaitStatus).Signal() == syscall.SIGKILL
+		if !<-seen || !killed {
+			t.Fatalf("cancel %d: the tool was not seen started and stopped by the cancel: %v", i, err)
+		}
+		if d > 5*time.Second {
+			t.Fatalf("cancel %d: the tool held the run %v", i, d.Round(time.Second))
+		}
 	}
 }

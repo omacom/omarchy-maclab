@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"flag"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -179,5 +182,117 @@ func TestAnswersCountsWhatTakesAConnection(t *testing.T) {
 	}
 	if strings.Contains(b.String(), "127.0.0.1") {
 		t.Error("answers named an address")
+	}
+}
+
+// failingOrigin is a labd on a socket that counts each request it reads,
+// and a stand-in in front of it whose own errors go to errs. Its connections
+// can be made to fail: drop closes the connection of the next request with
+// X-Drop after reading its body, and lose fails the next write to labd
+// before a byte of it goes out.
+type failingOrigin struct {
+	ts         *httptest.Server
+	errs       *bytes.Buffer
+	reads      atomic.Int64
+	drop, lose atomic.Bool
+}
+
+type losingConn struct {
+	net.Conn
+	o *failingOrigin
+}
+
+func (c losingConn) Write(b []byte) (int, error) {
+	if c.o.lose.Swap(false) {
+		return 0, syscall.EPIPE
+	}
+	return c.Conn.Write(b)
+}
+
+func newFailingOrigin(t *testing.T) *failingOrigin {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "fdp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	path := filepath.Join(dir, "labd.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := &failingOrigin{errs: new(bytes.Buffer)}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		o.reads.Add(1)
+		if r.Header.Get("X-Drop") != "" && o.drop.Swap(false) {
+			c, _, _ := w.(http.Hijacker).Hijack()
+			c.Close()
+			return
+		}
+		fmt.Fprintf(w, "got %s", b)
+	})}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	var d net.Dialer
+	s := &standIn{host: "lab.front-door.test", client: "198.51.100.7", silence: time.Minute, faults: map[string]bool{}, errs: o.errs}
+	s.up = &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		c, err := d.DialContext(ctx, "unix", path)
+		if err != nil {
+			return nil, err
+		}
+		return losingConn{c, o}, nil
+	}}
+	o.ts = httptest.NewServer(s)
+	t.Cleanup(o.ts.Close)
+	return o
+}
+
+func (o *failingOrigin) post(t *testing.T, drop string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest("POST", o.ts.URL+"/report", strings.NewReader("a report"))
+	req.Header.Set("X-Drop", drop)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+// A POST lost on a kept connection to labd before a byte of it was written
+// is sent again on a new one, once, as a tunnel opening a new stream would.
+func TestTheStandInSendsAgainAPostLabdNeverGot(t *testing.T) {
+	o := newFailingOrigin(t)
+	if code, body := o.post(t, ""); code != 200 {
+		t.Fatalf("first: %d %s", code, body)
+	}
+	o.lose.Store(true)
+	if code, body := o.post(t, ""); code != 200 || body != "got a report" {
+		t.Fatalf("the report lost on the way to labd: %d %s (%s)", code, body, o.errs)
+	}
+	if o.lose.Load() || o.reads.Load() != 2 {
+		t.Fatalf("lost %v, labd read %d requests, not 2", o.lose.Load(), o.reads.Load())
+	}
+}
+
+// A POST labd read before its connection broke is never sent again: labd
+// may have acted on it. The caller gets the edge's 502, and the stand-in
+// says why on its stderr.
+func TestTheStandInNeverSendsAgainAPostLabdRead(t *testing.T) {
+	o := newFailingOrigin(t)
+	if code, body := o.post(t, ""); code != 200 {
+		t.Fatalf("first: %d %s", code, body)
+	}
+	o.drop.Store(true)
+	if code, body := o.post(t, "yes"); code != http.StatusBadGateway {
+		t.Fatalf("the report labd read and dropped: %d %s", code, body)
+	}
+	if n := o.reads.Load(); n != 2 {
+		t.Fatalf("labd read %d requests, not 2: the report was sent again", n)
+	}
+	if !strings.Contains(o.errs.String(), "POST /report: 502: ") {
+		t.Fatalf("the stand-in said nothing of its 502: %q", o.errs)
 	}
 }
