@@ -9,7 +9,7 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { connect, createServer, type Server } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
@@ -65,6 +65,41 @@ async function startGitHub(dir: string): Promise<{ url: string; stop: () => void
   return { url, stop: () => void child.kill("SIGKILL") };
 }
 
+// labd's socket as the web reaches it, through a gate that can hold the
+// web's polls for cuts: so a test says whether a poll runs between two
+// steps, and not the clock.
+async function labdGate(labdSocket: string, at: string) {
+  let open = true;
+  let waiting: (() => void)[] = [];
+  const server: Server = createServer((from) => {
+    const to = connect(labdSocket);
+    let queue = Promise.resolve();
+    from.on("data", (chunk: Buffer) => {
+      queue = queue.then(async () => {
+        // The poll's ask, not a sign-in's acknowledging of a cut it brought.
+        if (!open && chunk.toString("latin1").startsWith("GET /api/web/cuts")) await new Promise<void>((go) => waiting.push(go));
+        to.write(chunk);
+      });
+    });
+    to.pipe(from);
+    from.on("close", () => to.destroy());
+    to.on("close", () => from.destroy());
+    from.on("error", () => {});
+    to.on("error", () => {});
+  });
+  server.listen(at);
+  await new Promise((up) => server.once("listening", up));
+  return {
+    hold: () => void (open = false),
+    release: () => {
+      open = true;
+      for (const go of waiting) go();
+      waiting = [];
+    },
+    close: () => new Promise((done) => server.close(done)),
+  };
+}
+
 // A cookie's value as Better Auth signs it.
 const signed = (value: string, key: string) =>
   encodeURIComponent(`${value}.${createHmac("sha256", key).update(value).digest("base64")}`);
@@ -92,6 +127,7 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
     let labd: Labd;
     let github: { url: string; stop: () => void };
     let web: Served;
+    let gate: Awaited<ReturnType<typeof labdGate>>;
     let browser: Browser | undefined;
     let lab: string;
     let docs: string;
@@ -113,6 +149,7 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       writeFileSync(join(dir, "auth-secret"), `${secret}\n`);
       chmodSync(join(dir, "auth-secret"), 0o600);
       store = join(dir, "data", "auth.db");
+      gate = await labdGate(labd.socket, join(dir, "labd-gate.sock"));
       const port = await freePort();
       lab = `http://lab.localhost:${port}`;
       docs = `http://${docsHost}:${port}`;
@@ -122,7 +159,7 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
         LAB_WEB_GITHUB_URL: github.url,
         LAB_WEB_SECRETS: dir,
         LAB_WEB_AUTH_DB: store,
-        LAB_WEB_LABD_SOCKET: labd.socket,
+        LAB_WEB_LABD_SOCKET: join(dir, "labd-gate.sock"),
         LAB_WEB_PASS_KEY: labd.keyFile,
       });
       await web.listening;
@@ -143,7 +180,9 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
     afterAll(async () => {
       for (const c of contexts) await c.close().catch(() => {});
       await browser?.close();
+      gate?.release();
       await web?.stop();
+      await gate?.close();
       github?.stop();
       await labd?.stop();
       delete process.env.LAB_WEB_LABD_SOCKET;
@@ -365,13 +404,14 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       await two.goto(at("/status"));
       expect(await header(two)).not.toMatch(/@grace/);
 
-      // Forgotten, and signing in again with no poll between: the old
-      // account is still in the store as the browser leaves GitHub, so the
+      // Forgotten, and signing in again with the web's polls held: the
       // sign-in brings the cut, and the old account is erased before the new
       // one is made.
+      gate.hold();
       await asAdmin("forget", hedy.account);
       const back = await newBrowser();
       await signIn(back, hedy, undefined, () => expect(userOf(hedy.account)?.id).toBe(oldHedy?.id));
+      gate.release();
       expect(await header(back)).toMatch(/@hedy · Signed in, no role/);
       const newHedy = userOf(hedy.account);
       expect(newHedy?.id).not.toBe(oldHedy?.id);
@@ -417,7 +457,7 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
         LAB_WEB_GITHUB_URL: github.url,
         LAB_WEB_SECRETS: dir,
         LAB_WEB_AUTH_DB: store,
-        LAB_WEB_LABD_SOCKET: labd.socket,
+        LAB_WEB_LABD_SOCKET: join(dir, "labd-gate.sock"),
         LAB_WEB_PASS_KEY: labd.keyFile,
       });
       await web.listening;
