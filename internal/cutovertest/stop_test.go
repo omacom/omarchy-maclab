@@ -166,8 +166,10 @@ func (l *stoppedLabd) slowWrite(account int64, session string, began time.Time) 
 	if line, err = w.r.ReadString('\n'); err != nil || line != "\r\n" {
 		l.t.Fatalf("the 100 Continue did not end: %q %v", line, err)
 	}
+	// No byte of the body yet: labd's read waits, holding the lock, and
+	// cannot find the session ending (which would cut it) until the test
+	// sends the body.
 	c.SetReadDeadline(time.Time{})
-	fmt.Fprint(c, "code=")
 	return w
 }
 
@@ -227,12 +229,12 @@ func TestASignOutLeftPastTheGraceIsKeptWhenLabdIsStopped(t *testing.T) {
 	if err := l.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	// The rest of the write's body comes a second into the stop: labd
-	// still reads it and answers.
+	// The write's body comes a second into the stop: labd still reads it
+	// and answers (refusing it, its session ending).
 	time.Sleep(time.Second)
 	write.SetDeadline(time.Now().Add(10 * time.Second))
-	if _, err := write.Write([]byte(strings.Repeat("0", 1000-len("code=")))); err != nil {
-		t.Fatalf("the rest of the write's body, labd stopping: %v\n%s", err, l.said())
+	if _, err := write.Write([]byte("code=" + strings.Repeat("0", 1000-len("code=")))); err != nil {
+		t.Fatalf("the write's body, labd stopping: %v\n%s", err, l.said())
 	}
 	status, err := write.r.ReadString('\n')
 	if err != nil || !strings.HasPrefix(status, "HTTP/1.1 ") {

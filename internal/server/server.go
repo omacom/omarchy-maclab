@@ -359,7 +359,10 @@ func (s *Server) startBgFrom(skip int, fn func()) bool {
 		at.where = filepath.Base(file) + ":" + strconv.Itoa(line)
 	}
 	s.bgMu.Lock()
-	if s.bgClosed {
+	// Once Wait has begun, work is still started from work it waits for
+	// (a job that finishes in the stop sends its Notice); with nothing
+	// left going, none is.
+	if s.bgClosed && len(s.bgGoing) == 0 {
 		s.bgMu.Unlock()
 		return false
 	}

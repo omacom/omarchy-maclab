@@ -51,6 +51,46 @@ func TestWaitWithinReturnsAtOnceWithNothingGoing(t *testing.T) {
 	}
 }
 
+// Work that background work starts while labd's stop waits for it, as a
+// job that finishes then starts its Notice, is started and waited for too;
+// once nothing is left going, nothing more is started.
+func TestWorkStartedDuringTheStopIsWaitedFor(t *testing.T) {
+	l := newSignInLab(t, nil)
+	release, child := make(chan struct{}), make(chan struct{})
+	started := make(chan bool, 1)
+	l.s.startBg(func() {
+		<-release
+		started <- l.s.startBg(func() { <-child })
+	})
+	stopping(t, l.s, 1)
+	waited := make(chan struct{})
+	go func() { l.s.Wait(); close(waited) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for closed := false; !closed; {
+		l.s.bgMu.Lock()
+		closed = l.s.bgClosed
+		l.s.bgMu.Unlock()
+		if time.Now().After(deadline) {
+			t.Fatal("Wait did not begin")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	if !within(t, started, "the work started during the stop") {
+		t.Fatal("work started from work the stop waits for was refused")
+	}
+	select {
+	case <-waited:
+		t.Fatal("Wait returned with the work started during the stop still going")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(child)
+	within(t, waited, "Wait")
+	if l.s.startBg(func() {}) {
+		t.Error("work was started after Wait, with nothing left going")
+	}
+}
+
 // stopping ends labd's context, as a stop does, and waits until n of its
 // background goroutines are left going.
 func stopping(t *testing.T, s *Server, n int) {
