@@ -439,8 +439,16 @@ func TestAnAttendedMacsRunBootsMacOSOnlyOnceAPersonIsAtTheMac(t *testing.T) {
 		t.Fatalf("at the Mac: %d %s", w.Code, w.Body)
 	}
 	run = l.s.macOS().run(l.name)
-	if run.AtMac == nil || run.AtMacBy != harnessMaintainer || run.Job == "" {
+	if run.AtMac == nil || run.AtMacBy != harnessMaintainer {
 		t.Fatalf("after a person said so: %+v", run)
+	}
+	// The job is queued by the post, or by labd's Performance scheduler when
+	// its look claimed the Mac first, a moment after.
+	for deadline := time.Now().Add(10 * time.Second); l.s.macOS().run(l.name).Job == "" && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if run = l.s.macOS().run(l.name); run.Job == "" {
+		t.Fatalf("no job boots macOS after a person said so: %+v", run)
 	}
 	j := l.wait(run.Job, 60*time.Second)
 	l.expect(j, api.OutcomePass)

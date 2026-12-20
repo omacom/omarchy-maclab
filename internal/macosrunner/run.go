@@ -422,7 +422,19 @@ func (s *session) tool(ctx context.Context, timeout time.Duration, name string, 
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
-	err = cmd.Run()
+	if err = cmd.Start(); err == nil {
+		// macOS signals a group's processes as they are at that moment: one
+		// the tool was starting as it was killed lives on, holding its output
+		// open. So once the tool has ended, killed, the group is killed again
+		// until none of it is left, while the tool, not yet reaped, keeps the
+		// group's number from going to another.
+		if pid := cmd.Process.Pid; ended(pid) && ctx.Err() != nil {
+			for end := time.Now().Add(time.Second); syscall.Kill(-pid, syscall.SIGKILL) == nil && time.Now().Before(end); {
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+		err = cmd.Wait()
+	}
 	fmt.Fprintf(s.log, "$ %s %s\n%s%s", filepath.Base(name), strings.Join(args, " "), o.String(), e.String())
 	if err != nil {
 		fmt.Fprintf(s.log, "(%v)\n", err)
