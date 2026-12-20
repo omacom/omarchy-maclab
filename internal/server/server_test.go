@@ -559,7 +559,6 @@ func (l *lab) wait(id string, d time.Duration) *api.Job {
 	return nil
 }
 
-
 func (l *lab) baseline() {
 	l.t.Helper()
 	l.waitDevice(func(d api.Device) bool { return d.BootID != "" })

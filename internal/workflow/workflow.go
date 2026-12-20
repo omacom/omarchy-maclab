@@ -121,29 +121,23 @@ type Backend interface {
 	Upload(context.Context, string) (string, error)
 	Job(context.Context, string) (*api.Job, error)
 }
-// JobWaiter is a backend whose read of a job is held until the job is done
-// and labd has freed its Mac of it, as labd's job wait is: a phase after
-// the wait then finds the Mac out of Busy, not still being freed.
+
+// JobWaiter is a backend with labd's job wait: one read held until the job
+// has more than seen events or is done and labd is through with it, which
+// frees its Mac, or for a while at most. A phase after the wait then finds
+// the Mac freed, not still being freed.
 type JobWaiter interface {
-	Wait(context.Context, string, time.Duration) (*api.Job, error)
+	WaitPast(ctx context.Context, id string, seen int) (*api.Job, error)
 }
 
-// readJob is the job as a wait phase reads it: held by the backend's job
-// wait, until the phase's end at most, when the backend has one.
-func (r *Runner) readJob(ctx context.Context, id string) (*api.Job, error) {
+// jobWaiter is the backend's job wait, if it has one.
+func (r *Runner) jobWaiter() (JobWaiter, bool) {
 	b := r.Backend
 	if m, ok := b.(*M1Backend); ok {
 		b = m.Backend
 	}
 	w, ok := b.(JobWaiter)
-	if !ok {
-		return r.Backend.Job(ctx, id)
-	}
-	left := time.Minute
-	if end, ok := ctx.Deadline(); ok {
-		left = time.Until(end)
-	}
-	return w.Wait(ctx, id, left)
+	return w, ok
 }
 
 type Runner struct {
@@ -685,8 +679,15 @@ func (r *Runner) execute(ctx context.Context, s *State, p Phase) ([]byte, error)
 		if err = json.Unmarshal(b, &j); err != nil || j.ID == "" {
 			return nil, errors.New("wait lacks real job identity")
 		}
+		waiter, held := r.jobWaiter()
+		seen := len(j.Events)
 		for {
-			actual, err := r.readJob(ctx, j.ID)
+			var actual *api.Job
+			if held {
+				actual, err = waiter.WaitPast(ctx, j.ID, seen)
+			} else {
+				actual, err = r.Backend.Job(ctx, j.ID)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -704,6 +705,10 @@ func (r *Runner) execute(ctx context.Context, s *State, p Phase) ([]byte, error)
 					return nil, fmt.Errorf("job %s finished %s; restoration must be inspected, never salvaged as PASS", j.ID, actual.Outcome)
 				}
 				return json.Marshal(actual)
+			}
+			if held {
+				seen = len(actual.Events)
+				continue
 			}
 			select {
 			case <-ctx.Done():

@@ -146,57 +146,54 @@ func TestCuttingAWaiterLeavesItsJobUntouched(t *testing.T) {
 }
 
 // labd has a job done before the step that frees its Mac. A wait answers a
-// done job once the Mac is out of Busy or Recovering, or on to another job,
-// so whoever waited can lease or read the Mac at once; at its end it
-// answers anyway.
-func TestAJobWaitAnswersADoneJobOnceItsMacIsFreed(t *testing.T) {
+// done job once its run has ended, that step included, so whoever waited
+// can lease or read the Mac at once; at its end it answers anyway. A Mac
+// busy with something else holds no wait for a job that never ran on it.
+func TestAJobWaitAnswersADoneJobOnceItsRunHasEnded(t *testing.T) {
 	s, clock := heldServer(t)
-	v := newDev(s, api.Device{Name: "m1", ID: "d1", State: api.StateBusy}, "h")
 	s.mu.Lock()
-	s.devs["m1"] = v
+	s.devs["m1"] = newDev(s, api.Device{Name: "m1", ID: "d1", State: api.StateRecovering}, "h")
 	s.mu.Unlock()
-	set := func(state api.DeviceState, active string) {
-		v.mu.Lock()
-		v.d.State, v.d.ActiveJob = state, active
-		v.mu.Unlock()
+	running := func(id string, on bool) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if on {
+			s.cancels[id] = func() {}
+		} else {
+			delete(s.cancels, id)
+		}
 	}
 	s.store.saveJob(&api.Job{ID: "j-done", Spec: api.JobSpec{Device: "m1"}, State: api.JobDone, Outcome: api.OutcomePass, Created: s.now(),
 		Events: []api.JobEvent{{Msg: "queued"}, {Msg: "done: pass"}}})
-	for _, c := range []struct {
-		target string
-		state  api.DeviceState
-	}{
-		{"/api/jobs/j-done/wait?timeout=50", api.StateBusy},
-		{"/api/jobs/j-done/wait?events=1", api.StateBusy},
-		{"/api/jobs/j-done/wait?timeout=50", api.StateRecovering},
-	} {
-		set(c.state, "")
-		got := waiting(s, c.target)
+	for _, target := range []string{"/api/jobs/j-done/wait?timeout=50", "/api/jobs/j-done/wait?events=1"} {
+		running("j-done", true)
+		got := waiting(s, target)
 		if moved, rec := advanceUntil(clock, 5*time.Second, got); rec != nil {
-			t.Fatalf("%s, the Mac %s: answered after %s, before the Mac was freed: %s", c.target, c.state, moved, rec.Body)
+			t.Fatalf("%s: answered after %s, while the job's run was still freeing the Mac: %s", target, moved, rec.Body)
 		}
-		set(api.StateReady, "")
+		running("j-done", false)
 		if _, rec := advanceUntil(clock, 5*time.Second, got); rec == nil || !strings.Contains(rec.Body.String(), `"state":"done"`) {
-			t.Fatalf("%s: no answer once the Mac was freed: %v", c.target, rec)
+			t.Fatalf("%s: no answer once the job's run ended: %v", target, rec)
 		}
 	}
 
-	set(api.StateBusy, "j-next")
+	s.store.saveJob(&api.Job{ID: "j-never", Spec: api.JobSpec{Device: "m1"}, State: api.JobDone, Outcome: api.OutcomeCanceled, Created: s.now()})
 	select {
-	case rec := <-waiting(s, "/api/jobs/j-done/wait?timeout=50"):
+	case rec := <-waiting(s, "/api/jobs/j-never/wait?timeout=50"):
 		if !strings.Contains(rec.Body.String(), `"state":"done"`) {
-			t.Fatalf("the Mac on to another job: %s", rec.Body)
+			t.Fatalf("a job that never ran: %s", rec.Body)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("a wait held a done job while its Mac ran the next one")
+		t.Fatal("a wait held a job that never ran while its Mac recovered from something else")
 	}
 
-	set(api.StateBusy, "")
+	running("j-done", true)
 	got := waiting(s, "/api/jobs/j-done/wait?timeout=10")
 	if moved, rec := advanceUntil(clock, 8*time.Second, got); rec != nil {
-		t.Fatalf("answered after %s with the Mac still busy", moved)
+		t.Fatalf("answered after %s with the job's run still going", moved)
 	}
 	if _, rec := advanceUntil(clock, 10*time.Second, got); rec == nil || !strings.Contains(rec.Body.String(), `"state":"done"`) {
 		t.Fatal("a wait whose time passed did not answer with the done job")
 	}
+	running("j-done", false)
 }

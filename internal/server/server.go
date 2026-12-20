@@ -2790,8 +2790,8 @@ func (s *Server) hJob(w http.ResponseWriter, r *http.Request) {
 // hWait holds until the job is done, the job has more events than the
 // caller says it has seen (?events=), or the time asked for passes (?timeout=,
 // in seconds): 50 s at most, so the caller asks again. A waiter that is cut
-// leaves its job as it is. A done job is answered once labd has freed its
-// Mac of it, as the caller then leases or reads the Mac: the job is done
+// leaves its job as it is. A done job is answered once labd is through
+// with it, as the caller then leases or reads the Mac: the job is done
 // before the step that takes the Mac out of Busy or Recovering.
 func (s *Server) hWait(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
@@ -2822,15 +2822,14 @@ func (s *Server) hWait(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// freedOf is whether labd has freed the Mac of done job j: out of Busy and
-// Recovering, or on to another job.
+// freedOf is whether labd is through with done job j: its run, the step
+// that frees its Mac included, has ended. The device loop holds a job's
+// cancel from before it runs until then.
 func (s *Server) freedOf(j *api.Job) bool {
-	v := s.dev(j.Spec.Device)
-	if v == nil {
-		return true
-	}
-	d := v.snapshot()
-	return d.State != api.StateBusy && d.State != api.StateRecovering || d.ActiveJob != "" && d.ActiveJob != j.ID
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, running := s.cancels[j.ID]
+	return !running
 }
 
 // publishedReport is where a job's report was published.
