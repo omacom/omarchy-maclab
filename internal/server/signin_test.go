@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -34,6 +35,10 @@ type signInLab struct {
 	clock      *agent.FakeClock
 	dir        string
 	lendProofs map[string]*api.SignInProof
+	// webKey signs the Web passes of the people signed in through the
+	// lab's web (webSignInOnly), webSessions counts their sessions.
+	webKey      ed25519.PrivateKey
+	webSessions int
 }
 
 const ownerID = 1
@@ -52,8 +57,15 @@ func newSignInLab(t *testing.T, config func(*Config)) *signInLab {
 		if config != nil {
 			config(c)
 		}
+		if webSignInOnly {
+			l.webKey = webKeyFor(t, c)
+			c.browserSignInOff = true
+		}
 	})
 	l.h = l.s.Handler()
+	if webSignInOnly {
+		l.offAtLabd()
+	}
 	return l
 }
 
@@ -61,13 +73,20 @@ func newSignInLab(t *testing.T, config func(*Config)) *signInLab {
 type browser struct {
 	l   *signInLab
 	jar map[string]*http.Cookie
+	// web is the session of the lab's web this browser is signed in with,
+	// nil for none (webSignInOnly).
+	web *webBrowser
 }
 
 func (l *signInLab) browser() *browser { return &browser{l: l, jar: map[string]*http.Cookie{}} }
 
-// do asks labd through the tunnel, by the Lab address.
+// do asks labd through the tunnel, by the Lab address; for a person signed
+// in through the lab's web, as the web does (webBrowser.do).
 func (b *browser) do(method, target, body string, hdr ...string) *httptest.ResponseRecorder {
 	b.l.t.Helper()
+	if b.web != nil {
+		return b.web.do(b.l, method, target, strings.NewReader(body), hdr...)
+	}
 	r := httptest.NewRequest(method, "http://"+labHost+target, strings.NewReader(body))
 	r = r.WithContext(onTunnel(r.Context()))
 	r.RemoteAddr = "@"
@@ -143,6 +162,10 @@ func (b *browser) signIn(id int64, returnTo string) *httptest.ResponseRecorder {
 
 func (b *browser) mustSignIn(id int64) {
 	b.l.t.Helper()
+	if b.l.webKey != nil {
+		b.web = b.l.signInAtWeb(id)
+		return
+	}
 	if w := b.signIn(id, ""); w.Code != http.StatusSeeOther || b.session() == nil {
 		b.l.t.Fatalf("sign-in as account %d: %d %s", id, w.Code, w.Body)
 	}
@@ -843,20 +866,22 @@ func TestSignInFilesAreReadAsTheSpecSaysSecretsAre(t *testing.T) {
 // lost the role the form takes.
 func TestAFormHeldOpenAcrossACutChangesNothing(t *testing.T) {
 	for name, c := range map[string]struct {
-		cut    func(owner, ravi *browser)
-		status int
+		cut func(owner, ravi *browser)
+		// status is the answer to a browser, pass to the lab's web:
+		// it is told the session ended, or that the role changed.
+		status, pass int
 	}{
 		"End all access": {func(owner, _ *browser) {
 			owner.did(personPath(maintainerID, "end-all-access"), "sure", "yes")
-		}, http.StatusSeeOther},
+		}, http.StatusSeeOther, http.StatusUnauthorized},
 		"Sign out everywhere": {func(_, ravi *browser) {
 			if w := ravi.form("/me/sign-out-everywhere", "sure", "yes"); w.Code != http.StatusSeeOther {
 				t.Fatalf("Sign out everywhere: %d %s", w.Code, w.Body)
 			}
-		}, http.StatusSeeOther},
+		}, http.StatusSeeOther, http.StatusUnauthorized},
 		"no longer a Maintainer": {func(owner, _ *browser) {
 			owner.did(personPath(maintainerID, "maintainer/remove"), "sure", "yes")
-		}, http.StatusNotFound},
+		}, http.StatusNotFound, http.StatusForbidden},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l, _ := lendLab(t)
@@ -868,8 +893,12 @@ func TestAFormHeldOpenAcrossACutChangesNothing(t *testing.T) {
 			join := thief.heldForm("/lend/confirm/approve", "code", start.Code, "name", "held-mac", "accept_terms", termsSum())
 			c.cut(owner, ravi)
 			w := block()
-			if w.Code != c.status || (w.Code == http.StatusSeeOther && w.Header().Get("Location") != "/sign-in") {
-				t.Errorf("the People action's answer: %d to %q, want %d", w.Code, w.Header().Get("Location"), c.status)
+			want := c.status
+			if thief.web != nil {
+				want = c.pass
+			}
+			if w.Code != want || (w.Code == http.StatusSeeOther && w.Header().Get("Location") != "/sign-in") || (want == http.StatusUnauthorized && !thief.signedOut(w)) {
+				t.Errorf("the People action's answer: %d to %q, want %d", w.Code, w.Header().Get("Location"), want)
 			}
 			if l.who(graceID).Blocked {
 				t.Errorf("a form sent after the cut Blocked a person")

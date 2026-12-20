@@ -974,6 +974,10 @@ func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 				Data: lendConfirmPage{Terms: terms, Refused: "That code expired before lending was confirmed. Run lab lend again."}})
 			return
 		}
+		if asked := signedInOf(r); errors.Is(err, errAskerCut) && asked != nil && asked.web != nil {
+			s.answerPassCut(w, r, asked, passSessionEnded)
+			return
+		}
 		if errors.Is(err, errAskerCut) {
 			w.Header().Set("Location", "/sign-in")
 			w.WriteHeader(http.StatusSeeOther)

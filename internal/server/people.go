@@ -180,6 +180,31 @@ func (st *store) endSession(hash string) error {
 	return err
 }
 
+// browserSessionsTable is the table of labd's own browser sessions. A
+// forgetting ends the person's (endBrowserSessionsOf) and scrubs nothing
+// else of it: the rows left are others', each an id's hash and whose it is.
+const browserSessionsTable = "browser_sessions"
+
+// browserSessionIs reports, in tx, whether the browser session with this
+// hash is still the account's.
+func browserSessionIs(tx *sql.Tx, hash string, accountID int64) (is bool, err error) {
+	err = tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM browser_sessions WHERE hash = ? AND account_id = ?)`, hash, accountID).Scan(&is)
+	return is, err
+}
+
+// endBrowserSessionsOf, in tx, ends every browser session of the account.
+func endBrowserSessionsOf(tx *sql.Tx, accountID int64) error {
+	_, err := tx.Exec(`DELETE FROM browser_sessions WHERE account_id = ?`, accountID)
+	return err
+}
+
+// countSessions is how many browser sessions of labd's own the account has
+// used within sessionIdle. The web counts its own.
+func (st *store) countSessions(accountID int64, now time.Time) (n int, err error) {
+	err = st.db.QueryRow(`SELECT count(*) FROM browser_sessions WHERE account_id = ? AND last_used >= ?`, accountID, now.Add(-sessionIdle).UnixMicro()).Scan(&n)
+	return n, err
+}
+
 func (st *store) setMaintainer(accountID int64, on bool) error {
 	res, err := st.db.Exec(`UPDATE people SET maintainer = ? WHERE account_id = ?`, on, accountID)
 	if err != nil {

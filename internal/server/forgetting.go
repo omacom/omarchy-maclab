@@ -226,8 +226,9 @@ func mayForget(by *Person, k knownPerson) error {
 // forgetEnds is the sentence Forget states before it is pressed again.
 func (s *Server) forgetEnds(k knownPerson) string {
 	var ends []string
-	if n, _ := s.store.countSessions(k.AccountID, s.now()); n > 0 {
-		ends = append(ends, counted(n, "browser", "browsers")+" signed out")
+	if !k.Blocked {
+		// A Block signed every browser session out already.
+		ends = append(ends, "every browser session signed out")
 	}
 	if tokens, _ := s.store.labTokens(k.AccountID); len(tokens) > 0 && !k.Blocked {
 		ends = append(ends, counted(len(tokens), "Lab token", "Lab tokens")+" stopped")
@@ -570,8 +571,9 @@ func (f forgetting) job(j *api.Job) {
 // the handle until each line is 12 months old, the web's cut list the
 // account id until the web has erased the account and acknowledged it, and
 // the sessions reported ended are ids the web made, which name nobody: one
-// that held a handle by chance must still be refused.
-var unscrubbed = map[string]bool{"exec_record": true, "web_cuts": true, "web_sessions_ended": true}
+// that held a handle by chance must still be refused. labd's own browser
+// sessions of the person are ended, and the rest are others'.
+var unscrubbed = map[string]bool{"exec_record": true, "web_cuts": true, "web_sessions_ended": true, browserSessionsTable: true}
 
 // forget erases the person's record, or for a Blocked person keeps only the
 // Blocked state, and takes their handle and account id off every other
@@ -608,7 +610,7 @@ func (st *store) forget(f forgetting) error {
 			_, err = tx.Exec(q, args...)
 		}
 	}
-	exec(`DELETE FROM browser_sessions WHERE account_id = ?`, f.id)
+	err = endBrowserSessionsOf(tx, f.id)
 	if err == nil {
 		// The web erases the account, made before now, with its sessions,
 		// if it has it.
