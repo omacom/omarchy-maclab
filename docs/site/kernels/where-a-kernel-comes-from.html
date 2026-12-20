@@ -1,0 +1,33 @@
+<h1>Where a kernel comes from</h1>
+<p>Every Mac in the lab has one kernel it always returns to, its Known-good kernel, and boots test kernels beside it, once each. A test kernel reaches the lab as a file, from source through the Builder, or as part of a Package set.</p>
+
+<h2>The Known-good kernel</h2>
+<p>The kernel a Mac returns to after every boot the lab asked for. <code>lab-agent setup</code> records the running kernel as known-good when the Mac Joins, and the baseline proves it. On a Volunteer's Mac it is the kernel their own system boots by default.</p>
+<p>A distro kernel update (<code>pacman -Syu</code>) removes the Known-good kernel's package, and the Mac then takes no job: <code>lab status</code> says so, with the fix. Restart the Mac onto the new kernel and run the baseline again, which records the running kernel as the Known-good one:</p>
+<lab-code prompt="$">lab baseline m1air</lab-code>
+<p>The baseline passes only if a plain restart comes back on that kernel, so it must be the bootloader's default entry.</p>
+
+<h2>A kernel file</h2>
+<p>A tarball in the Arch package layout: exactly one <code>usr/lib/modules/&lt;release&gt;/</code> holding the modules and <code>vmlinuz</code> (or <code>Image</code>). A <code>linux-*.pkg.tar.zst</code> works as it is. From a build tree made with <code>O=</code>:</p>
+<lab-code prompt="$">lab pack --build ~/linux/build</lab-code>
+<p>The release string must be unique: set <code>LOCALVERSION</code>. <code>lab-agent</code> refuses to install over a kernel it did not install, the running one included.</p>
+
+<h2>From source</h2>
+<p>Name a public GitHub repository, branch, commit or pull request, and the Builder builds the kernel first:</p>
+<lab-code prompt="$">lab run m1air --kernel https://github.com/AsahiLinux/linux/pull/123 --gui-test gui-smoke</lab-code>
+<p>labd resolves the address to one commit and keys the build on that commit, the Mac's own running config and the build recipe, so an identical earlier build is reused. <a href="the-builder.html">The Builder</a> says more, and who may build.</p>
+
+<h2>Release packages</h2>
+<p><code>lab package</code> runs a PKGBUILD recipe with <code>makepkg</code>, the way the release machine does, and returns every package it makes (<code>linux-aurora</code>, <code>linux-aurora-headers</code> and the rest) with the PKGBUILD as built. A package build's kernel boots once like any other:</p>
+<lab-code prompt="$">lab run m1air --kernel &lt;build-id&gt;</lab-code>
+
+<h2>Package sets</h2>
+<p>A Package set (Maintainers) names packages to boot together, each from the Mac's repositories, a file sent with <code>lab upload</code>, or a build. labd records every file's SHA-256 and never changes a set once made. A Compare boots a set once as a Candidate boot, without changing the Mac's own system, and sets it against the Mac's known-good system or another set.</p>
+<lab-code prompt="$">lab set capture 7.2 --from m1air
+lab set list</lab-code>
+
+<h2>What a test boot does not change</h2>
+<p>The device tree comes from m1n1 on the Mac's EFI system partition, not from the test kernel, and that includes a release package booted with <code>lab run</code>. A kernel that needs new device-tree bindings needs a matching m1n1 stage 2, and a Lab boot does not exercise device-tree changes. Lab boots also use each Mac's installed U-Boot, so <a href="release-gate.html">the release gate</a> says nothing about a change to the boot chain.</p>
+
+<h2>Lanes</h2>
+<p>The lab neither picks nor changes the lane a Mac's Omarchy follows. A published report names the image release its Mac was installed from, by lane, when the image's record says: <code>stable 4.5.0-r2 (2026.11.05)</code> or <code>edge 2026.11.22</code>. A stable or rc install records its lane, release tag and Mac revision in its install receipt; an edge image is known by its channel set. Reports are also grouped by Candidate set, the name an Omarchy image carries for the packages it was built from.</p>

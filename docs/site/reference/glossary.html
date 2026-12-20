@@ -1,0 +1,82 @@
+<h1>Glossary</h1>
+<p>The lab uses these words and no others for these things. This page gives the ones a reader meets most; <a href="https://github.com/omacom/omarchy-maclab/blob/main/GLOSSARY.md">GLOSSARY.md</a> has every word, with the words to avoid beside each.</p>
+
+<h2>People</h2>
+<dl>
+  <dt>Person</dt><dd>Someone the lab knows by their GitHub account, whatever its handle is today.</dd>
+  <dt>Omarchy M team</dt><dd>The people in the Signal group "Omarchy M+ - M4, M5 and M6".</dd>
+  <dt>Maintainer</dt><dd>A person who administers the lab: its Macs, its jobs, its published results and its people. Every Maintainer belongs to the Omarchy M team.</dd>
+  <dt>Admin</dt><dd>A Maintainer who may also add and remove Maintainers.</dd>
+  <dt>Volunteer</dt><dd>A person who lends their own Omarchy Mac, a Test machine, to the lab from wherever it lives: an M team volunteer or an External volunteer.</dd>
+  <dt>Request to lend</dt><dd>A person outside the Omarchy M team asking the Maintainers to let them lend Macs. It is answered once, for the person.</dd>
+  <dt>Invite</dt><dd>A Maintainer's approval to lend, given to a named person before they ask.</dd>
+  <dt>Lab group</dt><dd>The Signal group "Omarchy Mac Lab", where the lab tells members of the Omarchy M team who want it about Leases, Requests to lend, Macs joining and leaving and, once a day, the state of every Mac.</dd>
+  <dt>Blocked</dt><dd>A person a Maintainer has shut out of the lab. Unblocking gives back sign-in and nothing else.</dd>
+  <dt>Forgotten</dt><dd>A person the lab has removed at their own request.</dd>
+</dl>
+
+<h2>Macs</h2>
+<dl>
+  <dt>Lab-owned Mac</dt><dd>A Mac the Maintainers keep for the lab, with no Volunteer.</dd>
+  <dt>Test machine</dt><dd>A Mac with nothing on it, in Omarchy or in macOS, that its Volunteer cannot afford to lose or to have read. It is the only kind of Mac a Volunteer lends.</dd>
+  <dt>Join</dt><dd>A Mac enrolling with the lab, at the Mac. A Mac that was in another lab Joins like any other and brings no history with it.</dd>
+  <dt>Join command</dt><dd>The one line a person gets from the lab and runs on a Mac to Join it: theirs alone, good for one Mac, once.</dd>
+  <dt>Lease</dt><dd>A Maintainer or a member of the Omarchy M team holding one Mac for themselves until it runs out or they release it: nobody else runs anything on it.</dd>
+  <dt>Access level</dt><dd>What Maintainers and Lease holders may do on a Volunteer's Mac, chosen by its Volunteer: Qualification or Full.</dd>
+  <dt>Configuration</dt><dd>A Mac's board together with its CPU and GPU core counts.</dd>
+  <dt>Chip</dt><dd>The Apple chip of a Mac's board, named as Apple names it: M2, M2 Pro, M2 Max.</dd>
+  <dt>Known-good kernel</dt><dd>The kernel a Mac returns to after every boot the lab asked for.</dd>
+  <dt>Exec record</dt><dd>The lab's own line for one <code>lab exec</code>: who ran what on which Mac and when, or that it was refused.</dd>
+  <dt>Hard reset</dt><dd>Forcing a Mac to restart from outside it, whatever its own system is doing.</dd>
+  <dt>Out-of-band controller</dt><dd>The part of the lab that Hard resets Lab-owned Macs over the cables that join them to the lab server.</dd>
+  <dt>Sighting</dt><dd>The lab recognising which Lab-owned Mac is on which of the server's cables.</dd>
+  <dt>Proving reset</dt><dd>A Hard reset a Maintainer aims at one cable to show which Mac is on it, for a Mac the lab has no Sighting of.</dd>
+  <dt>Needs hands</dt><dd>The state of a Mac that a person has to restart at the machine.</dd>
+  <dt>Retired</dt><dd>A Mac's record kept for its history after its enrollment ended.</dd>
+  <dt>Rollback</dt><dd>Returning a Volunteer's Mac to its system exactly as it was just before an Installed run.</dd>
+</dl>
+
+<h2>Results</h2>
+<dl>
+  <dt>lab test</dt><dd>The test suite, run on the Mac under test with <code>lab test</code>. It replaces <code>omarchy-m-test</code>, the same suite under its old name.</dd>
+  <dt>Published</dt><dd>Said of a test report shown on the public site.</dd>
+  <dt>Hidden</dt><dd>Said of a Published report a Maintainer has taken off the public site; it can be shown again.</dd>
+  <dt>Verified run</dt><dd>A Published report from a Mac that was signed in as a member of the Omarchy M team when it was uploaded.</dd>
+  <dt>Community run</dt><dd>A Published report that is not a Verified run.</dd>
+  <dt>Known-good run</dt><dd>A lab run of the tests on a Mac's Known-good kernel. It is the only kind of lab run that can be published.</dd>
+  <dt>Reference</dt><dd>A Mac's latest accepted Known-good run, which later runs on that Mac are compared with.</dd>
+  <dt>Release</dt><dd>A kernel package together with what the Omarchy installer puts on a Mac, versioned as one unit.</dd>
+  <dt>Candidate set</dt><dd>The name an Omarchy image carries for the packages it was built from; published reports are grouped by it.</dd>
+  <dt>Installed run</dt><dd>A run of a Release as the Omarchy installer installs it on a Mac. It is never published.</dd>
+  <dt>Qualification</dt><dd>The fleet-wide verdict on one Release, qualified or not qualified, recorded by a named member of the Omarchy M team.</dd>
+  <dt>Promotion</dt><dd>A Maintainer making an accepted Installed run a Mac's new Reference and Known-good kernel.</dd>
+</dl>
+
+<h2>Signing in</h2>
+<dl>
+  <dt>Lab token</dt><dd>A secret a person makes for themselves so that <code>lab</code> and their agents act as them.</dd>
+  <dt>Machine key</dt><dd>The key a Mac's <code>lab test</code> signs its reports with.</dd>
+  <dt>Mac sign-in</dt><dd>A Mac's Machine key tied to one person, so that the reports it signs are uploaded as theirs.</dd>
+  <dt>Mac handle</dt><dd>The GitHub handle every lab Mac shows to everyone, with its state: validated, not on M team, not validated or retired.</dd>
+  <dt>Web pass</dt><dd>The short-lived token the lab's web sends with each call it makes for a signed-in person.</dd>
+</dl>
+
+<h2>Operations and addresses</h2>
+<dl>
+  <dt>Lab release</dt><dd>One numbered, signed set of the lab's own software. It is never called a Release, which is Omarchy's.</dd>
+  <dt>Release candidate</dt><dd>A Lab release made to be tested, which nobody is offered when they install or update.</dd>
+  <dt>Deploy</dt><dd>Putting one Lab release on the lab server. The lab's services restart; the server does not.</dd>
+  <dt>Maintenance run</dt><dd>A planned restart of the lab server that applies updates.</dd>
+  <dt>Agent rollout</dt><dd>The lab putting a Deploy's <code>lab-agent</code> on every enrolled Mac by itself.</dd>
+  <dt>Builder</dt><dd>The part of the lab that turns source into a kernel or a package for a Mac to run, one at a time.</dd>
+  <dt>Notice</dt><dd>A short message the lab sends to a Volunteer's phone about their Mac. It never asks for a password or for a command to be run.</dd>
+  <dt>Dark</dt><dd>The lab cannot be reached from the internet, whatever the cause.</dd>
+  <dt>Unlock</dt><dd>The owner entering the lab server's password after an unplanned restart, so that the lab starts.</dd>
+  <dt>Front door</dt><dd>The one way into the lab from the internet.</dd>
+  <dt>Lab address</dt><dd>The one address of the lab that Macs, commands and sign-in use.</dd>
+  <dt>Docs address</dt><dd><code>docs.omarchy-mac.org</code>, where the lab's knowledge base for contributors is read. Nothing is signed in, enrolled or uploaded there.</dd>
+  <dt>Alias</dt><dd>A name that only forwards people to the Lab address.</dd>
+</dl>
+
+<h2>Names</h2>
+<p>The product is Omarchy Mac Lab. <code>omarchy-maclab</code> is only the repository, and "maclab" alone means Chris Kearney's lab software, which the lab's code began as and no longer follows.</p>

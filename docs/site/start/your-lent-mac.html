@@ -1,0 +1,54 @@
+<h1>Your lent Mac</h1>
+<p>Your Mac stays yours. You choose when the lab may use it and what it may do there, and you can read everything done to it, with the lab out of reach too. You hold no Lease and need none for your own Mac.</p>
+
+<h2>My Macs</h2>
+<p>Sign in on the Lab address and open My Macs. Each Mac you lend has a card: its state in plain words, its Availability window, Access level and publishing, who holds a Lease on it and until when, its newest jobs, its records, and the reports the lab published from it. The card's buttons are Pause, Limit and Leave. What only the Mac can give is shown as the command you type there.</p>
+
+<h2>The Availability window</h2>
+<p>Nothing from the lab starts outside the window, the baseline included. Set it at the Mac, in the Mac's local time, or as a weekly schedule on My Macs:</p>
+<lab-code prompt="$">sudo lab-agent window add mon-fri 19:00-07:00
+sudo lab-agent window remove mon-fri 19:00-07:00
+sudo lab-agent window show</lab-code>
+<p>A window that crosses midnight belongs to the day it starts. <code>always</code> is every day, every hour.</p>
+<lab-code prompt="$">sudo lab-agent pause
+sudo lab-agent pause --until 2026-11-03
+sudo lab-agent open --until 22:00</lab-code>
+<p><code>pause</code> ends the current window now, or keeps the Mac closed until that date begins; <code>open</code> opens it now, whatever the schedule says. These take effect at once on the Mac and work with the lab out of reach.</p>
+<p>The lab starts a job only inside the window, on AC power, and when the job's expected length fits in what is left of it. At the window's end, or on <code>pause</code>, <code>lab-agent</code> stops the job itself and the Mac returns to its Known-good kernel within a second or two; the job ends <code>incomplete</code> and runs again in a later window. A Lease on the Mac ends with the window at the latest. Nothing wakes a sleeping Mac: a window it sleeps through is missed.</p>
+<p>The site only takes away, and undoes only what it took: <strong>Pause</strong> (until a time or Resume), <strong>Limit to Qualification</strong> (until "Remove limit") and <strong>Leave</strong>. An Admin may override a weekly window if required; the Mac's record names the Admin.</p>
+
+<h2>The Access level</h2>
+<lab-code prompt="$">sudo lab-agent access qualification
+sudo lab-agent access full</lab-code>
+<p>Qualification, the default, allows no <code>lab exec</code>, <code>--script</code> or <code>--gui-script</code>: labd refuses them and <code>lab-agent</code> refuses them again, whatever labd sends. Baselines, crash tests, the built-in tests, <code>lab test</code> and lab kernels still run. Full allows everything a Lab-owned Mac allows. Lowering the level ends a Lease at once and stops a job running a Maintainer's script.</p>
+
+<h2>Being told</h2>
+<ul>
+  <li>About 5 minutes before a job first restarts the Mac, your desktop shows a notice naming the job and the time, with a Pause button. <code>sudo lab-agent notify --reboot-warning off</code> skips it, and its wait, for every job.</li>
+  <li><code>sudo lab-agent notify --jobs on</code> sends a Notice to the Mac's ntfy topic as each job starts and ends.</li>
+  <li><code>sudo lab-agent notify --topic https://ntfy.sh/your-own-topic</code> moves the Mac's Notices to a topic of your own.</li>
+</ul>
+<p>A Notice names the Mac and what is asked or what happened. It never asks for a password or for a command to be run.</p>
+
+<h2>Reading what was done</h2>
+<lab-code prompt="$">sudo lab-agent status
+sudo lab-agent log
+sudo lab-agent jobs</lab-code>
+<p><code>log</code> is the Mac's Audit log: before acting, <code>lab-agent</code> writes down who asked, what, for which job and when, and every refusal too. It works offline and stays on the Mac when it leaves.</p>
+
+<h2>Publishing</h2>
+<lab-code prompt="$">sudo lab-agent publish on
+sudo lab-agent publish off</lab-code>
+<p>The lab publishes nothing from your Mac until you turn publishing on. Each <code>publish on</code> lists the deletion link of every report published so far. Delete on My Macs takes a report down for good, and the lab does not publish it again.</p>
+
+<h2>Updates</h2>
+<p>The lab puts its <code>lab-agent</code> on your Mac by itself, inside your window, once it has run well on Lab-owned Macs: the Agent rollout. A Mac whose <code>lab-agent</code> is older than 0.11.0 is updated once by hand: you get the Notice "An update is waiting for this Mac. Open My Macs." and run this at the Mac:</p>
+<lab-code prompt="$">sudo lab-agent update</lab-code>
+
+<h2>When it does not come back</h2>
+<p>A Volunteer's Mac is never Hard reset. After a test kernel, the Mac's own deadlines and watchdog bring it back to its Known-good kernel. Only when its Lab boot's hard ceiling and one boot timeout more have passed with no check-in does a Notice ask you to restart it, with the steps.</p>
+
+<h2>Leaving</h2>
+<p>Leave on My Macs (it asks twice) or, at the Mac:</p>
+<lab-code prompt="$">sudo lab-agent leave</lab-code>
+<p>Any job stops, the Mac returns to its own system, and the lab's boot entries, staged kernels, units, settings and device secret go. What stays is yours: the <code>lab-agent</code> program, the Audit log, the window and the Access level. One command removes the Audit log and those settings: <code>sudo lab-agent uninstall</code>. In the lab the Mac's record is Retired at once and its name is free.</p>

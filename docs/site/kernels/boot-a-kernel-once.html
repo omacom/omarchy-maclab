@@ -1,0 +1,65 @@
+<h1>Boot a kernel once</h1>
+<p>A job boots one kernel exactly once on one Mac, runs tests on it, collects the logs and puts the Mac back on its Known-good kernel. The Known-good kernel is never touched, so any restart, for any reason, lands back on it.</p>
+
+<h2>Procedure</h2>
+<ol>
+  <li>Take a Lease on the Mac (<a href="../start/leases.html">Leases and the Lease rule</a>):
+    <lab-code prompt="$">lab lease m1air</lab-code></li>
+  <li>Run the job, with a kernel and the tests you want. <code>--kernel</code> takes a file, the SHA-256 of one already uploaded, a build id, or a GitHub URL the Builder builds first:
+    <lab-code prompt="$">lab run m1air --kernel kernel-7.2.0-rc1-lab1.tar.zst --gui-test gui-smoke</lab-code></li>
+  <li><code>lab run</code> waits for the job and prints how it ended. With <code>--no-wait</code> it queues the job and returns; follow it with <code>lab job &lt;id&gt;</code>, <code>lab wait &lt;id&gt;</code> and <code>lab logs &lt;id&gt;</code>, or on the Mac's page on <a href="https://lab.omarchy-mac.org/macs">Macs</a>.</li>
+  <li>Release the Lease when you are done: <code>lab release m1air</code>.</li>
+</ol>
+<lab-callout kind="note"><p>No other job runs on a Mac until its baseline has passed: two restarts that prove the one-shot boot selects the test entry and clears it. <code>lab baseline &lt;mac&gt;</code> runs it; the lab runs a Volunteer's Mac's own.</p></lab-callout>
+
+<h2>What a job does</h2>
+<ol>
+  <li><strong>Stage.</strong> <code>lab-agent</code> downloads the kernel, installs its modules and writes the boot files beside the Known-good kernel's. A failed staging is tried again, up to 3 attempts.</li>
+  <li><strong>Boot once.</strong> It arms a one-shot boot and restarts the Mac. The bootloader clears the one-shot before it boots the entry.</li>
+  <li><strong>Watch.</strong> labd waits for a check-in from the new boot. The boot is tagged on the kernel command line, so labd tells "booted the test kernel" from "fell back".</li>
+  <li><strong>Test.</strong> <code>boot-health</code> always runs, then the built-in tests you name and your own scripts, and on a Mac with a desktop user the lab test suite.</li>
+  <li><strong>Collect.</strong> The journal and the kernel log are saved. Warnings and errors that are not in the Mac's baseline are listed as <code>new_error_lines</code>.</li>
+  <li><strong>Restore.</strong> <code>lab-agent</code> restarts the Mac on its Known-good kernel, checks that the one-shot really cleared, and removes the staged kernel.</li>
+</ol>
+
+<h2>Tests</h2>
+<dl>
+  <dt><code>--test NAME</code>, <code>--gui-test NAME</code></dt>
+  <dd>Built-in tests: <code>gui-smoke</code> and <code>gui-terminal</code> run in the desktop user's Hyprland session; <code>suspend-devices</code> runs a suspend cycle of the devices only, which the kernel resumes by itself.</dd>
+  <dt><code>--script FILE</code>, <code>--gui-script FILE</code></dt>
+  <dd>Your own shell scripts. Anything a test writes to <code>$MACLAB_OUT</code> comes back with the job. <code>--payload NAME=FILE</code> puts a file in <code>$MACLAB_IN</code> for the <code>--script</code> tests, up to 16. A Volunteer's Mac at Qualification refuses scripts.</dd>
+  <dt><code>--script-timeout 90m</code></dt>
+  <dd>How long each script may run: 5 minutes unless you say, at most 4 hours.</dd>
+</dl>
+
+<h2>The kernel's command line</h2>
+<p>A test boot starts from the Known-good kernel's command line, so the Mac boots the way its own boots do, and adds the Lab boot parameters (<code>panic=10</code>, a watchdog timeout and the lab's own markers).</p>
+<ul>
+  <li><code>--cmdline "…"</code> appends parameters.</li>
+  <li><code>--cmdline-strip "asahi.* dcpext_*"</code> drops the parameters that match.</li>
+  <li><code>--cmdline-base default</code> starts from the distro's stock command line instead, to show a kernel needs no bring-up parameters.</li>
+  <li><code>--verbose-boot</code> drops <code>quiet</code> and <code>splash</code> and adds <code>loglevel=7</code>.</li>
+  <li><code>--boot-timeout 600</code> waits longer for the Mac to come back: 240 seconds unless you say.</li>
+</ul>
+<lab-callout kind="warning"><p>A run with a changed command line boots something a release does not, so <a href="release-gate.html">the release gate</a> counts it neither way.</p></lab-callout>
+
+<h2>How a job ends</h2>
+<table>
+  <thead>
+    <tr><th scope="col">Outcome</th><th scope="col">Means</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>pass</code></td><td>booted, and every test passed</td></tr>
+    <tr><td><code>tests_failed</code></td><td>booted, and a test failed</td></tr>
+    <tr><td><code>booted_unhealthy</code></td><td>booted, but with kernel errors or a degraded system</td></tr>
+    <tr><td><code>panicked</code></td><td>a kernel panic or oops was captured</td></tr>
+    <tr><td><code>hung</code></td><td>the Mac hung</td></tr>
+    <tr><td><code>crashed_or_hung</code></td><td>the Mac restarted during a test with no kernel error captured; the summary says how long it was silent, which hints at a crash or a watchdog reset</td></tr>
+    <tr><td><code>boot_failed</code></td><td>the Mac came back on its Known-good kernel, with no clear cause</td></tr>
+    <tr><td><code>lost_contact</code></td><td>the boot came back only through its deadline: the kernel broke networking</td></tr>
+    <tr><td><code>stage_failed</code></td><td>the kernel could not be staged; the summary gives the reason and <code>lab retry &lt;job&gt;</code></td></tr>
+    <tr><td><code>incomplete</code></td><td>a Volunteer's window closed or they paused; the job runs again later</td></tr>
+    <tr><td><code>build_failed</code>, <code>infra_error</code>, <code>canceled</code></td><td>the build failed, the lab had trouble, or the job was cancelled: they say nothing about the kernel</td></tr>
+  </tbody>
+</table>
+<p><code>lab retry &lt;job&gt;</code> runs any finished job again as a new job: the same Mac, kernel, tests and command line. A job built from source boots the kernel its first run built, or builds again from the exact commit and config it recorded.</p>

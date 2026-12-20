@@ -1,0 +1,43 @@
+<h1>Encrypted Macs</h1>
+<p>Every job reboots the Mac, often several times, with nobody at it. If the root volume is LUKS-encrypted, each of those boots stops at the passphrase prompt and waits, and the job fails as a boot that never came back. So <code>lab-agent setup</code>, <code>lab lend</code> and <code>lab-agent preflight</code> refuse a Mac whose root (or <code>/boot</code>) would wait for a passphrase.</p>
+
+<h2>Two ways out</h2>
+<ol>
+  <li><strong>Reinstall without disk encryption.</strong> In the Omarchy Mac installer, turn off "Encrypt the Omarchy disk". Use this for any Mac that holds anything of its own.</li>
+  <li><strong>Lab-only auto-unlock</strong>, opt-in, and only on an install with nothing personal on it: a Lab-owned Mac, a fresh lab-only install, or a lab-only install a Volunteer lends with their explicit agreement. Never on an install a Volunteer uses for anything of their own.</li>
+</ol>
+<lab-callout kind="warning"><p>While auto-unlock is enabled, anyone holding the Mac can read its disk. The disk key sits inside the boot images on the unencrypted EFI partition, so the encryption no longer protects the Mac if it is lost or taken.</p></lab-callout>
+
+<h2>Turn auto-unlock on</h2>
+<p>On the Mac, under Omarchy:</p>
+<lab-code prompt="$">lab autounlock status
+lab autounlock enable</lab-code>
+<p><code>status</code> changes nothing. <code>enable</code> asks you to type <code>yes</code> (<code>--yes</code> answers for you), and <code>cryptsetup</code> asks for your existing passphrase. <code>lab autounlock</code> runs <code>scripts/lab-only-autounlock</code>, embedded in <code>lab</code>, under <code>sudo</code>; from a checkout of the repository, <code>sudo scripts/lab-only-autounlock enable</code> does the same.</p>
+<p><code>enable</code> refuses unless the root is LUKS2, unlocked by a systemd initramfs from one <code>rd.luks.name=</code> or <code>rd.luks.uuid=</code> on the kernel command line, and the Mac boots Limine UKIs. Every refusal comes before it asks you to confirm and before it adds a key slot, so a refused <code>enable</code> leaves nothing behind. Otherwise it:</p>
+<ol>
+  <li>backs up the LUKS header to <code>/root/lab-only-autounlock-backups/</code>: copy it off the Mac and keep it private;</li>
+  <li>writes a random key file, readable by root only, and adds it as a new key slot;</li>
+  <li>puts the key file in the initramfs and adds <code>rd.luks.key=</code> to the kernel command line;</li>
+  <li>rebuilds the boot images;</li>
+  <li>checks that every boot image holds the current key, that the key opens the volume, and that every boot entry, the default above all, boots without the passphrase.</li>
+</ol>
+<p>Restart: there should be no passphrase prompt, and preflight should accept the Mac.</p>
+<lab-callout kind="note"><p>Keep the EFI partition readable by root only (mount it with <code>fmask=0077,dmask=0077</code>): lab jobs also run tools as the desktop user. <code>enable</code> and <code>status</code> warn loudly when a boot image holding the key is readable by anyone else.</p></lab-callout>
+
+<h2>Who can read the key</h2>
+<p>Root, and anyone who can read the EFI partition. On a Lab-owned Mac the Maintainers already have root (<code>lab exec</code> runs as root), so it adds nothing for them. On a Volunteer's Mac that holds only at the Full Access level: at Qualification, Maintainers have no <code>lab exec</code> and no scripts.</p>
+
+<h2>Leaving the lab</h2>
+<p>Take the lab off the Mac first, then turn auto-unlock off. The order matters: the Lab boot images <code>lab-agent</code> stages are built from this Mac's initramfs, so they hold the key too, and <code>disable</code> refuses while one is still there.</p>
+<lab-code prompt="$">sudo lab-agent uninstall
+lab autounlock disable</lab-code>
+<p>On a Volunteer's Mac, <code>sudo lab-agent leave</code> takes the lab off instead. <code>disable</code> asks for your passphrase, removes every auto-unlock key slot first, so the copies of the key left on the Mac open nothing, then the key file and the argument, and rebuilds the boot images.</p>
+<p><code>disable</code> protects the disk against whoever has the Mac next. It cannot protect against anyone who had the Mac while auto-unlock was enabled: they could have saved the volume key or copied the data. If the Mac was out of your hands meanwhile, reinstall, or re-encrypt the volume with <code>cryptsetup reencrypt</code>.</p>
+
+<h2>Things to know</h2>
+<ul>
+  <li>Restoring a Snapper snapshot taken while auto-unlock was enabled brings the key file back. Run <code>disable</code> again after such a restore.</li>
+  <li>A test kernel the lab stages comes back unattended too: its initramfs holds the key file, and its command line keeps the Known-good boot's <code>rd.luks.*</code>.</li>
+  <li>If a boot goes wrong, pick the Limine fallback or a snapshot entry, or type the passphrase: it still works.</li>
+</ul>
+<p>Every detail, refusals included, is in <a href="https://github.com/omacom/omarchy-maclab/blob/main/docs/encrypted-macs.md">docs/encrypted-macs.md</a>.</p>

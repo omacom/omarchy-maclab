@@ -1,0 +1,52 @@
+<h1>Lend a Mac</h1>
+<p>A Volunteer lends the lab a Test machine: an Apple Silicon Mac under Omarchy with nothing on it, in Omarchy or in macOS, that they cannot afford to lose or to have read. The lab boots test kernels on it inside the hours the Volunteer chooses, and the Volunteer can read everything done to it.</p>
+
+<lab-callout kind="warning"><p>Lend only a Test machine. Software cannot check this for you: you confirm it when you accept the terms. A Mac you use every day is not welcome.</p></lab-callout>
+
+<h2>Before you start</h2>
+<ul>
+  <li>An Apple Silicon Mac running Omarchy, that is not already in this lab and is not running a lab kernel.</li>
+  <li>A disk that does not wait for a passphrase at every start. An encrypted Mac has two ways out: <a href="../hardware/encrypted-macs.html">Encrypted Macs</a>.</li>
+  <li>A bootloader that can restart the Mac with nobody at it, the tools the lab needs, and 300 MB free for test kernels.</li>
+  <li>A GitHub account, to sign in with in any browser. No GitHub token and no Lab token ever touches the Mac.</li>
+</ul>
+<p>Two things only warn: a system that cannot be snapshotted gets no Installed runs, and a laptop on battery starts jobs only on AC power.</p>
+
+<h2>Procedure</h2>
+<ol>
+  <li>On the Mac, run the install line and choose <strong>Lend this Mac</strong> (the default), or <strong>Lend and test this Mac</strong>:
+    <lab-code prompt="$">curl -fsSL https://lab.omarchy-mac.org/install/lab | bash</lab-code>
+    You can also run <code>lab lend</code> later, at the Mac or over SSH.</li>
+  <li><code>lab lend</code> checks the Mac first, as yourself and with no <code>sudo</code>. A failed check stops here, and the lab is told nothing.</li>
+  <li>It prints the address of <code>/lend/confirm</code>, an 8-character code and a QR code, and waits. Open that page in any browser and sign in with GitHub.</li>
+  <li>Leave to lend is needed once per person. The Omarchy M team and Maintainers have it, and so does a person a Maintainer gave an Invite. Anyone else fills in the Request to lend form on the same page; the terminal stops without <code>sudo</code>, and a Maintainer answers on People. Come back once it is approved.</li>
+  <li>On <code>/lend/confirm</code>, check the detected model, choose the Mac's name, read the terms and accept them.</li>
+  <li>The waiting terminal downloads <code>lab-agent</code>, checks its signature, runs <code>sudo lab-agent setup</code> and signs the Mac in as you, all in one step.</li>
+</ol>
+<p><code>lab lend --and-test</code> runs <a href="lab-test.html"><code>lab test</code></a> right after, and the Mac first checks in once it has finished.</p>
+
+<h2>When it arrives</h2>
+<ul>
+  <li>The Mac is at the Qualification Access level, with publishing off and its Availability window open at all hours (<code>always</code>). Narrow the window on My Macs or at the Mac: <a href="your-lent-mac.html">Your lent Mac</a>.</li>
+  <li>The lab queues its first baseline itself, which restarts the Mac twice. My Macs shows the first check as pending, then the Mac as ready. A failed first baseline is shown and posted, and a Maintainer looks.</li>
+  <li>The Mac's Notices go to its own ntfy topic, which setup prints with a QR code to subscribe from a phone.</li>
+</ul>
+
+<h2>What the lab may do on it</h2>
+<table>
+  <thead>
+    <tr><th scope="col">Access level</th><th scope="col">The lab may</th></tr>
+  </thead>
+  <tbody>
+    <tr><th scope="row">Qualification (every Mac starts here)</th><td>Restart the Mac into test kernels and back, run its own tests, collect hardware facts, logs and test output, and show the screen and live journal while a job or a Lease holds the Mac. Who: Maintainers, and M team members holding a Lease.</td></tr>
+    <tr><th scope="row">Full (you choose it, at the Mac)</th><td>Also a root shell (<code>lab exec</code>), their own scripts, and staged Mesa.</td></tr>
+    <tr><th scope="row">Never</th><td>A Hard reset. Anything outside the Availability window or on battery. Publishing its reports unless you turn that on. Installing a Release, until Rollback exists.</td></tr>
+  </tbody>
+</table>
+
+<h2>Names and the cap</h2>
+<ul>
+  <li>A Mac's name is lowercase letters, digits and dashes, up to 31, unique in the lab, such as <code>air-m2-spare</code>. It is never changed; a Mac that leaves frees its name.</li>
+  <li>Maintainers, the Omarchy M team, the Lab group and the notice service see the name; the public site never does.</li>
+  <li>A person lends up to 5 Macs; Macs that left do not count. A Maintainer can raise one person's cap on People.</li>
+</ul>

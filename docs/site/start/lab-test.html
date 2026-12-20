@@ -1,0 +1,43 @@
+<h1>Test a Mac with lab test</h1>
+<p><code>lab test</code> is the lab test suite: run on an Apple Silicon Mac under Omarchy, it checks the Mac's hardware, shows you the exact report and uploads it only if you say so. It needs no Lab login and no Lease, and the Mac need not be in the lab.</p>
+
+<h2>Procedure</h2>
+<ol>
+  <li>On the Mac, install <code>lab</code>. The line takes the latest Lab release's <code>lab</code> for the machine, checks its signature and puts it in <code>~/.local/bin/lab</code>, with no root. Run it again to update.
+    <lab-code prompt="$">curl -fsSL https://lab.omarchy-mac.org/install/lab | bash</lab-code></li>
+  <li>Run the suite, and answer what it asks of you:
+    <lab-code prompt="$">lab test</lab-code></li>
+  <li>Read the report it shows. It uploads the report only when you say so.</li>
+</ol>
+<p>The suite needs <code>python3</code> and <code>ssh-keygen</code>, both on a stock Omarchy install. On macOS, or with a <code>lab</code> built for another machine, <code>lab test</code> says where it runs and does nothing.</p>
+
+<h2>Options</h2>
+<p><code>lab test --help</code> lists them all. The ones people use most:</p>
+<dl>
+  <dt><code>--dry-run</code></dt><dd>Run and write the report, but never upload it.</dd>
+  <dt><code>--unattended</code></dt><dd>Nobody is at the Mac: run the automatic checks only, ask nothing and skip the disruptive sections. The lab's jobs run it this way.</dd>
+  <dt><code>--skip SECTION</code></dt><dd>Leave a section out; repeat it, or separate sections with commas.</dd>
+  <dt><code>--output FILE</code></dt><dd>Where to write the report.</dd>
+  <dt><code>--upload REPORT</code></dt><dd>Send a report an earlier run saved, as it is; runs no checks.</dd>
+  <dt><code>--explain REPORT</code></dt><dd>Explain a saved report's results against the feature catalogue; runs no checks.</dd>
+</dl>
+
+<h2>Verified runs and Community runs</h2>
+<p>A published report is a Verified run when its Mac was signed in as a member of the Omarchy M team when it was uploaded; any other published report is a Community run. Sign a Mac in one of two ways:</p>
+<ul>
+  <li>A Mac in the lab, from your own computer: <code>lab sign-in &lt;mac&gt;</code> opens GitHub in your browser, and the Mac's <code>lab-agent</code> signs the lab's challenge with its Machine key. Nothing is typed at the Mac. See <a href="the-lab-command.html#signing-a-mac-in">The lab command</a>.</li>
+  <li>Any Mac, at the Mac, with GitHub's device flow:
+    <lab-code prompt="$">lab test --sign-in</lab-code>
+    <code>--status</code> says who the Mac is signed in as, and <code>--sign-out</code> signs it out.</li>
+</ul>
+
+<h2>The Machine key</h2>
+<p>Every report is signed with the Mac's Machine key. A Mac that has the key the old <code>omarchy-m-test</code> made, <code>~/.local/state/omarchy-m-test/machine-key</code>, keeps signing with it where it is; any other Mac gets <code>~/.local/state/lab/machine-key</code>. A Mac that is reinstalled gets a new key, so sign it in again.</p>
+
+<h2>While the lab is Dark</h2>
+<p>A test still runs in full. The upload says "Omarchy Mac Lab cannot be reached right now." and keeps the report; send it later with <code>lab test --upload &lt;path&gt;</code>.</p>
+
+<h2>In the lab's own jobs</h2>
+<p>On a Mac with a desktop user, every job also runs the suite in the desktop session, about 70 checks of the boot chain, drivers, GPU, video decode, display, audio, Wi-Fi, power and CPU, and short benchmarks, in 1 to 3 minutes. In jobs it keeps its old name, <code>omarchy-m-test</code>. A Known-good run becomes the Mac's Reference, and a test kernel's run is compared with it: a check that passes on the Known-good kernel and fails on the test kernel is a regression and fails the job. <a href="../releases/published-reports.html">Published reports</a> says which runs the lab publishes.</p>
+
+<lab-callout kind="note"><p><code>lab test</code> replaces <code>omarchy-m-test</code>, the same suite under its old name, over two Lab releases. Until the second, <code>omarchy-m-test</code> and its install line still work for the Macs whose <code>lab-agent</code> has not updated.</p></lab-callout>

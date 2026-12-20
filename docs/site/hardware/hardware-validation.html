@@ -1,0 +1,33 @@
+<h1>Hardware validation</h1>
+<p>The lab's tests prove its rules on a simulated Mac. These checks prove them on a real one. Run each once per Mac model, and again after an Omarchy, U-Boot or m1n1 update, and record the results in the table at the end of its file.</p>
+
+<h2>Lab boots come back by themselves</h2>
+<p>The full check is <a href="https://github.com/omacom/omarchy-maclab/blob/main/docs/lab-boot-hardware-check.md">docs/lab-boot-hardware-check.md</a>. You need an enrolled Mac whose baseline passed, <code>lab</code> logged in, your own Lease on the Mac, a way to see its screen, and about an hour.</p>
+<ol>
+  <li><strong>The early unit is in place.</strong> On the Mac:
+    <lab-code prompt="$">systemctl is-enabled maclab-lab-boot-deadlines.service</lab-code>
+    It says <code>enabled</code>, and the unit is ordered after <code>local-fs.target</code> and nothing network-related.</li>
+  <li><strong>No contact.</strong> Boot a test entry with the network units masked, so <code>lab-agent</code> can never reach labd:
+    <lab-code prompt="$">lab run m1air --boot-timeout 3m --cmdline 'systemd.mask=iwd.service systemd.mask=systemd-networkd.service systemd.mask=NetworkManager.service'</lab-code>
+    Expect the Mac to restart by itself about 6 minutes after the one-shot was armed and come back on its Known-good kernel, with no Hard reset in the job's recovery. The job fails <code>lost_contact</code>, and <code>prevboot/journal.txt</code> ends with the unit saying the no-contact deadline passed.</li>
+  <li><strong>Hard ceiling.</strong> During a normal job, move the ceiling in <code>/var/lib/maclab/lab-boot/deadlines.json</code> a minute ahead and restart the unit. Expect a restart to the Known-good kernel within about a minute.</li>
+  <li><strong>The watchdog.</strong> Boot a test entry that never reaches systemd, <code>--cmdline 'init=/bin/sh'</code>. Expect a reset about N + 30 seconds after <code>apple_wdt</code> probes, where N is the boot's <code>watchdog.open_timeout</code>, and the Mac back on its Known-good kernel. A kernel built without <code>apple_wdt</code> is flagged by the job.</li>
+  <li><strong>The lost boot's logs come back.</strong> <code>lab crashtest m1air</code> panics the Lab boot on purpose; expect the crashed boot's journal in the job's <code>prevboot/</code>.</li>
+</ol>
+
+<h2>The lock screen stays on a Volunteer's Mac</h2>
+<p>The full check is <a href="https://github.com/omacom/omarchy-maclab/blob/main/docs/lock-screen-hardware-check.md">docs/lock-screen-hardware-check.md</a>. You need an unencrypted Volunteer's Mac enrolled with a desktop user, whose baseline passed, a way to see its screen, and about 30 minutes.</p>
+<ol>
+  <li><strong>The units are in place:</strong> <code>maclab-lab-boot-session.service</code> and <code>maclab-lab-boot-lock.service</code> are enabled.</li>
+  <li><strong>The Volunteer's own boot cannot log in by itself:</strong> after a restart into the Mac's default entry, the password greeter shows.</li>
+  <li><strong>A Lab boot logs in, locked:</strong> during any job that boots a test entry, the desktop user's session starts with no greeter and the lock screen is up within seconds, before the desktop is usable, and before the job's first test. It is still up when the job ends, and the Volunteer's password unlocks it. If the lock cannot start, the session is ended and the job fails, with no test run on an unlocked session.</li>
+  <li><strong>Back on the Volunteer's own boot</strong>, the password greeter shows again.</li>
+  <li><strong>An encrypted Volunteer's Mac</strong> gets no drop-in from a Lab boot, and Omarchy's own autologin is unchanged.</li>
+  <li><strong>A Lab-owned Mac</strong> is unchanged: with <code>--autologin</code> or <code>--stay-awake</code> its desktop is unlocked after every boot.</li>
+</ol>
+
+<h2>What a check on hardware has not yet proved</h2>
+<ul>
+  <li><code>lab installed freeze-entry</code> on a real Mac: labd sends no Install operation, so <code>lab-agent</code>'s install path stays unproven on hardware.</li>
+  <li>Whether <code>apple_wdt</code> can be armed before the kernel starts, in m1n1 or U-Boot. If it can, tier 1 would also cover early-boot hangs.</li>
+</ul>

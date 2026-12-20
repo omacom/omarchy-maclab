@@ -1,0 +1,58 @@
+<h1>Writing a docs page</h1>
+<p>Docs pages are HTML in the repository, under <code>docs/site/</code>, laid out by the lab's web. A pull request that changes only them runs only the docs check, in under a minute, and makes no Lab release.</p>
+
+<h2>Where a page goes</h2>
+<ul>
+  <li>A page is <code>docs/site/&lt;section&gt;/&lt;page&gt;.html</code>, its section and page named in lowercase letters, digits and hyphens. A section holds pages and no folders, and no section may be called <code>search</code>.</li>
+  <li><code>docs/site/index.html</code> is the front page.</li>
+  <li><code>docs/site/nav.json</code> names the sections and their pages, in the sidebar's order and under its titles. Every page must be in it, and it names nothing that has no page. A section's <code>icon</code> is one of <code>laptop</code>, <code>layers</code>, <code>package</code>, <code>cpu</code> and <code>book</code>.</li>
+</ul>
+
+<h2>What a page holds</h2>
+<p>A page is an article body: no <code>&lt;html&gt;</code>, <code>&lt;head&gt;</code> or <code>&lt;body&gt;</code>. Its first <code>&lt;h1&gt;</code> is its title; then one sentence that says what the page is for; then <code>&lt;h2&gt;</code> sections, with <code>&lt;h3&gt;</code> under them where needed. The <code>&lt;h2&gt;</code> and <code>&lt;h3&gt;</code> headings make the page's "On this page" list. A task is a <code>&lt;h2&gt;</code> called Procedure with an ordered list.</p>
+<pre><code>&lt;h1&gt;Boot a kernel once&lt;/h1&gt;
+&lt;p&gt;A job boots one kernel exactly once on one Mac.&lt;/p&gt;
+
+&lt;h2&gt;Procedure&lt;/h2&gt;
+&lt;ol&gt;
+  &lt;li&gt;Take a Lease on the Mac.&lt;/li&gt;
+  &lt;li&gt;Run the job.&lt;/li&gt;
+&lt;/ol&gt;</code></pre>
+<p>The web keeps headings, paragraphs, links, lists (<code>ul</code>, <code>ol</code>, <code>dl</code>), <code>blockquote</code>, <code>pre</code> and <code>code</code>, <code>kbd</code>, inline emphasis, <code>abbr</code>, <code>hr</code>, tables, <code>details</code> and <code>summary</code>, and the lab's three elements below. Everything else is taken out: scripts, styles, iframes, forms, images, inline handlers, and every <code>id</code>, <code>class</code> and <code>style</code>. The docs check refuses a page that holds what the web would take out.</p>
+
+<h2>Links</h2>
+<ul>
+  <li>Another page: its file, relative to this one (<code>../kernels/the-builder.html</code>) or from the docs' root (<code>/kernels/the-builder.html</code>). One of its headings: add <code>#</code> and the heading's words in lowercase, joined by hyphens, with no punctuation.</li>
+  <li>A file of the repository, such as an ADR or the spec: its address on GitHub, <code>https://github.com/omacom/omarchy-maclab/blob/main/docs/spec/spec.md</code>. The Docs address links to the Markdown in <code>docs/</code> and never copies it.</li>
+  <li>Elsewhere: an <code>https</code> address. A link may be <code>http</code>, <code>https</code> or relative and nothing else.</li>
+</ul>
+<p>The docs check follows every link to a page, a heading or a file of the repository, and reports one that leads nowhere. It does not follow links out of the repository.</p>
+
+<h2>The lab's elements</h2>
+<dl>
+  <dt><code>&lt;lab-callout kind="note"&gt;</code>, <code>&lt;lab-callout kind="warning"&gt;</code></dt>
+  <dd>A Note or a Warning, around one or more paragraphs.</dd>
+  <dt><code>&lt;lab-code prompt="$"&gt;</code></dt>
+  <dd>A command to type, one per line, shown after its prompt. The reader's copy button copies the commands without the prompt. Anything inside it is text: write <code>&amp;lt;</code> for a <code>&lt;</code>.</dd>
+  <dt><code>&lt;lab-chart&gt;</code></dt>
+  <dd>A line chart from the JSON inside it: a <code>type</code> of <code>"line"</code>, a <code>title</code>, an optional <code>unit</code>, and up to six <code>series</code>, each a <code>name</code>, an optional <code>colour</code> from 1 to 6 and its <code>points</code>, every series at the same points. <code>web/lib/docs/chart.ts</code> is the schema.</dd>
+</dl>
+<pre><code>&lt;lab-callout kind="note"&gt;&lt;p&gt;No other job runs until the baseline passes.&lt;/p&gt;&lt;/lab-callout&gt;
+&lt;lab-code prompt="$"&gt;lab lease m1air&lt;/lab-code&gt;</code></pre>
+
+<h2>Words and privacy</h2>
+<ul>
+  <li>Use <a href="glossary.html">the glossary's</a> words and invent none, in plain language. Say what is true of the code and the spec today; for what a plan brings later, say so and name the step.</li>
+  <li>Examples use made-up names: a Mac called <code>m1air</code>, a person called <code>your-handle</code>.</li>
+  <li>No page holds an IP address (the loopback address aside), a MAC address, an e-mail address, a hostname, a serial number, a username, a home path or anything that looks like a token. The docs check refuses each.</li>
+</ul>
+
+<h2>Check and preview</h2>
+<p>From the repository's root, run the check, which reads the pages as the web reads them:</p>
+<lab-code prompt="$">corepack pnpm --filter web docs-check</lab-code>
+<p>Each problem is one line, the file and line first. Then preview the pages with the web:</p>
+<lab-code prompt="$">pnpm docs</lab-code>
+<p>It serves the pages of <code>docs/site/</code> at <code>http://127.0.0.1:3000/docs</code>. To preview another folder of pages, set <code>LAB_DOCS_DIR</code> to it.</p>
+
+<h2>Publishing</h2>
+<p>labd publishes the pages of <code>main</code> with no Lab release: it fetches a commit's <code>docs/site/</code> and swaps it in where the web reads it, only ever forward. GitHub's signed webhook will start that at every merge once it points at labd, and an Admin starts it by hand with <code>lab docs sync</code>. The pages are read at the Docs address once that opens with the lab's new web (<a href="https://github.com/omacom/omarchy-maclab/blob/main/docs/plans/lab-web.md">the plan</a>, steps 2.2, 2.3 and 4.3).</p>

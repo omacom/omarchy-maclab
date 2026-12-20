@@ -1,0 +1,65 @@
+<h1>Leases and the Lease rule</h1>
+<p>A Lease is a Maintainer or a member of the Omarchy M team holding one Mac for themselves until it runs out or they release it: nobody else runs anything on it. Whatever a person does that runs or changes something on a Mac, or watches it live, needs that person's own Lease on it, Maintainers included. Only Admin acts on a free Mac without one.</p>
+
+<h2>Take a Lease</h2>
+<lab-code prompt="$">lab lease m1air</lab-code>
+<p>Or press Lease on the Mac's page. A Lease lasts 4 hours. Running the command again renews it, at any time: it then ends 4 hours from that moment. A Maintainer may ask for up to 24 hours; an M team member may not.</p>
+<lab-code prompt="$">lab lease m1air --ttl 24h</lab-code>
+<p>Give it back when you are done:</p>
+<lab-code prompt="$">lab release m1air</lab-code>
+
+<h2>Which Macs</h2>
+<ul>
+  <li>Any Lab-owned Mac, and any Volunteer's Mac inside its Availability window, at either Access level. On a Volunteer's Mac the Lease ends with the window at the latest.</li>
+  <li>Only a Mac that has passed its baseline and has not left. So a Lab-owned Mac's first baseline is Admin's to run; a Volunteer's Mac gets its own from the lab.</li>
+  <li>An M team member holds one Mac of each Configuration, the board with its CPU and GPU core counts: a second Lease is refused, naming the one held. A Maintainer is warned and goes on.</li>
+</ul>
+
+<h2>What needs your own Lease</h2>
+<ul>
+  <li>Jobs: <code>lab run</code>, Mesa jobs, crash tests, retries and the boot flow. The Lease is asked when the job is taken and again when it starts; a job that reaches its start without its person's Lease is cancelled, saying to take a Lease and submit it again.</li>
+  <li><code>lab exec</code>.</li>
+  <li>A Hard reset and a Proving reset.</li>
+  <li>Promotion, because it writes the Mac's Known-good kernel.</li>
+  <li><code>lab sign-in</code> of a Lab-owned Mac.</li>
+  <li>The live screen and the journal.</li>
+  <li>Installed runs, freeze-entry and recovery mode.</li>
+</ul>
+<p>A refusal for lack of a Lease says how to take one. A Compare and a Performance rerun take the Lease themselves when the Mac is free and give it back when they end.</p>
+
+<h2>What needs none</h2>
+<p>For a Maintainer: cancelling a job, ending someone else's Lease, ending an enrollment, pressing Done, reading what is finished (jobs, results, logs, kept screens and the state of the fleet), and asking the Builder for a build. A Maintainer may also ask for a Hard reset of a Mac in Needs hands that nobody holds; in any other state they take a Lease first, which a Mac that is offline or in Needs hands still gives.</p>
+<p>A Volunteer needs none for their own Mac. The lab's own work is no person's and needs none either: the first baseline of a Volunteer's Mac, scheduled Performance runs, macOS runs, the Known-good refresh, the Agent rollout, the recovery ladder, the reset of an idle Mac and the Builder.</p>
+
+<h2>Others wait</h2>
+<p>A leased Mac refuses everyone but its holder, Admin included, naming the holder and the end time. Jobs the lab queued itself before you took the Lease wait aside and run once it ends; a job already running finishes first. A Maintainer who needs the Mac ends the Lease, which is recorded:</p>
+<lab-code prompt="$">lab release m1air --force --why "the boot test for tonight's release"</lab-code>
+
+<h2>Admin</h2>
+<p>Admin may also act on a free Mac without a Lease: run a command or a job, reset, promote, sign a Lab-owned Mac in, and watch. It is there mostly to update the lab's own tooling.</p>
+<ul>
+  <li>Never under another person's Lease: Admin waits, or ends the Lease.</li>
+  <li>A Volunteer's Availability window and Access level bind Admin like everyone, and what is never done on a Volunteer's Mac still is not.</li>
+  <li>Each act without a Lease is one line to the Lab group and one in labd's log; a <code>lab exec</code> is marked in the Exec record as run without a Lease.</li>
+  <li><code>lab agent-update</code> is Admin's alone, on a Mac nobody holds.</li>
+</ul>
+
+<h2>How a Lease ends</h2>
+<table>
+  <thead>
+    <tr><th scope="col">How it ends</th><th scope="col">The running job</th><th scope="col">The holder's queued jobs and sessions</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Released by the holder</td><td>finishes</td><td>cancelled and cut</td></tr>
+    <tr><td>Runs out with the holder's job running</td><td>the Lease is extended until that job ends, no further</td><td>cancelled and cut at the original end</td></tr>
+    <tr><td>Runs out with nothing running</td><td></td><td>cancelled and cut</td></tr>
+    <tr><td>Ended by a Maintainer, the holder leaving the Omarchy M team or being Blocked, or "End all access"</td><td>cancelled; the Mac returns to its Known-good kernel</td><td>cancelled and cut</td></tr>
+    <tr><td>Window end, Pause, Limit or a lowered Access level on a Volunteer's Mac</td><td>stopped by <code>lab-agent</code></td><td>cancelled when they reach their start</td></tr>
+  </tbody>
+</table>
+<p>A job that ran under a Lease is never queued again by labd itself.</p>
+
+<h2>Records</h2>
+<p>Every Lease taken, renewed, extended, released, expired and ended is in the Mac's Lease record, with the handle the person had then, and on the person's row on People. The Lab group gets a line for a Lease taken, released, expired or ended, none for a renewal or an extension. <code>lab status</code> shows when each Lease ends, and <code>lab status &lt;mac&gt;</code> how the last one on a free Mac ended.</p>
+
+<p>The rule is <a href="https://github.com/omacom/omarchy-maclab/blob/main/docs/adr/0008-only-admin-acts-without-a-lease.md">ADR 0008</a>; the spec's section 4, "The Lease", is the whole of it.</p>

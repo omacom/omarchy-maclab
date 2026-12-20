@@ -1,0 +1,52 @@
+<h1>The release gate</h1>
+<p><code>lab gate</code> answers whether a kernel has passed on real hardware for every supported chip family, from the jobs already run. It covers the kernel only: Lab boots use each Mac's installed m1n1, U-Boot and device trees.</p>
+
+<h2>Ask the gate</h2>
+<lab-code prompt="$">lab gate &lt;build-id or kernel sha256 prefix&gt;</lab-code>
+<p>All six families must pass. <code>lab gate</code> exits 3 when the gate is shut, so a script can stop on it.</p>
+<lab-code prompt="$">lab gate b1015-120000-ab12 --families m1,m2 --evidence gate.json
+lab gate b1015-120000-ab12 --volunteers</lab-code>
+<p><code>--evidence</code> writes the report as one JSON record. <code>--volunteers</code> counts Volunteers' Macs too; otherwise the report lists them and their runs apart, as the lab never updates their agents from its side.</p>
+
+<h2>The families</h2>
+<table>
+  <thead>
+    <tr><th scope="col">Family</th><th scope="col">Chips</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>m1</code></td><td>M1 (t8103)</td></tr>
+    <tr><td><code>m1-pro</code></td><td>M1 Pro, Max and Ultra (t6000 to t6002)</td></tr>
+    <tr><td><code>m2</code></td><td>M2 (t8112)</td></tr>
+    <tr><td><code>m2-pro</code></td><td>M2 Pro, Max and Ultra (t6020 to t6022)</td></tr>
+    <tr><td><code>m3</code></td><td>M3 (t8122)</td></tr>
+    <tr><td><code>m3-pro</code></td><td>M3 Pro and Max (t6030, t6031, t6034)</td></tr>
+  </tbody>
+</table>
+<p>M3 Ultra and M4 and later are not covered: those Macs are listed as not counted.</p>
+
+<h2>Which runs count</h2>
+<ul>
+  <li>Only plain runs: ones that boot the Mac's known-good command line (no <code>--cmdline</code>, <code>--cmdline-strip</code> or another <code>--cmdline-base</code>; <code>--verbose-boot</code> is fine), run at least the tests every job on that Mac runs, and have no <code>--omt-allow</code>.</li>
+  <li>Where labd runs the lab test suite, a pass counts only if its report was compared with the Mac's Known-good run of it. With nothing to compare with, it is listed as "no OMT reference": run <code>lab baseline</code>.</li>
+  <li>Cancelled, <code>infra_error</code> and <code>build_failed</code> jobs say nothing about the kernel and are skipped, and so are crash tests. Every other outcome but <code>pass</code> is a failure.</li>
+  <li>A Mac the lab no longer has does not count.</li>
+</ul>
+
+<h2>How a family is judged</h2>
+<p>A Mac fails when it failed on the kernel and never passed, passes when it passed and never failed, and is <strong>flaky</strong> when it did both: a <code>lab retry</code> that passes does not hide the failure before it. A family's result is decided in this order:</p>
+<ol>
+  <li><strong>fail</strong> when any of its Macs failed;</li>
+  <li><strong>flaky</strong> when any of its Macs both passed and failed;</li>
+  <li><strong>pass</strong> when at least one passed;</li>
+  <li><strong>couldn't stage</strong> (<code>stage_failed</code>) when its only results are Macs that could not stage the kernel;</li>
+  <li><strong>untested</strong> when none of its Macs has a result, or it has no Mac in the lab.</li>
+</ol>
+<p>The gate is open only when every required family passed.</p>
+<lab-callout kind="warning"><p>A script that looks for <code>"fail"</code> must treat <code>"flaky"</code> as not passing too.</p></lab-callout>
+
+<h2>A failure the lab caused</h2>
+<p>An access point that goes down during a test makes the Mac look lost, and that failure would keep its family flaky for good. Set such a job aside for one report, or for every report from now on (a Maintainer, with a reason):</p>
+<lab-code prompt="$">lab gate b1015-120000-ab12 --exclude j1015-093012-ab12
+lab exclude j1015-093012-ab12 --reason "the access point went down mid-test"
+lab exclude j1015-093012-ab12 --clear</lab-code>
+<p>Each excluded job is listed in the report with who set it aside, why and when. It is for a failure the lab caused, never for one of the kernel's that would keep a release back.</p>

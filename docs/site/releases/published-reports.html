@@ -1,0 +1,32 @@
+<h1>Published reports</h1>
+<p>A test report is Published when it is shown on the lab's public site, whether a person uploaded it from their own Mac or the lab published it from one of its runs. Every report is signed with its Mac's Machine key, and every report shows its Mac's handle.</p>
+
+<h2>Verified runs and Community runs</h2>
+<ul>
+  <li>A <strong>Verified run</strong> is a Published report from a Mac that was signed in as a member of the Omarchy M team when it was uploaded.</li>
+  <li>A <strong>Community run</strong> is any other Published report.</li>
+</ul>
+<p>Which one is decided by the Mac's sign-in at upload, for a person's own upload and for the lab's alike. A lab run on an External volunteer's Mac is a Community run, unless an M team member signed that Mac in. To sign a Mac in, see <a href="../start/lab-test.html">Test a Mac with lab test</a>.</p>
+
+<h2>What the lab publishes from its own runs</h2>
+<ul>
+  <li>Only a Known-good run on a packaged kernel. A test-kernel run and an Installed run are never published.</li>
+  <li><strong>By itself</strong>, a run that became the Mac's Reference: each baseline, and the scheduled refresh once a week.</li>
+  <li><strong>By hand</strong>, any other Known-good run: a Maintainer any job's, an M team member their own job's.
+    <lab-code prompt="$">lab publish &lt;job&gt;</lab-code>
+    <code>lab run &lt;mac&gt; --publish</code> asks for it as the job is submitted, and a job's page has a Publish button.</li>
+  <li>A Volunteer's Mac only while its Volunteer has publishing on, read at the moment of publishing.</li>
+</ul>
+<p>The report passes the same checks as any upload: schema, signature, check ids and evidence. The lab adds no signature of its own. The same report twice answers "Already uploaded" with the report's link. A lab run's public page says "run by the lab" and names nobody who asked.</p>
+<p><code>lab job</code>, <code>lab jobs</code> and the job's page say what became of the report: not published, published, hidden or deleted.</p>
+
+<h2>Hidden and deleted</h2>
+<ul>
+  <li>A Maintainer can Hide a Published report, taking it off the public site, and Show it again.</li>
+  <li>A deleted report is gone for good. A Maintainer, the Mac's Volunteer (from My Macs) or anyone holding the report's deletion link can delete it; an M team member asks a Maintainer.</li>
+  <li>After a delete the job says who deleted its report and when, and the lab never publishes that job again by itself.</li>
+  <li>A Hidden or deleted report may stay visible from the edge for up to a day.</li>
+</ul>
+
+<h2>Reference and regressions</h2>
+<p>A Mac's Reference is its latest accepted Known-good run. Every later run on that Mac is compared with it: a check that passed on the Known-good kernel and fails on a test kernel is a regression. A run that skipped checks its Reference passed names them, and that missing coverage keeps it from counting as a fully compared release-gate pass.</p>

@@ -1,0 +1,41 @@
+<h1>The power ladder</h1>
+<p>A test kernel can hang a Mac so that nothing on it answers. The lab then works up a ladder, from what the Mac can do for itself to a person at the machine, and you can follow it by hand in the same order.</p>
+
+<h2>What labd does by itself</h2>
+<p>labd sees trouble when a Mac's heartbeat stops, when its boot ID does not change after a restart, when it comes back on its Known-good kernel, or when it reports a panic and does not restart within 60 seconds. Before any of this, the Mac's own panic restart, watchdog and Lab boot deadlines have had their time (<a href="../kernels/lab-boots-come-back.html">Lab boots come back by themselves</a>). Then labd climbs:</p>
+<ol>
+  <li><strong>A restart through the agent</strong>, if <code>lab-agent</code> still answers.</li>
+  <li><strong>A Hard reset</strong> through the Out-of-band controller, up to twice: only a Lab-owned Mac the lab has a Sighting of, while the controller is healthy. With no Sighting, no cable or an unhealthy controller the rung is skipped, and the next one says why.</li>
+  <li><strong>Ask a person.</strong> The Mac goes to Needs hands, and one urgent notification says what to press.</li>
+</ol>
+<p>When the Mac checks in again the alert clears, leftover staged kernels are removed and queued jobs go on. <code>lab status</code> shows the same instruction while it is outstanding.</p>
+
+<h2>By hand</h2>
+<ol>
+  <li>Look first:
+    <lab-code prompt="$">lab status m1air
+lab oob m1air</lab-code>
+    <code>lab oob</code> says whether the Mac is sighted, not sighted (a connected port with no Sighting could be its cable) or has no cable, and why no Hard reset reaches it.</li>
+  <li>Hard reset it, under your own Lease:
+    <lab-code prompt="$">lab reset m1air</lab-code>
+    labd looks at the port, and the controller compares it once more; a port that changed ends the Sighting and the reset is refused with the reason. If the Mac does not return the lab sends one more, then asks for hands.</li>
+  <li>If the lab has no Sighting of the Mac, a Proving reset places it, naming the port as you face the back of the lab server:
+    <lab-code prompt="$">lab reset m1air --prove left</lab-code>
+    It counts only if that Mac returns on a new boot and every other Lab-owned Mac keeps its boot id.</li>
+  <li>Last, a person at the Mac: hold the power button for 10 seconds until the screen stays black, wait 5 seconds, and press it once.</li>
+</ol>
+
+<h2>Who may reset</h2>
+<ul>
+  <li><strong>A Hard reset:</strong> the holder of a Lease on the Lab-owned Mac, Admin on a free one, a Maintainer on a Mac in Needs hands that nobody holds, and the recovery ladder.</li>
+  <li><strong>A Proving reset:</strong> Maintainers under their own Lease, and Admin on a free Mac.</li>
+  <li><strong>Never</strong> a Volunteer's Mac. It recovers by its own deadlines and watchdog, and then its Volunteer is asked, on the Mac's own ntfy topic only, once its Lab boot's hard ceiling and one boot timeout more have passed with no check-in.</li>
+</ul>
+
+<h2>The cables</h2>
+<p>The Out-of-band controller, <code>oobd</code>, runs on the lab server and sends a Hard reset through one of its three rear USB-C ports. Facing the back, RID 0 is the middle port, 1 the left and 2 the right. Any Lab-owned Mac goes on any port, with a Thunderbolt-capable cable, and nothing else goes on those ports. No port is written in a Mac's record: labd learns which Mac is on which port from the name the Mac shows there while its Linux is up, a Sighting, and keeps it across its own restarts while the port stays connected.</p>
+<lab-callout kind="note"><p>Go through <code>oobd</code>, never the reset tool alone: the controller runs one tool at a time and checks, under its lock, that the port still shows that Mac. To look at the three ports with no reset, run <code>sudo scripts/mini/ports</code> on the lab server, which asks the tool through the controller and gives it nothing but <code>nop</code>.</p></lab-callout>
+
+<h2>While the lab is Dark</h2>
+<p>Nothing can Hard reset a Mac while the lab is Dark. After the lab returns it runs recovery on whatever did not come back, and posts the result to "Agents".</p>
+<p>The serial console is not part of Omarchy Mac Lab: a Hard reset is the only out-of-band function.</p>
