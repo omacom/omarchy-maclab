@@ -903,11 +903,22 @@ func (s *Server) prove(v *dev, rid int, by string, still func() error, out func(
 	}
 	sent := s.now()
 	s.log.Printf("%s: Proving reset of %s by %s", name, port, by)
-	err = v.provingResetOOB(ctx, rid, &start)
+	rctx, cancel := context.WithCancel(ctx)
+	if still != nil {
+		go s.fenceWhileWaiting(rctx, cancel, v, still)
+	}
+	err = v.provingResetOOB(rctx, rid, &start)
+	cancel()
 	var moved *oob.Changed
+	var fenced error
+	if err != nil && still != nil {
+		fenced = still()
+	}
 	switch {
 	case err != nil && v.leavingLab():
 		return nil, refuse(http.StatusConflict, "no Proving reset was sent: %s left the lab while it waited at the controller", name)
+	case fenced != nil:
+		return nil, fenced
 	case errors.As(err, &moved):
 		return nil, refuse(http.StatusConflict, "no Proving reset was sent: %s", moved.Reason)
 	case err != nil:

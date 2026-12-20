@@ -2180,7 +2180,7 @@ func (s *Server) hardResetBy(ctx context.Context, v *dev, who actor) (said strin
 	v.resetting = true
 	v.mu.Unlock()
 	rctx, cancel := s.withTimeout(ctx, s.cfg.ResetWait)
-	go s.fenceWhileWaiting(rctx, cancel, v, who)
+	go s.fenceWhileWaiting(rctx, cancel, v, func() error { return s.may(who, v, toReset) })
 	// The Mac as it is when the controller sends the reset: one that
 	// restarted by itself while the reset waited is not taken as back.
 	sent := sentReset{prev: prev}
@@ -2229,14 +2229,15 @@ func (s *Server) hardResetBy(ctx context.Context, v *dev, who actor) (said strin
 	return said + "Hard reset sent to " + name + " through the " + sent.port + " port; watch `lab status " + name + "`", nil
 }
 
-// fenceWhileWaiting calls off who's reset of v, through cancel, as soon as
-// the Lease would refuse it, for as long as it waits its turn at the
-// controller (ctx). Once the controller is sending it, cancel stops nothing.
-func (s *Server) fenceWhileWaiting(ctx context.Context, cancel context.CancelFunc, v *dev, who actor) {
+// fenceWhileWaiting calls off a reset of v, through cancel, as soon as
+// still refuses it (the Lease's rule for a Hard or a Proving reset), for as
+// long as it waits its turn at the controller (ctx). Once the controller is
+// sending it, cancel stops nothing.
+func (s *Server) fenceWhileWaiting(ctx context.Context, cancel context.CancelFunc, v *dev, still func() error) {
 	tick := s.clock().NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		if s.may(who, v, toReset) != nil {
+		if still() != nil {
 			cancel()
 			return
 		}

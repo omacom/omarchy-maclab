@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -454,4 +455,51 @@ func TestACaptureIsNotTakenOnceItsLeaseEnded(t *testing.T) {
 	if kept := l.s.screens(l.name); len(kept) != 0 {
 		t.Errorf("the Mac took a screen after the Lease ended: %+v", kept)
 	}
+}
+
+// A Proving reset is asked again for as long as it waits its turn at the
+// controller: Admin's, without a Lease, is not sent once another person
+// takes the Mac meanwhile.
+func TestAProvingResetWaitingAtTheControllerIsNotSentOnceTheMacIsLeased(t *testing.T) {
+	l := sightLab(t, labConfig{})
+	l.baseline()
+	max := l.addMac("m2-max")
+	l.oob.plug(portMiddle, max, "", productM2Max)
+	l.sight()
+	v := l.s.dev("m2-max")
+	v.mu.Lock()
+	v.d.KnownGood = "7.1.12-known-good"
+	v.mu.Unlock()
+	// Another port's tool run holds the controller's one lock.
+	probing, release := l.oob.holdProbes(t)
+	probed := make(chan error, 1)
+	go func() { _, err := l.oob.client.Probe(context.Background(), portLeft); probed <- err }()
+	<-probing
+	answer := make(chan string, 1)
+	go func() { r, body := l.adminReset("m2-max", "middle"); answer <- r.Status + " " + body }()
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		l.oob.mu.Lock()
+		asked := l.oob.resetsAsked
+		l.oob.mu.Unlock()
+		if asked > 0 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the Proving reset never reached the controller")
+		}
+	}
+	time.Sleep(200 * time.Millisecond) // past labd's own look, at the controller's lock
+	if _, err := l.s.takeLease(v, Person{AccountID: 4242, Handle: "grace", MTeam: true}, "grace@laptop", 0); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	release()
+	if err := <-probed; err != nil {
+		t.Fatal(err)
+	}
+	if got := <-answer; !strings.Contains(got, "409") || !strings.Contains(got, "leased by grace@laptop") {
+		t.Fatalf("Admin's Proving reset of a Mac leased while it waited: %s", got)
+	}
+	time.Sleep(300 * time.Millisecond)
+	l.wantResets("the Mac was leased before the Proving reset's turn")
 }
