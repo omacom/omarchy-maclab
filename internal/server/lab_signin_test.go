@@ -438,6 +438,8 @@ func TestALabSignInsIDStaysOutOfTheLogs(t *testing.T) {
 		"/sign-in/mac/abc123":                "/sign-in/mac/-",
 		"/api/devices/m2-max/sign-in/abc123": "/api/devices/m2-max/sign-in/-",
 		"/api/devices/m2-max/sign-in":        "/api/devices/m2-max/sign-in",
+		"/api/sign-in/mac/abc123":            "/api/sign-in/mac/-",
+		"/api/sign-in/mac/abc123/approve":    "/api/sign-in/mac/-/approve",
 		"/api/devices/m2-max/screens/1.jpg":  "/api/devices/m2-max/screens/1.jpg",
 		"/sign-in":                           "/sign-in",
 	} {

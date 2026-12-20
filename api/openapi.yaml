@@ -401,6 +401,48 @@ paths:
                 $ref: "#/components/schemas/MacOSRun"
         default:
           $ref: "#/components/responses/Refusal"
+  /api/sign-in/mac/{id}:
+    get:
+      tags: [fleet]
+      summary: "A lab sign-in that waits for its approval: which Mac, which account ran it, and whether it replaces the Mac's handle. Only the person whose Lab token ran it reads it; anyone else is told whose it is (403)."
+      x-lab-viewers: ["External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingLabSignIn"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/sign-in/mac/{id}/approve:
+    post:
+      tags: [fleet]
+      summary: "Approve a lab sign-in, once, as the person whose Lab token ran it: the Mac signs the lab's challenge and is signed in as them. A sign-in refused on the way is answered with why (409), and the waiting lab sign-in hears the same; the address is stale after either."
+      x-lab-viewers: ["External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MacSignIn"
+        default:
+          $ref: "#/components/responses/Refusal"
 
   # jobs
   /api/jobs:
@@ -2784,6 +2826,29 @@ components:
         - enrolled
         - attendance
       additionalProperties: false
+    MacSignIn:
+      type: object
+      properties:
+        id:
+          type: string
+        url:
+          type: string
+        expires:
+          type: string
+          format: date-time
+        state:
+          type: string
+        message:
+          type: string
+        handle:
+          type: string
+        verified:
+          type: boolean
+      required:
+        - id
+        - expires
+        - state
+      additionalProperties: false
     MatrixExport:
       type: object
       properties:
@@ -3169,6 +3234,23 @@ components:
       required:
         - name
         - sha256
+      additionalProperties: false
+    PendingLabSignIn:
+      type: object
+      properties:
+        mac:
+          type: string
+        account:
+          type: string
+        replace:
+          type: boolean
+        expires:
+          type: string
+          format: date-time
+      required:
+        - mac
+        - account
+        - expires
       additionalProperties: false
     PerfCoverage:
       type: object
@@ -4115,7 +4197,10 @@ x-lab-pages:
     page: ""
   - route: "GET /sign-in/mac/{id}"
     access: Anyone
-    tickets: [132]
+    json:
+      - "GET /api/sign-in/mac/{id}"
+      - "POST /api/sign-in/mac/{id}/approve"
+    tickets: [162]
     credential: "Web pass"
     page: ""
   - route: "GET /me"
