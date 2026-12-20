@@ -64,9 +64,12 @@ export type Called<T> = { ok: true; data: T } | Refused;
 
 export const unreachable = "labd is not answering: try again in a moment.";
 
+// Who the fixtures are played for: nobody without them, so whatever asks is
+// "not found".
 export function fixtureViewer(): ViewerKind {
+  if (!fixturesOn()) notFound();
   const named = process.env.LAB_WEB_FIXTURE_VIEWER as ViewerKind | undefined;
-  return fixturesOn() && named && viewers.includes(named) ? named : "signed-out";
+  return named && viewers.includes(named) ? named : "signed-out";
 }
 
 export type FixtureState = "" | "empty" | "unreachable" | "refusing" | "slow";

@@ -32,7 +32,7 @@ describe("without LAB_WEB_FIXTURES=1", () => {
       vi.stubEnv("LAB_WEB_FIXTURES", on);
       vi.stubEnv("LAB_WEB_FIXTURE_VIEWER", "admin");
       vi.stubEnv("LAB_WEB_FIXTURE_STATE", "empty");
-      expect(fixtureViewer()).toBe("signed-out");
+      expect(fixtureViewer).toThrow("not found");
       expect(fixtureState()).toBe("");
       expect(playedOnly).toThrow("not found");
       expect(await fixture("people", "people")).toBeUndefined();
