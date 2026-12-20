@@ -17,8 +17,8 @@ const labdSocket = () => process.env.LAB_WEB_LABD_SOCKET || "/var/lab-web/run/la
 const clientIPHeader = "X-Lab-Client-IP";
 const tunnelIPHeader = "cf-connecting-ip";
 
-// A call read whole gives up after this long, well past the longest labd
-// holds an answer of its own (a screen captured now: 40 s); the relay's
+// A call read whole gives up after this long, past the longest labd holds
+// an answer of its own (a build's log asked to wait: 50 s); the relay's
 // calls last as long as the browser's.
 const patience = 60_000;
 

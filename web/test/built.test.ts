@@ -1011,6 +1011,10 @@ describe("the built web, calling a real labd", { timeout: 3 * minute }, () => {
     expect((await send("GET", "/relay/api/people")).status).toBe(404);
     expect((await send("GET", "/relay/api/status")).status).toBe(404);
     expect((await send("GET", "/relay/healthz")).status).toBe(404);
+    // The relay itself is no page: it is answered as any path with none is, under the page's policy.
+    const bare = await send("GET", "/relay");
+    expect(bare.status).toBe(404);
+    expectEveryScriptToCarryTheNonce(bare);
     const lab = { origin: "https://lab.omarchy-mac.org" };
     for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
       expect((await send(method, "/relay/api/devices", lab)).status, method).toBe(405);

@@ -31,7 +31,7 @@ export function proxy(request: NextRequest) {
   // The relay's answers carry a policy of their own (lib/labd/relay.ts). The
   // Docs address has no relay.
   const { pathname } = request.nextUrl;
-  const relayed = pathname === relayPrefix || pathname.startsWith(`${relayPrefix}/`);
+  const relayed = pathname.startsWith(`${relayPrefix}/`);
   if (relayed && !onDocsAddress(request.headers.get("host"))) return NextResponse.next();
 
   const policy = contentSecurityPolicy(randomBytes(16).toString("base64"), {
