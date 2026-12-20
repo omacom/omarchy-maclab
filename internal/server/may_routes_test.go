@@ -87,7 +87,7 @@ var noActOnAMac = map[string]string{
 	"the serial console, out of the lab: 410 to everyone": `
 		GET /api/devices/{name}/serial, GET /api/devices/{name}/console, POST /api/devices/{name}/console, POST /api/devices/{name}/console/arm`,
 	"it asks nothing of a Mac of the lab": `
-		GET /api/auth, GET /sign-in, GET /sign-in/mac/{id}, POST /sign-out, GET /healthz, GET /install, GET /install/lab, GET /join,
+		GET /api/auth, GET /sign-in, GET /sign-in/mac/{id}, GET /api/sign-in/mac/{id}, POST /sign-out, GET /healthz, GET /install, GET /install/lab, GET /join,
 		POST /api/volunteer, GET /api/volunteer/lab-agent, GET /api/maintainers, POST /api/maintainers, DELETE /api/maintainers/{name},
 		POST /api/docs/hook, POST /api/docs/sync,
 		POST /api/v1/reports, POST /api/v1/tester_bindings, POST /api/v1/tester_requests, GET /reports/{id}, GET /reports/{id}/deletion, POST /reports/{id}/deletion, POST /reports/{id},
@@ -396,9 +396,10 @@ func (h *wmHeard) did(pattern string, kind actKind) bool {
 // askedElsewhere are the routes for a Mac that the table of who may act
 // does not ask through, and the test that shows each asks may.
 var askedElsewhere = map[string]string{
-	"GET /api/stream":           "TestTheStreamAsksMayBeforeItShowsAMacLive",
-	"GET /auth/github/callback": "TestTheEndOfALabSignInAsksMay",
-	"POST /api/agent/upload":    "TestAMacAddingFilesToItsJobAsksMay",
+	"GET /api/stream":                    "TestTheStreamAsksMayBeforeItShowsAMacLive",
+	"GET /auth/github/callback":          "TestTheEndOfALabSignInAsksMay",
+	"POST /api/sign-in/mac/{id}/approve": "TestTheApprovalOfALabSignInAsksMay",
+	"POST /api/agent/upload":             "TestAMacAddingFilesToItsJobAsksMay",
 }
 
 // askedTheirActs fails for a route registered with an act that the table
@@ -488,6 +489,25 @@ func TestTheEndOfALabSignInAsksMay(t *testing.T) {
 	l.browser().gitHubAt(ticket.URL, maintainerID)
 	if !heard.did("GET /auth/github/callback", signInAct) {
 		t.Error("a lab sign-in ended in the browser without asking may")
+	}
+}
+
+func TestTheApprovalOfALabSignInAsksMay(t *testing.T) {
+	l, key := webSignInLab(t)
+	ravi := l.lrMaintainer()
+	v := l.lrMac("m2-max", "j416c", nil)
+	l.answersSignIn(v, "m2-max")
+	heard := &wmHeard{}
+	heard.hear(l)
+	heard.about(v)
+
+	ravi.mustLease("m2-max", "ravi@laptop", 0)
+	ticket := ravi.mustStartSignIn("m2-max", false)
+	if code, _, body := approveSignIn(l, key, maintainerID, ticket.ID); code != http.StatusOK {
+		t.Fatalf("the approval: %d %s", code, body)
+	}
+	if !heard.did("POST /api/sign-in/mac/{id}/approve", signInAct) {
+		t.Error("a lab sign-in was approved in the web without asking may")
 	}
 }
 

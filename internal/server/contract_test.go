@@ -1025,6 +1025,12 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	json.Unmarshal([]byte(ask("POST", "/api/jobs/"+ran.ID+"/retry", nil)), &again)
 	ask("POST", "/api/jobs/"+again.ID+"/cancel", nil)
 	ask("DELETE", mac+"/lease", nil)
+	// What only the web calls for a person refuses a Lab token.
+	for _, call := range [][2]string{{"GET", "/api/sign-in/mac/0123"}, {"POST", "/api/sign-in/mac/0123/approve"}} {
+		if r, said := l.as(harnessToken, call[0], call[1], nil); r.StatusCode != http.StatusForbidden {
+			t.Errorf("%s %s with a Lab token: %s %s", call[0], call[1], r.Status, said)
+		}
+	}
 
 	// The second lab is called as the lab's web calls it: on the web's
 	// socket, with a Web pass for a signed-in person.
@@ -1129,6 +1135,14 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	asked(ravi, "GET", "/api/performance", "")
 	asked(ravi, "GET", "/api/performance/j314s/10c-16g", "")
 	asked(ravi, "POST", "/api/devices/vera-macbook/end-enrollment", "")
+	// A lab sign-in, read and approved in the web by the person who ran it.
+	signIn := p.lrMac("m2-max", "j416c", nil)
+	p.answersSignIn(signIn, "m2-max")
+	runner := p.signedIn(maintainerID)
+	runner.mustLease("m2-max", "ravi@desk", 0)
+	ticket := runner.mustStartSignIn("m2-max", true)
+	asked(ravi, "GET", "/api/sign-in/mac/"+ticket.ID, "")
+	asked(ravi, "POST", "/api/sign-in/mac/"+ticket.ID+"/approve", "")
 
 	// What only a page gave before, as the lab's web asks it: People, a
 	// Volunteer's own Macs, the Maintainers' actions on reports, Macs by

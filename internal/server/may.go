@@ -334,6 +334,7 @@ var macActs = map[string]actKind{
 	"GET /api/devices/{name}/screens/{file}":       screensAct,
 	"POST /api/devices/{name}/sign-in":             signInAct,
 	"GET /auth/github/callback":                    signInAct, // when it ends a lab sign-in
+	"POST /api/sign-in/mac/{id}/approve":           signInAct,
 	"POST /api/devices/{name}/recovery-mode":       recoveryModeAct,
 	"POST /api/devices/{name}/agent-update":        agentUpdateAct,
 	"POST /api/devices/{name}/window":              windowAct,
