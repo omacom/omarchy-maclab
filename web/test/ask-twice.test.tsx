@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+import { afterEach, expect, test, vi } from "vitest";
+import { Ask, type Reply } from "@/components/ask-twice";
+import { byText, press, render, type } from "./render";
+
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
+afterEach(() => {
+  document.body.innerHTML = "";
+  refresh.mockClear();
+});
+
+test("labd's sentence is asked first, and only the second press confirms", async () => {
+  const send = vi.fn(async (confirm: boolean): Promise<Reply> =>
+    confirm ? { ok: true, done: true } : { ok: true, confirm: "Block @bob: their sessions end now" },
+  );
+  const { container } = await render(<Ask label="Block" danger send={send} />);
+  await press(byText(container, "button", "Block"));
+  expect(send).toHaveBeenCalledWith(false, "");
+  expect(container.textContent).toContain("Nothing has changed yet.");
+  const armed = byText(container, "button", "Block @bob: their sessions end now");
+  expect(document.activeElement).toBe(armed);
+  await press(armed);
+  expect(send).toHaveBeenLastCalledWith(true, "");
+  expect(container.querySelector('[role="status"]')?.textContent).toBe("Done.");
+  expect(refresh).toHaveBeenCalled();
+});
+
+test("a sentence the page states is asked before anything is sent", async () => {
+  const send = vi.fn(async (): Promise<Reply> => ({ ok: true, done: true }));
+  const { container } = await render(<Ask label="Unblock" sentence="Unblock @bob" send={send} />);
+  await press(byText(container, "button", "Unblock"));
+  expect(send).not.toHaveBeenCalled();
+  await press(byText(container, "button", "Leave it as it is"));
+  expect(send).not.toHaveBeenCalled();
+  expect(byText(container, "button", "Unblock")).toBeDefined();
+});
+
+test("labd's refusal is said in its own words, on either press", async () => {
+  const said = "ada holds no Lease on m2-max: take one with `lab lease m2-max`.";
+  const { container } = await render(<Ask label="End Lease" send={async () => ({ ok: false, sentence: said })} />);
+  await press(byText(container, "button", "End Lease"));
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(said);
+  expect(refresh).not.toHaveBeenCalled();
+
+  document.body.innerHTML = "";
+  const late = await render(
+    <Ask
+      label="Revoke"
+      send={async (confirm) => (confirm ? { ok: false, sentence: said } : { ok: true, confirm: "Revoke it" })}
+    />,
+  );
+  await press(byText(late.container, "button", "Revoke"));
+  await press(byText(late.container, "button", "Revoke it"));
+  expect(late.container.querySelector('[role="alert"]')?.textContent).toBe(said);
+});
+
+test("the field's value goes with both presses", async () => {
+  const send = vi.fn(async (confirm: boolean): Promise<Reply> => (confirm ? { ok: true, done: true } : { ok: true, confirm: "Sure" }));
+  const { container } = await render(<Ask label="Block" send={send} field={{ label: "Reason (optional)" }} />);
+  await type(byText(container, "input", "Reason (optional)"), "  spam  ");
+  await press(byText(container, "button", "Block"));
+  await press(byText(container, "button", "Sure"));
+  expect(send.mock.calls).toEqual([
+    [false, "spam"],
+    [true, "spam"],
+  ]);
+});

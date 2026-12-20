@@ -1,0 +1,70 @@
+{
+  "account_id": 1003,
+  "handle": "grace",
+  "kind": "M team",
+  "you": false,
+  "twin": false,
+  "macs": [],
+  "leases": [
+    "m1-pro"
+  ],
+  "signed_in": 1,
+  "counted": true,
+  "leave_no_mac": false,
+  "last_seen": "2026-12-19 22:10 UTC",
+  "lend": false,
+  "blocked_at": "",
+  "blocked_by": "",
+  "blocked_reason": "",
+  "may_block": true,
+  "block_sentence": "Block now: 2 browsers signed out, 1 Lab token stopped, 1 Lease ended, 1 Mac signed out, no longer M team",
+  "leaves_team": "Remove: 1 Lease ends now",
+  "tokens": [
+    {
+      "id": 31,
+      "name": "laptop",
+      "expired": false,
+      "expires": "2027-03-01",
+      "last_used": "2026-12-19 21:58 UTC",
+      "address": ""
+    },
+    {
+      "id": 27,
+      "name": "old desktop",
+      "expired": true,
+      "expires": "2026-11-30",
+      "last_used": "",
+      "address": ""
+    }
+  ],
+  "macs_signed_in": [
+    {
+      "id": 5,
+      "model": "MacBook Pro (14-inch, 2021)",
+      "since": "2026-11-04",
+      "reports": "12 reports"
+    }
+  ],
+  "end_all": "End all access: 2 browsers and 2 Lab tokens stop now for @grace; they can sign in again",
+  "forget": "Forget now: 2 browsers signed out, 1 Lab token stopped, 1 Lease ended, 1 Mac signed out, this account's records erased",
+  "forget_why": "",
+  "record": [
+    {
+      "when": "2026-12-02 10:00 UTC",
+      "line": "@ada marked @grace as M team"
+    }
+  ],
+  "lease_record": [
+    {
+      "when": "2026-12-20 08:12 UTC",
+      "line": "m1-mini: ended by @ada: done for today"
+    },
+    {
+      "when": "2026-12-20 07:30 UTC",
+      "line": "m1-pro: taken until 12:30 UTC"
+    }
+  ],
+  "lends": 0,
+  "cap": 1,
+  "join_command": ""
+}
