@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -253,13 +254,16 @@ func TestASignedDeliveryForMainPublishesThatCommitsPages(t *testing.T) {
 	// web does (web/lib/docs/folder.ts readDocs): it follows the link once
 	// and reads the files of the set it found. The other opens each file
 	// through the link. On macOS a lookup that meets the link as it is
-	// renamed over can fail with EINVAL (seen on CI's macOS runners); a
-	// reader may try again then, and nothing else may fail.
+	// renamed over can fail with EINVAL (seen once in 3,021 reads on CI's
+	// macOS runners); there, and only a few times, a reader may try again.
+	// Nothing else may fail.
+	mayRetry := func(err error) bool { return runtime.GOOS == "darwin" && errors.Is(err, syscall.EINVAL) }
+	const retriesAllowed = 10
 	type reader struct {
 		reads, misses, retries atomic.Int64
 		missed                 atomic.Value
 	}
-	whole := regexp.MustCompile(`^<h1>version \d+</h1>$`)
+	whole := regexp.MustCompile(`^<h1>version [1-4]</h1>$`)
 	read := func(r *reader, followOnce bool, stop <-chan struct{}) {
 		for {
 			select {
@@ -270,11 +274,12 @@ func TestASignedDeliveryForMainPublishesThatCommitsPages(t *testing.T) {
 			from := filepath.Join(l.dir, "current")
 			if followOnce {
 				set, err := filepath.EvalSymlinks(from)
-				if errors.Is(err, syscall.EINVAL) {
+				if mayRetry(err) {
 					r.retries.Add(1)
 					continue
 				}
 				if err != nil {
+					r.reads.Add(1)
 					r.misses.Add(1)
 					r.missed.CompareAndSwap(nil, err.Error())
 					continue
@@ -282,7 +287,7 @@ func TestASignedDeliveryForMainPublishesThatCommitsPages(t *testing.T) {
 				from = set
 			}
 			b, err := os.ReadFile(filepath.Join(from, "index.html"))
-			if !followOnce && errors.Is(err, syscall.EINVAL) {
+			if !followOnce && mayRetry(err) {
 				r.retries.Add(1)
 				continue
 			}
@@ -302,6 +307,8 @@ func TestASignedDeliveryForMainPublishesThatCommitsPages(t *testing.T) {
 	}{{&asTheWeb, true}, {&throughTheLink, false}} {
 		readers.Go(func() { read(r.reader, r.followOnce, stop) })
 	}
+	stopReaders := sync.OnceFunc(func() { close(stop); readers.Wait() })
+	defer stopReaders()
 	prev := a
 	for i := range 3 {
 		next := l.commit(prev)
@@ -309,14 +316,13 @@ func TestASignedDeliveryForMainPublishesThatCommitsPages(t *testing.T) {
 		l.published(next)
 		prev = next
 	}
-	close(stop)
-	readers.Wait()
+	stopReaders()
 	for _, r := range []struct {
 		*reader
 		how string
 	}{{&asTheWeb, "following current once"}, {&throughTheLink, "through current"}} {
-		if r.misses.Load() != 0 || r.reads.Load() == 0 {
-			t.Errorf("a reader %s missed %d times in %d reads, first: %v", r.how, r.misses.Load(), r.reads.Load(), r.missed.Load())
+		if r.misses.Load() != 0 || r.reads.Load() == 0 || r.retries.Load() > retriesAllowed {
+			t.Errorf("a reader %s missed %d times and tried again %d in %d reads, first miss: %v", r.how, r.misses.Load(), r.retries.Load(), r.reads.Load(), r.missed.Load())
 		}
 		t.Logf("a reader %s: %d reads, %d tried again on EINVAL", r.how, r.reads.Load(), r.retries.Load())
 	}
