@@ -164,10 +164,26 @@ store = os.listdir(os.path.join(modules, ".pnpm")) if os.path.isdir(os.path.join
 for name in wanted.get("dependencies", {}):
     if not os.path.isfile(os.path.join(modules, name, "package.json")):
         no(f"it lacks the production dependency {name}")
+# A development dependency at the top is one; deeper, it is one only when no
+# package of the build asks for it (a production package may ask for a name
+# the web also tests with, such as a types package).
 dev = set(wanted.get("devDependencies", {}))
+asked = set()
+for folder, dirs, files in os.walk(modules):
+    up = folder.split(os.sep)
+    if "package.json" in files and (up[-2] == "node_modules" or (up[-2].startswith("@") and up[-3] == "node_modules")):
+        try:
+            got = json.load(open(os.path.join(folder, "package.json")))
+        except (ValueError, OSError):
+            continue
+        for field in ("dependencies", "optionalDependencies", "peerDependencies"):
+            if isinstance(got.get(field), dict):
+                asked.update(got[field])
 for name in dev:
-    if os.path.lexists(os.path.join(modules, name)) or any(e.startswith(name.replace("/", "+") + "@") for e in store):
+    if os.path.lexists(os.path.join(modules, name)):
         no(f"it holds the development dependency {name}")
+    if name not in asked and any(e.startswith(name.replace("/", "+") + "@") for e in store):
+        no(f"it holds the development dependency {name}, which none of its packages asks for")
 inside = os.path.realpath(top) + os.sep
 size, seen = 0, set()
 for folder, dirs, files in os.walk(top):
@@ -178,7 +194,7 @@ for folder, dirs, files in os.walk(top):
         # A package anywhere under a node_modules, nested ones too.
         parts = here.split(os.sep)
         for i, part in enumerate(parts[:-1]):
-            if part == "node_modules" and ("/".join(parts[i + 1:]) in dev):
+            if part == "node_modules" and ("/".join(parts[i + 1:]) in dev - asked):
                 no(f"it holds the development dependency {'/'.join(parts[i + 1:])} at {here}")
         if stat.S_ISLNK(st.st_mode):
             # Read as written, not as this machine resolves it: a link that
