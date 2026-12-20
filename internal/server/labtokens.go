@@ -194,38 +194,54 @@ func labTokenName(name string) (string, bool) {
 var errTooManyTokens = fmt.Errorf("has %d Lab tokens, which is the most a person has: revoke one first", labTokenCap)
 
 // errSessionEnded is a token asked for, or a body sent, by a browser session
-// that was ended while its request was on the way.
+// that was ended while its request was on the way; for a token, also one
+// asked under a Web pass whose session no longer counts or is ending, or
+// whose person was Blocked (asker.standsIn).
 var errSessionEnded = errors.New("the browser session that asked has ended")
 
+// beforeLabTokenMade, when set, runs as a Lab token is about to be made;
+// tests cut its asker there.
+var beforeLabTokenMade func()
+
 // makeLabToken makes a Lab token for the person and returns its secret,
-// which nothing keeps. session is the hash of the browser session that asks:
-// the token is made only while that session is the person's, in the one
-// statement, so a request let in before a cut makes nothing after it. The
-// break-glass command has no session and gives none.
-func (st *store) makeLabToken(accountID int64, name string, period int, now time.Time, told bool, session string) (secret string, t labToken, err error) {
+// which nothing keeps. by is the credential that asks (asker): the token is
+// made only while it still stands, in the one transaction, so a request let
+// in before a cut makes nothing after it. The break-glass command has no
+// credential and gives none.
+func (st *store) makeLabToken(accountID int64, name string, period int, now time.Time, told bool, by asker) (secret string, t labToken, err error) {
+	if beforeLabTokenMade != nil {
+		beforeLabTokenMade()
+	}
 	secret = newLabToken()
 	t = labToken{AccountID: accountID, Name: name, Period: period, Made: now, Expires: expiry(period, now), told: told}
 	var expires any
 	if !t.Expires.IsZero() {
 		expires = t.Expires.UnixMicro()
 	}
-	res, err := st.db.Exec(`INSERT INTO lab_tokens (hash, account_id, name, period, made, expires, told)
-		SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE (SELECT count(*) FROM lab_tokens WHERE account_id = ?2) < ?8
-		AND (?9 = '' OR EXISTS (SELECT 1 FROM browser_sessions WHERE hash = ?9 AND account_id = ?2))`,
-		hashSecret(secret), accountID, name, period, now.UnixMicro(), expires, told, labTokenCap, session)
+	tx, err := st.db.Begin()
 	if err != nil {
 		return "", t, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		if session != "" {
-			if _, _, err := st.session(session); err != nil {
-				return "", t, errSessionEnded
-			}
-		}
+	defer tx.Rollback()
+	if stands, err := by.standsIn(tx, accountID); err != nil {
+		return "", t, err
+	} else if !stands {
+		return "", t, errSessionEnded
+	}
+	var held int
+	if err := tx.QueryRow(`SELECT count(*) FROM lab_tokens WHERE account_id = ?`, accountID).Scan(&held); err != nil {
+		return "", t, err
+	}
+	if held >= labTokenCap {
 		return "", t, errTooManyTokens
 	}
+	res, err := tx.Exec(`INSERT INTO lab_tokens (hash, account_id, name, period, made, expires, told) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		hashSecret(secret), accountID, name, period, now.UnixMicro(), expires, told)
+	if err != nil {
+		return "", t, err
+	}
 	t.ID, _ = res.LastInsertId()
-	return secret, t, nil
+	return secret, t, tx.Commit()
 }
 
 const labTokenColumns = `t.id, t.account_id, t.name, t.period, t.made, COALESCE(t.expires, 0), COALESCE(t.last_used, 0), t.last_used_address, t.told`
@@ -317,11 +333,6 @@ func (st *store) removeLabToken(accountID, id int64) error {
 	return err
 }
 
-func (st *store) countSessions(accountID int64, now time.Time) (n int, err error) {
-	err = st.db.QueryRow(`SELECT count(*) FROM browser_sessions WHERE account_id = ? AND last_used >= ?`, accountID, now.Add(-sessionIdle).UnixMicro()).Scan(&n)
-	return n, err
-}
-
 // endSessions ends every browser session of the person, the web's too
 // (cutWebSessions).
 func (st *store) endSessions(accountID int64) error {
@@ -330,7 +341,7 @@ func (st *store) endSessions(accountID int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM browser_sessions WHERE account_id = ?`, accountID); err != nil {
+	if err := endBrowserSessionsOf(tx, accountID); err != nil {
 		return err
 	}
 	if err := st.cutWebSessions(tx, accountID, false); err != nil {
@@ -347,7 +358,7 @@ func (st *store) endAllAccess(accountID int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM browser_sessions WHERE account_id = ?`, accountID); err != nil {
+	if err := endBrowserSessionsOf(tx, accountID); err != nil {
 		return err
 	}
 	if err := st.cutWebSessions(tx, accountID, false); err != nil {
@@ -482,7 +493,7 @@ func BreakGlass(dataDir, handle string, accountID int64, now time.Time) (*Minted
 		p = called[0]
 	}
 	name := "break-glass " + now.UTC().Format("2006-01-02 15:04:05")
-	secret, t, err := st.makeLabToken(p.AccountID, name, breakGlassPeriod, now, false, "")
+	secret, t, err := st.makeLabToken(p.AccountID, name, breakGlassPeriod, now, false, asker{})
 	if errors.Is(err, errTooManyTokens) {
 		return nil, fmt.Errorf("@%s %v", p.Handle, err)
 	}

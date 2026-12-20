@@ -1,0 +1,327 @@
+{
+  "_about": "What labd answers each kind of viewer, standing in for the labd client (ticket 143). macs is GET /api/macs (macs-<viewer>.json), my_macs GET /api/my-macs (my-macs.json), charts the boot latency and fleet timeline that no route answers yet (latency.json, timeline.json), pages GET /api/macs/{name} by Mac (mac-<viewer>.json), \"*\" for any other. acts is not in api/openapi.yaml yet: what else the viewer may do on a Mac, a kind left out not offered, \"\" offered now, a sentence why not, in labd's words (internal/server/may.go). The M team member is grace, who holds the Lease on m1-pro; the Maintainer ada holds the one on m2-max and none on m4-max; the Admin is hedy, who holds none; the Volunteer is linus, who lends m2-air. Every Mac, handle and time is an example.",
+  "viewers": {
+    "signed-out": {
+      "handle": "",
+      "macs": 401,
+      "my_macs": 401,
+      "charts": 401,
+      "pages": {
+        "*": 401
+      }
+    },
+    "no-role": {
+      "handle": "noor",
+      "macs": 403,
+      "my_macs": 403,
+      "charts": 403,
+      "pages": {
+        "*": 404
+      }
+    },
+    "volunteer": {
+      "handle": "linus",
+      "macs": 403,
+      "my_macs": 200,
+      "charts": 403,
+      "pages": {
+        "m2-air": 200,
+        "*": 404
+      }
+    },
+    "m-team": {
+      "handle": "grace",
+      "macs": 200,
+      "my_macs": 403,
+      "charts": 200,
+      "pages": {
+        "m1-pro": 200,
+        "m2-max": 200,
+        "m2-air": 200,
+        "m1-mini": 200,
+        "m3-pro": 200,
+        "m4-max": 200,
+        "m4-pro": 200,
+        "m1-air": 200,
+        "m3-air": 200,
+        "m3-max": 200,
+        "*": 404
+      }
+    },
+    "maintainer": {
+      "handle": "ada",
+      "macs": 200,
+      "my_macs": 403,
+      "charts": 200,
+      "pages": {
+        "m1-pro": 200,
+        "m2-max": 200,
+        "m2-air": 200,
+        "m1-mini": 200,
+        "m3-pro": 200,
+        "m4-max": 200,
+        "m4-pro": 200,
+        "m1-air": 200,
+        "m3-air": 200,
+        "m3-max": 200,
+        "*": 404
+      }
+    },
+    "admin": {
+      "handle": "hedy",
+      "macs": 200,
+      "my_macs": 403,
+      "charts": 200,
+      "pages": {
+        "m1-pro": 200,
+        "m2-max": 200,
+        "m2-air": 200,
+        "m1-mini": 200,
+        "m3-pro": 200,
+        "m4-max": 200,
+        "m4-pro": 200,
+        "m1-air": 200,
+        "m3-air": 200,
+        "m3-max": 200,
+        "*": 404
+      }
+    }
+  },
+  "acts": {
+    "no-role": {},
+    "volunteer": {
+      "m2-air": {}
+    },
+    "m-team": {
+      "m1-pro": {
+        "run": "",
+        "boot": "",
+        "compare": "",
+        "performance": "",
+        "reset": ""
+      },
+      "m2-max": {
+        "run": "@grace needs their own Lease on m2-max for jobs: `lab lease m2-max`; it is leased by @ada until 09:10:00",
+        "boot": "@grace needs their own Lease on m2-max for jobs: `lab lease m2-max`; it is leased by @ada until 09:10:00",
+        "compare": "@grace needs their own Lease on m2-max for jobs: `lab lease m2-max`; it is leased by @ada until 09:10:00",
+        "performance": "@grace needs their own Lease on m2-max for jobs: `lab lease m2-max`; it is leased by @ada until 09:10:00",
+        "reset": "@grace needs their own Lease on m2-max for a reset: `lab lease m2-max`; it is leased by @ada until 09:10:00"
+      },
+      "m2-air": {
+        "run": "@grace needs their own Lease on m2-air for jobs: `lab lease m2-air`; it is leased by @ravi until 05:30:00",
+        "boot": "@grace needs their own Lease on m2-air for jobs: `lab lease m2-air`; it is leased by @ravi until 05:30:00",
+        "compare": "@grace needs their own Lease on m2-air for jobs: `lab lease m2-air`; it is leased by @ravi until 05:30:00",
+        "performance": "@grace needs their own Lease on m2-air for jobs: `lab lease m2-air`; it is leased by @ravi until 05:30:00"
+      },
+      "m1-mini": {
+        "run": "@grace needs their own Lease on m1-mini for jobs: `lab lease m1-mini`",
+        "boot": "@grace needs their own Lease on m1-mini for jobs: `lab lease m1-mini`",
+        "compare": "",
+        "performance": "",
+        "reset": "@grace needs their own Lease on m1-mini for a reset: `lab lease m1-mini`"
+      },
+      "m3-pro": {
+        "run": "@grace needs their own Lease on m3-pro for jobs: `lab lease m3-pro`",
+        "boot": "@grace needs their own Lease on m3-pro for jobs: `lab lease m3-pro`",
+        "compare": "",
+        "performance": "",
+        "reset": "@grace needs their own Lease on m3-pro for a reset: `lab lease m3-pro`"
+      },
+      "m4-max": {
+        "run": "@grace needs their own Lease on m4-max for jobs: `lab lease m4-max`",
+        "boot": "@grace needs their own Lease on m4-max for jobs: `lab lease m4-max`",
+        "compare": "",
+        "performance": "",
+        "reset": "@grace needs their own Lease on m4-max for a reset: `lab lease m4-max`"
+      },
+      "m4-pro": {
+        "run": "@grace needs their own Lease on m4-pro for jobs: `lab lease m4-pro`",
+        "boot": "@grace needs their own Lease on m4-pro for jobs: `lab lease m4-pro`",
+        "compare": "@grace needs their own Lease on m4-pro for jobs: `lab lease m4-pro`",
+        "performance": "@grace needs their own Lease on m4-pro for jobs: `lab lease m4-pro`",
+        "reset": "@grace needs their own Lease on m4-pro for a reset: `lab lease m4-pro`"
+      },
+      "m1-air": {
+        "run": "@grace needs their own Lease on m1-air for jobs: `lab lease m1-air`",
+        "boot": "@grace needs their own Lease on m1-air for jobs: `lab lease m1-air`",
+        "compare": "",
+        "performance": ""
+      },
+      "m3-air": {
+        "run": "@grace needs their own Lease on m3-air for jobs: `lab lease m3-air`",
+        "boot": "@grace needs their own Lease on m3-air for jobs: `lab lease m3-air`",
+        "compare": "",
+        "performance": ""
+      },
+      "m3-max": {
+        "run": "@grace needs their own Lease on m3-max for jobs: `lab lease m3-max`",
+        "boot": "@grace needs their own Lease on m3-max for jobs: `lab lease m3-max`",
+        "compare": "",
+        "performance": ""
+      }
+    },
+    "maintainer": {
+      "m1-pro": {
+        "run": "m1-pro is leased by @grace until 08:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release m1-pro --force`)",
+        "boot": "m1-pro is leased by @grace until 08:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release m1-pro --force`)",
+        "compare": "m1-pro is leased by @grace until 08:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release m1-pro --force`)",
+        "performance": "m1-pro is leased by @grace until 08:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release m1-pro --force`)",
+        "reset": "m1-pro is leased by @grace until 08:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release m1-pro --force`)",
+        "handle": "",
+        "end_lease": ""
+      },
+      "m2-max": {
+        "run": "",
+        "boot": "",
+        "compare": "",
+        "performance": "",
+        "reset": "",
+        "handle": ""
+      },
+      "m2-air": {
+        "run": "m2-air is leased by @ravi until 05:30:00; its holder does that, or a Maintainer ends the Lease first (`lab release m2-air --force`)",
+        "boot": "m2-air is leased by @ravi until 05:30:00; its holder does that, or a Maintainer ends the Lease first (`lab release m2-air --force`)",
+        "compare": "m2-air is leased by @ravi until 05:30:00; its holder does that, or a Maintainer ends the Lease first (`lab release m2-air --force`)",
+        "performance": "m2-air is leased by @ravi until 05:30:00; its holder does that, or a Maintainer ends the Lease first (`lab release m2-air --force`)",
+        "handle": "",
+        "end_lease": ""
+      },
+      "m1-mini": {
+        "run": "@ada needs their own Lease on m1-mini for jobs: `lab lease m1-mini`",
+        "boot": "@ada needs their own Lease on m1-mini for jobs: `lab lease m1-mini`",
+        "compare": "",
+        "performance": "",
+        "reset": "the lab has no Sighting of m1-mini: a Proving reset shows which cable it is on",
+        "prove": "@ada needs their own Lease on m1-mini for a reset: `lab lease m1-mini`",
+        "handle": ""
+      },
+      "m3-pro": {
+        "run": "@ada needs their own Lease on m3-pro for jobs: `lab lease m3-pro`",
+        "boot": "@ada needs their own Lease on m3-pro for jobs: `lab lease m3-pro`",
+        "compare": "",
+        "performance": "",
+        "reset": "@ada needs their own Lease on m3-pro for a reset: `lab lease m3-pro`",
+        "handle": ""
+      },
+      "m4-max": {
+        "run": "@ada needs their own Lease on m4-max for jobs: `lab lease m4-max`",
+        "boot": "@ada needs their own Lease on m4-max for jobs: `lab lease m4-max`",
+        "compare": "",
+        "performance": "",
+        "reset": "@ada needs their own Lease on m4-max for a reset: `lab lease m4-max`",
+        "handle": ""
+      },
+      "m4-pro": {
+        "run": "m4-pro has not passed its baseline yet, so it takes no Lease: its first baseline is Admin's to run",
+        "boot": "m4-pro has not passed its baseline yet, so it takes no Lease: its first baseline is Admin's to run",
+        "compare": "m4-pro has not passed its baseline yet, so it takes no Lease: its first baseline is Admin's to run",
+        "performance": "m4-pro has not passed its baseline yet, so it takes no Lease: its first baseline is Admin's to run",
+        "reset": "m4-pro has not passed its baseline yet, so it takes no Lease: its first baseline is Admin's to run",
+        "handle": ""
+      },
+      "m1-air": {
+        "run": "@ada needs their own Lease on m1-air for jobs: `lab lease m1-air`",
+        "boot": "@ada needs their own Lease on m1-air for jobs: `lab lease m1-air`",
+        "compare": "",
+        "performance": "",
+        "handle": ""
+      },
+      "m3-air": {
+        "run": "@ada needs their own Lease on m3-air for jobs: `lab lease m3-air`",
+        "boot": "@ada needs their own Lease on m3-air for jobs: `lab lease m3-air`",
+        "compare": "",
+        "performance": "",
+        "handle": ""
+      },
+      "m3-max": {
+        "run": "@ada needs their own Lease on m3-max for jobs: `lab lease m3-max`",
+        "boot": "@ada needs their own Lease on m3-max for jobs: `lab lease m3-max`",
+        "compare": "",
+        "performance": "",
+        "handle": ""
+      }
+    },
+    "admin": {
+      "m1-pro": {
+        "run": "m1-pro is leased by @grace until 08:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release m1-pro --force`)",
+        "boot": "m1-pro is leased by @grace until 08:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release m1-pro --force`)",
+        "compare": "m1-pro is leased by @grace until 08:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release m1-pro --force`)",
+        "performance": "m1-pro is leased by @grace until 08:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release m1-pro --force`)",
+        "reset": "m1-pro is leased by @grace until 08:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release m1-pro --force`)",
+        "handle": "",
+        "end_lease": ""
+      },
+      "m2-max": {
+        "run": "m2-max is leased by @ada until 09:10:00; its holder does that, or a Maintainer ends the Lease first (`lab release m2-max --force`)",
+        "boot": "m2-max is leased by @ada until 09:10:00; its holder does that, or a Maintainer ends the Lease first (`lab release m2-max --force`)",
+        "compare": "m2-max is leased by @ada until 09:10:00; its holder does that, or a Maintainer ends the Lease first (`lab release m2-max --force`)",
+        "performance": "m2-max is leased by @ada until 09:10:00; its holder does that, or a Maintainer ends the Lease first (`lab release m2-max --force`)",
+        "reset": "m2-max is leased by @ada until 09:10:00; its holder does that, or a Maintainer ends the Lease first (`lab release m2-max --force`)",
+        "handle": "",
+        "end_lease": ""
+      },
+      "m2-air": {
+        "run": "m2-air is leased by @ravi until 05:30:00; its holder does that, or a Maintainer ends the Lease first (`lab release m2-air --force`)",
+        "boot": "m2-air is leased by @ravi until 05:30:00; its holder does that, or a Maintainer ends the Lease first (`lab release m2-air --force`)",
+        "compare": "m2-air is leased by @ravi until 05:30:00; its holder does that, or a Maintainer ends the Lease first (`lab release m2-air --force`)",
+        "performance": "m2-air is leased by @ravi until 05:30:00; its holder does that, or a Maintainer ends the Lease first (`lab release m2-air --force`)",
+        "handle": "",
+        "end_lease": ""
+      },
+      "m1-mini": {
+        "run": "",
+        "boot": "",
+        "compare": "",
+        "performance": "",
+        "reset": "the lab has no Sighting of m1-mini: a Proving reset shows which cable it is on",
+        "prove": "",
+        "handle": ""
+      },
+      "m3-pro": {
+        "run": "",
+        "boot": "",
+        "compare": "",
+        "performance": "",
+        "reset": "",
+        "handle": ""
+      },
+      "m4-max": {
+        "run": "",
+        "boot": "",
+        "compare": "",
+        "performance": "",
+        "reset": "",
+        "handle": ""
+      },
+      "m4-pro": {
+        "run": "",
+        "boot": "",
+        "compare": "",
+        "performance": "",
+        "reset": "",
+        "handle": ""
+      },
+      "m1-air": {
+        "run": "m1-air's Availability window is closed: Admin acts on a Volunteer's Mac only inside it",
+        "boot": "m1-air's Availability window is closed: Admin acts on a Volunteer's Mac only inside it",
+        "compare": "",
+        "performance": "",
+        "handle": ""
+      },
+      "m3-air": {
+        "run": "m3-air's Availability window is closed: Admin acts on a Volunteer's Mac only inside it",
+        "boot": "m3-air's Availability window is closed: Admin acts on a Volunteer's Mac only inside it",
+        "compare": "",
+        "performance": "",
+        "handle": ""
+      },
+      "m3-max": {
+        "run": "",
+        "boot": "",
+        "compare": "",
+        "performance": "",
+        "handle": ""
+      }
+    }
+  }
+}

@@ -132,6 +132,40 @@ func (n *Night) waitReady(ctx context.Context) (*client.Device, error) {
 	}
 }
 
+// freed is the Mac once labd has freed it of a done job. labd has the job
+// done before the step that frees the Mac, which takes it out of Busy or
+// Recovering, so what the Mac came back as is known only then. The job is
+// no longer the Mac's active job by then already. Past ReadyTimeout it is
+// the Mac as last seen, busy still, or an error when labd never answered.
+func (n *Night) freed(ctx context.Context) (*client.Device, error) {
+	wait, cancel := context.WithTimeout(ctx, n.ReadyTimeout)
+	defer cancel()
+	var last *client.Device
+	var lastErr error
+	for {
+		d, err := n.Lab.Device(wait, n.Device)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if lastErr = err; err == nil {
+			if last = d; d.State != api.StateBusy && d.State != api.StateRecovering {
+				return d, nil
+			}
+		}
+		select {
+		case <-wait.Done():
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if last == nil {
+				return nil, fmt.Errorf("no answer about %s after the job in %s: %w", n.Device, n.ReadyTimeout, lastErr)
+			}
+			return last, nil
+		case <-time.After(n.Poll):
+		}
+	}
+}
+
 // boot runs one job and judges it. done is false when the job never
 // finished, so the Mac may still be running it; err is set only when ctx
 // ended, and then the entry is not worth keeping.
@@ -194,7 +228,18 @@ func (n *Night) boot(ctx context.Context, b Boot, d *client.Device) (e Entry, do
 		}
 	}
 	e.AsPredicted = slices.Contains(e.Predicted, e.Outcome)
-	if d, err := n.Lab.Device(ctx, n.Device); err == nil {
+	var mac *client.Device
+	if done {
+		var lookErr error
+		if mac, lookErr = n.freed(ctx); ctx.Err() != nil {
+			return e, false, ctx.Err()
+		} else if lookErr != nil {
+			e.Error = lookErr.Error()
+		}
+	} else if d, err := n.Lab.Device(ctx, n.Device); err == nil {
+		mac = d // a job not done may still hold it
+	}
+	if d := mac; d != nil {
 		e.DeviceState = string(d.State)
 		e.NeedsHands = d.State == api.StateNeedsHands
 		if v := d.Facts.AgentVersion; v != "" {
@@ -210,7 +255,9 @@ func (n *Night) boot(ctx context.Context, b Boot, d *client.Device) (e Entry, do
 			e.AgentError = err.Error()
 		} else {
 			e.Agent = v
-			e.Score = ScoreVerdict(v, b.Mode, e.NeedsHands)
+			if mac != nil { // whether it needs hands is not known otherwise
+				e.Score = ScoreVerdict(v, b.Mode, e.NeedsHands)
+			}
 		}
 		if cj, ok := n.Judge.(CommandJudge); ok {
 			for _, t := range cj.Tools {

@@ -230,7 +230,13 @@ func TestAVolunteersMacTooOldForTheRolloutGetsANewAgentWhenItsVolunteerRunsTheLi
 	if _, err := sl.volunteer("open", "--until", time.Now().Add(2*time.Hour).Format("15:04")); err != nil {
 		t.Fatal(err)
 	}
-	sl.waitDevice(func(d api.Device) bool { return d.AccessLevel == api.AccessFull })
+	// Each reaches labd by a check-in, which may carry one without the other.
+	v := sl.s.dev(sl.name)
+	sl.waitDevice(func(d api.Device) bool {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		return d.AccessLevel == api.AccessFull && !v.openUntilLocked().IsZero()
+	})
 	code, said := sl.needsNewerAgent()
 	if code != http.StatusConflict || !strings.Contains(said, "runs lab-agent 0.8.0") || !strings.Contains(said, payloadSpecMinAgent+" or later") {
 		t.Fatalf("a job that needs lab-agent %s, on 0.8.0: %d %s", payloadSpecMinAgent, code, said)

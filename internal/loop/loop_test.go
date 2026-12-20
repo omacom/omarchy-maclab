@@ -2,8 +2,10 @@ package loop
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -121,14 +123,34 @@ type fakeLab struct {
 	jobs       []api.JobSpec
 	leased     bool
 	released   bool
+	// busyAfter is how many looks at the Mac after a job is done still find
+	// it in busyState (Busy unless set), as labd shows it until it frees the
+	// Mac: the job is no longer its active job by then.
+	busyAfter int
+	busyState api.DeviceState
+	busy      int
+	looked    func() // runs at each look at the Mac, when set
+	// unanswered has every look at the Mac after a job fail.
+	unanswered bool
+	silent     bool
 }
 
 func (f *fakeLab) Device(_ context.Context, name string) (*client.Device, error) {
+	if f.looked != nil {
+		f.looked()
+	}
+	if f.silent {
+		return nil, errors.New("connection refused")
+	}
 	d := &client.Device{Tier: 1}
 	d.Name, d.Volunteer, d.State = name, f.volunteer, f.state
 	d.Facts.AgentVersion = "0.9.1"
 	if d.State == "" {
 		d.State = api.StateReady
+	}
+	if f.busy > 0 {
+		f.busy--
+		d.State = cmp.Or(f.busyState, api.StateBusy)
 	}
 	return d, nil
 }
@@ -152,6 +174,7 @@ func (f *fakeLab) Wait(_ context.Context, id string, _ time.Duration) (*api.Job,
 	if m == f.handsAfter {
 		f.state = api.StateNeedsHands
 	}
+	f.busy, f.silent = f.busyAfter, f.unanswered
 	j := &api.Job{ID: id, Spec: spec, State: api.JobDone, Outcome: out,
 		Result: api.JobResult{Tests: []api.TestResult{{Name: "chaos-check", Passed: true}}, Logs: []string{"boot0/journal.txt"}}}
 	if Lost(j) {

@@ -119,9 +119,13 @@ func (s *Server) me(r *http.Request) (*mePage, error) {
 	if err != nil {
 		return nil, err
 	}
-	browsers, err := s.store.countSessions(p.AccountID, now)
-	if err != nil {
-		return nil, err
+	// labd counts only its own browser sessions, for a browser signed in
+	// with labd: under a Web pass the web counts its own.
+	browsers := 0
+	if signedInOf(r).web == nil {
+		if browsers, err = s.store.countSessions(p.AccountID, now); err != nil {
+			return nil, err
+		}
 	}
 	macs, err := s.macsSignedInAs(p.AccountID)
 	if err != nil {
@@ -129,7 +133,10 @@ func (s *Server) me(r *http.Request) (*mePage, error) {
 	}
 	kind := s.viewerOf(r).Kind
 	page := &mePage{Macs: macs, Counted: p.OnMTeam(), Handle: p.Handle, Kind: kind.String(), Allows: kindAllows[kind], Tokens: tokenRows(tokens, now), Count: len(tokens), Cap: labTokenCap,
-		Browsers: counted(browsers, "browser", "browsers"), EndAll: endAllSentence(browsers, len(tokens))}
+		EndAll: endAllSentence(len(tokens))}
+	if signedInOf(r).web == nil {
+		page.Browsers = counted(browsers, "browser", "browsers")
+	}
 	if asked, err := s.store.forgetAsked(p.AccountID); err != nil {
 		return nil, err
 	} else if !asked.IsZero() {
@@ -141,9 +148,15 @@ func (s *Server) me(r *http.Request) (*mePage, error) {
 	return page, nil
 }
 
-func endAllSentence(browsers, tokens int) string {
-	return fmt.Sprintf("End all access: %s and %s stop now", counted(browsers, "browser", "browsers"), counted(tokens, "Lab token", "Lab tokens"))
+// endAllSentence is what "End all access" states before it is pressed
+// again. labd counts no browser session here: the web counts its own.
+func endAllSentence(tokens int) string {
+	return fmt.Sprintf("End all access: every browser session and %s stop now", counted(tokens, "Lab token", "Lab tokens"))
 }
+
+// signOutEverywhereSentence is what "Sign out everywhere" states before it
+// is pressed again.
+const signOutEverywhereSentence = "Sign out everywhere: every browser session, this one too, is signed out now"
 
 func (s *Server) renderMe(w http.ResponseWriter, r *http.Request, status int, change func(*mePage)) {
 	page, err := s.me(r)
@@ -189,8 +202,11 @@ func (s *Server) pMakeToken(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusBadRequest, "A Lab token lasts 30 days, 90 days or 1 year unused, or never expires.")
 		return
 	}
-	secret, t, err := s.store.makeLabToken(p.AccountID, name, period, s.now(), true, signedInOf(r).hash)
+	secret, t, err := s.store.makeLabToken(p.AccountID, name, period, s.now(), true, s.askerOf(r))
 	switch {
+	case errors.Is(err, errSessionEnded) && signedInOf(r).web != nil:
+		s.answerPassCut(w, r, signedInOf(r), passSessionEnded)
+		return
 	case errors.Is(err, errSessionEnded):
 		// The answer a signed-out browser gets on this route.
 		w.Header().Set("Location", "/sign-in")
@@ -279,12 +295,7 @@ func (s *Server) signedOutHere(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) pSignOutEverywhere(w http.ResponseWriter, r *http.Request) {
 	p := PersonOf(r)
-	browsers, err := s.store.countSessions(p.AccountID, s.now())
-	if err != nil {
-		s.pageFailed(w, err)
-		return
-	}
-	if !s.sure(w, r, fmt.Sprintf("Sign out everywhere: %s, this one too, are signed out now", counted(browsers, "browser", "browsers")), web.OwnPage) {
+	if !s.sure(w, r, signOutEverywhereSentence, web.OwnPage) {
 		return
 	}
 	if err := s.record(r, "signed out everywhere", nil); err != nil {
@@ -379,12 +390,7 @@ func (s *Server) pEndAccess(w http.ResponseWriter, r *http.Request) {
 		s.pageFailed(w, err)
 		return
 	}
-	browsers, err := s.store.countSessions(p.AccountID, s.now())
-	if err != nil {
-		s.pageFailed(w, err)
-		return
-	}
-	if !s.sure(w, r, fmt.Sprintf("%s for @%s; they can sign in again", endAllSentence(browsers, len(tokens)), p.Handle), peoplePage) {
+	if !s.sure(w, r, fmt.Sprintf("%s for @%s; they can sign in again", endAllSentence(len(tokens)), p.Handle), peoplePage) {
 		return
 	}
 	if err := s.record(r, `used "End all access" on`, &p); err != nil {
