@@ -225,7 +225,7 @@ export function LendView({ data, actions }: { data: Lend; actions: LendActions }
         <p className="text-caption text-ink-secondary">
           A Mac that is in another lab: <code className="font-mono text-id">lab lend</code> names that lab and asks
           once. On yes the Mac leaves it (removing it locally even if that lab is unreachable), then joins here at
-          Qualification with publishing off and its Availability window open.
+          Qualification with publishing off, keeping an Availability window it already had.
         </p>
       </WhatTheLabMay>
       <Panel id="terms" title="The terms">
