@@ -393,7 +393,7 @@ func TestRevokeStopsTheNextRequestAndEndsAnOpenStream(t *testing.T) {
 	l := pagesLab(t, nil)
 	b := l.signedIn(ownerID)
 	stolen, kept := b.makeToken("stolen", "90"), b.makeToken("kept", "90")
-	stolenStream, keptStream, browserStream := l.stream(stolen, nil), l.stream(kept, nil), l.stream("", b.session())
+	stolenStream, keptStream, browserStream := l.stream(stolen, nil), l.stream(kept, nil), b.stream()
 	if w := b.form(fmt.Sprintf("/me/tokens/%d/revoke", l.tokenID(ownerID, "stolen")), "sure", "yes"); w.Code != http.StatusSeeOther {
 		t.Fatalf("Revoke: %d %s", w.Code, w.Body)
 	}
@@ -428,11 +428,14 @@ func TestSignOutEverywhereEndsBrowsersOnly(t *testing.T) {
 	here, there := l.signedIn(ownerID), l.signedIn(ownerID)
 	someoneElse := l.signedIn(maintainerID)
 	secret := here.makeToken("laptop", "90")
-	tokenStream, thereStream := l.stream(secret, nil), l.stream("", there.session())
-	if body := here.do("GET", "/me", "").Body.String(); !strings.Contains(body, "2 browsers") {
+	tokenStream, thereStream := l.stream(secret, nil), there.stream()
+	// labd counts the browser sessions of its own sign-in alone; the web
+	// counts its own.
+	own := here.web == nil
+	if body := here.do("GET", "/me", "").Body.String(); own && !strings.Contains(body, "2 browsers") {
 		t.Errorf("the own page does not count 2 browsers:\n%s", body)
 	}
-	if w := here.form("/me/sign-out-everywhere"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Sign out everywhere: every browser session, this one too, is signed out now") || l.count(`SELECT count(*) FROM browser_sessions WHERE account_id = ?`, ownerID) != 2 {
+	if w := here.form("/me/sign-out-everywhere"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Sign out everywhere: every browser session, this one too, is signed out now") || (own && l.count(`SELECT count(*) FROM browser_sessions WHERE account_id = ?`, ownerID) != 2) {
 		t.Fatalf("the first click: %d\n%s", w.Code, w.Body)
 	}
 	w := here.form("/me/sign-out-everywhere", "sure", "yes")
@@ -443,7 +446,7 @@ func TestSignOutEverywhereEndsBrowsersOnly(t *testing.T) {
 		t.Error("the other browser's stream stayed open")
 	}
 	for name, b := range map[string]*browser{"this browser": here, "the other browser": there} {
-		if w := b.do("GET", "/me", ""); w.Code != http.StatusSeeOther {
+		if w := b.do("GET", "/me", ""); !b.signedOut(w) {
 			t.Errorf("%s after Sign out everywhere: %d", name, w.Code)
 		}
 	}
@@ -469,7 +472,7 @@ func TestEndAllAccessEndsEveryBrowserSessionAndLabToken(t *testing.T) {
 	someoneElse := l.signedIn(maintainerID)
 	theirs := someoneElse.makeToken("theirs", "90")
 	one, two := here.makeToken("one", "90"), here.makeToken("two", "never")
-	streams := []chan error{l.stream(one, nil), l.stream(two, nil), l.stream("", there.session())}
+	streams := []chan error{l.stream(one, nil), l.stream(two, nil), there.stream()}
 	if w := here.form("/me/end-all-access"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "End all access: every browser session and 2 Lab tokens stop now") {
 		t.Fatalf("the first click: %d\n%s", w.Code, w.Body)
 	}
@@ -486,7 +489,7 @@ func TestEndAllAccessEndsEveryBrowserSessionAndLabToken(t *testing.T) {
 			t.Errorf("a Lab token after End all access: %d", w.Code)
 		}
 	}
-	if w := there.do("GET", "/me", ""); w.Code != http.StatusSeeOther {
+	if w := there.do("GET", "/me", ""); !there.signedOut(w) {
 		t.Errorf("the other browser after End all access: %d", w.Code)
 	}
 	if n := l.count(`SELECT (SELECT count(*) FROM browser_sessions WHERE account_id = ?1) + (SELECT count(*) FROM lab_tokens WHERE account_id = ?1)`, ownerID); n != 0 {
@@ -542,7 +545,7 @@ func TestAMaintainerCutsForAnotherPerson(t *testing.T) {
 	if w := ravi.form(fmt.Sprintf("/people/%d/end-all-access", nobodyID), "sure", "yes"); w.Code != http.StatusSeeOther {
 		t.Fatalf("a Maintainer ending all access of a person: %d %s", w.Code, w.Body)
 	}
-	if w := nobody.do("GET", "/me", ""); w.Code != http.StatusSeeOther || l.count(`SELECT count(*) FROM lab_tokens WHERE account_id = ?`, nobodyID) != 0 {
+	if w := nobody.do("GET", "/me", ""); !nobody.signedOut(w) || l.count(`SELECT count(*) FROM lab_tokens WHERE account_id = ?`, nobodyID) != 0 {
 		t.Errorf("the person after a Maintainer's End all access: %d", w.Code)
 	}
 	for who, target := range map[string]int64{"another Maintainer": 5005, "an Admin": ownerID} {
@@ -556,7 +559,7 @@ func TestAMaintainerCutsForAnotherPerson(t *testing.T) {
 	if w := owner.form("/people/5005/end-all-access", "sure", "yes"); w.Code != http.StatusSeeOther {
 		t.Errorf("an Admin ending all access of a Maintainer: %d %s", w.Code, w.Body)
 	}
-	if w := mona.do("GET", "/me", ""); w.Code != http.StatusSeeOther {
+	if w := mona.do("GET", "/me", ""); !mona.signedOut(w) {
 		t.Errorf("the Maintainer an Admin cut: %d", w.Code)
 	}
 	if w := owner.form("/people/424242/end-all-access", "sure", "yes"); w.Code != http.StatusNotFound {
@@ -789,6 +792,9 @@ func (b *browser) heldForm(target string, fields ...string) (send func() *httpte
 func (b *browser) heldPost(target, contentType, body string) (send func() *httptest.ResponseRecorder) {
 	b.l.t.Helper()
 	h := &held{body: strings.NewReader(body), asked: make(chan struct{}), send: make(chan struct{})}
+	if b.web != nil {
+		return b.l.holding(b.l.webAsk("POST", target, h, b.web.pass(b.l, "POST", target), "Content-Type", contentType), h)
+	}
 	r := httptest.NewRequest("POST", "http://"+labHost+target, h)
 	r = r.WithContext(onTunnel(r.Context()))
 	r.RemoteAddr = "@"
@@ -972,7 +978,7 @@ func TestACutSessionMakesNoLabTokenThroughARequestItHeldOpen(t *testing.T) {
 			if found := reLabToken.FindAllString(w.Body.String(), -1); len(found) != 0 {
 				t.Errorf("the answer shows a Lab token's secret")
 			}
-			if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/sign-in" {
+			if !thief.signedOut(w) || (thief.web == nil && w.Header().Get("Location") != "/sign-in") {
 				t.Errorf("the answer is not a signed-out browser's: %d to %q\n%s", w.Code, w.Header().Get("Location"), w.Body)
 			}
 			if n := l.count(`SELECT count(*) FROM lab_tokens WHERE account_id = ?`, ownerID); n != 0 {
