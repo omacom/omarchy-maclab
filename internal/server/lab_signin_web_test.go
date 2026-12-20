@@ -241,7 +241,7 @@ func TestAFailedApprovalAnswersAsTheWebCanActOnIt(t *testing.T) {
 	mac.mu.Unlock()
 	ticket = ravi.mustStartSignIn("m2-max", true)
 	w := l.withPass(key, maintainerID, "POST", "/api/sign-in/mac/"+ticket.ID+"/approve", "")
-	if w.Code != http.StatusForbidden || w.Header().Get(passRefusedHeader) != string(passBlocked) || !strings.Contains(w.Body.String(), blockedSentence) {
+	if w.Code != http.StatusForbidden || w.Header().Get(passRefusedHeader) != string(passBlocked) || w.Body.String() != blockedSentence+"\n" {
 		t.Errorf("an approval whose person was Blocked meanwhile: %d %q %s", w.Code, w.Header().Get(passRefusedHeader), w.Body)
 	}
 	if len(l.macSignIns(maintainerID)) != 0 {

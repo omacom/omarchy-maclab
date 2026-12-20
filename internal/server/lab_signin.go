@@ -174,9 +174,9 @@ func (t *labSignIn) ended() bool {
 
 // secretFreePath is path with the id of a `lab sign-in` in it made "-",
 // for a log: the id is a secret. A path under the Lab address's own path
-// is made so after it.
+// is made so after it, which is a few segments at most: no more are tried.
 func secretFreePath(path string) string {
-	for at := 0; at < len(path); {
+	for at, tries := 0, 0; at < len(path) && tries < 4; tries++ {
 		if out, ok := secretFree(path[at:]); ok {
 			return path[:at] + out
 		}
@@ -432,6 +432,10 @@ func (s *Server) hApproveLabSignIn(w http.ResponseWriter, r *http.Request) {
 			if cut.pass != "" {
 				w.Header().Set(passRefusedHeader, string(cut.pass))
 			}
+			if cut.pass == passBlocked {
+				httpErr(w, code, "%s", blockedSentence)
+				return
+			}
 		}
 		httpErr(w, code, "%s", view.Message)
 		return
@@ -456,7 +460,11 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 	}
 	if still != nil {
 		if cut := still(); cut != nil {
-			t.refusedAs = cut
+			// The person Blocked or the session cut is the pass's to say;
+			// a role changed is a refusal as the Lab token's.
+			if cut.pass != "" {
+				t.refusedAs = cut
+			}
 			return refused("%s%s", strings.TrimPrefix(cut.why, "refused: "), unchanged)
 		}
 	}
@@ -544,7 +552,11 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 	defer s.handleChangeMu.Unlock()
 	if still != nil {
 		if cut := still(); cut != nil {
-			t.refusedAs = cut
+			// The person Blocked or the session cut is the pass's to say;
+			// a role changed is a refusal as the Lab token's.
+			if cut.pass != "" {
+				t.refusedAs = cut
+			}
 			return refused("%s%s", strings.TrimPrefix(cut.why, "refused: "), unchanged)
 		}
 	}
