@@ -293,6 +293,10 @@ func (s *Server) renderMac(w http.ResponseWriter, r *http.Request, v *dev, tab s
 		s.macRecords(&data, v, d, p, p.isMaintainer() || own)
 	default:
 		data.Facts, data.Jobs = s.macFacts(v, d), s.macJobs(c, d)
+		if !data.Admin {
+			// The window's editor is the Admin's alone, on the page and in its JSON.
+			data.Facts.DeviceID, data.Facts.Availability = "", nil
+		}
 		if data.Facts.LabAgent = d.LabAgent; own {
 			data.Facts.UpdateLine = agentUpdateLine(d)
 		}

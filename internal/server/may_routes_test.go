@@ -65,9 +65,11 @@ var noActOnAMac = map[string]string{
 		GET /api/devices/{name}/audit, GET /api/devices/{name}/execs, GET /api/devices/{name}/macos, GET /api/devices/{name}/macos-runs,
 		GET /api/devices/{name}/sign-in/{id}, GET /api/jobs, GET /api/jobs/{id}, GET /api/jobs/{id}/wait, GET /api/jobs/{id}/files/{name...},
 		GET /api/recovery, GET /api/mesa, GET /api/retired, GET /api/gate/{kernel}, GET /api/installed, GET /api/installed/{release},
-		GET /jobs, GET /compares, GET /compares/{id}`,
+		GET /jobs, GET /compares, GET /compares/{id}, GET /api/compares, GET /api/compares/{id}, GET /api/me`,
 	"it only reads: the Macs it lists, and what it offers of each, are asked of may Mac by Mac": `
 		GET /api/macs, GET /api/my-macs`,
+	"it only reads, as a page's JSON: the page's own handler asks may for what the page offers": `
+		GET /api/boot, GET /api/macs/{name}, GET /api/releases`,
 	"its reach is the whole decision: a Maintainer's to do on any Mac, with or without a Lease": `
 		PATCH /api/devices/{name}, DELETE /api/devices/{name}, POST /api/devices/{name}/end-enrollment, POST /people/{id}/enrollments/{mac}/end,
 		POST /api/devices/{name}/artifact-grants, POST /macs/{name}/handle, POST /api/macos/enroll-tokens,
@@ -100,6 +102,8 @@ var noActOnAMac = map[string]string{
 		POST /api/installed/{release}/verdict, POST /releases/{release}/verdict,
 		GET /{$}, GET /status, GET /terms, GET /data, GET /features, GET /features/{id}, GET /gaps, GET /aurora, GET /matrix,
 		GET /models, GET /models/{board}, GET /performance, GET /performance/{board}/{cores}, GET /benchmarks, GET /candidates, GET /candidates/{set},
+		GET /api/home, GET /api/matrix, GET /api/gaps, GET /api/features, GET /api/features/{id}, GET /api/models, GET /api/models/{board},
+		GET /api/candidates, GET /api/candidates/{set}, GET /api/performance, GET /api/performance/{board}/{cores}, GET /api/data,
 		GET /reports, POST /reports/{id}/hide, POST /reports/{id}/show, POST /reports/{id}/delete,
 		GET /builds, GET /builds/{id}, POST /builds/{id}/cancel, GET /builds/sets, GET /builds/sets/{name},
 		GET /lend, POST /lend/request, POST /lend/request/withdraw, GET /lend/confirm, POST /lend/confirm, POST /lend/confirm/approve, POST /lend/confirm/cancel,
@@ -146,7 +150,7 @@ var noActHolds = map[string]func(pattern string, reach any, gone bool) bool{
 var readsOfAMac = map[string]bool{
 	"GET /api/devices/{name}": true, "GET /api/devices/{name}/leases": true, "GET /api/devices/{name}/oob": true,
 	"GET /api/devices/{name}/audit": true, "GET /api/devices/{name}/execs": true, "GET /api/devices/{name}/macos": true,
-	"GET /api/devices/{name}/macos-runs": true, "GET /api/devices/{name}/sign-in/{id}": true,
+	"GET /api/devices/{name}/macos-runs": true, "GET /api/devices/{name}/sign-in/{id}": true, "GET /api/macs/{name}": true,
 }
 
 // recordsOfAMac are the routes of a Maintainer's that name a Mac or a job and
@@ -708,11 +712,14 @@ var readsWhoAsks = map[string]string{
 		scope.go callerOfCtx 1, scope.go jobInScope 1, scope.go reads 2, scope.go register 1, scope.go sees 2, scope.go seesJob 1, scope.go viewFor 2,
 		access.go hAudit 2, live.go hStream 1, live.go streamsTo 1`,
 	"who may open a page, by the route's reach, and who the page is drawn for": `
-		pages.go pageHandler 2, pages.go viewerOf 1, form_json.go formAsJSON 1, pages.go render 2, page_reports.go issues 1, page_reports.go maintains 1`,
+		pages.go pageHandler 2, pages.go viewerOf 1, form_json.go formAsJSON 1, pages.go render 2, page_reports.go issues 1, page_reports.go maintains 1,
+		page_json.go pageAsJSON 2`,
+	"who the person is and which pages they may open, told to them: what they may do on a Mac is may's own answer (/api/me)": `
+		me_json.go whoIsAsking 3`,
 	"whose name goes with a command or a line of the log": `
 		agent_software.go updateAgent 1, builders.go askedBy 4, device.go sendIf 2`,
 	"a page's words, links and tabs for the role: what it offers of a Mac asks may": `
-		page_boot.go renderBoot 2, page_jobs.go pJobs 1, page_jobs.go renderJob 4, page_mac.go renderMac 3, page_mac.go macLive 1,
+		page_boot.go renderBoot 2, page_jobs.go pJobs 1, page_jobs.go renderJob 4, page_mac.go renderMac 4, page_mac.go macLive 1,
 		page_macs.go renderMacsWith 2, page_macs.go macRow 1, page_my_macs.go myMacsPath 2, page_my_macs.go pMyMac 2, page_my_macs.go pMyMacs 2,
 		page_my_macs.go renderMyMacsWith 2`,
 	"a Release's verdict and a Verified run: of no Mac": `

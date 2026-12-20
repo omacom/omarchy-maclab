@@ -686,14 +686,28 @@ func (s *Server) hBuildLog(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// hCancelBuild cancels a build. A person asks twice, as the build's page
+// does: without confirm, a build still open is not canceled and the answer
+// is the sentence to confirm. A Lab token's cancel is done at once.
 func (s *Server) hCancelBuild(w http.ResponseWriter, r *http.Request) {
 	b, err := s.getBuild(r.PathValue("id"))
 	if err != nil {
 		httpErr(w, 404, "%v", err)
 		return
 	}
+	if signedInOf(r) != nil && buildOpen(b) {
+		var asked confirmBody
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&asked); err != nil && err != io.EOF {
+			httpErr(w, http.StatusBadRequest, "A build's cancel takes {\"confirm\": true}, or nothing.")
+			return
+		}
+		if !asked.Confirm {
+			writeJSON(w, formAsked{Confirm: buildCancelSentence(b)})
+			return
+		}
+	}
 	s.cancelBuild(b)
-	w.Write([]byte("canceling\n"))
+	writeJSON(w, formDone{Done: true})
 }
 
 // cancelBuild cancels a build that is queued, or tells the builder running

@@ -114,16 +114,22 @@ func compareViewOf(j *api.Job) *compareView {
 	return cv
 }
 
+// comparePage is a Compare's page: its Mac and the Compare.
+type comparePage struct {
+	Mac string
+	C   *compareView
+}
+
+// comparesPage is the Compares, the newest first.
+type comparesPage struct{ Compares []comparesRow }
+
 func (s *Server) pCompare(w http.ResponseWriter, r *http.Request) {
 	j, err := s.store.job(r.PathValue("id"))
 	if err != nil || j.Spec.Compare == nil || comparePrivate(j) {
 		s.notFound(w, r)
 		return
 	}
-	s.render(w, r, "compare", web.Page{Title: "Compare " + j.Spec.Compare.Before + " and " + j.Spec.Compare.After, Data: struct {
-		Mac string
-		C   *compareView
-	}{j.Spec.Device, compareViewOf(j)}})
+	s.render(w, r, "compare", web.Page{Title: "Compare " + j.Spec.Compare.Before + " and " + j.Spec.Compare.After, Data: comparePage{j.Spec.Device, compareViewOf(j)}})
 }
 
 func (s *Server) pComparePublish(w http.ResponseWriter, r *http.Request) {
@@ -157,7 +163,7 @@ func (s *Server) pCompareDone(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusSeeOther)
 }
 
-type compareRow struct {
+type comparesRow struct {
 	ID, Mac, Before, After, Tier string
 	MacOS, Hands                 bool
 	State, StateClass            string
@@ -198,10 +204,10 @@ func (s *Server) pCompares(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, "The lab couldn't list its Compares.")
 		return
 	}
-	var rows []compareRow
+	var rows []comparesRow
 	for _, j := range jobs {
 		cs := j.Spec.Compare
-		row := compareRow{ID: j.ID, Mac: j.Spec.Device, Before: cs.Before, After: cs.After, Tier: cs.Tier, MacOS: cs.MacOS, Hands: cs.Hands, When: whenDay(j.Created)}
+		row := comparesRow{ID: j.ID, Mac: j.Spec.Device, Before: cs.Before, After: cs.After, Tier: cs.Tier, MacOS: cs.MacOS, Hands: cs.Hands, When: whenDay(j.Created)}
 		row.State, row.StateClass = jobState(j)
 		if res := j.Result.Compare; res != nil {
 			row.Verdicts = verdictsLine(res)
@@ -211,5 +217,5 @@ func (s *Server) pCompares(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, row)
 	}
-	s.render(w, r, "compares", web.Page{Title: "Compares", Nav: "compares", Data: struct{ Compares []compareRow }{rows}})
+	s.render(w, r, "compares", web.Page{Title: "Compares", Nav: "compares", Data: comparesPage{rows}})
 }
