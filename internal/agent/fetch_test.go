@@ -152,7 +152,16 @@ func TestFetchWaitsOnTheAgentClockThenContinuesADroppedBody(t *testing.T) {
 		}
 	}
 	waitFor(1)
-	time.Sleep(500 * time.Millisecond)
+	// The back-off starts once the dropped body has been read: move the
+	// clock only when it waits.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, ok := clock.Next(); ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the Mac never began its back-off")
+		}
+	}
 	clock.Advance(900 * time.Millisecond)
 	time.Sleep(100 * time.Millisecond)
 	if n := len(as.requests()); n != 1 {

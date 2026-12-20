@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1102,7 +1103,18 @@ func TestLabdLooksEveryMinuteByItself(t *testing.T) {
 	clock := agent.NewFakeClock(monday.Add(-90 * time.Second))
 	m := healthy()
 	m.mini.Boot = monday.Add(-time.Hour)
-	o := newOpsAt(t, t.TempDir(), clock, m, func(cfg *Config) { cfg.Watch.ByHand = false })
+	// asked counts the looks that have read the mini: newOpsAt's own and the
+	// loop's first. Until both have, the loop's look may still read the
+	// tunnel after the test takes it down, on the clock before it moves.
+	var asked atomic.Int32
+	o := newOpsAt(t, t.TempDir(), clock, m, func(cfg *Config) {
+		cfg.Watch.ByHand = false
+		mini := cfg.Watch.Mini
+		cfg.Watch.Mini = func(ctx context.Context) (Mini, error) {
+			defer asked.Add(1)
+			return mini(ctx)
+		}
+	})
 	until := func(what string, ok func() bool) {
 		t.Helper()
 		for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
@@ -1111,7 +1123,9 @@ func TestLabdLooksEveryMinuteByItself(t *testing.T) {
 			}
 		}
 	}
-	until("looked as it started", func() bool { return o.s.statusNow().Looked == "Mon 16 Nov 08:58 AEST" })
+	until("looked as it started", func() bool {
+		return asked.Load() == 2 && o.s.statusNow().Looked == "Mon 16 Nov 08:58 AEST"
+	})
 	o.m.set(func(m *machine) { m.mini.Tunnel = "down" })
 	clock.Advance(time.Minute)
 	until("looked a minute later", func() bool { return o.status("Tunnel") == "disconnected since Mon 16 Nov 08:59 AEST" })
