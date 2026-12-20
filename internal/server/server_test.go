@@ -1645,6 +1645,9 @@ func TestRetryJob(t *testing.T) {
 		Tests: []api.TestSpec{{Name: "gui-smoke", Builtin: "gui-smoke"}}, Holder: "first"})
 	l.expect(j, api.OutcomeStageFailed)
 	l.sim.FailStage(nil)
+	// The job is done before the step that frees the Mac: a Lease asked in
+	// between is told the Mac is running a job.
+	l.waitDevice(func(d api.Device) bool { return d.ActiveJob == "" && d.State == api.StateReady })
 
 	l.leased()
 	resp, body := l.post("/api/jobs/"+j.ID+"/retry?holder=second", nil)
