@@ -508,7 +508,7 @@ export type CompareSideView = {
   OMT: string;
   Error: string;
   Journal: string;
-  Packages: { Name: string; Version: string; SHA256: string }[] | null;
+  Packages: { name: string; version: string; sha256: string }[] | null;
 };
 export type CompareView = {
   ID: string;

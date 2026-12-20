@@ -116,6 +116,55 @@ describe("the matrix", () => {
   });
 });
 
+describe("what the pages show", () => {
+  test("the table look survives grouping and filtering, which labd's links know nothing of", async () => {
+    const { document } = await render(MatrixPage, { search: { view: "table" } });
+    for (const link of document.querySelectorAll('nav[aria-label="Group by"] a')) expect(link.getAttribute("href")).toMatch(/[?&]view=table\b/);
+    expect(document.querySelector<HTMLInputElement>('form[role="search"] input[type="hidden"][name="view"]')?.value).toBe("table");
+    const heat = await render(MatrixPage);
+    expect(heat.document.querySelector('form[role="search"] input[name="view"]')).toBeNull();
+  });
+
+  test("a result with no run to open still takes the keyboard and has its details", async () => {
+    const { Result } = await import("@/components/results/square");
+    const page = await render(ModelPage, { params: { board: "j314s" } });
+    const cell = { ...(await import("@/test/fixtures/matrix/default.json")).Matrix.Groups[0].Row.Cells[0], Link: "" };
+    for (const { document } of [page, shown(<Result cell={cell} id="r" />)]) {
+      const squares = [...document.querySelectorAll("[aria-describedby]")];
+      expect(squares.length).toBeGreaterThan(0);
+      for (const el of squares) {
+        if (el.tagName === "SPAN") expect(el.getAttribute("tabindex")).toBe("0");
+        expect(document.getElementById(el.getAttribute("aria-describedby") ?? "")?.getAttribute("role")).toBe("tooltip");
+      }
+    }
+    expect(shown(<Result cell={cell} id="r" />).document.querySelector('span[tabindex="0"][aria-describedby="r-tip"]')).not.toBeNull();
+    expect(shown(<Result cell={cell} id="r" />).text).toContain(cell.Title);
+  });
+
+  test("a Compare's packages show their name, version and digest", async () => {
+    const { text } = await render(ComparePage, { params: { id: "j-1050" } });
+    expect(text).toContain("linux-aurora 7.1.11.aurora1-3 0f3a");
+  });
+
+  test("Aurora says how many Verified machines found each result", async () => {
+    const { document } = await render(AuroraPage);
+    expect(document.querySelector('tr[data-feature="gpu"]')?.textContent).toMatch(/\d+ works/);
+  });
+
+  test("a report's build links to the reports of that very build", async () => {
+    const { document } = await render(ReportPage, { params: { id: "q4Xh2LmA9pRt" } });
+    expect(document.querySelector('a[href^="/results/reports?build="]')?.getAttribute("href")).toBe(
+      `/results/reports?build=${encodeURIComponent("converged 4.0.2 build b2c4e0")}`,
+    );
+  });
+
+  test("a retired handle is greyed", async () => {
+    const { MacHandleView } = await import("@/components/results/bits");
+    const { document } = shown(<MacHandleView mac={{ handle: "ada", state: "retired", words: "retired" }} />);
+    expect(document.querySelector('[data-handle-state="retired"] span')?.className).toContain("text-muted-foreground");
+  });
+});
+
 describe("who sees what", () => {
   test("a Hidden report is not found but to a Maintainer, who is told it is hidden", async () => {
     for (const as of ["", "signed-out", "m-team"]) await notFound(ReportPage, { params: { id: "Hd5sP8gQ2uJx" }, search: as ? { as } : {} });

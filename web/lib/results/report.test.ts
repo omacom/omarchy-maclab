@@ -56,3 +56,19 @@ test("the published reports list is newest first", () => {
   expect(times).toEqual([...times].sort().reverse());
   expect(runs.every((r) => r.counts.Pass + r.counts.Fail + r.counts.Gap + r.counts.Skip > 0)).toBe(true);
 });
+
+test("under the confirmed-only filter, a run's counts leave out answers given by default", () => {
+  const exported = read<ReportsExport>("reports/export.json");
+  const run = exported.reports[0];
+  const defaulted = { ...run, report: { ...run.report, checks: [...(run.report.checks ?? []), { id: "x.default", status: "pass", answered_by_default: true }] } };
+  const all = listed({ ...exported, reports: [defaulted] })[0].counts;
+  const confirmed = listed({ ...exported, reports: [defaulted], filters: { confirmed: "1" } })[0].counts;
+  expect(all.Pass).toBe(confirmed.Pass + 1);
+  expect(counts(defaulted.report, true)).toEqual(confirmed);
+});
+
+test("a run's build filters by labd's words for the build, which tell runtime variants apart", () => {
+  const exported = read<ReportsExport>("reports/export.json");
+  const run = listed(exported).find((r) => r.build);
+  expect(run?.buildWords).toBe(exported.reports.find((r) => r.id === run?.id)?.build?.words);
+});

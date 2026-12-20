@@ -32,7 +32,7 @@ export function SquareMark({ square, size = "size-7" }: { square: Square; size?:
 
 // The tooltip of a square: what its colour means, in that colour, how sure
 // it is, then where it is from.
-export function Tip({ id, tip, className }: { id: string; tip: TipView; className?: string }) {
+export function Tip({ id, tip, summary, className }: { id: string; tip: TipView; summary?: string; className?: string }) {
   return (
     <span
       id={id}
@@ -48,6 +48,7 @@ export function Tip({ id, tip, className }: { id: string; tip: TipView; classNam
         {tip.Meaning}
       </span>
       <span>{tip.Confidence}</span>
+      {summary ? <span>{summary}</span> : null}
       {tip.Heading ? <span className="font-medium">{tip.Heading}</span> : null}
       {(tip.Lines ?? []).map((line) => (
         <span key={line} className="text-muted-foreground">
@@ -66,7 +67,7 @@ export function Result({
   id,
   label,
 }: {
-  cell: Pick<CellView, "Class" | "State" | "Verified" | "Tip" | "Link">;
+  cell: Pick<CellView, "Class" | "State" | "Verified" | "Tip" | "Link"> & Partial<Pick<CellView, "Title">>;
   id: string;
   label?: string;
 }) {
@@ -85,9 +86,13 @@ export function Result({
           {inner}
         </Link>
       ) : (
-        <span className="inline-flex">{inner}</span>
+        // With no run to open, the square still takes the keyboard, so that
+        // its details show on focus as on hover.
+        <span tabIndex={0} aria-describedby={`${id}-tip`} className="inline-flex">
+          {inner}
+        </span>
       )}
-      <Tip id={`${id}-tip`} tip={cell.Tip} />
+      <Tip id={`${id}-tip`} tip={cell.Tip} summary={cell.Title} />
     </span>
   );
 }

@@ -8,7 +8,9 @@ import { LabLink } from "./bits";
 // takes, sent in the address, then how many runs match, each picked filter
 // as a link that removes it, and the exports with the same filters, served
 // by labd.
-export function FilterBar({ bar }: { bar: FilterBarView }) {
+// keep is what the web adds to labd's form of its own: the matrix's look,
+// which labd does not know, so that filtering keeps it.
+export function FilterBar({ bar, keep = {} }: { bar: FilterBarView; keep?: Record<string, string> }) {
   const control =
     "h-8 rounded-md border border-input bg-surface-inset px-2 text-ui text-foreground hover:border-rule-essential";
   return (
@@ -16,6 +18,9 @@ export function FilterBar({ bar }: { bar: FilterBarView }) {
       <Form action={webHref(bar.Action)} role="search" aria-label="Filter the runs" className="flex flex-wrap items-end gap-3">
         {(bar.Hidden ?? []).map((field) => (
           <input key={field.Name} type="hidden" name={field.Name} value={field.Value} />
+        ))}
+        {Object.entries(keep).map(([name, value]) => (
+          <input key={name} type="hidden" name={name} value={value} />
         ))}
         {(bar.Selects ?? []).map((select) => (
           <label key={select.Key} className="grid gap-1 text-caption text-ink-secondary">

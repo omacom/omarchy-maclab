@@ -32,9 +32,12 @@ export function expectedGap(check: ReportCheckDocument): boolean {
   return check.status === "fail" && ["not-in-aurora", "not-in-asahi", "not-in-omarchy", "not-applicable"].includes(outcome);
 }
 
-export function counts(doc: ReportDocument): Counts {
+// A run's checks by result; confirmed leaves out the answers given by a
+// bare Enter, as labd's confirmed-only lists do.
+export function counts(doc: ReportDocument, confirmed = false): Counts {
   const out: Counts = { Pass: 0, Fail: 0, Gap: 0, Skip: 0 };
   for (const check of doc.checks ?? []) {
+    if (confirmed && check.answered_by_default) continue;
     if (expectedGap(check)) out.Gap++;
     else if (check.status === "pass") out.Pass++;
     else if (check.status === "fail") out.Fail++;
@@ -89,7 +92,7 @@ export type ReportView = {
   hidden: boolean;
   byLab: boolean;
   tool: string;
-  machine: { label: string; value: string }[];
+  machine: { label: string; value: string; href?: string }[];
   mac: MacHandle;
   counts: Counts;
   unattended: boolean;
@@ -115,14 +118,15 @@ export function reportView(shown: ReportShown): ReportView {
     ...(m.storage ? [{ label: "SSD", value: m.storage }] : []),
     { label: "kernel", value: m.kernel ?? "" },
     { label: "stack", value: `${stackWords(doc)} ${omarchyVersion(doc)}${s.candidate_set ? `, candidate set ${s.candidate_set}` : ""}` },
-    {
-      label: "build",
-      value: build
-        ? [build.label, build.linux_aurora && `linux-aurora ${build.linux_aurora}`, build.omarchy_mac_boot && `omarchy-mac-boot ${build.omarchy_mac_boot}`, build.tool_version && `tool ${build.tool_version}`]
-            .filter(Boolean)
-            .join(" · ")
-        : "–",
-    },
+    // The build as labd words it, and the reports of the same build.
+    build
+      ? { label: "build", value: build.words || build.label, href: `/reports?build=${encodeURIComponent(build.words || build.label)}` }
+      : { label: "build", value: "–" },
+    ...(build?.candidate_set ? [{ label: "candidate set", value: build.candidate_set }] : []),
+    ...(build?.image && Object.keys(build.image).length
+      ? [{ label: "image", value: Object.entries(build.image).map(([k, v]) => `${k} ${v}`).join(", ") }]
+      : []),
+    ...(build?.stamp ? [{ label: "built", value: build.stamp }] : []),
     { label: "system", value: `${s.distro ?? ""}, ${s.boot_loader ?? ""}, encryption ${s.encryption ?? ""}` },
     { label: "tool", value: `${doc.tool?.name ?? ""} ${doc.tool?.version ?? ""}`.trim() },
     { label: "catalogue", value: `feature catalogue v${doc.catalogue_version ?? ""}` },
@@ -227,13 +231,19 @@ export type ListedRun = {
   model: string;
   label: string;
   build: string;
+  // The build as labd's build filter takes it: runtime variants can share
+  // a label.
+  buildWords: string;
   kernel: string;
   counts: Counts;
   mac: MacHandle;
 };
 
-// The public list, newest first, as reports.json gives it.
+// The public list, newest first, as reports.json gives it. Under the
+// confirmed-only filter a run's counts leave out the answers given by
+// default.
 export function listed(exported: ReportsExport): ListedRun[] {
+  const confirmed = exported.filters?.confirmed === "1";
   return [...exported.reports]
     .sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at))
     .map((r) => ({
@@ -242,8 +252,9 @@ export function listed(exported: ReportsExport): ListedRun[] {
       model: shortModel(r.report),
       label: `${stackWords(r.report)} ${omarchyVersion(r.report)}`,
       build: r.build?.label ?? "",
+      buildWords: r.build?.words ?? "",
       kernel: r.report.machine?.kernel ?? "",
-      counts: counts(r.report),
+      counts: counts(r.report, confirmed),
       mac: handleOf(r.mac_handle, r.mac_handle_state),
     }));
 }

@@ -192,7 +192,7 @@ export function MacHandleView({ mac }: { mac: MacHandle | null }) {
   return (
     <span className="inline-flex items-center gap-1 text-caption" data-handle-state={mac.state}>
       <HandleIcon state={mac.state} />
-      {mac.handle ? <span className="text-ink-body">@{mac.handle}</span> : null}
+      {mac.handle ? <span className={mac.state === "retired" ? "text-muted-foreground" : "text-ink-body"}>@{mac.handle}</span> : null}
       <span className={badgeTone(mac.state)}>{mac.words}</span>
     </span>
   );

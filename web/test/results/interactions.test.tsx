@@ -126,3 +126,36 @@ test("an action the web asks itself acts only on the second press, and says what
   expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("The lab's web does not reach labd yet.");
   expect(nav.refresh).not.toHaveBeenCalled();
 });
+
+test("pointing at a cell shows its details without moving the keyboard's place, which comes back when the pointer leaves", async () => {
+  const page = (await load({})) as MatrixPage;
+  await mount(<Heatmap matrix={page.Matrix} look="heatmap" />);
+  const details = () => host.querySelector("[data-details]")?.textContent ?? "";
+  const cells = page.Matrix.Groups!.map((g) => g.Row.Cells!);
+  act(() => host.querySelector<HTMLElement>('[data-cell="0:0"]')!.focus());
+  expect(details()).toContain(cells[0][0].Title);
+  const other = host.querySelector<HTMLElement>('[data-cell="1:3"]')!;
+  act(() => {
+    other.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, relatedTarget: document.body }));
+  });
+  expect(details()).toContain(cells[1][3].Tip.Meaning);
+  expect(host.querySelector('[data-cell][tabindex="0"]')?.getAttribute("data-cell")).toBe("0:0");
+  act(() => {
+    other.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }));
+  });
+  expect(details()).toContain(cells[0][0].Title);
+});
+
+test("the details follow the matrix as it is refetched, and go with a cell that went", async () => {
+  const page = (await load({})) as MatrixPage;
+  await mount(<Heatmap matrix={page.Matrix} look="heatmap" />);
+  const details = () => host.querySelector("[data-details]")?.textContent ?? "";
+  act(() => host.querySelector<HTMLElement>('[data-cell="1:2"]')!.focus());
+  const fresh = structuredClone(page.Matrix);
+  fresh.Groups![1].Row.Cells![2].Title = "3 doesn't work · verified";
+  await mount(<Heatmap matrix={fresh} look="heatmap" />);
+  expect(details()).toContain("3 doesn't work · verified");
+  const fewer = { ...fresh, Groups: fresh.Groups!.slice(0, 1) };
+  await mount(<Heatmap matrix={fewer} look="heatmap" />);
+  expect(details()).toContain("Point at a cell");
+});

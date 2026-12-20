@@ -4,13 +4,14 @@ import Link from "next/link";
 import { type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import { webHref } from "@/lib/results/href";
 import { squareOf, squareWords, stateGlyphs, tone } from "@/lib/results/states";
-import type { CellView, MatrixRowView, MatrixView, TipView } from "@/lib/results/types";
+import type { CellView, MatrixRowView, MatrixView } from "@/lib/results/types";
 import { cn } from "@/lib/utils";
 import { SquareMark } from "./square";
 
 export type MatrixLook = "heatmap" | "table";
 
 type Shown = { row: MatrixRowView; key: string; group: number; build: boolean };
+type Point = (how: "focus" | "enter" | "leave", r: number, c: number) => void;
 
 // The matrix, one table drawn two ways: as a heatmap, a square a cell with
 // the state's glyph and colour, or as a table with each state in words. The
@@ -23,7 +24,12 @@ export function Heatmap({ matrix, look }: { matrix: MatrixView; look: MatrixLook
   const groups = useMemo(() => matrix.Groups ?? [], [matrix.Groups]);
   const [open, setOpen] = useState<Set<number>>(new Set());
   const [at, setAt] = useState<[number, number]>([0, 0]);
-  const [shown, setShown] = useState<TipView | null>(null);
+  // The cell the keyboard was last on and the one the pointer is on: the
+  // details show the pointer's while it is on one, else the keyboard's. They
+  // are cells by place, read from the matrix as it is now, so a refetch
+  // shows its answer and a cell that went shows nothing.
+  const [focused, setFocused] = useState<[number, number] | null>(null);
+  const [hovered, setHovered] = useState<[number, number] | null>(null);
   const table = useRef<HTMLTableElement>(null);
 
   const rows = useMemo(() => {
@@ -34,6 +40,8 @@ export function Heatmap({ matrix, look }: { matrix: MatrixView; look: MatrixLook
     });
     return out;
   }, [groups, open]);
+
+  const pick = (where: [number, number] | null) => (where ? rows[where[0]]?.row.Cells?.[where[1]] : undefined);
 
   const [r0, c0] = at;
   const current: [number, number] = [Math.min(r0, rows.length - 1), Math.min(c0, features.length - 1)];
@@ -116,15 +124,17 @@ export function Heatmap({ matrix, look }: { matrix: MatrixView; look: MatrixLook
               rows={rows}
               heat={heat}
               current={current}
-              onShow={(cell, r, c) => {
-                setShown(cell.Tip);
-                if (r !== undefined && c !== undefined) setAt([r, c]);
+              onPoint={(how, r, c) => {
+                if (how === "focus") {
+                  setAt([r, c]);
+                  setFocused([r, c]);
+                } else setHovered(how === "enter" ? [r, c] : null);
               }}
             />
           ))}
         </table>
       </div>
-      <Details tip={shown} />
+      <Details cell={pick(hovered) ?? pick(focused)} />
     </div>
   );
 }
@@ -137,7 +147,7 @@ function Group({
   rows,
   heat,
   current,
-  onShow,
+  onPoint,
 }: {
   index: number;
   group: { Row: MatrixRowView; HistoryID: string; Builds: MatrixRowView[] | null };
@@ -146,7 +156,7 @@ function Group({
   rows: Shown[];
   heat: boolean;
   current: [number, number];
-  onShow: (cell: CellView, r: number, c: number) => void;
+  onPoint: Point;
 }) {
   const mine = rows.map((s, r) => ({ ...s, r })).filter((s) => s.group === index);
   const [summary, ...builds] = mine;
@@ -154,7 +164,7 @@ function Group({
   return (
     <>
       <tbody>
-        <Row shown={summary} heat={heat} current={current} onShow={onShow}>
+        <Row shown={summary} heat={heat} current={current} onPoint={onPoint}>
           {group.Row.ToggleID ? (
             <button
               type="button"
@@ -171,7 +181,7 @@ function Group({
       {group.Row.ToggleID ? (
         <tbody id={historyID} hidden={!open}>
           {builds.map((b) => (
-            <Row key={b.key} shown={b} heat={heat} current={current} onShow={onShow} />
+            <Row key={b.key} shown={b} heat={heat} current={current} onPoint={onPoint} />
           ))}
         </tbody>
       ) : null}
@@ -183,13 +193,13 @@ function Row({
   shown,
   heat,
   current,
-  onShow,
+  onPoint,
   children,
 }: {
   shown: Shown & { r: number };
   heat: boolean;
   current: [number, number];
-  onShow: (cell: CellView, r: number, c: number) => void;
+  onPoint: Point;
   children?: ReactNode;
 }) {
   const { row, r } = shown;
@@ -213,7 +223,7 @@ function Row({
           c={c}
           heat={heat}
           tabbable={current[0] === r && current[1] === c}
-          onShow={() => onShow(cell, r, c)}
+          onPoint={(how) => onPoint(how, r, c)}
         />
       ))}
     </tr>
@@ -226,14 +236,14 @@ function Cell({
   c,
   heat,
   tabbable,
-  onShow,
+  onPoint,
 }: {
   cell: CellView;
   r: number;
   c: number;
   heat: boolean;
   tabbable: boolean;
-  onShow: () => void;
+  onPoint: (how: "focus" | "enter" | "leave") => void;
 }) {
   const square = squareOf(cell);
   const words = squareWords(square);
@@ -243,8 +253,9 @@ function Cell({
     "data-state": cell.State,
     tabIndex: tabbable ? 0 : -1,
     "aria-describedby": tipID,
-    onFocus: onShow,
-    onMouseEnter: onShow,
+    onFocus: () => onPoint("focus"),
+    onMouseEnter: () => onPoint("enter"),
+    onMouseLeave: () => onPoint("leave"),
     className: cn("flex items-center gap-2 rounded-none", heat ? "size-7" : "min-h-7 px-1"),
   };
   const inner = (
@@ -263,7 +274,7 @@ function Cell({
         <span {...props}>{inner}</span>
       )}
       <span id={tipID} hidden>
-        {[cell.Tip.Meaning, cell.Tip.Confidence, cell.Tip.Heading, ...(cell.Tip.Lines ?? [])].filter(Boolean).join(". ")}
+        {details(cell).join(". ")}
       </span>
     </td>
   );
@@ -271,7 +282,8 @@ function Cell({
 
 // The details of the cell last focused or pointed at. A screen reader has
 // them already, as the cell's description.
-function Details({ tip }: { tip: TipView | null }) {
+function Details({ cell }: { cell: CellView | undefined }) {
+  const tip = cell?.Tip;
   return (
     <div data-details aria-hidden="true" className="min-h-24 rounded-md border border-rule-panel bg-surface-raised px-3 py-2 text-caption">
       {tip ? (
@@ -281,6 +293,7 @@ function Details({ tip }: { tip: TipView | null }) {
             {tip.Meaning}
           </span>
           <span>{tip.Confidence}</span>
+          {cell.Title ? <span>{cell.Title}</span> : null}
           {tip.Heading ? <span className="font-medium">{tip.Heading}</span> : null}
           {(tip.Lines ?? []).map((line) => (
             <span key={line} className="text-muted-foreground">
@@ -293,4 +306,11 @@ function Details({ tip }: { tip: TipView | null }) {
       )}
     </div>
   );
+}
+
+// A cell's details in words: what it means, how sure the lab is, how many
+// machines found each result, and the lines of its tip.
+function details(cell: CellView) {
+  const tip = cell.Tip;
+  return [tip.Meaning, tip.Confidence, cell.Title, tip.Heading, ...(tip.Lines ?? [])].filter(Boolean);
 }

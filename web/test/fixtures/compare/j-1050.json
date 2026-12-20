@@ -22,7 +22,7 @@
         "Delta": "+2.6%",
         "Verdict": "better",
         "Class": "job-ok",
-        "Tolerance": "±2%",
+        "Tolerance": "\u00b12%",
         "Note": "",
         "MacOS": "12880",
         "MacOSDelta": "-6.0%",
@@ -38,7 +38,7 @@
         "Delta": "-1.6%",
         "Verdict": "no change",
         "Class": "dim",
-        "Tolerance": "±5%",
+        "Tolerance": "\u00b15%",
         "Note": "within tolerance",
         "MacOS": "-",
         "MacOSDelta": "-",
@@ -72,9 +72,9 @@
         "Journal": "",
         "Packages": [
           {
-            "Name": "linux-aurora",
-            "Version": "7.1.11.aurora1-3",
-            "SHA256": "0f3a…"
+            "name": "linux-aurora",
+            "version": "7.1.11.aurora1-3",
+            "sha256": "0f3a\u2026"
           }
         ]
       },

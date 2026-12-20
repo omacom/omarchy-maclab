@@ -45,7 +45,7 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
           {r.machine.map((m) => (
             <div key={m.label} className="contents">
               <dt className="text-caption text-ink-secondary">{m.label}</dt>
-              <dd className="m-0">{m.value}</dd>
+              <dd className="m-0">{m.href ? <LabLink href={m.href}>{m.value}</LabLink> : m.value}</dd>
             </div>
           ))}
           <dt className="text-caption text-ink-secondary">Mac handle</dt>

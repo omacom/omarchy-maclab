@@ -79,7 +79,7 @@
           ],
           "state": "works",
           "tester_machines": {
-            "m1": 1
+            "works": 1
           }
         },
         "dcp": {
@@ -101,7 +101,7 @@
           ],
           "state": "works",
           "tester_machines": {
-            "m1": 1
+            "works": 1
           }
         },
         "suspend-sleep": {
@@ -123,7 +123,7 @@
           ],
           "state": "partial",
           "tester_machines": {
-            "m1": 1
+            "partial": 1
           }
         },
         "usb4-displays": {
@@ -142,7 +142,7 @@
           ],
           "state": "works",
           "tester_machines": {
-            "m1": 1
+            "works": 1
           }
         },
         "vrr": {
@@ -161,7 +161,7 @@
           ],
           "state": "missing",
           "tester_machines": {
-            "m1": 1
+            "missing": 1
           }
         },
         "notch-bar": {
@@ -180,7 +180,7 @@
           ],
           "state": "works",
           "tester_machines": {
-            "m1": 1
+            "works": 1
           }
         },
         "disk-encryption": {

@@ -9,7 +9,11 @@ import { load } from "./data";
 export const metadata: Metadata = { title: "Aurora feature support · Omarchy Mac Lab" };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const machines = (cell: AuroraCell) => Object.values(cell.tester_machines).reduce((a, b) => a + b, 0);
+// How many Verified machines found each result: "2 works, 1 partial".
+const tallies = (cell: AuroraCell) =>
+  Object.entries(cell.tester_machines)
+    .map(([state, n]) => `${n} ${stateWords[state] ?? state}`)
+    .join(", ");
 // A report's link, as the export gives it, at the web's own address.
 const reportPath = (url: string) => {
   const m = /\/reports\/([\w-]+)$/.exec(url);
@@ -68,7 +72,7 @@ export default async function AuroraPage({ searchParams }: PageProps<"/results/a
                       </td>
                       <td className={td}>
                         <Badge state={cell.state}>{stateWords[cell.state] ?? cell.state}</Badge>
-                        {tested ? <Quiet> {plural(machines(cell), "machine")}</Quiet> : null}
+                        {tested ? <Quiet> {tallies(cell)}</Quiet> : null}
                       </td>
                       <td className={td}>{expected(cell.expected.aurora)}</td>
                       <td className={td}>{expected(cell.expected.asahi)}</td>

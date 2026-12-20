@@ -25,6 +25,8 @@ export default async function MatrixPage({ searchParams }: PageProps<"/results">
     const s = q.toString();
     return s ? `/results?${s}` : "/results";
   };
+  // labd's grouping links know nothing of the web's look; they keep it.
+  const withLook = (href: string) => (look === "table" ? `${href}${href.includes("?") ? "&" : "?"}view=table` : href);
   const segment = (current: boolean) =>
     cn(
       "inline-flex h-8 items-center px-3 text-ui",
@@ -44,7 +46,7 @@ export default async function MatrixPage({ searchParams }: PageProps<"/results">
           <span className="text-caption text-ink-secondary">Group by</span>
           <span className="inline-flex overflow-hidden rounded-md border border-rule-control">
             {(page.Views ?? []).map((v) => (
-              <Link key={v.Value} href={webHref(v.Href)} aria-current={v.Current ? "page" : undefined} className={segment(v.Current)}>
+              <Link key={v.Value} href={withLook(webHref(v.Href))} aria-current={v.Current ? "page" : undefined} className={segment(v.Current)}>
                 {v.Label}
               </Link>
             ))}
@@ -60,7 +62,7 @@ export default async function MatrixPage({ searchParams }: PageProps<"/results">
         </nav>
       </div>
 
-      <FilterBar bar={page.Bar} />
+      <FilterBar bar={page.Bar} keep={look === "table" ? { view: "table" } : {}} />
 
       <Section id="matrix" title={page.Card} className="[--panel-bg:var(--panel-results)]">
         {page.Empty ? (

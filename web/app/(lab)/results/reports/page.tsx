@@ -97,7 +97,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/results/
                     <td className={td}>{run.label}</td>
                     <td className={td}>
                       {run.build ? (
-                        <LabLink href={`/reports?build=${encodeURIComponent(run.build)}`} className="font-mono text-id">
+                        <LabLink href={`/reports?build=${encodeURIComponent(run.buildWords || run.build)}`} className="font-mono text-id">
                           {run.build}
                         </LabLink>
                       ) : (
@@ -169,7 +169,14 @@ function Every({ rows }: { rows: ReportListed[] }) {
                   <td className={`${td} whitespace-nowrap`}>{r.model}</td>
                   <td className={td}>
                     {r.label}
-                    {r.build ? <Quiet className="font-mono text-id"> {r.build}</Quiet> : null}
+                    {r.build ? (
+                      <>
+                        {" "}
+                        <LabLink href={`/reports?build=${encodeURIComponent(r.build)}`} className="font-mono text-id">
+                          {r.build}
+                        </LabLink>
+                      </>
+                    ) : null}
                   </td>
                   <td className={td}>
                     <RunBadge verified={r.verified} />
