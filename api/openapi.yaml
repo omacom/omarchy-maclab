@@ -668,7 +668,7 @@ paths:
   /api/my-macs/{name}/leave:
     post:
       tags: [fleet]
-      summary: "One's own Mac leaves the lab. It asks twice."
+      summary: "One's own Mac leaves the lab. Send the device_id shown with the Mac again with confirm."
       x-lab-viewers: ["External volunteer", "M team member", Maintainer, Admin]
       x-lab-credential: "Web pass"
       parameters:
@@ -682,7 +682,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ConfirmBody"
+              $ref: "#/components/schemas/EnrollmentBody"
       responses:
         "200":
           description: "The answer."
@@ -690,7 +690,7 @@ paths:
             application/json:
               schema:
                 anyOf:
-                  - $ref: "#/components/schemas/FormAsked"
+                  - $ref: "#/components/schemas/EnrollmentAsked"
                   - $ref: "#/components/schemas/FormDone"
         default:
           $ref: "#/components/responses/Refusal"
@@ -2075,7 +2075,7 @@ paths:
   /api/people/{id}/enrollments/{mac}/end:
     post:
       tags: [people]
-      summary: "End the enrollment of a Mac the person lends. It asks twice."
+      summary: "End the enrollment of a Mac the person lends. Send the device_id shown with the Mac again with confirm."
       x-lab-viewers: [Maintainer, Admin]
       x-lab-credential: "Web pass"
       parameters:
@@ -2094,7 +2094,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ConfirmBody"
+              $ref: "#/components/schemas/EnrollmentBody"
       responses:
         "200":
           description: "The answer."
@@ -2102,7 +2102,7 @@ paths:
             application/json:
               schema:
                 anyOf:
-                  - $ref: "#/components/schemas/FormAsked"
+                  - $ref: "#/components/schemas/EnrollmentAsked"
                   - $ref: "#/components/schemas/FormDone"
         default:
           $ref: "#/components/responses/Refusal"
@@ -4475,6 +4475,25 @@ components:
         - screen_at
         - recent_events
       additionalProperties: false
+    EnrollmentAsked:
+      type: object
+      properties:
+        confirm:
+          type: string
+        device_id:
+          type: string
+      required:
+        - confirm
+        - device_id
+      additionalProperties: false
+    EnrollmentBody:
+      type: object
+      properties:
+        device_id:
+          type: string
+        confirm:
+          type: boolean
+      additionalProperties: false
     ExecEvent:
       type: object
       properties:
@@ -5465,6 +5484,17 @@ components:
         - Works
         - Agreement
       additionalProperties: false
+    LentEnrollment:
+      type: object
+      properties:
+        name:
+          type: string
+        device_id:
+          type: string
+      required:
+        - name
+        - device_id
+      additionalProperties: false
     LineupBoardView:
       type: object
       properties:
@@ -5656,6 +5686,8 @@ components:
     MacCard:
       type: object
       properties:
+        device_id:
+          type: string
         name:
           type: string
         configuration:
@@ -5751,6 +5783,7 @@ components:
         leave_sentence:
           type: string
       required:
+        - device_id
         - name
         - configuration
         - state
@@ -8082,6 +8115,10 @@ components:
           type: [array, "null"]
           items:
             type: string
+        enrollments:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/LentEnrollment"
         leases:
           type: [array, "null"]
           items:
@@ -8143,6 +8180,7 @@ components:
         - you
         - twin
         - macs
+        - enrollments
         - leases
         - signed_in
         - counted
@@ -8183,6 +8221,10 @@ components:
           type: [array, "null"]
           items:
             type: string
+        enrollments:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/LentEnrollment"
         leases:
           type: [array, "null"]
           items:
@@ -8202,6 +8244,7 @@ components:
         - you
         - twin
         - macs
+        - enrollments
         - leases
         - signed_in
         - counted

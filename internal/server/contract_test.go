@@ -1084,7 +1084,7 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	keep(p.s.auditPath("vera-macbook"), append(entry, '\n'))
 	asked(ravi, "GET", "/api/devices/vera-macbook/audit", "")
 	asked(ravi, "GET", "/api/devices/m1-pro/macos", "")
-	if _, err := p.s.macOS().queueRun(&api.MacOSRun{ID: "run-1", Mac: "m1-pro", Tier: api.TierExtended, Set: testSet, PerfRun: 7, Attended: true, State: api.MacOSQueued, Queued: now}, now); err != nil {
+	if _, err := p.s.macOS().queueRun(p.s.dev("m1-pro").snapshot().ID, &api.MacOSRun{ID: "run-1", Mac: "m1-pro", Tier: api.TierExtended, Set: testSet, PerfRun: 7, Attended: true, State: api.MacOSQueued, Queued: now}, now); err != nil {
 		t.Fatal(err)
 	}
 	asked(ravi, "GET", "/api/devices/m1-pro/macos-runs", "")
@@ -1267,8 +1267,8 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 		t.Fatalf("the report of j-linus-2, published: %d %s", w.Code, w.Body)
 	}
 	twice(ravi, "/api/reports/"+published.ReportURL[strings.LastIndex(published.ReportURL, "/")+1:]+"/delete", "{}")
-	twice(linus, "/api/my-macs/linus-mac/leave", "{}")
-	twice(ravi, fmt.Sprintf("/api/people/%d/enrollments/linus-air/end", linus), "{}")
+	twice(linus, "/api/my-macs/linus-mac/leave", `{"device_id":"`+p.s.dev("linus-mac").snapshot().ID+`"}`)
+	twice(ravi, fmt.Sprintf("/api/people/%d/enrollments/linus-air/end", linus), `{"device_id":"`+p.s.dev("linus-air").snapshot().ID+`"}`)
 	twice(ravi, fmt.Sprintf("/api/people/%d/block", edith), `{"reason":"spam"}`)
 	asked(ravi, "POST", fmt.Sprintf("/api/people/%d/unblock", edith), "")
 	twice(ravi, fmt.Sprintf("/api/people/%d/forget", edith), "{}")

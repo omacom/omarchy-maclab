@@ -26,9 +26,10 @@ type personShown struct {
 	Kind string `json:"kind"`
 	You  bool   `json:"you"`
 	// Twin is a handle the lab keeps for more than one account.
-	Twin   bool     `json:"twin"`
-	Macs   []string `json:"macs"`
-	Leases []string `json:"leases"`
+	Twin        bool             `json:"twin"`
+	Macs        []string         `json:"macs"`
+	Enrollments []lentEnrollment `json:"enrollments"`
+	Leases      []string         `json:"leases"`
 	// SignedIn is how many Macs are signed in as the person for Verified
 	// runs, Counted whether those count.
 	SignedIn int  `json:"signed_in"`
@@ -89,7 +90,7 @@ type personMacSignIn struct {
 
 func shownRow(row personRow) personShown {
 	p := personShown{AccountID: row.AccountID, Handle: row.Handle, Kind: row.Badge, You: row.You, Twin: row.Twin,
-		Macs: row.Macs, Leases: row.Leases, SignedIn: row.SignedIn, Counted: row.Counted, LeaveNoMac: row.LeaveNoMac, LastSeen: row.Seen}
+		Macs: row.Macs, Enrollments: row.Enrollments, Leases: row.Leases, SignedIn: row.SignedIn, Counted: row.Counted, LeaveNoMac: row.LeaveNoMac, LastSeen: row.Seen}
 	if p.Macs == nil {
 		p.Macs = []string{}
 	}

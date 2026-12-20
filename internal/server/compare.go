@@ -860,13 +860,13 @@ func (r *jobRun) compareMacOS(ctx context.Context) api.CompareSide {
 	name := r.v.snapshot().Name
 	bench := j.Spec.Compare.Bench
 	if !j.Spec.Compare.ForceMacOS {
-		if kept, b := r.s.keptMacOS(name, bench); kept != nil {
+		if kept, b := r.s.keptMacOS(name, r.v.snapshot().ID, bench); kept != nil {
 			side.Boot, side.Bench = macOSKept, kept
 			r.ev("macOS: the Mac's macOS result of %s at macOS %s (%s) is kept: macOS is not booted", bench, b.Version, b.Build)
 			return side
 		}
 	}
-	run, err := r.s.compareMacOSRun(name, bench)
+	run, err := r.s.compareMacOSRun(name, r.v.snapshot().ID, bench)
 	if err != nil {
 		side.Error = "not queued: " + err.Error()
 		return side

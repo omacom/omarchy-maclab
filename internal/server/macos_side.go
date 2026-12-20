@@ -52,20 +52,19 @@ var errNoMacOSWait = errors.New("no macOS run of this Mac waits for a person")
 // nothing is missing or the run cannot be queued yet: no runner enrolled, no
 // build reported, an attempt waiting, two attempts made, or a run dropped
 // for nobody at the Mac, until the Mac's next Omarchy side has ended.
-func (s *Server) queueMacOSSide(mac string) (*api.MacOSRun, error) {
+func (s *Server) queueMacOSSide(mac, enrollment string) (*api.MacOSRun, error) {
 	set, err := s.currentMacOSSet()
 	if err != nil {
 		return nil, err
 	}
-	return s.queueMacOSSideOf(mac, set)
+	return s.queueMacOSSideOf(mac, enrollment, set)
 }
 
-func (s *Server) queueMacOSSideOf(mac string, set *sets.Set) (*api.MacOSRun, error) {
+func (s *Server) queueMacOSSideOf(mac, enrollment string, set *sets.Set) (*api.MacOSRun, error) {
 	if s.dev(mac) == nil {
 		return nil, fmt.Errorf("%w %q", errNoMac, mac)
 	}
-	enrollment, in := s.enrollmentOf(mac)
-	if !in || !s.macOS().enrolled(mac, enrollment) {
+	if current, in := s.enrollmentOf(mac); !in || current != enrollment || !s.macOS().enrolled(mac, enrollment) {
 		return nil, nil
 	}
 	b, ok := s.macOS().buildOf(mac, enrollment)
@@ -85,7 +84,7 @@ func (s *Server) queueMacOSSideOf(mac string, set *sets.Set) (*api.MacOSRun, err
 	if len(kept) > 0 && len(again) == 0 {
 		return nil, nil
 	}
-	if last := s.macOS().run(mac); last != nil {
+	if last := s.macOS().run(enrollment); last != nil {
 		if !api.MacOSEnded(last.State) {
 			return nil, nil
 		}
@@ -99,11 +98,11 @@ func (s *Server) queueMacOSSideOf(mac string, set *sets.Set) (*api.MacOSRun, err
 			}
 		}
 	}
-	if aside, ok := s.macOS().asideOf(mac); ok && aside.Set == set.Name {
+	if aside, ok := s.macOS().asideOf(enrollment); ok && aside.Set == set.Name {
 		if n, err := s.store.omarchySidesEnded(mac, aside.At); err != nil || n == 0 {
 			return nil, err
 		}
-		if err := s.macOS().takeBack(mac); err != nil {
+		if err := s.macOS().takeBack(enrollment); err != nil {
 			return nil, err
 		}
 	}
@@ -122,6 +121,10 @@ func (s *Server) openMacOSSide(mac, enrollment string, set *sets.Set, b macosBui
 	if err != nil {
 		return nil, err
 	}
+	defer s.lockName(mac)()
+	if current, in := s.enrollmentOf(mac); !in || current != enrollment {
+		return nil, errMacGone
+	}
 	now := s.now()
 	pr, err := s.store.openPerfRun(perf.Run{Mac: mac, Enrollment: enrollment, Set: set.Name, Side: perf.SideMacOS,
 		MacOSVersion: b.Version, MacOSBuild: b.Build, List: sets.Full, Metrics: metrics}, now)
@@ -131,7 +134,7 @@ func (s *Server) openMacOSSide(mac, enrollment string, set *sets.Set, b macosBui
 	if err != nil {
 		return nil, err
 	}
-	run, err := s.macOS().queueRun(&api.MacOSRun{Mac: mac, Tier: api.TierExtended, Set: set.Name, PerfRun: pr.ID,
+	run, err := s.macOS().queueRun(enrollment, &api.MacOSRun{Mac: mac, Tier: api.TierExtended, Set: set.Name, PerfRun: pr.ID,
 		Version: b.Version, Build: b.Build, Metrics: metrics, Artifacts: arts}, now)
 	if err != nil {
 		s.store.endPerfRun(pr.ID, perf.Cancelled, now)
@@ -152,11 +155,12 @@ func (s *Server) openMacOSSide(mac, enrollment string, set *sets.Set, b macosBui
 // person: the first time, the Mac's Volunteer or the Lab group is told the
 // run is due, and the day labd waits starts.
 func (s *Server) macOSWanted(v *dev) *api.JobSpec {
-	name := v.snapshot().Name
-	if _, err := s.queueMacOSSide(name); err != nil {
+	d := v.snapshot()
+	name := d.Name
+	if _, err := s.queueMacOSSide(name, d.ID); err != nil {
 		s.perfNote(name+"'s macOS run", err) // asked at every pass of the scheduler
 	}
-	run := s.macOS().run(name)
+	run := s.macOS().run(d.ID)
 	if run == nil || run.State != api.MacOSQueued || run.PerfRun == 0 || s.macOSJobOpen(run) {
 		return nil
 	}
@@ -186,7 +190,7 @@ func (s *Server) macOSJobOpen(run *api.MacOSRun) bool {
 func (s *Server) macOSDue(v *dev, run *api.MacOSRun) {
 	now := s.now()
 	until := now.Add(macosWaitForPerson)
-	told, err := s.macOS().change(run.Mac, func(m *api.MacOSRun) error {
+	told, err := s.macOS().change(v.snapshot().ID, func(m *api.MacOSRun) error {
 		if m.ID != run.ID || m.State != api.MacOSQueued || m.Told != nil {
 			return errNoRun
 		}
@@ -196,7 +200,7 @@ func (s *Server) macOSDue(v *dev, run *api.MacOSRun) {
 	if err != nil {
 		return
 	}
-	s.armMacOSTimer(told.Mac, told.ID, until.Sub(now), s.macOSNobodyCame)
+	s.armMacOSTimer(v.snapshot().ID, told.ID, until.Sub(now), s.macOSNobodyCame)
 	d := v.snapshot()
 	if d.IsVolunteer() {
 		s.notify(s.notice(d, noticeMacOS, jobWording{}))
@@ -208,9 +212,9 @@ func (s *Server) macOSDue(v *dev, run *api.MacOSRun) {
 
 // macOSNobodyCame drops an Attended Mac's macOS run nobody came to in a
 // day: its attempt is cancelled, and the Omarchy side stands.
-func (s *Server) macOSNobodyCame(mac, id string) {
+func (s *Server) macOSNobodyCame(enrollment, id string) {
 	now := s.now()
-	run, err := s.macOS().change(mac, func(m *api.MacOSRun) error {
+	run, err := s.macOS().change(enrollment, func(m *api.MacOSRun) error {
 		if m.ID != id || m.State != api.MacOSQueued || m.AtMac != nil {
 			return errNoRun
 		}
@@ -221,7 +225,7 @@ func (s *Server) macOSNobodyCame(mac, id string) {
 		return
 	}
 	s.endMacOSPerfRun(run, perf.Cancelled)
-	s.log.Printf("%s: macOS run %s dropped: nobody was at the Mac within a day", mac, id)
+	s.log.Printf("%s: macOS run %s dropped: nobody was at the Mac within a day", run.Mac, id)
 }
 
 // endMacOSPerfRun ends the run's attempt from labd's side.
@@ -248,9 +252,9 @@ func (s *Server) cancelDroppedMacOSRuns() {
 
 // macOSPerfEnded is the runner's upload ending the macOS run's attempt:
 // the run is done, whether it was running or past its deadline.
-func (s *Server) macOSPerfEnded(mac string, perfRun int64, state string) {
+func (s *Server) macOSPerfEnded(mac, enrollment string, perfRun int64, state string) {
 	now := s.now()
-	run, err := s.macOS().change(mac, func(m *api.MacOSRun) error {
+	run, err := s.macOS().change(enrollment, func(m *api.MacOSRun) error {
 		if m.PerfRun != perfRun || (m.State != api.MacOSStarted && m.State != api.MacOSRunning && m.State != api.MacOSNeedsHands) {
 			return errNoRun
 		}
@@ -266,7 +270,7 @@ func (s *Server) macOSPerfEnded(mac string, perfRun int64, state string) {
 	if err != nil {
 		return
 	}
-	s.macOS().stopTimer(mac)
+	s.macOS().stopTimer(enrollment)
 	s.log.Printf("%s: macOS run %s done: its performance run %d %s", mac, run.ID, perfRun, state)
 }
 
@@ -283,8 +287,8 @@ func mayAtMac(p Person, d api.Device) bool {
 }
 
 // macOSWaiting is the Mac's macOS run waiting for a person, or nil.
-func (s *Server) macOSWaiting(name string) *api.MacOSRun {
-	run := s.macOS().run(name)
+func (s *Server) macOSWaiting(d api.Device) *api.MacOSRun {
+	run := s.macOS().run(d.ID)
 	if run == nil || run.State != api.MacOSQueued || run.Told == nil || run.AtMac != nil {
 		return nil
 	}
@@ -300,7 +304,7 @@ func (s *Server) atTheMac(v *dev, p Person) (*api.MacOSRun, error) {
 		return nil, err
 	}
 	now := s.now()
-	run, err := s.macOS().change(d.Name, func(m *api.MacOSRun) error {
+	run, err := s.macOS().change(d.ID, func(m *api.MacOSRun) error {
 		if m.State != api.MacOSQueued || m.PerfRun == 0 {
 			return errNoMacOSWait
 		}
@@ -312,13 +316,13 @@ func (s *Server) atTheMac(v *dev, p Person) (*api.MacOSRun, error) {
 	if err != nil {
 		return nil, refuse(409, "%s: %v", d.Name, errNoMacOSWait)
 	}
-	s.macOS().stopTimer(d.Name)
+	s.macOS().stopTimer(d.ID)
 	s.log.Printf("%s: %s is at the Mac for macOS run %s", d.Name, run.AtMacBy, run.ID)
 	if !s.macOSJobOpen(run) && s.claimForPerf(v, *macOSJobSpec(d.Name, run.ID)) == nil {
 		s.log.Printf("%s: the job of macOS run %s waits for the Mac's next slot", d.Name, run.ID)
 		s.perfKick()
 	}
-	return s.macOS().run(d.Name), nil
+	return s.macOS().run(d.ID), nil
 }
 
 // submitMacOSRun queues the job of the Mac's macOS run, once.
@@ -327,11 +331,15 @@ func (s *Server) submitMacOSRun(v *dev, run *api.MacOSRun) (*api.Job, error) {
 		return nil, fmt.Errorf("job %s boots macOS for it already", run.Job)
 	}
 	d := v.snapshot()
+	defer s.lockName(d.Name)()
+	if s.dev(d.Name) != v {
+		return nil, errMacGone
+	}
 	j, _, err := s.submit(theLab(labMacOSRun), *macOSJobSpec(d.Name, run.ID), "", fmt.Sprintf("macOS run %s: %s's Full list at macOS %s (%s)", run.ID, run.Set, run.Version, run.Build))
 	if err != nil {
 		return nil, err
 	}
-	s.macOS().change(d.Name, func(m *api.MacOSRun) error {
+	s.macOS().change(d.ID, func(m *api.MacOSRun) error {
 		if m.ID == run.ID {
 			m.Job = j.ID
 		}
@@ -378,7 +386,7 @@ func (s *Server) pMacOSAtMac(w http.ResponseWriter, r *http.Request) {
 // macOSWaitWords is when the Mac's macOS run stops waiting for p at the
 // Mac, "" when it waits for nobody p may be.
 func (s *Server) macOSWaitWords(v *dev, p Person) string {
-	run := s.macOSWaiting(v.snapshot().Name)
+	run := s.macOSWaiting(v.snapshot())
 	if run == nil || run.Expires == nil || s.may(actorFor(p), v, toSayAtMac) != nil {
 		return ""
 	}
@@ -393,7 +401,7 @@ func (s *Server) macOSWaitWords(v *dev, p Person) string {
 func (r *jobRun) macOSRun(ctx context.Context) (string, string) {
 	name := r.v.snapshot().Name
 	id := r.j.Spec.MacOS.Run
-	run, err := r.s.macOS().change(name, func(m *api.MacOSRun) error {
+	run, err := r.s.macOS().change(r.v.snapshot().ID, func(m *api.MacOSRun) error {
 		if m.ID != id || m.State != api.MacOSQueued {
 			return errNoRun
 		}
@@ -402,7 +410,7 @@ func (r *jobRun) macOSRun(ctx context.Context) (string, string) {
 	})
 	if err != nil {
 		state := "gone"
-		if m := r.s.macOS().run(name); m != nil && m.ID == id {
+		if m := r.s.macOS().run(r.v.snapshot().ID); m != nil && m.ID == id {
 			state = m.State
 		}
 		return api.OutcomeCanceled, "not run: macOS run " + id + " is " + state + ", not queued"
@@ -434,7 +442,7 @@ func (r *jobRun) bootMacOSFor(ctx context.Context, run *api.MacOSRun) (m *api.Ma
 	oldBoot := v.snapshot().BootID
 	if err := v.call(ctx, api.CmdBootMacOS, j.ID, nil, 2*time.Minute, nil); err != nil {
 		said := strings.TrimPrefix(err.Error(), api.CmdBootMacOS+": ")
-		if c := r.s.cancelMacOSStart(name, run.ID, said); c != nil {
+		if c := r.s.cancelMacOSStart(v.snapshot().ID, run.ID, said); c != nil {
 			r.ev("macOS: the start failed, run %s is cancelled: %s", run.ID, said)
 			return c, api.OutcomeInfra, "booting macOS: " + said
 		}
@@ -442,7 +450,7 @@ func (r *jobRun) bootMacOSFor(ctx context.Context, run *api.MacOSRun) (m *api.Ma
 	}
 	r.state(api.JobTesting)
 	for {
-		m = r.s.macOS().run(name)
+		m = r.s.macOS().run(r.v.snapshot().ID)
 		if m == nil || m.ID != run.ID {
 			return m, api.OutcomeCanceled, "the macOS run is gone"
 		}
@@ -488,16 +496,16 @@ func (s *Server) macOSNotTakenBy(v *dev, name string) {
 	unlockName := s.lockName(name)
 	defer unlockName()
 	if s.dev(name) == v {
-		s.macOSNotTaken(name)
+		s.macOSNotTaken(name, v.snapshot().ID)
 	}
 }
 
 // macOSNotTaken is the Mac back in Omarchy on a new boot: a started run that
 // no macOS boot took never will be, so it is cancelled, and a person's own
 // macOS boot that follows is handed nothing.
-func (s *Server) macOSNotTaken(mac string) {
+func (s *Server) macOSNotTaken(mac, enrollment string) {
 	now := s.now()
-	run, err := s.macOS().change(mac, func(m *api.MacOSRun) error {
+	run, err := s.macOS().change(enrollment, func(m *api.MacOSRun) error {
 		if m.State != api.MacOSStarted || m.Boot != "" {
 			return errNoRun
 		}
@@ -507,16 +515,16 @@ func (s *Server) macOSNotTaken(mac string) {
 	if err != nil {
 		return
 	}
-	s.macOS().stopTimer(mac)
+	s.macOS().stopTimer(enrollment)
 	s.endMacOSPerfRun(run, perf.Cancelled)
 	s.log.Printf("%s: macOS run %s cancelled: %s", mac, run.ID, run.Error)
 }
 
 // cancelMacOSStart cancels the run whose start failed, while it is still
 // queued, and its attempt; nil when the run had started after all.
-func (s *Server) cancelMacOSStart(mac, id, why string) *api.MacOSRun {
+func (s *Server) cancelMacOSStart(enrollment, id, why string) *api.MacOSRun {
 	now := s.now()
-	run, err := s.macOS().change(mac, func(m *api.MacOSRun) error {
+	run, err := s.macOS().change(enrollment, func(m *api.MacOSRun) error {
 		if m.ID != id || m.State != api.MacOSQueued {
 			return errNoRun
 		}
@@ -534,9 +542,8 @@ func (s *Server) cancelMacOSStart(mac, id, why string) *api.MacOSRun {
 
 // keptMacOS is the Mac's macOS result of the set at the build its runner
 // last reported, as a Compare's side, or nil when none is kept.
-func (s *Server) keptMacOS(mac, setName string) ([]api.BenchResult, macosBuild) {
-	enrollment, in := s.enrollmentOf(mac)
-	if setName == "" || !in {
+func (s *Server) keptMacOS(mac, enrollment, setName string) ([]api.BenchResult, macosBuild) {
+	if setName == "" {
 		return nil, macosBuild{}
 	}
 	b, ok := s.macOS().buildOf(mac, enrollment)
@@ -577,22 +584,21 @@ func benchOf(setName string, rs []perf.Result) []api.BenchResult {
 // job's set, so its values are by metric id and are kept: the Mac's queued
 // run of the set, or a new one at the build the runner last reported, even
 // where the scheduler would wait (two attempts failed, a run dropped).
-func (s *Server) compareMacOSRun(mac, setName string) (*api.MacOSRun, error) {
-	if run := s.macOS().run(mac); run != nil && run.State == api.MacOSQueued && run.PerfRun > 0 && run.Set == setName {
+func (s *Server) compareMacOSRun(mac, enrollment, setName string) (*api.MacOSRun, error) {
+	if run := s.macOS().run(enrollment); run != nil && run.State == api.MacOSQueued && run.PerfRun > 0 && run.Set == setName {
 		return run, nil
 	}
-	s.setAsideMacOSRun(mac, setName)
+	s.setAsideMacOSRun(mac, enrollment, setName)
 	set, err := s.currentMacOSSet()
 	if err != nil || set.Name != setName {
 		if set, err = perfSet(setName); err != nil {
 			return nil, err
 		}
 	}
-	if run, err := s.queueMacOSSideOf(mac, set); err != nil || run != nil {
+	if run, err := s.queueMacOSSideOf(mac, enrollment, set); err != nil || run != nil {
 		return run, err
 	}
-	enrollment, in := s.enrollmentOf(mac)
-	if !in || !s.macOS().enrolled(mac, enrollment) {
+	if current, in := s.enrollmentOf(mac); !in || current != enrollment || !s.macOS().enrolled(mac, enrollment) {
 		return nil, fmt.Errorf("%s's macOS runner is not enrolled", mac)
 	}
 	b, ok := s.macOS().buildOf(mac, enrollment)
@@ -610,13 +616,13 @@ func (s *Server) compareMacOSRun(mac, setName string) (*api.MacOSRun, error) {
 // no job has taken and nobody is at the Mac for, so that a Compare of a set
 // on trial can run its own: its attempt is cancelled, which is no try, and
 // the scheduler queues it again after the Mac's next Omarchy side.
-func (s *Server) setAsideMacOSRun(mac, setName string) {
-	queued := s.macOS().run(mac)
+func (s *Server) setAsideMacOSRun(mac, enrollment, setName string) {
+	queued := s.macOS().run(enrollment)
 	if queued == nil || queued.State != api.MacOSQueued || queued.Set == setName || queued.AtMac != nil || s.macOSJobOpen(queued) {
 		return
 	}
 	now := s.now()
-	run, err := s.macOS().change(mac, func(m *api.MacOSRun) error {
+	run, err := s.macOS().change(enrollment, func(m *api.MacOSRun) error {
 		if m.ID != queued.ID || m.State != api.MacOSQueued || m.AtMac != nil {
 			return errNoRun
 		}
@@ -626,9 +632,9 @@ func (s *Server) setAsideMacOSRun(mac, setName string) {
 	if err != nil {
 		return
 	}
-	s.macOS().stopTimer(mac)
+	s.macOS().stopTimer(enrollment)
 	s.endMacOSPerfRun(run, perf.Cancelled)
-	if err := s.macOS().putAside(mac, run.Set, now); err != nil {
+	if err := s.macOS().putAside(enrollment, run.Set, now); err != nil {
 		s.log.Printf("%s: keeping macOS run %s set aside: %v", mac, run.ID, err)
 	}
 	s.log.Printf("%s: macOS run %s of %s set aside for a Compare of %s", mac, run.ID, run.Set, setName)

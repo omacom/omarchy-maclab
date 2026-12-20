@@ -37,6 +37,14 @@ type formDone struct {
 // Bodies of the forms that take fields. Each member is the form's field of
 // that name; confirm is sure=yes.
 type (
+	enrollmentBody struct {
+		DeviceID string `json:"device_id,omitempty"`
+		Confirm  bool   `json:"confirm,omitempty"`
+	}
+	enrollmentAsked struct {
+		Confirm  string `json:"confirm"`
+		DeviceID string `json:"device_id"`
+	}
 	confirmBody struct {
 		Confirm bool `json:"confirm,omitempty"`
 	}
@@ -246,7 +254,7 @@ func (s *Server) jsonRoutes() []route {
 		form("POST /people/{account}/tokens/{token}/revoke", maintainers, nil),
 		form("POST /people/{id}/macs/{signin}/sign-out", maintainers, nil),
 		form("POST /people/{id}/leases/{mac}/end", maintainers, whyBody{}),
-		form("POST /people/{id}/enrollments/{mac}/end", maintainers, nil),
+		form("POST /people/{id}/enrollments/{mac}/end", maintainers, enrollmentBody{}),
 
 		{"GET /api/my-macs", personal, s.hMyMacs},
 		form("POST /my-macs/{name}/pause", macNamed, pauseBody{}),
@@ -254,7 +262,7 @@ func (s *Server) jsonRoutes() []route {
 		form("POST /my-macs/{name}/limit", macNamed, nil),
 		form("POST /my-macs/{name}/remove-limit", macNamed, nil),
 		form("POST /my-macs/{name}/window", macNamed, availabilityBody{}),
-		form("POST /my-macs/{name}/leave", macNamed, nil),
+		form("POST /my-macs/{name}/leave", macNamed, enrollmentBody{}),
 		form("POST /my-macs/{name}/macos", macNamed, nil),
 		form("POST /my-macs/{name}/reports/{id}/delete", macNamed, nil),
 

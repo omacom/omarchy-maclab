@@ -545,7 +545,7 @@ func (s *Server) clearStuckAudit(name string) error {
 // Retired Macs whose names are not currently enrolled, covering a crash
 // between retire() and afterRetiring(). Does not touch s.macOS() so restored
 // macOS timers never fire before s.devs is populated.
-func (s *Server) reconcileRetiredNamedState() ([]string, error) {
+func (s *Server) reconcileRetiredNamedState() ([]RetiredMac, error) {
 	rows, err := s.store.devices()
 	if err != nil {
 		return nil, err
@@ -559,7 +559,7 @@ func (s *Server) reconcileRetiredNamedState() ([]string, error) {
 		return nil, err
 	}
 	seen := map[string]bool{}
-	var retiredNames []string
+	var retiredNames []RetiredMac
 	for _, m := range retired {
 		if active[m.Name] || seen[m.Name] {
 			continue
@@ -569,7 +569,7 @@ func (s *Server) reconcileRetiredNamedState() ([]string, error) {
 			return nil, fmt.Errorf("startup retired cleanup %s: audit log: %w", m.Name, err)
 		}
 		s.dropNamedState(m.Name)
-		retiredNames = append(retiredNames, m.Name)
+		retiredNames = append(retiredNames, m)
 	}
 	return retiredNames, nil
 }
@@ -819,9 +819,9 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	// Revoke any macOS runners left by retired Macs AFTER s.devs is populated
 	// so restoring persisted macOS run timers (including overdue ones) never
 	// races fleet loading.
-	for _, name := range retiredNames {
-		if _, err := s.macOS().revoke(name); err != nil {
-			s.log.Printf("startup retired cleanup %s: macOS runner: %v", name, err)
+	for _, retired := range retiredNames {
+		if _, err := s.macOS().revoke(retired.Name, retired.ID); err != nil {
+			s.log.Printf("startup retired cleanup %s: macOS runner: %v", retired.Name, err)
 		}
 	}
 	s.seedMacHandles()
@@ -1188,7 +1188,7 @@ var webRoutes = []webRoute{
 	{route: "POST /api/my-macs/{name}/remove-limit", area: inFleet, says: "End the Limit taken on the site.", gives: formDone{}},
 	{route: "POST /api/macs/{name}/window", area: inFleet, says: "An Admin's change of a Volunteer's Mac's Availability window, as the Mac's page makes it: device_id is the enrollment the page showed, and a Mac enrolled again since is not changed.", takes: macWindowBody{}, gives: formDone{}, refuses: "Maintainer"},
 	{route: "POST /api/my-macs/{name}/window", area: inFleet, says: "Set one's own Mac's weekly Availability window: always, closed, or custom days and hours.", takes: availabilityBody{}, gives: formDone{}},
-	{route: "POST /api/my-macs/{name}/leave", area: inFleet, says: "One's own Mac leaves the lab. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "POST /api/my-macs/{name}/leave", area: inFleet, says: "One's own Mac leaves the lab. Send the device_id shown with the Mac again with confirm.", takes: enrollmentBody{}, gives: oneOf{enrollmentAsked{}, formDone{}}},
 	{route: "POST /api/my-macs/{name}/macos", area: inFleet, says: "Set up macOS on one's own Mac: the macOS runner's one-time line, shown once.", gives: macOSLine{}},
 	{route: "POST /api/my-macs/{name}/reports/{id}/delete", area: inFleet, says: "Delete for good a report the lab published from one's own Mac in its current enrollment. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
 
@@ -1216,7 +1216,7 @@ var webRoutes = []webRoute{
 	{route: "POST /api/people/{account}/tokens/{token}/revoke", area: inPeople, says: "Revoke a person's Lab token. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
 	{route: "POST /api/people/{id}/macs/{signin}/sign-out", area: inPeople, says: "Sign a Mac signed in as the person out. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
 	{route: "POST /api/people/{id}/leases/{mac}/end", area: inPeople, says: "End the Lease the person holds on the Mac, saying why if one wishes. It asks twice.", takes: whyBody{}, gives: oneOf{formAsked{}, formDone{}}},
-	{route: "POST /api/people/{id}/enrollments/{mac}/end", area: inPeople, says: "End the enrollment of a Mac the person lends. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "POST /api/people/{id}/enrollments/{mac}/end", area: inPeople, says: "End the enrollment of a Mac the person lends. Send the device_id shown with the Mac again with confirm.", takes: enrollmentBody{}, gives: oneOf{enrollmentAsked{}, formDone{}}},
 
 	{route: "GET /api/status", area: inStatus, says: "The lab's parts as labd last saw them, and when it looked: empty until it has looked once.", gives: Status{}},
 

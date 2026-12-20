@@ -371,12 +371,12 @@ func (s *Server) hAgentPerfResults(w http.ResponseWriter, r *http.Request) {
 
 // hMacOSPerfResults takes the macOS runner's results of this Mac's macOS run.
 func (s *Server) hMacOSPerfResults(w http.ResponseWriter, r *http.Request) {
-	mac := r.Context().Value(macosRunnerKey{}).(string)
-	enrollment, _ := s.enrollmentOf(mac)
+	runner := r.Context().Value(macosRunnerKey{}).(macosRunner)
+	mac, enrollment := runner.Mac, runner.Enrollment
 	s.takePerfUpload(w, r, perf.SideMacOS, func(run perf.Run) bool { return run.Mac == mac && run.Enrollment == enrollment })
 	if id, err := strconv.ParseInt(r.PathValue("run"), 10, 64); err == nil {
-		if run, err := s.store.perfRun(id); err == nil && run.Mac == mac && perf.Ended(run.State) {
-			s.macOSPerfEnded(mac, id, run.State)
+		if run, err := s.store.perfRun(id); err == nil && run.Mac == mac && run.Enrollment == enrollment && perf.Ended(run.State) {
+			s.macOSPerfEnded(mac, enrollment, id, run.State)
 		}
 	}
 }

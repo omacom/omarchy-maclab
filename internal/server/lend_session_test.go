@@ -16,7 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/omacom/omarchy-maclab/internal/agent/tests/bench/sets"
 	"github.com/omacom/omarchy-maclab/internal/api"
+	"github.com/omacom/omarchy-maclab/internal/perf"
 	"github.com/omacom/omarchy-maclab/internal/reports"
 	"github.com/omacom/omarchy-maclab/internal/sqlitedb"
 	"github.com/omacom/omarchy-maclab/internal/sshsig"
@@ -721,10 +723,15 @@ func TestLabLendStartupReconcileAuditRenameAndMacOSTimerNoDeadlock(t *testing.T)
 	if err := l.s.store.retire(&d, leftByVolunteer, l.clock.Now(), nil); err != nil {
 		t.Fatalf("store.retire: %v", err)
 	}
+	// A file from before runs were keyed by enrollment.
+	pr, err := l.s.store.openPerfRun(perf.Run{Mac: "edith-overdue", Enrollment: vEnrolled.snapshot().ID, Set: testSet, Side: perf.SideMacOS, MacOSBuild: testMacOSBuild, List: sets.Full}, l.s.now())
+	if err != nil {
+		t.Fatal(err)
+	}
 	overdue := l.clock.Now().Add(-time.Minute)
 	m := l.s.macOS()
 	m.mu.Lock()
-	m.st.Runs["edith-overdue"] = &api.MacOSRun{ID: "r-1", Mac: "edith-overdue", State: api.MacOSStarted, Deadline: &overdue}
+	m.st.Runs["edith-overdue"] = &api.MacOSRun{PerfRun: pr.ID, ID: "r-1", Mac: "edith-overdue", State: api.MacOSStarted, Deadline: &overdue}
 	if err := m.saveLocked(); err != nil {
 		m.mu.Unlock()
 		t.Fatalf("save macos runs: %v", err)
