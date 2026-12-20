@@ -91,11 +91,17 @@
 #                       once.
 #   --web               set the mini up for the lab's web as well: the web's
 #                       account, _labweb, and /var/lab-web, where labd and
-#                       the web share what they must and nothing else.
-#                       Without it the set-up makes and changes nothing of
-#                       the web's, and a Maintenance run never gives it.
-#                       labd opens its socket for the web at its first start
-#                       after this.
+#                       the web share what they must and nothing else; in
+#                       the web's secrets, its key for its Web passes
+#                       with the public half also in labd's key file
+#                       (/var/lab/secrets/web-pass.pub), and its own secret.
+#                       Each is made on the mini, once, and never shown: a
+#                       later run keeps what is there and makes no new key.
+#                       scripts/mini/sign-in --web then gives the web its
+#                       copy of labd's GitHub values. Without it the set-up
+#                       makes and changes nothing of the web's, and a
+#                       Maintenance run never gives it. labd opens its
+#                       socket for the web at its first start after this.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -103,7 +109,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 deploy="$(cd "$here/../.." && pwd)/deploy"
 
-usage() { sed -n '2,98p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,104p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 ACCOUNT=lab
 WEB_ACCOUNT=_labweb
@@ -422,6 +428,94 @@ web_folders() {
   folder "$LAB_WEB/docs" "$LAB_OWNER" "$WEB_GROUP" 750
   folder "$LAB_WEB/data" "$WEB_OWNER" "$WEB_GROUP" 700
   folder "$LAB_WEB/secrets" "$WEB_OWNER" "$WEB_GROUP" 700
+}
+
+# The web's secrets (--web), made on the mini and never shown: the Ed25519
+# key pair it signs its Web passes with, the public half also in labd's
+# key file, and its own secret. Each is made once: a run that finds one
+# keeps it, so no second key is ever made by running this again. A key is
+# made with ssh-keygen in a folder only root reads, and the two halves are
+# taken from its file into the forms the web and labd read.
+
+# hex_bytes HEX: the bytes HEX spells, with no program run on them.
+hex_bytes() {
+  local hex="$1" i esc=""
+  for (( i = 0; i < ${#hex}; i += 2 )); do esc+="\\x${hex:i:2}"; done
+  # shellcheck disable=SC2059
+  printf "$esc"
+}
+
+# pem LABEL HEX: the bytes HEX spells, as PEM.
+pem() {
+  printf -- '-----BEGIN %s-----\n' "$1"
+  hex_bytes "$2" | base64 | tr -d '\n'
+  printf '\n-----END %s-----\n' "$1"
+}
+
+# make_pass_key: a new key pair, into the web's secrets.
+make_pass_key() {
+  local d="$work/pass" hex head seed pub type none
+  mkdir -m 700 "$d"
+  ssh-keygen -q -t ed25519 -N "" -C "" -f "$d/key" </dev/null >/dev/null 2>&1 || fail "ssh-keygen made no key"
+  # OpenSSH's own form, unencrypted, with no comment: its parts stand at
+  # fixed places, each read and checked against the others.
+  hex="$(sed '1d;$d' "$d/key" | tr -d '\n' | base64 -d | od -An -v -tx1 | tr -d ' \n')"
+  rm -f "$d/key" "$d/key.pub"
+  # "ssh-ed25519" and a 32-byte key to follow; "none"; the file's head.
+  type=0000000b7373682d6564323535313900000020 none=000000046e6f6e65
+  head="6f70656e7373682d6b65792d763100${none}${none}000000000000000100000033${type}"
+  pub="${hex:124:64}" seed="${hex:322:64}"
+  if [[ ${#hex} -lt 458 || ${hex:0:124} != "$head" || ${hex:196:8} != "${hex:204:8}" || ${hex:212:38} != "$type" ||
+    ${hex:250:64} != "$pub" || ${hex:314:8} != 00000040 || ${hex:386:64} != "$pub" || ${hex:450:8} != 00000000 ]]; then
+    fail "ssh-keygen wrote a key in a form the set-up does not read. Nothing of the web's key was written"
+  fi
+  # The public half first: a run stopped between the two makes a new pair.
+  pem "PUBLIC KEY" "302a300506032b6570032100$pub" | web_file "$WEB_PASS_PUB"
+  pem "PRIVATE KEY" "302e020100300506032b657004220420$seed" | web_file "$WEB_PASS_KEY"
+  hex="" seed=""
+}
+
+# give_labd_key: labd's key file holds the web's public half, and only it.
+give_labd_key() { web_read "$WEB_PASS_PUB" | lab_file "$LABD_WEB_KEYS"; }
+
+# make_auth_secret: 32 random bytes, in base64.
+make_auth_secret() {
+  local s
+  s="$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
+  [[ ${#s} == 44 ]] || fail "no random bytes were read for the web's secret"
+  printf '%s\n' "$s" | web_file "$WEB_AUTH_SECRET"
+  s=""
+}
+
+web_secrets() {
+  local f mine="" labd=""
+  if [[ ! -e $WEB_PASS_KEY && ! -L $WEB_PASS_KEY ]]; then
+    change "make the web's key for its Web passes, $WEB_PASS_KEY, and its public half, $WEB_PASS_PUB" make_pass_key
+  elif [[ ! -e $WEB_PASS_PUB && ! -L $WEB_PASS_PUB ]]; then
+    fail "$WEB_PASS_KEY is there and its public half, $WEB_PASS_PUB, is not, and the set-up cannot make it from the key. Remove $WEB_PASS_KEY and run this again: a new pair is made, and labd takes it"
+  fi
+  if [[ ! -e $WEB_AUTH_SECRET && ! -L $WEB_AUTH_SECRET ]]; then
+    change "make the web's own secret, $WEB_AUTH_SECRET" make_auth_secret
+  fi
+  # What is there is the web's account's alone, and the public half is a
+  # key labd reads. (A dry run has made none of it.)
+  for f in "$WEB_PASS_KEY" "$WEB_PASS_PUB" "$WEB_AUTH_SECRET"; do
+    [[ -e $f || -L $f ]] || continue
+    web_secret_ok "$f" || fail "$f is $(looks "$f"), not a file of $WEB_OWNER's alone (-rw-------). Remove it and run this again: the set-up makes it anew"
+  done
+  if [[ -e $WEB_PASS_PUB ]]; then
+    mine="$(spki_key "$(web_read "$WEB_PASS_PUB")")"
+    [[ -n $mine ]] || fail "$WEB_PASS_PUB holds no Ed25519 public key in the form labd reads. Remove it and $WEB_PASS_KEY and run this again: a new pair is made"
+  fi
+  # labd's key file is the lab account's alone and holds the web's key.
+  if [[ -f $LABD_WEB_KEYS && ! -L $LABD_WEB_KEYS && "$(looks "$LABD_WEB_KEYS")" == "-rw------- $LAB_OWNER:"* ]]; then
+    labd="$(as_lab /bin/cat "$LABD_WEB_KEYS" 2>/dev/null || true)"
+  fi
+  if [[ -z $mine ]]; then
+    change "give labd the web's public key, in $LABD_WEB_KEYS" true
+  elif [[ "$(spki_key "$labd")" != "$mine" ]]; then
+    change "give labd the web's public key, in $LABD_WEB_KEYS: labd reads the file again by itself" give_labd_key
+  fi
 }
 
 pin_key() {
@@ -1439,6 +1533,7 @@ folders
 if (( web )); then
   account "$WEB_ACCOUNT" /var/empty "Omarchy Mac Lab web"
   web_folders
+  web_secrets
 fi
 release_key
 homebrew

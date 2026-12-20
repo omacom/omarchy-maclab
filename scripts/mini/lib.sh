@@ -62,6 +62,7 @@ LAB_GROUP=lab
 WEB_OWNER=_labweb
 WEB_GROUP=_labweb
 AS_LAB=(sudo -n -u "$LAB_OWNER" --)
+AS_WEB=(sudo -n -u "$WEB_OWNER" --)
 
 # The tests stand a folder in for / (LAB_SYSROOT) and the account running
 # them in for root, lab and the web's account; another group of that account
@@ -72,6 +73,7 @@ if [[ -n $SYSROOT ]]; then
   ROOT_OWNER="$(id -un)" ROOT_GROUP="$(id -gn)" LAB_OWNER="$(id -un)" LAB_GROUP="$(id -gn)"
   WEB_OWNER="$(id -un)" WEB_GROUP="${LAB_WEB_GROUP:-$(id -gn)}"
   AS_LAB=("${LAB_AS_LAB:-env}")
+  AS_WEB=("${LAB_AS_WEB:-env}")
   LABD_LISTEN="${LAB_LOOPBACK:-$LABD_LISTEN}"
   OOBD_LISTEN="${LAB_OOBD_LOOPBACK:-$OOBD_LISTEN}"
   FRONT_DOOR="${LAB_FRONT_DOOR:-$FRONT_DOOR}"
@@ -123,6 +125,17 @@ WEB_NEXT_LABEL="org.omarchy-mac.lab.web-next"
 WEB_DATA="$LAB_WEB/data"
 WEB_SECRETS="$LAB_WEB/secrets"
 WEB_STORE="$WEB_DATA/auth.db"
+# What setup --web makes in the web's secrets, each the web's account's
+# alone: the Ed25519 key it signs its Web passes with (PKCS #8, PEM) and
+# the public half (SPKI, PEM), and its own secret, which signs its cookies.
+# The public half is also in labd's key file (labd --web-pass-keys), the
+# lab account's alone. scripts/mini/sign-in copies labd's GitHub values
+# beside them, under the same names.
+WEB_PASS_KEY="$WEB_SECRETS/pass.key"
+WEB_PASS_PUB="$WEB_SECRETS/pass.pub"
+WEB_AUTH_SECRET="$WEB_SECRETS/auth-secret"
+WEB_GITHUB="github-client-id github-client-secret"
+LABD_WEB_KEYS="$LAB_HOME/secrets/web-pass.pub"
 LABD_OOBD_TOKEN="$LAB_HOME/secrets/oobd.token"
 # The tunnel's credential, as cloudflared reads it with --token-file.
 TUNNEL_TOKEN="$LAB_HOME/secrets/cloudflared.token"
@@ -471,6 +484,51 @@ lab_file() {
   # shellcheck disable=SC2016
   as_lab /bin/sh -c 'umask 077; set -C; rm -f "$1.new" && cat > "$1.new" && chmod "$2" "$1.new" && mv -f "$1.new" "$1"' lab-file "$1" "${2:-600}" ||
     fail "$LAB_OWNER could not write $1"
+}
+
+# The web's account owns its secrets folder, so root writes nothing there
+# with its own hand either: the web's account writes each file, as the lab
+# account writes below /var/lab, and a symbolic link there is refused.
+
+# as_web COMMAND...: run a program as the web's account.
+as_web() { (cd / && "${AS_WEB[@]}" "$@"); }
+
+# web_file PATH: standard input becomes the file PATH in the web's secrets,
+# the web's account's alone, written by that account as lab_file writes.
+web_file() {
+  local p
+  for p in "$1" "$1.new" "$WEB_SECRETS"; do
+    [[ ! -L $p ]] || fail "$p is a symbolic link (to $(readlink "$p")), and nothing the web keeps there is one: whoever has the $WEB_OWNER account's rights put it there. Nothing was written through it. Remove the link and run this again"
+  done
+  [[ ! -d $1 ]] || fail "$1 is a folder"
+  # shellcheck disable=SC2016
+  as_web /bin/sh -c 'umask 077; set -C; rm -f "$1.new" && cat > "$1.new" && chmod 600 "$1.new" && mv -f "$1.new" "$1"' web-file "$1" ||
+    fail "$WEB_OWNER could not write $1"
+}
+
+# web_read PATH: what a file in the web's secrets holds, read as the web's
+# account: never through a link.
+web_read() { [[ -f $1 && ! -L $1 ]] && as_web /bin/cat "$1"; }
+
+# web_secret_ok PATH: the file is there, plain, the web's account's, and no
+# other account may read or write it.
+web_secret_ok() {
+  [[ -s $1 && ! -L $1 ]] || return 1
+  case "$(looks "$1")" in
+    "-rw------- $WEB_OWNER:"* | "-r-------- $WEB_OWNER:"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# spki_key PEM: the base64 of one Ed25519 public key in the form labd reads
+# (PEM "PUBLIC KEY", SPKI), when PEM is exactly one; nothing otherwise.
+spki_key() {
+  local lines
+  lines="$(printf '%s\n' "$1" | awk 'NF')"
+  [[ "$(printf '%s\n' "$lines" | sed -n 1p)" == "-----BEGIN PUBLIC KEY-----" && "$(printf '%s\n' "$lines" | sed -n 3p)" == "-----END PUBLIC KEY-----" && "$(printf '%s\n' "$lines" | wc -l | tr -d ' ')" == 3 ]] || return 0
+  lines="$(printf '%s\n' "$lines" | sed -n 2p)"
+  # 302a300506032b6570032100 and 32 bytes: the SPKI of an Ed25519 key.
+  [[ $lines =~ ^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$ ]] && echo "$lines"
 }
 
 # The versions held, which the mini takes by itself no more: a file for each

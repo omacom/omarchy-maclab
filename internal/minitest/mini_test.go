@@ -175,6 +175,29 @@ fi
 exec "$@"
 `
 
+// as-web stands in for sudo -u _labweb: it writes down what the web's
+// account was asked to run, and runs it. On the made-up machine one account
+// plays root, lab and the web's, so it refuses what the web's account could
+// not reach on the mini. Below /var/lab, the lab account's, in whose group
+// the web's account is not, the web's account is anyone else: it passes
+// only folders that let anyone else in (x), and reads only what anyone else
+// may read (r). It judges by the modes the set-up left.
+const asWebStub = `#!/bin/bash
+echo "as-web $*" >> "$STUB_LOG"
+denied() { echo "$1: Permission denied" >&2; exit 1; }
+for a in "$@"; do
+  case "$a" in "$LAB_SYSROOT"/var/lab | "$LAB_SYSROOT"/var/lab/*) ;; *) continue ;; esac
+  rel="${a#"$LAB_SYSROOT"/var/lab}" p="$LAB_SYSROOT/var/lab" parts=()
+  [[ -z ${rel#/} ]] || IFS=/ read -ra parts <<<"${rel#/}"
+  for part in "${parts[@]}"; do
+    [[ "$(ls -ld "$p" | cut -c10)" == x ]] || denied "$a"
+    p="$p/$part"
+  done
+  [[ "$(ls -ld "$p" 2>/dev/null | cut -c8)" == r ]] || denied "$a"
+done
+exec "$@"
+`
+
 // brew keeps its kegs in Cellar/<formula>/<version> and links opt/<formula>
 // to the one in use, as Homebrew does. "install" makes version 1.0.
 const brewStub = `#!/bin/bash
@@ -237,6 +260,7 @@ func newMini(t *testing.T) *mini {
 	write(t, m.bin+"/dscl", dsclStub, 0o755)
 	write(t, m.bin+"/installer", installerStub, 0o755)
 	write(t, m.bin+"/as-lab", asLabStub, 0o755)
+	write(t, m.bin+"/as-web", asWebStub, 0o755)
 	write(t, m.root+"/opt/homebrew/bin/brew", brewStub, 0o755)
 	src := filepath.Join(repo(t), "scripts", "mini")
 	entries, err := os.ReadDir(src)
@@ -272,6 +296,7 @@ func newMini(t *testing.T) *mini {
 		"LAB_SENDER_WAIT=0",
 		"LAB_PAUSE=0.01",
 		"LAB_AS_LAB="+m.bin+"/as-lab",
+		"LAB_AS_WEB="+m.bin+"/as-web",
 	)
 	m.machine()
 	return m

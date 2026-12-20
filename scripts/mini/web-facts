@@ -1,0 +1,95 @@
+#!/bin/bash
+# What the record of the mini's set-up for the web asks the mini itself
+# (ticket 173). It changes nothing and prints words and numbers only: never
+# an address, never a secret, never a line of a log.
+#
+#   sudo scripts/mini/web-facts
+#
+#   set_up=yes|no|undone   the mini is set up for the web as setup --web
+#                          leaves it; never was; or was, and no longer is
+#   lab_listed_by_web=no|yes
+#                          the web's account, asked to list /var/lab
+#   web_secrets=ok|missing|open
+#                          the web's key, its public half and its own secret
+#                          are there, each the web's account's alone
+#   labd_key=web|other|missing
+#                          labd's key file, the lab account's alone, holds
+#                          the web's public half
+#   labd_keys_read=N|none  how many keys of the web's labd last said it
+#                          read from that file (its log), or none said
+#   github_copy=same|differs|none
+#                          the web's copy of labd's GitHub values
+#   job_web=runs|stopped|not_carried, job_web_next=...
+#                          each job of the web, by the Deployed build
+#   answers_web=CODE, answers_web_next=CODE
+#                          the status its page answers with on its socket
+#
+# Run it before and after the set-up and the Deploy; labd's own socket for
+# the web is in scripts/mini/edge-facts origin. Needs only what macOS has.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/mini/lib.sh
+. "$here/lib.sh"
+
+usage() { sed -n '2,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+(( $# == 0 )) || usage
+need_root
+
+if web_never; then
+  echo "set_up=no"
+  exit 0
+elif [[ -n "$(web_unready)" ]]; then
+  echo "set_up=undone"
+  exit 0
+fi
+echo "set_up=yes"
+
+if as_web /bin/ls "$LAB_HOME" >/dev/null 2>&1; then echo "lab_listed_by_web=yes"; else echo "lab_listed_by_web=no"; fi
+
+state=ok
+for f in "$WEB_PASS_KEY" "$WEB_PASS_PUB" "$WEB_AUTH_SECRET"; do
+  if [[ ! -e $f && ! -L $f ]]; then
+    state=missing
+    break
+  fi
+  web_secret_ok "$f" || state=open
+done
+echo "web_secrets=$state"
+
+mine=""
+web_secret_ok "$WEB_PASS_PUB" && mine="$(spki_key "$(web_read "$WEB_PASS_PUB")")"
+if [[ ! -f $LABD_WEB_KEYS || -L $LABD_WEB_KEYS || "$(looks "$LABD_WEB_KEYS")" != "-rw------- $LAB_OWNER:"* ]]; then
+  echo "labd_key=missing"
+elif [[ -n $mine && "$(as_lab /bin/cat "$LABD_WEB_KEYS" 2>/dev/null || true)" == *"$mine"* ]]; then
+  echo "labd_key=web"
+else
+  echo "labd_key=other"
+fi
+
+said="$(as_lab /bin/cat "$LABD_LOG" 2>/dev/null | sed -n 's/.*Web passes: \([0-9]*\) key(s) of the web.s in .*/\1/p; s/.*Web passes: none is taken.*/0/p' | tail -n 1 || true)"
+echo "labd_keys_read=${said:-none}"
+
+copy=same
+for name in $WEB_GITHUB; do
+  if ! as_lab /bin/test -s "$LAB_HOME/secrets/$name" 2>/dev/null || [[ ! -e $WEB_SECRETS/$name ]]; then
+    copy=none
+    break
+  fi
+  if ! web_secret_ok "$WEB_SECRETS/$name" || ! cmp -s "$WEB_SECRETS/$name" "$LAB_HOME/secrets/$name"; then
+    copy=differs
+  fi
+done
+echo "github_copy=$copy"
+
+jobs="$(web_jobs "$LAB_CURRENT")"
+for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
+  name="$(web_build "$label" | tr - _)"
+  if ! grep -qx "$label" <<<"$jobs"; then
+    echo "job_$name=not_carried"
+    continue
+  fi
+  if loaded "$label"; then echo "job_$name=runs"; else echo "job_$name=stopped"; fi
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 -A lab-web-facts --unix-socket "$(web_socket "$label")" "http://$LAB_HOST$(web_base "$label")" 2>/dev/null || true)"
+  echo "answers_$name=${code:-none}"
+done
