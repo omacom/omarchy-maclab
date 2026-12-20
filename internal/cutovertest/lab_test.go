@@ -236,7 +236,7 @@ func TestTheTransferTestsRunAgainstALocalLabd(t *testing.T) {
 	routes := read(t, filepath.Join(repo(t), "deploy", "cloudflared.yml"))
 	for name, wants := range map[string][]string{
 		"fd15-transport":   {"quic, up: 50331648 bytes in ", "quic, down: 50331648 bytes in ", "http2, up: ", "http2, down: ", "of a core", "Mbit/s over both directions", ": pass"},
-		"fd16-performance": {"target 1: pass. first byte of /api/v1/matrix.json in ", "target 2: pass. labd took ", " requests for the 11 reads the signed-out pages are made of", "target 3: pass.", "target 4: pass. labd, standing in for cloudflared, used ", " while downloading: there is no tunnel here to hold under one core", ": pass"},
+		"fd16-performance": {"target 1: pass. first byte of /api/v1/matrix.json in ", "target 2: pass. labd took ", " requests for the 12 reads the signed-out pages are made of", "target 3: pass.", "target 4: pass. labd, standing in for cloudflared, used ", " while downloading: there is no tunnel here to hold under one core", ": pass"},
 	} {
 		out, code := local(t, name)
 		if code != 0 {

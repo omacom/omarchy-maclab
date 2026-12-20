@@ -19,8 +19,11 @@ import (
 
 const edgeRay = "8f00ba4dfeed1234-BNE"
 
-// darkEdge plays the edge in front of a real labd for the Dark recordings.
-// It keeps a copy of a public page as the edge does, and while the mini
+// darkEdge plays the edge in front of a real labd for the Dark recordings,
+// labd with its pages off as after the switch: the pages are the lab's
+// web's, played here, which states the cache policy labd stated for them
+// and answers nothing while labd is held. It keeps a copy of a public page
+// as the edge does, and while the mini
 // holds a daemon (a file the stand-in for ssh makes) it answers in one of
 // two ways, since which one Cloudflare takes is what the recording is for:
 // serving the copy it has, or its own error page.
@@ -41,9 +44,25 @@ type darkEdge struct {
 func newDarkEdge(t *testing.T, stale bool) *darkEdge {
 	t.Helper()
 	e := &darkEdge{t: t, state: t.TempDir(), copies: map[string][]byte{}, kept: map[string]time.Time{}, stale: stale}
-	labd := start(t, regexp.MustCompile(`labd listening on (http://127\.0\.0\.1:\d+)`), filepath.Join(bins(t), "labd"), "--listen=127.0.0.1:0", "--data="+filepath.Join(t.TempDir(), "data"), "--omt=false")
+	labd := start(t, regexp.MustCompile(`labd listening on (http://127\.0\.0\.1:\d+)`), filepath.Join(bins(t), "labd"), "--listen=127.0.0.1:0", "--data="+filepath.Join(t.TempDir(), "data"), "--omt=false", "--pages=false")
 	origin, _ := url.Parse(labd)
 	proxy := httputil.NewSingleHostReverseProxy(origin)
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/status" {
+			w.Header().Set("Cache-Control", "no-store")
+		} else {
+			w.Header().Set("Cache-Control", "public, max-age=0")
+			w.Header().Set("Cloudflare-CDN-Cache-Control", "max-age=60, stale-while-revalidate=86400, stale-if-error=86400")
+		}
+		io.WriteString(w, "<!doctype html><title>Omarchy Mac Lab</title>")
+	}))
+	t.Cleanup(web.Close)
+	webURL, _ := url.Parse(web.URL)
+	webProxy := httputil.NewSingleHostReverseProxy(webURL)
+	// aPage is a path the tunnel sends to the web after the switch.
+	aPage := func(path string) bool {
+		return !strings.HasPrefix(path, "/api/") && path != "/install" && path != "/install/lab" && path != "/healthz" && path != "/join"
+	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -63,6 +82,7 @@ func newDarkEdge(t *testing.T, stale bool) *darkEdge {
 		}
 		return nil
 	}
+	webProxy.ModifyResponse = proxy.ModifyResponse
 	e.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		if name != labName {
@@ -104,6 +124,8 @@ func newDarkEdge(t *testing.T, stale bool) *darkEdge {
 			}
 			w.WriteHeader(code)
 			io.WriteString(w, "<!DOCTYPE html><html><body><h1>a whole page of Cloudflare's</h1><span>error code: "+number+"</span></body></html>")
+		case aPage(r.URL.Path):
+			webProxy.ServeHTTP(w, r)
 		default:
 			proxy.ServeHTTP(w, r)
 		}

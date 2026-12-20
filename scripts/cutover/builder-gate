@@ -24,10 +24,11 @@
 #   5. The mini says how long each VM was up, the most memory it held,
 #      labd's page times all along, and how full each volume is.
 #
-# Pass: the three builds succeed; labd's pages stay under 100 ms at the 95th
-# percentile during the cold kernel build and during the package build; each
-# volume stays inside its size. If not, the same again at 8 cores a build,
-# then at 6 (front-door/settle cores holds the rule). The cores that passed
+# Pass: the three builds succeed; labd's answers to the pages' reads stay
+# under 100 ms at the 95th percentile during the cold kernel build and during
+# the package build; each volume stays inside its size. If not, the same
+# again at 8 cores a build, then at 6 (front-door/settle cores holds the
+# rule). The cores that passed
 # are written in deploy/builder-cpus. When 6 does not pass either it stops
 # for the owner with status 3, and nothing is written. Only a build that
 # broke while compiling counts as a failed run: one that failed before that
@@ -60,7 +61,7 @@
 set -euo pipefail
 # shellcheck source=scripts/cutover/front-door/lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/front-door/lib.sh"
-usage() { sed -n '2,59p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,60p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 RESULTS_NAME=builder-gate.results
 # How often labd is asked for a build's state, how long the mini may take
@@ -298,7 +299,7 @@ said() { grep -E "^[0-9]+ $1" "$STREAM" | tail -n 1 | tr ' ' '\n' | sed -n "s/^$
 # pages K [FROM TO]: labd's page times while build K's VM was up, or only
 # the readings that began after FROM and ended before TO: how many, how many
 # of them gave no time, the slowest 95th percentile, the slowest request, and
-# how many had a page that did not answer (page-times then gives no time).
+# how many had a read that did not answer (page-times then gives no time).
 pages() {
   awk -v k="$1" -v from="${2:-0}" -v to="${3:-99999999999}" '
     $2 == "build" && $4 == "begin" { cur = $3 }
@@ -440,20 +441,20 @@ build() {
   read -r readings unread worst slow failed <<<"$(pages "$k")"
   if [[ $transfer != yes ]]; then
     if (( readings > unread )); then
-      rec "labd's pages during $title: $worst ms at the 95th percentile at the slowest of $readings readings (told, not judged)"
+      rec "labd's answers to the pages' reads during $title: $worst ms at the 95th percentile at the slowest of $readings readings (told, not judged)"
     else
-      rec "labd's pages during $title: no reading gave a time (told, not judged)"
+      rec "labd's answers to the pages' reads during $title: no reading gave a time (told, not judged)"
     fi
     return 0
   fi
   (( readings > unread )) || give_up "labd's page times could not be read while $title ran: $unread of $readings readings gave none. Run scripts/mini/page-times on the mini as the lab account to see why"
   (( proved )) || give_up "labd's page times were not read with a transfer in flight during $title: $tries transfer(s) and the build ended first"
-  rec "labd's pages during $title: $worst ms at the 95th percentile at the slowest of $readings readings, the slowest request $slow ms; with ${SIZE} bytes going up at $up Mbit/s, $inflight ms"
+  rec "labd's answers to the pages' reads during $title: $worst ms at the 95th percentile at the slowest of $readings readings, the slowest request $slow ms; with ${SIZE} bytes going up at $up Mbit/s, $inflight ms"
   if (( failed )); then
-    rec "$failed of those readings had a page that did not answer: labd did not answer its pages. That misses the target"
+    rec "$failed of those readings had a read that did not answer: labd did not answer the pages' reads. That misses the target"
     PAGE[k]=fail
   elif (( unread )); then
-    rec "$unread of those readings gave no time at all: labd did not answer its pages. That misses the target"
+    rec "$unread of those readings gave no time at all: labd did not answer the pages' reads. That misses the target"
     PAGE[k]=fail
   else
     PAGE[k]="$worst"

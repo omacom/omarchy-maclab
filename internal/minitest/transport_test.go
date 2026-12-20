@@ -237,7 +237,7 @@ func TestPageTimesReadsLabdsOwnTimesAndPrintsNumbersOnly(t *testing.T) {
 		defer mu.Unlock()
 		status, ms := 200, 7
 		switch r.URL.Path {
-		case "/api/status":
+		case "/api/status", "/api/terms":
 			if failing {
 				status = 404
 			}
@@ -267,20 +267,21 @@ func TestPageTimesReadsLabdsOwnTimesAndPrintsNumbersOnly(t *testing.T) {
 	m.env = append(m.env, "LAB_LOOPBACK="+strings.TrimPrefix(labd.URL, "http://"))
 
 	out := m.ok("page-times")
-	// Eleven reads answer, twenty requests each: 220, of which twenty take
-	// 40 ms and one 333, so the 95th percentile is the 209th: 40.
-	want := "probe_pages=11\nprobe_requests=220\nprobe_failed=0\nprobe_p95_ms=40\nprobe_max_ms=333\nday_requests=221\nday_p95_ms=40\n"
+	// Twelve reads answer, twenty requests each: 240, of which twenty take
+	// 40 ms and one 333, so the 95th percentile is the 228th: 40.
+	want := "probe_pages=12\nprobe_requests=240\nprobe_failed=0\nprobe_p95_ms=40\nprobe_max_ms=333\nday_requests=241\nday_p95_ms=40\n"
 	if out != want {
 		t.Fatalf("page-times printed:\n%s\nwant:\n%s", out, want)
 	}
 
-	// A page that does not answer, and a request that fails among the
-	// twenty: no 95th percentile is said, which leaves a page out.
+	// Two reads that do not answer, the terms' and Status's, and a request
+	// that fails among the twenty: no 95th percentile is said, which leaves
+	// a page out.
 	mu.Lock()
 	asked, failing = 0, true
 	mu.Unlock()
 	out = m.ok("page-times")
-	if !strings.Contains(out, "probe_failed=2\n") || strings.Contains(out, "probe_p95_ms=") || strings.Contains(out, "probe_max_ms=") {
+	if !strings.Contains(out, "probe_failed=3\n") || strings.Contains(out, "probe_p95_ms=") || strings.Contains(out, "probe_max_ms=") {
 		t.Fatalf("with failing pages page-times printed:\n%s", out)
 	}
 	if strings.Contains(m.calls(), "launchctl") {
