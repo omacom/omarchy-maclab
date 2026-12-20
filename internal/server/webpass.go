@@ -66,6 +66,8 @@ type webPasses struct {
 	// sessions are the locks of the web's sessions with a write or an end
 	// on its way (sessionLock).
 	sessions map[string]*sessionLock
+	// ending are the sessions whose end is under way (endWebSession).
+	ending map[string]int
 
 	// hook, which only a test sets, hears a write under a pass before it
 	// waits for its session's lock ("waits"), and any request under a
@@ -291,10 +293,15 @@ func (s *Server) passRequest(w http.ResponseWriter, r *http.Request) (_ *http.Re
 	if hook != nil {
 		defer func() { (*hook)("checked") }()
 	}
+	if ws.writes && hook != nil {
+		(*hook)("waits")
+	}
+	if s.passes.isEnding(ws.id) {
+		s.refusePass(w, r, passSessionUp, fmt.Sprintf("account %d's session is ending", p.Account))
+		done()
+		return r, func() {}, false
+	}
 	if ws.writes {
-		if hook != nil {
-			(*hook)("waits")
-		}
 		l := s.passes.sessionLock(ws.id)
 		l.RLock()
 		// Work it goes on with in the background (held) holds the lock
@@ -338,8 +345,8 @@ func (s *Server) passRequest(w http.ResponseWriter, r *http.Request) (_ *http.Re
 	si := &signedIn{Person: person, hash: webSessionConnKey(ws.id), web: &ws}
 	noteCaller(r, "person:"+person.Handle)
 	noteSession(r, ws.id)
-	if ws.writes && r.Body != nil && r.Body != http.NoBody {
-		r.Body = &liveBody{ReadCloser: r.Body, live: func() *bodyCut { return s.passCut(si) }}
+	if ws.writes {
+		r = withLive(r, func() *bodyCut { return s.passCut(si) })
 	}
 	return r.WithContext(withPerson(r.Context(), si)), done, true
 }

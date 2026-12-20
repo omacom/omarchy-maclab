@@ -335,6 +335,25 @@ func (w *webPasses) sessionLock(id string) *sessionLock {
 	return l
 }
 
+// markEnding adds by to the ends of session id under way: while there is
+// one, no request under the session is let in.
+func (w *webPasses) markEnding(id string, by int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.ending == nil {
+		w.ending = map[string]int{}
+	}
+	if w.ending[id] += by; w.ending[id] <= 0 {
+		delete(w.ending, id)
+	}
+}
+
+func (w *webPasses) isEnding(id string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.ending[id] > 0
+}
+
 func (w *webPasses) sessionUnlock(id string, l *sessionLock) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -361,29 +380,37 @@ func (st *store) endWebSession(id string, now time.Time) error {
 }
 
 // webWritesGrace is how long a session's end waits for the writes under it
-// to be done before it cuts them: a write cut may still be done, and then it
-// was done first.
+// to be done before it is kept as ended anyway: those writes are cut, and
+// what they let loose before (a job, a reset) may go on to its end.
 const webWritesGrace = 5 * time.Second
 
-// endWebSession ends one session of the web's: its open requests that
-// write nothing end, then it is kept as ended once the writes under it let
-// in before have been done (their work in the background too) or, after
-// webWritesGrace, cut, and any request of it opened meanwhile ends. No
-// write under it is let in while it waits.
+// endWebSession ends one session of the web's. From its start nothing new
+// under the session is let in (webPasses.ending) and its open requests that
+// write nothing end. It is kept as ended once the writes under it let in
+// before have been done, their work in the background too, so that each
+// stands before it; after webWritesGrace, without them, and they are cut.
 func (s *Server) endWebSession(id string) error {
+	s.passes.markEnding(id, 1)
 	s.conns.end(webSessionConnKey(id))
 	l := s.passes.sessionLock(id)
 	locked := make(chan struct{})
 	go func() { l.Lock(); close(locked) }()
+	release := func() {
+		l.Unlock()
+		s.passes.sessionUnlock(id, l)
+		s.passes.markEnding(id, -1)
+	}
+	var err error
 	select {
 	case <-locked:
+		err = s.store.endWebSession(id, wallMillis())
+		release()
 	case <-s.clock().After(webWritesGrace):
 		s.conns.end(webWriteConnKey(id))
-		<-locked
+		err = s.store.endWebSession(id, wallMillis())
+		// Nothing new is let in until the writes let in before are done.
+		go func() { <-locked; release() }()
 	}
-	err := s.store.endWebSession(id, wallMillis())
-	l.Unlock()
-	s.passes.sessionUnlock(id, l)
 	s.conns.end(webSessionConnKey(id))
 	s.conns.end(webWriteConnKey(id))
 	return err

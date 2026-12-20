@@ -183,7 +183,7 @@ func (s *Server) submitCompare(p actor, v *dev, mac string, cs api.CompareSpec, 
 		}
 	}
 	if !s.holdsLease(v, p.Person) {
-		if _, err := s.takeLease(v, p.Person, compareHolder, leaseDefault); err != nil {
+		if _, err := s.takeLease(v, p.Person, compareHolder, leaseDefault, nil); err != nil {
 			return nil, err
 		}
 		cs.LeaseTaken = true

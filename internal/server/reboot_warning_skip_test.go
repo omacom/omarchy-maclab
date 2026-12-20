@@ -82,7 +82,7 @@ func TestNoRebootWarningNorWaitForAVolunteersOwnJob(t *testing.T) {
 	v.d.VolunteerID = veraID
 	v.mu.Unlock()
 	vera := Person{AccountID: veraID, Handle: "vera", Maintainer: true}
-	if _, err := l.s.takeLease(v, vera, "vera@home", 0); err != nil {
+	if _, err := l.s.takeLease(v, vera, "vera@home", 0, nil); err != nil {
 		t.Fatalf("vera's Lease on her own Mac: %v", err)
 	}
 	start := time.Now()

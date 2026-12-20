@@ -213,8 +213,10 @@ func (s *Server) heldOfConfiguration(v *dev, p Person) (held, same string) {
 // takeLease takes a Lease on v for p, or renews the one p holds under this
 // holder label, for ttl; 0 is leaseDefault. On a Volunteer's Mac it is cut
 // to the window's end. The Lease it returns carries the warning, which is
-// not kept.
-func (s *Server) takeLease(v *dev, p Person, holder string, ttl time.Duration) (api.Lease, error) {
+// not kept. asked, when not nil, is the request that asks: the credential it
+// came with is read again as the Lease is kept, so that a cut that landed
+// since it was let in (End all access, a Block, a forgetting) wins.
+func (s *Server) takeLease(v *dev, p Person, holder string, ttl time.Duration, asked *http.Request) (api.Lease, error) {
 	if holder == "" {
 		return api.Lease{}, refuse(400, "holder required")
 	}
@@ -228,8 +230,14 @@ func (s *Server) takeLease(v *dev, p Person, holder string, ttl time.Duration) (
 		return api.Lease{}, refuse(400, "an M team member's Lease lasts 4 hours at most; renew it at any time, and it ends 4 hours from then")
 	}
 	s.lapse(v)
+	if h := s.passes.hook.Load(); h != nil {
+		(*h)("lease")
+	}
 	s.leaseMu.Lock()
 	defer s.leaseMu.Unlock()
+	if err := credentialCut(asked); err != nil {
+		return api.Lease{}, err
+	}
 	var found leaseAsked
 	if err := s.may(actorFor(p), v, toLease(holder, &found)); err != nil {
 		return api.Lease{}, err
@@ -308,7 +316,7 @@ func (s *Server) hLease(w http.ResponseWriter, r *http.Request) {
 	}
 	var req api.LeaseRequest
 	json.NewDecoder(r.Body).Decode(&req)
-	l, err := s.takeLease(v, leaser(r), req.Holder, time.Duration(req.TTLSec)*time.Second)
+	l, err := s.takeLease(v, leaser(r), req.Holder, time.Duration(req.TTLSec)*time.Second, r)
 	if err != nil {
 		httpErr(w, statusOf(err), "%v", err)
 		return
@@ -755,7 +763,11 @@ func (s *Server) leaseKeeper() {
 // endLeasesOf ends, in the way e says, every Lease p holds: nobody else
 // could release them, and the jobs they hold back would wait for them to
 // run out.
+// It holds leaseMu, so that a Lease being taken is kept before it looks, or
+// is refused after the cut that ends these (takeLease).
 func (s *Server) endLeasesOf(p Person, e leaseEnding) {
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
 	for _, v := range s.allDevs() {
 		v.mu.Lock()
 		l := v.liveLeaseLocked()

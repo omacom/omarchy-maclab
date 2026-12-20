@@ -134,9 +134,7 @@ func (s *Server) labTokenRequest(r *http.Request) *http.Request {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 		default:
-			if r.Body != nil && r.Body != http.NoBody {
-				r.Body = &liveBody{ReadCloser: r.Body, live: func() *bodyCut { return s.tokenCut(hash, t.ID, p) }}
-			}
+			r = withLive(r, func() *bodyCut { return s.tokenCut(hash, t.ID, p) })
 		}
 	}
 	return r.WithContext(context.WithValue(r.Context(), tokenUseKey{}, u))

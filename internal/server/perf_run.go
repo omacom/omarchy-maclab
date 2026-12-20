@@ -502,7 +502,7 @@ func (s *Server) queuePerfRerun(p actor, req api.PerfRerunRequest) (*api.Job, er
 	ps := perfSpec(rel, set, bench, list, metrics)
 	ps.Rerun = true
 	if !s.holdsLease(v, p.Person) {
-		if _, err := s.takeLease(v, p.Person, perfHolder, leaseDefault); err != nil {
+		if _, err := s.takeLease(v, p.Person, perfHolder, leaseDefault, nil); err != nil {
 			return nil, err
 		}
 		ps.LeaseTaken = true
