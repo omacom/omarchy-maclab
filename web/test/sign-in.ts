@@ -425,9 +425,9 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       // Forgotten, and signing in again with the web's polls held: the
       // sign-in brings the cut, and the old account is erased before the new
       // one is made.
-      await gate.hold();
       let back: Page;
       try {
+        await gate.hold();
         await asAdmin("forget", hedy.account);
         back = await newBrowser();
         await signIn(back, hedy, undefined, () => expect(userOf(hedy.account)?.id).toBe(oldHedy?.id));

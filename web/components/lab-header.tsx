@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { HeaderPerson } from "@/components/sign-in/header-person";
@@ -15,9 +16,9 @@ export async function LabHeader() {
       </Link>
       {signInOn() && (
         <div className="ml-auto flex min-w-0 items-center gap-3 text-caption">
-          {/* Keyed by who: a refresh of the page that finds someone else, or
-              nobody, starts it again. */}
-          <HeaderPerson key={JSON.stringify(person)} first={person} />
+          {/* A key of each rendering's own: a refresh of the page starts it
+              again from what the server found. */}
+          <HeaderPerson key={randomUUID()} first={person} />
         </div>
       )}
     </header>
