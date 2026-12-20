@@ -256,14 +256,16 @@ func TestAdminsJobTakenUnderHerLeaseDoesNotStartOnceItEnds(t *testing.T) {
 }
 
 // A Volunteer's Mac waiting for its Volunteer to accept changed terms takes
-// nothing, from Admin either.
+// nothing, from Admin either. The wait is the terms changing, as a Deploy
+// brings: each check-in decides it again, so a flag set by hand would not
+// outlast the next one.
 func TestAdminDoesNotActOnAMacWaitingForTheTerms(t *testing.T) {
 	l, clock, _ := windowLab(t, labConfig{})
 	l.addWindow(weekly(clock.Now().Add(-time.Minute), 6*time.Hour))
-	v := l.s.dev(l.name)
-	v.mu.Lock()
-	v.termsWait = true
-	v.mu.Unlock()
+	l.s.shippedTerms.Store(&newTerms)
+	l.s.termsTookEffect()
+	at := l.s.now()
+	l.waitDevice(func(d api.Device) bool { return d.LastSeen.After(at) })
 	if r, body := l.execAs(l.admin(), "id"); r.StatusCode != http.StatusConflict || body != termsWaitingLine(l.name)+"\n" {
 		t.Fatalf("Admin's lab exec on a Mac waiting for the terms: %s %q", r.Status, body)
 	}
@@ -333,9 +335,8 @@ func TestAdminsExecRefusedAsItIsQueuedSaysWhy(t *testing.T) {
 	l.waitDevice(func(d api.Device) bool { return d.AccessLevel == api.AccessFull })
 	v := l.s.dev(l.name)
 	l.s.execRecorded = func() {
-		v.mu.Lock()
-		v.termsWait = true
-		v.mu.Unlock()
+		l.s.shippedTerms.Store(&newTerms)
+		l.s.decideTerms(v)
 	}
 	r, body := l.execAs(l.admin(), "id")
 	l.s.execRecorded = nil
