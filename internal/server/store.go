@@ -97,8 +97,9 @@ ON CONFLICT(id) DO UPDATE SET name=excluded.name, secret_hash=excluded.secret_ha
 }
 
 // saveDeviceUnderCap saves d, a Volunteer's Mac coming back, only while
-// the other Macs its Volunteer lends are under their cap.
-func (s *store) saveDeviceUnderCap(d *api.Device, secretHash string, admins []int64) error {
+// the other Macs its Volunteer lends, and their unused Join command, are
+// under their cap.
+func (s *store) saveDeviceUnderCap(d *api.Device, secretHash string, admins []int64, now time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -114,8 +115,15 @@ func (s *store) saveDeviceUnderCap(d *api.Device, secretHash string, admins []in
 		  AND COALESCE(json_extract(data, '$.state'), '') != ?`, d.VolunteerID, d.ID, string(api.StateLeft)).Scan(&others); err != nil {
 		return err
 	}
+	unused, err := scanJoinCommand(tx.QueryRow(unusedOf, d.VolunteerID, now.Unix()).Scan)
+	if err != nil {
+		return err
+	}
+	if unused != nil {
+		others++ // an unused Join command counts as a Mac
+	}
 	if most != 0 && others >= most {
-		return refuse(http.StatusConflict, "%s cannot come back: its Volunteer lends %d other Macs, which is their cap. One has to Leave first, or a Maintainer raises the cap.", d.Name, others)
+		return refuse(http.StatusConflict, "%s cannot come back: its Volunteer's other Macs and Join commands reach their cap of %d. It stays out of the lab: run lab-agent uninstall again, or lend it again once under the cap.", d.Name, most)
 	}
 	b, _ := json.Marshal(d)
 	if _, err := tx.Exec(`UPDATE devices SET name=?, secret_hash=?, data=? WHERE id=?`, d.Name, secretHash, string(b), d.ID); err != nil {

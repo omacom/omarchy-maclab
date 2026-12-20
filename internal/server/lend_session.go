@@ -993,6 +993,15 @@ func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusSeeOther)
 			return
 		}
+		var full capReached
+		if errors.As(err, &full) {
+			if s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRefused, Message: full.msg}, true) {
+				claimed = false
+			}
+			s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: full.code,
+				Data: lendConfirmPage{Terms: terms, Refused: full.msg, MyMacsHref: myMacsPath(*PersonOf(r))}})
+			return
+		}
 		var no *refusal
 		if errors.As(err, &no) {
 			if s.renderConfirmForSession(w, r, ls, rawName, no.code, no.msg, true) {

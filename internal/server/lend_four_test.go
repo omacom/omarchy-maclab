@@ -215,3 +215,47 @@ func TestOfTwoCapRaisesTheHigherStands(t *testing.T) {
 		t.Errorf("grace's cap is %d (%v), want 7", got, err)
 	}
 }
+
+// A lend refused at the cap when it is saved ends the Mac's lend session
+// as refused, whatever the page counted: here its Maintainer, with no cap,
+// stopped being one meanwhile.
+func TestALendRefusedAtTheCapWhenSavedIsRefusedToTheMac(t *testing.T) {
+	l, _ := lendLab(t)
+	l.t = t
+	owner, ravi := l.signedIn(ownerID), l.signedIn(maintainerID)
+	for i := 1; i <= 5; i++ {
+		l.addMac(fmt.Sprintf("ravi-%d", i), maintainerID)
+	}
+	start, _ := l.startLend([]string{"apple," + lendModelID}, true)
+	beforeJoinCommandStored = func() {
+		beforeJoinCommandStored = nil
+		owner.did(personPath(maintainerID, "maintainer/remove"), "sure", "yes")
+	}
+	t.Cleanup(func() { beforeJoinCommandStored = nil })
+	w := ravi.post("/lend/confirm/approve", "code", start.Code, "name", "sixth-mac", "accept_terms", termsSum())
+	if strings.Contains(w.Body.String(), `id="lend-done"`) {
+		t.Fatalf("a sixth Mac was lent past the cap")
+	}
+	if st := l.macReadsNow(start.ID); st.State != api.LendStateRefused || !strings.Contains(st.Message, "your cap") {
+		t.Errorf("the Mac sees %s %q, want refused at the cap (the browser: %d %s)", st.State, st.Message, w.Code, refusalIn(w.Body.String()))
+	}
+}
+
+// An unused Join command counts toward the cap when a leave is taken back.
+func TestALeaveTakenBackCountsTheUnusedJoinCommand(t *testing.T) {
+	l, _, grace, _ := lendFourLab(t)
+	for i := 1; i <= 4; i++ {
+		l.addMac(fmt.Sprintf("grace-%d", i), graceID)
+	}
+	leaving, secret := grace.lent("shelf-mac")
+	if w := l.asMac("POST", "/api/agent/leave", secret, `{"reason":"lab-agent uninstall"}`); w.Code != http.StatusOK {
+		t.Fatalf("leave: %d %s", w.Code, w.Body)
+	}
+	_, token := grace.makeJoin("fifth-mac") // approved, not enrolled yet
+	if w := l.asMac("POST", "/api/agent/leave", secret, `{"reason":"uninstall stopped","undo":true}`); w.Code == http.StatusOK || leaving.snapshot().State != api.StateLeft {
+		t.Errorf("the leave was taken back with grace's unused Join command at her cap: %d %s", w.Code, strings.TrimSpace(w.Body.String()))
+	}
+	if w := l.enrollWith(token, "activation-key-of-fifth-mac-0123456789abcdef"); w.Code != http.StatusOK {
+		t.Errorf("the approved fifth Mac does not enroll: %d %s", w.Code, w.Body)
+	}
+}

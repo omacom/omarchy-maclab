@@ -264,10 +264,16 @@ func atCap(q rowQuerier, accountID int64, admins []int64) error {
 		return err
 	}
 	if lent >= most {
-		return refuse(http.StatusConflict, "You lend %d Macs, which is your cap. One has to Leave first, or a Maintainer raises your cap.", lent)
+		return capReached{&refusal{http.StatusConflict, fmt.Sprintf("You lend %d Macs, which is your cap. One has to Leave first, or a Maintainer raises your cap.", lent)}}
 	}
 	return nil
 }
+
+// capReached is the store's refusal of one more Mac at the cap: the lend
+// session it ends is refused with it, whatever the page counted before.
+type capReached struct{ *refusal }
+
+func (c capReached) Unwrap() error { return c.refusal }
 
 // joinCommand is a Join command as the lab keeps it: never its raw token.
 type joinCommand struct {
@@ -763,6 +769,11 @@ func (s *Server) raiseCap(r *http.Request, k knownPerson, macs int) error {
 	if raised, err := s.store.setLendCap(k.AccountID, macs); err != nil {
 		return err
 	} else if !raised {
+		if _, err := s.store.lendCapOf(k.AccountID); errors.Is(err, sql.ErrNoRows) {
+			return refuse(http.StatusNotFound, "@%s is not known to the lab any more: nothing was changed.", k.Handle)
+		} else if err != nil {
+			return err
+		}
 		return refuse(http.StatusConflict, "@%s's cap was raised to %d Macs or more meanwhile: nothing was changed.", k.Handle, macs)
 	}
 	s.labGroup.CapRaised(PersonOf(r).Handle, macs)
