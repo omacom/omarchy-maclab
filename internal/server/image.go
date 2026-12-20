@@ -274,7 +274,7 @@ func (r *jobRun) imageRun(ctx context.Context) (string, string) {
 
 	var failed []string
 	for _, t := range harvestRes.Tests {
-		if !t.Passed && !t.Skipped {
+		if !t.Passed {
 			failed = append(failed, t.Name)
 		}
 	}

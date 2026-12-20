@@ -284,6 +284,37 @@ func TestImageJobFailureModes(t *testing.T) {
 		}
 	})
 
+	t.Run("Slot B skipped test fails job", func(t *testing.T) {
+		l := newLabWith(t, labConfig{oob: false})
+		l.baseline()
+		takeTestLease(t, l, imageTestMaintainer, "tester")
+
+		l.sim.SetImageBehavior(&agent.SimImageBehavior{
+			Harvest: &api.ImageHarvestResult{
+				ReachedSlotB:  true,
+				Kernel:        "7.3.0-14-1-ARCH",
+				FirstBootDone: true,
+				BootCheckOK:   true,
+				DesktopReady:  true,
+				Tests: []api.TestResult{
+					{Name: "boot-health", Passed: true, Seconds: 1.0},
+					{Name: "suspend-devices", Passed: false, Skipped: true, Error: "kernel lacks CONFIG_PM_DEBUG"},
+				},
+			},
+		})
+		j := runAsMaintainer(t, l, api.JobSpec{
+			Device: l.name,
+			Holder: "tester",
+			Image: &api.ImageJobSpec{
+				Source:     api.ImageSource{Channel: "edge"},
+				AllowNoOOB: true,
+			},
+		})
+		if j.Outcome != api.OutcomeTestsFailed || !strings.Contains(j.Summary, "suspend-devices") {
+			t.Fatalf("outcome = %s (%s), want tests_failed naming suspend-devices", j.Outcome, j.Summary)
+		}
+	})
+
 	t.Run("Slot B never boots reports boot_failed", func(t *testing.T) {
 		l := newLabWith(t, labConfig{oob: true})
 		l.baseline()
