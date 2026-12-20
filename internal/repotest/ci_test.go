@@ -42,7 +42,7 @@ func testsWorkflowJobs(t *testing.T) (ids []string, text map[string]string) {
 func TestCIResultWaitsForEveryOtherJob(t *testing.T) {
 	ids, text := testsWorkflowJobs(t)
 	result := text["result"]
-	if !strings.Contains(result, "    name: CI result\n") || !strings.Contains(result, "    if: always()\n") {
+	if !strings.Contains(result, "    name: "+ciResultName+"\n") || !strings.Contains(result, "    if: always()\n") {
 		t.Fatal("the tests workflow has no CI result job that runs whatever the others did")
 	}
 	needs := regexp.MustCompile(`(?m)^    needs: \[(.*)\]$`).FindStringSubmatch(result)
@@ -439,8 +439,8 @@ func TestEveryJobRunsOnlyForWhatTheChangeNeeds(t *testing.T) {
 		}
 	}
 	ids, text := testsWorkflowJobs(t)
-	if text["changes"] == "" || strings.Contains(text["changes"], "\n    if:") {
-		t.Fatal("the changes job does not run for every change")
+	if text["changes"] == "" || strings.Count(text["changes"], "\n    if:") != 1 || !strings.Contains(text["changes"], "\n    if: "+notADraft+"\n") {
+		t.Fatal("the changes job does not run for every change but a draft's")
 	}
 	running := func(dir, base string) string {
 		needed, _ := changes(t, dir, base)
@@ -462,11 +462,11 @@ func TestEveryJobRunsOnlyForWhatTheChangeNeeds(t *testing.T) {
 
 	// A change to the web also starts the shipped web on macOS, in the
 	// workflow's order of jobs.
-	withReleaseWeb := func(jobs string) string { return strings.Replace(jobs, "installer", "installer release-web", 1) }
+	withReleaseWeb := func(jobs string) string { return strings.Replace(jobs, "checks", "checks release-web", 1) }
 
 	// What a change of anything but the docs pages ran before the docs lane,
 	// whatever its files: these jobs asked nothing of changes.
-	const always = "tools spec cli gpu-native installer catalogue schema"
+	const always = "python gpu-native checks"
 	repo := t.TempDir()
 	git(t, repo, "init", "--quiet")
 	git(t, repo, "commit", "--quiet", "--allow-empty", "-m", "the base")
@@ -599,5 +599,84 @@ func TestTheLocalRunGivesThePostgresToTheImportsStepAlone(t *testing.T) {
 	}
 	if len(unit) != 1 || !strings.Contains(unit[0], " env -u LAB_TEST_POSTGRES go test ") {
 		t.Errorf("scripts/ci-local tests the packages, the import's reader among them, with the Postgres still named: %q", unit)
+	}
+}
+
+// ciResultName is the result job's name: CI result, but for a draft.
+const ciResultName = "${{ github.event.pull_request.draft && 'Draft, tested once ready' || 'CI result' }}"
+
+// notADraft is the changes job's condition: it runs for all but a draft.
+const notADraft = "${{ !github.event.pull_request.draft }}"
+
+// A draft pull request runs no job but the result: the changes job runs for
+// all but a draft, and every other job waits for it, so is skipped with it.
+// The result runs, since a skipped CI result would pass, and reports under
+// another name, so a draft never passes the required check; a head that is
+// not a draft's has CI result only from a run of its jobs. Making a pull
+// request a draft cancels its run; marking it ready starts one.
+func TestADraftRunsNothingAndNeverPassesTheRequiredCheck(t *testing.T) {
+	workflow := read(t, root(t), testsWorkflow)
+	ids, text := testsWorkflowJobs(t)
+	if !strings.Contains(workflow, "\non:\n  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]\n") {
+		t.Error("making a pull request a draft or marking it ready does not start a run")
+	}
+	if !strings.Contains(text["changes"], "\n    if: "+notADraft+"\n") {
+		t.Errorf("the changes job does not run only for all but a draft")
+	}
+	for _, id := range ids {
+		if id == "changes" || id == "result" {
+			continue
+		}
+		cond := regexp.MustCompile(`(?m)^    if: (.*)$`).FindStringSubmatch(text[id])
+		if !strings.Contains(text[id], "    needs: changes\n") || cond == nil || regexp.MustCompile(`always\(\)|cancelled\(\)|failure\(\)`).MatchString(cond[1]) {
+			t.Errorf("%s can run without the changes job", id)
+		}
+	}
+	if !strings.Contains(text["result"], "    name: "+ciResultName+"\n") || !strings.Contains(text["result"], "    if: always()\n") {
+		t.Errorf("the result job does not run for a draft under its own name, %s", ciResultName)
+	}
+}
+
+// The changes script fails when grep does, rather than answer false: with no
+// answers every job would be skipped, and a skip passes.
+func TestTheChangesScriptFailsWhenGrepDoes(t *testing.T) {
+	for _, tool := range []string{"git", "bash"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("needs %s", tool)
+		}
+	}
+	repo := t.TempDir()
+	git(t, repo, "init", "--quiet")
+	git(t, repo, "commit", "--quiet", "--allow-empty", "-m", "the base")
+	base := git(t, repo, "rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, repo, "add", "README.md")
+	git(t, repo, "commit", "--quiet", "-m", "a change")
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "grep"), []byte("#!/bin/sh\necho 'grep: out of memory' >&2\nexit 2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", filepath.Join(root(t), ".github", "scripts", "changes"), base)
+	cmd.Dir = repo
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, err := cmd.Output()
+	if err == nil || strings.Contains(string(out), "=") {
+		t.Errorf("with grep failing the script ended %v and answered %q", err, out)
+	}
+}
+
+// A new push to a pull request cancels the run of its earlier head; a push
+// to main, a tag, the nightly and a manual run each have a group of their
+// own, so nothing cancels them, nor drops one that waits.
+func TestOnlyAPullRequestsNewerPushCancelsARun(t *testing.T) {
+	workflow := read(t, root(t), testsWorkflow)
+	want := "\nconcurrency:\n  group: ${{ github.event_name == 'pull_request' && format('tests-pr-{0}', github.event.pull_request.number) || format('tests-{0}', github.run_id) }}\n  cancel-in-progress: true\n"
+	if !strings.Contains(workflow, want) {
+		t.Errorf("the workflow's concurrency is not %q", want)
+	}
+	if strings.Count(workflow, "concurrency:") != 1 {
+		t.Error("a job has a concurrency of its own")
 	}
 }

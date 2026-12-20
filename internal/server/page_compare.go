@@ -38,8 +38,12 @@ type compareSideView struct {
 	Side, Set, Boot, Kernel, BootIn            string
 	GPUFirmware, SIO, Thunderbolt, FailedUnits string
 	OMT, Error, Journal                        string
-	Packages                                   []api.CandidatePackage
+	Packages                                   []comparePackage
 }
+
+// comparePackage is a package a side installed, as the page shows it: not
+// where it was fetched from.
+type comparePackage struct{ Name, Version, SHA256 string }
 
 type compareRowView struct {
 	Name, Unit, A, B, Delta, Verdict, Class, Tolerance, Note string
@@ -71,7 +75,10 @@ func compareViewOf(j *api.Job) *compareView {
 	for _, s := range res.Sides {
 		sv := compareSideView{Side: s.Side, Set: s.Set, Boot: s.Boot, Kernel: s.Kernel, GPUFirmware: orStr(s.GPUFirmware, "-"),
 			SIO: orStr(s.SIO, "-"), Thunderbolt: orStr(s.Thunderbolt, "-"), FailedUnits: orStr(strings.Join(s.FailedUnits, " "), "none"),
-			Error: s.Error, Packages: s.Packages}
+			Error: s.Error}
+		for _, p := range s.Packages {
+			sv.Packages = append(sv.Packages, comparePackage{Name: p.Name, Version: p.Version, SHA256: p.SHA256})
+		}
 		if s.BootSeconds > 0 {
 			sv.BootIn = fmt.Sprintf("%.0f s", s.BootSeconds)
 		}
@@ -114,16 +121,31 @@ func compareViewOf(j *api.Job) *compareView {
 	return cv
 }
 
+// comparePage is a Compare's page: its Mac and the Compare.
+type comparePage struct {
+	Mac string
+	C   *compareView
+}
+
+// comparesPage is the Compares, the newest first.
+type comparesPage struct{ Compares []comparesRow }
+
 func (s *Server) pCompare(w http.ResponseWriter, r *http.Request) {
 	j, err := s.store.job(r.PathValue("id"))
 	if err != nil || j.Spec.Compare == nil || comparePrivate(j) {
 		s.notFound(w, r)
 		return
 	}
-	s.render(w, r, "compare", web.Page{Title: "Compare " + j.Spec.Compare.Before + " and " + j.Spec.Compare.After, Data: struct {
-		Mac string
-		C   *compareView
-	}{j.Spec.Device, compareViewOf(j)}})
+	cv := compareViewOf(j)
+	if !roles.Maintainers.Allows(s.viewerOf(r).Kind) {
+		// A candidate's journal is raw: it can name the Mac's host, its
+		// addresses and home folders. It stays with who sees the Compare
+		// unpublished.
+		for i := range cv.Sides {
+			cv.Sides[i].Journal = ""
+		}
+	}
+	s.render(w, r, "compare", web.Page{Title: "Compare " + j.Spec.Compare.Before + " and " + j.Spec.Compare.After, Data: comparePage{j.Spec.Device, cv}})
 }
 
 func (s *Server) pComparePublish(w http.ResponseWriter, r *http.Request) {
@@ -157,7 +179,7 @@ func (s *Server) pCompareDone(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusSeeOther)
 }
 
-type compareRow struct {
+type comparesRow struct {
 	ID, Mac, Before, After, Tier string
 	MacOS, Hands                 bool
 	State, StateClass            string
@@ -198,10 +220,10 @@ func (s *Server) pCompares(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, "The lab couldn't list its Compares.")
 		return
 	}
-	var rows []compareRow
+	var rows []comparesRow
 	for _, j := range jobs {
 		cs := j.Spec.Compare
-		row := compareRow{ID: j.ID, Mac: j.Spec.Device, Before: cs.Before, After: cs.After, Tier: cs.Tier, MacOS: cs.MacOS, Hands: cs.Hands, When: whenDay(j.Created)}
+		row := comparesRow{ID: j.ID, Mac: j.Spec.Device, Before: cs.Before, After: cs.After, Tier: cs.Tier, MacOS: cs.MacOS, Hands: cs.Hands, When: whenDay(j.Created)}
 		row.State, row.StateClass = jobState(j)
 		if res := j.Result.Compare; res != nil {
 			row.Verdicts = verdictsLine(res)
@@ -211,5 +233,5 @@ func (s *Server) pCompares(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, row)
 	}
-	s.render(w, r, "compares", web.Page{Title: "Compares", Nav: "compares", Data: struct{ Compares []compareRow }{rows}})
+	s.render(w, r, "compares", web.Page{Title: "Compares", Nav: "compares", Data: comparesPage{rows}})
 }
