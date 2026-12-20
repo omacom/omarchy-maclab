@@ -264,6 +264,9 @@ func (s *Server) pMacWindow(w http.ResponseWriter, r *http.Request) {
 // renderMac writes a Mac's page; with a refusal of one of its buttons, it
 // is said above the tabs under its own status.
 func (s *Server) renderMac(w http.ResponseWriter, r *http.Request, v *dev, tab string, refused error) {
+	if refused != nil && formRefused(w, r, statusOf(refused), refused.Error()) {
+		return
+	}
 	who := actorFor(leaser(r))
 	p, c := who.Person, who.as
 	d := s.viewFor(c, v)
@@ -293,6 +296,10 @@ func (s *Server) renderMac(w http.ResponseWriter, r *http.Request, v *dev, tab s
 		s.macRecords(&data, v, d, p, p.isMaintainer() || own)
 	default:
 		data.Facts, data.Jobs = s.macFacts(v, d), s.macJobs(c, d)
+		if !data.Admin {
+			// The window's editor is the Admin's alone, on the page and in its JSON.
+			data.Facts.DeviceID, data.Facts.Availability = "", nil
+		}
 		if data.Facts.LabAgent = d.LabAgent; own {
 			data.Facts.UpdateLine = agentUpdateLine(d)
 		}

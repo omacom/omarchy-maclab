@@ -61,6 +61,22 @@ type (
 		Until   string `json:"until,omitempty"`
 		Confirm bool   `json:"confirm,omitempty"`
 	}
+	// macWindowBody is the Admin's Availability window form on a Mac's
+	// page: the enrollment the page showed, and Resume, the editor (mode,
+	// day, from, to), or one rule added (days, from, to; always) or removed.
+	macWindowBody struct {
+		DeviceID      string   `json:"device_id"`
+		Resume        bool     `json:"resume,omitempty"`
+		Mode          string   `json:"mode,omitempty"`
+		Day           []string `json:"day,omitempty"`
+		Days          string   `json:"days,omitempty"`
+		From          string   `json:"from,omitempty"`
+		To            string   `json:"to,omitempty"`
+		Always        bool     `json:"always,omitempty"`
+		Remove        string   `json:"remove,omitempty"`
+		ReplaceAlways bool     `json:"replace_always,omitempty"`
+		Replace       bool     `json:"replace,omitempty"`
+	}
 	// availabilityBody is the Availability editor of a card: always, closed,
 	// or custom with its days and hours.
 	availabilityBody struct {
@@ -148,8 +164,12 @@ func jsonFormFields(body io.Reader, of any) (map[string][]string, error) {
 		name, _, _ := strings.Cut(e.Type().Field(i).Tag.Get("json"), ",")
 		switch f := e.Field(i); f.Kind() {
 		case reflect.Bool:
-			if name == "confirm" && f.Bool() {
+			switch {
+			case !f.Bool():
+			case name == "confirm":
 				fields["sure"] = []string{"yes"}
+			default:
+				fields[name] = []string{"yes"}
 			}
 		case reflect.String:
 			if f.String() != "" {

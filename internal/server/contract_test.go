@@ -372,7 +372,7 @@ func (l labdSays) operation(m webRoute, r reach, shapes *contract.Shapes, w *wri
 		if err != nil {
 			return nil, err
 		}
-		op.Set("requestBody", contract.Map("required", true, "content", contract.Map("application/json", contract.Map("schema", shape))))
+		op.Set("requestBody", contract.Map("required", !m.mayOmit, "content", contract.Map("application/json", contract.Map("schema", shape))))
 	}
 	answer := contract.Map("description", "The answer.")
 	var shape *contract.Node
@@ -1026,6 +1026,13 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	ask("GET", mac+"/leases", nil)
 	ask("GET", mac, nil)
 	ask("GET", "/api/devices", nil)
+	ask("GET", "/api/me", nil)
+	// A page that only a person reaches is no Lab token's.
+	for _, page := range []string{"/api/macs/" + l.name, "/api/boot", "/api/compares", "/api/releases"} {
+		if r, said := l.as(harnessToken, "GET", page, nil); r.StatusCode != http.StatusForbidden {
+			t.Errorf("GET %s with a Lab token: %s %s", page, r.Status, said)
+		}
+	}
 	// A Hard reset restarts the Mac: the lab asks more of it once it is back.
 	booted := l.s.dev(l.name).snapshot().BootID
 	ask("POST", mac+"/reset", nil)
@@ -1070,6 +1077,7 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	p.lrMac("m1-pro", "j316s", nil)
 	p.pubMac("vera-macbook", true, true)
 	asked(owner, "POST", "/api/devices/vera-macbook/window", `{"replace":true,"rules":["mon-fri 19:00-07:00"]}`)
+	asked(owner, "POST", "/api/macs/vera-macbook/window", `{"device_id":"`+p.s.dev("vera-macbook").snapshot().ID+`","mode":"custom","day":["sat"],"from":"10:00","to":"12:00"}`)
 	asked(ravi, "POST", "/api/devices/vera-macbook/counted", `{"counted":true}`)
 	// labd's copy of the Mac's Audit log.
 	entry, _ := json.Marshal(api.AuditEntry{Time: now, Maintainer: "ravi", AccountID: maintainerID, Action: "exec: uname -a", End: 120})
@@ -1081,13 +1089,25 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	}
 	asked(ravi, "GET", "/api/devices/m1-pro/macos-runs", "")
 	asked(ravi, "POST", "/api/devices/m1-pro/macos/at-mac", "")
+	asked(ravi, "GET", "/api/me", "")
+	asked(owner, "GET", "/api/me", "")
+	asked(ravi, "GET", "/api/macs/m1-pro", "")
+	asked(ravi, "GET", "/api/macs/m1-pro?tab=records", "")
+	asked(owner, "GET", "/api/macs/vera-macbook", "")
+	asked(ravi, "GET", "/api/boot?mac=m1-pro", "")
+	relFreeze(t, p.s, "9.8", now.Add(-time.Hour), Person{AccountID: ownerID, Handle: "owner"}, kernelPackage("9.8-1"),
+		api.ReleaseMac{Mac: "m1-pro", DeviceID: p.s.dev("m1-pro").snapshot().ID, Board: "apple,j316s", Configuration: "j316s, 10 CPU and 16 GPU cores"})
+	asked(ravi, "GET", "/api/releases", "")
+	asked(ravi, "GET", "/api/releases?open=9.8", "")
 
 	p.ran("j-ran", "m1-pro", maintainerID, nil, nil)
 	asked(ravi, "POST", "/api/jobs/j-ran/publish", "")
 	asked(ravi, "GET", "/api/jobs/j-ran", "")
 	_, after := p.pcSets()
 	p.pcCompare("c-done", now.Add(-3*time.Hour), api.CompareSpec{Before: "7.2", After: after.Name, Tier: api.TierExtended}, nil)
+	asked(ravi, "GET", "/api/compares", "")
 	asked(ravi, "POST", "/api/compares/c-done/publish", "")
+	asked(ravi, "GET", "/api/compares/c-done", "")
 	// A Compare takes "done" only while it waits for hands.
 	hands := p.s.hands()
 	hands.mu.Lock()
@@ -1110,6 +1130,7 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	asked(ravi, "GET", "/api/builds/"+built.ID+"/log?offset=0", "")
 	asked(ravi, "GET", "/api/builds/"+built.ID+"/files/kernel.tar.zst", "")
 	asked(ravi, "POST", "/api/builds/b0002-000002-abcd/cancel", "")
+	asked(ravi, "POST", "/api/builds/b0002-000002-abcd/cancel", `{"confirm":true}`)
 
 	a, release := strings.Repeat("a", 32), strings.Repeat("1", 32)
 	ninety, hundred := 90.0, 100.0
@@ -1127,6 +1148,8 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	for _, export := range []string{"performance", "matrix", "aurora", "reports"} {
 		asked(ravi, "GET", "/api/v1/"+export+".json", "")
 	}
+	asked(ravi, "GET", "/api/performance", "")
+	asked(ravi, "GET", "/api/performance/j314s/10c-16g", "")
 	asked(ravi, "POST", "/api/devices/vera-macbook/end-enrollment", "")
 	// A lab sign-in, read and approved in the web by the person who ran it.
 	signIn := p.lrMac("m2-max", "j416c", nil)
@@ -1302,6 +1325,30 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 		results.add(onChip, fmt.Sprintf("verified:%c", 'f'+i))
 	}
 	results.export("/api/v1/aurora.json")
+
+	// The pages of the public results, as their pages show a visitor, and
+	// who a visitor is to the lab.
+	for _, page := range []string{"/api/home", "/api/matrix", "/api/matrix?group=build", "/api/gaps", "/api/data", "/api/me"} {
+		results.export(page)
+	}
+	var features featuresPage
+	var models modelsPage
+	for page, into := range map[string]any{"/api/features": &features, "/api/models": &models} {
+		if err := json.Unmarshal([]byte(results.export(page)), into); err != nil {
+			t.Fatalf("GET %s: %v", page, err)
+		}
+	}
+	if len(features.Layers) == 0 || len(features.Layers[0].Features) == 0 || len(models.Models) == 0 {
+		t.Fatalf("the public results have no feature or model to open: %d layers, %d models", len(features.Layers), len(models.Models))
+	}
+	results.export("/api/features/" + features.Layers[0].Features[0].ID)
+	results.export("/api/models/" + models.Models[0].Board)
+	// A candidate set, in results of its own: the exports above keep theirs.
+	sets := newPublicLab(t, nil)
+	sets.h = kept.of(sets.h)
+	sets.add(onSet(goldenDoc(t, "m2-max-image2"), "edge-1"), "verified:a")
+	sets.export("/api/candidates")
+	sets.export("/api/candidates/edge-1")
 
 	kept.mu.Lock()
 	defer kept.mu.Unlock()
