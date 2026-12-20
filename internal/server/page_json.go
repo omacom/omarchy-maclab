@@ -85,5 +85,5 @@ func (s *Server) pageJSONRoutes() []route {
 	for _, p := range pagesAsJSON {
 		out = append(out, route{p.route, p.reach, s.pageAsJSON(p.page)})
 	}
-	return append(out, route{"POST /api/macs/{name}/window", macNamed, s.formAsJSON("POST /macs/{name}/window", macWindowBody{})})
+	return append(out, route{"POST /api/macs/{name}/window", maintainers, s.formAsJSON("POST /macs/{name}/window", macWindowBody{})})
 }

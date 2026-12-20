@@ -1180,7 +1180,7 @@ var webRoutes = []webRoute{
 	{route: "POST /api/my-macs/{name}/resume", area: inFleet, says: "End the Pause taken on the site.", gives: formDone{}},
 	{route: "POST /api/my-macs/{name}/limit", area: inFleet, says: "Limit one's own Mac to Qualification. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
 	{route: "POST /api/my-macs/{name}/remove-limit", area: inFleet, says: "End the Limit taken on the site.", gives: formDone{}},
-	{route: "POST /api/macs/{name}/window", area: inFleet, says: "An Admin's change of a Volunteer's Mac's Availability window, as the Mac's page makes it: device_id is the enrollment the page showed, and a Mac enrolled again since is not changed.", takes: macWindowBody{}, gives: formDone{}},
+	{route: "POST /api/macs/{name}/window", area: inFleet, says: "An Admin's change of a Volunteer's Mac's Availability window, as the Mac's page makes it: device_id is the enrollment the page showed, and a Mac enrolled again since is not changed.", takes: macWindowBody{}, gives: formDone{}, refuses: "Maintainer"},
 	{route: "POST /api/my-macs/{name}/window", area: inFleet, says: "Set one's own Mac's weekly Availability window: always, closed, or custom days and hours.", takes: availabilityBody{}, gives: formDone{}},
 	{route: "POST /api/my-macs/{name}/leave", area: inFleet, says: "One's own Mac leaves the lab. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
 	{route: "POST /api/my-macs/{name}/macos", area: inFleet, says: "Set up macOS on one's own Mac: the macOS runner's one-time line, shown once.", gives: macOSLine{}},

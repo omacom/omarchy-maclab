@@ -612,7 +612,7 @@ paths:
     post:
       tags: [fleet]
       summary: "An Admin's change of a Volunteer's Mac's Availability window, as the Mac's page makes it: device_id is the enrollment the page showed, and a Mac enrolled again since is not changed."
-      x-lab-viewers: ["External volunteer", "M team member", Maintainer, Admin]
+      x-lab-viewers: [Admin]
       x-lab-credential: "Web pass"
       parameters:
         - name: name

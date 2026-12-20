@@ -213,12 +213,17 @@ func reachLets(r reach, a access) bool {
 	panic(fmt.Sprintf("/api/me asks of a route whose reach it does not know: %d", r))
 }
 
-// opensMyMacs is whether My Macs opens for p: as its page, for who lends a
-// Mac, lent one, or has a Join command on its way to one.
+// opensMyMacs is whether My Macs opens for p, as its page decides: for who
+// lends a Mac now or lent one. It reads only, unlike building the page.
 func (s *Server) opensMyMacs(p *Person) bool {
 	if p == nil {
 		return false
 	}
-	mine, err := s.myMacsOf(*p)
-	return err == nil && !mine.empty()
+	for _, name := range s.macsLentBy(p.AccountID) {
+		if v := s.dev(name); v != nil && s.lends(v, *p) == nil {
+			return true
+		}
+	}
+	left, err := s.store.retiredMacsOf(p.AccountID, 1)
+	return err == nil && len(left) > 0
 }

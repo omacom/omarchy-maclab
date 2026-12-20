@@ -355,6 +355,8 @@ func answerKind(answer string) string {
 		return "not found"
 	case strings.HasPrefix(answer, "403"), strings.HasPrefix(answer, "409") && strings.Contains(answer, " is leased by "):
 		return "refused"
+	case strings.HasPrefix(answer, "5"):
+		return "failed"
 	}
 	return "let through"
 }
