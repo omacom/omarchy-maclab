@@ -103,7 +103,12 @@ type macFacts struct {
 }
 
 type macJobRow struct {
-	ID, What, By, State, StateClass, When string
+	ID         string `json:"id"`
+	What       string `json:"what"`
+	By         string `json:"by"`
+	State      string `json:"state"`
+	StateClass string `json:"state_class"`
+	When       string `json:"when"`
 }
 
 type liveFence struct {

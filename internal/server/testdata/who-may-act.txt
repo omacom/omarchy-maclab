@@ -831,16 +831,16 @@ the report of another person's job, published | a Volunteer's Mac | M team membe
 the report of another person's job, published | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this is for the M team and Maintainers
 the report of another person's job, published | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
 the report of another person's job, published | a Volunteer's Mac | the lab itself | any | -
-Done | a Lab-owned Mac | Admin | any | 409 job JOB is not waiting for a person
-Done | a Lab-owned Mac | Maintainer | any | 409 job JOB is not waiting for a person
-Done | a Lab-owned Mac | M team member | any | 403 @grace is an M team member; this needs a Maintainer
-Done | a Lab-owned Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this needs a Maintainer
+Done | a Lab-owned Mac | Admin | any | 404 no job JOB
+Done | a Lab-owned Mac | Maintainer | any | 404 no job JOB
+Done | a Lab-owned Mac | M team member | any | 404 no job JOB
+Done | a Lab-owned Mac | another Volunteer | any | 404 no job JOB
 Done | a Lab-owned Mac | the lab itself | any | -
-Done | a Volunteer's Mac | Admin | any | 409 job JOB is not waiting for a person
-Done | a Volunteer's Mac | Maintainer | any | 409 job JOB is not waiting for a person
-Done | a Volunteer's Mac | M team member | any | 403 @grace is an M team member; this needs a Maintainer
-Done | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this needs a Maintainer
-Done | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this needs a Maintainer
+Done | a Volunteer's Mac | Admin | any | 404 no job JOB
+Done | a Volunteer's Mac | Maintainer | any | 404 no job JOB
+Done | a Volunteer's Mac | M team member | any | 404 no job JOB
+Done | a Volunteer's Mac | the Mac's Volunteer | any | 404 no job JOB
+Done | a Volunteer's Mac | another Volunteer | any | 404 no job JOB
 Done | a Volunteer's Mac | the lab itself | any | -
 the report of a Compare, published | a Lab-owned Mac | Admin | any | 404 no Compare JOB
 the report of a Compare, published | a Lab-owned Mac | Maintainer | any | 404 no Compare JOB
@@ -1422,6 +1422,135 @@ a report of the Mac's, deleted on My Macs | a Volunteer's Mac | M team member | 
 a report of the Mac's, deleted on My Macs | a Volunteer's Mac | the Mac's Volunteer | any | 404 Not found · Omarchy Mac Lab
 a report of the Mac's, deleted on My Macs | a Volunteer's Mac | another Volunteer | any | 404 Not found · Omarchy Mac Lab
 a report of the Mac's, deleted on My Macs | a Volunteer's Mac | the lab itself | any | -
+a Pause, as JSON | a Lab-owned Mac | Admin | any | 404 Not found.
+a Pause, as JSON | a Lab-owned Mac | Maintainer | any | 404 Not found.
+a Pause, as JSON | a Lab-owned Mac | M team member | any | 404 Not found.
+a Pause, as JSON | a Lab-owned Mac | another Volunteer | any | 404 no device "MAC"
+a Pause, as JSON | a Lab-owned Mac | the lab itself | any | -
+a Pause, as JSON | a Volunteer's Mac | Admin | any | 404 Not found.
+a Pause, as JSON | a Volunteer's Mac | Maintainer | any | 404 Not found.
+a Pause, as JSON | a Volunteer's Mac | M team member | any | 404 Not found.
+a Pause, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 200
+a Pause, as JSON | a Volunteer's Mac | another Volunteer | any | 404 no device "MAC"
+a Pause, as JSON | a Volunteer's Mac | the lab itself | any | -
+the end of a Pause, as JSON | a Lab-owned Mac | Admin | any | 404 Not found.
+the end of a Pause, as JSON | a Lab-owned Mac | Maintainer | any | 404 Not found.
+the end of a Pause, as JSON | a Lab-owned Mac | M team member | any | 404 Not found.
+the end of a Pause, as JSON | a Lab-owned Mac | another Volunteer | any | 404 no device "MAC"
+the end of a Pause, as JSON | a Lab-owned Mac | the lab itself | any | -
+the end of a Pause, as JSON | a Volunteer's Mac | Admin | any | 404 Not found.
+the end of a Pause, as JSON | a Volunteer's Mac | Maintainer | any | 404 Not found.
+the end of a Pause, as JSON | a Volunteer's Mac | M team member | any | 404 Not found.
+the end of a Pause, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 409 No Pause taken on the site holds this Mac. The site undoes only what it took: what was set on the Mac is changed on the Mac.
+the end of a Pause, as JSON | a Volunteer's Mac | another Volunteer | any | 404 no device "MAC"
+the end of a Pause, as JSON | a Volunteer's Mac | the lab itself | any | -
+a Limit, as JSON | a Lab-owned Mac | Admin | any | 404 Not found.
+a Limit, as JSON | a Lab-owned Mac | Maintainer | any | 404 Not found.
+a Limit, as JSON | a Lab-owned Mac | M team member | any | 404 Not found.
+a Limit, as JSON | a Lab-owned Mac | another Volunteer | any | 404 no device "MAC"
+a Limit, as JSON | a Lab-owned Mac | the lab itself | any | -
+a Limit, as JSON | a Volunteer's Mac | Admin | any | 404 Not found.
+a Limit, as JSON | a Volunteer's Mac | Maintainer | any | 404 Not found.
+a Limit, as JSON | a Volunteer's Mac | M team member | any | 404 Not found.
+a Limit, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 200
+a Limit, as JSON | a Volunteer's Mac | another Volunteer | any | 404 no device "MAC"
+a Limit, as JSON | a Volunteer's Mac | the lab itself | any | -
+the end of a Limit, as JSON | a Lab-owned Mac | Admin | any | 404 Not found.
+the end of a Limit, as JSON | a Lab-owned Mac | Maintainer | any | 404 Not found.
+the end of a Limit, as JSON | a Lab-owned Mac | M team member | any | 404 Not found.
+the end of a Limit, as JSON | a Lab-owned Mac | another Volunteer | any | 404 no device "MAC"
+the end of a Limit, as JSON | a Lab-owned Mac | the lab itself | any | -
+the end of a Limit, as JSON | a Volunteer's Mac | Admin | any | 404 Not found.
+the end of a Limit, as JSON | a Volunteer's Mac | Maintainer | any | 404 Not found.
+the end of a Limit, as JSON | a Volunteer's Mac | M team member | any | 404 Not found.
+the end of a Limit, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 409 No Limit taken on the site holds this Mac. The site undoes only what it took: the Access level is raised on the Mac (sudo lab-agent access full).
+the end of a Limit, as JSON | a Volunteer's Mac | another Volunteer | any | 404 no device "MAC"
+the end of a Limit, as JSON | a Volunteer's Mac | the lab itself | any | -
+the Mac's Availability window on My Macs, as JSON | a Lab-owned Mac | Admin | any | 404 Not found.
+the Mac's Availability window on My Macs, as JSON | a Lab-owned Mac | Maintainer | any | 404 Not found.
+the Mac's Availability window on My Macs, as JSON | a Lab-owned Mac | M team member | any | 404 Not found.
+the Mac's Availability window on My Macs, as JSON | a Lab-owned Mac | another Volunteer | any | 404 no device "MAC"
+the Mac's Availability window on My Macs, as JSON | a Lab-owned Mac | the lab itself | any | -
+the Mac's Availability window on My Macs, as JSON | a Volunteer's Mac | Admin | any | 404 Not found.
+the Mac's Availability window on My Macs, as JSON | a Volunteer's Mac | Maintainer | any | 404 Not found.
+the Mac's Availability window on My Macs, as JSON | a Volunteer's Mac | M team member | any | 404 Not found.
+the Mac's Availability window on My Macs, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 200
+the Mac's Availability window on My Macs, as JSON | a Volunteer's Mac | another Volunteer | any | 404 no device "MAC"
+the Mac's Availability window on My Macs, as JSON | a Volunteer's Mac | the lab itself | any | -
+the Mac's macOS set-up, as JSON | a Lab-owned Mac | Admin | any | 404 Not found.
+the Mac's macOS set-up, as JSON | a Lab-owned Mac | Maintainer | any | 404 Not found.
+the Mac's macOS set-up, as JSON | a Lab-owned Mac | M team member | any | 404 Not found.
+the Mac's macOS set-up, as JSON | a Lab-owned Mac | another Volunteer | any | 404 no device "MAC"
+the Mac's macOS set-up, as JSON | a Lab-owned Mac | the lab itself | any | -
+the Mac's macOS set-up, as JSON | a Volunteer's Mac | Admin | any | 404 Not found.
+the Mac's macOS set-up, as JSON | a Volunteer's Mac | Maintainer | any | 404 Not found.
+the Mac's macOS set-up, as JSON | a Volunteer's Mac | M team member | any | 404 Not found.
+the Mac's macOS set-up, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 200
+the Mac's macOS set-up, as JSON | a Volunteer's Mac | another Volunteer | any | 404 no device "MAC"
+the Mac's macOS set-up, as JSON | a Volunteer's Mac | the lab itself | any | -
+the Mac leaving the lab, as JSON | a Lab-owned Mac | Admin | any | 404 Not found.
+the Mac leaving the lab, as JSON | a Lab-owned Mac | Maintainer | any | 404 Not found.
+the Mac leaving the lab, as JSON | a Lab-owned Mac | M team member | any | 404 Not found.
+the Mac leaving the lab, as JSON | a Lab-owned Mac | another Volunteer | any | 404 no device "MAC"
+the Mac leaving the lab, as JSON | a Lab-owned Mac | the lab itself | any | -
+the Mac leaving the lab, as JSON | a Volunteer's Mac | Admin | any | 404 Not found.
+the Mac leaving the lab, as JSON | a Volunteer's Mac | Maintainer | any | 404 Not found.
+the Mac leaving the lab, as JSON | a Volunteer's Mac | M team member | any | 404 Not found.
+the Mac leaving the lab, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 200
+the Mac leaving the lab, as JSON | a Volunteer's Mac | another Volunteer | any | 404 no device "MAC"
+the Mac leaving the lab, as JSON | a Volunteer's Mac | the lab itself | any | -
+a report of the Mac's, deleted on My Macs, as JSON | a Lab-owned Mac | Admin | any | 404 Not found.
+a report of the Mac's, deleted on My Macs, as JSON | a Lab-owned Mac | Maintainer | any | 404 Not found.
+a report of the Mac's, deleted on My Macs, as JSON | a Lab-owned Mac | M team member | any | 404 Not found.
+a report of the Mac's, deleted on My Macs, as JSON | a Lab-owned Mac | another Volunteer | any | 404 no device "MAC"
+a report of the Mac's, deleted on My Macs, as JSON | a Lab-owned Mac | the lab itself | any | -
+a report of the Mac's, deleted on My Macs, as JSON | a Volunteer's Mac | Admin | any | 404 Not found.
+a report of the Mac's, deleted on My Macs, as JSON | a Volunteer's Mac | Maintainer | any | 404 Not found.
+a report of the Mac's, deleted on My Macs, as JSON | a Volunteer's Mac | M team member | any | 404 Not found.
+a report of the Mac's, deleted on My Macs, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 404 Not found.
+a report of the Mac's, deleted on My Macs, as JSON | a Volunteer's Mac | another Volunteer | any | 404 no device "MAC"
+a report of the Mac's, deleted on My Macs, as JSON | a Volunteer's Mac | the lab itself | any | -
+My Macs, as JSON | a Lab-owned Mac | Admin | any | 200 without it
+My Macs, as JSON | a Lab-owned Mac | Maintainer | any | 200 without it
+My Macs, as JSON | a Lab-owned Mac | M team member | any | 200 without it
+My Macs, as JSON | a Lab-owned Mac | another Volunteer | any | 200 without it
+My Macs, as JSON | a Lab-owned Mac | the lab itself | any | -
+My Macs, as JSON | a Volunteer's Mac | Admin | any | 200 without it
+My Macs, as JSON | a Volunteer's Mac | Maintainer | any | 200 without it
+My Macs, as JSON | a Volunteer's Mac | M team member | any | 200 without it
+My Macs, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 200 with it
+My Macs, as JSON | a Volunteer's Mac | another Volunteer | any | 200 without it
+My Macs, as JSON | a Volunteer's Mac | the lab itself | any | -
+the Macs, as JSON | a Lab-owned Mac | Admin | any | 200 with it
+the Macs, as JSON | a Lab-owned Mac | Maintainer | any | 200 with it
+the Macs, as JSON | a Lab-owned Mac | M team member | any | 200 with it
+the Macs, as JSON | a Lab-owned Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
+the Macs, as JSON | a Lab-owned Mac | the lab itself | any | -
+the Macs, as JSON | a Volunteer's Mac | Admin | any | 200 with it
+the Macs, as JSON | a Volunteer's Mac | Maintainer | any | 200 with it
+the Macs, as JSON | a Volunteer's Mac | M team member | any | 200 with it
+the Macs, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this is for the M team and Maintainers
+the Macs, as JSON | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
+the Macs, as JSON | a Volunteer's Mac | the lab itself | any | -
+the end of another person's Lease on People, as JSON | a Lab-owned Mac | Admin | free | 409 @joshua holds no Lease on MAC.
+the end of another person's Lease on People, as JSON | a Lab-owned Mac | Admin | own Lease | 409 @joshua holds no Lease on MAC.
+the end of another person's Lease on People, as JSON | a Lab-owned Mac | Admin | another's Lease | 200
+the end of another person's Lease on People, as JSON | a Lab-owned Mac | Maintainer | free | 409 @joshua holds no Lease on MAC.
+the end of another person's Lease on People, as JSON | a Lab-owned Mac | Maintainer | own Lease | 409 @joshua holds no Lease on MAC.
+the end of another person's Lease on People, as JSON | a Lab-owned Mac | Maintainer | another's Lease | 200
+the end of another person's Lease on People, as JSON | a Lab-owned Mac | M team member | any | 403 @grace is an M team member; this needs a Maintainer
+the end of another person's Lease on People, as JSON | a Lab-owned Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this needs a Maintainer
+the end of another person's Lease on People, as JSON | a Lab-owned Mac | the lab itself | any | -
+the end of another person's Lease on People, as JSON | a Volunteer's Mac | Admin | free | 409 @joshua holds no Lease on MAC.
+the end of another person's Lease on People, as JSON | a Volunteer's Mac | Admin | own Lease | 409 @joshua holds no Lease on MAC.
+the end of another person's Lease on People, as JSON | a Volunteer's Mac | Admin | another's Lease | 200
+the end of another person's Lease on People, as JSON | a Volunteer's Mac | Maintainer | free | 409 @joshua holds no Lease on MAC.
+the end of another person's Lease on People, as JSON | a Volunteer's Mac | Maintainer | own Lease | 409 @joshua holds no Lease on MAC.
+the end of another person's Lease on People, as JSON | a Volunteer's Mac | Maintainer | another's Lease | 200
+the end of another person's Lease on People, as JSON | a Volunteer's Mac | M team member | any | 403 @grace is an M team member; this needs a Maintainer
+the end of another person's Lease on People, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this needs a Maintainer
+the end of another person's Lease on People, as JSON | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this needs a Maintainer
+the end of another person's Lease on People, as JSON | a Volunteer's Mac | the lab itself | any | -
 the fleet | a Lab-owned Mac | Admin | any | 200 with it
 the fleet | a Lab-owned Mac | Maintainer | any | 200 with it
 the fleet | a Lab-owned Mac | M team member | any | 200 with it

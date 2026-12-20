@@ -380,6 +380,17 @@ var macActs = map[string]actKind{
 	"POST /my-macs/{name}/macos":                  ownMacAct,
 	"POST /my-macs/{name}/leave":                  ownMacAct,
 	"POST /my-macs/{name}/reports/{id}/delete":    ownMacAct,
+
+	"POST /api/compares/{id}/done":                 doneAct,
+	"POST /api/people/{id}/leases/{mac}/end":       endLeaseAct,
+	"POST /api/my-macs/{name}/pause":               ownMacAct,
+	"POST /api/my-macs/{name}/resume":              ownMacAct,
+	"POST /api/my-macs/{name}/limit":               ownMacAct,
+	"POST /api/my-macs/{name}/remove-limit":        ownMacAct,
+	"POST /api/my-macs/{name}/window":              ownMacAct,
+	"POST /api/my-macs/{name}/macos":               ownMacAct,
+	"POST /api/my-macs/{name}/leave":               ownMacAct,
+	"POST /api/my-macs/{name}/reports/{id}/delete": ownMacAct,
 }
 
 // errLeased is the answer to what leaves a Mac under a Lease alone,

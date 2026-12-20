@@ -103,13 +103,18 @@ type personOpen struct {
 }
 
 type recordShownLine struct {
-	When, Line string
+	When string `json:"when"`
+	Line string `json:"line"`
 }
 
 // peopleRequest is a Request to lend waiting for a Maintainer.
 type peopleRequest struct {
-	AccountID                           int64
-	Handle, Model, Note, Contact, Asked string
+	AccountID int64  `json:"account_id"`
+	Handle    string `json:"handle"`
+	Model     string `json:"model"`
+	Note      string `json:"note"`
+	Contact   string `json:"contact"`
+	Asked     string `json:"asked"`
 }
 
 type peopleData struct {
@@ -142,12 +147,28 @@ func (s *Server) pPeople(w http.ResponseWriter, r *http.Request) {
 // showPeople renders People, with a refusal said at its top when there is
 // one.
 func (s *Server) showPeople(w http.ResponseWriter, r *http.Request, status int, refused string) {
+	if formRefused(w, r, status, refused) {
+		return
+	}
 	me := PersonOf(r)
 	q := r.URL.Query()
 	kind, open := q.Get("kind"), q.Get("open")
 	if r.Method == http.MethodPost {
 		kind, open = "", r.PathValue("id")
 	}
+	page, err := s.peopleOf(me, kind, open)
+	if err != nil {
+		s.log.Printf("People: %v", err)
+		httpErr(w, 500, "The lab couldn't read its people.")
+		return
+	}
+	page.Refused = refused
+	s.render(w, r, "people", web.Page{Title: "People", Nav: "people", Status: status, Data: page})
+}
+
+// peopleOf is People as me sees it: everyone of one kind, or all for "",
+// with the row of the account id open opened.
+func (s *Server) peopleOf(me *Person, kind, open string) (peopleData, error) {
 	s.expireJoinCommands()
 	people, err := s.store.knownPeople()
 	lines, lerr := s.store.recordLines(recordShown)
@@ -155,11 +176,9 @@ func (s *Server) showPeople(w http.ResponseWriter, r *http.Request, status int, 
 	waiting, werr := s.store.waitingRequests()
 	forgets, ferr := s.forgetRequestsFor(me)
 	if err = errors.Join(err, lerr, serr, werr, ferr); err != nil {
-		s.log.Printf("People: %v", err)
-		httpErr(w, 500, "The lab couldn't read its people.")
-		return
+		return peopleData{}, err
 	}
-	page := peopleData{Admin: me.Admin, Refused: refused, Record: shown(lines), Kind: kind, Forgets: forgets}
+	page := peopleData{Admin: me.Admin, Record: shown(lines), Kind: kind, Forgets: forgets}
 	for _, q := range waiting {
 		page.Requests = append(page.Requests, peopleRequest{AccountID: q.AccountID, Handle: q.Handle, Model: q.ModelName(), Note: q.Note, Contact: q.Contact, Asked: utcMinute(q.Asked)})
 	}
@@ -211,7 +230,7 @@ func (s *Server) showPeople(w http.ResponseWriter, r *http.Request, status int, 
 		}
 		page.Rows = append(page.Rows, row)
 	}
-	s.render(w, r, "people", web.Page{Title: "People", Nav: "people", Status: status, Data: page})
+	return page, nil
 }
 
 func (s *Server) openPerson(me *Person, k knownPerson, handles map[int64]string, leases int) *personOpen {
