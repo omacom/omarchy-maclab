@@ -517,7 +517,7 @@ func TestAProvingResetWaitingAtTheControllerIsNotSentOnceTheMacIsLeased(t *testi
 		}
 	}
 	time.Sleep(200 * time.Millisecond) // past labd's own look, at the controller's lock
-	if _, err := l.s.takeLease(v, Person{AccountID: 4242, Handle: "grace", MTeam: true}, "grace@laptop", 0); err != nil {
+	if _, err := l.s.takeLease(v, Person{AccountID: 4242, Handle: "grace", MTeam: true}, "grace@laptop", 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(1500 * time.Millisecond)
@@ -570,7 +570,7 @@ func TestAPromotionHoldsTheMacAndIsNotSentOnceItsLeaseEnded(t *testing.T) {
 	// Admin's, on the free Mac: grace takes no Lease while it is made.
 	var taken error
 	held.then = func(v *dev) {
-		_, taken = l.s.takeLease(v, Person{AccountID: 4242, Handle: "grace", MTeam: true}, "grace@laptop", 0)
+		_, taken = l.s.takeLease(v, Person{AccountID: 4242, Handle: "grace", MTeam: true}, "grace@laptop", 0, nil)
 	}
 	held.during(func() { r, body = promote(l.admin().Token) })
 	if !held.ran.Load() || r.StatusCode != http.StatusOK || v.snapshot().KnownGood != tKrel {

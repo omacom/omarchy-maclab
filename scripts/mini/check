@@ -43,7 +43,9 @@
 #   - SSH with keys only after Unlock, Remote Login and Screen Sharing on and
 #     answering on the wired address and the tailnet's;
 #   - Wi-Fi off, the three Software Update values, autorestart 1, sleep 0;
-#   - no secret in any process's arguments.
+#   - no secret in any process's arguments;
+#   - no cut of the web's sessions that labd lists left unacknowledged by
+#     the web for a day.
 #
 # Exits 1 when anything failed. Run it from the Deployed build or an unpacked
 # bundle, after the set-up. Needs only what macOS has.
@@ -54,7 +56,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 deploy="$(cd "$here/../.." && pwd)/deploy"
 
-usage() { sed -n '2,49p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,51p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 mode="${1:-all}"
 case "$mode" in
@@ -549,6 +551,27 @@ secrets() {
   fi
 }
 
+# web_cuts: the web applies and acknowledges each cut of its sessions that
+# labd lists. One left for a day is a web that does not ask labd for them.
+web_cuts() {
+  echo
+  echo "The web's cuts:"
+  if [[ ! -S $OPS_SOCKET ]]; then
+    note "labd has no ops socket here: the web's cuts were not asked after"
+    return
+  fi
+  ops_status GET /web-cuts
+  if [[ $OPS_STATUS == 404 ]]; then
+    note "the Deployed labd does not say whether the web acknowledges its cuts"
+  elif [[ $OPS_STATUS != 200 || ! $OPS_ANSWER =~ ^late\ ([0-9]+)$ ]]; then
+    bad "labd did not say whether the web acknowledges its cuts (status $OPS_STATUS on its ops socket)"
+  elif [[ ${BASH_REMATCH[1]} == 0 ]]; then
+    good "the web has acknowledged every cut of its sessions within a day"
+  else
+    bad "${BASH_REMATCH[1]} cuts of the web's sessions left unacknowledged for a day: the web does not apply labd's cuts (GET /api/web/cuts)"
+  fi
+}
+
 # What a Maintenance run asks after its restart.
 
 answers() { [[ "$(curl -fsS --max-time 5 -A lab-check "$@" 2>/dev/null)" == ok ]]; }
@@ -712,6 +735,7 @@ tailnet
 remote
 machine
 secrets
+web_cuts
 
 echo
 if (( FAILED )); then

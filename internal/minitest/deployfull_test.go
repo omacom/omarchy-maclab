@@ -25,7 +25,9 @@ type ops struct {
 	// stays. None is a labd with nothing running.
 	drain []string
 	parts string
-	lines []string
+	// webCuts is what GET /web-cuts answers.
+	webCuts string
+	lines   []string
 	// old is a labd from before the drain: it has the lines only.
 	old bool
 	// drainStatus, when set, is the status POST /drain answers with. Parts
@@ -53,7 +55,7 @@ func (o *ops) set(f func(*ops)) {
 
 func (m *mini) ops() *ops {
 	m.t.Helper()
-	o := &ops{parts: "builder none\ncontroller none\n"}
+	o := &ops{parts: "builder none\ncontroller none\n", webCuts: "late 0\n"}
 	for _, d := range []string{"var/lab/run", "var/lab/log", "var/lab/data"} {
 		if err := os.MkdirAll(m.path(d), 0o700); err != nil {
 			m.t.Fatal(err)
@@ -113,6 +115,12 @@ func (m *mini) ops() *ops {
 				return
 			}
 			cutShort(w, o.parts)
+		case "GET /web-cuts":
+			if o.old {
+				http.NotFound(w, r)
+				return
+			}
+			io.WriteString(w, o.webCuts)
 		default:
 			http.NotFound(w, r)
 		}
