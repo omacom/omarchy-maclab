@@ -168,7 +168,7 @@ func TestALabSignInApprovalIsRefusedOnceTheSignInNoLongerCounts(t *testing.T) {
 	if w := ravi.form(fmt.Sprintf("/me/tokens/%d/revoke", l.tokenID(maintainerID, "laptop")), "sure", "yes"); w.Code != http.StatusSeeOther {
 		t.Fatalf("revoke: %d %s", w.Code, w.Body)
 	}
-	if code, _, body := approveSignIn(l, key, maintainerID, ticket.ID); code != http.StatusConflict || !strings.Contains(body, "revoked") {
+	if code, _, body := approveSignIn(l, key, maintainerID, ticket.ID); code != http.StatusConflict || !strings.Contains(body, "the Lab token that asked was revoked while its request was on the way, and what it sent was not done. Nothing was changed.") {
 		t.Errorf("a sign-in whose Lab token was revoked: %d %s", code, body)
 	}
 	if len(mac.commands()) != 0 {
@@ -177,7 +177,7 @@ func TestALabSignInApprovalIsRefusedOnceTheSignInNoLongerCounts(t *testing.T) {
 
 	ticket = grace.mustStartSignIn("vol-air", false)
 	ravi.did("/people/mark", "handle", "grace", "as", "m-team")
-	if code, _, body := approveSignIn(l, key, graceID, ticket.ID); code != http.StatusConflict || !strings.Contains(body, "@grace's role in the lab changed") {
+	if code, _, body := approveSignIn(l, key, graceID, ticket.ID); code != http.StatusConflict || !strings.Contains(body, "@grace's role in the lab changed while the request was on the way, and what it sent was not done. Nothing was changed.") {
 		t.Errorf("a sign-in whose person's role changed: %d %s", code, body)
 	}
 	if len(lentMac.commands()) != 0 {
