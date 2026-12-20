@@ -12,6 +12,7 @@ import ModelsPage from "@/app/(lab)/results/models/page";
 import MatrixPage from "@/app/(lab)/results/page";
 import ReportPage from "@/app/(lab)/results/reports/[id]/page";
 import ReportsPage from "@/app/(lab)/results/reports/page";
+import OldReportLink from "@/app/(lab)/reports/[id]/page";
 import { playedActs } from "@/lib/results/played";
 import { type Ask, notFound, render, shown, violations } from "./render";
 
@@ -120,6 +121,12 @@ describe("who sees what", () => {
     for (const as of ["", "signed-out", "m-team"]) await notFound(ReportPage, { params: { id: "Hd5sP8gQ2uJx" }, search: as ? { as } : {} });
     const { text } = await render(ReportPage, { params: { id: "Hd5sP8gQ2uJx" }, search: { as: "maintainer" } });
     expect(text).toContain("hidden by a Maintainer");
+  });
+
+  test("an old report link opens the report at its new address, where labd decides who sees it", async () => {
+    await expect(OldReportLink({ params: Promise.resolve({ id: "Hd5sP8gQ2uJx" }) } as never)).rejects.toMatchObject({
+      digest: expect.stringMatching(/^NEXT_REDIRECT;replace;\/results\/reports\/Hd5sP8gQ2uJx;308;/),
+    });
   });
 
   test("a report nobody has is not found", async () => {
