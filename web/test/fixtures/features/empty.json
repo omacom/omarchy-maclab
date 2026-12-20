@@ -1,0 +1,192 @@
+{
+  "Version": 19,
+  "Bar": {
+    "Action": "/features",
+    "Hidden": null,
+    "Selects": [
+      {
+        "Key": "model",
+        "Label": "Mac",
+        "Options": [
+          {
+            "Value": "j314s",
+            "Words": "MacBook Pro (14-inch, M1 Pro, 2021)",
+            "Selected": false
+          },
+          {
+            "Value": "j416c",
+            "Words": "MacBook Pro (16-inch, M2 Max, 2023)",
+            "Selected": false
+          },
+          {
+            "Value": "j313",
+            "Words": "MacBook Air (M1, 2020)",
+            "Selected": false
+          }
+        ]
+      },
+      {
+        "Key": "stack",
+        "Label": "stack",
+        "Options": [
+          {
+            "Value": "converged",
+            "Words": "converged",
+            "Selected": false
+          }
+        ]
+      },
+      {
+        "Key": "release",
+        "Label": "release",
+        "Options": [
+          {
+            "Value": "4.0.2",
+            "Words": "4.0.2",
+            "Selected": false
+          },
+          {
+            "Value": "4.0.1",
+            "Words": "4.0.1",
+            "Selected": false
+          }
+        ]
+      }
+    ],
+    "Dates": [
+      {
+        "Name": "from",
+        "Value": ""
+      },
+      {
+        "Name": "to",
+        "Value": ""
+      }
+    ],
+    "HasCheck": true,
+    "Confirmed": false,
+    "Count": 0,
+    "CountWords": "0 runs",
+    "Verb": "match",
+    "Chips": null,
+    "Clear": "",
+    "Exports": [
+      {
+        "Name": "checks.csv",
+        "Href": "/api/v1/checks.csv"
+      }
+    ],
+    "NoneMatches": true
+  },
+  "NoneMatches": true,
+  "Layers": [
+    {
+      "Layer": "asahi",
+      "Title": "Asahi hardware",
+      "Features": [
+        {
+          "ID": "gpu",
+          "Name": "GPU",
+          "Href": "/features/gpu",
+          "Checks": "graphics.gpu",
+          "Results": null
+        },
+        {
+          "ID": "dcp",
+          "Name": "Display coprocessor (DCP)",
+          "Href": "/features/dcp",
+          "Checks": "display.dcp",
+          "Results": null
+        },
+        {
+          "ID": "suspend-sleep",
+          "Name": "Suspend and sleep",
+          "Href": "/features/suspend-sleep",
+          "Checks": "–",
+          "Results": null
+        }
+      ]
+    },
+    {
+      "Layer": "aurora",
+      "Title": "Aurora additions",
+      "Features": [
+        {
+          "ID": "usb4-displays",
+          "Name": "External displays over USB-C (DP alt mode and USB4)",
+          "Href": "/features/usb4-displays",
+          "Checks": "–",
+          "Results": null
+        },
+        {
+          "ID": "vrr",
+          "Name": "Variable refresh rate (ProMotion)",
+          "Href": "/features/vrr",
+          "Checks": "–",
+          "Results": null
+        }
+      ]
+    },
+    {
+      "Layer": "omarchy",
+      "Title": "Omarchy integration",
+      "Features": [
+        {
+          "ID": "notch-bar",
+          "Name": "Bar clear of the notch",
+          "Href": "/features/notch-bar",
+          "Checks": "–",
+          "Results": null
+        },
+        {
+          "ID": "disk-encryption",
+          "Name": "Disk encryption",
+          "Href": "/features/disk-encryption",
+          "Checks": "–",
+          "Results": null
+        }
+      ]
+    }
+  ],
+  "Legend": {
+    "States": [
+      {
+        "State": "works",
+        "Glyph": "✓",
+        "Words": "works"
+      },
+      {
+        "State": "partial",
+        "Glyph": "~",
+        "Words": "partial"
+      },
+      {
+        "State": "regression",
+        "Glyph": "✗",
+        "Words": "regression"
+      },
+      {
+        "State": "fails",
+        "Glyph": "!",
+        "Words": "doesn't work"
+      },
+      {
+        "State": "missing",
+        "Glyph": "·",
+        "Words": "expected missing"
+      },
+      {
+        "State": "unknown",
+        "Glyph": "?",
+        "Words": "unknown hardware"
+      },
+      {
+        "State": "not-tested",
+        "Glyph": " ",
+        "Words": "not tested"
+      }
+    ],
+    "Works": "✓",
+    "Agreement": 2
+  }
+}

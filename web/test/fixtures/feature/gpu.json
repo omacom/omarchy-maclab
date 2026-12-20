@@ -1,0 +1,318 @@
+{
+  "ID": "gpu",
+  "Name": "GPU",
+  "Layer": "asahi",
+  "LayerWords": "Asahi hardware",
+  "BuildsOn": "",
+  "BuildsOnHref": "",
+  "Note": "The GPU, driven by the Asahi driver in Mesa.",
+  "Bar": {
+    "Action": "/features/gpu",
+    "Hidden": null,
+    "Selects": [
+      {
+        "Key": "model",
+        "Label": "Mac",
+        "Options": [
+          {
+            "Value": "j314s",
+            "Words": "MacBook Pro (14-inch, M1 Pro, 2021)",
+            "Selected": false
+          },
+          {
+            "Value": "j416c",
+            "Words": "MacBook Pro (16-inch, M2 Max, 2023)",
+            "Selected": false
+          },
+          {
+            "Value": "j313",
+            "Words": "MacBook Air (M1, 2020)",
+            "Selected": false
+          }
+        ]
+      },
+      {
+        "Key": "stack",
+        "Label": "stack",
+        "Options": [
+          {
+            "Value": "converged",
+            "Words": "converged",
+            "Selected": false
+          }
+        ]
+      },
+      {
+        "Key": "release",
+        "Label": "release",
+        "Options": [
+          {
+            "Value": "4.0.2",
+            "Words": "4.0.2",
+            "Selected": false
+          },
+          {
+            "Value": "4.0.1",
+            "Words": "4.0.1",
+            "Selected": false
+          }
+        ]
+      }
+    ],
+    "Dates": [
+      {
+        "Name": "from",
+        "Value": ""
+      },
+      {
+        "Name": "to",
+        "Value": ""
+      }
+    ],
+    "HasCheck": true,
+    "Confirmed": false,
+    "Count": 7,
+    "CountWords": "7 runs",
+    "Verb": "match",
+    "Chips": null,
+    "Clear": "",
+    "Exports": [
+      {
+        "Name": "checks.csv",
+        "Href": "/api/v1/checks.csv"
+      }
+    ],
+    "NoneMatches": false
+  },
+  "Any": false,
+  "Results": [
+    {
+      "Board": "j314s",
+      "Stack": "converged",
+      "StackWords": "converged",
+      "Name": "MacBook Pro (14-inch, M1 Pro, 2021)",
+      "Href": "/models/j314s",
+      "HistoryID": "gpu-j314s-converged",
+      "Cell": {
+        "Class": "cell cell-works cell-tester",
+        "Title": "1 works · verified · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+        "Feature": "gpu",
+        "State": "works",
+        "Verified": "tester",
+        "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+        "TestedAt": "2026-12-18T09:12:00Z",
+        "Link": "/reports/q4Xh2LmA9pRt",
+        "Glyph": "✓",
+        "Tip": {
+          "State": "works",
+          "Swatch": "cell-works cell-tester",
+          "Glyph": "✓",
+          "Meaning": "Works",
+          "Confidence": "Solid: Verified runs from 1 machine.",
+          "Heading": "GPU",
+          "Lines": [
+            "MacBook Pro (14-inch, M1 Pro, 2021) · converged",
+            "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+            "Macs: @ada (validated)"
+          ]
+        }
+      },
+      "Words": "1 works · verified",
+      "Day": "2026-12-18",
+      "DayHref": "/reports/q4Xh2LmA9pRt",
+      "DayTitle": "the latest run that tested it",
+      "Builds": [
+        {
+          "Board": "j314s",
+          "Stack": "converged",
+          "BuildID": "b2c4e0",
+          "Version": "4.0.2",
+          "Build": "b2c4e0",
+          "Cell": {
+            "Class": "cell cell-works cell-tester",
+            "Title": "1 works · verified · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+            "Feature": "gpu",
+            "State": "works",
+            "Verified": "tester",
+            "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+            "TestedAt": "2026-12-18T09:12:00Z",
+            "Link": "/reports/q4Xh2LmA9pRt",
+            "Glyph": "✓",
+            "Tip": {
+              "State": "works",
+              "Swatch": "cell-works cell-tester",
+              "Glyph": "✓",
+              "Meaning": "Works",
+              "Confidence": "Solid: Verified runs from 1 machine.",
+              "Heading": "GPU",
+              "Lines": [
+                "MacBook Pro (14-inch, M1 Pro, 2021) · converged",
+                "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+                "Macs: @ada (validated)"
+              ]
+            }
+          },
+          "Words": "1 works · verified",
+          "Day": "2026-12-18",
+          "Href": "/reports/q4Xh2LmA9pRt"
+        }
+      ]
+    },
+    {
+      "Board": "j313",
+      "Stack": "converged",
+      "StackWords": "converged",
+      "Name": "MacBook Air (M1, 2020)",
+      "Href": "/models/j313",
+      "HistoryID": "gpu-j313-converged",
+      "Cell": {
+        "Class": "cell cell-unconfirmed cell-hint-works",
+        "Title": "1 works · unconfirmed · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+        "Feature": "gpu",
+        "State": "unconfirmed",
+        "Verified": "",
+        "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+        "TestedAt": "2026-12-18T09:12:00Z",
+        "Link": "/reports/Wc9jF1kT7oBs",
+        "Glyph": "✓",
+        "Tip": {
+          "State": "works",
+          "Swatch": "cell-unconfirmed cell-hint-works",
+          "Glyph": "✓",
+          "Meaning": "Works",
+          "Confidence": "Outlined: unconfirmed. Only 1 machine has reported this; it fills in once 2 machines agree or a Verified run confirms.",
+          "Heading": "GPU",
+          "Lines": [
+            "MacBook Air (M1, 2020) · converged",
+            "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+            "Macs: @ada (validated)"
+          ]
+        }
+      },
+      "Words": "1 works · unconfirmed",
+      "Day": "2026-12-18",
+      "DayHref": "/reports/Wc9jF1kT7oBs",
+      "DayTitle": "the latest run that tested it",
+      "Builds": [
+        {
+          "Board": "j313",
+          "Stack": "converged",
+          "BuildID": "b2c4e0",
+          "Version": "4.0.2",
+          "Build": "b2c4e0",
+          "Cell": {
+            "Class": "cell cell-unconfirmed cell-hint-works",
+            "Title": "1 works · unconfirmed · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+            "Feature": "gpu",
+            "State": "unconfirmed",
+            "Verified": "",
+            "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+            "TestedAt": "2026-12-18T09:12:00Z",
+            "Link": "/reports/Wc9jF1kT7oBs",
+            "Glyph": "✓",
+            "Tip": {
+              "State": "works",
+              "Swatch": "cell-unconfirmed cell-hint-works",
+              "Glyph": "✓",
+              "Meaning": "Works",
+              "Confidence": "Outlined: unconfirmed. Only 1 machine has reported this; it fills in once 2 machines agree or a Verified run confirms.",
+              "Heading": "GPU",
+              "Lines": [
+                "MacBook Air (M1, 2020) · converged",
+                "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+                "Macs: @ada (validated)"
+              ]
+            }
+          },
+          "Words": "1 works · unconfirmed",
+          "Day": "2026-12-18",
+          "Href": "/reports/Wc9jF1kT7oBs"
+        }
+      ]
+    }
+  ],
+  "Legend": {
+    "States": [
+      {
+        "State": "works",
+        "Glyph": "✓",
+        "Words": "works"
+      },
+      {
+        "State": "partial",
+        "Glyph": "~",
+        "Words": "partial"
+      },
+      {
+        "State": "regression",
+        "Glyph": "✗",
+        "Words": "regression"
+      },
+      {
+        "State": "fails",
+        "Glyph": "!",
+        "Words": "doesn't work"
+      },
+      {
+        "State": "missing",
+        "Glyph": "·",
+        "Words": "expected missing"
+      },
+      {
+        "State": "unknown",
+        "Glyph": "?",
+        "Words": "unknown hardware"
+      },
+      {
+        "State": "not-tested",
+        "Glyph": " ",
+        "Words": "not tested"
+      }
+    ],
+    "Works": "✓",
+    "Agreement": 2
+  },
+  "Checks": [
+    "graphics.gpu",
+    "graphics.vulkan"
+  ],
+  "Chips": [
+    {
+      "Key": "m1",
+      "Name": "M1",
+      "Expected": [
+        {
+          "Class": "expected expected-yes",
+          "Words": "linux-asahi"
+        },
+        {
+          "Class": "expected expected-yes",
+          "Words": "supported 7.1.12"
+        },
+        {
+          "Class": "expected",
+          "Words": "–"
+        }
+      ]
+    },
+    {
+      "Key": "m1-pro-max-ultra",
+      "Name": "M1 Pro/Max/Ultra",
+      "Expected": [
+        {
+          "Class": "expected expected-yes",
+          "Words": "linux-asahi"
+        },
+        {
+          "Class": "expected expected-yes",
+          "Words": "supported 7.1.12"
+        },
+        {
+          "Class": "expected",
+          "Words": "–"
+        }
+      ]
+    }
+  ],
+  "PerBoard": ""
+}
