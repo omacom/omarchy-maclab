@@ -1215,31 +1215,11 @@ func (s *Server) promotion(ctx context.Context, by Person, release string, req p
 	if err := s.may(who, v, toPromote); err != nil {
 		return nil, err
 	}
-	v.mu.Lock()
-	err = s.fenceLocked(v, who.Person, fencePromote, nil)
-	if err == nil && v.promoting {
-		err = refuse(409, "a Promotion of %s is under way", d.Name)
-	}
-	if err == nil {
-		v.promoting = true
-	}
-	v.mu.Unlock()
+	still, done, err := s.holdForPromotion(who, v)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		v.mu.Lock()
-		v.promoting = false
-		v.bump()
-		v.mu.Unlock()
-	}()
-	// And a last time as the Mac is handed the known-good to record.
-	still := func() error {
-		if err := s.fenceLocked(v, who.Person, fencePromote, nil); err != nil {
-			return errNotSent{refuse(409, "%v, so the Promotion was not sent to %s", err, d.Name)}
-		}
-		return nil
-	}
+	defer done()
 	line, err := s.promote(ctx, v, release, j, by.Handle, ledger, map[string][]byte{s.omtBaselinePath(req.Device): ob, s.baselinePath(req.Device): dm}, still)
 	if errors.As(err, new(errNotSent)) {
 		return nil, refuse(409, "%v", err)

@@ -813,6 +813,35 @@ func (s *Server) watchedWithoutALease(who actor, mac string) {
 	}
 }
 
+// holdForPromotion asks the Lease for who's Promotion of v once more and,
+// let, holds the Mac for it until release: no Lease is taken on it and no
+// job given it meanwhile. still asks again, under v.mu, as the Mac is handed
+// the known-good to record.
+func (s *Server) holdForPromotion(who actor, v *dev) (still func() error, release func(), err error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if err := s.fenceLocked(v, who.Person, fencePromote, nil); err != nil {
+		return nil, nil, err
+	}
+	if v.promoting {
+		return nil, nil, refuse(409, "a Promotion of %s is under way", v.d.Name)
+	}
+	v.promoting = true
+	still = func() error {
+		if err := s.fenceLocked(v, who.Person, fencePromote, nil); err != nil {
+			return errNotSent{refuse(409, "%v, so the Promotion was not sent to %s", err, v.d.Name)}
+		}
+		return nil
+	}
+	release = func() {
+		v.mu.Lock()
+		v.promoting = false
+		v.bump()
+		v.mu.Unlock()
+	}
+	return still, release, nil
+}
+
 // asItsVolunteerLocked is who as Scope has them watch v: an M team member
 // who lends it, without their own Lease on it, as its Volunteer, in its
 // Availability window and while something holds it, as any Volunteer.
