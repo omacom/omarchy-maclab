@@ -50,11 +50,16 @@ func leaser(r *http.Request) Person {
 func (s *Server) teamUp(h http.HandlerFunc) http.HandlerFunc {
 	const need = "this is for the M team and Maintainers"
 	return func(w http.ResponseWriter, r *http.Request) {
-		switch a, who := s.access(r); a {
-		case adminAccess:
-			s.asMaintainer(w, r, who, h)
-		case teamAccess:
-			s.asSignedIn(w, r, teamKey{}, h)
+		a, who := s.access(r)
+		if team.admits(a) {
+			if a == adminAccess {
+				s.asMaintainer(w, r, who, h)
+			} else {
+				s.asSignedIn(w, r, teamKey{}, h)
+			}
+			return
+		}
+		switch a {
 		case ownAccess:
 			httpErr(w, 403, "@%s lends a Mac and sees their own Macs; %s", who, need)
 		case signedInAccess:

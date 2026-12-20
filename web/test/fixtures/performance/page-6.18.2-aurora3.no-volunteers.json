@@ -1,0 +1,513 @@
+{
+  "Picker": {
+    "Action": "/performance",
+    "Sets": [
+      {
+        "Value": "bench-4",
+        "Label": "bench-4 (current)",
+        "Selected": true
+      },
+      {
+        "Value": "bench-3",
+        "Label": "bench-3",
+        "Selected": false
+      },
+      {
+        "Value": "bench-2",
+        "Label": "bench-2",
+        "Selected": false
+      },
+      {
+        "Value": "bench-1",
+        "Label": "bench-1",
+        "Selected": false
+      }
+    ],
+    "Releases": [
+      {
+        "Value": "6.18.4-aurora7",
+        "Label": "6.18.4-aurora7 · no verdict yet",
+        "Selected": false
+      },
+      {
+        "Value": "6.18.3-aurora4",
+        "Label": "6.18.3-aurora4 · newest qualified",
+        "Selected": false
+      },
+      {
+        "Value": "6.18.2-aurora3",
+        "Label": "6.18.2-aurora3 · qualified",
+        "Selected": true
+      },
+      {
+        "Value": "6.18.1-aurora2",
+        "Label": "6.18.1-aurora2 · qualified",
+        "Selected": false
+      }
+    ],
+    "Volunteers": false,
+    "Older": false
+  },
+  "Release": {
+    "key": "6.18.2-aurora3",
+    "kernel": "6.18.2-aurora3",
+    "verdict": "qualified",
+    "position": 2
+  },
+  "Categories": [
+    "CPU",
+    "GPU",
+    "Storage",
+    "Memory",
+    "Web",
+    "Video",
+    "AI",
+    "Power"
+  ],
+  "Gaps": [
+    {
+      "Category": "AI",
+      "Name": "llama.cpp prompt, GPU",
+      "Where": "MacBook Pro (14-inch, M3 Pro, Nov 2023) · 12 CPU · 18 GPU",
+      "WhereHref": "/performance/j514s/12c-18g?release=6.18.2-aurora3&volunteers=false",
+      "API": "API differs: Vulkan, Metal",
+      "Of": "of macOS 26.2",
+      "Figure": {
+        "Has": true,
+        "Text": "25%",
+        "Colour": "red",
+        "Width": "24.9",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    },
+    {
+      "Category": "AI",
+      "Name": "llama.cpp generation, GPU",
+      "Where": "MacBook Pro (14-inch, M3 Pro, Nov 2023) · 12 CPU · 18 GPU",
+      "WhereHref": "/performance/j514s/12c-18g?release=6.18.2-aurora3&volunteers=false",
+      "API": "API differs: Vulkan, Metal",
+      "Of": "of macOS 26.2",
+      "Figure": {
+        "Has": true,
+        "Text": "30%",
+        "Colour": "red",
+        "Width": "30.1",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    },
+    {
+      "Category": "AI",
+      "Name": "llama.cpp generation, CPU",
+      "Where": "MacBook Pro (14-inch, M3 Pro, Nov 2023) · 12 CPU · 18 GPU",
+      "WhereHref": "/performance/j514s/12c-18g?release=6.18.2-aurora3&volunteers=false",
+      "API": "",
+      "Of": "of macOS 26.2",
+      "Figure": {
+        "Has": true,
+        "Text": "36%",
+        "Colour": "red",
+        "Width": "35.7",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    },
+    {
+      "Category": "AI",
+      "Name": "MLX fp16 matmul",
+      "Where": "MacBook Pro (14-inch, M3 Pro, Nov 2023) · 12 CPU · 18 GPU",
+      "WhereHref": "/performance/j514s/12c-18g?release=6.18.2-aurora3&volunteers=false",
+      "API": "API differs: Vulkan (omarchy-mlx), Metal",
+      "Of": "of macOS 26.2",
+      "Figure": {
+        "Has": true,
+        "Text": "37%",
+        "Colour": "red",
+        "Width": "36.8",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    },
+    {
+      "Category": "Video",
+      "Name": "H.264 1080p hardware decode",
+      "Where": "MacBook Pro (14-inch, M3 Pro, Nov 2023) · 12 CPU · 18 GPU",
+      "WhereHref": "/performance/j514s/12c-18g?release=6.18.2-aurora3&volunteers=false",
+      "API": "API differs: VA-API (V4L2 request), VideoToolbox",
+      "Of": "of macOS 26.2",
+      "Figure": {
+        "Has": true,
+        "Text": "40%",
+        "Colour": "red",
+        "Width": "39.6",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    }
+  ],
+  "MoreGaps": 57,
+  "Families": [
+    {
+      "Name": "M1",
+      "Count": "2 Configurations · 0 with runs",
+      "Open": false,
+      "Median": {
+        "Has": false,
+        "Text": "–",
+        "Colour": "none",
+        "Width": "0",
+        "Trend": ""
+      },
+      "Rows": [
+        {
+          "Name": "MacBook Pro (13-inch, M1, 2020)",
+          "Board": "j293",
+          "Cores": "8 CPU · 8 GPU",
+          "Href": "/performance/j293/8c-8g?release=6.18.2-aurora3&volunteers=false",
+          "Kinds": "1 Lab-owned",
+          "SSD": "512 GB",
+          "MacOS": "",
+          "Of": "",
+          "VolunteerOnly": false,
+          "Measured": false,
+          "Overall": {
+            "Has": false,
+            "Text": "–",
+            "Colour": "none",
+            "Width": "0",
+            "Trend": ""
+          },
+          "Categories": null,
+          "Waiting": "Its Macs wait for their macOS result.",
+          "LendHref": "",
+          "Lend": ""
+        },
+        {
+          "Name": "Mac mini (M1, 2020)",
+          "Board": "j274",
+          "Cores": "8 CPU · 8 GPU",
+          "Href": "",
+          "Kinds": "none",
+          "SSD": "",
+          "MacOS": "",
+          "Of": "",
+          "VolunteerOnly": false,
+          "Measured": false,
+          "Overall": {
+            "Has": false,
+            "Text": "–",
+            "Colour": "none",
+            "Width": "0",
+            "Trend": ""
+          },
+          "Categories": null,
+          "Waiting": "No runs yet.",
+          "LendHref": "/lend",
+          "Lend": "Lend a Mac of this model"
+        }
+      ]
+    },
+    {
+      "Name": "M1 Pro/Max/Ultra",
+      "Count": "1 Configuration · 1 with runs",
+      "Open": true,
+      "Median": {
+        "Has": true,
+        "Text": "82%",
+        "Colour": "orange",
+        "Width": "82.4",
+        "Trend": ""
+      },
+      "Rows": [
+        {
+          "Name": "MacBook Pro (14-inch, M1 Pro, 2021)",
+          "Board": "j314s",
+          "Cores": "10 CPU · 16 GPU",
+          "Href": "/performance/j314s/10c-16g?release=6.18.2-aurora3&volunteers=false",
+          "Kinds": "1 Lab-owned",
+          "SSD": "1 TB",
+          "MacOS": "26.2",
+          "Of": "of macOS 26.2",
+          "VolunteerOnly": false,
+          "Measured": true,
+          "Overall": {
+            "Has": true,
+            "Text": "82%",
+            "Colour": "orange",
+            "Width": "82.4",
+            "Trend": ""
+          },
+          "Categories": [
+            {
+              "Has": true,
+              "Text": "106%",
+              "Colour": "green",
+              "Width": "105.5",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "75%",
+              "Colour": "orange",
+              "Width": "75.3",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "91%",
+              "Colour": "yellow",
+              "Width": "91.0",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "99%",
+              "Colour": "grey",
+              "Width": "99.4",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "91%",
+              "Colour": "yellow",
+              "Width": "90.7",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "72%",
+              "Colour": "orange",
+              "Width": "71.9",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "55%",
+              "Colour": "red",
+              "Width": "55.1",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "70%",
+              "Colour": "orange",
+              "Width": "70.2",
+              "Trend": ""
+            }
+          ],
+          "Waiting": "",
+          "LendHref": "",
+          "Lend": ""
+        }
+      ]
+    },
+    {
+      "Name": "M2",
+      "Count": "1 Configuration · 1 with runs",
+      "Open": true,
+      "Median": {
+        "Has": true,
+        "Text": "78%",
+        "Colour": "orange",
+        "Width": "78.4",
+        "Trend": ""
+      },
+      "Rows": []
+    },
+    {
+      "Name": "M2 Pro/Max/Ultra",
+      "Count": "1 Configuration · 1 with runs",
+      "Open": true,
+      "Median": {
+        "Has": true,
+        "Text": "76%",
+        "Colour": "orange",
+        "Width": "75.9",
+        "Trend": ""
+      },
+      "Rows": [
+        {
+          "Name": "MacBook Pro (14-inch, M2 Max, 2023)",
+          "Board": "j414c",
+          "Cores": "12 CPU · 38 GPU",
+          "Href": "/performance/j414c/12c-38g?release=6.18.2-aurora3&volunteers=false",
+          "Kinds": "1 Lab-owned",
+          "SSD": "2 TB",
+          "MacOS": "26.2",
+          "Of": "of macOS 26.2",
+          "VolunteerOnly": false,
+          "Measured": true,
+          "Overall": {
+            "Has": true,
+            "Text": "76%",
+            "Colour": "orange",
+            "Width": "75.9",
+            "Trend": ""
+          },
+          "Categories": [
+            {
+              "Has": true,
+              "Text": "95%",
+              "Colour": "grey",
+              "Width": "95.2",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "75%",
+              "Colour": "orange",
+              "Width": "74.8",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "90%",
+              "Colour": "yellow",
+              "Width": "90.0",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "90%",
+              "Colour": "yellow",
+              "Width": "90.4",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "81%",
+              "Colour": "orange",
+              "Width": "81.2",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "60%",
+              "Colour": "orange",
+              "Width": "60.3",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "51%",
+              "Colour": "red",
+              "Width": "50.7",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "65%",
+              "Colour": "orange",
+              "Width": "64.6",
+              "Trend": ""
+            }
+          ],
+          "Waiting": "",
+          "LendHref": "",
+          "Lend": ""
+        }
+      ]
+    },
+    {
+      "Name": "M3 Pro",
+      "Count": "1 Configuration · 1 with runs",
+      "Open": true,
+      "Median": {
+        "Has": true,
+        "Text": "56%",
+        "Colour": "red",
+        "Width": "55.6",
+        "Trend": ""
+      },
+      "Rows": [
+        {
+          "Name": "MacBook Pro (14-inch, M3 Pro, Nov 2023)",
+          "Board": "j514s",
+          "Cores": "12 CPU · 18 GPU",
+          "Href": "/performance/j514s/12c-18g?release=6.18.2-aurora3&volunteers=false",
+          "Kinds": "1 Lab-owned",
+          "SSD": "1 TB",
+          "MacOS": "26.2",
+          "Of": "of macOS 26.2",
+          "VolunteerOnly": false,
+          "Measured": true,
+          "Overall": {
+            "Has": true,
+            "Text": "56%",
+            "Colour": "red",
+            "Width": "55.6",
+            "Trend": ""
+          },
+          "Categories": [
+            {
+              "Has": true,
+              "Text": "76%",
+              "Colour": "orange",
+              "Width": "76.2",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "51%",
+              "Colour": "red",
+              "Width": "50.7",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "66%",
+              "Colour": "orange",
+              "Width": "66.1",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "76%",
+              "Colour": "orange",
+              "Width": "75.8",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "56%",
+              "Colour": "red",
+              "Width": "55.5",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "40%",
+              "Colour": "red",
+              "Width": "39.6",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "32%",
+              "Colour": "red",
+              "Width": "31.9",
+              "Trend": ""
+            },
+            {
+              "Has": true,
+              "Text": "49%",
+              "Colour": "red",
+              "Width": "48.6",
+              "Trend": ""
+            }
+          ],
+          "Waiting": "",
+          "LendHref": "",
+          "Lend": ""
+        }
+      ]
+    }
+  ],
+  "DataHref": "/api/v1/performance.json?release=6.18.2-aurora3&volunteers=false"
+}
