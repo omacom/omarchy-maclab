@@ -1,0 +1,493 @@
+// @vitest-environment jsdom
+
+import { act, useState } from "react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { endLease, queueJob, takeLease } from "@/app/(lab)/fleet/actions";
+import { inspect } from "@/app/(lab)/fleet/data";
+import FleetLayout from "@/app/(lab)/fleet/layout";
+import FleetLoading from "@/app/(lab)/fleet/loading";
+import FleetPage from "@/app/(lab)/fleet/page";
+import { forget as forgetJobs } from "@/app/(lab)/jobs/fixtures";
+import MacsLayout from "@/app/(lab)/macs/layout";
+import MacLoading from "@/app/(lab)/macs/[name]/loading";
+import MacPage from "@/app/(lab)/macs/[name]/page";
+import { Inspector } from "@/components/fleet/inspector";
+import { forget } from "@/lib/fleet/played";
+import type { Job } from "@/lib/jobs/types";
+import jobs from "@/test/fixtures/jobs/jobs.json";
+import { axeViolations, byText, click, render } from "./render";
+import { NotFound, router } from "./mocks";
+
+vi.mock("next/navigation", async () => (await import("./mocks")).navigation);
+vi.mock("next/link", async () => ({ default: (await import("./mocks")).Link }));
+
+function as(viewer: string, state = "") {
+  vi.stubEnv("LAB_WEB_FIXTURES", "1");
+  vi.stubEnv("LAB_WEB_FIXTURE_VIEWER", viewer);
+  vi.stubEnv("LAB_WEB_FIXTURE_STATE", state);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  forget();
+  forgetJobs();
+});
+afterEach(() => vi.unstubAllEnvs());
+
+const fleet = async (params: Record<string, string> = {}) => render(await FleetPage({ searchParams: Promise.resolve(params) } as never));
+const mac = async (name: string, tab?: string) =>
+  render(await MacPage({ params: Promise.resolve({ name }), searchParams: Promise.resolve(tab ? { tab } : {}) } as never));
+const rows = (root: HTMLElement) => [...root.querySelectorAll("tbody tr")].map((r) => r.querySelector("td a .font-mono")?.textContent);
+const rowOf = (root: HTMLElement, name: string) =>
+  [...root.querySelectorAll<HTMLTableRowElement>("table[class] tbody tr")].find((r) => r.querySelector("td a .font-mono")?.textContent === name)!;
+const text = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
+const cells = (tr: Element | null) => [...(tr?.children ?? [])].map((c) => text(c)).join(" ");
+
+// once waits for what labd's played answer does to the page: the first
+// read of a fixture is the disk's.
+async function once(done: () => boolean) {
+  for (let i = 0; i < 100 && !done(); i++) await act(async () => new Promise((r) => setTimeout(r, 10)));
+}
+const enabled = (root: ParentNode, label: string | RegExp) =>
+  [...root.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => (typeof label === "string" ? text(b) === label || b.getAttribute("aria-label") === label : label.test(text(b))) && !b.disabled,
+  );
+
+describe("Fleet", () => {
+  test.each(["maintainer", "admin", "m-team"])("lists every Mac for %s, in labd's order", async (viewer) => {
+    as(viewer);
+    const root = await fleet();
+    expect(rows(root)).toEqual(["m1-mini", "m1-air", "m1-pro", "m2-air", "m2-max", "m3-air", "m3-pro", "m3-max", "m4-pro", "m4-max"]);
+    expect(root.textContent).toContain("10 Macs");
+    expect(await axeViolations(root)).toEqual([]);
+  });
+
+  test("shows every state labd reports in the design's words and colour", async () => {
+    as("maintainer");
+    const root = await fleet();
+    const look = (name: string) => {
+      const cell = rowOf(root, name).querySelectorAll("td")[1];
+      return [text(cell), cell.querySelector("[aria-hidden=true]")?.className.match(/bg-status-[a-z-]+|border-ink-quiet/)?.[0] ?? "none"];
+    };
+    expect(Object.fromEntries(["m1-mini", "m3-pro", "m2-max", "m1-pro", "m4-max", "m4-pro", "m3-air", "m1-air", "m3-max"].map((n) => [n, look(n)]))).toEqual({
+      "m1-mini": ["Needs hands", "bg-status-needs-hands"],
+      "m3-pro": ["Recovering", "bg-status-recovering"],
+      "m2-max": ["Running a job", "bg-status-leased"],
+      "m1-pro": ["Leased", "bg-status-leased"],
+      "m4-max": ["Idle", "bg-status-idle"],
+      "m4-pro": ["Needs baseline", "border-ink-quiet"],
+      "m3-air": ["Paused", "border-ink-quiet"],
+      "m1-air": ["Outside its window", "border-ink-quiet"],
+      "m3-max": ["Offline", "none"],
+    });
+  });
+
+  test("says who holds each Lease until when, and what each Mac runs", async () => {
+    as("m-team");
+    const root = await fleet();
+    expect(text(rowOf(root, "m1-pro").querySelectorAll("td")[4])).toMatch(/^You until \w{3} \d\d:\d\d AEST$/);
+    expect(text(rowOf(root, "m2-max").querySelectorAll("td")[4])).toMatch(/^@ada until /);
+    expect(text(rowOf(root, "m2-max").querySelectorAll("td")[5])).toMatch(/^job 1047\d\d:\d\d:\d\d$/);
+    expect(text(rowOf(root, "m4-max").querySelectorAll("td")[4])).toBe("—");
+    expect(root.textContent).toContain("m1-mini needs hands: stopped answering");
+  });
+
+  test("shows a Volunteer only their own Mac, with who holds its Lease until when, and no chart", async () => {
+    as("volunteer");
+    const root = await fleet();
+    expect(rows(root)).toEqual(["m2-air"]);
+    expect(text(rowOf(root, "m2-air").querySelectorAll("td")[4])).toMatch(/^@ravi until \w{3} \d\d:\d\d AEST$/);
+    expect(root.querySelector("#latency-title")).toBeNull();
+    expect(root.querySelector("select[name=show]")).toBeNull();
+    expect(await axeViolations(root)).toEqual([]);
+  });
+
+  test("is not found for one with no role, as labd answers", async () => {
+    as("no-role");
+    await expect(fleet()).rejects.toBeInstanceOf(NotFound);
+  });
+
+  test("asks a signed-out viewer to sign in", async () => {
+    as("signed-out");
+    expect((await fleet()).textContent).toContain("Sign in to see this page");
+  });
+
+  test("filters by state and by the Leases one holds, from the address", async () => {
+    as("maintainer");
+    expect(rows(await fleet({ state: "needs-hands" }))).toEqual(["m1-mini"]);
+    expect(rows(await fleet({ show: "leased" }))).toEqual(["m2-max"]);
+    const root = await fleet({ state: "idle" });
+    expect(root.querySelector<HTMLSelectElement>("select[name=state]")!.value).toBe("idle");
+    expect(root.textContent).toContain("1 of 10 Macs");
+  });
+
+  test("a changed filter asks for its address", async () => {
+    as("maintainer");
+    const root = await fleet({ sort: "name" });
+    const state = root.querySelector<HTMLSelectElement>("select[name=state]")!;
+    state.value = "recovering";
+    await act(async () => state.dispatchEvent(new Event("change", { bubbles: true })));
+    expect(router.push).toHaveBeenCalledWith("/fleet?state=recovering&sort=name");
+  });
+
+  test("sorts by a column from the address, either way, and says so", async () => {
+    as("maintainer");
+    const root = await fleet({ sort: "name" });
+    expect(rows(root)).toEqual(["m1-air", "m1-mini", "m1-pro", "m2-air", "m2-max", "m3-air", "m3-max", "m3-pro", "m4-max", "m4-pro"]);
+    const head = root.querySelector("th[aria-sort]")!;
+    expect([text(head), head.getAttribute("aria-sort")]).toEqual(["Machine↑", "ascending"]);
+    expect(head.querySelector("a")!.getAttribute("href")).toBe("/fleet?sort=-name");
+    expect(rows(await fleet({ sort: "holder" })).slice(0, 3)).toEqual(["m2-max", "m1-pro", "m2-air"]);
+    expect(rows(await fleet({ sort: "-holder" })).slice(-3)).toEqual(["m2-air", "m1-pro", "m2-max"]);
+  });
+
+  test("moves between rows with the arrow keys", async () => {
+    as("maintainer");
+    const root = await fleet();
+    const links = [...root.querySelectorAll<HTMLAnchorElement>("tbody tr td:first-child a")];
+    links[0].focus();
+    await act(async () => links[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
+    expect(document.activeElement).toBe(links[1]);
+    await act(async () => links[1].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })));
+    expect(document.activeElement).toBe(links.at(-1));
+  });
+
+  test("a Mac's name opens its job in the side panel, kept in the address", async () => {
+    as("maintainer");
+    const root = await fleet();
+    expect(rowOf(root, "m2-max").querySelector("a")!.getAttribute("href")).toBe("/fleet?mac=m2-max");
+  });
+
+  test("empty: says no Mac is enrolled", async () => {
+    as("maintainer", "empty");
+    const root = await fleet();
+    expect(root.querySelector("table")).toBeNull();
+    expect(root.textContent).toContain("No Mac is enrolled.");
+  });
+
+  test("error: says labd did not answer", async () => {
+    as("maintainer", "error");
+    expect(byText(await fleet(), "[role=alert] p", "The lab could not answer")).toBeDefined();
+  });
+
+  test("loading: says what it waits for", async () => {
+    expect((await render(<FleetLoading />)).querySelector("[role=status]")!.textContent).toContain("Asking the lab");
+    expect((await render(<MacLoading />)).querySelector("[role=status]")!.textContent).toContain("Asking the lab");
+  });
+
+  test.each(["", "0", "true"])("every route is not found with LAB_WEB_FIXTURES=%j", async (value) => {
+    vi.stubEnv("LAB_WEB_FIXTURES", value);
+    vi.stubEnv("LAB_WEB_FIXTURE_VIEWER", "admin");
+    expect(() => FleetLayout({ children: null })).toThrow(NotFound);
+    expect(() => MacsLayout({ children: null })).toThrow(NotFound);
+    await expect(fleet()).rejects.toBeInstanceOf(NotFound);
+    await expect(mac("m2-max")).rejects.toBeInstanceOf(NotFound);
+    expect(await takeLease("m4-max", 0)).toMatchObject({ done: false });
+    expect(await queueJob("m4-max", { kind: "run", tests: [] })).toMatchObject({ done: false });
+  });
+});
+
+describe("the Lease, from the list", () => {
+  test("a Maintainer takes a Lease from a row's menu, with Undo", async () => {
+    as("maintainer");
+    let root = await fleet();
+    const menu = rowOf(root, "m4-max");
+    await click(enabled(menu, "Take a Lease on m4-max"));
+    await once(() => !!menu.querySelector("[role=status]")!.textContent);
+    expect(menu.querySelector("[role=status]")!.textContent).toMatch(/You hold m4-max's Lease until/);
+    expect(router.refresh).toHaveBeenCalled();
+    root = await fleet();
+    expect(text(rowOf(root, "m4-max").querySelectorAll("td")[4])).toMatch(/^You until /);
+    expect(text(rowOf(root, "m4-max").querySelectorAll("td")[1])).toBe("Leased");
+    await click(byText(menu, "button", "Undo"));
+    expect(menu.querySelector("[role=status]")!.textContent).toContain("Your Lease on m4-max has ended.");
+    root = await fleet();
+    expect(text(rowOf(root, "m4-max").querySelectorAll("td")[4])).toBe("—");
+  });
+
+  test("renews and ends one's own, asked twice", async () => {
+    as("m-team");
+    const root = await fleet();
+    const row = rowOf(root, "m1-pro");
+    await click(enabled(row, "Renew the Lease on m1-pro"));
+    await once(() => /runs until/.test(row.textContent ?? ""));
+    expect(row.textContent).toContain("Your Lease on m1-pro runs until");
+    await click(enabled(row, "End the Lease on m1-pro"));
+    expect(row.querySelector("[role=group]")!.textContent).toContain("Release: your Lease on m1-pro ends now");
+    await click(byText(row, "button", "End my Lease"));
+    expect(row.textContent).toContain("Your Lease on m1-pro has ended.");
+    expect(text(rowOf(await fleet(), "m1-pro").querySelectorAll("td")[4])).toBe("—");
+  });
+
+  test("a Mac that takes no Lease says why, greyed", async () => {
+    as("m-team");
+    const row = rowOf(await fleet(), "m2-max");
+    const take = [...row.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Take a Lease on m2-max")!;
+    expect(take.disabled).toBe(true);
+    expect(row.textContent).toMatch(/It takes no Lease now: leased by @ada until/);
+  });
+
+  test("a Maintainer ends another person's Lease, asked twice, saying why", async () => {
+    as("maintainer");
+    const root = await mac("m1-pro");
+    await click(enabled(root, "End @grace's Lease on m1-pro"));
+    const why = root.querySelector<HTMLInputElement>("[role=group] input")!;
+    expect(why).not.toBeNull();
+    await click(byText(root, "button", "End their Lease"));
+    expect(root.textContent).toContain("@grace's Lease on m1-pro has ended.");
+  });
+});
+
+describe("the job side panel", () => {
+  test("shows the job a Mac runs, its stages, live log and screen", async () => {
+    as("maintainer");
+    const root = await fleet({ mac: "m2-max" });
+    const aside = root.querySelector("aside")!;
+    expect(aside.getAttribute("aria-label")).toBe("m2-max: its job and screen");
+    expect(text(aside.querySelector("h2"))).toBe("Job 1047 · Boot 6.18.4-aurora7");
+    expect(aside.querySelector("[aria-current=step]")).not.toBeNull();
+    expect(aside.querySelectorAll("ol[aria-label='Log lines'] li")).toHaveLength(9);
+    expect(aside.querySelector("img")!.getAttribute("alt")).toMatch(/^m2-max's screen, kept /);
+    expect(rowOf(root, "m2-max").querySelector("a")!.getAttribute("aria-current")).toBe("true");
+    expect(byText(aside, "button", "Cancel")).toBeDefined();
+    expect(enabled(aside, "Hard reset m2-max")).toBeDefined();
+    expect(await axeViolations(root)).toEqual([]);
+  });
+
+  test("tells an M team member without the Mac's Lease how its holder watches it", async () => {
+    as("m-team");
+    const aside = (await fleet({ mac: "m2-max" })).querySelector("aside")!;
+    expect(aside.querySelector("img")).toBeNull();
+    expect(aside.textContent).toMatch(/m2-max's screen and journal are for @ada, who holds its Lease until/);
+    expect(aside.textContent).toContain("@grace needs their own Lease on m2-max for a reset");
+  });
+
+  test("tells a Maintainer without a Lease how to take one in place of the screen", async () => {
+    as("maintainer");
+    const aside = (await fleet({ mac: "m4-max" })).querySelector("aside")!;
+    expect(aside.querySelector("img")).toBeNull();
+    expect(aside.textContent).toContain("You need your own Lease on m4-max to watch its screen and journal.");
+    expect(aside.textContent).toContain("lab lease m4-max");
+    expect(enabled(aside, "Take a Lease on m4-max")).toBeDefined();
+  });
+
+  test("shows Admin a free Mac's screen", async () => {
+    as("admin");
+    const aside = (await fleet({ mac: "m4-max" })).querySelector("aside")!;
+    expect(aside.querySelector("img")).not.toBeNull();
+    expect(enabled(aside, "Hard reset m4-max")).toBeDefined();
+  });
+
+  test("shows a Volunteer their Mac's latest job they may read, and its screen, view only", async () => {
+    as("volunteer");
+    const aside = (await fleet({ mac: "m2-air" })).querySelector("aside")!;
+    expect(text(aside.querySelector("h2"))).toMatch(/^Job 1043 /);
+    expect(aside.textContent).toContain("View only");
+    expect(aside.querySelectorAll("button[aria-label^='Hard reset']")).toHaveLength(0);
+  });
+
+  const full = structuredClone((jobs as Job[]).find((j) => j.id === "1047")!);
+  const at = (n: number): Job => ({ ...full, events: full.events!.slice(0, n), updated: full.events![n - 1].time });
+  const lines = (root: HTMLElement) => [...root.querySelectorAll("ol[aria-label='Log lines'] li span")].map((s) => s.textContent);
+
+  test("follows the job as labd answers again, and keeps its log through a stale answer", async () => {
+    as("maintainer");
+    const base = await inspect("m2-max", "1047");
+    let show!: (job: Job) => void;
+    function Harness() {
+      const [job, setJob] = useState(at(4));
+      show = setJob;
+      return <Inspector inspected={{ ...base, job: { job, acts: base.job!.acts } }} close="/fleet" />;
+    }
+    const root = await render(<Harness />);
+    expect(lines(root)).toEqual(full.events!.slice(0, 4).map((e) => e.msg));
+    await act(async () => show(at(7)));
+    expect(lines(root)).toHaveLength(7);
+    // An answer from before the stream came back arrives late.
+    await act(async () => show(at(5)));
+    expect(lines(root)).toHaveLength(7);
+    await act(async () => show(at(9)));
+    expect(lines(root)).toEqual(full.events!.map((e) => e.msg));
+  });
+
+  test("asks labd again every minute, on the stream's events and when the stream comes back", async () => {
+    as("maintainer");
+    const base = await inspect("m2-max", "1047");
+    vi.useFakeTimers();
+    try {
+      let on!: { event(kind: string, data: string): void; reconnected(): void };
+      const source = { subscribe: (h: typeof on) => ((on = h), () => {}) };
+      await render(<Inspector inspected={base} close="/fleet" source={source} />);
+      await act(async () => vi.advanceTimersByTime(60_000));
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+      await act(async () => on.event("device", "{}"));
+      expect(router.refresh).toHaveBeenCalledTimes(2);
+      await act(async () => on.reconnected());
+      expect(router.refresh).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("the charts", () => {
+  test("draw boot latency and the fleet timeline for M team, each with its table", async () => {
+    as("m-team");
+    const root = await fleet();
+    expect(root.querySelector("#latency-title")).not.toBeNull();
+    expect(root.querySelector("#timeline-title")).not.toBeNull();
+    await click(enabled(root.querySelector("[aria-labelledby=latency-title]")!, "Table"));
+    const latency = root.querySelector("[aria-labelledby=latency-title] table")!;
+    expect(latency.querySelectorAll("tbody tr")).toHaveLength(42);
+    expect(cells(latency.querySelector("tbody tr"))).toMatch(/^m1-mini Dec \d+, \d\d:\d\d [\d.]+ s \d+$/);
+    await click(enabled(root.querySelector("[aria-labelledby=timeline-title]")!, "Table"));
+    const intervals = root.querySelector("[aria-labelledby=timeline-title] table")!;
+    const said = [...intervals.querySelectorAll("tbody tr")].map((r) => [...r.children].map((c) => text(c)));
+    expect(said).toContainEqual(["m4-max", "Unknown", "Dec 19, 03:00", "Dec 19, 05:00"]);
+    expect(said).toContainEqual(["m1-mini", "Needs hands", "Dec 19, 08:00", "Dec 19, 24:00"]);
+    expect(await axeViolations(root)).toEqual([]);
+  });
+
+  test("every interval says itself on focus and hover", async () => {
+    as("maintainer");
+    const root = await fleet();
+    const rect = root.querySelector("rect[aria-label^='m1-mini: Needs hands']")!;
+    expect(rect.getAttribute("tabindex")).toBe("0");
+    expect(rect.querySelector("title")!.textContent).toBe("m1-mini: Needs hands from 08:00 to 24:00");
+  });
+});
+
+describe("a Mac's page", () => {
+  test("refuses a Maintainer without a Lease the fenced acts, with the way to take one", async () => {
+    as("maintainer");
+    const root = await mac("m4-max");
+    const run = root.querySelector("[aria-labelledby=run-title]")!;
+    expect(run.textContent).toContain("@ada needs their own Lease on m4-max for jobs: `lab lease m4-max`");
+    expect(enabled(run, "Take a Lease on m4-max")).toBeDefined();
+    expect(enabled(run, "Run on m4-max")).toBeUndefined();
+    expect(root.querySelector("[aria-labelledby=reset-title]")!.textContent).toContain("for a reset: `lab lease m4-max`");
+    expect(await axeViolations(root)).toEqual([]);
+  });
+
+  test("lets Admin act on a free Mac without a Lease", async () => {
+    as("admin");
+    const root = await mac("m4-max");
+    for (const label of ["Run on m4-max", "Boot a kernel once on m4-max", "Hard reset m4-max"]) expect(enabled(root, label), label).toBeDefined();
+  });
+
+  test("refuses Admin on a Volunteer's Mac outside its window, and under another person's Lease", async () => {
+    as("admin");
+    expect((await mac("m1-air")).textContent).toContain("m1-air's Availability window is closed: Admin acts on a Volunteer's Mac only inside it");
+    expect((await mac("m1-pro")).textContent).toContain("m1-pro is leased by @grace until");
+  });
+
+  test("asks twice before a Hard reset, naming the Mac", async () => {
+    as("admin");
+    const root = await mac("m4-max");
+    const reset = root.querySelector("[aria-labelledby=reset-title]")!;
+    await click(enabled(reset, "Hard reset m4-max"));
+    const ask = reset.querySelector("[role=group]")!;
+    expect(ask.getAttribute("aria-label")).toBe("Confirm: Hard reset m4-max");
+    expect(ask.textContent).toContain("Hard reset: m4-max is forced to restart now, whatever it is doing");
+    expect(document.activeElement?.textContent).toBe("Hard reset m4-max");
+    await act(async () => ask.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(reset.querySelector("[role=group]")).toBeNull();
+    await click(enabled(reset, "Hard reset m4-max"));
+    await click(byText(reset, "button", "Hard reset m4-max"));
+    expect(reset.textContent).toContain("A Hard reset went to m4-max.");
+  });
+
+  test("queues a job under one's own Lease, with Undo while it waits", async () => {
+    as("m-team");
+    const root = await mac("m1-pro");
+    const run = root.querySelector("[aria-labelledby=run-title]")!;
+    await click(enabled(run, "Run on m1-pro"));
+    expect(run.textContent).toContain("Job 1060 is queued on m1-pro.");
+    await click(byText(run, "button", "Undo"));
+    expect(run.textContent).toContain("Job 1060 is canceled.");
+  });
+
+  test("a boot needs its kernel, said in place", async () => {
+    as("m-team");
+    const root = await mac("m1-pro");
+    const boot = root.querySelector("[aria-labelledby=boot-title]")!;
+    await click(enabled(boot, "Boot a kernel once on m1-pro"));
+    expect(boot.textContent).toContain("Say which kernel to boot.");
+  });
+
+  test("offers a Proving reset only to a Maintainer, for a Mac with no Sighting", async () => {
+    as("admin");
+    expect((await mac("m1-mini")).querySelector("[aria-labelledby=prove-title]")).not.toBeNull();
+    as("m-team");
+    expect((await mac("m1-mini")).querySelector("[aria-labelledby=prove-title]")).toBeNull();
+  });
+
+  test("shows a Maintainer's marks to a Maintainer, Admin's window to Admin", async () => {
+    as("maintainer");
+    let root = await mac("m2-air");
+    expect(enabled(root, "Mark m2-air's handle")).toBeDefined();
+    expect(enabled(root, "Take m2-air's Counted mark away")).toBeDefined();
+    expect(root.querySelector("[role=radiogroup][aria-label=Availability]")).toBeNull();
+    as("admin");
+    root = await mac("m1-air");
+    expect(root.querySelector("[role=radiogroup][aria-label=Availability]")).not.toBeNull();
+    as("m-team");
+    root = await mac("m2-air");
+    expect(root.querySelector("#marks-title")).toBeNull();
+  });
+
+  test("Live: the screen and journal under one's own Lease, else how to take one", async () => {
+    as("m-team");
+    const root = await mac("m1-pro", "live");
+    expect(root.querySelector("img")).not.toBeNull();
+    expect(root.textContent).toContain("gpu-smoke: frame 2400 of 2400");
+    expect(enabled(root, "Hard reset m1-pro")).toBeDefined();
+    expect(await axeViolations(root)).toEqual([]);
+  });
+
+  test("Live: in place of the screen, how to take a Lease", async () => {
+    as("m-team");
+    const root = await mac("m4-max", "live");
+    expect(root.querySelector("img")).toBeNull();
+    expect(root.textContent).toContain("You need your own Lease on m4-max to watch its screen and journal.");
+    expect(await axeViolations(root)).toEqual([]);
+  });
+
+  test("Records: the Audit log for Maintainers, not for M team", async () => {
+    as("maintainer");
+    expect((await mac("m4-max", "records")).querySelector("#audit-title")).not.toBeNull();
+    as("m-team");
+    const root = await mac("m4-max", "records");
+    expect(root.querySelector("#audit-title")).toBeNull();
+    expect(root.querySelector("#leases-title")).not.toBeNull();
+  });
+
+  test("shows a Volunteer their own Mac: its Lease, view-only Live and its records, and no action", async () => {
+    as("volunteer");
+    let root = await mac("m2-air");
+    expect(root.textContent).toMatch(/Leased by @ravi until \w{3} \d\d:\d\d AEST\./);
+    expect(root.querySelector("#actions-title")).toBeNull();
+    expect(root.querySelectorAll("button")).toHaveLength(0);
+    root = await mac("m2-air", "live");
+    expect(root.textContent).toContain("View only");
+    root = await mac("m2-air", "records");
+    expect(root.querySelector("#audit-title")).not.toBeNull();
+    await expect(mac("m1-pro")).rejects.toBeInstanceOf(NotFound);
+  });
+
+  test("is not found for one with no role, and asks a signed-out viewer to sign in", async () => {
+    as("no-role");
+    await expect(mac("m2-max")).rejects.toBeInstanceOf(NotFound);
+    as("signed-out");
+    expect((await mac("m2-max")).textContent).toContain("Sign in to see this page");
+  });
+
+  test("a Lease ended from the page frees the Mac for others", async () => {
+    as("m-team");
+    expect(await endLease("m1-pro")).toMatchObject({ done: true });
+    as("maintainer");
+    const root = await mac("m1-pro");
+    expect(root.textContent).toContain("Nobody holds its Lease.");
+    expect(root.querySelector("[aria-labelledby=run-title]")!.textContent).toContain("@ada needs their own Lease on m1-pro for jobs");
+  });
+});

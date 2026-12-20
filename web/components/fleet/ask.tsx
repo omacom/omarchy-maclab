@@ -1,0 +1,180 @@
+"use client";
+
+import { Check } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { type ReactNode, useEffect, useId, useRef, useState, useTransition } from "react";
+import { Button } from "@/components/ui/button";
+import type { Done } from "@/lib/fleet/types";
+import { cn } from "@/lib/utils";
+
+// How long Undo stays, as the design's toasts do; hovering or focusing it
+// holds it.
+const undoFor = 5000;
+
+type Props = {
+  // The button's word, and the name a screen reader hears when the word
+  // alone does not say which Mac it acts on.
+  label: ReactNode;
+  name?: string;
+  // Asked twice: the first press says this sentence and offers go and
+  // "Keep it"; only the second acts.
+  sentence?: string;
+  go?: string;
+  // With a sentence, a field for why, sent with the second press.
+  askWhy?: boolean;
+  risky?: boolean;
+  primary?: boolean;
+  act: (why: string) => Promise<Done>;
+  // A safe action offers Undo for a few seconds once done.
+  undo?: (done: Extract<Done, { done: true }>) => Promise<Done>;
+  // Why it cannot be done now, in labd's words: the button is shown, greyed,
+  // with why beside it.
+  why?: string;
+  // Beside the button, before it is pressed.
+  says?: ReactNode;
+  // Asked of the form the button sits in, before it acts; "" lets it go.
+  check?: () => string;
+  className?: string;
+};
+
+// One action on a Mac. What labd answers is said in a polite live region,
+// with Undo where the action is safe to undo, and the page asks labd again.
+export function Ask({ label, name, sentence, go, askWhy, risky, primary, act, undo, why, says, check, className }: Props) {
+  const router = useRouter();
+  const [asking, setAsking] = useState(false);
+  const [said, setSaid] = useState<{ words: string; refused: boolean; undo?: Extract<Done, { done: true }> } | null>(null);
+  const [undoable, setUndoable] = useState(false);
+  const [held, setHeld] = useState(false);
+  const [busy, start] = useTransition();
+  const [reason, setReason] = useState("");
+  const first = useRef<HTMLButtonElement>(null);
+  const sure = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  const whyId = useId();
+
+  useEffect(() => {
+    if (asking) sure.current?.focus();
+    else if (refocus.current) {
+      refocus.current = false;
+      first.current?.focus();
+    }
+  }, [asking]);
+
+  useEffect(() => {
+    if (!undoable || held) return;
+    const t = setTimeout(() => setUndoable(false), undoFor);
+    return () => clearTimeout(t);
+  }, [undoable, held]);
+
+  function keep() {
+    refocus.current = true;
+    setAsking(false);
+  }
+
+  function run() {
+    const stop = check?.() ?? "";
+    if (stop) {
+      setSaid({ words: stop, refused: true });
+      return;
+    }
+    start(async () => {
+      let done: Done;
+      try {
+        done = await act(reason);
+      } catch {
+        done = { done: false, said: "The lab's web could not send that: nothing has changed." };
+      }
+      refocus.current = asking;
+      setAsking(false);
+      setReason("");
+      setSaid({ words: done.said, refused: !done.done, undo: done.done && undo ? done : undefined });
+      setUndoable(done.done && !!undo);
+      if (done.done) router.refresh();
+    });
+  }
+
+  function undoIt(done: Extract<Done, { done: true }>) {
+    start(async () => {
+      const back = await undo!(done);
+      setUndoable(false);
+      setSaid({ words: back.said, refused: !back.done });
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className={cn("grid gap-2", className)}>
+      {!asking ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Button
+            ref={first}
+            variant={primary ? "default" : risky ? "destructive" : "outline"}
+            aria-label={name}
+            aria-describedby={why ? whyId : undefined}
+            disabled={busy || !!why}
+            onClick={() => (sentence ? setAsking(true) : run())}
+          >
+            {label}
+          </Button>
+          {why ? (
+            <span id={whyId} className="text-caption text-ink-secondary">
+              {why}
+            </span>
+          ) : says ? (
+            <span className="text-caption text-ink-secondary">{says}</span>
+          ) : null}
+        </div>
+      ) : (
+        <div
+          role="group"
+          aria-label={`Confirm: ${name ?? String(label)}`}
+          className="grid gap-3 rounded-md border border-rule-essential p-3"
+          onKeyDown={(e) => e.key === "Escape" && keep()}
+        >
+          <p className="text-ink-body">{sentence}</p>
+          {askWhy ? (
+            <label className="grid gap-1 text-caption text-ink-secondary">
+              Why (kept in the Lease record)
+              <input
+                value={reason}
+                onChange={(e) => setReason(e.currentTarget.value)}
+                maxLength={200}
+                className="h-8 rounded-md border border-input bg-card px-2 text-ui text-foreground"
+              />
+            </label>
+          ) : null}
+          <div className="flex flex-wrap gap-3">
+            <Button ref={sure} variant={risky ? "destructive" : "outline"} onClick={run} disabled={busy}>
+              {go ?? label}
+            </Button>
+            <Button variant="ghost" onClick={keep} disabled={busy}>
+              Keep it
+            </Button>
+          </div>
+        </div>
+      )}
+      <div role="status" aria-live="polite" className="empty:hidden">
+        {said ? (
+          <p
+            className={cn(
+              "flex flex-wrap items-center gap-3 rounded-md bg-panel-toast px-3 py-2 shadow-popover",
+              said.refused ? "text-result-failed" : "text-ink-body",
+            )}
+            onMouseEnter={() => setHeld(true)}
+            onMouseLeave={() => setHeld(false)}
+            onFocus={() => setHeld(true)}
+            onBlur={() => setHeld(false)}
+          >
+            {said.refused ? null : <Check aria-hidden="true" className="size-4 text-result-passed" />}
+            <span>{said.words}</span>
+            {said.undo && undoable ? (
+              <Button variant="ghost" onClick={() => undoIt(said.undo!)} disabled={busy}>
+                Undo
+              </Button>
+            ) : null}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
