@@ -1,0 +1,1200 @@
+{
+  "m1-pro": {
+    "Tab": "overview",
+    "Flash": "",
+    "Mac": {
+      "name": "m1-pro",
+      "kind": "Lab-owned",
+      "volunteer": "",
+      "cable": "sighted",
+      "no_hard_reset": "",
+      "configuration": "MacBook Pro (14-inch, M1 Pro, 2021) · 10 cores",
+      "state": "Leased",
+      "state_class": "ready",
+      "old_agent": "",
+      "lab_agent": "",
+      "holder": "grace",
+      "holder_kind": "M team",
+      "holder_class": "badge-team",
+      "until": "Sun 18:00 AEST",
+      "can_lease": false,
+      "mine": false,
+      "why": "leased by @grace until Sun 18:00 AEST",
+      "warning": "",
+      "board": "j314s",
+      "picture": "/assets/macs/j314s.svg",
+      "menu": {
+        "live": false,
+        "reset": false,
+        "reset_why": "",
+        "reset_sentence": "",
+        "cancel_job": "",
+        "cancel_sentence": ""
+      },
+      "handle": null
+    },
+    "Path": "/macs/m1-pro",
+    "Back": "/macs",
+    "BackLabel": "Macs",
+    "Team": true,
+    "Maintainer": true,
+    "Admin": false,
+    "MayCount": false,
+    "MayUpdate": false,
+    "Stream": "/api/stream?device=m1-pro",
+    "Changes": "",
+    "Facts": {
+      "Volunteers": false,
+      "AccessLevel": "Full",
+      "Window": "",
+      "KnownGood": "6.18.4-aurora7",
+      "Kernel": "6.18.4-aurora7",
+      "Agent": "1.42.0",
+      "LastSeen": "2026-12-20 14:09 AEST",
+      "Reason": "",
+      "Queued": 1,
+      "LabAgent": "",
+      "UpdateLine": "",
+      "Cable": "sighted on the lab server",
+      "NoHardReset": "",
+      "Counted": "",
+      "Marked": false,
+      "DeviceID": "",
+      "WindowPending": "",
+      "SitePaused": false,
+      "Availability": null
+    },
+    "Jobs": [
+      {
+        "id": "1046",
+        "what": "Boot 3f9c2e1b7d044a1c",
+        "by": "grace",
+        "state": "queued",
+        "state_class": "badge-running",
+        "when": "2026-12-20 14:02 AEST"
+      },
+      {
+        "id": "1042",
+        "what": "Boot b7d0a3f9c2e14411",
+        "by": "grace",
+        "state": "canceled",
+        "state_class": "badge-muted",
+        "when": "2026-12-20 10:30 AEST"
+      },
+      {
+        "id": "1039",
+        "what": "Known-good run",
+        "by": "",
+        "state": "pass",
+        "state_class": "badge-passed",
+        "when": "2026-12-20 10:00 AEST"
+      }
+    ],
+    "Hands": "",
+    "MacOSWait": "",
+    "Fence": {
+      "Holder": "grace",
+      "Until": "Sun 18:00 AEST",
+      "CanLease": false,
+      "Why": ""
+    },
+    "Live": null,
+    "Leases": [
+      {
+        "when": "2026-12-20 14:00 AEST",
+        "line": "@grace took a Lease on m1-pro"
+      },
+      {
+        "when": "2026-12-19 12:10 AEST",
+        "line": "@ravi released m1-pro"
+      },
+      {
+        "when": "2026-12-19 08:10 AEST",
+        "line": "@ravi took a Lease on m1-pro"
+      }
+    ],
+    "MacRecord": [
+      {
+        "when": "2026-12-14 14:10 AEST",
+        "line": "the first baseline passed on 6.18.4-aurora7"
+      },
+      {
+        "when": "2026-12-13 14:10 AEST",
+        "line": "enrolled as a Lab-owned Mac"
+      }
+    ],
+    "Audit": [
+      {
+        "when": "2026-12-20 12:10 AEST",
+        "line": "@ada · job 1045 · boot once into 6.18.4-aurora7"
+      }
+    ],
+    "Exec": [
+      {
+        "when": "2026-12-20 11:10 AEST",
+        "line": "@ada ran `uname -r` under a Lease (exit 0)"
+      }
+    ],
+    "ShowAudit": true
+  },
+  "m2-max": {
+    "Tab": "overview",
+    "Flash": "",
+    "Mac": {
+      "name": "m2-max",
+      "kind": "Lab-owned",
+      "volunteer": "",
+      "cable": "sighted",
+      "no_hard_reset": "",
+      "configuration": "MacBook Pro (14-inch, M2 Max, 2023) · 12 cores",
+      "state": "Running a job",
+      "state_class": "running",
+      "old_agent": "",
+      "lab_agent": "",
+      "holder": "ada",
+      "holder_kind": "Maintainer",
+      "holder_class": "badge-maintainer",
+      "until": "Sun 19:10 AEST",
+      "can_lease": false,
+      "mine": true,
+      "why": "",
+      "warning": "",
+      "board": "j414c",
+      "picture": "/assets/macs/j414c.svg",
+      "menu": {
+        "live": true,
+        "reset": true,
+        "reset_why": "",
+        "reset_sentence": "Hard reset: m2-max is forced to restart now, whatever it is doing",
+        "cancel_job": "1047",
+        "cancel_sentence": "Cancel job 1047: it stops now, and m2-max returns to its Known-good kernel"
+      },
+      "handle": null
+    },
+    "Path": "/macs/m2-max",
+    "Back": "/macs",
+    "BackLabel": "Macs",
+    "Team": true,
+    "Maintainer": true,
+    "Admin": false,
+    "MayCount": false,
+    "MayUpdate": false,
+    "Stream": "/api/stream?device=m2-max",
+    "Changes": "",
+    "Facts": {
+      "Volunteers": false,
+      "AccessLevel": "Full",
+      "Window": "",
+      "KnownGood": "6.18.3-aurora4",
+      "Kernel": "6.18.4-aurora7",
+      "Agent": "1.42.0",
+      "LastSeen": "2026-12-20 14:09 AEST",
+      "Reason": "",
+      "Queued": 0,
+      "LabAgent": "",
+      "UpdateLine": "",
+      "Cable": "sighted on the lab server",
+      "NoHardReset": "",
+      "Counted": "",
+      "Marked": false,
+      "DeviceID": "",
+      "WindowPending": "",
+      "SitePaused": false,
+      "Availability": null
+    },
+    "Jobs": [
+      {
+        "id": "1047",
+        "what": "Boot 6.18.4-aurora7",
+        "by": "ada",
+        "state": "testing",
+        "state_class": "badge-running",
+        "when": "2026-12-20 14:00 AEST"
+      },
+      {
+        "id": "1045",
+        "what": "Boot 6.18.4-aurora7",
+        "by": "ada",
+        "state": "pass",
+        "state_class": "badge-passed",
+        "when": "2026-12-20 13:00 AEST"
+      },
+      {
+        "id": "1040",
+        "what": "Compare",
+        "by": "ada",
+        "state": "pass",
+        "state_class": "badge-passed",
+        "when": "2026-12-20 10:05 AEST"
+      }
+    ],
+    "Hands": "",
+    "MacOSWait": "",
+    "Fence": null,
+    "Live": {
+      "API": "/api/devices/m2-max",
+      "CSRF": "",
+      "ViewOnly": false,
+      "NotNow": "",
+      "Screen": "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20640%20360%22%3E%3Crect%20width%3D%22640%22%20height%3D%22360%22%20fill%3D%22%230c0c0f%22%2F%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%22640%22%20height%3D%2218%22%20fill%3D%22%231b1c20%22%2F%3E%3Ctext%20x%3D%228%22%20y%3D%2213%22%20font-family%3D%22monospace%22%20font-size%3D%2210%22%20fill%3D%22%239aa0a8%22%3E1%20%202%20%203%3C%2Ftext%3E%3Ctext%20x%3D%22560%22%20y%3D%2213%22%20font-family%3D%22monospace%22%20font-size%3D%2210%22%20fill%3D%22%239aa0a8%22%3E14%3A09%3C%2Ftext%3E%3Crect%20x%3D%2224%22%20y%3D%2236%22%20width%3D%22380%22%20height%3D%22200%22%20rx%3D%226%22%20fill%3D%22%23111214%22%20stroke%3D%22%23292a2c%22%2F%3E%3Ctext%20x%3D%2236%22%20y%3D%2260%22%20font-family%3D%22monospace%22%20font-size%3D%2211%22%20fill%3D%22%2374dca3%22%3E%24%20uname%20-r%3C%2Ftext%3E%3Ctext%20x%3D%2236%22%20y%3D%2278%22%20font-family%3D%22monospace%22%20font-size%3D%2211%22%20fill%3D%22%23d7dae0%22%3E6.18.4-aurora7%3C%2Ftext%3E%3Ctext%20x%3D%2236%22%20y%3D%2296%22%20font-family%3D%22monospace%22%20font-size%3D%2211%22%20fill%3D%22%2374dca3%22%3E%24%20omarchy-m-test%20gpu-smoke%3C%2Ftext%3E%3Ctext%20x%3D%2236%22%20y%3D%22114%22%20font-family%3D%22monospace%22%20font-size%3D%2211%22%20fill%3D%22%23d7dae0%22%3Erunning%20on%20m2-max%E2%80%A6%3C%2Ftext%3E%3C%2Fsvg%3E",
+      "ScreenAt": "2026-12-20 14:09 AEST",
+      "Logs": "journal",
+      "Events": [],
+      "Reset": {
+        "Why": "",
+        "Sentence": "Hard reset: m2-max is forced to restart now, whatever it is doing"
+      }
+    },
+    "Leases": [
+      {
+        "when": "2026-12-20 15:10 AEST",
+        "line": "@ada took a Lease on m2-max"
+      },
+      {
+        "when": "2026-12-19 12:10 AEST",
+        "line": "@ravi released m2-max"
+      },
+      {
+        "when": "2026-12-19 08:10 AEST",
+        "line": "@ravi took a Lease on m2-max"
+      }
+    ],
+    "MacRecord": [
+      {
+        "when": "2026-12-14 14:10 AEST",
+        "line": "the first baseline passed on 6.18.3-aurora4"
+      },
+      {
+        "when": "2026-12-13 14:10 AEST",
+        "line": "enrolled as a Lab-owned Mac"
+      }
+    ],
+    "Audit": [
+      {
+        "when": "2026-12-20 12:10 AEST",
+        "line": "@ada · job 1045 · boot once into 6.18.4-aurora7"
+      }
+    ],
+    "Exec": [
+      {
+        "when": "2026-12-20 11:10 AEST",
+        "line": "@ada ran `uname -r` under a Lease (exit 0)"
+      }
+    ],
+    "ShowAudit": true
+  },
+  "m2-air": {
+    "Tab": "overview",
+    "Flash": "",
+    "Mac": {
+      "name": "m2-air",
+      "kind": "Volunteer's",
+      "volunteer": "linus",
+      "cable": "",
+      "no_hard_reset": "",
+      "configuration": "MacBook Air (M2, 2022) · 8 cores",
+      "state": "Leased",
+      "state_class": "ready",
+      "old_agent": "",
+      "lab_agent": "",
+      "holder": "ravi",
+      "holder_kind": "M team",
+      "holder_class": "badge-team",
+      "until": "Sun 15:30 AEST",
+      "can_lease": false,
+      "mine": false,
+      "why": "leased by @ravi until Sun 15:30 AEST",
+      "warning": "",
+      "board": "j413",
+      "picture": "/assets/macs/j413.svg",
+      "menu": {
+        "live": false,
+        "reset": false,
+        "reset_why": "",
+        "reset_sentence": "",
+        "cancel_job": "",
+        "cancel_sentence": ""
+      },
+      "handle": {
+        "handle": "linus",
+        "state": "signed-in",
+        "words": "signed in as @linus"
+      }
+    },
+    "Path": "/macs/m2-air",
+    "Back": "/macs",
+    "BackLabel": "Macs",
+    "Team": true,
+    "Maintainer": true,
+    "Admin": false,
+    "MayCount": true,
+    "MayUpdate": false,
+    "Stream": "/api/stream?device=m2-air",
+    "Changes": "",
+    "Facts": {
+      "Volunteers": true,
+      "AccessLevel": "Full",
+      "Window": "mon-fri 19:00-07:00 · open until Mon 07:00 AEST",
+      "KnownGood": "6.18.4-aurora7",
+      "Kernel": "6.18.4-aurora7",
+      "Agent": "1.42.0",
+      "LastSeen": "2026-12-20 14:09 AEST",
+      "Reason": "",
+      "Queued": 0,
+      "LabAgent": "",
+      "UpdateLine": "",
+      "Cable": "",
+      "NoHardReset": "",
+      "Counted": "Counted: marked by a Maintainer",
+      "Marked": true,
+      "DeviceID": "",
+      "WindowPending": "",
+      "SitePaused": false,
+      "Availability": null
+    },
+    "Jobs": [
+      {
+        "id": "1043",
+        "what": "Boot 6.18.4-aurora7",
+        "by": "grace",
+        "state": "tests_failed",
+        "state_class": "badge-failed",
+        "when": "2026-12-20 11:00 AEST"
+      },
+      {
+        "id": "1041",
+        "what": "Known-good run",
+        "by": "",
+        "state": "pass",
+        "state_class": "badge-passed",
+        "when": "2026-12-20 10:10 AEST"
+      }
+    ],
+    "Hands": "",
+    "MacOSWait": "",
+    "Fence": {
+      "Holder": "ravi",
+      "Until": "Sun 15:30 AEST",
+      "CanLease": false,
+      "Why": ""
+    },
+    "Live": null,
+    "Leases": [
+      {
+        "when": "2026-12-20 11:30 AEST",
+        "line": "@ravi took a Lease on m2-air"
+      },
+      {
+        "when": "2026-12-19 12:10 AEST",
+        "line": "@ravi released m2-air"
+      },
+      {
+        "when": "2026-12-19 08:10 AEST",
+        "line": "@ravi took a Lease on m2-air"
+      }
+    ],
+    "MacRecord": [
+      {
+        "when": "2026-12-14 14:10 AEST",
+        "line": "the first baseline passed on 6.18.4-aurora7"
+      },
+      {
+        "when": "2026-12-13 14:10 AEST",
+        "line": "enrolled by its Volunteer @linus"
+      }
+    ],
+    "Audit": [
+      {
+        "when": "2026-12-20 12:10 AEST",
+        "line": "@ada · job 1045 · boot once into 6.18.4-aurora7"
+      }
+    ],
+    "Exec": [
+      {
+        "when": "2026-12-20 11:10 AEST",
+        "line": "@ada ran `uname -r` under a Lease (exit 0)"
+      }
+    ],
+    "ShowAudit": true
+  },
+  "m1-mini": {
+    "Tab": "overview",
+    "Flash": "",
+    "Mac": {
+      "name": "m1-mini",
+      "kind": "Lab-owned",
+      "volunteer": "",
+      "cable": "not sighted",
+      "no_hard_reset": "the lab has no Sighting of m1-mini: a Proving reset shows which cable it is on",
+      "configuration": "Mac mini (M1, 2020) · 8 cores",
+      "state": "Needs hands",
+      "state_class": "hands",
+      "old_agent": "",
+      "lab_agent": "",
+      "holder": "",
+      "holder_kind": "",
+      "holder_class": "",
+      "until": "",
+      "can_lease": false,
+      "mine": false,
+      "why": "needs hands: it takes a Lease once it is back",
+      "warning": "",
+      "board": "j274",
+      "picture": "/assets/macs/j274.svg",
+      "menu": {
+        "live": false,
+        "reset": true,
+        "reset_why": "the lab has no Sighting of m1-mini: a Proving reset shows which cable it is on",
+        "reset_sentence": "Hard reset: m1-mini is forced to restart now, whatever it is doing",
+        "cancel_job": "",
+        "cancel_sentence": ""
+      },
+      "handle": null
+    },
+    "Path": "/macs/m1-mini",
+    "Back": "/macs",
+    "BackLabel": "Macs",
+    "Team": true,
+    "Maintainer": true,
+    "Admin": false,
+    "MayCount": false,
+    "MayUpdate": false,
+    "Stream": "/api/stream?device=m1-mini",
+    "Changes": "",
+    "Facts": {
+      "Volunteers": false,
+      "AccessLevel": "Full",
+      "Window": "",
+      "KnownGood": "6.18.3-aurora4",
+      "Kernel": "6.18.3-aurora4",
+      "Agent": "1.42.0",
+      "LastSeen": "2026-12-20 13:52 AEST",
+      "Reason": "stopped answering after two Hard resets: someone at the Mac holds the power button",
+      "Queued": 0,
+      "LabAgent": "",
+      "UpdateLine": "",
+      "Cable": "not sighted",
+      "NoHardReset": "the lab has no Sighting of m1-mini: a Proving reset shows which cable it is on",
+      "Counted": "",
+      "Marked": false,
+      "DeviceID": "",
+      "WindowPending": "",
+      "SitePaused": false,
+      "Availability": null
+    },
+    "Jobs": [],
+    "Hands": "",
+    "MacOSWait": "",
+    "Fence": {
+      "Holder": "",
+      "Until": "",
+      "CanLease": false,
+      "Why": "needs hands: it takes a Lease once it is back"
+    },
+    "Live": null,
+    "Leases": [
+      {
+        "when": "2026-12-19 12:10 AEST",
+        "line": "@ravi released m1-mini"
+      },
+      {
+        "when": "2026-12-19 08:10 AEST",
+        "line": "@ravi took a Lease on m1-mini"
+      }
+    ],
+    "MacRecord": [
+      {
+        "when": "2026-12-14 14:10 AEST",
+        "line": "the first baseline passed on 6.18.3-aurora4"
+      },
+      {
+        "when": "2026-12-13 14:10 AEST",
+        "line": "enrolled as a Lab-owned Mac"
+      }
+    ],
+    "Audit": [
+      {
+        "when": "2026-12-20 12:10 AEST",
+        "line": "@ada · job 1045 · boot once into 6.18.4-aurora7"
+      }
+    ],
+    "Exec": [
+      {
+        "when": "2026-12-20 11:10 AEST",
+        "line": "@ada ran `uname -r` under a Lease (exit 0)"
+      }
+    ],
+    "ShowAudit": true
+  },
+  "m3-pro": {
+    "Tab": "overview",
+    "Flash": "",
+    "Mac": {
+      "name": "m3-pro",
+      "kind": "Lab-owned",
+      "volunteer": "",
+      "cable": "sighted",
+      "no_hard_reset": "",
+      "configuration": "MacBook Pro (14-inch, M3 Pro, 2023) · 12 cores",
+      "state": "Recovering",
+      "state_class": "recovering",
+      "old_agent": "",
+      "lab_agent": "",
+      "holder": "",
+      "holder_kind": "",
+      "holder_class": "",
+      "until": "",
+      "can_lease": false,
+      "mine": false,
+      "why": "recovering: it takes a Lease once it is back",
+      "warning": "",
+      "board": "j514s",
+      "picture": "/assets/macs/j514s.svg",
+      "menu": {
+        "live": false,
+        "reset": false,
+        "reset_why": "",
+        "reset_sentence": "",
+        "cancel_job": "",
+        "cancel_sentence": ""
+      },
+      "handle": null
+    },
+    "Path": "/macs/m3-pro",
+    "Back": "/macs",
+    "BackLabel": "Macs",
+    "Team": true,
+    "Maintainer": true,
+    "Admin": false,
+    "MayCount": false,
+    "MayUpdate": false,
+    "Stream": "/api/stream?device=m3-pro",
+    "Changes": "",
+    "Facts": {
+      "Volunteers": false,
+      "AccessLevel": "Full",
+      "Window": "",
+      "KnownGood": "6.18.2-aurora3",
+      "Kernel": "6.18.4-aurora7",
+      "Agent": "1.42.0",
+      "LastSeen": "2026-12-20 14:06 AEST",
+      "Reason": "job 1044 panicked; the lab is bringing it back to its Known-good kernel",
+      "Queued": 0,
+      "LabAgent": "",
+      "UpdateLine": "",
+      "Cable": "sighted on the lab server",
+      "NoHardReset": "",
+      "Counted": "",
+      "Marked": false,
+      "DeviceID": "",
+      "WindowPending": "",
+      "SitePaused": false,
+      "Availability": null
+    },
+    "Jobs": [
+      {
+        "id": "1044",
+        "what": "Known-good run",
+        "by": "ravi",
+        "state": "panicked",
+        "state_class": "badge-failed",
+        "when": "2026-12-20 12:00 AEST"
+      }
+    ],
+    "Hands": "",
+    "MacOSWait": "",
+    "Fence": {
+      "Holder": "",
+      "Until": "",
+      "CanLease": false,
+      "Why": "recovering: it takes a Lease once it is back"
+    },
+    "Live": null,
+    "Leases": [
+      {
+        "when": "2026-12-19 12:10 AEST",
+        "line": "@ravi released m3-pro"
+      },
+      {
+        "when": "2026-12-19 08:10 AEST",
+        "line": "@ravi took a Lease on m3-pro"
+      }
+    ],
+    "MacRecord": [
+      {
+        "when": "2026-12-14 14:10 AEST",
+        "line": "the first baseline passed on 6.18.2-aurora3"
+      },
+      {
+        "when": "2026-12-13 14:10 AEST",
+        "line": "enrolled as a Lab-owned Mac"
+      }
+    ],
+    "Audit": [
+      {
+        "when": "2026-12-20 12:10 AEST",
+        "line": "@ada · job 1045 · boot once into 6.18.4-aurora7"
+      }
+    ],
+    "Exec": [
+      {
+        "when": "2026-12-20 11:10 AEST",
+        "line": "@ada ran `uname -r` under a Lease (exit 0)"
+      }
+    ],
+    "ShowAudit": true
+  },
+  "m4-max": {
+    "Tab": "overview",
+    "Flash": "",
+    "Mac": {
+      "name": "m4-max",
+      "kind": "Lab-owned",
+      "volunteer": "",
+      "cable": "sighted",
+      "no_hard_reset": "",
+      "configuration": "MacBook Pro (14-inch, M4 Max, 2024) · 16 cores",
+      "state": "Free",
+      "state_class": "ready",
+      "old_agent": "",
+      "lab_agent": "",
+      "holder": "",
+      "holder_kind": "",
+      "holder_class": "",
+      "until": "",
+      "can_lease": true,
+      "mine": false,
+      "why": "",
+      "warning": "",
+      "board": "j614c",
+      "picture": "/assets/macs/j614c.svg",
+      "menu": {
+        "live": false,
+        "reset": false,
+        "reset_why": "",
+        "reset_sentence": "",
+        "cancel_job": "",
+        "cancel_sentence": ""
+      },
+      "handle": null
+    },
+    "Path": "/macs/m4-max",
+    "Back": "/macs",
+    "BackLabel": "Macs",
+    "Team": true,
+    "Maintainer": true,
+    "Admin": false,
+    "MayCount": false,
+    "MayUpdate": false,
+    "Stream": "/api/stream?device=m4-max",
+    "Changes": "",
+    "Facts": {
+      "Volunteers": false,
+      "AccessLevel": "Full",
+      "Window": "",
+      "KnownGood": "6.18.4-aurora7",
+      "Kernel": "6.18.4-aurora7",
+      "Agent": "1.42.0",
+      "LastSeen": "2026-12-20 14:09 AEST",
+      "Reason": "",
+      "Queued": 0,
+      "LabAgent": "",
+      "UpdateLine": "",
+      "Cable": "sighted on the lab server",
+      "NoHardReset": "",
+      "Counted": "",
+      "Marked": false,
+      "DeviceID": "",
+      "WindowPending": "",
+      "SitePaused": false,
+      "Availability": null
+    },
+    "Jobs": [],
+    "Hands": "",
+    "MacOSWait": "",
+    "Fence": {
+      "Holder": "",
+      "Until": "",
+      "CanLease": true,
+      "Why": ""
+    },
+    "Live": null,
+    "Leases": [
+      {
+        "when": "2026-12-19 12:10 AEST",
+        "line": "@ravi released m4-max"
+      },
+      {
+        "when": "2026-12-19 08:10 AEST",
+        "line": "@ravi took a Lease on m4-max"
+      }
+    ],
+    "MacRecord": [
+      {
+        "when": "2026-12-14 14:10 AEST",
+        "line": "the first baseline passed on 6.18.4-aurora7"
+      },
+      {
+        "when": "2026-12-13 14:10 AEST",
+        "line": "enrolled as a Lab-owned Mac"
+      }
+    ],
+    "Audit": [
+      {
+        "when": "2026-12-20 12:10 AEST",
+        "line": "@ada · job 1045 · boot once into 6.18.4-aurora7"
+      }
+    ],
+    "Exec": [
+      {
+        "when": "2026-12-20 11:10 AEST",
+        "line": "@ada ran `uname -r` under a Lease (exit 0)"
+      }
+    ],
+    "ShowAudit": true
+  },
+  "m4-pro": {
+    "Tab": "overview",
+    "Flash": "",
+    "Mac": {
+      "name": "m4-pro",
+      "kind": "Lab-owned",
+      "volunteer": "",
+      "cable": "sighted",
+      "no_hard_reset": "",
+      "configuration": "MacBook Pro (14-inch, M4 Pro, 2024) · 14 cores",
+      "state": "Needs baseline",
+      "state_class": "baseline",
+      "old_agent": "",
+      "lab_agent": "",
+      "holder": "",
+      "holder_kind": "",
+      "holder_class": "",
+      "until": "",
+      "can_lease": false,
+      "mine": false,
+      "why": "has not passed its baseline",
+      "warning": "",
+      "board": "j604",
+      "picture": "/assets/macs/j604.svg",
+      "menu": {
+        "live": false,
+        "reset": false,
+        "reset_why": "",
+        "reset_sentence": "",
+        "cancel_job": "",
+        "cancel_sentence": ""
+      },
+      "handle": null
+    },
+    "Path": "/macs/m4-pro",
+    "Back": "/macs",
+    "BackLabel": "Macs",
+    "Team": true,
+    "Maintainer": true,
+    "Admin": false,
+    "MayCount": false,
+    "MayUpdate": false,
+    "Stream": "/api/stream?device=m4-pro",
+    "Changes": "",
+    "Facts": {
+      "Volunteers": false,
+      "AccessLevel": "Full",
+      "Window": "",
+      "KnownGood": "",
+      "Kernel": "6.18.4-aurora7",
+      "Agent": "1.42.0",
+      "LastSeen": "2026-12-20 14:09 AEST",
+      "Reason": "",
+      "Queued": 0,
+      "LabAgent": "",
+      "UpdateLine": "",
+      "Cable": "sighted on the lab server",
+      "NoHardReset": "",
+      "Counted": "",
+      "Marked": false,
+      "DeviceID": "",
+      "WindowPending": "",
+      "SitePaused": false,
+      "Availability": null
+    },
+    "Jobs": [],
+    "Hands": "",
+    "MacOSWait": "",
+    "Fence": {
+      "Holder": "",
+      "Until": "",
+      "CanLease": false,
+      "Why": "has not passed its baseline"
+    },
+    "Live": null,
+    "Leases": [
+      {
+        "when": "2026-12-19 12:10 AEST",
+        "line": "@ravi released m4-pro"
+      },
+      {
+        "when": "2026-12-19 08:10 AEST",
+        "line": "@ravi took a Lease on m4-pro"
+      }
+    ],
+    "MacRecord": [
+      {
+        "when": "2026-12-14 14:10 AEST",
+        "line": "enrolled; its first baseline waits for Admin"
+      },
+      {
+        "when": "2026-12-13 14:10 AEST",
+        "line": "enrolled as a Lab-owned Mac"
+      }
+    ],
+    "Audit": [
+      {
+        "when": "2026-12-20 12:10 AEST",
+        "line": "@ada · job 1045 · boot once into 6.18.4-aurora7"
+      }
+    ],
+    "Exec": [
+      {
+        "when": "2026-12-20 11:10 AEST",
+        "line": "@ada ran `uname -r` under a Lease (exit 0)"
+      }
+    ],
+    "ShowAudit": true
+  },
+  "m1-air": {
+    "Tab": "overview",
+    "Flash": "",
+    "Mac": {
+      "name": "m1-air",
+      "kind": "Volunteer's",
+      "volunteer": "alex",
+      "cable": "",
+      "no_hard_reset": "",
+      "configuration": "MacBook Air (M1, 2020) · 8 cores",
+      "state": "Outside its window",
+      "state_class": "paused",
+      "old_agent": "",
+      "lab_agent": "",
+      "holder": "",
+      "holder_kind": "",
+      "holder_class": "",
+      "until": "",
+      "can_lease": false,
+      "mine": false,
+      "why": "outside its Availability window",
+      "warning": "",
+      "board": "j313",
+      "picture": "/assets/macs/j313.svg",
+      "menu": {
+        "live": false,
+        "reset": false,
+        "reset_why": "",
+        "reset_sentence": "",
+        "cancel_job": "",
+        "cancel_sentence": ""
+      },
+      "handle": {
+        "handle": "alex",
+        "state": "signed-in",
+        "words": "signed in as @alex"
+      }
+    },
+    "Path": "/macs/m1-air",
+    "Back": "/macs",
+    "BackLabel": "Macs",
+    "Team": true,
+    "Maintainer": true,
+    "Admin": false,
+    "MayCount": true,
+    "MayUpdate": false,
+    "Stream": "/api/stream?device=m1-air",
+    "Changes": "",
+    "Facts": {
+      "Volunteers": true,
+      "AccessLevel": "Full",
+      "Window": "sat-sun 08:00-20:00 · closed until Sat 08:00 AEST",
+      "KnownGood": "6.18.3-aurora4",
+      "Kernel": "6.18.3-aurora4",
+      "Agent": "1.42.0",
+      "LastSeen": "2026-12-20 05:10 AEST",
+      "Reason": "",
+      "Queued": 0,
+      "LabAgent": "",
+      "UpdateLine": "",
+      "Cable": "",
+      "NoHardReset": "",
+      "Counted": "Not counted: no Maintainer has marked it",
+      "Marked": false,
+      "DeviceID": "",
+      "WindowPending": "",
+      "SitePaused": false,
+      "Availability": null
+    },
+    "Jobs": [],
+    "Hands": "",
+    "MacOSWait": "",
+    "Fence": {
+      "Holder": "",
+      "Until": "",
+      "CanLease": false,
+      "Why": "outside its Availability window"
+    },
+    "Live": null,
+    "Leases": [
+      {
+        "when": "2026-12-19 12:10 AEST",
+        "line": "@ravi released m1-air"
+      },
+      {
+        "when": "2026-12-19 08:10 AEST",
+        "line": "@ravi took a Lease on m1-air"
+      }
+    ],
+    "MacRecord": [
+      {
+        "when": "2026-12-14 14:10 AEST",
+        "line": "the first baseline passed on 6.18.3-aurora4"
+      },
+      {
+        "when": "2026-12-13 14:10 AEST",
+        "line": "enrolled by its Volunteer @alex"
+      }
+    ],
+    "Audit": [
+      {
+        "when": "2026-12-20 12:10 AEST",
+        "line": "@ada · job 1045 · boot once into 6.18.4-aurora7"
+      }
+    ],
+    "Exec": [
+      {
+        "when": "2026-12-20 11:10 AEST",
+        "line": "@ada ran `uname -r` under a Lease (exit 0)"
+      }
+    ],
+    "ShowAudit": true
+  },
+  "m3-air": {
+    "Tab": "overview",
+    "Flash": "",
+    "Mac": {
+      "name": "m3-air",
+      "kind": "Volunteer's",
+      "volunteer": "alex",
+      "cable": "",
+      "no_hard_reset": "",
+      "configuration": "MacBook Air (13-inch, M3, 2024) · 8 cores",
+      "state": "Paused",
+      "state_class": "paused",
+      "old_agent": "",
+      "lab_agent": "",
+      "holder": "",
+      "holder_kind": "",
+      "holder_class": "",
+      "until": "",
+      "can_lease": false,
+      "mine": false,
+      "why": "paused by its Volunteer",
+      "warning": "",
+      "board": "j613",
+      "picture": "/assets/macs/j613.svg",
+      "menu": {
+        "live": false,
+        "reset": false,
+        "reset_why": "",
+        "reset_sentence": "",
+        "cancel_job": "",
+        "cancel_sentence": ""
+      },
+      "handle": {
+        "handle": "alex",
+        "state": "signed-in",
+        "words": "signed in as @alex"
+      }
+    },
+    "Path": "/macs/m3-air",
+    "Back": "/macs",
+    "BackLabel": "Macs",
+    "Team": true,
+    "Maintainer": true,
+    "Admin": false,
+    "MayCount": true,
+    "MayUpdate": false,
+    "Stream": "/api/stream?device=m3-air",
+    "Changes": "",
+    "Facts": {
+      "Volunteers": true,
+      "AccessLevel": "Full",
+      "Window": "Paused until resumed",
+      "KnownGood": "6.18.4-aurora7",
+      "Kernel": "6.18.4-aurora7",
+      "Agent": "1.42.0",
+      "LastSeen": "2026-12-20 14:08 AEST",
+      "Reason": "",
+      "Queued": 0,
+      "LabAgent": "",
+      "UpdateLine": "",
+      "Cable": "",
+      "NoHardReset": "",
+      "Counted": "Not counted: no Maintainer has marked it",
+      "Marked": false,
+      "DeviceID": "",
+      "WindowPending": "",
+      "SitePaused": true,
+      "Availability": null
+    },
+    "Jobs": [],
+    "Hands": "",
+    "MacOSWait": "",
+    "Fence": {
+      "Holder": "",
+      "Until": "",
+      "CanLease": false,
+      "Why": "paused by its Volunteer"
+    },
+    "Live": null,
+    "Leases": [
+      {
+        "when": "2026-12-19 12:10 AEST",
+        "line": "@ravi released m3-air"
+      },
+      {
+        "when": "2026-12-19 08:10 AEST",
+        "line": "@ravi took a Lease on m3-air"
+      }
+    ],
+    "MacRecord": [
+      {
+        "when": "2026-12-14 14:10 AEST",
+        "line": "the first baseline passed on 6.18.4-aurora7"
+      },
+      {
+        "when": "2026-12-13 14:10 AEST",
+        "line": "enrolled by its Volunteer @alex"
+      }
+    ],
+    "Audit": [
+      {
+        "when": "2026-12-20 12:10 AEST",
+        "line": "@ada · job 1045 · boot once into 6.18.4-aurora7"
+      }
+    ],
+    "Exec": [
+      {
+        "when": "2026-12-20 11:10 AEST",
+        "line": "@ada ran `uname -r` under a Lease (exit 0)"
+      }
+    ],
+    "ShowAudit": true
+  },
+  "m3-max": {
+    "Tab": "overview",
+    "Flash": "",
+    "Mac": {
+      "name": "m3-max",
+      "kind": "Lab-owned",
+      "volunteer": "",
+      "cable": "no cable",
+      "no_hard_reset": "m3-max is on no cable of the lab server",
+      "configuration": "MacBook Pro (16-inch, M3 Max, 2023) · 16 cores",
+      "state": "Not seen",
+      "state_class": "offline",
+      "old_agent": "1.38.2",
+      "lab_agent": "1.42.0",
+      "holder": "",
+      "holder_kind": "",
+      "holder_class": "",
+      "until": "",
+      "can_lease": false,
+      "mine": false,
+      "why": "m3-max is not seen: the lab has not heard from it for 3 days",
+      "warning": "",
+      "board": "j516c",
+      "picture": "/assets/macs/j516c.svg",
+      "menu": {
+        "live": false,
+        "reset": false,
+        "reset_why": "",
+        "reset_sentence": "",
+        "cancel_job": "",
+        "cancel_sentence": ""
+      },
+      "handle": null
+    },
+    "Path": "/macs/m3-max",
+    "Back": "/macs",
+    "BackLabel": "Macs",
+    "Team": true,
+    "Maintainer": true,
+    "Admin": false,
+    "MayCount": false,
+    "MayUpdate": false,
+    "Stream": "/api/stream?device=m3-max",
+    "Changes": "",
+    "Facts": {
+      "Volunteers": false,
+      "AccessLevel": "Full",
+      "Window": "",
+      "KnownGood": "6.18.2-aurora3",
+      "Kernel": "6.18.2-aurora3",
+      "Agent": "1.38.2",
+      "LastSeen": "2026-12-17 14:10 AEST",
+      "Reason": "",
+      "Queued": 0,
+      "LabAgent": "1.42.0",
+      "UpdateLine": "",
+      "Cable": "no cable",
+      "NoHardReset": "m3-max is on no cable of the lab server",
+      "Counted": "",
+      "Marked": false,
+      "DeviceID": "",
+      "WindowPending": "",
+      "SitePaused": false,
+      "Availability": null
+    },
+    "Jobs": [],
+    "Hands": "",
+    "MacOSWait": "",
+    "Fence": {
+      "Holder": "",
+      "Until": "",
+      "CanLease": false,
+      "Why": "m3-max is not seen: the lab has not heard from it for 3 days"
+    },
+    "Live": null,
+    "Leases": [
+      {
+        "when": "2026-12-19 12:10 AEST",
+        "line": "@ravi released m3-max"
+      },
+      {
+        "when": "2026-12-19 08:10 AEST",
+        "line": "@ravi took a Lease on m3-max"
+      }
+    ],
+    "MacRecord": [
+      {
+        "when": "2026-12-14 14:10 AEST",
+        "line": "the first baseline passed on 6.18.2-aurora3"
+      },
+      {
+        "when": "2026-12-13 14:10 AEST",
+        "line": "enrolled as a Lab-owned Mac"
+      }
+    ],
+    "Audit": [
+      {
+        "when": "2026-12-20 12:10 AEST",
+        "line": "@ada · job 1045 · boot once into 6.18.4-aurora7"
+      }
+    ],
+    "Exec": [
+      {
+        "when": "2026-12-20 11:10 AEST",
+        "line": "@ada ran `uname -r` under a Lease (exit 0)"
+      }
+    ],
+    "ShowAudit": true
+  }
+}

@@ -246,8 +246,7 @@ func (s *Server) openPerson(me *Person, k knownPerson, handles map[int64]string,
 		tokens, _ := s.store.labTokens(k.AccountID)
 		o.Tokens = tokenRows(tokens, s.now())
 		if !k.isMaintainer() || me.Admin || me.AccountID == k.AccountID {
-			browsers, _ := s.store.countSessions(k.AccountID, s.now())
-			o.EndAll = endAllSentence(browsers, len(tokens)) + " for @" + k.Handle + "; they can sign in again"
+			o.EndAll = endAllSentence(len(tokens)) + " for @" + k.Handle + "; they can sign in again"
 		}
 	}
 	o.Forget, o.ForgetWhy = s.forgetControl(me, k)
