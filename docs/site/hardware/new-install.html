@@ -9,7 +9,9 @@
 
 <h2>Procedure</h2>
 <ol>
-  <li>On the Mac, under Omarchy, check that it restarts on its own: a plain restart must come back to Omarchy with nobody at the Mac, and its disk must not ask for a passphrase. For a lab-only encrypted install:
+  <li>On the Mac, under Omarchy, check that it restarts on its own: a plain restart must come back to Omarchy with nobody at the Mac, and its disk must not ask for a passphrase. For a lab-only encrypted install, install <code>lab</code> first, without the install line's lend-or-test menu:
+    <lab-code prompt="$">curl -fsSL https://lab.omarchy-mac.org/install/lab | LAB_NO_PROMPT=1 bash</lab-code>
+    Then turn auto-unlock on:
     <lab-code prompt="$">lab autounlock enable</lab-code></li>
   <li>From your own computer, as a Maintainer, end the old enrollment, so the Mac's name is free again:
     <lab-code prompt="$">lab remove m1air</lab-code></li>

@@ -9,7 +9,9 @@
 <lab-callout kind="warning"><p>While auto-unlock is enabled, anyone holding the Mac can read its disk. The disk key sits inside the boot images on the unencrypted EFI partition, so the encryption no longer protects the Mac if it is lost or taken.</p></lab-callout>
 
 <h2>Turn auto-unlock on</h2>
-<p>On the Mac, under Omarchy:</p>
+<p>On the Mac, under Omarchy, install <code>lab</code> if it is not there yet, without the install line's lend-or-test menu:</p>
+<lab-code prompt="$">curl -fsSL https://lab.omarchy-mac.org/install/lab | LAB_NO_PROMPT=1 bash</lab-code>
+<p>Then:</p>
 <lab-code prompt="$">lab autounlock status</lab-code>
 <lab-code prompt="$">lab autounlock enable</lab-code>
 <p><code>status</code> changes nothing. <code>enable</code> asks you to type <code>yes</code> (<code>--yes</code> answers for you), and <code>cryptsetup</code> asks for your existing passphrase. <code>lab autounlock</code> runs <code>scripts/lab-only-autounlock</code>, embedded in <code>lab</code>, under <code>sudo</code>; from a checkout of the repository, <code>sudo scripts/lab-only-autounlock enable</code> does the same.</p>

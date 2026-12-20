@@ -1,5 +1,5 @@
 <h1>Boot a kernel once</h1>
-<p>A job boots one kernel exactly once on one Mac, runs tests on it, collects the logs and puts the Mac back on its Known-good kernel. The Known-good kernel is never touched, so any restart, for any reason, lands back on it.</p>
+<p>A job boots one kernel exactly once on one Mac, runs tests on it, collects the logs and puts the Mac back on its Known-good kernel. A job never touches the Known-good kernel, so a restart lands back on it; the exceptions are in <a href="lab-boots-come-back.html">Lab boots come back by themselves</a>.</p>
 
 <h2>Procedure</h2>
 <ol>
@@ -10,14 +10,14 @@
   <li><code>lab run</code> waits for the job and prints how it ended. With <code>--no-wait</code> it queues the job and returns; follow it with <code>lab job &lt;id&gt;</code>, <code>lab wait &lt;id&gt;</code> and <code>lab logs &lt;id&gt;</code>, or on the Mac's page on <a href="https://lab.omarchy-mac.org/macs">Macs</a>.</li>
   <li>Release the Lease when you are done: <code>lab release m1air</code>.</li>
 </ol>
-<lab-callout kind="note"><p>No other job runs on a Mac until its baseline has passed: two restarts that prove the one-shot boot selects the test entry and clears it. <code>lab baseline &lt;mac&gt;</code> runs it; the lab runs a Volunteer's Mac's own.</p></lab-callout>
+<lab-callout kind="note"><p>No other job runs on a Mac until its baseline has passed: two restarts that prove the one-shot boot selects the test entry and clears it. <code>lab baseline &lt;mac&gt;</code> runs it. A Mac with no baseline takes no Lease, so the first one on a Lab-owned Mac is Admin's, and the lab runs a Volunteer's Mac's own.</p></lab-callout>
 
 <h2>What a job does</h2>
 <ol>
   <li><strong>Stage.</strong> <code>lab-agent</code> downloads the kernel, installs its modules and writes the boot files beside the Known-good kernel's. A failed staging is tried again, up to 3 attempts.</li>
   <li><strong>Boot once.</strong> It arms a one-shot boot and restarts the Mac. The bootloader clears the one-shot before it boots the entry.</li>
   <li><strong>Watch.</strong> labd waits for a check-in from the new boot. The boot is tagged on the kernel command line, so labd tells "booted the test kernel" from "fell back".</li>
-  <li><strong>Test.</strong> <code>boot-health</code> always runs, then the built-in tests you name and your own scripts, and on a Mac with a desktop user the lab test suite.</li>
+  <li><strong>Test.</strong> <code>boot-health</code> always runs, then the built-in tests you name and your own scripts, and, where the lab has it turned on, the lab test suite on a Mac with a desktop user and a recent enough <code>lab-agent</code>.</li>
   <li><strong>Collect.</strong> The journal and the kernel log are saved. Warnings and errors that are not in the Mac's baseline are listed as <code>new_error_lines</code>.</li>
   <li><strong>Restore.</strong> <code>lab-agent</code> restarts the Mac on its Known-good kernel, checks that the one-shot really cleared, and removes the staged kernel.</li>
 </ol>
