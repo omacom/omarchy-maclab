@@ -131,6 +131,8 @@ const (
 	jobScriptAct      actKind = "a job that needs Access level Full"
 	installedAct      actKind = "an Installed run"
 	installedHereAct  actKind = "an Installed run, on a Mac of its kind"
+	imageAct          actKind = "an A/B image job"
+	imageHereAct      actKind = "an A/B image job, on a Mac of its kind"
 	jobAct            actKind = "a job"
 	turnAct           actKind = "a job's turn on the Mac"
 	bootAct           actKind = "the boot flow"
@@ -207,6 +209,9 @@ var (
 	// toRunInstalledHere is an Installed run on the Mac at all, whoever
 	// asks and whatever Lease it is under.
 	toRunInstalledHere = act{kind: installedHereAct}
+	// toRunImageHere is an A/B image job on the Mac at all, whoever asks
+	// and whatever Lease it is under.
+	toRunImageHere = act{kind: imageHereAct}
 	// toFreeze is freeze-entry and toPromote a Promotion.
 	toFreeze  = act{kind: freezeAct}
 	toPromote = act{kind: promoteAct}
@@ -256,6 +261,12 @@ func toRunScript(why string) act { return act{kind: jobScriptAct, why: why} }
 // Mac's Lease as the job's admission read it.
 func toRunInstalled(holder string, seen *api.Lease) act {
 	return act{kind: installedAct, holder: holder, lease: seen}
+}
+
+// toRunImage is an A/B image job under this holder label; seen is the Mac's
+// Lease as the job's admission read it.
+func toRunImage(holder string, seen *api.Lease) act {
+	return act{kind: imageAct, holder: holder, lease: seen}
 }
 
 func toStartJob(j *api.Job) act { return act{kind: jobAct, job: j} }
@@ -426,6 +437,22 @@ func (s *Server) may(who actor, v *dev, a act) error {
 		case who.Handle == "" && (seen == nil || seen.Holder != a.holder || s.now().After(seen.Expires)):
 			return refuse(409, "%s must be leased by the job's holder (%q) for an installed job", name, a.holder)
 		}
+	case imageHereAct:
+		if d := v.snapshot(); d.IsVolunteer() {
+			return refuse(403, "A/B image flashing is only allowed on Lab-owned Macs, never on a Volunteer's Mac (%s)", d.Name)
+		}
+	case imageAct:
+		name := v.snapshot().Name
+		switch seen := a.lease; {
+		case who.AccountID != 0 && !who.isMaintainer():
+			return refuse(403, "A/B image flashing is a Maintainer's to run")
+		case who.AccountID != 0 && !s.holdsLease(v, who.Person):
+			return refuse(409, "A/B image flashing requires your own active Lease on %s (run `lab lease %s`)", name, name)
+		case who.AccountID == 0 && (seen == nil || s.now().After(seen.Expires)):
+			return refuse(409, "A/B image flashing requires an active Lease on %s (run `lab lease %s`)", name, name)
+		case who.AccountID == 0 && a.holder != "" && seen.Holder != a.holder:
+			return refuse(409, "%s is leased by %s, not %s", name, seen.Who(), a.holder)
+		}
 	case crashAct:
 		if !who.isMaintainer() {
 			return refuse(403, "a Crash test is a Maintainer's")
@@ -439,7 +466,7 @@ func (s *Server) may(who actor, v *dev, a act) error {
 			return errNotTheirs
 		}
 	case retryOfferAct:
-		if !who.OnMTeam() || a.job.Spec.Compare != nil && !who.isMaintainer() {
+		if !who.OnMTeam() || (a.job.Spec.Compare != nil || a.job.Spec.Image != nil) && !who.isMaintainer() {
 			return errNotTheirs
 		}
 		if v == nil {
@@ -454,7 +481,7 @@ func (s *Server) may(who actor, v *dev, a act) error {
 			}
 			return nil
 		}
-		if spec := a.job.Spec; spec.InstalledManifest != "" || spec.RecoveryMode != "" || spec.RecoveryTransaction != "" {
+		if spec := a.job.Spec; spec.InstalledManifest != "" || spec.Image != nil || spec.RecoveryMode != "" || spec.RecoveryTransaction != "" {
 			// These ask everyone for their own Lease, Admin too.
 			if l := v.liveLeaseLocked(); l == nil || !leaseIsOf(l, who.Person) {
 				return errNoLease
@@ -633,8 +660,9 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 		}
 	case jobAskedAct:
 		// The Lease first, then what stays with Maintainers. An Installed
-		// run asks a Maintainer for their own Lease by its own rule.
-		if who.lab != "" || who.isMaintainer() && a.spec.InstalledManifest != "" {
+		// run or A/B image job asks a Maintainer for their own Lease by its
+		// own rule.
+		if who.lab != "" || who.isMaintainer() && (a.spec.InstalledManifest != "" || a.spec.Image != nil) {
 			return nil
 		}
 		if err := s.fenceLocked(v, who.Person, fenceJobs, nil); err != nil {
@@ -652,6 +680,8 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 		switch spec := a.spec; {
 		case spec.Baseline:
 			return refuse(403, "a baseline is a Maintainer's to run")
+		case spec.Image != nil:
+			return refuse(403, "A/B image flashing is a Maintainer's to run")
 		case spec.Source != "" && spec.Kernel == "":
 			return refuse(403, "building a kernel from source is a Maintainer's until M team builds open: boot a kernel that is already built")
 		case spec.RecoveryMode != "" || spec.RecoveryTransaction != "":
@@ -665,17 +695,20 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 			return s.startsLocked(who, v, j)
 		}
 		// As it is taken: the fence, for anyone but the lab's own actors.
-		// An Installed run and recovery mode ask the person's own Lease,
-		// Admin's too.
+		// An Installed run, an A/B image job, and recovery mode ask the
+		// person's own Lease, Admin's too.
 		if who.lab == "" {
 			if err := s.fenceLocked(v, who.Person, fenceJobs, a.unleased); err != nil {
 				return err
 			}
-			if sp := a.spec; sp != nil && (sp.InstalledManifest != "" || sp.RecoveryMode != "" || sp.RecoveryTransaction != "") {
+			if sp := a.spec; sp != nil && (sp.InstalledManifest != "" || sp.Image != nil || sp.RecoveryMode != "" || sp.RecoveryTransaction != "") {
 				if l := v.liveLeaseLocked(); l == nil || !leaseIsOf(l, who.Person) {
 					what := recoveryModeAct
-					if sp.InstalledManifest != "" {
+					switch {
+					case sp.InstalledManifest != "":
 						what = "an Installed run"
+					case sp.Image != nil:
+						what = imageAct
 					}
 					return refuse(409, "%s on %s needs your own Lease on it, Admin's too: `lab lease %s`", what, v.d.Name, v.d.Name)
 				}

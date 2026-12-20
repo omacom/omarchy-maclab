@@ -82,6 +82,7 @@ var specTable = map[string]string{
 	"lend":                      "added",
 	"autounlock":                "added",
 	"docs sync":                 "added",
+	"image":                     "added",
 }
 
 // The table's retired rows.

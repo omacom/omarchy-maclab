@@ -124,7 +124,7 @@ func (s *Server) deviceLoop(v *dev) {
 			// it; and one under way keeps lab agent-update off (cleaning).
 			// One whose result labd stopped waiting for may still run there:
 			// it holds cleaning until the agent says it ended (heartbeat).
-			need := !v.cleanupAway && (v.dirty || v.d.PendingCandidateJob != "") && !v.termsWait && v.updating == nil && v.aliveLocked() && (v.d.State == api.StateReady || v.d.State == api.StateNew)
+			need := !v.cleanupAway && !v.flashAway && (v.dirty || v.d.PendingCandidateJob != "") && !v.termsWait && v.updating == nil && v.aliveLocked() && (v.d.State == api.StateReady || v.d.State == api.StateNew)
 			candJob := ""
 			if need {
 				candJob = v.d.PendingCandidateJob
@@ -375,6 +375,9 @@ func (s *Server) runJobAsked(ctx context.Context, v *dev, j *api.Job, c *jobCanc
 		}
 		if v.updating != nil {
 			return fmt.Sprintf("waiting: %s's %s", v.d.Name, agentBeingUpdated)
+		}
+		if v.flashAway {
+			return fmt.Sprintf("waiting: previous A/B image flash on %s is still finishing", v.d.Name)
 		}
 		if needs != "" && v.d.Limited && v.d.AccessLevel == api.AccessFull {
 			// lab-agent, which knows nothing of the site, would run it.
@@ -852,6 +855,9 @@ func (r *jobRun) execute(ctx context.Context) (string, string) {
 	}
 	if j.Spec.Performance != nil {
 		return r.performance(ctx)
+	}
+	if j.Spec.Image != nil {
+		return r.imageRun(ctx)
 	}
 
 	if j.Spec.InstalledManifest != "" {

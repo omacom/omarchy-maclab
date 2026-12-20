@@ -83,6 +83,14 @@ type dev struct {
 	// then holds until a check-in no longer lists it as running.
 	cleanupCmd  string
 	cleanupAway bool
+	// flashCmd/flashAway fence the Mac after a canceled, timed-out, or lost
+	// CmdImageFlash until a check-in confirms the agent's flash goroutine has
+	// exited (or the Mac rebooted), preventing concurrent Slot B writes.
+	// Note/TODO: this fence is in-memory only and does not persist across a
+	// labd restart while a Mac is mid-flash or away in Slot B.
+	flashCmd        string
+	flashAway       bool
+	flashCancelSent bool
 	// cleanupWait is how long labd waits for the idle clean-up's result; 0
 	// is two minutes. Only a test sets it, under mu.
 	cleanupWait time.Duration
@@ -632,6 +640,10 @@ func (v *dev) heartbeat(ci api.Checkin) (taken bool) {
 		// (or its run or boot did).
 		v.cleaning, v.cleanupAway, v.cleanupCmd = false, false, ""
 	}
+	if v.flashAway && (rebooted || !running[v.flashCmd]) {
+		// The agent says the forgotten A/B flash has ended (or the Mac rebooted).
+		v.flashAway, v.flashCmd, v.flashCancelSent = false, "", false
+	}
 	for id, at := range v.inflight {
 		if !running[id] && now.Sub(at) > 15*time.Second {
 			if c, ok := v.sent[id]; ok {
@@ -662,6 +674,10 @@ func (v *dev) deliver(bootID string) api.CheckinResponse {
 	}
 	if bootID != v.d.BootID {
 		return resp
+	}
+	if v.flashAway && v.flashCmd != "" {
+		resp.Cancel = []string{v.flashCmd}
+		v.flashCancelSent = true
 	}
 	now := v.s.now()
 	v.d.LastSeen = now
@@ -1074,6 +1090,7 @@ func (v *dev) callWhile(ctx context.Context, boot, kind, job string, args any, t
 	)
 	tick := v.s.clock().NewTicker(time.Second)
 	defer tick.Stop()
+waitLoop:
 	for {
 		v.mu.Lock()
 		done := func() bool {
@@ -1131,6 +1148,12 @@ func (v *dev) callWhile(ctx context.Context, boot, kind, job string, args any, t
 		if lost || timedOut {
 			// in the same hold of mu: a result reported from now on is
 			// answered forgotten, never taken and then dropped
+			if kind == api.CmdImageFlash && (timedOut || (lost && v.d.BootID == boot)) {
+				if _, inflight := v.inflight[id]; inflight {
+					v.flashAway, v.flashCmd, v.flashCancelSent = true, id, false
+					v.bump()
+				}
+			}
 			v.forgetLocked(id)
 		}
 		ch := v.changed
@@ -1152,7 +1175,20 @@ func (v *dev) callWhile(ctx context.Context, boot, kind, job string, args any, t
 		}
 		select {
 		case <-ctx.Done():
-			v.forget(id)
+			v.mu.Lock()
+			if r, ok := v.takeResultLocked(id); ok {
+				res = r
+				v.mu.Unlock()
+				break waitLoop
+			}
+			if kind == api.CmdImageFlash {
+				if _, inflight := v.inflight[id]; inflight {
+					v.flashAway, v.flashCmd, v.flashCancelSent = true, id, false
+					v.bump()
+				}
+			}
+			v.forgetLocked(id)
+			v.mu.Unlock()
 			return ctx.Err()
 		case <-ch:
 		case <-tick.C():

@@ -606,6 +606,12 @@ func (a *Agent) poll(ctx context.Context) error {
 	a.keepAwake()
 	a.mu.Lock()
 	a.kind, a.held, a.auditSent = resp.Kind, resp.Held, resp.AuditHave
+	var cancelStops []context.CancelCauseFunc
+	for _, cid := range resp.Cancel {
+		if rc, ok := a.running[cid]; ok && rc.stop != nil {
+			cancelStops = append(cancelStops, rc.stop)
+		}
+	}
 	if ci.Facts != nil {
 		// Cleanup can finish while this request is in flight. Acknowledge
 		// only the revision sent, so that refresh is not lost.
@@ -614,6 +620,9 @@ func (a *Agent) poll(ctx context.Context) error {
 		a.factsBoot = bootID
 	}
 	a.mu.Unlock()
+	for _, stop := range cancelStops {
+		stop(context.Canceled)
+	}
 	if resp.Window != nil && a.volunteer() {
 		a.takeWindow(*resp.Window)
 	}
@@ -1041,6 +1050,11 @@ func (a *Agent) exec(ctx context.Context, c api.Command) (any, *afterAck, error)
 	case api.CmdBootMacOS:
 		after, err := a.bootMacOS(ctx)
 		return nil, after, err
+	case api.CmdImageFlash:
+		return a.imageFlash(ctx, c, fetch)
+	case api.CmdImageHarvest:
+		res, err := a.imageHarvest(ctx, c)
+		return res, nil, err
 	case api.CmdCandidateResolve, api.CmdCandidateStage, api.CmdCandidateCheck, api.CmdCandidateResult, api.CmdCandidateCleanup:
 		res, err := a.candidate(ctx, c)
 		return res, nil, err

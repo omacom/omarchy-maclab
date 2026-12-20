@@ -5129,6 +5129,148 @@ components:
         - device
         - kernel
       additionalProperties: false
+    ImageFlashResult:
+      type: object
+      properties:
+        run_id:
+          type: string
+        payload_sha256:
+          type: string
+        evidence_revision:
+          type: string
+        catalog_model:
+          type: string
+        catalog_fallback:
+          type: boolean
+        lane:
+          type: string
+        stub_version:
+          type: string
+        stage1_mode:
+          type: string
+        slot_b_index:
+          type: string
+        slot_b_esp_partuuid:
+          type: string
+        flash_seconds:
+          type: number
+        stub_warning:
+          type: string
+      required:
+        - run_id
+        - payload_sha256
+        - lane
+        - stage1_mode
+        - slot_b_index
+        - slot_b_esp_partuuid
+        - flash_seconds
+      additionalProperties: false
+    ImageHarvestResult:
+      type: object
+      properties:
+        run_id:
+          type: string
+        reached_slot_b:
+          type: boolean
+        kernel:
+          type: string
+        cmdline:
+          type: string
+        dt_esp_partuuid:
+          type: string
+        encrypt_phase:
+          type: string
+        first_boot_done:
+          type: boolean
+        boot_check_ok:
+          type: boolean
+        boot_check_output:
+          type: string
+        failed_units:
+          type: array
+          items:
+            type: string
+        desktop_ready:
+          type: boolean
+        provision_error:
+          type: string
+        deadline_hit:
+          type: boolean
+        tests:
+          type: array
+          items:
+            $ref: "#/components/schemas/TestResult"
+        duration_sec:
+          type: number
+        error:
+          type: string
+        files:
+          type: array
+          items:
+            type: string
+        truncated_files:
+          type: array
+          items:
+            type: string
+      required:
+        - run_id
+        - reached_slot_b
+        - first_boot_done
+        - boot_check_ok
+        - desktop_ready
+      additionalProperties: false
+    ImageJobSpec:
+      type: object
+      properties:
+        source:
+          $ref: "#/components/schemas/ImageSource"
+        run_deadline_sec:
+          type: integer
+        watchdog_open_timeout_sec:
+          type: integer
+        force_stub:
+          type: boolean
+        allow_unlisted_model:
+          type: boolean
+        allow_no_oob:
+          type: boolean
+        copy_wifi:
+          type: boolean
+        no_gui:
+          type: boolean
+      required:
+        - source
+      additionalProperties: false
+    ImageResult:
+      type: object
+      properties:
+        flash:
+          $ref: "#/components/schemas/ImageFlashResult"
+        harvest:
+          $ref: "#/components/schemas/ImageHarvestResult"
+      additionalProperties: false
+    ImageSource:
+      type: object
+      properties:
+        channel:
+          type: string
+        url:
+          type: string
+        sha256:
+          type: string
+        artifact:
+          type: string
+        local_path:
+          type: string
+        lane:
+          type: string
+        metadata_url:
+          type: string
+        metadata_sha256:
+          type: string
+        catalog_url:
+          type: string
+      additionalProperties: false
     InstalledResult:
       type: object
       properties:
@@ -5287,6 +5429,8 @@ components:
           $ref: "#/components/schemas/CompareResult"
         performance:
           $ref: "#/components/schemas/PerformanceResult"
+        image:
+          $ref: "#/components/schemas/ImageResult"
       required:
         - booted
       additionalProperties: false
@@ -5345,6 +5489,8 @@ components:
           $ref: "#/components/schemas/CompareSpec"
         performance:
           $ref: "#/components/schemas/PerformanceSpec"
+        image:
+          $ref: "#/components/schemas/ImageJobSpec"
       required:
         - device
       additionalProperties: false

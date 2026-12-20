@@ -119,6 +119,8 @@ type Sim struct {
 	armFail func(arm int) (wrote bool, err error) // see FailArm
 	arms    int
 	bootOps []string // see BootOps
+
+	imageBehavior *SimImageBehavior
 	// rebootFails and cancelFails are how many plain reboots and one-shot
 	// cancels fail before they work again; see FailReboots and FailCancels.
 	rebootFails, cancelFails int
@@ -658,6 +660,9 @@ func (s *Sim) bootLocked(last string) {
 			<-hold
 		}
 		s.macOSBoot(gen)
+		if s.slotBBoot(gen) {
+			return
+		}
 		s.mu.Lock()
 		if gen != s.gen {
 			s.mu.Unlock()
