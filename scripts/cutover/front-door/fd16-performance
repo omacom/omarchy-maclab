@@ -30,8 +30,8 @@
 #
 # --local runs the same measuring against a labd on this machine's
 # loopback: there is no edge, so target 1's HIT is not looked for, there is
-# no link to compare target 3 with, and labd's CPU stands in for
-# cloudflared's.
+# no link to compare target 3 with, and no tunnel to hold to target 4's one
+# core: labd's CPU stands in for cloudflared's and is only shown.
 set -euo pipefail
 # shellcheck source=scripts/cutover/front-door/lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
@@ -143,11 +143,13 @@ else
   is "$up_share >= 80 && $down_share >= 80" || word=fail
   target "$word" 3 "up $UP_MBIT Mbit/s, ${up_share%.*}% of a $link_up Mbit/s link; down $DOWN_MBIT Mbit/s, ${down_share%.*}% of a $link_down Mbit/s link ($SIZE bytes up, $DOWN_BYTES down)"
 fi
-word=pass
-is "$UP_CORES < 1 && $DOWN_CORES < 1" || word=fail
-who=cloudflared
-[[ $MODE != local ]] || who="labd, standing in for cloudflared,"
-target "$word" 4 "$who used $UP_CORES of a core while uploading and $DOWN_CORES while downloading"
+if [[ $MODE == local ]]; then
+  target pass 4 "labd, standing in for cloudflared, used $UP_CORES of a core while uploading and $DOWN_CORES while downloading: there is no tunnel here to hold under one core"
+else
+  word=pass
+  is "$UP_CORES < 1 && $DOWN_CORES < 1" || word=fail
+  target "$word" 4 "cloudflared used $UP_CORES of a core while uploading and $DOWN_CORES while downloading"
+fi
 
 if (( failed )); then
   record_done fail
