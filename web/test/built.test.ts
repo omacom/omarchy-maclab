@@ -29,6 +29,7 @@ import axe from "axe-core";
 import { JSDOM } from "jsdom";
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
 import { type Labd, startLabd } from "./labd";
+import { signingIn } from "./sign-in";
 
 const web = join(import.meta.dirname, "..");
 const minute = 60_000;
@@ -331,6 +332,19 @@ describe("a build made to be served under /next", { timeout: minute }, () => {
     expect((await get(socket, "/next/relay/api/people")).status).toBe(404);
   });
 
+  signingIn("/next", (port, env) => run(["server.mjs", "--port", String(port)], env));
+
+  test("is the process that signs people in, and serves its pages though the sign-in cannot start here", async () => {
+    // No secrets on this machine: the sign-in cannot start, and every page
+    // is served all the same.
+    const signIn = await get(socket, "/next/sign-in?return=%2Fstatus");
+    expect(signIn.status).toBe(200);
+    expect(signIn.text).toMatch(/action="\/next\/auth\/sign-in\/social"/);
+    expect(signIn.text).toMatch(/name="return" value="\/status"/);
+    expect(policyOf(signIn)).toMatch(/form-action 'self' https:\/\/github\.com;/);
+    expect((await get(socket, "/next")).text).toMatch(/>Sign in</);
+  });
+
   test("serves nothing at the root", async () => {
     expect((await get(socket, "/")).status).toBe(404);
     const [stylesheet = ""] = (await fetched(socket, await get(socket, "/next"))).stylesheets;
@@ -409,6 +423,13 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     ]) {
       expect(page.text).toContain(`>${word}<`);
     }
+  });
+
+  test("signs nobody in: the process under /next does, one at a time", async () => {
+    expect((await get(socket, "/sign-in")).status).toBe(404);
+    expect((await get(socket, "/auth/callback/github?code=a&state=b")).status).toBe(404);
+    expect(page.text).not.toMatch(/Sign in|Sign out/);
+    expect(policyOf(page)).toMatch(/form-action 'self';/);
   });
 
   test("has no page that reads fixtures, and carries none of them", async () => {
@@ -991,6 +1012,8 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
       }
     });
   });
+
+  signingIn("", (port, env) => run(["server.mjs", "--port", String(port)], env));
 });
 
 // The built web against a real labd on this machine, through a stand-in for

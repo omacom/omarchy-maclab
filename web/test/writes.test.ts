@@ -89,11 +89,11 @@ describe("the check of a write's origin", () => {
     for (const { method, path, action } of places) {
       const crossSite: Record<string, string>[] = [{ origin: "https://evil.example" }, { "sec-fetch-site": "cross-site" }, {}];
       for (const cross of crossSite) {
-        const res = ask(method, path, cross, action);
+        const res = await ask(method, path, cross, action);
         expect(res.status, `${method} ${path} ${JSON.stringify(cross)}`).toBe(403);
         expect(res.headers.get("x-middleware-next")).toBeNull();
       }
-      expect(ask(method, path, { origin: "https://lab.omarchy-mac.org" }, action).status).not.toBe(403);
+      expect((await ask(method, path, { origin: "https://lab.omarchy-mac.org" }, action)).status).not.toBe(403);
     }
   });
 });

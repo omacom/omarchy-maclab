@@ -31,23 +31,24 @@ export interface SessionStore {
   deleteSession(id: string): Promise<void>;
 }
 
-// The store before sign-in through the web (ticket 144) has one: it holds no
-// session, so there is nothing to delete.
+// A process with sign-in off has none: it holds no session, so there is
+// nothing to delete.
 const noSessions: SessionStore = {
   applyCut: async () => {},
   deleteSession: async () => {},
 };
 
-let store: SessionStore = noSessions;
+// Kept where every part of the built app finds the same one.
+const slot = globalThis as { labWebSessionStore?: SessionStore };
 
-// The store the web's sessions are kept in: Better Auth's, once sign-in
-// through the web sets it at the web's start.
+// The store the web's sessions are kept in: Better Auth's, which sign-in
+// sets when it starts (lib/auth/auth.ts).
 export function setSessionStore(s: SessionStore) {
-  store = s;
+  slot.labWebSessionStore = s;
 }
 
 export function sessionStore(): SessionStore {
-  return store;
+  return slot.labWebSessionStore ?? noSessions;
 }
 
 const cutOf = (c: Schemas["WebCut"]): Cut => ({ account: c.account, at: new Date(c.at), erase: c.erase });
@@ -57,7 +58,7 @@ const cutOf = (c: Schemas["WebCut"]): Cut => ({ account: c.account, at: new Date
 // changes nothing.
 async function applyCuts(cuts: Schemas["WebCut"][] | null): Promise<void> {
   for (const c of cuts ?? []) {
-    await store.applyCut(cutOf(c));
+    await sessionStore().applyCut(cutOf(c));
     await callLabd(webItself, "DELETE /api/web/cuts/{id}", { params: { id: String(c.id) } });
   }
 }
@@ -88,5 +89,5 @@ export async function signIn<S>(
 // no pass naming it is taken from then on, and then it is deleted.
 export async function signOut(session: string): Promise<void> {
   await callLabd(webItself, "POST /api/web/sessions/ended", { body: { session } });
-  await store.deleteSession(session);
+  await sessionStore().deleteSession(session);
 }

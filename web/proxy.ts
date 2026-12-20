@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
+import { github, signInOn } from "@/lib/auth/settings";
 import { contentSecurityPolicy } from "@/lib/csp";
 import { docsPath, onDocsAddress } from "@/lib/docs/address";
 import { relayPrefix } from "@/lib/labd/relay-prefix";
@@ -11,6 +12,15 @@ import { originAllows, refusedWrite } from "@/lib/origin";
 // as any path with no page does.
 const builtAhead = "/_global-error";
 
+// GitHub's origin, where a sign-in goes; none for a stand-in named wrongly.
+function gitHubWeb() {
+  try {
+    return github().web;
+  } catch {
+    return "";
+  }
+}
+
 // Every page goes out under a policy with a nonce of its own. Next reads the
 // nonce from the policy on the request and puts it on each script it writes
 // into the page, which is why a page is rendered when it is asked for.
@@ -21,7 +31,11 @@ const builtAhead = "/_global-error";
 // There is no matcher: one written as a pattern over every path, /(.*), misses
 // the page at the base path itself, and a path it missed would skip the
 // origin's check.
-export function proxy(request: NextRequest) {
+//
+// A request with a session's cookie moves the session's end on (lib/auth/
+// session.ts), at most once a day, with the cookie's: only here can a page's
+// answer set a cookie.
+export async function proxy(request: NextRequest) {
   if (!originAllows(request.method, request.headers)) {
     return new NextResponse(`${refusedWrite}\n`, {
       status: 403,
@@ -36,6 +50,7 @@ export function proxy(request: NextRequest) {
 
   const policy = contentSecurityPolicy(randomBytes(16).toString("base64"), {
     development: process.env.NODE_ENV === "development",
+    signIn: signInOn() && !onDocsAddress(request.headers.get("host")) ? gitHubWeb() : "",
   });
 
   const headers = new Headers(request.headers);
@@ -49,7 +64,27 @@ export function proxy(request: NextRequest) {
         ? NextResponse.rewrite(to(request, docs), { request: { headers } })
         : NextResponse.next({ request: { headers } });
   response.headers.set("Content-Security-Policy", policy);
+  if (refreshes(request)) {
+    const { refresh } = await import("@/lib/auth/session");
+    try {
+      for (const cookie of await refresh(request.headers)) response.headers.append("Set-Cookie", cookie);
+    } catch (err) {
+      console.error(`web: a session not moved on: ${(err as Error).message}`);
+    }
+  }
   return response;
+}
+
+// A page's request on the Lab address, in a process that signs people in.
+// Sign-in's own routes set their cookies themselves.
+function refreshes(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  return (
+    signInOn() &&
+    !onDocsAddress(request.headers.get("host")) &&
+    !pathname.startsWith("/_next/") &&
+    !pathname.startsWith("/auth/")
+  );
 }
 
 function noPage(request: NextRequest) {

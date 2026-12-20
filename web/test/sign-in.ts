@@ -1,0 +1,383 @@
+// Sign-in through the web, in a browser: the built web, a real labd built
+// from this checkout, and the stand-in for GitHub (tools/fake-github). The
+// browser is the machine's Chrome, driven headless with a profile of its own.
+//
+// The web is served on a loopback port and named http://lab.localhost:PORT
+// (LAB_WEB_URL), which the browser sends to that port; docs.localhost is
+// another host on the same port.
+
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { createHmac, randomBytes } from "node:crypto";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { callLabd } from "../lib/labd/client";
+import { forgetKey, mintPass } from "../lib/labd/pass";
+import { signIn as signInToLabd } from "../lib/labd/sessions";
+import type { Viewer } from "../lib/labd/viewer";
+import { admin, ask, type Labd, startLabd } from "./labd";
+
+const repo = join(import.meta.dirname, "..", "..");
+const minute = 60_000;
+
+export type Served = { listening: Promise<string>; said: () => string; stop: () => Promise<unknown> };
+
+// The people of the stand-in for GitHub. ada is labd's Admin.
+const grace = { account: 1002, handle: "grace" };
+const bob = { account: 1003, handle: "bob" };
+const hedy = { account: 1004, handle: "hedy" };
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const s = createServer();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const { port } = s.address() as { port: number };
+      s.close(() => resolve(port));
+    });
+  });
+}
+
+// The stand-in for GitHub, with the OAuth app's two files written into dir,
+// where the web reads its secrets.
+async function startGitHub(dir: string): Promise<{ url: string; stop: () => void }> {
+  const bin = join(dir, "fake-github");
+  execFileSync("go", ["build", "-o", bin, "./tools/fake-github"], { cwd: repo, stdio: "pipe" });
+  const users = [admin, grace, bob].map((u) => `${u.handle}:${u.account}`).concat(`${hedy.handle}:${hedy.account}:private`);
+  const child: ChildProcess = spawn(bin, ["--listen", "127.0.0.1:0", "--files", dir, ...users.flatMap((u) => ["--user", u])], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let said = "";
+  const url = await new Promise<string>((resolve, reject) => {
+    const hear = (d: Buffer) => {
+      said += d;
+      const at = /on (http:\/\/127\.0\.0\.1:\d+) with/.exec(said);
+      if (at) resolve(at[1]);
+    };
+    child.stdout?.on("data", hear);
+    child.stderr?.on("data", hear);
+    child.once("close", () => reject(new Error(`fake-github ended:\n${said}`)));
+  });
+  return { url, stop: () => void child.kill("SIGKILL") };
+}
+
+// A cookie's value as Better Auth signs it.
+const signed = (value: string, key: string) =>
+  encodeURIComponent(`${value}.${createHmac("sha256", key).update(value).digest("base64")}`);
+
+// The machine's Chrome, if it has one.
+async function chrome(): Promise<Browser | undefined> {
+  try {
+    return await chromium.launch({
+      channel: "chrome",
+      headless: true,
+      args: ["--host-resolver-rules=MAP lab.localhost 127.0.0.1, MAP docs.localhost 127.0.0.1"],
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+export function signingIn(base: string, serve: (port: number, env: Record<string, string>) => Served) {
+  describe(`signing in with GitHub, in a browser, at ${base || "the root"}`, { timeout: 3 * minute }, () => {
+    let dir: string;
+    let labd: Labd;
+    let github: { url: string; stop: () => void };
+    let web: Served;
+    let browser: Browser | undefined;
+    let lab: string;
+    let docs: string;
+    let store: string;
+    let secret: string;
+    const contexts: BrowserContext[] = [];
+    let addresses = 0;
+    // labd's Admin, signed in to labd as the web signs a person in.
+    let adminViewer: Viewer;
+
+    beforeAll(async () => {
+      browser = await chrome();
+      if (!browser && !process.env.CI) return;
+      if (!browser) throw new Error("no Chrome to drive: CI runs these in one");
+      dir = mkdtempSync("/tmp/lab-sign-in-");
+      labd = await startLabd();
+      github = await startGitHub(dir);
+      secret = randomBytes(32).toString("base64");
+      writeFileSync(join(dir, "auth-secret"), `${secret}\n`);
+      chmodSync(join(dir, "auth-secret"), 0o600);
+      store = join(dir, "data", "auth.db");
+      const port = await freePort();
+      lab = `http://lab.localhost:${port}`;
+      docs = `http://docs.localhost:${port}`;
+      web = serve(port, {
+        LAB_WEB_URL: lab,
+        LAB_WEB_SIGN_IN: "on",
+        LAB_WEB_GITHUB_URL: github.url,
+        LAB_WEB_SECRETS: dir,
+        LAB_WEB_AUTH_DB: store,
+        LAB_WEB_LABD_SOCKET: labd.socket,
+        LAB_WEB_PASS_KEY: labd.keyFile,
+      });
+      await web.listening;
+      // This process asks labd as the web does: as its Admin.
+      process.env.LAB_WEB_LABD_SOCKET = labd.socket;
+      process.env.LAB_WEB_PASS_KEY = labd.keyFile;
+      forgetKey();
+      const signedIn = await signInToLabd(admin.account, admin.handle, async () => ({
+        signedIn: true as const,
+        account: admin.account,
+        session: "the-admin-of-a-test",
+        sessionBegan: new Date(),
+      }));
+      if (!signedIn.ok) throw new Error(`the Admin was not signed in: ${JSON.stringify(signedIn.called)}`);
+      adminViewer = signedIn.session;
+    }, 5 * minute);
+
+    afterAll(async () => {
+      for (const c of contexts) await c.close().catch(() => {});
+      await browser?.close();
+      await web?.stop();
+      github?.stop();
+      await labd?.stop();
+      delete process.env.LAB_WEB_LABD_SOCKET;
+      delete process.env.LAB_WEB_PASS_KEY;
+      if (dir) rmSync(dir, { recursive: true, force: true });
+    });
+
+    const at = (path: string) => `${lab}${base}${path}`;
+
+    // A browser of its own, at an address of its own, as the tunnel names it.
+    async function newBrowser(): Promise<Page> {
+      const context = await browser!.newContext({ extraHTTPHeaders: { "CF-Connecting-IP": `198.51.100.${++addresses}` } });
+      contexts.push(context);
+      return context.newPage();
+    }
+
+    // Signs in as one of the stand-in's people, from the sign-in page asked
+    // to return to back.
+    async function signIn(page: Page, who: { handle: string }, back = "/status") {
+      await page.goto(at(`/sign-in?return=${encodeURIComponent(back)}`));
+      await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+      await page.getByRole("link", { name: `Sign in as @${who.handle}` }).click();
+      await page.waitForLoadState("load");
+    }
+
+    const header = (page: Page) => page.locator("header").innerText();
+
+    const rows = (table: string) => {
+      const db = new DatabaseSync(store, { readOnly: true });
+      try {
+        return db.prepare(`SELECT * FROM "${table}"`).all() as Record<string, unknown>[];
+      } finally {
+        db.close();
+      }
+    };
+    const userOf = (account: number) => {
+      const a = rows("account").find((r) => r.accountId === String(account));
+      return a ? rows("user").find((u) => u.id === a.userId) : undefined;
+    };
+    const sessionsOf = (account: number) => {
+      const u = userOf(account);
+      return u ? rows("session").filter((s) => s.userId === u.id) : [];
+    };
+
+    async function asAdmin(route: "block" | "forget" | "end-all-access", account: number) {
+      const called =
+        route === "block"
+          ? await callLabd(adminViewer, "POST /api/people/{id}/block", { params: { id: String(account) }, body: { reason: "a test", confirm: true } })
+          : route === "forget"
+            ? await callLabd(adminViewer, "POST /api/people/{id}/forget", { params: { id: String(account) }, body: { confirm: true } })
+            : await callLabd(adminViewer, "POST /api/people/{account}/end-all-access", { params: { account: String(account) }, body: { confirm: true } });
+      expect(called.ok, JSON.stringify(called)).toBe(true);
+    }
+
+    // Whether labd still takes a pass that names the session.
+    async function labdTakes(account: number, session: Record<string, unknown>) {
+      const holder = { account, session: String(session.id), sessionBegan: new Date(String(session.createdAt)) };
+      const answer = await ask(labd.socket, "/api/me", { "X-Lab-Web-Pass": await mintPass(holder, "GET", "/api/me") });
+      return answer.status === 200 && JSON.parse(answer.body).signed_in === true;
+    }
+
+    test("a first sign-in returns to the page it came from, with no role; signing out ends the session", async (t) => {
+      if (!browser) t.skip();
+      const page = await newBrowser();
+      await signIn(page, grace, "/status");
+      expect(new URL(page.url()).pathname).toBe(`${base}/status`);
+      expect(await header(page)).toMatch(/@grace · Signed in, no role/);
+
+      const cookies = await page.context().cookies();
+      const name = base === "/next" ? "lab-next.session_token" : "lab.session_token";
+      const cookie = cookies.find((c) => c.name === name);
+      // Host-only on the Lab address, kept from script, sent within the site.
+      expect(cookie).toMatchObject({ domain: "lab.localhost", path: "/", httpOnly: true, sameSite: "Lax" });
+      expect(cookies.filter((c) => c.name.includes("session_token"))).toHaveLength(1);
+
+      const [session] = sessionsOf(grace.account);
+      expect(await labdTakes(grace.account, session)).toBe(true);
+      await page.getByRole("button", { name: "Sign out" }).click();
+      await page.waitForLoadState("load");
+      expect(await header(page)).toMatch(/Sign in/);
+      expect(sessionsOf(grace.account)).toEqual([]);
+      // labd was told first: no pass that names the session is taken.
+      expect(await labdTakes(grace.account, session)).toBe(false);
+    });
+
+    if (base === "/next") return;
+
+    test("the store holds no e-mail address, GitHub token, browser name or address; a GitHub account whose address is private signs in", async (t) => {
+      if (!browser) t.skip();
+      const page = await newBrowser();
+      await signIn(page, hedy);
+      expect(await header(page)).toMatch(/@hedy · Signed in, no role/);
+      const mine = await newBrowser();
+      await signIn(mine, grace);
+
+      expect(userOf(hedy.account)).toMatchObject({ name: "hedy", email: "1004@github.invalid", image: null });
+      expect(userOf(grace.account)).toMatchObject({ name: "grace", email: "1002@github.invalid", image: null });
+      const all = JSON.stringify(["user", "account", "session", "verification"].map(rows));
+      for (const never of ["mail.example", "gho_", "Mozilla", "Chrome", "198.51.100.", "127.0.0.1", "avatars.example", "Full Name"]) {
+        expect(all, never).not.toContain(never);
+      }
+      for (const s of rows("session")) {
+        expect(s.ipAddress ?? null).toBeNull();
+        expect(s.userAgent ?? null).toBeNull();
+      }
+      for (const a of rows("account")) expect([a.accessToken, a.refreshToken, a.idToken, a.scope].filter((v) => v != null)).toEqual([]);
+    });
+
+    test("a session token copied from the store, sent as the cookie, signs nobody in", async (t) => {
+      if (!browser) t.skip();
+      const [session] = sessionsOf(grace.account);
+      const fromStore = String(session.token);
+      for (const value of [fromStore, signed(fromStore, secret)]) {
+        const page = await newBrowser();
+        await page.context().addCookies([{ name: "lab.session_token", value, url: lab, httpOnly: true, sameSite: "Lax" }]);
+        await page.goto(at("/status"));
+        expect(await header(page)).toMatch(/Sign in/);
+        expect(await header(page)).not.toMatch(/@grace/);
+      }
+    });
+
+    test("the Docs address never sees the cookie", async (t) => {
+      if (!browser) t.skip();
+      const page = await newBrowser();
+      await signIn(page, grace);
+      const sent: string[] = [];
+      page.on("request", (r) => void sent.push(r.headers().cookie ?? ""));
+      await page.goto(docs);
+      expect(sent.length).toBeGreaterThan(0);
+      for (const cookie of sent) expect(cookie).not.toContain("session_token");
+    });
+
+    test("a return address on another host is refused", async (t) => {
+      if (!browser) t.skip();
+      const page = await newBrowser();
+      await page.goto(at(`/sign-in?return=${encodeURIComponent("https://evil.example/")}`));
+      expect(await page.locator('input[name="return"]').inputValue()).toBe("/");
+      const answer = await page.request.post(at("/auth/sign-in/social"), {
+        form: { return: "https://evil.example/" },
+        headers: { Origin: lab },
+        maxRedirects: 0,
+      });
+      expect(answer.status()).toBe(400);
+      expect(await answer.text()).toMatch(/returns only to a page of the Lab address/);
+    });
+
+    test("a Blocked account sees labd's sentence and gets no session", async (t) => {
+      if (!browser) t.skip();
+      const page = await newBrowser();
+      await signIn(page, bob);
+      expect(await header(page)).toMatch(/@bob/);
+      await asAdmin("block", bob.account);
+      // The next request signs the browser out.
+      await page.goto(at("/status"));
+      expect(await header(page)).not.toMatch(/@bob/);
+
+      const had = sessionsOf(bob.account).map((s) => s.id);
+      const again = await newBrowser();
+      await signIn(again, bob);
+      expect(new URL(again.url()).pathname).toBe(`${base}/sign-in`);
+      // labd's sentence, word for word (internal/reports/signin.go).
+      await expect
+        .poll(() => again.getByRole("alert").filter({ hasText: "blocked" }).innerText())
+        .toBe("This GitHub account is blocked from Omarchy Mac Lab.");
+      expect(sessionsOf(bob.account).filter((s) => !had.includes(s.id))).toEqual([]);
+      expect((await again.context().cookies()).filter((c) => c.name.includes("session_token"))).toEqual([]);
+    });
+
+    test("End all access and Forgotten: at the next request, within a minute in the store, and a new person after", async (t) => {
+      if (!browser) t.skip();
+      // grace in two browsers; hedy in one.
+      const one = await newBrowser();
+      await signIn(one, grace);
+      const two = await newBrowser();
+      await signIn(two, grace);
+      const hedys = await newBrowser();
+      await signIn(hedys, hedy);
+      const oldHedy = userOf(hedy.account);
+      expect(sessionsOf(grace.account).length).toBeGreaterThanOrEqual(2);
+
+      const ended = Date.now();
+      await asAdmin("end-all-access", grace.account);
+      await one.goto(at("/status"));
+      expect(await header(one)).not.toMatch(/@grace/);
+
+      // Forgotten, and signing in again before the web's next poll: the sign-in
+      // brings the cut, and the old account is erased first.
+      await asAdmin("forget", hedy.account);
+      const back = await newBrowser();
+      await signIn(back, hedy);
+      expect(await header(back)).toMatch(/@hedy · Signed in, no role/);
+      const newHedy = userOf(hedy.account);
+      expect(newHedy?.id).not.toBe(oldHedy?.id);
+      expect(rows("user").filter((u) => u.id === oldHedy?.id)).toEqual([]);
+
+      // Within a minute the poll has deleted grace's other sessions; hedy's
+      // new account and session survive it.
+      await vi.waitFor(() => expect(sessionsOf(grace.account)).toEqual([]), { timeout: minute, interval: 1000 });
+      expect(Date.now() - ended).toBeLessThan(minute);
+      await two.goto(at("/status"));
+      expect(await header(two)).not.toMatch(/@grace/);
+      expect(userOf(hedy.account)?.id).toBe(newHedy?.id);
+      expect(sessionsOf(hedy.account)).toHaveLength(1);
+      await back.goto(at("/status"));
+      expect(await header(back)).toMatch(/@hedy/);
+
+      // Forgotten with the poll first: the account is gone from the store
+      // within a minute, and signing in again makes a new person.
+      const forgotten = Date.now();
+      const oldGrace = userOf(grace.account);
+      expect(oldGrace).toBeDefined();
+      await asAdmin("forget", grace.account);
+      await vi.waitFor(() => expect(userOf(grace.account)).toBeUndefined(), { timeout: minute, interval: 1000 });
+      expect(Date.now() - forgotten).toBeLessThan(minute);
+      expect(rows("user").filter((u) => u.id === oldGrace?.id)).toEqual([]);
+      const after = await newBrowser();
+      await signIn(after, grace);
+      expect(await header(after)).toMatch(/@grace · Signed in, no role/);
+      expect(userOf(grace.account)?.id).not.toBe(oldGrace?.id);
+    });
+
+    test("with the store's file deleted, the web starts with an empty one and sign-in works", async (t) => {
+      if (!browser) t.skip();
+      await web.stop();
+      rmSync(store);
+      web = serve(Number(new URL(lab).port), {
+        LAB_WEB_URL: lab,
+        LAB_WEB_SIGN_IN: "on",
+        LAB_WEB_GITHUB_URL: github.url,
+        LAB_WEB_SECRETS: dir,
+        LAB_WEB_AUTH_DB: store,
+        LAB_WEB_LABD_SOCKET: labd.socket,
+        LAB_WEB_PASS_KEY: labd.keyFile,
+      });
+      await web.listening;
+      await vi.waitFor(() => expect(rows("user")).toEqual([]), { timeout: 10_000 });
+      const page = await newBrowser();
+      await signIn(page, hedy);
+      expect(await header(page)).toMatch(/@hedy/);
+    });
+  });
+}

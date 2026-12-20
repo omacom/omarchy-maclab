@@ -61,11 +61,14 @@ type Server struct {
 	// elsewhere are tokens another OAuth app issued: GitHub knows whose
 	// they are, and this app's check does not find them.
 	elsewhere map[string]int64
-	devices   map[string]*device
-	revoked   []string
-	asked     []url.Values
-	looked    []string
-	broken    int
+	// private are the accounts whose e-mail address GitHub keeps to
+	// itself.
+	private map[int64]bool
+	devices map[string]*device
+	revoked []string
+	asked   []url.Values
+	looked  []string
+	broken  int
 	// The repository (repo.go).
 	commits  map[string]commit
 	branches map[string]string
@@ -77,7 +80,7 @@ type Server struct {
 func New(clientID, clientSecret string) *Server {
 	return &Server{ClientID: clientID, ClientSecret: clientSecret,
 		users: map[int64]string{}, codes: map[string]grant{}, tokens: map[string]int64{},
-		elsewhere: map[string]int64{}, devices: map[string]*device{}}
+		elsewhere: map[string]int64{}, private: map[int64]bool{}, devices: map[string]*device{}}
 }
 
 // AddUser adds an account, or renames the one with that id.
@@ -85,6 +88,14 @@ func (s *Server) AddUser(id int64, login string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.users[id] = login
+}
+
+// HideEmail keeps the account's e-mail address private, as GitHub's
+// settings can: its profile then names none.
+func (s *Server) HideEmail(id int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.private[id] = true
 }
 
 // Login is the account's login, "" for none.
@@ -432,16 +443,21 @@ func (s *Server) user(w http.ResponseWriter, r *http.Request) {
 		id, ok = s.elsewhere[token]
 	}
 	login := s.users[id]
+	private := s.private[id]
 	s.mu.Unlock()
 	if !ok || login == "" {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Bad credentials"})
 		return
 	}
+	var email any = login + "@mail.example"
+	if private {
+		email = nil
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"login":      login,
 		"id":         id,
 		"name":       "Full Name of " + login,
-		"email":      login + "@mail.example",
+		"email":      email,
 		"avatar_url": "https://avatars.example/u/" + strconv.FormatInt(id, 10),
 		"type":       "User",
 	})
