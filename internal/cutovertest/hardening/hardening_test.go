@@ -577,7 +577,11 @@ func TestACtrlCWhileH08MarksChecksTheMarkOnceLabdAnswered(t *testing.T) {
 				t.Fatalf("the run ended before labd answered the mark:\n%s\n%s", l.calls(), l.record())
 			case <-time.After(time.Second):
 			}
-			if err := os.WriteFile(filepath.Join(l.stubs, "answer"), []byte(c.answer), 0o644); err != nil {
+			// Whole or not at all: the stand-in reads it as soon as it is there.
+			if err := os.WriteFile(filepath.Join(l.stubs, "answer.part"), []byte(c.answer), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(filepath.Join(l.stubs, "answer.part"), filepath.Join(l.stubs, "answer")); err != nil {
 				t.Fatal(err)
 			}
 			select {
