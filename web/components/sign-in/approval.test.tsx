@@ -22,7 +22,7 @@ async function shown(id: string, approve: () => ReturnType<typeof fixtureApprova
   const at = document.createElement("div");
   document.body.append(at);
   root = createRoot(at);
-  await act(async () => root!.render(<Approval pending={pending} approve={approve} />));
+  await act(async () => root!.render(<Approval pending={pending} approve={approve} back={`/sign-in/mac/${id}`} />));
   return at;
 }
 
@@ -67,7 +67,7 @@ describe("approving a lab sign-in", () => {
     ["replace-needed", "run lab sign-in m2-max --replace"],
     ["silent-mac", "m2-max did not answer within 20s: it may be off, asleep or out of reach. Nothing was changed."],
     ["blocked", "This GitHub account is blocked from Omarchy Mac Lab."],
-    ["session-cut", "Your session has ended, so nothing was signed in: sign in again, then run lab sign-in again."],
+    ["session-cut", "Your session has ended, so nothing was signed in: sign in again."],
   ] as const) {
     test(`shows labd's refusal plainly: ${id}`, async () => {
       const at = await shown(id === "role-changed" ? "volunteer" : "maintainer", () => fixtureApproval(id));
@@ -89,11 +89,11 @@ describe("approving a lab sign-in", () => {
     expect(alert).not.toContain("was not signed in");
   });
 
-  test("asks a person whose session was cut to sign in again, not back to the used address", async () => {
+  test("asks a person whose session was cut to sign in again, back to the address, which says whether it still waits", async () => {
     const at = await shown("maintainer", () => fixtureApproval("session-cut"));
     await press(at);
     const again = [...at.querySelectorAll("a")].find((a) => a.textContent === "Sign in again");
-    expect(again?.getAttribute("href")).toBe("/sign-in");
+    expect(again?.getAttribute("href")).toBe("/sign-in?return=%2Fsign-in%2Fmac%2Fmaintainer");
   });
 
   test("says it does not know how it ended when labd could not be asked, and points at lab sign-in", async () => {

@@ -93,7 +93,7 @@ describe("the lab sign-in page", () => {
       const { window } = render(
         <>
           <h1>Lab sign-in</h1>
-          <ApprovalEnded mac="m2-max" ended={await approve(id)} />
+          <ApprovalEnded mac="m2-max" ended={await approve(id)} back="/sign-in/mac/x" />
         </>,
       );
       expect(await axeViolations(window), id).toEqual([]);

@@ -16,8 +16,8 @@ export function render(node: ReactNode) {
 }
 
 // What axe finds wrong in a rendered document, by rule and element. Contrast
-// needs the stylesheet, which these documents do not load: the built web is
-// checked for it.
+// needs the stylesheet and a browser's layout, which these documents do not
+// have: it waits for the browser checks of every page (ticket 163).
 export async function axeViolations(window: JSDOM["window"]): Promise<string[]> {
   window.eval(axe.source);
   const result = await (window as unknown as { axe: typeof axe }).axe.run(window.document, {

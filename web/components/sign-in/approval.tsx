@@ -28,7 +28,16 @@ function handle({ mac, account, replace }: Pending) {
 // Which Mac, which account and whether --replace was asked, and the one
 // Approve. Pressed, it asks labd once and shows what labd answered in its
 // place, with no second try.
-export function Approval({ pending, approve }: { pending: Pending; approve: () => Promise<ApprovalView> }) {
+export function Approval({
+  pending,
+  approve,
+  back,
+}: {
+  pending: Pending;
+  approve: () => Promise<ApprovalView>;
+  // This address, for a sign-in again to come back to.
+  back: string;
+}) {
   const [ended, approveOnce, approving] = useActionState<ApprovalView | null>(async (was) => {
     if (was) return was;
     try {
@@ -38,7 +47,7 @@ export function Approval({ pending, approve }: { pending: Pending; approve: () =
     }
   }, null);
 
-  if (ended) return <ApprovalEnded mac={pending.mac} ended={ended} />;
+  if (ended) return <ApprovalEnded mac={pending.mac} ended={ended} back={back} />;
 
   const facts = [
     ["Mac", pending.mac, "font-mono text-id"],
@@ -51,7 +60,7 @@ export function Approval({ pending, approve }: { pending: Pending; approve: () =
         <CardTitle className="wrap-anywhere">
           Sign {pending.mac} in as @{pending.account}
         </CardTitle>
-        <CardDescription>
+        <CardDescription className="wrap-anywhere">
           The Mac signs the lab&apos;s challenge with the Machine key of its desktop user, and the lab signs that key in
           as @{pending.account}. Waits until {until.format(new Date(pending.expires))} Brisbane time.
         </CardDescription>
@@ -78,9 +87,8 @@ export function Approval({ pending, approve }: { pending: Pending; approve: () =
   );
 }
 
-// How the approval ended, in place of the button. The address is no use
-// after it, so a sign-in again does not come back to it.
-export function ApprovalEnded({ mac, ended }: { mac: string; ended: ApprovalView }) {
+// How the approval ended, in place of the button.
+export function ApprovalEnded({ mac, ended, back }: { mac: string; ended: ApprovalView; back: string }) {
   if (ended.kind === "done") {
     return (
       <Alert variant="note" role="status">
@@ -104,7 +112,7 @@ export function ApprovalEnded({ mac, ended }: { mac: string; ended: ApprovalView
       <AlertDescription>{said}</AlertDescription>
       {ended.kind === "refused" && ended.signIn && (
         <AlertDescription className="mt-2">
-          <SignInLink>Sign in again</SignInLink>
+          <SignInLink back={back}>Sign in again</SignInLink>
         </AlertDescription>
       )}
     </Alert>

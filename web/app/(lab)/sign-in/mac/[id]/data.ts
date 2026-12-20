@@ -80,13 +80,11 @@ export function readApproval(answer: LabdAnswer): ApprovalView {
     const read = doneShape.safeParse(answer.body);
     return read.success ? { kind: "done", message: read.data.message } : { kind: "unknown" };
   }
-  // The sign-in ends with a session cut on its way: its address is no use.
+  // labd refuses an ended session before the approval, which leaves the
+  // sign-in waiting, or on its way, which ends it: back at the address after
+  // signing in, the person sees which.
   if (answer.refused === "session") {
-    return {
-      kind: "refused",
-      sentence: "Your session has ended, so nothing was signed in: sign in again, then run lab sign-in again.",
-      signIn: true,
-    };
+    return { kind: "refused", sentence: "Your session has ended, so nothing was signed in: sign in again.", signIn: true };
   }
   if (answer.status >= 500 && !said) return { kind: "unknown" };
   // Approved in another tab, refused there, or past its time: this page

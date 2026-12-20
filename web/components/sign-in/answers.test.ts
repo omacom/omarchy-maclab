@@ -86,14 +86,14 @@ describe("approving a lab sign-in", () => {
     expect(readApproval({ status: 404, body: `${stale}\n` })).toEqual({ kind: "stale", sentence: stale });
   });
 
-  test("asks a person whose session was cut on the way to sign in and run lab sign-in again, and says nothing was changed", () => {
-    expect(
-      readApproval({ status: 401, refused: "session", body: "the session has ended, and what it sent was not done Nothing was changed.\n" }),
-    ).toEqual({
-      kind: "refused",
-      sentence: "Your session has ended, so nothing was signed in: sign in again, then run lab sign-in again.",
-      signIn: true,
-    });
+  test("asks a person whose session ended, before or during the approval, to sign in again", () => {
+    for (const body of ["refused: the session has ended: sign in again\n", "the session has ended, and what it sent was not done Nothing was changed.\n"]) {
+      expect(readApproval({ status: 401, refused: "session", body })).toEqual({
+        kind: "refused",
+        sentence: "Your session has ended, so nothing was signed in: sign in again.",
+        signIn: true,
+      });
+    }
   });
 
   test("does not claim to know how it ended when labd could not be asked", () => {
