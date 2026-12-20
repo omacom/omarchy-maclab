@@ -18,7 +18,7 @@ export function DarkNotice() {
         <p>The lab is Dark. Its Macs keep trying, and say so when it is back.</p>
         <p>
           A test runs in full on any Mac without the lab: only its upload waits. Upload it later with{" "}
-          <code className="font-mono text-id whitespace-nowrap">omarchy-m-test --upload &lt;path&gt;</code>.
+          <code className="font-mono text-id whitespace-nowrap">lab test --upload &lt;path&gt;</code>.
         </p>
         <p>No Mac can be Hard reset until the lab is back.</p>
         <p className="text-caption text-muted-foreground">This page tries again every minute.</p>

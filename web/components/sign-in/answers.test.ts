@@ -48,6 +48,7 @@ describe("reading a lab sign-in", () => {
       sentence: "The lab's answer could not be read. Run lab sign-in again.",
       signIn: false,
     });
+    expect(readPending({ status: 200, body: { mac: "m2-max", account: "ravi", expires: "soon" } })).toMatchObject({ kind: "refused" });
     expect(readPending({ status: 500, body: "" })).toEqual({ kind: "dark" });
   });
 
@@ -67,7 +68,6 @@ describe("approving a lab sign-in", () => {
 
   test("shows each refusal as labd says it", () => {
     for (const [status, said] of [
-      [404, stale],
       [409, "@ravi needs their own Lease on m2-max for lab sign-in: `lab lease m2-max`"],
       [409, "@grace's role in the lab changed while the request was on the way, and what it sent was not done Nothing was changed."],
       [503, "m2-max did not answer within 20s: it may be off, asleep or out of reach. Nothing was changed."],
@@ -82,10 +82,18 @@ describe("approving a lab sign-in", () => {
     });
   });
 
-  test("asks a person whose session was cut on the way to sign in again, and says nothing was changed", () => {
+  test("says an address used meanwhile is stale, without claiming how it ended", () => {
+    expect(readApproval({ status: 404, body: `${stale}\n` })).toEqual({ kind: "stale", sentence: stale });
+  });
+
+  test("asks a person whose session was cut on the way to sign in and run lab sign-in again, and says nothing was changed", () => {
     expect(
       readApproval({ status: 401, refused: "session", body: "the session has ended, and what it sent was not done Nothing was changed.\n" }),
-    ).toEqual({ kind: "refused", sentence: "Your session has ended, so nothing was signed in: sign in again.", signIn: true });
+    ).toEqual({
+      kind: "refused",
+      sentence: "Your session has ended, so nothing was signed in: sign in again, then run lab sign-in again.",
+      signIn: true,
+    });
   });
 
   test("does not claim to know how it ended when labd could not be asked", () => {
@@ -107,7 +115,7 @@ describe("the page's data, from fixtures until the web calls labd", () => {
   });
 
   test("approves nothing it has no fixture for", async () => {
-    expect(await approve("0123456789abcdef")).toEqual({ kind: "refused", sentence: stale, signIn: false });
+    expect(await approve("0123456789abcdef")).toEqual({ kind: "stale", sentence: stale });
   });
 
   test("reads a fixture's answers", async () => {

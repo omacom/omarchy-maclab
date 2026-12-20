@@ -10,7 +10,7 @@ test("the Dark page says the lab cannot be reached, what still works, and that i
   const { document, text, window } = render(<DarkNotice />);
   expect(document.querySelector("h2")?.textContent).toBe("Omarchy Mac Lab cannot be reached right now");
   expect(text).toContain("A test runs in full on any Mac without the lab: only its upload waits.");
-  expect(document.querySelector("code")?.textContent).toBe("omarchy-m-test --upload <path>");
+  expect(document.querySelector("code")?.textContent).toBe("lab test --upload <path>");
   expect(text).toContain("No Mac can be Hard reset until the lab is back.");
   expect(text).toContain("This page tries again every minute.");
   expect(text).not.toMatch(/\b(down|outage|offline)\b/i);

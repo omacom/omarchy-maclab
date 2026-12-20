@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
-import { load } from "@/app/(lab)/sign-in/mac/[id]/data";
+import { approve, load } from "@/app/(lab)/sign-in/mac/[id]/data";
+import { ApprovalEnded } from "@/components/sign-in/approval";
 import { SignInPage } from "@/components/sign-in/sign-in-page";
 import { axeViolations, render } from "@/test/render";
 
@@ -78,9 +79,24 @@ describe("the lab sign-in page", () => {
     expect(text).toContain("Omarchy Mac Lab cannot be reached right now");
   });
 
-  test("passes axe in every state", async () => {
+  test("asks a signed-out person to sign in and come back to the address, which still waits", async () => {
+    const { document } = await page("session-ended");
+    const again = [...document.querySelectorAll("a")].find((a) => a.textContent === "Sign in again");
+    expect(again?.getAttribute("href")).toBe("/sign-in?return=%2Fsign-in%2Fmac%2Fsession-ended");
+  });
+
+  test("passes axe in every state, and in every way an approval ends", async () => {
     for (const id of ["signed-out", "maintainer", "volunteer", "other-account", "stale", "session-ended", "dark"]) {
       expect(await axeViolations((await page(id)).window), id).toEqual([]);
+    }
+    for (const id of ["maintainer", "volunteer", "no-lease", "second-approval", "revoked", "role-changed", "replace-needed", "silent-mac", "blocked", "session-cut", "approve-unreachable"]) {
+      const { window } = render(
+        <>
+          <h1>Lab sign-in</h1>
+          <ApprovalEnded mac="m2-max" ended={await approve(id)} />
+        </>,
+      );
+      expect(await axeViolations(window), id).toEqual([]);
     }
   });
 });

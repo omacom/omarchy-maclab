@@ -40,6 +40,7 @@ export type PendingView =
 // back: labd may have signed the Mac in, and `lab sign-in` has the answer.
 export type ApprovalView =
   | { kind: "done"; message: string }
+  | { kind: "stale"; sentence: string }
   | { kind: "refused"; sentence: string; signIn: boolean }
   | { kind: "unknown" };
 
@@ -51,7 +52,7 @@ const pendingShape = z.object({
   mac: z.string().min(1),
   account: z.string().min(1),
   replace: z.boolean().optional(),
-  expires: z.string().min(1),
+  expires: z.string().refine((at) => !Number.isNaN(Date.parse(at))),
 });
 const doneShape = z.object({ state: z.literal("done"), message: z.string().min(1) });
 
@@ -79,10 +80,18 @@ export function readApproval(answer: LabdAnswer): ApprovalView {
     const read = doneShape.safeParse(answer.body);
     return read.success ? { kind: "done", message: read.data.message } : { kind: "unknown" };
   }
+  // The sign-in ends with a session cut on its way: its address is no use.
   if (answer.refused === "session") {
-    return { kind: "refused", sentence: "Your session has ended, so nothing was signed in: sign in again.", signIn: true };
+    return {
+      kind: "refused",
+      sentence: "Your session has ended, so nothing was signed in: sign in again, then run lab sign-in again.",
+      signIn: true,
+    };
   }
   if (answer.status >= 500 && !said) return { kind: "unknown" };
+  // Approved in another tab, refused there, or past its time: this page
+  // cannot tell which.
+  if (answer.status === 404) return { kind: "stale", sentence: said || stale };
   return { kind: "refused", sentence: said || unread, signIn: false };
 }
 

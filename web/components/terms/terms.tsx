@@ -1,6 +1,7 @@
 import type { TermsView } from "@/app/(lab)/terms/data";
 import { DarkNotice } from "@/components/dark/dark-notice";
 import { CopyButton } from "@/components/docs/copy-button";
+import { RefreshWhileVisible } from "@/components/live/refresh";
 import { Refused } from "@/components/live/refused";
 import { Card } from "@/components/ui/card";
 
@@ -30,6 +31,7 @@ export function TermsShown({ view }: { view: TermsView }) {
           </p>
         </>
       )}
+      {view.kind !== "dark" && <RefreshWhileVisible />}
     </>
   );
 }

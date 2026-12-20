@@ -26,7 +26,7 @@ export function SignInPage({ view, approve, back }: { view: PendingView; approve
           </CardContent>
         </Card>
       ) : view.kind === "pending" ? (
-        <Approval pending={view} approve={approve} back={back} />
+        <Approval pending={view} approve={approve} />
       ) : view.kind === "dark" ? (
         <DarkNotice />
       ) : view.kind === "stale" ? (

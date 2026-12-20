@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { installLine, load } from "@/app/(lab)/data";
 import { HomeShown } from "@/components/home/home";
 import { axeViolations, render } from "@/test/render";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
 // The home page, for anyone: what the lab is, and lab's install line.
 

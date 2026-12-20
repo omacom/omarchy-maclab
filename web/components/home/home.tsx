@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Home } from "@/app/(lab)/data";
 import { CopyButton } from "@/components/docs/copy-button";
+import { RefreshWhileVisible } from "@/components/live/refresh";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 const link = "text-link underline underline-offset-2 hover:text-link-hover";
@@ -23,7 +24,7 @@ export function HomeShown({ home }: { home: Home }) {
             Run it on Omarchy on your Apple Silicon Mac to lend a Test machine or test the hardware. Lending is for{" "}
             <strong className="font-medium text-foreground">Test machines only</strong>: nothing on the Mac you cannot
             afford to lose or have read (
-            <Link href="/lend" className={link}>
+            <Link href="/terms" className={link}>
               what the lab may do
             </Link>
             ).
@@ -59,6 +60,7 @@ export function HomeShown({ home }: { home: Home }) {
           </p>
         </CardContent>
       </Card>
+      <RefreshWhileVisible />
     </>
   );
 }

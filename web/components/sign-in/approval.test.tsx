@@ -22,7 +22,7 @@ async function shown(id: string, approve: () => ReturnType<typeof fixtureApprova
   const at = document.createElement("div");
   document.body.append(at);
   root = createRoot(at);
-  await act(async () => root!.render(<Approval pending={pending} approve={approve} back={`/sign-in/mac/${id}`} />));
+  await act(async () => root!.render(<Approval pending={pending} approve={approve} />));
   return at;
 }
 
@@ -62,13 +62,12 @@ describe("approving a lab sign-in", () => {
 
   for (const [id, said] of [
     ["no-lease", "@ravi needs their own Lease on m2-max for lab sign-in: `lab lease m2-max`"],
-    ["second-approval", "That lab sign-in address is stale or used. Run lab sign-in again."],
     ["revoked", "the Lab token that asked was revoked while its request was on the way"],
     ["role-changed", "@grace's role in the lab changed while the request was on the way"],
     ["replace-needed", "run lab sign-in m2-max --replace"],
     ["silent-mac", "m2-max did not answer within 20s: it may be off, asleep or out of reach. Nothing was changed."],
     ["blocked", "This GitHub account is blocked from Omarchy Mac Lab."],
-    ["session-cut", "Your session has ended, so nothing was signed in: sign in again."],
+    ["session-cut", "Your session has ended, so nothing was signed in: sign in again, then run lab sign-in again."],
   ] as const) {
     test(`shows labd's refusal plainly: ${id}`, async () => {
       const at = await shown(id === "role-changed" ? "volunteer" : "maintainer", () => fixtureApproval(id));
@@ -80,10 +79,21 @@ describe("approving a lab sign-in", () => {
     });
   }
 
-  test("asks a person whose session was cut to sign in again", async () => {
+  test("says an address used meanwhile is no use, and that lab sign-in knows how it ended", async () => {
+    const at = await shown("maintainer", () => fixtureApproval("second-approval"));
+    await press(at);
+    const alert = at.querySelector("[role=alert]")?.textContent ?? "";
+    expect(alert).toContain("This address is no use any more");
+    expect(alert).toContain("That lab sign-in address is stale or used. Run lab sign-in again.");
+    expect(alert).toContain("If it was approved in another tab, lab sign-in has the answer.");
+    expect(alert).not.toContain("was not signed in");
+  });
+
+  test("asks a person whose session was cut to sign in again, not back to the used address", async () => {
     const at = await shown("maintainer", () => fixtureApproval("session-cut"));
     await press(at);
-    expect([...at.querySelectorAll("a")].some((a) => a.textContent === "Sign in again")).toBe(true);
+    const again = [...at.querySelectorAll("a")].find((a) => a.textContent === "Sign in again");
+    expect(again?.getAttribute("href")).toBe("/sign-in");
   });
 
   test("says it does not know how it ended when labd could not be asked, and points at lab sign-in", async () => {

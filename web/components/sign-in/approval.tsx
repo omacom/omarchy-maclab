@@ -26,18 +26,9 @@ function handle({ mac, account, replace }: Pending) {
 }
 
 // Which Mac, which account and whether --replace was asked, and the one
-// Approve. Pressed, it asks labd once and shows how the sign-in ended in its
-// place: the address is used either way.
-export function Approval({
-  pending,
-  approve,
-  back,
-}: {
-  pending: Pending;
-  approve: () => Promise<ApprovalView>;
-  // This address, for a sign-in again to come back to.
-  back: string;
-}) {
+// Approve. Pressed, it asks labd once and shows what labd answered in its
+// place, with no second try.
+export function Approval({ pending, approve }: { pending: Pending; approve: () => Promise<ApprovalView> }) {
   const [ended, approveOnce, approving] = useActionState<ApprovalView | null>(async (was) => {
     if (was) return was;
     try {
@@ -47,7 +38,7 @@ export function Approval({
     }
   }, null);
 
-  if (ended) return <ApprovalEnded mac={pending.mac} back={back} ended={ended} />;
+  if (ended) return <ApprovalEnded mac={pending.mac} ended={ended} />;
 
   const facts = [
     ["Mac", pending.mac, "font-mono text-id"],
@@ -57,18 +48,20 @@ export function Approval({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Sign {pending.mac} in as @{pending.account}</CardTitle>
+        <CardTitle className="wrap-anywhere">
+          Sign {pending.mac} in as @{pending.account}
+        </CardTitle>
         <CardDescription>
           The Mac signs the lab&apos;s challenge with the Machine key of its desktop user, and the lab signs that key in
           as @{pending.account}. Waits until {until.format(new Date(pending.expires))} Brisbane time.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
-        <dl className="grid grid-cols-[max-content_1fr] gap-x-6 text-ui">
+        <dl className="grid gap-x-6 text-ui sm:grid-cols-[max-content_1fr]">
           {facts.map(([term, value, look]) => (
-            <div key={term} className="col-span-2 grid grid-cols-subgrid border-t border-rule-grid py-2">
+            <div key={term} className="grid border-t border-rule-grid py-2 sm:col-span-2 sm:grid-cols-subgrid">
               <dt className="text-ink-secondary">{term}</dt>
-              <dd className={look || "text-ink-body"}>{value}</dd>
+              <dd className={`min-w-0 wrap-anywhere ${look || "text-ink-body"}`}>{value}</dd>
             </div>
           ))}
         </dl>
@@ -85,8 +78,9 @@ export function Approval({
   );
 }
 
-// How the approval ended, in place of the button.
-export function ApprovalEnded({ mac, back, ended }: { mac: string; back: string; ended: ApprovalView }) {
+// How the approval ended, in place of the button. The address is no use
+// after it, so a sign-in again does not come back to it.
+export function ApprovalEnded({ mac, ended }: { mac: string; ended: ApprovalView }) {
   if (ended.kind === "done") {
     return (
       <Alert variant="note" role="status">
@@ -97,18 +91,20 @@ export function ApprovalEnded({ mac, back, ended }: { mac: string; back: string;
       </Alert>
     );
   }
+  const [title, said] =
+    ended.kind === "unknown"
+      ? ["No answer from the lab", `The lab could not be reached, so this page cannot tell whether ${mac} was signed in. lab sign-in has the answer.`]
+      : ended.kind === "stale"
+        ? ["This address is no use any more", `${ended.sentence} If it was approved in another tab, lab sign-in has the answer.`]
+        : [`${mac} was not signed in`, ended.sentence];
   return (
     <Alert variant="warning" role="alert">
       <TriangleAlert aria-hidden="true" />
-      <AlertTitle>{ended.kind === "unknown" ? "No answer from the lab" : `${mac} was not signed in`}</AlertTitle>
-      <AlertDescription>
-        {ended.kind === "unknown"
-          ? `The lab could not be reached, so this page cannot tell whether ${mac} was signed in. lab sign-in has the answer.`
-          : ended.sentence}
-      </AlertDescription>
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription>{said}</AlertDescription>
       {ended.kind === "refused" && ended.signIn && (
         <AlertDescription className="mt-2">
-          <SignInLink back={back}>Sign in again</SignInLink>
+          <SignInLink>Sign in again</SignInLink>
         </AlertDescription>
       )}
     </Alert>
