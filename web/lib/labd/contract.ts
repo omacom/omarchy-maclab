@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "818581baf354399c85f6913cabe1116c098e7ea7d58ae20f077331d50b33fb6f";
+export const contractSHA256 = "acebf98abf1697ca9e601de56ffddee440fac43ab86e54f532136403b6ce632c";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -115,6 +115,10 @@ export type Schemas = {
     current_schedule: string;
     days: Schemas["AvailabilityDay"][] | null;
   };
+  BadgeView: {
+    State: string;
+    Label: string;
+  };
   BenchResult: {
     name: string;
     version: string;
@@ -140,6 +144,39 @@ export type Schemas = {
     already?: number;
     tries: number;
     error?: string;
+  };
+  BootData: {
+    Mac: string;
+    Kernel: string;
+    SHA: string;
+    Source: string;
+    Cmdline: string;
+    Scripts: string;
+    Timeout: string;
+    Tests: string[] | null;
+    ScriptsGUI: boolean;
+    Flash: string;
+    Maintainer: boolean;
+    Admin: boolean;
+    MaySource: boolean;
+    MayCrash: boolean;
+    Macs: Schemas["BootMac"][] | null;
+    NotOffered: string;
+    Unchosen: boolean;
+    GuideMac: string;
+    Offered: Schemas["BootTest"][] | null;
+    BuildsClosed: string;
+    CrashSentence: string;
+  };
+  BootMac: {
+    Name: string;
+    About: string;
+    Chosen: boolean;
+  };
+  BootTest: {
+    Name: string;
+    About: string;
+    Checked: boolean;
   };
   Build: {
     id: string;
@@ -177,6 +214,35 @@ export type Schemas = {
     sha256: string;
     size: number;
   };
+  BuildRow: {
+    BuildID: string;
+    Set: string;
+    SetSource: string;
+    Label: string;
+    Words: string;
+    Href: string;
+    Runtime: string;
+    Built: string;
+    Kernel: string;
+    Boot: string;
+    SetHref: string;
+    Latest: string;
+    Runs: number;
+    Verified: number;
+    Models: string;
+    Tools: string;
+  };
+  BuildView: {
+    Label: string;
+    Words: string;
+    Href: string;
+    MatchedSet: string;
+    SetHref: string;
+    SetPage: string;
+    Runtime: string;
+    Release: string;
+    Extras: string[] | null;
+  };
   Cable: {
     state: string;
     port?: string;
@@ -189,6 +255,36 @@ export type Schemas = {
     version: string;
     url: string;
     sha256: string;
+  };
+  CandidatePage: {
+    Name: string;
+    Runs: string;
+    VerifiedRuns: string;
+    Verdict: string;
+    Words: string;
+    Lab: string;
+    Failures: Schemas["FindingView"][] | null;
+    Partials: Schemas["FindingView"][] | null;
+    Tested: boolean;
+    Matrix: Schemas["MatrixView"];
+    Legend: Schemas["LegendView"];
+    Reports: Schemas["RunView"][] | null;
+    Matched: Schemas["RunView"][] | null;
+  };
+  CandidateRow: {
+    Name: string;
+    Href: string;
+    Verdict: string;
+    Words: string;
+    Lab: string;
+    Latest: string;
+    Runs: number;
+    Verified: number;
+    Models: string;
+  };
+  CandidatesPage: {
+    Sets: Schemas["CandidateRow"][] | null;
+    Builds: Schemas["BuildRow"][] | null;
   };
   CapBody: {
     macs: number;
@@ -210,9 +306,43 @@ export type Schemas = {
     when: string;
     hidden: boolean;
   };
+  CatalogueGapRow: {
+    Feature: string;
+    Href: string;
+    Name: string;
+    Layer: string;
+    Chips: string;
+    Issue: Schemas["IssueView"] | null;
+  };
+  CatalogueGapsView: {
+    Issues: boolean;
+    Gaps: Schemas["CatalogueGapRow"][] | null;
+  };
+  CellView: {
+    Class: string;
+    Title: string;
+    Feature: string;
+    State: string;
+    Verified: string;
+    Kernels: string;
+    TestedAt: string;
+    Link: string;
+    Glyph: string;
+    Tip: Schemas["TipView"];
+  };
   ChangedTerms: {
     date: string;
     sha256: string;
+  };
+  ChipExpected: {
+    Key: string;
+    Name: string;
+    Expected: Schemas["ExpectedView"][] | null;
+  };
+  ChipView: {
+    Key: string;
+    Words: string;
+    Href: string;
   };
   CompareCheck: {
     id: string;
@@ -239,6 +369,15 @@ export type Schemas = {
     status?: {
       [member: string]: string;
     };
+  };
+  ComparePackage: {
+    Name: string;
+    Version: string;
+    SHA256: string;
+  };
+  ComparePage: {
+    Mac: string;
+    C: Schemas["CompareView"] | null;
   };
   CompareResult: {
     before: string;
@@ -271,6 +410,22 @@ export type Schemas = {
     macos_verdict?: string;
     macos_note?: string;
   };
+  CompareRowView: {
+    Name: string;
+    Unit: string;
+    A: string;
+    B: string;
+    Delta: string;
+    Verdict: string;
+    Class: string;
+    Tolerance: string;
+    Note: string;
+    MacOS: string;
+    MacOSDelta: string;
+    MacOSVerdict: string;
+    MacOSClass: string;
+    MacOSNote: string;
+  };
   CompareSide: {
     side: string;
     set: string;
@@ -287,6 +442,21 @@ export type Schemas = {
     omt?: Schemas["CompareOMT"];
     error?: string;
   };
+  CompareSideView: {
+    Side: string;
+    Set: string;
+    Boot: string;
+    Kernel: string;
+    BootIn: string;
+    GPUFirmware: string;
+    SIO: string;
+    Thunderbolt: string;
+    FailedUnits: string;
+    OMT: string;
+    Error: string;
+    Journal: string;
+    Packages: Schemas["ComparePackage"][] | null;
+  };
   CompareSpec: {
     before: string;
     after: string;
@@ -299,16 +469,66 @@ export type Schemas = {
     bench?: string;
     lease_taken?: boolean;
   };
+  CompareView: {
+    ID: string;
+    Before: string;
+    After: string;
+    Tier: string;
+    Bench: string;
+    Sides: Schemas["CompareSideView"][] | null;
+    Rows: Schemas["CompareRowView"][] | null;
+    MacOS: boolean;
+    Checks: Schemas["CompareCheck"][] | null;
+    Regressed: number;
+    Fixed: number;
+    Published: string;
+    Hands: string;
+    CanPublish: boolean;
+    Waiting: boolean;
+  };
+  ComparesPage: {
+    Compares: Schemas["ComparesRow"][] | null;
+  };
+  ComparesRow: {
+    ID: string;
+    Mac: string;
+    Before: string;
+    After: string;
+    Tier: string;
+    MacOS: boolean;
+    Hands: boolean;
+    State: string;
+    StateClass: string;
+    Verdicts: string;
+    Published: string;
+    Href: string;
+    When: string;
+  };
   Configuration: {
     board?: string;
     cpu?: number;
     gpu?: number;
+  };
+  ConfigurationView: {
+    N: number;
+    Label: string;
   };
   ConfirmBody: {
     confirm?: boolean;
   };
   CountedRequest: {
     counted: boolean | null;
+  };
+  Counts: {
+    Pass: number;
+    Fail: number;
+    Gap: number;
+    Skip: number;
+  };
+  DataPage: {
+    LicenseURL: string;
+    Schema: number;
+    UploadsPerHour: number;
   };
   DevicePatch: {
     handle?: string;
@@ -472,6 +692,10 @@ export type Schemas = {
     why?: string;
     without_lease?: boolean;
   };
+  ExpectedView: {
+    Class: string;
+    Words: string;
+  };
   Facts: {
     hostname: string;
     machine: string;
@@ -496,6 +720,110 @@ export type Schemas = {
       [member: string]: string;
     };
   };
+  FeatureBuild: {
+    Board: string;
+    Stack: string;
+    BuildID: string;
+    Version: string;
+    Build: string;
+    Cell: Schemas["CellView"];
+    Words: string;
+    Day: string;
+    Href: string;
+  };
+  FeatureHead: {
+    ID: string;
+    Name: string;
+    Layer: string;
+    LayerWords: string;
+    Href: string;
+  };
+  FeatureLayer: {
+    Layer: string;
+    Title: string;
+    Features: Schemas["FeatureRow"][] | null;
+  };
+  FeaturePage: {
+    ID: string;
+    Name: string;
+    Layer: string;
+    LayerWords: string;
+    BuildsOn: string;
+    BuildsOnHref: string;
+    Note: string;
+    Bar: Schemas["FilterBarView"];
+    Any: boolean;
+    Results: Schemas["FeatureSummary"][] | null;
+    Legend: Schemas["LegendView"];
+    Checks: string[] | null;
+    Chips: Schemas["ChipExpected"][] | null;
+    PerBoard: string;
+  };
+  FeatureResult: {
+    Board: string;
+    BuildID: string;
+    Class: string;
+    Href: string;
+    Details: string;
+    Glyph: string;
+    Tip: Schemas["TipView"];
+  };
+  FeatureRow: {
+    ID: string;
+    Name: string;
+    Href: string;
+    Checks: string;
+    Results: Schemas["FeatureResult"][] | null;
+  };
+  FeatureSummary: {
+    Board: string;
+    Stack: string;
+    StackWords: string;
+    Name: string;
+    Href: string;
+    HistoryID: string;
+    Cell: Schemas["CellView"];
+    Words: string;
+    Day: string;
+    DayHref: string;
+    DayTitle: string;
+    Builds: Schemas["FeatureBuild"][] | null;
+  };
+  FeaturesPage: {
+    Version: number;
+    Bar: Schemas["FilterBarView"];
+    NoneMatches: boolean;
+    Layers: Schemas["FeatureLayer"][] | null;
+    Legend: Schemas["LegendView"];
+  };
+  Field: {
+    Name: string;
+    Value: string;
+  };
+  FilterBarView: {
+    Action: string;
+    Hidden: Schemas["Field"][] | null;
+    Selects: Schemas["SelectView"][] | null;
+    Dates: Schemas["Field"][] | null;
+    HasCheck: boolean;
+    Confirmed: boolean;
+    Count: number;
+    CountWords: string;
+    Verb: string;
+    Chips: Schemas["ChipView"][] | null;
+    Clear: string;
+    Exports: Schemas["LinkView"][] | null;
+    NoneMatches: boolean;
+  };
+  FindingView: {
+    State: string;
+    Badge: Schemas["BadgeView"];
+    Model: string;
+    Label: string;
+    FeatureHref: string;
+    FeatureName: string;
+    Summary: string;
+  };
   FirstBaseline: {
     job?: string;
     outcome?: string;
@@ -515,6 +843,25 @@ export type Schemas = {
   FormDone: {
     done: boolean;
   };
+  GapRow: {
+    Outcome: string;
+    Feature: string;
+    FeatureHref: string;
+    FeatureName: string;
+    Chip: string;
+    SoC: string;
+    Models: string;
+    Runs: Schemas["RunLinksView"];
+    Issue: Schemas["IssueView"] | null;
+  };
+  GapsPage: {
+    Issues: boolean;
+    Regressions: Schemas["RegressionRow"][] | null;
+    Reported: Schemas["ReportedGroup"][] | null;
+    Unclaimed: Schemas["UnclaimedRow"][] | null;
+    Missing: Schemas["CatalogueGapsView"];
+    Unverified: Schemas["CatalogueGapsView"];
+  };
   GateExclusion: {
     by: string;
     reason: string;
@@ -531,6 +878,14 @@ export type Schemas = {
     job_tag?: string;
     on_battery?: boolean;
     power?: Schemas["Power"];
+  };
+  HomePage: {
+    MovedHere: boolean;
+    OldSite: string;
+    InstallURL: string;
+    Empty: boolean;
+    Matrix: Schemas["MatrixView"];
+    Legend: Schemas["LegendView"];
   };
   HumanAction: {
     title: string;
@@ -559,6 +914,11 @@ export type Schemas = {
     kernel_log_fatal?: string[];
     evidence?: string[];
     frozen_copy?: string;
+  };
+  IssueView: {
+    Repo: string;
+    URL: string;
+    Title: string;
   };
   Job: {
     effective_recovery_mode?: string;
@@ -665,6 +1025,73 @@ export type Schemas = {
     when: string;
     who: string;
   };
+  LegendView: {
+    States: Schemas["Swatch"][] | null;
+    Works: string;
+    Agreement: number;
+  };
+  LineupBoardView: {
+    Board: string;
+    Name: string;
+    Href: string;
+    Runs: string;
+    Last: string;
+    Tested: boolean;
+    Verified: number;
+  };
+  LineupRowView: {
+    Name: string;
+    Chip: string;
+    ChipName: string;
+    Boards: string;
+    BoardNames: string;
+    Tested: boolean;
+    Statuses: Schemas["LineupStatusView"][] | null;
+    Testing: Schemas["LineupBoardView"][] | null;
+  };
+  LineupStatusView: {
+    Area: string;
+    State: string;
+    Source: string;
+    Title: string;
+    Badge: Schemas["BadgeView"];
+    Unconfirmed: boolean;
+    Note: string;
+    Boards: Schemas["LineupTested"][] | null;
+  };
+  LineupTested: {
+    Board: string;
+    Name: string;
+    State: string;
+    Title: string;
+    Badge: Schemas["BadgeView"];
+    Unconfirmed: boolean;
+  };
+  LinkView: {
+    Name: string;
+    Href: string;
+  };
+  LiveData: {
+    API: string;
+    CSRF: string;
+    ViewOnly: boolean;
+    NotNow: string;
+    Screen: string;
+    ScreenAt: string;
+    Logs: string;
+    Events: Schemas["RecordShownLine"][] | null;
+    Reset: Schemas["LiveReset"] | null;
+  };
+  LiveFence: {
+    Holder: string;
+    Until: string;
+    CanLease: boolean;
+    Why: string;
+  };
+  LiveReset: {
+    Why: string;
+    Sentence: string;
+  };
   MacCard: {
     name: string;
     configuration: string;
@@ -704,6 +1131,27 @@ export type Schemas = {
     exec: Schemas["RecordShownLine"][] | null;
     commands: Schemas["CardCommand"][] | null;
     leave_sentence: string;
+  };
+  MacFacts: {
+    Volunteers: boolean;
+    AccessLevel: string;
+    Window: string;
+    KnownGood: string;
+    Kernel: string;
+    Agent: string;
+    LastSeen: string;
+    Reason: string;
+    Queued: number;
+    LabAgent: string;
+    UpdateLine: string;
+    Cable: string;
+    NoHardReset: string;
+    Counted: string;
+    Marked: boolean;
+    DeviceID: string;
+    WindowPending: string;
+    SitePaused: boolean;
+    Availability: Schemas["AvailabilityEditor"] | null;
   };
   MacHandle: {
     handle?: string;
@@ -770,6 +1218,32 @@ export type Schemas = {
     version?: string;
     build?: string;
   };
+  MacPageData: {
+    Tab: string;
+    Flash: string;
+    Mac: Schemas["MacRow"];
+    Path: string;
+    Back: string;
+    BackLabel: string;
+    Team: boolean;
+    Maintainer: boolean;
+    Admin: boolean;
+    MayCount: boolean;
+    MayUpdate: boolean;
+    Stream: string;
+    Changes: string;
+    Facts: Schemas["MacFacts"];
+    Jobs: Schemas["MacJobRow"][] | null;
+    Hands: string;
+    MacOSWait: string;
+    Fence: Schemas["LiveFence"] | null;
+    Live: Schemas["LiveData"] | null;
+    Leases: Schemas["RecordShownLine"][] | null;
+    MacRecord: Schemas["RecordShownLine"][] | null;
+    Audit: Schemas["RecordShownLine"][] | null;
+    Exec: Schemas["RecordShownLine"][] | null;
+    ShowAudit: boolean;
+  };
   MacRow: {
     name: string;
     kind: string;
@@ -802,6 +1276,19 @@ export type Schemas = {
     message?: string;
     handle?: string;
     verified?: boolean;
+  };
+  MacWindowBody: {
+    device_id: string;
+    resume?: boolean;
+    mode?: string;
+    day?: string[];
+    days?: string;
+    from?: string;
+    to?: string;
+    always?: boolean;
+    remove?: string;
+    replace_always?: boolean;
+    replace?: boolean;
   };
   MacsRow: {
     row: string;
@@ -887,6 +1374,75 @@ export type Schemas = {
     runs?: number;
     [member: string]: unknown;
   };
+  MatrixGroup: {
+    Row: Schemas["MatrixRowView"];
+    HistoryID: string;
+    Builds: Schemas["MatrixRowView"][] | null;
+  };
+  MatrixPage: {
+    Group: string;
+    Views: Schemas["ViewLink"][] | null;
+    Bar: Schemas["FilterBarView"];
+    ByModel: boolean;
+    Card: string;
+    Empty: boolean;
+    Any: boolean;
+    Matrix: Schemas["MatrixView"];
+    Legend: Schemas["LegendView"];
+  };
+  MatrixRowView: {
+    Summary: boolean;
+    History: boolean;
+    Board: string;
+    Stack: string;
+    Version: string;
+    BuildID: string;
+    Href: string;
+    Name: string;
+    Meta: string;
+    Build: string;
+    ToggleID: string;
+    Builds: number;
+    Cells: Schemas["CellView"][] | null;
+  };
+  MatrixView: {
+    Grouped: boolean;
+    Features: Schemas["FeatureHead"][] | null;
+    Groups: Schemas["MatrixGroup"][] | null;
+  };
+  MeAnswer: {
+    signed_in: boolean;
+    person: Schemas["MePerson"] | null;
+    role: string;
+    marks: Schemas["MeMarks"];
+    sections: Schemas["MeSection"][] | null;
+    leases: Schemas["MeLease"][] | null;
+    macs: Schemas["MeMac"][] | null;
+  };
+  MeLease: {
+    mac: string;
+    holder: string;
+    expires: string;
+    extended: boolean;
+    job?: string;
+  };
+  MeMac: {
+    name: string;
+    may: string[] | null;
+  };
+  MeMarks: {
+    m_team: boolean;
+    leave_to_lend: boolean;
+    volunteer: boolean;
+  };
+  MePerson: {
+    account_id: number;
+    handle: string;
+  };
+  MeSection: {
+    name: string;
+    pages: string[] | null;
+  };
   MesaOfficialResult: {
     status: string;
     native_invocations: number;
@@ -928,6 +1484,46 @@ export type Schemas = {
     mode: string;
     packages: Schemas["MesaPackage"][] | null;
     build?: string;
+  };
+  ModelFeature: {
+    ID: string;
+    Name: string;
+    Layer: string;
+    Href: string;
+    Expected: Schemas["ExpectedView"][] | null;
+    Cells: Schemas["CellView"][] | null;
+  };
+  ModelPage: {
+    Name: string;
+    Chip: string;
+    Generation: string;
+    SoC: string;
+    Board: string;
+    Configurations: Schemas["ConfigurationView"][] | null;
+    Features: Schemas["ModelFeature"][] | null;
+    Legend: Schemas["LegendView"];
+    Scores: Schemas["ScoreRowView"][] | null;
+    Performance: Schemas["PerfModelLink"][] | null;
+    PerformanceHref: string;
+    Reports: Schemas["RunView"][] | null;
+  };
+  ModelRow: {
+    Board: string;
+    Href: string;
+    Name: string;
+    Chip: string;
+    SoC: string;
+    Labels: string;
+    Reports: number;
+  };
+  ModelsPage: {
+    Tested: number;
+    Boards: number;
+    TestedWords: string;
+    Untested: string;
+    Lineup: Schemas["LineupRowView"][] | null;
+    Models: Schemas["ModelRow"][] | null;
+    Agreement: number;
   };
   MyMacs: {
     terms: Schemas["ChangedTerms"] | null;
@@ -973,6 +1569,11 @@ export type Schemas = {
     url: string;
     token?: string;
   };
+  OptionView: {
+    Value: string;
+    Words: string;
+    Selected: boolean;
+  };
   PackageSet: {
     name: string;
     created_by: string;
@@ -1009,6 +1610,89 @@ export type Schemas = {
     forgets: Schemas["ForgetRequest"][] | null;
     people: Schemas["PersonShown"][] | null;
     record: Schemas["RecordShownLine"][] | null;
+  };
+  PerfAddedLine: {
+    Name: string;
+    Unit: string;
+    Release: string;
+    Adds: string;
+    Omarchy: string;
+    MacOS: string;
+    Ratio: string;
+    APIDiffers: string;
+    Macs: number;
+  };
+  PerfCellView: {
+    Value: string;
+    Figure: Schemas["PerfFigureView"];
+    Reason: string;
+    Current: boolean;
+  };
+  PerfCohortView: {
+    Version: string;
+    Build: string;
+    Measured: string;
+    Macs: string;
+    Note: string;
+  };
+  PerfColumnHead: {
+    Kernel: string;
+    Verdict: string;
+    NoVerdict: boolean;
+    Current: boolean;
+    Macs: string;
+    Differs: string;
+    Changed: string;
+  };
+  PerfConfigPage: {
+    Name: string;
+    Board: string;
+    Cores: string;
+    Chip: string;
+    BackHref: string;
+    ModelHref: string;
+    Picker: Schemas["PerfPickerView"];
+    Kinds: string;
+    SSD: string;
+    VolunteerHeadline: boolean;
+    VolunteersHidden: boolean;
+    Comparison: Schemas["PerfCohortView"] | null;
+    Older: Schemas["PerfCohortView"][] | null;
+    Release: Schemas["PerfRelease"] | null;
+    MacOS: string;
+    Measured: boolean;
+    Overall: Schemas["PerfFigureView"];
+    Tiles: Schemas["PerfTileView"][] | null;
+    Gaps: Schemas["PerfGapView"][] | null;
+    MoreGaps: number;
+    TrendFrom: string;
+    Columns: Schemas["PerfColumnHead"][] | null;
+    Span: number;
+    Sections: Schemas["PerfSectionView"][] | null;
+    OlderHref: string;
+    FewerHref: string;
+    Packages: string[] | null;
+    Stacks: Schemas["PerfStackRow"][] | null;
+    OmarchyOnly: Schemas["PerfOnlyLine"][] | null;
+    Added: Schemas["PerfAddedLine"][] | null;
+    DataHref: string;
+  };
+  PerfConfigRowView: {
+    Name: string;
+    Board: string;
+    Cores: string;
+    Href: string;
+    Kinds: string;
+    SSD: string;
+    MacOS: string;
+    Of: string;
+    VolunteerOnly: boolean;
+    Measured: boolean;
+    Overall: Schemas["PerfFigureView"];
+    Categories: Schemas["PerfFigureView"][] | null;
+    Waiting: string;
+    LendHref: string;
+    Lend: string;
   };
   PerfCoverage: {
     measured: number;
@@ -1081,9 +1765,115 @@ export type Schemas = {
     kernel: string;
     verdict: string;
   };
+  PerfFamilyView: {
+    Name: string;
+    Count: string;
+    Open: boolean;
+    Median: Schemas["PerfFigureView"];
+    Rows: Schemas["PerfConfigRowView"][] | null;
+  };
+  PerfFigureView: {
+    Has: boolean;
+    Text: string;
+    Colour: string;
+    Width: string;
+    Trend: string;
+  };
+  PerfGapView: {
+    Category: string;
+    Name: string;
+    Where: string;
+    WhereHref: string;
+    API: string;
+    Of: string;
+    Figure: Schemas["PerfFigureView"];
+    Reason: string;
+    Trend: string;
+  };
   PerfLicense: {
     id: string;
     url: string;
+  };
+  PerfLineView: {
+    Group: string;
+    Name: string;
+    Unit: string;
+    API: string;
+    MacOS: string;
+    Cells: Schemas["PerfCellView"][] | null;
+    Volunteer: Schemas["PerfVolunteerLine"] | null;
+  };
+  PerfModelLink: {
+    Cores: string;
+    Href: string;
+    Of: string;
+    Overall: Schemas["PerfFigureView"];
+  };
+  PerfOnlyCell: {
+    Value: string;
+    Change: string;
+    Current: boolean;
+  };
+  PerfOnlyLine: {
+    Name: string;
+    Unit: string;
+    Cells: Schemas["PerfOnlyCell"][] | null;
+  };
+  PerfOption: {
+    Value: string;
+    Label: string;
+    Selected: boolean;
+  };
+  PerfPage: {
+    Picker: Schemas["PerfPickerView"];
+    Release: Schemas["PerfRelease"] | null;
+    Categories: string[] | null;
+    Span: number;
+    Gaps: Schemas["PerfGapView"][] | null;
+    MoreGaps: number;
+    Families: Schemas["PerfFamilyView"][] | null;
+    DataHref: string;
+  };
+  PerfPickerView: {
+    Action: string;
+    Sets: Schemas["PerfOption"][] | null;
+    Releases: Schemas["PerfOption"][] | null;
+    Volunteers: boolean;
+    Older: boolean;
+  };
+  PerfRelease: {
+    key: string;
+    kernel: string;
+    verdict: string;
+    position: number;
+  };
+  PerfSectionView: {
+    ID: string;
+    Name: string;
+    Open: boolean;
+    Figure: Schemas["PerfFigureView"];
+    Of: string;
+    Count: string;
+    Coverage: string;
+    Excluded: string;
+    Lines: Schemas["PerfLineView"][] | null;
+  };
+  PerfStackRow: {
+    Kernel: string;
+    Versions: string[] | null;
+  };
+  PerfTileView: {
+    ID: string;
+    Name: string;
+    Worst: string;
+    Coverage: string;
+    Figure: Schemas["PerfFigureView"];
+  };
+  PerfVolunteerLine: {
+    ID: string;
+    Label: string;
+    MacOS: string;
+    Cells: Schemas["PerfCellView"][] | null;
   };
   PerformanceResult: {
     run?: number;
@@ -1197,6 +1987,21 @@ export type Schemas = {
     when: string;
     line: string;
   };
+  RegressionRow: {
+    Feature: string;
+    FeatureHref: string;
+    FeatureName: string;
+    Layer: string;
+    Board: string;
+    BoardHref: string;
+    Model: string;
+    Stack: string;
+    On: string;
+    PassHref: string;
+    PassWords: string;
+    Runs: Schemas["RunLinksView"];
+    Issue: Schemas["IssueView"] | null;
+  };
   Release: {
     name: string;
     frozen_by: string;
@@ -1220,6 +2025,12 @@ export type Schemas = {
     warnings?: string[];
     release?: Schemas["Release"];
   };
+  ReleaseAsking: {
+    Action: string;
+    Sentence: string;
+    Back: string;
+    Fields: Schemas["Field"][] | null;
+  };
   ReleaseMac: {
     mac: string;
     device_id?: string;
@@ -1232,6 +2043,34 @@ export type Schemas = {
     latest_outcome?: string;
     passed_run?: string;
     promoted?: Schemas["ReleasePromotion"];
+  };
+  ReleaseMacRow: {
+    ID: string;
+    Mac: string;
+    Configuration: string;
+    Run: string;
+    RunPath: string;
+    RunWords: string;
+    RunOutcome: string;
+    Runs: number;
+    Promoted: string;
+    Mark: string;
+    PromoteAction: string;
+    Never: string;
+  };
+  ReleaseOpen: {
+    Kernel: string;
+    Packages: Schemas["ReleasePackage"][] | null;
+    ApprovedBy: string[] | null;
+    Coverage: string;
+    Macs: Schemas["ReleaseMacRow"][] | null;
+    Warnings: string[] | null;
+    History: Schemas["VerdictLine"][] | null;
+    VerdictAction: string;
+    Record: boolean;
+    Change: boolean;
+    Told: string;
+    Asking: Schemas["ReleaseAsking"] | null;
   };
   ReleasePackage: {
     name: string;
@@ -1246,6 +2085,22 @@ export type Schemas = {
     handle: string;
     mark?: string;
   };
+  ReleaseRow: {
+    Name: string;
+    Path: string;
+    FrozenBy: string;
+    FrozenAt: string;
+    State: Schemas["StateBadge"];
+    StateDay: string;
+    Coverage: string;
+    Promoted: string;
+    Sets: Schemas["ReleaseSet"][] | null;
+    Open: Schemas["ReleaseOpen"] | null;
+  };
+  ReleaseSet: {
+    Name: string;
+    Path: string;
+  };
   ReleaseVerdict: {
     time: string;
     state: string;
@@ -1253,6 +2108,10 @@ export type Schemas = {
     account_id?: number;
     handle: string;
     warnings?: string[];
+  };
+  ReleasesData: {
+    Refused: string;
+    Rows: Schemas["ReleaseRow"][] | null;
   };
   ReportArrived: {
     job: string;
@@ -1306,6 +2165,11 @@ export type Schemas = {
     verified: boolean;
     [member: string]: unknown;
   };
+  ReportedGroup: {
+    Outcome: string;
+    Title: string;
+    Gaps: Schemas["GapRow"][] | null;
+  };
   ReportsExport: {
     catalogue_version: number;
     filters?: {
@@ -1346,6 +2210,54 @@ export type Schemas = {
     })[];
     [member: string]: unknown;
   };
+  RunLink: {
+    Name: string;
+    Href: string;
+    Title: string;
+  };
+  RunLinksView: {
+    Links: Schemas["RunLink"][] | null;
+    More: number;
+  };
+  RunView: {
+    PublicID: string;
+    Uploaded: string;
+    Href: string;
+    Model: string;
+    Label: string;
+    Kernel: string;
+    BuildID: string;
+    Build: Schemas["BuildView"] | null;
+    Counts: Schemas["Counts"];
+    Verified: boolean;
+    Mac: Schemas["MacHandle"] | null;
+  };
+  ScoreRowView: {
+    Benchmark: string;
+    BenchmarkName: string;
+    Suite: string;
+    Board: string;
+    Stack: string;
+    Version: string;
+    BuildID: string;
+    ModelHref: string;
+    Model: string;
+    Chip: string;
+    Capacity: string;
+    Label: string;
+    Share: string;
+    Score: string;
+    ScoreHref: string;
+    Range: string;
+    Unit: string;
+    MacOS: string;
+    MacOSConditions: string;
+    MacOSGap: string;
+    Machines: number;
+    Runs: string;
+    Verified: boolean;
+    Tools: string;
+  };
   ScreenFile: {
     name: string;
     time: string;
@@ -1356,6 +2268,11 @@ export type Schemas = {
     time: string;
     width?: number;
     height?: number;
+  };
+  SelectView: {
+    Key: string;
+    Label: string;
+    Options: Schemas["OptionView"][] | null;
   };
   SetItem: {
     package: string;
@@ -1383,6 +2300,10 @@ export type Schemas = {
     ref?: string;
     sha: string;
   };
+  StateBadge: {
+    Class: string;
+    Words: string;
+  };
   Status: {
     looked: string;
     parts: Schemas["StatusPart"][] | null;
@@ -1391,6 +2312,11 @@ export type Schemas = {
     name: string;
     state: string;
     text: string;
+  };
+  Swatch: {
+    State: string;
+    Glyph: string;
+    Words: string;
   };
   TestResult: {
     mesa?: Schemas["MesaResult"];
@@ -1418,10 +2344,43 @@ export type Schemas = {
     payload?: Schemas["PayloadFile"][];
     bench?: Schemas["BenchRun"];
   };
+  TipView: {
+    State: string;
+    Swatch: string;
+    Glyph: string;
+    Meaning: string;
+    Confidence: string;
+    Heading: string;
+    Lines: string[] | null;
+  };
+  UnclaimedRow: {
+    Compatible: string;
+    Outcome: string;
+    FeatureHref: string;
+    FeatureName: string;
+    What: string;
+    Chips: string;
+    Models: string;
+    Machines: number;
+    Runs: Schemas["RunLinksView"];
+    Issue: Schemas["IssueView"] | null;
+  };
+  VerdictLine: {
+    State: Schemas["StateBadge"];
+    By: string;
+    When: string;
+    Note: string;
+  };
   VerdictRequest: {
     state: string;
     note: string;
     confirm?: boolean;
+  };
+  ViewLink: {
+    Value: string;
+    Label: string;
+    Href: string;
+    Current: boolean;
   };
   WebCut: {
     id: number;
@@ -1487,6 +2446,15 @@ export type Routes = {
     body: undefined;
     answer: string;
   };
+  /** The boot form as it shows the viewer: the Macs they may boot a kernel on, and what it offers them. */
+  "GET /api/boot": {
+    params: Record<string, never>;
+    query: {
+      mac?: string;
+    };
+    body: undefined;
+    answer: Schemas["BootData"];
+  };
   /** The latest builds. */
   "GET /api/builds": {
     params: Record<string, never>;
@@ -1526,6 +2494,45 @@ export type Routes = {
     };
     body: undefined;
     answer: string;
+  };
+  /** The candidate sets, each with its results and the lab's verdict. */
+  "GET /api/candidates": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["CandidatesPage"];
+  };
+  /** One candidate set, with its runs. */
+  "GET /api/candidates/{set}": {
+    params: {
+      set: string;
+    };
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["CandidatePage"];
+  };
+  /** The Compares, the newest first. */
+  "GET /api/compares": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["ComparesPage"];
+  };
+  /** A published Compare, as its public page shows it; one not published is not found. */
+  "GET /api/compares/{id}": {
+    params: {
+      id: string;
+    };
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["ComparePage"];
+  };
+  /** What the exports hold, and where reports are uploaded. */
+  "GET /api/data": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["DataPage"];
   };
   /** The Macs the viewer sees. */
   "GET /api/devices": {
@@ -1624,6 +2631,42 @@ export type Routes = {
     body: undefined;
     answer: Uint8Array;
   };
+  /** Every feature of the catalogue with its results. */
+  "GET /api/features": {
+    params: Record<string, never>;
+    query: {
+      model?: string;
+      build?: string;
+    };
+    body: undefined;
+    answer: Schemas["FeaturesPage"];
+  };
+  /** One feature, with its results per model. */
+  "GET /api/features/{id}": {
+    params: {
+      id: string;
+    };
+    query: {
+      model?: string;
+      build?: string;
+    };
+    body: undefined;
+    answer: Schemas["FeaturePage"];
+  };
+  /** The kernel gaps: open regressions, reported gaps, unclaimed results and what the catalogue lacks. */
+  "GET /api/gaps": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["GapsPage"];
+  };
+  /** The home page: the install line, and each model's latest results with its builds under it. */
+  "GET /api/home": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["HomePage"];
+  };
   /** The Releases, each with its verdict. */
   "GET /api/installed": {
     params: Record<string, never>;
@@ -1669,6 +2712,66 @@ export type Routes = {
     body: undefined;
     answer: Schemas["MacsShown"];
   };
+  /** A Mac's page as it shows the viewer: one of its tabs, the Overview, the live view or its records, with what the viewer may do there. */
+  "GET /api/macs/{name}": {
+    params: {
+      name: string;
+    };
+    query: {
+      tab?: string;
+      logs?: string;
+    };
+    body: undefined;
+    answer: Schemas["MacPageData"];
+  };
+  /** The compatibility matrix as its page shows it, with its filters. */
+  "GET /api/matrix": {
+    params: Record<string, never>;
+    query: {
+      group?: string;
+      build?: string;
+      set?: string;
+      release?: string;
+      kernel?: string;
+      stack?: string;
+      model?: string;
+      gen?: string;
+      chip?: string;
+      soc?: string;
+      runs?: string;
+      tool?: string;
+      from?: string;
+      to?: string;
+      confirmed?: string;
+      layer?: string;
+      state?: string;
+    };
+    body: undefined;
+    answer: Schemas["MatrixPage"];
+  };
+  /** Who the caller is to the lab: the person, their role with Admin and Maintainer told apart, their marks, their own Leases, the sections they may open and what they may do on each Mac they see now. Signed out, it says so. Never cached. */
+  "GET /api/me": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["MeAnswer"];
+  };
+  /** Every model the lab has results of, and those it has none of. */
+  "GET /api/models": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["ModelsPage"];
+  };
+  /** One model, with its results. */
+  "GET /api/models/{board}": {
+    params: {
+      board: string;
+    };
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["ModelPage"];
+  };
   /** My Macs: a card for each Mac the viewer lends, as its Volunteer sees it, its macOS side and the wait of its macOS run among it, and the Macs that left. */
   "GET /api/my-macs": {
     params: Record<string, never>;
@@ -1691,6 +2794,42 @@ export type Routes = {
     query: Record<string, never>;
     body: undefined;
     answer: Schemas["PersonOpened"];
+  };
+  /** Performance as its page shows it: Omarchy against macOS per Configuration, for one Benchmark set and Release. */
+  "GET /api/performance": {
+    params: Record<string, never>;
+    query: {
+      set?: string;
+      release?: string;
+      volunteers?: string;
+      older?: string;
+    };
+    body: undefined;
+    answer: Schemas["PerfPage"];
+  };
+  /** One Configuration's performance, as its page shows it. */
+  "GET /api/performance/{board}/{cores}": {
+    params: {
+      board: string;
+      cores: string;
+    };
+    query: {
+      set?: string;
+      release?: string;
+      volunteers?: string;
+      older?: string;
+    };
+    body: undefined;
+    answer: Schemas["PerfConfigPage"];
+  };
+  /** The Releases as their page shows the viewer, one opened in place: its Macs, its verdict history and what the viewer may record or promote. */
+  "GET /api/releases": {
+    params: Record<string, never>;
+    query: {
+      open?: string;
+    };
+    body: undefined;
+    answer: Schemas["ReleasesData"];
   };
   /** Every report, Hidden ones too, newest first, with how each arrived: a Maintainer's list. */
   "GET /api/reports": {
@@ -1830,14 +2969,14 @@ export type Routes = {
     body: Schemas["DevicePatch"];
     answer: Schemas["DeviceView"];
   };
-  /** Cancel a build. */
+  /** Cancel a build. A person asks twice: without confirm a build still open is not canceled, and the answer is the sentence to confirm. A Lab token's cancel is done at once. */
   "POST /api/builds/{id}/cancel": {
     params: {
       id: string;
     };
     query: Record<string, never>;
-    body: undefined;
-    answer: string;
+    body: Schemas["ConfirmBody"] | undefined;
+    answer: Schemas["FormAsked"] | Schemas["FormDone"];
   };
   /** Say the hands-on part of a Compare is done. */
   "POST /api/compares/{id}/done": {
@@ -1973,6 +3112,15 @@ export type Routes = {
     };
     body: undefined;
     answer: Schemas["Job"];
+  };
+  /** An Admin's change of a Volunteer's Mac's Availability window, as the Mac's page makes it: device_id is the enrollment the page showed, and a Mac enrolled again since is not changed. */
+  "POST /api/macs/{name}/window": {
+    params: {
+      name: string;
+    };
+    query: Record<string, never>;
+    body: Schemas["MacWindowBody"];
+    answer: Schemas["FormDone"];
   };
   /** One's own Mac leaves the lab. It asks twice. */
   "POST /api/my-macs/{name}/leave": {
@@ -2260,10 +3408,16 @@ export const routes: {
 } = {
   "DELETE /api/devices/{name}/lease": { credential: "either", media: "text", relay: false, tells: [] },
   "DELETE /api/web/cuts/{id}": { credential: "the web's own pass", media: "text", relay: false, tells: [] },
+  "GET /api/boot": { credential: "Web pass", media: "json", relay: true, tells: [] },
   "GET /api/builds": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/builds/{id}": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/builds/{id}/files/{name}": { credential: "either", media: "bytes", relay: true, tells: [] },
   "GET /api/builds/{id}/log": { credential: "either", media: "text", relay: true, tells: ["X-Log-Offset", "X-Build-State"] },
+  "GET /api/candidates": { credential: "none", media: "json", relay: true, tells: [] },
+  "GET /api/candidates/{set}": { credential: "none", media: "json", relay: true, tells: [] },
+  "GET /api/compares": { credential: "Web pass", media: "json", relay: true, tells: [] },
+  "GET /api/compares/{id}": { credential: "none", media: "json", relay: true, tells: [] },
+  "GET /api/data": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/devices": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/devices/{name}": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/devices/{name}/audit": { credential: "either", media: "json", relay: true, tells: [] },
@@ -2274,14 +3428,26 @@ export const routes: {
   "GET /api/devices/{name}/macos-runs": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/devices/{name}/screens": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/devices/{name}/screens/{file}": { credential: "either", media: "bytes", relay: true, tells: ["X-Screen-Name"] },
+  "GET /api/features": { credential: "none", media: "json", relay: true, tells: [] },
+  "GET /api/features/{id}": { credential: "none", media: "json", relay: true, tells: [] },
+  "GET /api/gaps": { credential: "none", media: "json", relay: true, tells: [] },
+  "GET /api/home": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/installed": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/jobs": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/jobs/{id}": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/jobs/{id}/files/{name...}": { credential: "either", media: "bytes", relay: true, tells: [] },
   "GET /api/macs": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "GET /api/macs/{name}": { credential: "Web pass", media: "json", relay: true, tells: [] },
+  "GET /api/matrix": { credential: "none", media: "json", relay: true, tells: [] },
+  "GET /api/me": { credential: "none", media: "json", relay: false, tells: [] },
+  "GET /api/models": { credential: "none", media: "json", relay: true, tells: [] },
+  "GET /api/models/{board}": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/my-macs": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/people": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/people/{id}": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "GET /api/performance": { credential: "none", media: "json", relay: true, tells: [] },
+  "GET /api/performance/{board}/{cores}": { credential: "none", media: "json", relay: true, tells: [] },
+  "GET /api/releases": { credential: "Web pass", media: "json", relay: true, tells: [] },
   "GET /api/reports": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/reports/{id}": { credential: "none", media: "json", relay: false, tells: [] },
   "GET /api/sets": { credential: "either", media: "json", relay: true, tells: [] },
@@ -2295,7 +3461,7 @@ export const routes: {
   "GET /api/v1/reports.json": { credential: "none", media: "json", relay: false, tells: [] },
   "GET /api/web/cuts": { credential: "the web's own pass", media: "json", relay: false, tells: [] },
   "PATCH /api/devices/{name}": { credential: "either", media: "json", relay: false, tells: [] },
-  "POST /api/builds/{id}/cancel": { credential: "either", media: "text", relay: false, tells: [] },
+  "POST /api/builds/{id}/cancel": { credential: "either", media: "json", relay: false, tells: [] },
   "POST /api/compares/{id}/done": { credential: "either", media: "json", relay: false, tells: [] },
   "POST /api/compares/{id}/publish": { credential: "either", media: "json", relay: false, tells: [] },
   "POST /api/devices/{name}/counted": { credential: "either", media: "json", relay: false, tells: [] },
@@ -2311,6 +3477,7 @@ export const routes: {
   "POST /api/jobs/{id}/cancel": { credential: "either", media: "text", relay: false, tells: [] },
   "POST /api/jobs/{id}/publish": { credential: "either", media: "json", relay: false, tells: [] },
   "POST /api/jobs/{id}/retry": { credential: "either", media: "json", relay: false, tells: [] },
+  "POST /api/macs/{name}/window": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/my-macs/{name}/leave": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/my-macs/{name}/limit": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/my-macs/{name}/macos": { credential: "Web pass", media: "json", relay: false, tells: [] },
