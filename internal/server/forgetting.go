@@ -376,6 +376,9 @@ func (s *Server) forgetHeld(by Person, k knownPerson, f forgetting) error {
 	if err := s.store.forget(f); err != nil {
 		return fmt.Errorf("labd.db: %w", err)
 	}
+	// A request opened while the forgetting swept, under a session of a
+	// sign-in made meanwhile, which counts no more.
+	s.conns.end(accountConnKey(f.id))
 	s.forgetInFleet(f)
 	// Once more, for what was written to them while the databases were.
 	if err := s.forgetInFilesOf(f); err != nil {
@@ -553,9 +556,11 @@ func (f forgetting) job(j *api.Job) {
 }
 
 // unscrubbed are the tables a forgetting leaves alone: the Exec record keeps
-// the handle until each line is 12 months old, and the web's cut list the
-// account id until the web has erased the account and acknowledged it.
-var unscrubbed = map[string]bool{"exec_record": true, "web_cuts": true}
+// the handle until each line is 12 months old, the web's cut list the
+// account id until the web has erased the account and acknowledged it, and
+// the sessions reported ended are ids the web made, which name nobody: one
+// that held a handle by chance must still be refused.
+var unscrubbed = map[string]bool{"exec_record": true, "web_cuts": true, "web_sessions_ended": true}
 
 // forget erases the person's record, or for a Blocked person keeps only the
 // Blocked state, and takes their handle and account id off every other
@@ -605,6 +610,9 @@ func (st *store) forget(f forgetting) error {
 	}
 	// The web erases the account, made before now, with its sessions.
 	if err := st.cutWebSessions(tx, f.id, true); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM web_accounts WHERE account_id = ?`, f.id); err != nil {
 		return err
 	}
 	if err := forgetRetired(tx, f); err != nil {

@@ -68,8 +68,8 @@ type webPasses struct {
 	sessions map[string]*sessionLock
 
 	// hook, which only a test sets, hears a write under a pass before it
-	// waits for its session's lock ("waits") and once it holds it and its
-	// session was judged ("checked").
+	// waits for its session's lock ("waits"), and any request under a
+	// person's pass once its session was judged ("checked").
 	hook atomic.Pointer[func(stage string)]
 }
 
@@ -170,11 +170,37 @@ func (w *webPasses) use(id string, expires, now time.Time) bool {
 type webSession struct {
 	id    string
 	began time.Time
+	// writes is whether the request under it writes: a write holds the
+	// session's lock (sessionLock), and its person's signing out of the
+	// session waits for it rather than cutting it.
+	writes bool
 }
 
-// webSessionConnKey names the open requests of one session of the web's,
-// so that a cut of that session ends them.
+// webSessionConnKey names the open requests of one session of the web's
+// that write nothing, so that a cut of that session ends them at once;
+// webWriteConnKey its writes, which it ends once they are done.
 func webSessionConnKey(id string) string { return "web-session:" + id }
+func webWriteConnKey(id string) string   { return "web-session-write:" + id }
+
+// connKey is the name the request under ws is open under.
+func (ws *webSession) connKey() string {
+	if ws.writes {
+		return webWriteConnKey(ws.id)
+	}
+	return webSessionConnKey(ws.id)
+}
+
+// passWork is the work a write under a pass goes on with once its request
+// is answered or cut (held): the write's session lock is held until it ends.
+type passWork struct{ sync.WaitGroup }
+
+type passWorkKey struct{}
+
+// passWorkOf is the passWork of r's write under a pass, nil for any other.
+func passWorkOf(r *http.Request) *passWork {
+	pw, _ := r.Context().Value(passWorkKey{}).(*passWork)
+	return pw
+}
 
 type passRefusal string
 
@@ -251,25 +277,38 @@ func (s *Server) passRequest(w http.ResponseWriter, r *http.Request) (_ *http.Re
 		noteCaller(r, "web")
 		return r.WithContext(context.WithValue(r.Context(), webItselfKey{}, true)), done, true
 	}
-	ws := webSession{id: p.Session, began: p.SessionBegan}
-	writes := true
+	ws := webSession{id: p.Session, began: p.SessionBegan, writes: true}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
-		writes = false
+		ws.writes = false
 	}
-	if writes {
-		hook := s.passes.hook.Load()
+	// The request is open under the names that end it before its session
+	// is judged: a cut that lands after the judging ends it.
+	ctx, cancel := context.WithCancel(r.Context())
+	r = r.WithContext(ctx)
+	done = s.conns.add(cancel, accountConnKey(p.Account), browsersConnKey(p.Account), ws.connKey())
+	hook := s.passes.hook.Load()
+	if hook != nil {
+		defer func() { (*hook)("checked") }()
+	}
+	if ws.writes {
 		if hook != nil {
 			(*hook)("waits")
 		}
 		l := s.passes.sessionLock(ws.id)
 		l.RLock()
+		// Work it goes on with in the background (held) holds the lock
+		// too, until it ends.
+		work := new(passWork)
+		r = r.WithContext(context.WithValue(r.Context(), passWorkKey{}, work))
+		closed := done
 		done = func() {
-			l.RUnlock()
-			s.passes.sessionUnlock(ws.id, l)
-		}
-		if hook != nil {
-			defer func() { (*hook)("checked") }()
+			go func() {
+				work.Wait()
+				l.RUnlock()
+				s.passes.sessionUnlock(ws.id, l)
+				closed()
+			}()
 		}
 	}
 	person, err := s.person(p.Account)
@@ -299,7 +338,7 @@ func (s *Server) passRequest(w http.ResponseWriter, r *http.Request) (_ *http.Re
 	si := &signedIn{Person: person, hash: webSessionConnKey(ws.id), web: &ws}
 	noteCaller(r, "person:"+person.Handle)
 	noteSession(r, ws.id)
-	if writes && r.Body != nil && r.Body != http.NoBody {
+	if ws.writes && r.Body != nil && r.Body != http.NoBody {
 		r.Body = &liveBody{ReadCloser: r.Body, live: func() *bodyCut { return s.passCut(si) }}
 	}
 	return r.WithContext(withPerson(r.Context(), si)), done, true

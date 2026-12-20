@@ -691,7 +691,6 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	s := &Server{cfg: cfg, store: st, reports: rep, catalogue: features, installScript: installLine, installLabScript: installLabLine, installOpen: installOpen, installLabOpen: installLabOpen, log: logger, ctx: ctx, devs: map[string]*dev{}, cancels: map[string]context.CancelFunc{}, cancelWhy: map[string]string{}, callers: callers, perfWake: make(chan struct{}, 1)}
 	s.start = s.now()
 	s.passes = newWebPasses(cfg.WebPassKeys, logger, time.Now())
-	st.cutsListed = func() bool { return s.passes.current() != nil }
 	opened, err := st.liveAt()
 	if err != nil {
 		st.db.Close()

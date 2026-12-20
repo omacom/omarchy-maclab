@@ -19,12 +19,7 @@ import (
 var labdMigrations embed.FS
 
 // store is labd.db.
-type store struct {
-	db *sqlitedb.DB
-	// cutsListed is whether a cut of the web's sessions joins the list the
-	// web asks for (websessions.go); nil lists none.
-	cutsListed func() bool
-}
+type store struct{ db *sqlitedb.DB }
 
 func openStore(path string) (*store, error) {
 	db, err := sqlitedb.Open(path)
@@ -35,7 +30,7 @@ func openStore(path string) (*store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &store{db: db}, nil
+	return &store{db}, nil
 }
 
 // migrateStore brings a labd.db, maclab's or this lab's, to today's tables.

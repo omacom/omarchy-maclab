@@ -60,7 +60,7 @@ type signedIn struct {
 // their browsers' and the web's session's.
 func (si *signedIn) connKeys() []string {
 	if si.web != nil {
-		return []string{accountConnKey(si.AccountID), browsersConnKey(si.AccountID), webSessionConnKey(si.web.id)}
+		return []string{accountConnKey(si.AccountID), browsersConnKey(si.AccountID), si.web.connKey()}
 	}
 	return []string{accountConnKey(si.AccountID), browsersConnKey(si.AccountID), sessionConnKey(si.hash)}
 }

@@ -28,10 +28,12 @@ package server
 //     names it is refused, and a write under one is let in only while the
 //     report waits (sessionLock): whichever comes first stands.
 //
-// The list is kept only while labd takes passes (a key file of the web's):
-// with no web, nobody would acknowledge a cut, and a forgetting's cut would
+// A cut is listed only for an account the web has signed in (web_accounts):
+// with no web, nobody would acknowledge one, and a forgetting's cut would
 // name the person for good. Times are the wall clock's, the one the web's
 // store and its passes keep, in whole milliseconds, as that store has them.
+// A cut's time is the millisecond after it: a session begun in the same
+// millisecond, which the store cannot tell from one begun before, is cut.
 
 import (
 	"database/sql"
@@ -82,6 +84,9 @@ func (s *Server) webItselfOnly(h http.HandlerFunc) http.HandlerFunc {
 // wallMillis is the wall clock now, in whole milliseconds.
 func wallMillis() time.Time { return time.Now().UTC().Truncate(time.Millisecond) }
 
+// cutMillis is the time a cut made now is at: the next whole millisecond.
+func cutMillis() time.Time { return wallMillis().Add(time.Millisecond) }
+
 // ---- cuts ----
 
 // webCut is a cut as the web reads it: the account's sessions begun before
@@ -100,21 +105,29 @@ type webCuts struct {
 }
 
 // cutWebSessions, in tx, makes the person's sessions begun before now count
-// no more, and lists the cut for the web when it is listed (cutsListed). A
+// no more, and lists the cut for the web if it has signed the account in. A
 // later cut makes the person's earlier ones needless: one of sessions those
-// of sessions, and an erasing (erase, a forgetting) every one.
+// of sessions, and an erasing (erase, a forgetting) every one; it stands in
+// the list as listed when the first of them was, so that a cut the web
+// leaves is late however often it is made again.
 func (st *store) cutWebSessions(tx *sql.Tx, accountID int64, erase bool) error {
-	at := wallMillis().UnixMicro()
+	listed := wallMillis().UnixMicro()
+	at := cutMillis().UnixMicro()
 	if _, err := tx.Exec(`UPDATE people SET sessions_from = max(coalesce(sessions_from, 0), ?) WHERE account_id = ?`, at, accountID); err != nil {
 		return err
 	}
-	if st.cutsListed == nil || !st.cutsListed() {
-		return nil
-	}
-	if _, err := tx.Exec(`DELETE FROM web_cuts WHERE account_id = ? AND at <= ? AND (? OR erase = 0)`, accountID, at, erase); err != nil {
+	var signedIn bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM web_accounts WHERE account_id = ?)`, accountID).Scan(&signedIn); err != nil || !signedIn {
 		return err
 	}
-	_, err := tx.Exec(`INSERT INTO web_cuts (account_id, at, erase) VALUES (?, ?, ?)`, accountID, at, erase)
+	const replaced = `FROM web_cuts WHERE account_id = ? AND at <= ? AND (? OR erase = 0)`
+	if err := tx.QueryRow(`SELECT coalesce(min(min(listed), ?), ?) `+replaced, listed, listed, accountID, at, erase).Scan(&listed); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE `+replaced, accountID, at, erase); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`INSERT INTO web_cuts (account_id, at, erase, listed) VALUES (?, ?, ?, ?)`, accountID, at, erase, listed)
 	return err
 }
 
@@ -148,10 +161,10 @@ func (st *store) webCutDone(id int64) error {
 	return err
 }
 
-// webCutsLate is how many cuts made before then the web has not
+// webCutsLate is how many cuts listed before then the web has not
 // acknowledged.
 func (st *store) webCutsLate(then time.Time) (n int, err error) {
-	err = st.db.QueryRow(`SELECT count(*) FROM web_cuts WHERE at < ?`, then.UnixMicro()).Scan(&n)
+	err = st.db.QueryRow(`SELECT count(*) FROM web_cuts WHERE listed < ?`, then.UnixMicro()).Scan(&n)
 	return n, err
 }
 
@@ -166,7 +179,12 @@ func (s *Server) opsWebCuts(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "late %d\n", n)
 }
 
+// hWebCuts gives the cut list. The web asks twice a minute, so it is when
+// the sessions reported ended long enough ago are let go too.
 func (s *Server) hWebCuts(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.pruneEndedSessions(wallMillis()); err != nil {
+		s.log.Printf("the web's sessions that ended: %v", err)
+	}
 	cuts, err := webCutsOf(s.store.db, 0)
 	if err != nil {
 		httpErr(w, http.StatusInternalServerError, "%v", err)
@@ -217,7 +235,8 @@ const signedInUpsert = `INSERT INTO people (account_id, handle, added, last_seen
 	ON CONFLICT (account_id) DO UPDATE SET handle = excluded.handle, last_seen = excluded.last_seen`
 
 // webSignIn makes or updates the person who signed in at the web, unless
-// they are Blocked, and gives their cuts not yet acknowledged, in one step.
+// they are Blocked, keeps that the web has their account, and gives their
+// cuts not yet acknowledged, in one step.
 func (st *store) webSignIn(id int64, handle string, now time.Time) ([]webCut, error) {
 	tx, err := st.db.Begin()
 	if err != nil {
@@ -233,6 +252,9 @@ func (st *store) webSignIn(id int64, handle string, now time.Time) ([]webCut, er
 		return nil, errSignInBlocked
 	}
 	if _, err := tx.Exec(signedInUpsert, id, handle, now.UnixMicro(), now.UnixMicro(), wallMillis().UnixMicro()); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO web_accounts (account_id) VALUES (?)`, id); err != nil {
 		return nil, err
 	}
 	cuts, err := webCutsOf(tx, id)
@@ -259,7 +281,7 @@ func (s *Server) hWebSignIn(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, http.StatusForbidden, "%s", blockedSentence)
 		return
 	case err != nil:
-		s.log.Printf("the web's sign-in of %s: %v", handle, err)
+		s.log.Printf("the web's sign-in: %v", err)
 		httpErr(w, http.StatusInternalServerError, "labd could not sign %s in: try again", handle)
 		return
 	}
@@ -306,8 +328,15 @@ func (w *webPasses) sessionUnlock(id string, l *sessionLock) {
 	}
 }
 
+// pruneEndedSessions lets go of the sessions reported ended that no pass
+// can name any more.
+func (st *store) pruneEndedSessions(now time.Time) error {
+	_, err := st.db.Exec(`DELETE FROM web_sessions_ended WHERE until < ?`, now.UnixMicro())
+	return err
+}
+
 func (st *store) endWebSession(id string, now time.Time) error {
-	if _, err := st.db.Exec(`DELETE FROM web_sessions_ended WHERE until < ?`, now.UnixMicro()); err != nil {
+	if err := st.pruneEndedSessions(now); err != nil {
 		return err
 	}
 	until := now.Add(webSessionLife + webpass.MaxLife).UnixMicro()
@@ -316,9 +345,10 @@ func (st *store) endWebSession(id string, now time.Time) error {
 	return err
 }
 
-// endWebSession ends one session of the web's: its open requests end, then
-// it is kept as ended once the writes under it let in before have been
-// done, and any request of it opened meanwhile ends too.
+// endWebSession ends one session of the web's: its open requests that
+// write nothing end, then it is kept as ended once the writes under it let
+// in before have been done (their work in the background too), and any
+// request of it opened meanwhile ends.
 func (s *Server) endWebSession(id string) error {
 	s.conns.end(webSessionConnKey(id))
 	l := s.passes.sessionLock(id)
@@ -327,6 +357,7 @@ func (s *Server) endWebSession(id string) error {
 	l.Unlock()
 	s.passes.sessionUnlock(id, l)
 	s.conns.end(webSessionConnKey(id))
+	s.conns.end(webWriteConnKey(id))
 	return err
 }
 
@@ -349,11 +380,13 @@ func (s *Server) hWebSessionEnded(w http.ResponseWriter, r *http.Request) {
 
 // webSessionCounts reports whether the person's session id, begun then,
 // still counts: begun when their sessions count from, and not reported
-// ended. A person the lab does not know has none that counts.
+// ended. A person the lab does not know has none that counts. A record from
+// before sessions_from was kept counts them from when it was made. began
+// is rounded to the microsecond, which a pass's seconds hold exactly.
 func (st *store) webSessionCounts(accountID int64, id string, began time.Time) (bool, error) {
 	var counts bool
-	err := st.db.QueryRow(`SELECT (sessions_from IS NULL OR sessions_from <= ?) AND NOT EXISTS (SELECT 1 FROM web_sessions_ended WHERE session = ?)
-		FROM people WHERE account_id = ?`, began.Round(time.Millisecond).UnixMicro(), id, accountID).Scan(&counts)
+	err := st.db.QueryRow(`SELECT coalesce(sessions_from, added - added % 1000, 0) <= ? AND NOT EXISTS (SELECT 1 FROM web_sessions_ended WHERE session = ?)
+		FROM people WHERE account_id = ?`, began.Round(time.Microsecond).UnixMicro(), id, accountID).Scan(&counts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

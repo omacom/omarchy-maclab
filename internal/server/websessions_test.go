@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -75,14 +76,15 @@ func (fw *fakeWeb) signIn(id int64, handle string) (string, passAnswer) {
 		fw.apply(c)
 		fw.ack(c)
 	}
+	// A cut made in the same millisecond as a session cuts it, as labd and
+	// the store cannot tell which came first: the web is never that quick.
+	time.Sleep(2 * time.Millisecond)
 	if _, ok := fw.accounts[id]; !ok {
 		fw.accounts[id] = time.Now()
 	}
 	fw.made++
 	session := "web-session-" + strconv.Itoa(fw.made)
 	fw.sessions[session] = fakeSession{account: id, began: time.Now()}
-	// A cut made in the same millisecond is no cut of it.
-	time.Sleep(2 * time.Millisecond)
 	return session, a
 }
 
@@ -588,11 +590,12 @@ func TestAWriteRacingASingleSignOut(t *testing.T) {
 			reported := make(chan passAnswer, 1)
 			go func() { reported <- pl.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`) }()
 			if first == "the report" {
-				if a := <-reported; a.status != http.StatusOK {
+				a := within(t, reported, "the report")
+				close(goOn)
+				if a.status != http.StatusOK {
 					t.Fatalf("the report: %d %s", a.status, a.body)
 				}
-				close(goOn)
-				if a := <-wrote; a.status != http.StatusUnauthorized || a.refused != "session" {
+				if a := within(t, wrote, "the write"); a.status != http.StatusUnauthorized || a.refused != "session" {
 					t.Errorf("the write after the report: %d %q %s", a.status, a.refused, a.body)
 				}
 				if pl.who(linusID).MTeam {
@@ -600,20 +603,24 @@ func TestAWriteRacingASingleSignOut(t *testing.T) {
 				}
 				return
 			}
+			early := false
 			select {
 			case a := <-reported:
+				early = true
 				t.Errorf("the report was done while a write of the session was on its way: %d", a.status)
 			case <-time.After(200 * time.Millisecond):
 			}
 			close(goOn)
-			if a := <-wrote; a.status != http.StatusSeeOther {
+			if a := within(t, wrote, "the write"); a.status != http.StatusSeeOther {
 				t.Errorf("the write let in before the report: %d %s", a.status, a.body)
 			}
 			if !pl.who(linusID).MTeam {
 				t.Error("the write let in before the report did not stand")
 			}
-			if a := <-reported; a.status != http.StatusOK {
-				t.Fatalf("the report: %d %s", a.status, a.body)
+			if !early {
+				if a := within(t, reported, "the report"); a.status != http.StatusOK {
+					t.Fatalf("the report: %d %s", a.status, a.body)
+				}
 			}
 			pl.s.passes.hook.Store(nil)
 			if a := pl.web("POST", "/people/mark", fw.pass(session, "POST", "/people/mark"), "handle=edith&as=m-team", "Content-Type", "application/x-www-form-urlencoded"); a.status != http.StatusUnauthorized || a.refused != "session" {
@@ -659,11 +666,16 @@ func TestTheOpsSocketTellsTheCutsLeftForADay(t *testing.T) {
 		t.Errorf("with two cuts made now: %q", got)
 	}
 	day := (webCutLate + time.Minute).Microseconds()
-	if _, err := pl.s.store.db.Exec(`UPDATE web_cuts SET at = at - ? WHERE account_id = ?`, day, petraID); err != nil {
+	if _, err := pl.s.store.db.Exec(`UPDATE web_cuts SET listed = listed - ? WHERE account_id = ?`, day, petraID); err != nil {
 		t.Fatal(err)
 	}
 	if got := opsGet(t, pl.s, "/web-cuts"); got != "late 1\n" {
 		t.Errorf("with one cut a day old: %q", got)
+	}
+	// Cut again, the person's cut stands for the one the web left a day.
+	ravi.did(personPath(petraID, "end-all-access"), "sure", "yes")
+	if got := opsGet(t, pl.s, "/web-cuts"); got != "late 1\n" || len(fw.cuts()) != 2 {
+		t.Errorf("with the cut left a day made again: %q", got)
 	}
 	fw.poll(true)
 	if got := opsGet(t, pl.s, "/web-cuts"); got != "late 0\n" {
@@ -679,4 +691,140 @@ func opsGet(t *testing.T, s *Server, target string) string {
 		t.Fatalf("ops %s: %d %s", target, w.Code, w.Body)
 	}
 	return w.Body.String()
+}
+
+func within[T any](t *testing.T, ch <-chan T, what string) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(10 * time.Second):
+		t.Fatalf("%s did not end", what)
+		panic("unreachable")
+	}
+}
+
+// An acknowledgement that comes late, of a cut a later one stood for,
+// drops nothing else: a cut's id is never used again.
+func TestALateAcknowledgementDropsOnlyTheCutItNames(t *testing.T) {
+	pl := newPassLab(t)
+	fw := newFakeWeb(pl)
+	ravi := pl.signedIn(maintainerID)
+	fw.signIn(petraID, petraHandle)
+	ravi.did(personPath(petraID, "end-all-access"), "sure", "yes")
+	read := fw.cuts()
+	ravi.did(personPath(petraID, "forget"), "sure", "yes")
+	fw.ack(read[0])
+	cuts := fw.cuts()
+	if len(read) != 1 || len(cuts) != 1 || !cuts[0].Erase || cuts[0].ID == read[0].ID {
+		t.Errorf("the cut read %+v; after a forgetting and that cut's late acknowledgement the list is %+v", read, cuts)
+	}
+}
+
+// A session begun in the millisecond of a cut is cut by it; one begun in
+// the next counts. labd keeps whole milliseconds, as the web's store does.
+func TestACutHoldsToTheMillisecond(t *testing.T) {
+	pl := newPassLab(t)
+	fw := newFakeWeb(pl)
+	fw.signIn(petraID, petraHandle)
+	if a := pl.as(petraID, "POST", "/me/sign-out-everywhere", "sure=yes", "Content-Type", "application/x-www-form-urlencoded"); a.status != http.StatusSeeOther {
+		t.Fatalf("Sign out everywhere: %d %s", a.status, a.body)
+	}
+	var from int64
+	pl.s.store.db.QueryRow(`SELECT sessions_from FROM people WHERE account_id = ?`, petraID).Scan(&from)
+	at := time.UnixMicro(from)
+	for _, c := range []struct {
+		began time.Time
+		want  int
+	}{
+		{at.Add(-time.Millisecond), http.StatusUnauthorized},
+		{at.Add(-time.Microsecond), http.StatusUnauthorized},
+		{at, http.StatusOK},
+	} {
+		if a := pl.web("GET", "/api/auth", fw.passOf(petraID, "web-session-x", c.began, "GET", "/api/auth"), ""); a.status != c.want {
+			t.Errorf("a session begun %v after the cut's time: %d, want %d", c.began.Sub(at), a.status, c.want)
+		}
+	}
+}
+
+// A record kept from before labd knew when sessions count from counts
+// them from when it was made.
+func TestARecordFromBeforeCountsSessionsFromWhenItWasMade(t *testing.T) {
+	pl := newPassLab(t)
+	fw := newFakeWeb(pl)
+	fw.signIn(petraID, petraHandle)
+	added := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
+	if _, err := pl.s.store.db.Exec(`UPDATE people SET sessions_from = NULL, added = ? WHERE account_id = ?`, added.UnixMicro(), petraID); err != nil {
+		t.Fatal(err)
+	}
+	if a := pl.web("GET", "/api/auth", fw.passOf(petraID, "web-session-x", added.Add(-time.Second), "GET", "/api/auth"), ""); a.status != http.StatusUnauthorized || a.refused != "session" {
+		t.Errorf("a session begun before the record was made: %d %q", a.status, a.refused)
+	}
+	if a := pl.web("GET", "/api/auth", fw.passOf(petraID, "web-session-x", added, "GET", "/api/auth"), ""); a.status != http.StatusOK {
+		t.Errorf("a session begun when the record was made: %d %s", a.status, a.body)
+	}
+}
+
+// A session reported ended stays ended whoever is Forgotten: its id names
+// nobody, even one that holds a handle by chance. Ended long enough ago, it
+// is let go when the web next asks for its cuts.
+func TestASessionEndedStaysEndedAndIsLetGoInTime(t *testing.T) {
+	pl := newPassLab(t)
+	fw := newFakeWeb(pl)
+	ravi := pl.signedIn(maintainerID)
+	fw.signIn(petraID, petraHandle)
+	fw.signIn(maintainerID, "ravi")
+	session := "sid-" + petraHandle + "-1"
+	began := time.Now().Add(-time.Second)
+	if a := pl.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`); a.status != http.StatusOK {
+		t.Fatalf("the session ended: %d %s", a.status, a.body)
+	}
+	ravi.did(personPath(petraID, "forget"), "sure", "yes")
+	if a := pl.web("GET", "/api/auth", fw.passOf(maintainerID, session, began, "GET", "/api/auth"), ""); a.status != http.StatusUnauthorized || a.refused != "session" {
+		t.Errorf("an ended session whose id held a Forgotten handle: %d %q", a.status, a.refused)
+	}
+	if _, err := pl.s.store.db.Exec(`UPDATE web_sessions_ended SET until = ?`, time.Now().Add(-time.Second).UnixMicro()); err != nil {
+		t.Fatal(err)
+	}
+	fw.cuts()
+	if n := pl.count(`SELECT count(*) FROM web_sessions_ended`); n != 0 {
+		t.Errorf("%d sessions ended long ago are kept", n)
+	}
+}
+
+// A stream let in just before its session is reported ended, still on its
+// way in, ends with the report.
+func TestAStreamLetInAsItsSessionEndsEnds(t *testing.T) {
+	pl := newPassLab(t)
+	fw := newFakeWeb(pl)
+	session, _ := fw.signIn(petraID, petraHandle)
+	pl.signedIn(maintainerID).did("/people/mark", "handle", petraHandle, "as", "m-team")
+	judged, goOn := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	hook := func(stage string) {
+		if stage == "checked" {
+			once.Do(func() { close(judged); <-goOn })
+		}
+	}
+	pl.s.passes.hook.Store(&hook)
+	ended := make(chan bool, 1)
+	go func() {
+		req, _ := http.NewRequestWithContext(t.Context(), "GET", "http://lab/api/stream", nil)
+		req.Header.Set("User-Agent", "lab-web/0 (test)")
+		req.Header.Set(webpass.Header, fw.pass(session, "GET", "/api/stream"))
+		resp, err := pl.on.web.Do(req)
+		if err != nil {
+			ended <- true
+			return
+		}
+		defer resp.Body.Close()
+		io.Copy(io.Discard, resp.Body)
+		ended <- true
+	}()
+	<-judged
+	if a := pl.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`); a.status != http.StatusOK {
+		t.Fatalf("the session ended: %d %s", a.status, a.body)
+	}
+	close(goOn)
+	within(t, ended, "the stream")
 }
