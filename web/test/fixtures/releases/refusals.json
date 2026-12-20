@@ -1,0 +1,4 @@
+{
+  "verdict": "Release 2026.12.1 already has a verdict (qualified, by @grace): only a Maintainer changes it, revokes it or records one again",
+  "promote": "@ada needs their own Lease on m2-max for a Promotion: `lab lease m2-max`"
+}

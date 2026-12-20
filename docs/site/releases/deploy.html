@@ -1,0 +1,51 @@
+<h1>Deploy and the Maintenance run</h1>
+<p>A Lab release is one numbered, signed set of the lab's own software: its two commands and its server. A Deploy puts one Lab release on the lab server: the lab's services restart, the server does not. A Maintenance run is a planned restart of the server that applies updates. This page is the runbook for both; each runs on the lab server, by the owner or by the server itself.</p>
+
+<h2>Where a Lab release comes from</h2>
+<ul>
+  <li><code>.github/workflows/release.yml</code> makes it, from a tag on main (<code>vX.Y.Z</code>, or <code>vX.Y.Z-rc.N</code> for a Release candidate), and numbers the next release itself for a merge into main. Either way it builds and tests, then waits for the owner's approval: only then is it signed and published.</li>
+  <li>A merge that changes only the docs pages (<code>docs/site/</code>) makes no release.</li>
+  <li>A Release candidate is never "latest", so the auto-deploy never takes it. While the lab is in Preview, both install lines serve the Release candidate the lab server runs; from the lab's opening, the latest Lab release.</li>
+  <li><code>release/local.sh vX.Y.Z-rc.N</code> makes one on your own machine, signed with a throwaway key, and <code>release/check.sh</code> checks every file of one.</li>
+</ul>
+
+<h2>The auto-deploy</h2>
+<p>Every five minutes the server asks GitHub for the latest Lab release and, when it is newer than the build that runs and not held, Deploys it. It never goes back to an older release, and asks nothing while a Deploy, the set-up or a Maintenance run is under way. Its log is <code>/var/log/lab-auto-deploy.log</code>.</p>
+
+<h2>A Deploy by hand</h2>
+<lab-code prompt="$">sudo scripts/mini/deploy vX.Y.Z</lab-code>
+<p>It Deploys one exact version, never "latest":</p>
+<ol>
+  <li>checks the bundle against the pinned release key and unpacks it beside the running build;</li>
+  <li>says so in "Agents" and drains jobs: labd starts no further job, and the Deploy waits up to <code>--wait</code> minutes for those that run;</li>
+  <li>stops labd and copies both databases to <code>/var/lab/before-deploy/&lt;version&gt;</code>;</li>
+  <li>switches and restarts labd, the Out-of-band controller and the Builder, never the server;</li>
+  <li>checks labd on the server and through the Front door, and that the Builder and the controller answer;</li>
+  <li>reports in "Agents".</li>
+</ol>
+<p>When the check fails it puts the previous build back by itself and holds the release that failed. A first Deploy, with no build before it, has nothing to go back to: it leaves labd stopped and says so. A Deploy calls no Homebrew and touches no tool.</p>
+<lab-callout kind="warning"><p>A release whose notes say "No way back." cannot be left with its databases as they are: going back from it also restores the copy, and what arrived since is lost.</p></lab-callout>
+
+<h2>Going back</h2>
+<lab-code prompt="$">sudo scripts/mini/deploy --rollback vX.Y.Z</lab-code>
+<p>It goes back to an earlier version from the build the server still keeps of it (the last three are kept), with the same drain, copy, switch and check, and holds the version it went back from. A version with no kept build is refused.</p>
+
+<h2>Held versions</h2>
+<p>A held version is one the server does not take by itself: one whose Deploy failed its check, or one the owner went back from. A newer release than the held one is Deployed as usual.</p>
+<p>To list them, with the command that clears each:</p>
+<lab-code prompt="$">scripts/mini/deploy --holds</lab-code>
+<p>To clear one, so the auto-deploy may take it again when it is the latest:</p>
+<lab-code prompt="$">sudo scripts/mini/deploy --clear-hold vX.Y.Z</lab-code>
+
+<h2>The Maintenance run</h2>
+<lab-code prompt="$">sudo /usr/local/lab/current/scripts/mini/maintenance</lab-code>
+<p>The owner starts it from the house's network or at the server's screen. It announces itself in "Agents", drains jobs, upgrades the tools on the lab's Homebrew list and nothing else, runs the set-up, installs the macOS updates Software Update lists (a major macOS only with <code>--major</code>), and restarts the server, asking at the terminal for the account's name and password so the lab comes back without an Unlock.</p>
+<p>After the restart the second half runs by itself: it checks the services and each tool, switches a tool that fails after its upgrade back to its previous version, Deploys a newer Lab release if one exists and is not held, checks the reset ports with no reset, and reports in "Agents". <code>--dry-run</code> says what the first half would do.</p>
+
+<h2>The set-up and its check</h2>
+<lab-code prompt="$">sudo scripts/mini/setup --dry-run</lab-code>
+<lab-code prompt="$">sudo scripts/mini/check</lab-code>
+<p><code>setup</code> sets the whole server up in one run and changes only what is not yet right, so a run that stopped is finished by the next. <code>check</code> reads the result and changes nothing, and exits 1 when anything is not as the set-up leaves it.</p>
+
+<h2>What the lab watches</h2>
+<p>Once a minute labd looks at its own parts, and "Agents" gets one line when one goes wrong and one when it is well again: the tunnel, Litestream, the last good backup, the Restore drill, the disk, the Builder and the Out-of-band controller among them. <a href="https://lab.omarchy-mac.org/status">/status</a> shows the same to anyone, as states and times with no address or path.</p>

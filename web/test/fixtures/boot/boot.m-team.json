@@ -1,0 +1,45 @@
+{
+  "Mac": "",
+  "Kernel": "artifact",
+  "SHA": "",
+  "Source": "",
+  "Cmdline": "",
+  "Scripts": "",
+  "Timeout": "240",
+  "Tests": null,
+  "ScriptsGUI": false,
+  "Flash": "",
+  "Maintainer": false,
+  "Admin": false,
+  "MaySource": false,
+  "MayCrash": false,
+  "Macs": [
+    {
+      "Name": "m1-pro",
+      "About": "MacBook Pro (14-inch, 2021) \u00b7 M1 Pro \u00b7 Lab-owned",
+      "Chosen": true
+    }
+  ],
+  "NotOffered": "",
+  "Unchosen": false,
+  "GuideMac": "m1-pro",
+  "Offered": [
+    {
+      "Name": "gui-smoke",
+      "About": "Hyprland answers, a monitor is up, screenshot",
+      "Checked": false
+    },
+    {
+      "Name": "gui-terminal",
+      "About": "open a terminal, type into it, screenshot",
+      "Checked": false
+    },
+    {
+      "Name": "suspend-devices",
+      "About": "suspend and resume the devices, network back",
+      "Checked": false
+    }
+  ],
+  "BuildsClosed": "M team builds are not open yet: only a Maintainer builds on the lab's Builder for now",
+  "CrashSentence": "Crash test: the Mac panics on its Known-good kernel and restarts; anyone using it loses their session"
+}

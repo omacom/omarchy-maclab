@@ -1,0 +1,160 @@
+[
+  {
+    "id": "b1220-084112-7c3e",
+    "kind": "kernel",
+    "key": "k1",
+    "source": {
+      "input": "https://github.com/omacom/linux-aurora/tree/integration/aurora",
+      "repo": "https://github.com/omacom/linux-aurora",
+      "ref": "integration/aurora",
+      "sha": "3f2a9c1d7e4b6a8c0d2e4f6a8b0c2d4e6f8a0b1c"
+    },
+    "device": "m2-max",
+    "config_sha": "c0ffee12c0ffee12c0ffee12c0ffee12c0ffee12c0ffee12c0ffee12c0ffee12",
+    "state": "running",
+    "stage": "compiling",
+    "progress": 0.42,
+    "eta_sec": 540,
+    "builder": "lab-builder",
+    "asked_by": "ada",
+    "asked_by_id": 1002,
+    "by_team": false,
+    "created": "2026-12-20T08:41:12Z",
+    "started": "2026-12-20T08:41:20Z",
+    "updated": "2026-12-20T08:49:02Z",
+    "log_lines": 812
+  },
+  {
+    "id": "b1220-081500-1a2b",
+    "kind": "kernel",
+    "key": "k2",
+    "source": {
+      "input": "https://github.com/omacom/linux-aurora/tree/integration/aurora",
+      "repo": "https://github.com/omacom/linux-aurora",
+      "ref": "integration/aurora",
+      "sha": "3f2a9c1d7e4b6a8c0d2e4f6a8b0c2d4e6f8a0b1c"
+    },
+    "device": "m1-pro",
+    "config_sha": "beef3456beef3456beef3456beef3456beef3456beef3456beef3456beef3456",
+    "state": "queued",
+    "asked_by": "grace",
+    "asked_by_id": 1003,
+    "by_team": true,
+    "created": "2026-12-20T08:15:00Z",
+    "started": "0001-01-01T00:00:00Z",
+    "updated": "2026-12-20T08:15:00Z",
+    "log_lines": 0
+  },
+  {
+    "id": "b1219-221030-9d8e",
+    "kind": "kernel",
+    "key": "k3",
+    "source": {
+      "input": "https://github.com/omacom/linux-aurora/tree/integration/aurora",
+      "repo": "https://github.com/omacom/linux-aurora",
+      "ref": "integration/aurora",
+      "sha": "3f2a9c1d7e4b6a8c0d2e4f6a8b0c2d4e6f8a0b1c"
+    },
+    "device": "m1-pro",
+    "config_sha": "beef3456beef3456beef3456beef3456beef3456beef3456beef3456beef3456",
+    "files": [
+      {
+        "name": "kernel-7.2.0-aurora1.tar.zst",
+        "sha256": "a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2",
+        "size": 148897792
+      },
+      {
+        "name": "build.log",
+        "sha256": "c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4",
+        "size": 2097152
+      }
+    ],
+    "state": "done",
+    "stage": "done",
+    "progress": 1,
+    "release": "7.2.0-aurora1",
+    "artifact": "a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2",
+    "size": 148897792,
+    "builder": "lab-builder",
+    "asked_by": "labd",
+    "created": "2026-12-19T22:10:30Z",
+    "started": "2026-12-19T22:10:41Z",
+    "updated": "2026-12-19T22:31:07Z",
+    "seconds": 1226,
+    "log_lines": 1934
+  },
+  {
+    "id": "b1219-160002-4f5a",
+    "kind": "package",
+    "key": "p1",
+    "source": {
+      "input": "https://github.com/omacom/omarchy-pkgs/tree/asahi-quattro",
+      "repo": "https://github.com/omacom/omarchy-pkgs",
+      "ref": "asahi-quattro",
+      "sha": "9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b"
+    },
+    "config_sha": "0000000000000000000000000000000000000000000000000000000000000000",
+    "recipe": "dd11dd11dd11dd11dd11dd11dd11dd11dd11dd11dd11dd11dd11dd11dd11dd11",
+    "recipe_dir": "linux-aurora",
+    "pkgrel": "3",
+    "state": "failed",
+    "stage": "packaging",
+    "error": "makepkg stopped: a source's sha256 does not match",
+    "builder": "lab-builder",
+    "asked_by": "ada",
+    "asked_by_id": 1002,
+    "created": "2026-12-19T16:00:02Z",
+    "started": "2026-12-19T16:00:09Z",
+    "updated": "2026-12-19T16:07:55Z",
+    "seconds": 466,
+    "log_lines": 402
+  },
+  {
+    "id": "b1218-101500-6b7c",
+    "kind": "kernel",
+    "key": "k3",
+    "source": {
+      "input": "https://github.com/omacom/linux-aurora/tree/integration/aurora",
+      "repo": "https://github.com/omacom/linux-aurora",
+      "ref": "integration/aurora",
+      "sha": "3f2a9c1d7e4b6a8c0d2e4f6a8b0c2d4e6f8a0b1c"
+    },
+    "device": "m1-pro",
+    "config_sha": "beef3456beef3456beef3456beef3456beef3456beef3456beef3456beef3456",
+    "state": "done",
+    "stage": "done",
+    "progress": 1,
+    "release": "7.2.0-aurora1",
+    "artifact": "a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2",
+    "size": 148897792,
+    "reused": true,
+    "asked_by": "grace",
+    "asked_by_id": 1003,
+    "by_team": true,
+    "created": "2026-12-18T10:15:00Z",
+    "started": "2026-12-18T10:15:00Z",
+    "updated": "2026-12-18T10:15:01Z",
+    "seconds": 1,
+    "log_lines": 3
+  },
+  {
+    "id": "b1217-093000-2c3d",
+    "kind": "kernel",
+    "key": "k4",
+    "source": {
+      "input": "https://github.com/omacom/linux-aurora/tree/integration/aurora",
+      "repo": "https://github.com/omacom/linux-aurora",
+      "ref": "integration/aurora",
+      "sha": "3f2a9c1d7e4b6a8c0d2e4f6a8b0c2d4e6f8a0b1c"
+    },
+    "config_name": "m2-air",
+    "config_sha": "feed7890feed7890feed7890feed7890feed7890feed7890feed7890feed7890",
+    "state": "canceled",
+    "asked_by": "",
+    "created": "2026-12-17T09:30:00Z",
+    "started": "2026-12-17T09:30:05Z",
+    "updated": "2026-12-17T09:41:00Z",
+    "seconds": 655,
+    "log_lines": 120
+  }
+]

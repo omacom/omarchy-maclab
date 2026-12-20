@@ -11,8 +11,9 @@
 # owner, by Signal and email from healthchecks.io itself, that the lab is
 # Dark. Nothing is sent to "Agents": the lab's own sender is Dark with it.
 # On a mini set up for the web (setup --web), each job of the web the
-# Deployed build carries answers its page on its socket as well, or nothing
-# is sent either: a web that is down is the owner's to hear of too, and so
+# Deployed build carries and a Deploy started answers its page on its
+# socket as well, or nothing is sent either (a set-up after the Deploy of
+# the running build starts nothing, and asks nothing more of this): a web that is down is the owner's to hear of too, and so
 # is a mini set up for the web once that is no longer as the set-up left it.
 #
 #   --dry-run   say what would run, and run nothing
@@ -28,7 +29,7 @@ cd / 2>/dev/null
 . "$here/lib.sh"
 umask 077
 
-usage() { sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 while (( $# )); do
   case "$1" in
@@ -43,7 +44,7 @@ url="$FRONT_DOOR/healthz"
 if (( DRY )); then
   say "would fetch $url and, only if labd answers ok there through Cloudflare, ping the check dead-man"
   if ! web_never; then
-    for label in $(web_jobs "$LAB_CURRENT"); do
+    for label in $(web_started "$LAB_CURRENT"); do
       say "and only if the web's $(web_build "$label") answers $(web_base "$label") on $(web_socket "$label")"
     done
   fi
@@ -70,7 +71,7 @@ grep -qi '^cf-ray: .' <<<"$answer" || dark "$url answered, but not through Cloud
 if ! web_never; then
   wrong="$(web_unready)"
   [[ -z $wrong ]] || dark "the mini was set up for the web, and $wrong"
-  for label in $(web_jobs "$LAB_CURRENT"); do
+  for label in $(web_started "$LAB_CURRENT"); do
     web_answers "$label" || dark "the web's $(web_build "$label") did not answer $(web_base "$label") on $(web_socket "$label")"
   done
 fi
