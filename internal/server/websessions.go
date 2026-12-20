@@ -38,7 +38,6 @@ package server
 // the web makes after it is never older than a cut.
 
 import (
-	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -378,7 +377,7 @@ func (s *Server) endWebSession(id string) error {
 	go func() { l.Lock(); close(locked) }()
 	select {
 	case <-locked:
-	case <-time.After(cmp.Or(s.passes.writesGrace, webWritesGrace)):
+	case <-s.clock().After(webWritesGrace):
 		s.conns.end(webWriteConnKey(id))
 		<-locked
 	}

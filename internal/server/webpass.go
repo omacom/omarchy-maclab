@@ -71,8 +71,6 @@ type webPasses struct {
 	// waits for its session's lock ("waits"), and any request under a
 	// person's pass once its session was judged ("checked").
 	hook atomic.Pointer[func(stage string)]
-	// writesGrace, which only a test sets, stands for webWritesGrace.
-	writesGrace time.Duration
 }
 
 // keyFileSeen is what the key file was when it was last read: a change to

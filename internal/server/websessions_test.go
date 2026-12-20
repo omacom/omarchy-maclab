@@ -729,7 +729,6 @@ func TestASingleSignOutWaitsForAWriteOnlySoLong(t *testing.T) {
 	pl.signedIn(maintainerID)
 	pl.signedIn(linusID)
 	session, _ := fw.signIn(maintainerID, "ravi")
-	pl.s.passes.writesGrace = 100 * time.Millisecond
 	checked, goOn := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	hook := func(stage string) {
@@ -752,6 +751,8 @@ func TestASingleSignOutWaitsForAWriteOnlySoLong(t *testing.T) {
 		t.Fatal("the report did not wait for the write")
 	case <-time.After(300 * time.Millisecond):
 	}
+	pl.clock.Advance(webWritesGrace)
+	time.Sleep(100 * time.Millisecond)
 	close(goOn)
 	if a := within(t, reported, "the report"); a.status != http.StatusOK {
 		t.Fatalf("the report: %d %s", a.status, a.body)
