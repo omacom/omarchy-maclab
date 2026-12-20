@@ -296,8 +296,9 @@ func TestTheDarkRecordingsFailWhenTheMiniDoesNotHold(t *testing.T) {
 }
 
 // Against a labd on this machine the recordings run whole, and show labd's
-// own side: a signed-out page load sets no cookie. A stop of one second is
-// too short to be asked in: labd stays stopped until each page was.
+// own side, with its pages off: a signed-out load of its public reads sets
+// no cookie. A stop of one second is too short to be asked in: labd stays
+// stopped until each read was.
 func TestTheDarkRecordingsRunAgainstALocalLabd(t *testing.T) {
 	added := recordsAdded(t, "*dark-recordings*")
 	out, code := run(t, nil, "", cutover(t, "dark-recordings"), "--local", "--bin", bins(t), "--seconds", "1")
@@ -305,10 +306,10 @@ func TestTheDarkRecordingsRunAgainstALocalLabd(t *testing.T) {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
 	for _, want := range []string{
-		"cookies: a signed-out load of 7 public pages (/ /reports /matrix /terms /data /install /status) set no cookie. These are labd's own answers",
-		"There is no edge here, so nothing is cached: labd says Cache-Control \"public, max-age=0\" and Cloudflare-CDN-Cache-Control \"max-age=60, stale-while-revalidate=86400, stale-if-error=86400\"",
+		"cookies: a signed-out load of 6 public reads (/api/home /api/v1/reports.json /api/matrix /api/data /install /api/status) set no cookie. These are labd's own answers, with its pages off",
+		"the cached page: /api/v1/matrix.json answered 200. There is no edge here, so nothing is cached: labd says Cache-Control \"public, max-age=0\" and Cloudflare-CDN-Cache-Control \"max-age=60, stale-while-revalidate=86400, stale-if-error=86400\"",
 		"labd stopped (there is no tunnel and no edge here), for ", "answers: status 000 (nothing answered)",
-		"so: a signed-out visitor got no page for the whole ", "after: /status answered 200 again ", ": recorded",
+		"so: a signed-out visitor got no page for the whole ", "after: /api/status answered 200 again ", ": recorded",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the local recording does not say %q:\n%s", want, out)
