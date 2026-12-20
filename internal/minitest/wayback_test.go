@@ -294,7 +294,7 @@ func TestADeployWhoseTerminalClosesAfterTheSwitchPutsThePreviousBuildBack(t *tes
 	if !reflect.DeepEqual(m.builds(), []string{good}) {
 		t.Errorf("builds kept: %v", m.builds())
 	}
-	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], good+" is back and answers") {
+	if got := o.told(); len(got) != 2 || !strings.Contains(got[1], "stopped part-way: "+good+" is back and answers") {
 		t.Errorf("\"Agents\" was told %q\n%s", got, out)
 	}
 	if exists(m.path("usr/local/lab/.deploying")) {
