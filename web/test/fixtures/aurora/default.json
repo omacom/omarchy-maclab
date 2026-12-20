@@ -1,0 +1,219 @@
+{
+  "catalogue_version": 19,
+  "generated_at": "2026-12-19T22:00:00Z",
+  "license": {
+    "id": "CC0-1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+  },
+  "method": "Verified runs on linux-aurora",
+  "features": [
+    {
+      "id": "gpu",
+      "name": "GPU",
+      "layer": "asahi"
+    },
+    {
+      "id": "dcp",
+      "name": "Display coprocessor (DCP)",
+      "layer": "asahi"
+    },
+    {
+      "id": "suspend-sleep",
+      "name": "Suspend and sleep",
+      "layer": "asahi"
+    },
+    {
+      "id": "usb4-displays",
+      "name": "External displays over USB-C (DP alt mode and USB4)",
+      "layer": "aurora"
+    },
+    {
+      "id": "vrr",
+      "name": "Variable refresh rate (ProMotion)",
+      "layer": "aurora"
+    },
+    {
+      "id": "notch-bar",
+      "name": "Bar clear of the notch",
+      "layer": "omarchy"
+    },
+    {
+      "id": "disk-encryption",
+      "name": "Disk encryption",
+      "layer": "omarchy"
+    }
+  ],
+  "chips": [
+    {
+      "chip": "m1-pro-max-ultra",
+      "name": "M1 Pro/Max/Ultra",
+      "machines": 1,
+      "runs": 2,
+      "models": [
+        "MacBook Pro 14\" M1 Pro"
+      ],
+      "socs": [
+        "t6000"
+      ],
+      "aurora_versions": [
+        "7.1.12.aurora2"
+      ],
+      "cells": {
+        "gpu": {
+          "aurora_versions": [
+            "7.1.12.aurora2"
+          ],
+          "expected": {
+            "asahi": {
+              "cell": "linux-asahi",
+              "status": "supported"
+            },
+            "aurora": {
+              "status": "asahi",
+              "version": "7.1.12"
+            }
+          },
+          "reports": [
+            "https://lab.example/reports/q4Xh2LmA9pRt",
+            "https://lab.example/reports/Lm2tR6wE4yNa"
+          ],
+          "state": "works",
+          "tester_machines": {
+            "m1": 1
+          }
+        },
+        "dcp": {
+          "aurora_versions": [
+            "7.1.12.aurora2"
+          ],
+          "expected": {
+            "asahi": {
+              "cell": "linux-asahi",
+              "status": "supported"
+            },
+            "aurora": {
+              "status": "asahi",
+              "version": "7.1.12"
+            }
+          },
+          "reports": [
+            "https://lab.example/reports/q4Xh2LmA9pRt"
+          ],
+          "state": "works",
+          "tester_machines": {
+            "m1": 1
+          }
+        },
+        "suspend-sleep": {
+          "aurora_versions": [
+            "7.1.12.aurora2"
+          ],
+          "expected": {
+            "asahi": {
+              "cell": "linux-asahi",
+              "status": "supported"
+            },
+            "aurora": {
+              "status": "asahi",
+              "version": "7.1.12"
+            }
+          },
+          "reports": [
+            "https://lab.example/reports/q4Xh2LmA9pRt"
+          ],
+          "state": "partial",
+          "tester_machines": {
+            "m1": 1
+          }
+        },
+        "usb4-displays": {
+          "aurora_versions": [
+            "7.1.12.aurora2"
+          ],
+          "expected": {
+            "asahi": null,
+            "aurora": {
+              "status": "supported",
+              "version": "7.1.12"
+            }
+          },
+          "reports": [
+            "https://lab.example/reports/q4Xh2LmA9pRt"
+          ],
+          "state": "works",
+          "tester_machines": {
+            "m1": 1
+          }
+        },
+        "vrr": {
+          "aurora_versions": [
+            "7.1.12.aurora2"
+          ],
+          "expected": {
+            "asahi": null,
+            "aurora": {
+              "status": "unsupported",
+              "version": "7.1.12"
+            }
+          },
+          "reports": [
+            "https://lab.example/reports/q4Xh2LmA9pRt"
+          ],
+          "state": "missing",
+          "tester_machines": {
+            "m1": 1
+          }
+        },
+        "notch-bar": {
+          "aurora_versions": [
+            "7.1.12.aurora2"
+          ],
+          "expected": {
+            "asahi": null,
+            "aurora": {
+              "status": "supported",
+              "version": "7.1.12"
+            }
+          },
+          "reports": [
+            "https://lab.example/reports/q4Xh2LmA9pRt"
+          ],
+          "state": "works",
+          "tester_machines": {
+            "m1": 1
+          }
+        },
+        "disk-encryption": {
+          "aurora_versions": [],
+          "expected": {
+            "asahi": null,
+            "aurora": {
+              "status": "supported",
+              "version": "7.1.12"
+            }
+          },
+          "reports": [],
+          "state": "not-tested",
+          "tester_machines": {}
+        }
+      }
+    }
+  ],
+  "sources": {
+    "asahi": {
+      "title": "Asahi Linux feature support",
+      "url": "https://github.com/AsahiLinux/docs/tree/main/docs/platform/feature-support"
+    },
+    "aurora": {
+      "title": "Aurora kernel (omacom/linux)",
+      "url": "https://github.com/omacom/linux",
+      "note": "Aurora status \"asahi\" means Aurora is expected to match linux-asahi for that feature, not independently verified."
+    },
+    "runs": "Verified runs only"
+  },
+  "untested_chips": [
+    "m1",
+    "m2",
+    "m3"
+  ]
+}
