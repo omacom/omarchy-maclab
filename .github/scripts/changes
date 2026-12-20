@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Says which parts of the tests a change needs, as name=true|false lines for
 # $GITHUB_OUTPUT, from the files changed since BASE. With no BASE (a push to
-# main, a tag, the nightly run) everything runs; a draft pull request's run,
-# changes BASE draft, needs nothing: it runs once the pull request is ready.
+# main, a tag, the nightly run) everything runs. A draft pull request's run
+# does not ask: it runs once the pull request is ready.
 #
 #   go       anything but cli/, docs/ and Markdown
 #   scripts  scripts/, deploy/, tools/, release/, cmd/ (the suites build their
@@ -21,10 +21,6 @@
 #            only the docs check
 set -euo pipefail
 base="${1:-}"
-if [[ "${2:-}" == draft ]]; then
-  printf '%s=false\n' go scripts import cli web docs other
-  exit 0
-fi
 if [[ -z "$base" ]]; then
   printf '%s=true\n' go scripts import cli web docs other
   exit 0
@@ -34,11 +30,20 @@ fi
 # names in quotes, and a newline within a name made a ?, which no answer asks
 # about.
 files=$(git diff --name-only --no-renames -z "$base"...HEAD | tr '\n\0' '?\n')
-any() { grep -Eq "$1" <<<"$files" && echo true || echo false; }
-echo "go=$(grep -Evq '^(cli/|docs/)|\.md$' <<<"$files" && echo true || echo false)"
-echo "scripts=$(any '^(scripts/|deploy/|tools/|release/|cmd/|internal/(minitest|cutovertest|carrytest|cloudtest)/|go\.(mod|sum)$|\.github/)')"
-echo "import=$(any '^(internal/oldsite/|schema/golden/|go\.(mod|sum)$|\.github/)')"
-echo "cli=$(any '^cli/')"
-echo "web=$(any '^(web/|api/|docs/design/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/)')"
-echo "docs=$(any '^docs/site/')"
-echo "other=$(grep -Evq '^docs/site/' <<<"$files" && echo true || echo false)"
+# matches GREP-OPTIONS PATTERN: true when grep finds a line among the files,
+# false when it finds none. Any other end of grep is an error, which ends
+# this script before it answers: with no answers every job would be skipped,
+# and a skip passes.
+matches() {
+  local status=0
+  grep -q "$@" <<<"$files" || status=$?
+  case $status in 0) echo true ;; 1) echo false ;; *) exit "$status" ;; esac
+}
+go=$(matches -Ev '^(cli/|docs/)|\.md$')
+scripts=$(matches -E '^(scripts/|deploy/|tools/|release/|cmd/|internal/(minitest|cutovertest|carrytest|cloudtest)/|go\.(mod|sum)$|\.github/)')
+import=$(matches -E '^(internal/oldsite/|schema/golden/|go\.(mod|sum)$|\.github/)')
+cli=$(matches -E '^cli/')
+web=$(matches -E '^(web/|api/|docs/design/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/)')
+docs=$(matches -E '^docs/site/')
+other=$(matches -Ev '^docs/site/')
+printf '%s\n' "go=$go" "scripts=$scripts" "import=$import" "cli=$cli" "web=$web" "docs=$docs" "other=$other"

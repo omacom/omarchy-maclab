@@ -6,13 +6,13 @@ name: tests
 # required check. scripts/ci-local runs the same commands on a developer's
 # machine.
 #
-# A draft pull request runs nothing but the changes job, and its result
-# reports under another name than CI result, so a draft never passes the
-# required check. Marking it ready starts its run.
+# A draft pull request runs nothing but the result, which reports under
+# another name than CI result, so a draft never passes the required check.
+# Making a pull request a draft cancels its run; marking it ready starts one.
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [main]
     tags: ["v*"]
@@ -33,6 +33,8 @@ concurrency:
 jobs:
   changes:
     name: What the change needs
+    # A draft needs nothing: every job that waits for this one is skipped.
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     outputs:
       go: ${{ steps.changes.outputs.go }}
@@ -48,11 +50,11 @@ jobs:
           fetch-depth: 0
       # The answers go to GitHub through a pipe, which fails when the script
       # does only under pipefail. With no answer every job that asks for one
-      # would be skipped, and a skip passes. A draft's answers are all false.
+      # would be skipped, and a skip passes.
       - id: changes
         run: |
           set -o pipefail
-          .github/scripts/changes "${{ github.event.pull_request.base.sha }}" ${{ github.event.pull_request.draft && 'draft' || '' }} | tee -a "$GITHUB_OUTPUT"
+          .github/scripts/changes "${{ github.event.pull_request.base.sha }}" | tee -a "$GITHUB_OUTPUT"
 
   go-linux:
     # labd, oobd and lab-builder run on macOS; lab-agent runs on Linux.
@@ -239,16 +241,17 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
       - run: make spec
+      # The release's scripts run on the runner's own Python, as before.
       - name: Install, upgrade in place, refuse tampered and foreign-signed releases
         run: installer/test.sh
       - name: Every file of a Lab release, built unsigned, then signed with a throwaway key and verified
         run: release/check.sh
       - name: The smoke test against a labd started here, open, then the install line in Preview
         run: release/smoke-local.sh
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
       - name: Asahi layer matches the pinned snapshot of Asahi's tables
         run: python catalogue/asahi_tables.py check
       - run: pip install check-jsonschema==0.33.0
@@ -261,7 +264,7 @@ jobs:
     # The web as a Lab release ships it: built by release/web.sh on the Node
     # release/node-pin pins, packed into the mini's bundle, and started from
     # the unpacked bundle on its own Node, on a Unix socket. Only macOS runs
-    # the mini's Node; the installer job checks the rest of the release on
+    # the mini's Node; the checks job checks the rest of the release on
     # Linux, with builds that stand in for the web's.
     name: The Lab release's web, started on macOS
     needs: changes
@@ -375,7 +378,8 @@ jobs:
     # The one required check: green when every job that ran passed. A job a
     # pull request did not need is skipped, and a skip passes: a change to
     # the docs pages alone is green once the docs check is. A draft's run
-    # skips every job, and reports under another name.
+    # skips every other job and reports under another name: it must run,
+    # since a skipped CI result would pass.
     name: ${{ github.event.pull_request.draft && 'Draft, tested once ready' || 'CI result' }}
     if: always()
     needs: [changes, go-linux, go-macos, lab-wire, go-scripts, python, gpu-native, checks, release-web, import, web, docs]
