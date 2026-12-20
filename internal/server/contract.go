@@ -16,6 +16,7 @@ const (
 	inReleases    area = "releases"
 	inStatus      area = "status"
 	inLive        area = "live"
+	inWeb         area = "web"
 )
 
 // media is the kind of an answer that is no JSON.

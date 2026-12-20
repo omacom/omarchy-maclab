@@ -335,7 +335,9 @@ func (s *Server) edge(h http.Handler) http.Handler {
 			}
 			var ok bool
 			if viaWeb(r) {
-				r, ok = s.passRequest(w, r)
+				var done func()
+				r, done, ok = s.passRequest(w, r)
+				defer done()
 			} else {
 				r, ok = s.browserSession(w, r, origin)
 			}
