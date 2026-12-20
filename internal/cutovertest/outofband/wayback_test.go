@@ -35,10 +35,11 @@ case "$2" in
   bootout) rm -f "$STUBS/oobd.loaded" ;;
   bootstrap) touch "$STUBS/oobd.loaded" ;;
 esac`,
-	"curl": `if [ -f "$STUBS/oobd.loaded" ]; then
-  echo '<dl><dt>Out-of-band controller</dt><dd>answering</dd></dl>'
+	"curl": `case "$*" in *" https://lab.example/api/status") ;; *) exit 9 ;; esac
+if [ -f "$STUBS/oobd.loaded" ]; then
+  echo '{"looked":"10:01","parts":[{"name":"Tunnel","state":"ok","text":"answering"},{"name":"Out-of-band controller","state":"ok","text":"answering"}]}'
 else
-  echo '<dl><dt>Out-of-band controller</dt><dd>not answering since 10:00</dd></dl>'
+  echo '{"looked":"10:01","parts":[{"name":"Out-of-band controller","state":"bad","text":"not answering since 10:00"},{"name":"Builder","state":"ok","text":"polling"}]}'
 fi`,
 }
 

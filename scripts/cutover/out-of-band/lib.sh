@@ -61,6 +61,7 @@ WORK=""
 LABD_PID=""
 FAKE_PID=""
 FAKE=""
+PAGES_OFF=""
 RECORD=""
 NUMBER=""
 
@@ -177,6 +178,7 @@ begin() {
     logged_in
   fi
   record_start "$1" "$2"
+  [[ -z ${PAGES_OFF:-} ]] || rec "labd serves no page of its own and no browser sign-in: / and /sign-in answer 404, no page"
 }
 
 # The record.
@@ -419,10 +421,13 @@ mini_controller() {
   fi
 }
 
-# status_part NAME: what /status says of one of the lab's parts.
+# status_part NAME: what labd's Status says of one of the lab's parts, as
+# its JSON has it (/api/status: each part's name, state and text), which
+# the Status page shows.
 status_part() {
-  curl -sS --max-time 20 "$ADDRESS/status" 2> /dev/null | tr -d '\n' |
-    sed -n "s/.*<dt>$1<\/dt><dd>\(<span[^>]*>\)\{0,1\}\([^<]*\).*/\2/p"
+  curl -sS --max-time 20 "$ADDRESS/api/status" 2> /dev/null | tr -d '\n' | sed 's/},{/}\
+{/g' |
+    sed -n "s/.*\"name\":\"$1\",\"state\":\"[^\"]*\",\"text\":\"\([^\"]*\)\".*/\1/p" | head -n 1
 }
 # shellcheck disable=SC2053
 status_says() { [[ "$(status_part "$1")" == $2 ]]; }
@@ -441,21 +446,50 @@ fake() {
 # fake_resets: how many resets the made-up reset tool has sent.
 fake_resets() { curl -fsS --max-time 20 "$FAKE/resets" | grep -c '^rid=' || true; }
 
+# start_labd PORT: labd on loopback, on PORT (0: one picked here), as after
+# the switch to the lab's web: no page of its own and no browser sign-in of
+# its own (--pages=false), and the web's socket, which takes Web passes
+# signed with the test key the probe made (the made-up mini's Volunteer
+# signs in there). Its Lab address is its loopback address, so the port is
+# picked here, below the range the system hands out for outgoing
+# connections: a simulated Mac's reconnect could otherwise take it while
+# labd restarts.
 start_labd() {
-  local n port=""
-  : > "$WORK/labd.log"
-  "$BIN/labd" --listen="127.0.0.1:$1" --data="$LOCAL_DATA" --sign-in="$WORK/mini/sign-in" --github-url="$GITHUB" \
-    --machine-id-key="$WORK/machine-id-key" --oobd="$CONTROLLER" --oobd-token-file="$WORK/mini/oobd.token" --omt=false --boot-timeout=30s >> "$WORK/labd.log" 2>&1 &
-  LABD_PID=$!
-  for n in $(seq 200); do
-    port="$(sed -n 's/.*labd listening on http:\/\/127\.0\.0\.1:\([0-9]*\).*/\1/p' "$WORK/labd.log" | head -n 1)"
+  local n port="" try want="$1"
+  for try in 1 2 3 4 5 6 7 8; do
+    [[ $1 != 0 ]] || want=$(( 20000 + RANDOM % 9000 ))
+    : > "$WORK/labd.log"
+    "$BIN/labd" --listen="127.0.0.1:$want" --data="$LOCAL_DATA" --sign-in="$WORK/mini/sign-in" --github-url="$GITHUB" \
+      --machine-id-key="$WORK/machine-id-key" --oobd="$CONTROLLER" --oobd-token-file="$WORK/mini/oobd.token" --omt=false --boot-timeout=30s \
+      --pages=false --public-url="http://127.0.0.1:$want" --web-socket="$LAB_WEB_SOCKET" --web-pass-keys="$WORK/mini/web-pass.pub" >> "$WORK/labd.log" 2>&1 &
+    LABD_PID=$!
+    for n in $(seq 200); do
+      port="$(sed -n 's/.*labd listening on http:\/\/127\.0\.0\.1:\([0-9]*\).*/\1/p' "$WORK/labd.log" | head -n 1)"
+      [[ -z $port ]] || break
+      kill -0 "$LABD_PID" 2>/dev/null || break
+      sleep 0.1
+    done
     [[ -z $port ]] || break
-    kill -0 "$LABD_PID" 2>/dev/null || fail "labd stopped while starting: $(tail -n 3 "$WORK/labd.log")"
-    sleep 0.1
+    grep -q 'address already in use' "$WORK/labd.log" || fail "labd stopped while starting: $(tail -n 3 "$WORK/labd.log")"
+    sleep 1
   done
-  [[ -n $port ]] || fail "labd did not say where it listens"
+  [[ -n $port ]] || fail "labd did not say where it listens: $(tail -n 3 "$WORK/labd.log")"
   LOCAL_PORT="$port"
   ADDRESS="http://127.0.0.1:$port"
+}
+
+# pages_off: the labd started here serves no page of its own and signs no
+# browser in itself, as after the switch to the lab's web: / and /sign-in
+# answer 404, and no page.
+pages_off() {
+  local path code
+  for path in / /sign-in; do
+    code="$(curl -s -o "$WORK/pages-off.body" -w '%{http_code}' --max-time 10 "$ADDRESS$path" || true)"
+    if [[ $code != 404 ]] || grep -qiE '<!doctype|<html|<body' "$WORK/pages-off.body"; then
+      fail "the labd started here serves its own pages or sign-in ($path answered $code): it is started with --pages=false"
+    fi
+  done
+  PAGES_OFF=1
 }
 
 # local_lab: the made-up mini, a labd on loopback that asks its controller,
@@ -465,7 +499,7 @@ start_labd() {
 # the login of whoever runs this is neither read nor written.
 local_lab() {
   local tool n flags=()
-  for tool in labd lab fake-mini; do
+  for tool in labd lab fake-mini hardening-probe; do
     [[ -x $BIN/$tool ]] || fail "no $tool in $BIN: run make all, or name the folder with --bin"
   done
   LAB_CMD="$BIN/lab"
@@ -475,9 +509,17 @@ local_lab() {
   mkdir -p "$HOME" "$TMPDIR" "$WORK/mini"
   chmod 700 "$WORK/mini"
   ( umask 077; head -c 64 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$WORK/machine-id-key" )
+  # The lab's web, as far as the made-up mini's Volunteer needs it: a test
+  # key its Web passes are signed with, made by the probe, and the web's
+  # socket labd listens on.
+  mkdir -m 700 "$WORK/web"
+  "$BIN/hardening-probe" pass-key --key "$WORK/web-pass.key" --public "$WORK/mini/web-pass.pub" > /dev/null \
+    || fail "the probe made no test key for Web passes"
+  export LAB_WEB_SOCKET="$WORK/web/labd.sock"
   # shellcheck disable=SC2206
   [[ -z ${OOB_FAKE_MINI:-} ]] || flags=($OOB_FAKE_MINI)
-  "$BIN/fake-mini" --files "$WORK/mini" ${flags[@]+"${flags[@]}"} > "$WORK/fake-mini.out" 2> "$WORK/fake-mini.log" &
+  "$BIN/fake-mini" --files "$WORK/mini" --web-pass-key "$WORK/web-pass.key" --web-socket "$LAB_WEB_SOCKET" \
+    ${flags[@]+"${flags[@]}"} > "$WORK/fake-mini.out" 2> "$WORK/fake-mini.log" &
   FAKE_PID=$!
   for n in $(seq 200); do
     [[ "$(grep -c '^[a-z]* http://127' "$WORK/fake-mini.out")" == 3 ]] && break
@@ -489,6 +531,7 @@ local_lab() {
   FAKE="$(sed -n 's/^control //p' "$WORK/fake-mini.out")"
   [[ -n $CONTROLLER && -n $GITHUB && -n $FAKE ]] || fail "the made-up mini did not say where it serves"
   start_labd 0
+  pages_off
   "$BIN/labd" break-glass --data="$LOCAL_DATA" --account-id=1001 owner 2>/dev/null | "$LAB_CMD" login "$ADDRESS" > /dev/null \
     || fail "no login at the labd started here"
   local_mac "$M1" right shown
