@@ -25,5 +25,8 @@ test("with fixtures, a form that takes something away asks twice, naming its Mac
     confirm: "Leave: study-air leaves the lab now, any job on it stops, and the lab is removed from it when it next reaches the lab",
   });
   expect(await myMacAct("study-air", { act: "leave", body: { confirm: true } })).toEqual({ done: true });
+  expect(await setUpMacOS("study-air")).toMatchObject({
+    line: expect.stringMatching(/^echo \S+ \| sudo \/usr\/local\/lab\/bin\/lab-macos-runner enroll --server \S+ --token-stdin$/),
+  });
   expect(await myMacAct("../x", { act: "resume" })).toEqual({ refused: "The lab has no such Mac of yours." });
 });

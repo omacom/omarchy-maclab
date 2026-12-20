@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Act } from "@/components/act";
 import { CopyButton } from "@/components/docs/copy-button";
 import type { FormAnswer, FormRefused } from "@/lib/forms";
@@ -58,6 +58,8 @@ function Lines({ mac, title, lines, none, all }: { mac: string; title: string; l
 // its jobs, the reports the lab published from it and its records.
 export function MacCard({ card, compare, actions }: { card: Card; compare: string; actions: CardActions }) {
   const [until, setUntil] = useState("");
+  // The time a Pause was asked for at its first press: the second confirms that one.
+  const pauseAsked = useRef("");
   const name = card.name;
   const page = `/macs/${encodeURIComponent(name)}`;
   const act = (a: MyMacAct) => actions.act(name, a);
@@ -260,20 +262,24 @@ export function MacCard({ card, compare, actions }: { card: Card; compare: strin
             <Act
               label="Pause"
               says={`${name} takes nothing from the lab, any job on it stops, and its Lease ends.`}
-              run={(confirm) => act({ act: "pause", body: { ...(until ? { until } : {}), ...(confirm ? { confirm } : {}) } })}
+              run={(confirm) => {
+                if (!confirm) pauseAsked.current = until;
+                const at = pauseAsked.current;
+                return act({ act: "pause", body: { ...(at ? { until: at } : {}), ...(confirm ? { confirm } : {}) } });
+              }}
             />
           </div>
         )}
         {card.limited ? (
           <Act
             label="Remove limit"
-            says="the Access level set at the Mac holds again."
+            says="the Access level set at the Mac holds again: at Full, the lab may also run commands and scripts as root and staged Mesa."
             run={() => act({ act: "remove-limit" })}
           />
         ) : (
           <Act
             label="Limit to Qualification"
-            says={`any job on ${name} stops, and its Lease ends; the lab then asks only Qualification of it until you remove the limit.`}
+            says={`any job on ${name} stops, and its Lease ends; until you remove the limit the lab runs only Qualification there: test kernels and its own tests, no root shell, no scripts of their own, no staged Mesa.`}
             run={(confirm) => act({ act: "limit", body: confirm ? { confirm } : {} })}
           />
         )}
@@ -288,7 +294,7 @@ export function MacCard({ card, compare, actions }: { card: Card; compare: strin
       {card.availability ? (
         <section className="grid gap-2" aria-label={`Availability window of ${name}`}>
           <h3 className={subhead}>Availability window</h3>
-          <AvailabilityForm mac={name} editor={card.availability} save={(body) => act({ act: "window", body })} />
+          <AvailabilityForm key={JSON.stringify(card.availability)} mac={name} editor={card.availability} save={(body) => act({ act: "window", body })} />
         </section>
       ) : null}
 

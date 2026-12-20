@@ -12,7 +12,7 @@
       {
         "name": "study-air",
         "configuration": "MacBook Air (M2, 2022) · 8 cores",
-        "state": "Idle",
+        "state": "Free",
         "reason": "waiting for its Volunteer to accept the lab's changed terms: until then it takes no job and no Lease",
         "hands": null,
         "schedule": "mon-fri 19:00-07:00",
@@ -130,8 +130,40 @@
         "exec": [],
         "commands": [
           {
+            "line": "sudo lab-agent window add mon-fri 19:00-07:00",
+            "what": "the weekly Availability window at the Mac, as the form above sets it here, or window add always (window show lists it, window remove takes one away)"
+          },
+          {
             "line": "sudo lab-agent open --until 23:00",
             "what": "Open now: open to the lab from this moment until that time"
+          },
+          {
+            "line": "sudo lab-agent access full",
+            "what": "raise the Access level to Full: also commands and scripts as root (access qualification lowers it)"
+          },
+          {
+            "line": "sudo lab-agent publish on",
+            "what": "let the lab publish this Mac's reports; it lists each one's deletion link (publish off stops it)"
+          },
+          {
+            "line": "sudo lab-agent performance on",
+            "what": "let the lab use this Mac's window for Performance runs, at Access level Full and on AC power (performance off stops them)"
+          },
+          {
+            "line": "sudo lab-agent notify --topic https://ntfy.sh/a-topic-of-yours",
+            "what": "send this Mac's Notices to a topic of your own"
+          },
+          {
+            "line": "sudo lab-agent notify --jobs on",
+            "what": "a Notice when a job starts here and when it is done"
+          },
+          {
+            "line": "sudo lab-agent notify --reboot-warning off",
+            "what": "skip the pre-reboot desktop warning and its wait for jobs here (on brings it back)"
+          },
+          {
+            "line": "sudo lab-agent update",
+            "what": "take the lab's newest lab-agent: the lab never updates its own software here"
           },
           {
             "line": "sudo lab-agent leave",

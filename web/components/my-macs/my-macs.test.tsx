@@ -72,6 +72,7 @@ describe("a Volunteer's own Macs", () => {
     await press(button("Leave", study));
     expect(lab.calls).toEqual([["act", "study-air", { act: "leave", body: {} }]]);
     expect(text(study)).toContain("labd's sentence for leave of study-air");
+    await passesAxe();
     expect(refreshed).not.toHaveBeenCalled();
 
     await press(button("labd's sentence for leave of study-air", study));
@@ -107,6 +108,18 @@ describe("a Volunteer's own Macs", () => {
     await type(study.querySelector<HTMLInputElement>("input[name=until]")!, "2026-12-20T07:00");
     await press(button("Pause", study));
     expect(lab.calls[0]).toEqual(["act", "study-air", { act: "pause", body: { until: "2026-12-20T07:00" } }]);
+    await press(button("labd's sentence for pause of study-air", study));
+    expect(lab.calls[1]).toEqual(["act", "study-air", { act: "pause", body: { until: "2026-12-20T07:00", confirm: true } }]);
+  });
+
+  test("a Pause confirms the time it was asked for, whatever the field says since", async () => {
+    const lab = labd();
+    render(<MyMacsView data={fixture("volunteer")} actions={lab} />);
+    const study = card("study-air");
+    const until = study.querySelector<HTMLInputElement>("input[name=until]")!;
+    await type(until, "2026-12-20T07:00");
+    await press(button("Pause", study));
+    await type(until, "2027-01-01T07:00");
     await press(button("labd's sentence for pause of study-air", study));
     expect(lab.calls[1]).toEqual(["act", "study-air", { act: "pause", body: { until: "2026-12-20T07:00", confirm: true } }]);
   });
@@ -155,6 +168,7 @@ describe("a Volunteer's own Macs", () => {
     expect(text(study)).toContain("the-one-time-line");
     expect(text(study)).toContain("This is the only time the lab shows it");
     expect(text(study)).toContain("sudo ./install.sh");
+    await passesAxe();
     // Not fetched again: a new page would not have the line.
     expect(refreshed).not.toHaveBeenCalled();
     await press(button("I have copied it", study));
@@ -179,8 +193,10 @@ describe("a Volunteer's own Macs", () => {
 
   test("the commands only the Mac can give are labd's, word for word", () => {
     render(<MyMacsView data={fixture("volunteer")} actions={labd()} />);
+    const data = fixture("volunteer");
     const codes = [...card("study-air").querySelectorAll("[data-part=commands] code")].map((c) => c.textContent);
-    expect(codes).toEqual(["sudo lab-agent open --until 23:00", "sudo lab-agent leave"]);
+    expect(codes).toEqual(data.mine.cards![0].commands!.map((c) => c.line));
+    expect(codes).toContain("sudo lab-agent access full");
     expect(text(card("spare-pro"))).toContain("sudo lab-agent update");
   });
 });
@@ -207,6 +223,8 @@ describe("a person with no Mac lent now", () => {
     expect(text()).toContain("old-mini");
     expect(text()).toContain("its enrollment ended when you were Blocked");
     expect(text()).toContain("garage-air");
+    // A Notice's link finds a Mac that left by its name.
+    expect(document.getElementById("mac-old-mini")?.tagName).toBe("LI");
     expect(document.querySelector("a[href='/lend']")).not.toBeNull();
     await passesAxe();
   });
@@ -219,10 +237,11 @@ describe("a person with no Mac lent now", () => {
     await passesAxe();
   });
 
-  test("at their cap is told so", () => {
+  test("at their cap is told so", async () => {
     const at = fixture("volunteer");
     at.mine = { ...at.mine, at_cap: true, lends: 5 };
     render(<MyMacsView data={at} actions={labd()} />);
     expect(text()).toContain("You lend 5 Macs, which is your cap");
+    await passesAxe();
   });
 });

@@ -65,6 +65,7 @@ describe("my account", () => {
     expect(lab.calls).toEqual([["make-token", "desk", "365"]]);
     expect(text(part("token-made"))).toContain("the-secret-value");
     expect(text(part("token-made"))).toContain("This is the only time the lab shows it");
+    await passesAxe();
     expect(refreshed).toHaveBeenCalled();
 
     await press(button("I have copied it"));
@@ -92,11 +93,12 @@ describe("my account", () => {
     ]);
   });
 
-  test("at the cap there is no form to make another", () => {
+  test("at the cap there is no form to make another", async () => {
     render(<AccountView data={fixture("maintainer")} actions={labd()} goHome={pushed} />);
     expect(part("tokens").querySelector("input[name=name]")).toBeNull();
     expect(text(part("tokens"))).toContain("You have 10 Lab tokens, which is the most a person has");
     expect(text(part("macs"))).toContain("Verified runs");
+    await passesAxe();
   });
 
   test("ending another session signs that browser out at its next request; this page stays", async () => {
@@ -119,6 +121,7 @@ describe("my account", () => {
     render(<AccountView data={fixture("volunteer")} actions={lab} goHome={pushed} />);
     expect(text(part("sessions"))).toContain("End all access: 2 browsers and 3 Lab tokens stop now");
     await press(button("Sign out everywhere"));
+    await passesAxe();
     await press(button("labd's sentence for sign-out-everywhere"));
     expect(lab.calls).toEqual([
       ["sign-out-everywhere", false],

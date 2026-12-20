@@ -1,15 +1,18 @@
-// A Mac's state as labd words it, behind the dot of its colour
+// A Mac's state as labd words it (internal/server/page_macs.go, macState), behind the dot of its colour
 // (docs/design/DESIGN.md, "States and words"). A state with no colour of its
 // own is quiet text behind a hollow dot, or none.
 
 const hollow = "border border-ink-quiet";
 const dots: Record<string, string | undefined> = {
+  Free: "bg-status-idle",
   Idle: "bg-status-idle",
   Leased: "bg-status-leased",
   "Running a job": "bg-status-leased",
   Booting: "bg-status-booting",
   "Needs hands": "bg-status-needs-hands",
   Recovering: "bg-status-recovering",
+  "Not seen": undefined,
+  "Left the lab": undefined,
   Offline: undefined,
   Left: undefined,
 };

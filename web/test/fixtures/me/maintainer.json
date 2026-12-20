@@ -140,7 +140,7 @@
         "default": false
       }
     ],
-    "end_all": "End all access: 2 browsers and 3 Lab tokens stop now",
+    "end_all": "End all access: 2 browsers and 10 Lab tokens stop now",
     "macs": [
       {
         "id": 7,

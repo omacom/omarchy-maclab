@@ -11,10 +11,12 @@ import { afterEach, expect, vi } from "vitest";
 // React acts on what a test does in the document.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// A part that asks the router to fetch the page again asks this one.
+// A part that asks the router to fetch the page again, or to go to another,
+// asks these.
 export const refreshed = vi.fn();
+export const pushed = vi.fn();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: refreshed, push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ refresh: refreshed, push: pushed, replace: vi.fn() }),
 }));
 
 let roots: Root[] = [];
@@ -24,6 +26,7 @@ afterEach(() => {
   roots = [];
   document.body.innerHTML = "";
   refreshed.mockClear();
+  pushed.mockClear();
 });
 
 export function render(ui: ReactNode): HTMLElement {

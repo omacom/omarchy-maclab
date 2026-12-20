@@ -42,6 +42,14 @@ function LendAnother({ mine }: { mine: MyMacs }) {
 export function MyMacsView({ data, actions }: { data: MyMacsData; actions: MyMacsActions }) {
   useLive();
   const { mine, hands } = data;
+  // A Notice links to /my-macs#mac-<name>: a Mac that left keeps that place
+  // unless a Mac enrolled under its name since has it.
+  const placed = new Set((mine.cards ?? []).map((c) => c.name));
+  const anchor = (name: string) => {
+    if (placed.has(name)) return undefined;
+    placed.add(name);
+    return `mac-${name}`;
+  };
   return (
     <div className="grid gap-6">
       <div className="grid gap-1">
@@ -62,7 +70,7 @@ export function MyMacsView({ data, actions }: { data: MyMacsData; actions: MyMac
           </h2>
           <ul className="grid gap-1 text-ui">
             {mine.left.map((m, i) => (
-              <li key={`${m.name}-${i}`}>
+              <li key={`${m.name}-${i}`} id={anchor(m.name)}>
                 <span className="text-muted-foreground">{m.when}</span> <span className="font-mono text-id">{m.name}</span>:{" "}
                 {m.who}
               </li>

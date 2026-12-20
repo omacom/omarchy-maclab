@@ -7,6 +7,7 @@ import { Act } from "@/components/act";
 import { CopyButton } from "@/components/docs/copy-button";
 import { Button } from "@/components/ui/button";
 import { type FormAnswer, type FormRefused, refused } from "@/lib/forms";
+import { useLive } from "@/lib/live";
 import type { CodeAnswer, Lend, LendApproval, LendAsked, LendCode, LendConfirm, LendDone, LendNeedsRequest, Terms } from "./types";
 
 export type LendActions = {
@@ -52,7 +53,7 @@ const Refusal = ({ said }: { said?: string }) =>
     </p>
   ) : null;
 
-function WhatTheLabMay() {
+function WhatTheLabMay({ children }: { children?: ReactNode }) {
   const rows = [
     [
       "Qualification",
@@ -88,6 +89,7 @@ function WhatTheLabMay() {
           </tbody>
         </table>
       </div>
+      {children}
     </Panel>
   );
 }
@@ -126,11 +128,13 @@ function RequestForm({
   model: fixed,
   declined,
   send,
+  onSent,
 }: {
   models?: { id: string; name: string }[];
   model?: { id: string; name: string };
   declined: LendAsked | null;
   send: LendActions["requestToLend"];
+  onSent?: () => void;
 }) {
   const router = useRouter();
   const [model, setModel] = useState(fixed?.id ?? "");
@@ -146,6 +150,7 @@ function RequestForm({
     try {
       const answer = await send(model, note, contact);
       if (refused(answer)) setSaid(answer.refused);
+      else if (onSent) onSent();
       else router.refresh();
     } catch {
       setSaid(failed);
@@ -202,12 +207,27 @@ function RequestForm({
 // whoever looks: the install line, their count against their cap, or their
 // Request to lend.
 export function LendView({ data, actions }: { data: Lend; actions: LendActions }) {
+  useLive();
   const install = `curl -fsSL ${data.install_url} | bash`;
   return (
     <div className="grid gap-6">
       <h1 className="text-page-title font-medium tracking-heading">Lend a Mac</h1>
       <TestMachines />
-      <WhatTheLabMay />
+      <WhatTheLabMay>
+        <p className="text-caption text-ink-secondary">
+          A test kernel has full control of the machine, files included. Installing a Release and rolling back is not
+          offered on a Volunteer&apos;s Mac. Joining, pausing, changing the window or the Access level, and leaving are
+          posted to the Lab group on Signal, where the M team is, under the Mac&apos;s name, never yours. Nothing is sent
+          to you about Leases: My Macs shows who holds one and until when. Each Mac arrives with its Availability window
+          open (always) so its first check can run right away; you can change the window, pause, choose the Access
+          level, read every record and leave at any time on My Macs.
+        </p>
+        <p className="text-caption text-ink-secondary">
+          A Mac that is in another lab: <code className="font-mono text-id">lab lend</code> names that lab and asks
+          once. On yes the Mac leaves it (removing it locally even if that lab is unreachable), then joins here at
+          Qualification with publishing off and its Availability window open.
+        </p>
+      </WhatTheLabMay>
       <Panel id="terms" title="The terms">
         <TermsLine terms={data.terms} />
         <p className="text-caption text-ink-secondary">
@@ -395,6 +415,10 @@ function Approve({ data, mac, actions, finished }: { data: LendConfirm; mac: Len
 // Confirming a Mac to lend: the code `lab lend` shows, then the Mac, the terms
 // and its name, or a Request to lend for a person without leave.
 export function LendConfirmView({ data, actions }: { data: LendConfirm; actions: LendActions }) {
+  useLive();
+  const router = useRouter();
+  // A Request to lend sent or withdrawn from here is answered on Lend a Mac.
+  const toLend = () => router.push("/lend");
   const [code, setCode] = useState("");
   const [mac, setMac] = useState<LendCode>();
   const [request, setRequest] = useState<LendNeedsRequest>();
@@ -433,7 +457,8 @@ export function LendConfirmView({ data, actions }: { data: LendConfirm; actions:
       </Panel>
     );
   } else if (mac) {
-    body = <Approve data={data} mac={mac} actions={actions} finished={setDone} />;
+    // New terms are accepted afresh: the form starts again when they change.
+    body = <Approve key={data.terms.sha256} data={data} mac={mac} actions={actions} finished={setDone} />;
   } else if (request) {
     body = (
       <Panel id="request" title="Request to lend">
@@ -445,12 +470,13 @@ export function LendConfirmView({ data, actions }: { data: LendConfirm; actions:
               : `Lending needs leave from a Maintainer, once per person. Send a Request to lend for your Mac, and once approved run lab lend again.`}
         </p>
         {request.waiting ? (
-          <Act label="Withdraw" run={(c) => actions.withdraw(c)} />
+          <Act label="Withdraw" run={(c) => actions.withdraw(c)} onDone={toLend} />
         ) : (
           <RequestForm
             model={{ id: request.model_id, name: request.model_name }}
             declined={request.declined}
             send={actions.requestToLend}
+            onSent={toLend}
           />
         )}
       </Panel>

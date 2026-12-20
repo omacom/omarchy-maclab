@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
-import { button, check, passesAxe, press, refreshed, render, text, type } from "@/test/render";
+import { button, check, passesAxe, press, pushed, refreshed, render, text, type } from "@/test/render";
 import { type LendActions, LendConfirmView, LendView } from "./lend";
 import type { Lend, LendConfirm } from "./types";
 
@@ -52,6 +52,10 @@ describe("Lend a Mac", () => {
     expect(document.querySelector("form")).toBeNull();
     expect(text()).toContain("This Mac is for testing");
     expect(text()).toContain("2026-11-17");
+    // What labd's page tells a person before they lend, told here too.
+    expect(text()).toContain("A test kernel has full control of the machine, files included.");
+    expect(text()).toContain("posted to the Lab group on Signal");
+    expect(text()).toContain("A Mac that is in another lab");
     await passesAxe();
   });
 
@@ -63,15 +67,17 @@ describe("Lend a Mac", () => {
     await passesAxe();
   });
 
-  test("at the cap, gives no install line", () => {
+  test("at the cap, gives no install line", async () => {
     render(<LendView data={fixture<Lend>("at-cap")} actions={labd()} />);
     expect(text()).toContain("You lend 5 Macs, which is your cap");
     expect(text()).not.toContain("curl -fsSL");
+    await passesAxe();
   });
 
-  test("a Maintainer has no cap", () => {
+  test("a Maintainer has no cap", async () => {
     render(<LendView data={fixture<Lend>("maintainer")} actions={labd()} />);
     expect(text()).toContain("A Maintainer has no cap.");
+    await passesAxe();
   });
 
   test("without leave, sends a Request to lend", async () => {
@@ -89,6 +95,7 @@ describe("Lend a Mac", () => {
     render(<LendView data={fixture<Lend>("declined")} actions={labd()} />);
     expect(text()).toContain("We have enough of this model for now.");
     expect(button("Ask again")).toBeTruthy();
+    await passesAxe();
   });
 
   test("a waiting request is withdrawn after a second press", async () => {
@@ -152,6 +159,7 @@ describe("confirming a Mac to lend", () => {
     await press(button("Cancel"));
     expect(lab.calls.at(-1)).toEqual(["cancel", "ABCD-2345"]);
     expect(text()).toContain("Cancelled. Nothing was changed on the Mac.");
+    await passesAxe();
   });
 
   test("without leave, the code opens a Request to lend for that Mac's model", async () => {
@@ -161,12 +169,15 @@ describe("confirming a Mac to lend", () => {
     expect(text()).toContain("MacBook Air (M2, 2022)");
     await press(button("Send a Request to lend"));
     expect(lab.calls.at(-1)).toEqual(["request", "j413", "", ""]);
+    // Answered on Lend a Mac, where the request now waits.
+    expect(pushed).toHaveBeenCalledWith("/lend");
   });
 
   test("a wrong code is said in labd's words", async () => {
     render(<LendConfirmView data={fixture<LendConfirm>("confirm")} actions={labd()} />);
     await enter("ZZZZ-9999");
     expect(document.querySelector("[role=alert]")?.textContent).toBe("No Mac waits with that code.");
+    await passesAxe();
   });
 
   test("in Preview, takes no code", async () => {
