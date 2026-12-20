@@ -962,3 +962,72 @@ func TestAStreamLetInAsItsSessionEndsEnds(t *testing.T) {
 	close(goOn)
 	within(t, ended, "the stream")
 }
+
+// A session cut while a lab sign-in waits approves nothing: after "Sign out
+// everywhere", or after the web says the session ended, a pass of it is
+// refused and the Mac is asked nothing; the sign-in waits on, and a session
+// begun after the cut approves it.
+func TestACutSessionApprovesNoLabSignIn(t *testing.T) {
+	for _, cut := range []string{"Sign out everywhere", "the session ended"} {
+		t.Run(cut, func(t *testing.T) {
+			l, key := webSignInLab(t)
+			ravi := l.lrMaintainer()
+			v := l.lrMac("m2-max", "j416c", nil)
+			ravi.mustLease("m2-max", "ravi@desk", 0)
+			mac := l.answersSignIn(v, "m2-max")
+			ravi.labToken()
+			ticket := ravi.mustStartSignIn("m2-max", false)
+			began := time.Now()
+			const session = "web-session-of-ravi"
+			ask := func(method, target string, began time.Time, session string) *httptest.ResponseRecorder {
+				r := httptest.NewRequest(method, target, nil)
+				r = r.WithContext(onListener(r.Context(), webSocket))
+				r.RemoteAddr = "@"
+				r.Header.Set(webAddrHeader, "203.0.113.9")
+				r.Header.Set("User-Agent", "lab-web/0 (test)")
+				r.Header.Set(webpass.Header, testPass(key, maintainerID, method, target, func(p *webpass.Pass) { p.Session, p.SessionBegan = session, began }))
+				w := httptest.NewRecorder()
+				l.h.ServeHTTP(w, r)
+				return w
+			}
+			approve := func(began time.Time, session string) *httptest.ResponseRecorder {
+				return ask("POST", "/api/sign-in/mac/"+ticket.ID+"/approve", began, session)
+			}
+			if w := ask("GET", "/api/sign-in/mac/"+ticket.ID, began, session); w.Code != http.StatusOK {
+				t.Fatalf("the session, before the cut, read the sign-in: %d %s", w.Code, w.Body)
+			}
+			time.Sleep(2 * time.Millisecond)
+			switch cut {
+			case "Sign out everywhere":
+				if w := ravi.form("/me/sign-out-everywhere", "sure", "yes"); w.Code >= 400 {
+					t.Fatalf("Sign out everywhere: %d %s", w.Code, w.Body)
+				}
+			case "the session ended":
+				target := "/api/web/sessions/ended"
+				r := httptest.NewRequest("POST", target, strings.NewReader(`{"session":"`+session+`"}`))
+				r = r.WithContext(onListener(r.Context(), webSocket))
+				r.RemoteAddr = "@"
+				r.Header.Set(webAddrHeader, "203.0.113.9")
+				r.Header.Set("User-Agent", "lab-web/0 (test)")
+				r.Header.Set("Content-Type", "application/json")
+				now := time.Now()
+				r.Header.Set(webpass.Header, webpass.Mint(key, webpass.Pass{Own: true, ID: nextPassID(), Method: "POST", Path: target, Made: now, Expires: now.Add(30 * time.Second)}))
+				w := httptest.NewRecorder()
+				l.h.ServeHTTP(w, r)
+				if w.Code != http.StatusOK {
+					t.Fatalf("the session ended: %d %s", w.Code, w.Body)
+				}
+			}
+			if w := approve(began, session); w.Code != http.StatusUnauthorized || w.Header().Get(passRefusedHeader) != string(passSessionUp) {
+				t.Errorf("an approval under the cut session: %d %q %s", w.Code, w.Header().Get(passRefusedHeader), w.Body)
+			}
+			if n := len(mac.commands()); n != 0 {
+				t.Fatalf("an approval under the cut session asked the Mac %d times", n)
+			}
+			time.Sleep(2 * time.Millisecond)
+			if w := approve(time.Now(), "web-session-after"); w.Code != http.StatusOK {
+				t.Errorf("an approval under a session begun after the cut: %d %s", w.Code, w.Body)
+			}
+		})
+	}
+}
