@@ -81,7 +81,7 @@ func main() {
 	opsSocket := flag.String("ops-socket", "", `the socket the mini's own scripts tell "Agents" a line through (scripts/mini/notify): made for the account labd runs as alone, which is its whole credential. A Deploy and a Maintenance run drain jobs through it as well`)
 	opsMarks := flag.String("ops-marks", "", "the folder where the nightly backup and the Restore drill leave backup.ok and restore-drill.ok, for the alerts, the weekly digest and /status")
 	opsScripts := flag.String("ops-scripts", "", "the folder of the mini's scripts: labd runs parts every minute (the tunnel, Litestream, restarts) and pending-updates for the weekly digest. With none, labd watches only what it sees by itself")
-	stopWithin := flag.Duration("stop-within", 15*time.Second, "how long labd takes to stop on SIGTERM or SIGINT: two thirds of it for the requests under way, then what is left for its background work; whatever is still going then is dropped and named in the log, and labd exits 2 s later whatever holds it. At most 17s, under launchd's 20 s ExitTimeOut (deploy/org.omarchy-mac.lab.labd.plist)")
+	stopWithin := flag.Duration("stop-within", 15*time.Second, "how long labd takes to stop on SIGTERM or SIGINT: two thirds of it for the requests under way, then what is left for its background work; whatever is still going then is dropped and named in the log, and labd exits 2 s later whatever holds it. At most 16s, under launchd's 20 s ExitTimeOut (deploy/org.omarchy-mac.lab.labd.plist)")
 	rebootWarning := flag.Duration("reboot-warning", 5*time.Minute, "how long before a Volunteer job's first reboot its Mac shows the Volunteer a notice, which the job then waits for; 0 shows none and waits for none")
 	flag.Parse()
 	if flag.NArg() != 0 {
@@ -177,6 +177,13 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	// From the moment labd is asked to stop, even while it is still
+	// starting, it is gone within --stop-within and its margin, whatever
+	// holds it: no log line first, which could wait on one that holds.
+	go func() {
+		<-ctx.Done()
+		time.AfterFunc(*stopWithin+stopMargin, func() { os.Exit(1) })
+	}()
 	// The Join command downloads the lab-agent built alongside labd.
 	exe, _ := os.Executable()
 	// The docs hook asks GitHub, or the stand-in for it under --github-url.
@@ -268,7 +275,7 @@ func main() {
 // launchd's ExitTimeOut for labd, 20 s, which is also how long the mini's
 // scripts wait for it to stop.
 const (
-	maxStopWithin = 17 * time.Second
+	maxStopWithin = 16 * time.Second
 	stopMargin    = 2 * time.Second
 )
 
@@ -281,12 +288,6 @@ const (
 // and dropped as labd exits.
 func stopLabd(s *server.Server, within time.Duration, servers ...*http.Server) {
 	began := time.Now()
-	// Past within and its margin labd exits whatever holds it: a log line
-	// or a Close that does not return.
-	time.AfterFunc(within+stopMargin, func() {
-		log.Printf("stopping: labd was not done %s after it was asked to stop, and exits", within+stopMargin)
-		os.Exit(1)
-	})
 	log.Printf("stopping: requests under way may end within %s, then background work within %s in all", (within * 2 / 3).Round(time.Millisecond), within)
 	ctx, cancel := context.WithTimeout(context.Background(), within*2/3)
 	defer cancel()

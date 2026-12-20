@@ -230,9 +230,6 @@ func (s *Server) postNotice(n Notification) {
 	client := s.noticeClient(false)
 	if n.Own {
 		if err := s.checkNoticeTopic(ctx, n.MacTopic); err != nil {
-			if parent.Err() != nil {
-				return
-			}
 			s.topicRefused(n.Device, n.MacTopic, err)
 			return
 		}
@@ -240,9 +237,6 @@ func (s *Server) postNotice(n Notification) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		if parent.Err() != nil {
-			return
-		}
 		var refused *topicRefusal
 		if n.Own && errors.As(err, &refused) {
 			s.topicRefused(n.Device, n.MacTopic, refused)

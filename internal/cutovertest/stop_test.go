@@ -153,7 +153,16 @@ func (l *stoppedLabd) slowWrite(account int64, session string, began time.Time) 
 	if err != nil {
 		l.t.Fatal(err)
 	}
-	fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: labd\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 1000\r\n%s: %s\r\n\r\ncode=", target, webpass.Header, pass)
+	// With Expect: 100-continue labd says Continue only once the handler
+	// reads the body, which is after the write took its session's lock.
+	fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: labd\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 1000\r\nExpect: 100-continue\r\n%s: %s\r\n\r\n", target, webpass.Header, pass)
+	c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	line, err := bufio.NewReader(c).ReadString('\n')
+	if err != nil || !strings.HasPrefix(line, "HTTP/1.1 100 ") {
+		l.t.Fatalf("the write was not let in to read its body: %q %v\n%s", line, err, l.said())
+	}
+	c.SetReadDeadline(time.Time{})
+	fmt.Fprint(c, "code=")
 	return c
 }
 
@@ -200,9 +209,6 @@ func TestASignOutLeftPastTheGraceIsKeptWhenLabdIsStopped(t *testing.T) {
 	session, began := "a-session-of-petra", time.Now()
 	write := l.slowWrite(account, session, began)
 	defer write.Close()
-	// The 503 below says the write held the session's lock by then; had it
-	// not been let in yet, the end would be kept at once (200).
-	time.Sleep(300 * time.Millisecond)
 	if code, body := l.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`); code != http.StatusServiceUnavailable {
 		t.Fatalf("the report, a write still under way past the grace: %d %s\n%s", code, body, l.said())
 	}
@@ -239,8 +245,6 @@ func TestLabdStopsWithinItsBoundCuttingAWriteThatDoesNotEnd(t *testing.T) {
 	session := "a-session-of-petra"
 	write := l.slowWrite(account, session, time.Now())
 	defer write.Close()
-	// As above: the 503 below says the write held the lock by then.
-	time.Sleep(300 * time.Millisecond)
 	if code, body := l.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`); code != http.StatusServiceUnavailable {
 		t.Fatalf("the report, a write still under way past the grace: %d %s\n%s", code, body, l.said())
 	}
