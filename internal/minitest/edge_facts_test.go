@@ -260,6 +260,7 @@ func TestTheScriptsThatNameTheWebSayHowTheyAreUsed(t *testing.T) {
 	}{
 		{"edge-facts", "web_socket=none|ok|missing|open|closed", "Needs only what macOS has.\n"},
 		{"setup", "--web ", " after this.\n"},
+		{"web-facts", "labd_key=web|other|missing", "Needs only what macOS has.\n"},
 	} {
 		out := m.refused(c.script, "--no-such-thing")
 		if !strings.Contains(out, c.names) || !strings.HasSuffix(out, c.ends) || strings.Contains(out, "set -euo pipefail") {

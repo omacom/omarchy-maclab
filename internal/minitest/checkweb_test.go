@@ -150,3 +150,65 @@ func TestTheDeadManSwitchWatchesTheWebOnAMiniSetUpForItOnly(t *testing.T) {
 		}
 	})
 }
+
+// The check shows what the set-up for the web made: the web's key with its
+// public half in labd's file, its own secret, its copy of labd's GitHub
+// values, and that the web's account, asked to list /var/lab, may not. It
+// fails each that is lost or wrong, and a stopped web, and shows nothing of
+// any secret.
+func TestTheCheckShowsTheWebsKeysAndSecrets(t *testing.T) {
+	t.Parallel()
+	w := wholeMini(t)
+	w.carriesTheWeb("v0.2.0-rc.1")
+	w.ok("setup", w.flags...)
+	w.running()
+	w.ok("setup", "--web")
+	w.runsWeb()
+	w.web()
+	const secret = "0123456789abcdef0123456789abcdef01234567"
+	if out, code := w.answer("Ov23liAbCdEf\n" + secret + "\n4711\n"); code != 0 {
+		t.Fatalf("sign-in: exit %d\n%s", code, out)
+	}
+
+	out := w.ok("check")
+	for _, want := range []string{
+		"account, asked to list /var/lab, may not",
+		"ok    /var/lab/secrets/web-pass.pub, labd's, holds the web's public key",
+		"ok    /var/lab-web/secrets/pass.key is ",
+		"ok    /var/lab-web/secrets/auth-secret is ",
+		"ok    the web's /var/lab-web/secrets/github-client-id is labd's",
+		"ok    the web's /var/lab-web/secrets/github-client-secret is labd's",
+		"ok    " + webLabel + " answers / on /var/lab-web/web/web.sock",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the check does not show: %s\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "FAIL") || strings.Contains(out, secret) || strings.Contains(out, strings.TrimSpace(read(t, w.path("var/lab-web/secrets/auth-secret")))) {
+		t.Errorf("the check of a web set up whole says:\n%s", out)
+	}
+
+	// Lost or wrong, and a stopped web: each fails.
+	w.stopWeb()
+	os.Remove(w.path("var/lab-web/secrets/pass.key"))
+	write(t, w.path("var/lab/secrets/web-pass.pub"), "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=\n-----END PUBLIC KEY-----\n", 0o600)
+	write(t, w.path("var/lab-web/secrets/github-client-secret"), "an older secret of twenty or more\n", 0o600)
+	os.Chmod(w.path("var/lab"), 0o711)
+	out = w.refused("check")
+	for _, want := range []string{
+		"FAIL  " + webLabel + " is installed and not loaded",
+		"FAIL  " + webLabel + " does not answer / on /var/lab-web/web/web.sock",
+		"FAIL  no /var/lab-web/secrets/pass.key: sudo scripts/mini/setup --web makes it",
+		"FAIL  /var/lab/secrets/web-pass.pub does not hold the web's public key",
+		"FAIL  the web's /var/lab-web/secrets/github-client-secret is not labd's",
+		"FAIL  /var/lab is drwx--x--x",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the check does not say: %s\n%s", want, out)
+		}
+	}
+	os.Chmod(w.path("var/lab"), 0o755)
+	if out := w.refused("check"); !strings.Contains(out, "account lists /var/lab: the web may reach the lab's data and secrets") {
+		t.Errorf("the check does not fail a /var/lab the web's account lists:\n%s", out)
+	}
+}

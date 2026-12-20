@@ -1,0 +1,57 @@
+<h1>The lab command</h1>
+<p><code>lab</code> is how the Omarchy M team and Maintainers work the lab from their own computers, and how their agents do through <code>lab mcp</code>. The site at the Lab address is for everyone; <code>lab</code> asks the same labd.</p>
+
+<h2>Install and log in</h2>
+<ol>
+  <li>Install <code>lab</code>. The line takes the latest Lab release's <code>lab</code> for the machine (macOS on Apple Silicon, Linux on arm64 or x86-64; while the lab is in Preview, the Release candidate the lab server runs), checks it against the pinned release key and puts it in <code>.local/bin</code> in your home folder, with no root. Running it again updates <code>lab</code>.
+    <lab-code prompt="$">curl -fsSL https://lab.omarchy-mac.org/install/lab | bash</lab-code></li>
+  <li>Sign in on the Lab address with GitHub and make a Lab token on your own page.</li>
+  <li>Log in. <code>lab</code> asks for the token; it is never an argument.
+    <lab-code prompt="$">lab login https://lab.omarchy-mac.org</lab-code></li>
+  <li>Check:
+    <lab-code prompt="$">lab status</lab-code>
+    <lab-code prompt="$">lab version</lab-code></li>
+</ol>
+<p>The install never replaces a <code>lab</code> that is not Omarchy Mac Lab's: a person who also works in maclab's own lab keeps that build under a name they choose. The lab refuses a <code>lab</code> older than its minimum release, in one line with the install line.</p>
+
+<h2>Lab tokens</h2>
+<ul>
+  <li>A person makes their own Lab tokens on their own page, up to 10. Each is shown once; labd keeps only its hash.</li>
+  <li>A token expires after 30 days, 90 days or a year left unused, or never, as you choose, and you can renew it.</li>
+  <li>A Lab token does what its person may do at that moment. Maintainer is a mark on People, not a kind of token.</li>
+</ul>
+<p><code>lab</code> keeps one login and sends every command to it. <code>MACLAB_URL</code> and <code>MACLAB_TOKEN</code> given together reach another address for one call; <code>MACLAB_URL</code> alone, naming another address, is refused, so a saved token only goes to the address it was saved for.</p>
+
+<h2>Everyday commands</h2>
+<table>
+  <thead>
+    <tr><th scope="col">Command</th><th scope="col">What it does</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>lab status [mac]</code></td><td>the Macs, what each is doing, when each Lease ends, and anything a person must do</td></tr>
+    <tr><td><code>lab lease &lt;mac&gt;</code>, <code>lab release &lt;mac&gt;</code></td><td>take, renew or give back a Lease: <a href="leases.html">Leases and the Lease rule</a></td></tr>
+    <tr><td><code>lab run &lt;mac&gt; [--kernel …]</code></td><td>a job: <a href="../kernels/boot-a-kernel-once.html">Boot a kernel once</a></td></tr>
+    <tr><td><code>lab jobs [mac]</code>, <code>lab job &lt;id&gt;</code>, <code>lab wait &lt;id&gt;</code>, <code>lab logs &lt;id&gt;</code></td><td>jobs, one job, waiting for it, and what it collected</td></tr>
+    <tr><td><code>lab cancel &lt;id&gt;</code>, <code>lab retry &lt;id&gt;</code></td><td>cancel a job; run a finished one again as a new job (a Performance run is run again with <code>lab perf rerun</code>)</td></tr>
+    <tr><td><code>lab exec &lt;mac&gt; &lt;command…&gt;</code></td><td>a command on the Mac as root, under your own Lease; kept in the Exec record</td></tr>
+    <tr><td><code>lab build</code>, <code>lab package</code>, <code>lab builds</code></td><td>the Builder: <a href="../kernels/the-builder.html">The Builder</a></td></tr>
+    <tr><td><code>lab gate &lt;kernel&gt;</code></td><td><a href="../kernels/release-gate.html">The release gate</a></td></tr>
+    <tr><td><code>lab reset &lt;mac&gt;</code>, <code>lab oob &lt;mac&gt;</code></td><td>a Hard reset, and what the Mac's cable shows: <a href="../hardware/power-ladder.html">The power ladder</a></td></tr>
+    <tr><td><code>lab installed …</code></td><td>Releases, verdicts and Promotion: <a href="../releases/qualification.html">Qualification and Promotion</a></td></tr>
+    <tr><td><code>lab mcp</code></td><td>the same, for AI agents: <a href="../reference/agents.html">AI agents and MCP</a></td></tr>
+  </tbody>
+</table>
+<p>Run <code>lab</code> with no arguments for a summary of its commands; each page here gives the options it needs.</p>
+
+<lab-callout kind="warning"><p>The text of a <code>lab exec</code> command is kept in the Exec record for 12 months and is visible on the Mac while it runs. Never put a secret in a command.</p></lab-callout>
+
+<h2>Signing a Mac in</h2>
+<p>A Mac's reports are Verified runs while its Machine key is signed in as a member of the Omarchy M team. From your own computer:</p>
+<lab-code prompt="$">lab sign-in m1air</lab-code>
+<p><code>lab</code> opens GitHub in your browser, with an address good once for 10 minutes. Once GitHub says it is you, the Mac's <code>lab-agent</code> signs the lab's challenge with its desktop user's Machine key, and that key is signed in as you. Nothing is typed at the Mac and no token reaches it. A Lab-owned Mac is signed in by a Maintainer under their own Lease, or by Admin on a free Mac; a Volunteer's Mac by its Volunteer alone. <code>--replace</code> makes you the Mac's handle when it has someone else's.</p>
+
+<h2>On the site only</h2>
+<p><code>lab</code> has no command for these: People, Requests to lend, Invites, Block, "End all access", revoking another person's token, Pause, Limit, making and renewing a Lab token, and Hide, Show and Delete of a report.</p>
+
+<h2>While the lab is Dark</h2>
+<p><code>lab</code> says in one line that Omarchy Mac Lab cannot be reached, and that no reset is possible until it returns. It never prints an error page.</p>

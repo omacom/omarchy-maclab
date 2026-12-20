@@ -1,0 +1,44 @@
+<h1>The Builder</h1>
+<p>The Builder is the part of the lab that turns source into a kernel or a package for a Mac to run. There is one, <code>lab-builder</code> on the lab server, and it makes one build at a time.</p>
+
+<h2>Build a kernel</h2>
+<p>With one Mac's own running config:</p>
+<lab-code prompt="$">lab build https://github.com/AsahiLinux/linux/pull/123 --device m1air</lab-code>
+<p>Or one kernel for every Mac, from a config of your own:</p>
+<lab-code prompt="$">lab build https://github.com/AsahiLinux/linux/pull/123 --config ./my.config</lab-code>
+<p>labd resolves a repository, branch, commit or pull request to one commit, and reuses an identical earlier build. List the builds:</p>
+<lab-code prompt="$">lab builds</lab-code>
+<p>Follow one build's log as it runs:</p>
+<lab-code prompt="$">lab build-log &lt;build&gt; -f</lab-code>
+<p>Fetch what it made into <code>./build</code>:</p>
+<lab-code prompt="$">lab build-get &lt;build&gt; -o ./build</lab-code>
+<p>A config with <code>CONFIG_CC_IS_CLANG=y</code> is built with <code>LLVM=1</code>, any other with gcc, and the log's <code>toolchain:</code> line says which. After <code>olddefconfig</code> a <code>config:</code> warning lists every option the build dropped.</p>
+
+<h2>Build release packages</h2>
+<lab-code prompt="$">lab package ./linux-aurora</lab-code>
+<p>With another pkgrel, putting the packages in <code>./rel</code>:</p>
+<lab-code prompt="$">lab package ./linux-aurora --pkgrel 11.14 -o ./rel</lab-code>
+<p>A package build runs the PKGBUILD with <code>makepkg</code> in an Arch Linux ARM image made like the release machine, and returns every package with the PKGBUILD as built. <code>lab</code> uploads only the recipe's own files; <code>makepkg</code> downloads the rest. <code>--commit</code> points the recipe's <code>_commit</code> at another commit of its repository, and <code>--pkgrel</code> sets pkgrel; either one refreshes the checksums.</p>
+
+<h2>Who builds, and from what</h2>
+<ul>
+  <li>Maintainers build. An M team member's <code>lab build</code> and <code>lab package</code> are refused in one line until M team builds open, and an M team member uploads an artifact only for a job on a Mac they lease. Every build records who asked.</li>
+  <li>Sources are public: labd takes <code>https://github.com/&lt;owner&gt;/&lt;repo&gt;</code>, and another host only when labd is started to allow it. An address that carries credentials is refused, and a refused source is never contacted. The Builder holds no GitHub token.</li>
+  <li>Asking for a build touches no Mac, so it needs no Lease.</li>
+</ul>
+
+<h2>Its limits</h2>
+<ul>
+  <li>A build gets up to 10 of the server's 18 cores, or 8 or 6 once the Builder's gate test has missed with more, and 16 of its 64 GB.</li>
+  <li>Each build runs in an Apple <code>container</code> micro-VM. The kernel cache volume is 40 GB and the package volume 120 GB.</li>
+  <li>The artifact store is 20 GB. What its budget clears, and what it never clears, is in <a href="https://github.com/omacom/omarchy-maclab/blob/main/docs/builder.md">docs/builder.md</a>.</li>
+  <li>A restart of labd fails a running build: ask for it again.</li>
+</ul>
+<lab-callout kind="warning"><p>A builder's kernels boot as root on lab Macs. Nothing built on the lab's Builder is shipped to anyone.</p></lab-callout>
+
+<h2>Builder hosts</h2>
+<p>A Maintainer adds a builder and gets a token of its own, once, into a new file; labd makes and accepts no shared builder token.</p>
+<lab-code prompt="$">lab builder add spare-builder --kinds kernel,package -o spare-builder.token</lab-code>
+<lab-code prompt="$">lab builder list</lab-code>
+<p>Removing a builder fails any build it is running. <code>add</code> prints the builder's generation; <code>lab builder remove spare-builder --generation GENERATION</code> removes only that one, never a newer builder of the same name.</p>
+<p>On the lab server the token sits in a file only root reads, and <code>lab-builder</code> takes it from <code>--token-file</code> alone.</p>
