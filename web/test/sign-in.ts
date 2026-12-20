@@ -401,8 +401,15 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       // made no request. That poll has just run: the next is 30 s away.
       await vi.waitFor(() => expect(sessionsOf(grace.account)).toEqual([]), { timeout: minute, interval: 250 });
       expect(Date.now() - ended).toBeLessThan(minute);
-      await two.goto(at("/status"));
-      expect(await header(two)).not.toMatch(/@grace/);
+      // The other browser, moving to another page without loading one anew,
+      // sees the header signed out.
+      expect(await header(two)).toMatch(/@grace/);
+      await two.evaluate(() => Object.assign(window, { sameDocument: true }));
+      await two.locator("header").getByRole("link", { name: "Omarchy Mac Lab" }).click();
+      await two.waitForURL((url) => url.pathname === (base || "/"));
+      await expect.poll(() => header(two)).toMatch(/Sign in/);
+      expect(await header(two)).not.toMatch(/@grace|Sign out/);
+      expect(await two.evaluate(() => (window as { sameDocument?: boolean }).sameDocument)).toBe(true);
 
       // Forgotten, and signing in again with the web's polls held: the
       // sign-in brings the cut, and the old account is erased before the new
