@@ -45,13 +45,13 @@ describe("what the proxy answers with the not-found page before any page renders
     }
   });
 
-  test("names every route whose pages read fixtures", () => {
+  test("names every route whose pages read fixtures, through any of the helpers that read them", () => {
     const lab = join(web, "app", "(lab)");
     const reads = (dir: string): boolean =>
       readdirSync(dir, { withFileTypes: true }).some((entry) =>
         entry.isDirectory()
           ? reads(join(dir, entry.name))
-          : /fixturesOn|readFixture|FixturesOnly|played\(/.test(readFileSync(join(dir, entry.name), "utf8")),
+          : /@\/lib\/(fixtures|fixture-labd|results\/played)"|fixturesOn|FixturesOnly|test\/fixtures/.test(readFileSync(join(dir, entry.name), "utf8")),
       );
     const played = readdirSync(lab, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && reads(join(lab, entry.name)))

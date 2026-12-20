@@ -14,7 +14,24 @@ export const notFoundOf = "x-lab-not-found";
 // The Lab address's routes that play labd from fixtures until the web calls
 // labd (ticket 143). Each one's layout or data says so too; without
 // LAB_WEB_FIXTURES=1 nothing under them is found.
-export const playedRoutes = ["/status", "/terms", "/sign-in", "/me", "/lend", "/my-macs", "/jobs", "/performance", "/results"];
+export const playedRoutes = [
+  "/boot",
+  "/builds",
+  "/candidates",
+  "/fleet",
+  "/jobs",
+  "/lend",
+  "/macs",
+  "/me",
+  "/my-macs",
+  "/people",
+  "/performance",
+  "/releases",
+  "/results",
+  "/sign-in",
+  "/status",
+  "/terms",
+];
 
 const under = (path: string, route: string) => path === route || path.startsWith(`${route}/`);
 
