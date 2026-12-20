@@ -25,8 +25,9 @@ package server
 //   - One session ended. A person signing out of one session, the web says
 //     so first (POST /api/web/sessions/ended). labd keeps the session's id
 //     while a pass could name it and ends its open requests; a pass that
-//     names it is refused, and a write under one is let in only while the
-//     report waits (sessionLock): whichever comes first stands.
+//     names it is refused. Each write under a pass is done whole under its
+//     session's lock, and the end is kept only under it (sessionLock):
+//     whichever comes first stands.
 //
 // A cut is listed only for an account the web has signed in (people.web_signed_in):
 // with no web, nobody would acknowledge one, and a forgetting's cut would
@@ -379,41 +380,48 @@ func (st *store) endWebSession(id string, now time.Time) error {
 	return err
 }
 
-// webWritesGrace is how long a session's end waits for the writes under it
-// to be done before it is kept as ended anyway: those writes are cut, and
-// what they let loose before (a job, a reset) may go on to its end.
+// webWritesGrace is how long the web's report that a session ended waits
+// for the writes under the session let in before it. It only bounds the
+// answer: past it labd answers errWritesUnderWay and keeps the session as
+// ended once those writes are done, still under the lock, never before.
 const webWritesGrace = 5 * time.Second
 
+// errWritesUnderWay is a session's end not kept yet, a write under it
+// still going.
+var errWritesUnderWay = refuse(http.StatusServiceUnavailable, "a write under that session is still under way: the session is refused from now on, and labd keeps it as ended once that write is done; ask again")
+
 // endWebSession ends one session of the web's. From its start nothing new
-// under the session is let in (webPasses.ending) and its open requests that
-// write nothing end. It is kept as ended once the writes under it let in
-// before have been done, their work in the background too, so that each
-// stands before it; after webWritesGrace, without them, and they are cut.
+// under the session is let in, nor anything its open requests go on to
+// ask again (webPasses.ending, passCut), and those requests end. It is kept
+// as ended under the session's lock, which every write under the session
+// holds while it is done (passRequest): what a write saves either stands
+// before the end or is refused after it, however long the write takes.
 func (s *Server) endWebSession(id string) error {
 	s.passes.markEnding(id, 1)
 	s.conns.end(webSessionConnKey(id))
+	s.conns.end(webWriteConnKey(id))
 	l := s.passes.sessionLock(id)
 	locked := make(chan struct{})
 	go func() { l.Lock(); close(locked) }()
-	release := func() {
+	keep := func() error {
+		err := s.store.endWebSession(id, wallMillis())
 		l.Unlock()
 		s.passes.sessionUnlock(id, l)
 		s.passes.markEnding(id, -1)
+		return err
 	}
-	var err error
 	select {
 	case <-locked:
-		err = s.store.endWebSession(id, wallMillis())
-		release()
+		return keep()
 	case <-s.clock().After(webWritesGrace):
-		s.conns.end(webWriteConnKey(id))
-		err = s.store.endWebSession(id, wallMillis())
-		// Nothing new is let in until the writes let in before are done.
-		go func() { <-locked; release() }()
+		go func() {
+			<-locked
+			if err := keep(); err != nil {
+				s.log.Printf("the web's session that ended, once its writes were done: %v", err)
+			}
+		}()
+		return errWritesUnderWay
 	}
-	s.conns.end(webSessionConnKey(id))
-	s.conns.end(webWriteConnKey(id))
-	return err
 }
 
 func (s *Server) hWebSessionEnded(w http.ResponseWriter, r *http.Request) {
@@ -422,7 +430,10 @@ func (s *Server) hWebSessionEnded(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, http.StatusBadRequest, "refused: name the session that ended")
 		return
 	}
-	if err := s.endWebSession(in.Session); err != nil {
+	if err := s.endWebSession(in.Session); errors.Is(err, errWritesUnderWay) {
+		httpErr(w, statusOf(err), "%v", err)
+		return
+	} else if err != nil {
 		s.log.Printf("the web's session that ended: %v", err)
 		httpErr(w, http.StatusInternalServerError, "labd could not keep that the session ended: try again")
 		return

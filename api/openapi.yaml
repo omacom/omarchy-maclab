@@ -2105,7 +2105,7 @@ paths:
   /api/web/sessions/ended:
     post:
       tags: [web]
-      summary: "Tell labd that a person ended one of their sessions, before it is deleted: a Web pass that names it is refused from then on, and its streams end."
+      summary: "Tell labd that a person ended one of their sessions, before it is deleted: a Web pass that names it is refused from then on, and its streams end. The end is kept once the writes under the session let in before are done; when one is still under way after five seconds the answer is 503, the session refused meanwhile and kept as ended once that write is done."
       x-lab-viewers: ["the lab's web"]
       x-lab-credential: "the web's own pass"
       requestBody:

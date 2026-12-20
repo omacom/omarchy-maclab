@@ -238,6 +238,9 @@ func (s *Server) takeLease(v *dev, p Person, holder string, ttl time.Duration, a
 	if err := credentialCut(asked); err != nil {
 		return api.Lease{}, err
 	}
+	if h := s.passes.hook.Load(); h != nil {
+		(*h)("rechecked")
+	}
 	var found leaseAsked
 	if err := s.may(actorFor(p), v, toLease(holder, &found)); err != nil {
 		return api.Lease{}, err

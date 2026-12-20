@@ -70,8 +70,10 @@ type webPasses struct {
 	ending map[string]int
 
 	// hook, which only a test sets, hears a write under a pass before it
-	// waits for its session's lock ("waits"), and any request under a
-	// person's pass once its session was judged ("checked").
+	// waits for its session's lock ("waits") and once it is served, the
+	// lock still held ("served"), any request under a person's pass once
+	// its session was judged ("checked"), a Lease before it is judged
+	// ("lease") and once its credential was asked again ("rechecked").
 	hook atomic.Pointer[func(stage string)]
 }
 
@@ -174,13 +176,13 @@ type webSession struct {
 	began time.Time
 	// writes is whether the request under it writes: a write holds the
 	// session's lock (sessionLock), and its person's signing out of the
-	// session waits for it rather than cutting it.
+	// session is kept only once it is done.
 	writes bool
 }
 
 // webSessionConnKey names the open requests of one session of the web's
-// that write nothing, so that a cut of that session ends them at once;
-// webWriteConnKey its writes, which it ends once they are done.
+// that write nothing, webWriteConnKey its writes: the session's end ends
+// both at once.
 func webSessionConnKey(id string) string { return "web-session:" + id }
 func webWriteConnKey(id string) string   { return "web-session-write:" + id }
 
@@ -190,18 +192,6 @@ func (ws *webSession) connKey() string {
 		return webWriteConnKey(ws.id)
 	}
 	return webSessionConnKey(ws.id)
-}
-
-// passWork is the work a write under a pass goes on with once its request
-// is answered or cut (held): the write's session lock is held until it ends.
-type passWork struct{ sync.WaitGroup }
-
-type passWorkKey struct{}
-
-// passWorkOf is the passWork of r's write under a pass, nil for any other.
-func passWorkOf(r *http.Request) *passWork {
-	pw, _ := r.Context().Value(passWorkKey{}).(*passWork)
-	return pw
 }
 
 type passRefusal string
@@ -302,20 +292,21 @@ func (s *Server) passRequest(w http.ResponseWriter, r *http.Request) (_ *http.Re
 		return r, func() {}, false
 	}
 	if ws.writes {
+		// The whole of the write is done under its session's lock: the
+		// session's end is kept only under it, so whatever the write
+		// saves is before the end or refused after it, on every route.
+		// Work it lets loose in the background (held) is not waited for:
+		// a job's or a reset's report is the lab's own record.
 		l := s.passes.sessionLock(ws.id)
 		l.RLock()
-		// Work it goes on with in the background (held) holds the lock
-		// too, until it ends.
-		work := new(passWork)
-		r = r.WithContext(context.WithValue(r.Context(), passWorkKey{}, work))
 		closed := done
 		done = func() {
-			go func() {
-				work.Wait()
-				l.RUnlock()
-				s.passes.sessionUnlock(ws.id, l)
-				closed()
-			}()
+			if hook != nil {
+				(*hook)("served")
+			}
+			l.RUnlock()
+			s.passes.sessionUnlock(ws.id, l)
+			closed()
 		}
 	}
 	person, err := s.person(p.Account)
@@ -352,7 +343,7 @@ func (s *Server) passRequest(w http.ResponseWriter, r *http.Request) (_ *http.Re
 }
 
 // passCut is nil while the person si's pass let in is as they were, in a
-// session that counts; otherwise it is why not.
+// session that counts and is not ending; otherwise it is why not.
 func (s *Server) passCut(si *signedIn) *bodyCut {
 	p, err := s.person(si.AccountID)
 	counts := false
@@ -366,7 +357,7 @@ func (s *Server) passCut(si *signedIn) *bodyCut {
 		return &bodyCut{http.StatusServiceUnavailable, personUnread + ", and what it sent was not done", ""}
 	case p.Blocked:
 		return &bodyCut{http.StatusForbidden, blockedSentence, passBlocked}
-	case !counts:
+	case !counts || s.passes.isEnding(si.web.id):
 		return &bodyCut{http.StatusUnauthorized, "refused: the session has ended, and what it sent was not done", passSessionUp}
 	case p.Role() != si.Role():
 		return roleCut(p)

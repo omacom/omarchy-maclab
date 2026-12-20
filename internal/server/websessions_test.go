@@ -567,11 +567,13 @@ func TestAWriteRacingASingleSignOut(t *testing.T) {
 			pl.signedIn(maintainerID)
 			pl.signedIn(linusID)
 			session, _ := fw.signIn(maintainerID, "ravi")
-			at := map[string]chan struct{}{"waits": make(chan struct{}), "checked": make(chan struct{})}
+			at := map[string]chan struct{}{"waits": make(chan struct{}), "served": make(chan struct{})}
 			goOn := make(chan struct{})
+			// The report goes either before the write is let in, or once
+			// it is done, its request still open.
 			stop := "waits"
 			if first == "the write" {
-				stop = "checked"
+				stop = "served"
 			}
 			hook := func(stage string) {
 				if stage == stop {
@@ -726,24 +728,30 @@ func TestASignInRightAfterACutIsAnsweredOnceTheCutIsPast(t *testing.T) {
 // there until the returned release (which a test also defers), and lets
 // every other go by; reached tells when it is there.
 func pauseFirst(pl *passLab, stage string) (reached <-chan struct{}, release func()) {
+	return pauseFirstOn(pl.s, stage)
+}
+
+// pauseFirstOn holds the first request of s's to reach stage there until
+// release.
+func pauseFirstOn(s *Server, stage string) (reached <-chan struct{}, release func()) {
 	at, goOn := make(chan struct{}), make(chan struct{})
 	var first atomic.Bool
-	hook := func(s string) {
-		if s == stage && first.CompareAndSwap(false, true) {
+	hook := func(st string) {
+		if st == stage && first.CompareAndSwap(false, true) {
 			close(at)
 			<-goOn
 		}
 	}
-	pl.s.passes.hook.Store(&hook)
+	s.passes.hook.Store(&hook)
 	var once sync.Once
 	return at, func() { once.Do(func() { close(goOn) }) }
 }
 
 // A single sign-out refuses the session's new requests and streams at once,
-// whatever is still finishing under it, and waits for a write let in before
-// only so long: then the session is kept as ended without it, and the write
-// is cut.
-func TestASingleSignOutRefusesAtOnceAndWaitsForAWriteOnlySoLong(t *testing.T) {
+// and what its open requests go on to ask again. The end is kept only once
+// a write let in before is done: past the grace the report is answered
+// that it is not kept yet, and the write, cut, saves nothing.
+func TestASingleSignOutRefusesAtOnceAndKeepsTheEndOnlyAfterAWriteLetInBefore(t *testing.T) {
 	pl := newPassLab(t)
 	fw := newFakeWeb(pl)
 	pl.signedIn(maintainerID)
@@ -780,21 +788,96 @@ func TestASingleSignOutRefusesAtOnceAndWaitsForAWriteOnlySoLong(t *testing.T) {
 		t.Fatalf("the report did not wait for the write let in before it: %d", a.status)
 	case <-time.After(100 * time.Millisecond):
 	}
-	// Past the grace the session is kept as ended, the write still going.
+	// Past the grace the report hears that the end is not kept yet.
 	pl.clock.Advance(webWritesGrace)
-	if a := within(t, reported, "the report"); a.status != http.StatusOK {
-		t.Fatalf("the report: %d %s", a.status, a.body)
+	if a := within(t, reported, "the report"); a.status != http.StatusServiceUnavailable {
+		t.Fatalf("the report, a write still going past the grace: %d %s", a.status, a.body)
+	}
+	if endedKept(t, pl.s, session) {
+		t.Error("the end was kept while a write let in before was still going")
 	}
 	again := make(chan passAnswer, 1)
 	go func() {
 		again <- pl.web("POST", "/people/mark", fw.pass(session, "POST", "/people/mark"), "handle=edith&as=m-team", "Content-Type", "application/x-www-form-urlencoded")
 	}()
-	if a := within(t, again, "a new write under the ended session"); a.status != http.StatusUnauthorized || a.refused != "session" {
-		t.Errorf("a new write under the ended session, the old one still going: %d %q", a.status, a.refused)
+	if a := within(t, again, "a new write under the ending session"); a.status != http.StatusUnauthorized || a.refused != "session" {
+		t.Errorf("a new write under the ending session, the old one still going: %d %q", a.status, a.refused)
 	}
 	release()
-	if a := within(t, wrote, "the write"); a.status == http.StatusSeeOther || pl.who(linusID).MTeam {
-		t.Errorf("the write cut by the report answered %d, and was done: %v", a.status, pl.who(linusID).MTeam)
+	if a := within(t, wrote, "the write"); a.status != http.StatusUnauthorized || a.refused != "session" || pl.who(linusID).MTeam {
+		t.Errorf("the write cut by the report answered %d %q, and was done: %v", a.status, a.refused, pl.who(linusID).MTeam)
+	}
+	waitEndedKept(t, pl.s, session)
+	if a := pl.web("GET", "/api/auth", fw.pass(session, "GET", "/api/auth"), ""); a.status != http.StatusUnauthorized || a.refused != "session" {
+		t.Errorf("a pass of the session once its end is kept: %d %q", a.status, a.refused)
+	}
+}
+
+// A Lease asked for under a session, past its credential's last check when
+// the person signs out of that session, stands, and the end is kept only
+// after it, however long it takes: the end never lands between a write's
+// check and what it saves.
+func TestASingleSignOutIsNeverKeptBetweenALeasesCheckAndItsSave(t *testing.T) {
+	pl := newPassLab(t)
+	fw := newFakeWeb(pl)
+	ravi := pl.signedIn(maintainerID)
+	session, _ := fw.signIn(petraID, petraHandle)
+	ravi.did("/people/mark", "handle", petraHandle, "as", "m-team")
+	pl.lrMac("m1-pro", "j316s", nil)
+	reached, release := pauseFirst(pl, "rechecked")
+	defer release()
+	leased := make(chan passAnswer, 1)
+	go func() {
+		leased <- pl.web("POST", "/api/devices/m1-pro/lease", fw.pass(session, "POST", "/api/devices/m1-pro/lease"), `{"holder":"petra","ttl_sec":3600}`, "Content-Type", "application/json")
+	}()
+	within(t, reached, "the Lease past its check")
+	reported := make(chan passAnswer, 1)
+	go func() { reported <- pl.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`) }()
+	select {
+	case a := <-reported:
+		t.Fatalf("the report did not wait for the Lease let in before it: %d", a.status)
+	case <-time.After(100 * time.Millisecond):
+	}
+	pl.clock.Advance(webWritesGrace)
+	if a := within(t, reported, "the report"); a.status != http.StatusServiceUnavailable {
+		t.Fatalf("the report, the Lease still going past the grace: %d %s", a.status, a.body)
+	}
+	if endedKept(t, pl.s, session) {
+		t.Fatal("the end was kept between the Lease's check and its save")
+	}
+	release()
+	if a := within(t, leased, "the Lease"); a.status != http.StatusOK {
+		t.Errorf("the Lease checked before the sign-out: %d %s", a.status, a.body)
+	}
+	if l := pl.leaseOn("m1-pro"); l == nil {
+		t.Error("the Lease checked before the sign-out did not stand")
+	}
+	waitEndedKept(t, pl.s, session)
+	if a := pl.web("POST", "/api/devices/m1-pro/lease", fw.pass(session, "POST", "/api/devices/m1-pro/lease"), `{"holder":"petra","ttl_sec":3600}`, "Content-Type", "application/json"); a.status != http.StatusUnauthorized || a.refused != "session" {
+		t.Errorf("the next pass of the session: %d %q", a.status, a.refused)
+	}
+}
+
+// endedKept is whether labd keeps session as ended.
+func endedKept(t *testing.T, s *Server, session string) bool {
+	t.Helper()
+	var n int
+	if err := s.store.db.QueryRow(`SELECT count(*) FROM web_sessions_ended WHERE session = ?`, session).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n == 1
+}
+
+// waitEndedKept waits for labd to keep session as ended, and to let go of
+// its end.
+func waitEndedKept(t *testing.T, s *Server, session string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !endedKept(t, s, session) || s.passes.isEnding(session) {
+		if time.Now().After(deadline) {
+			t.Fatal("the end was not kept once the write was done")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
