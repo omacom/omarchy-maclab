@@ -14,6 +14,7 @@ import {
   fixtureViewer,
   me,
   type ViewerKind,
+  viewers,
 } from "@/lib/fixture-labd";
 import type { Release, ReleaseAnswer, ReleaseOpen, ReleasesData } from "@/lib/shapes";
 import installed from "@/test/fixtures/releases/installed.json";
@@ -32,6 +33,9 @@ import rows from "@/test/fixtures/releases/rows.json";
 // Who labd answers Releases and a verdict (x-lab-viewers), and a Promotion.
 export const mTeamUp: readonly ViewerKind[] = ["m-team", "maintainer", "admin"];
 export const maintainers: readonly ViewerKind[] = ["maintainer", "admin"];
+
+// Who holds a Lease on which Mac, as the viewers' own answers (/api/me) say.
+const leases: Record<string, string> = Object.fromEntries(viewers.flatMap((v) => (me(v).leases ?? []).map((l) => [l.mac, l.holder])));
 
 type Seen = "m-team" | "maintainer" | "admin";
 const opened: Record<string, Record<Seen, ReleaseOpen>> = {
@@ -88,6 +92,22 @@ export async function verdict(
   if (!said.ok) return said;
   if (fixtures === "refusing") return { ok: false, status: 403, sentence: refusals.verdict };
   if (!write.body.note.trim()) return { ok: false, status: 422, sentence: "A verdict needs a note every time: say why." };
+  // labd's rule of who records, changes and revokes a verdict
+  // (internal/server/releases.go), as its sentences say it.
+  const maintainer = viewer === "maintainer" || viewer === "admin";
+  const now = (installed as Release[]).find((r) => r.name === release);
+  const last = opened[release]?.maintainer.History?.[0];
+  const refuse = (status: number, sentence: string): Called<ReleaseAnswer> => ({ ok: false, status, sentence });
+  if (state === "revoked" && !maintainer) return refuse(403, "only a Maintainer revokes a verdict");
+  if (state === "revoked" && !last) return refuse(409, `Release ${release} has no verdict to revoke`);
+  if (state === "revoked" && now?.state === "revoked") return refuse(409, `Release ${release}'s verdict is already revoked`);
+  if (last && !maintainer)
+    return refuse(
+      403,
+      `Release ${release} already has a verdict (${last.State.Words}, by @${last.By}): only a Maintainer changes it, revokes it or records one again`,
+    );
+  if (state === "qualified" && !now?.macs?.some((m) => m.passed_run))
+    return refuse(409, `Release ${release} has no passed Installed run, so it cannot be recorded as qualified`);
   if (write.body.confirm) return { ok: true, data: {} };
   const handle = me(viewer).person?.handle ?? "";
   const what =
@@ -111,8 +131,19 @@ export async function promote(
   if (!said.ok) return said;
   if (fixtures === "refusing") return { ok: false, status: 403, sentence: refusals.promote };
   if (!job) return { ok: false, status: 409, sentence: `${mac} has no passed Installed run of Release ${release}: a Promotion needs one.` };
-  if (write.body.confirm) return { ok: true, data: { promoted: mac } };
+  // The Lease rule (fenceLocked in internal/server/may.go): under the
+  // person's own Lease; Admin also on a free Mac; under another's, nobody.
   const handle = me(viewer).person?.handle ?? "";
+  const holder = leases[mac];
+  if (holder && holder !== handle)
+    return {
+      ok: false,
+      status: 409,
+      sentence: `${mac} is leased by @${holder} until 14:00 UTC; its holder does that, or a Maintainer ends the Lease first (\`lab release ${mac} --force\`)`,
+    };
+  if (!holder && viewer !== "admin")
+    return { ok: false, status: 403, sentence: `@${handle} needs their own Lease on ${mac} for a Promotion: \`lab lease ${mac}\`` };
+  if (write.body.confirm) return { ok: true, data: { promoted: mac } };
   return {
     ok: true,
     data: {

@@ -13,8 +13,9 @@ import { isSet, megabytes, open, rowOf, short, whenDay } from "./words";
 
 const link = "text-link hover:text-link-hover";
 
-// The read relay of the web (ticket 143) passes these on from labd.
-const relayed = (path: string) => `/relay${path}`;
+// The read relay of the web (ticket 143) passes these on from labd. An <a>
+// takes no base path of its own: the build's, /next in the preview, is added.
+const relayed = (path: string) => `${process.env.__NEXT_ROUTER_BASEPATH ?? ""}/relay${path}`;
 
 // One build: what it is, who asked, its files and its log, followed live
 // while it runs; Cancel, asked twice, while it is open.
@@ -31,6 +32,7 @@ export function BuildView({
   const r = rowOf(b);
   const id = encodeURIComponent(b.id);
   const facts: [string, ReactNode][] = [
+    ["Build", <Copy key="id" text={b.id} what="the build id" />],
     ["Asked by", <AskedBy key="a" asked={r.asked} />],
     ["Asked", r.when],
   ];

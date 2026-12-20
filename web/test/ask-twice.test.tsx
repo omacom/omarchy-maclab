@@ -51,6 +51,28 @@ test("the sentence names the field's value once it holds one", async () => {
   expect(send).not.toHaveBeenCalled();
 });
 
+test("the second question takes the focus, and leaving it as it is gives it back", async () => {
+  const { container } = await render(<Ask label="Unblock" sentence="Unblock @bob" send={async () => ({ ok: true, done: true })} />);
+  const button = byText(container, "button", "Unblock");
+  button?.focus();
+  await press(button);
+  expect(document.activeElement).toBe(byText(container, "button", "Unblock @bob"));
+  expect(button?.closest("[hidden]")).not.toBeNull();
+  await press(byText(container, "button", "Leave it as it is"));
+  expect(document.activeElement).toBe(button);
+});
+
+test("a required field left blank asks nothing", async () => {
+  const send = vi.fn(async (): Promise<Reply> => ({ ok: true, done: true }));
+  const { container } = await render(
+    <Ask label="Raise cap" valued="Raise it to {value}" field={{ label: "Cap", required: true }} send={send} />,
+  );
+  await type(byText(container, "input", "Cap"), "   ");
+  await press(byText(container, "button", "Raise cap"));
+  expect(send).not.toHaveBeenCalled();
+  expect(container.textContent).not.toContain("Nothing has changed yet.");
+});
+
 test("labd's refusal is said in its own words, on either press", async () => {
   const said = "ada holds no Lease on m2-max: take one with `lab lease m2-max`.";
   const { container } = await render(<Ask label="End Lease" send={async () => ({ ok: false, sentence: said })} />);

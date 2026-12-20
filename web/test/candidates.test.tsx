@@ -51,6 +51,14 @@ describe("Candidate sets, for anyone", () => {
     expect(c.querySelector('tr[data-build="omarchy-dev-x"]')?.textContent).toContain("unknown");
   });
 
+  test("every set the list links opens", async () => {
+    const page = await data(load({ viewer: "signed-out", state: "" }));
+    for (const s of page.Sets ?? []) {
+      expect(s.Href).toBe(`/candidates/${s.Name}`);
+      expect(forPage(await loadSet({ viewer: "signed-out", set: s.Name, state: "" }), "signed-out", s.Href)).toHaveProperty("data");
+    }
+  });
+
   test("with no run yet it says so", async () => {
     const c = (await render(<CandidatesView page={await data(load({ viewer: "admin", state: "empty" }))} />)).container;
     expect(c.textContent).toContain("No runs on candidate images yet.");
@@ -67,5 +75,9 @@ describe("Candidate sets, for anyone", () => {
     expect(c.querySelector("ul[aria-label=\"Colour code\"]")?.textContent).toMatch(/works.*partial.*regression/);
     expect(c.querySelector("#report-r7f3a2c")?.textContent).toContain("verified");
     expect(c.querySelector("#report-r6e1b9d")?.textContent).toContain("community");
+    expect(c.querySelector("#report-r7f3a2c")?.textContent).toContain("image 2026.12.1");
+    expect(c.querySelector("#report-r5d0c8e a[href='/candidates/aurora-7.2-rc3']")?.textContent).toBe("aurora-7.2-rc3");
+    expect(c.textContent).toContain("Runs matched by package");
+    expect(c.querySelector("tbody th")?.textContent).toContain("4.0.2 · 2026-12-18");
   });
 });

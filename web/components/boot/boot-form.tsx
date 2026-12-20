@@ -48,6 +48,9 @@ export function BootForm({
   const [sending, start] = useTransition();
   const crashing = useTwice();
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
+  // The page is read again every minute: a Mac it no longer offers is chosen
+  // again, not sent.
+  const mac = macs.some((m) => m.Name === form.mac) ? form.mac : "";
   const text = (key: "sha" | "source" | "cmdline" | "timeout") => ({
     value: form[key],
     onChange: (e: ChangeEvent<HTMLInputElement>) => set(key, e.target.value),
@@ -62,7 +65,7 @@ export function BootForm({
         e.preventDefault();
         setRefused("");
         start(async () => {
-          const said = await boot(form);
+          const said = await boot({ ...form, mac });
           if (said) setRefused(said.sentence);
         });
       }}
@@ -77,11 +80,14 @@ export function BootForm({
         <select
           aria-label="Mac"
           required
-          value={form.mac}
-          onChange={(e) => set("mac", e.target.value)}
+          value={mac}
+          onChange={(e) => {
+            if (crashing.step.at === "armed") crashing.reset(true);
+            set("mac", e.target.value);
+          }}
           className="h-8 w-full rounded-md border border-input bg-surface-inset px-2 text-ui"
         >
-          {data.Unchosen && (
+          {!mac && (
             <option value="" disabled>
               Choose a Mac
             </option>
@@ -187,7 +193,7 @@ export function BootForm({
         </p>
       )}
       <div className="flex flex-wrap items-start gap-3">
-        <Button type="submit" disabled={sending}>
+        <Button type="submit" disabled={sending || crashing.step.at === "armed"}>
           Boot it
         </Button>
         {data.MayCrash && (
@@ -196,7 +202,7 @@ export function BootForm({
               type="button"
               variant="destructive"
               disabled={sending || crashing.step.at === "sending"}
-              onClick={() => void crashing.ask((confirm) => crash(form.mac, confirm), data.CrashSentence)}
+              onClick={() => void crashing.ask((confirm) => crash(mac, confirm), mac ? data.CrashSentence.replace(/^Crash test:/, `Crash test on ${mac}:`) : data.CrashSentence)}
             >
               Crash test
             </Button>

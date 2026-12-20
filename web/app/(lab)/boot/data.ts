@@ -48,7 +48,7 @@ export async function load({
         Macs: macs.map((m) => ({ ...m, Chosen: !(mac && !known) && m.Name === chosen })),
         Unchosen: !!mac && !known && macs.length > 0,
         NotOffered: mac && !known ? `${mac} is leased by someone else` : "",
-        GuideMac: chosen || "MAC",
+        GuideMac: (mac && !known) || !chosen ? "MAC" : chosen,
       };
     },
     state,

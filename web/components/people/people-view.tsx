@@ -202,7 +202,7 @@ export function PeopleView({ view, kind, send }: { view: View; kind?: string; se
                           </td>
                         </tr>,
                         isOpen && open && (
-                          <tr key={`${p.account_id}-open`} className="bg-surface-raised">
+                          <tr key={`${p.account_id}-open`} id={`person-${p.account_id}-open`} className="bg-surface-raised">
                             <td colSpan={6} className="px-3 pb-5">
                               <Person person={open} admin={admin} send={send} />
                             </td>
@@ -421,7 +421,7 @@ function Person({ person: p, admin, send }: { person: PersonOpened; admin: boole
               {p.blocked_by && ` by @${p.blocked_by}`}
               {p.blocked_reason && `: ${p.blocked_reason}`}
             </p>
-            <Ask label="Unblock" sentence={`Unblock @${p.handle}: they may sign in again`} send={send.bind(null, { kind: "unblock", ...me })} />
+            <Ask label="Unblock" sentence={`Unblock ${p.handle ? `@${p.handle}` : `account ${p.account_id}`}: they may sign in again`} send={send.bind(null, { kind: "unblock", ...me })} />
             <p className={quiet}>Unblock gives back sign-in and nothing else.</p>
           </>
         ) : p.may_block ? (

@@ -87,7 +87,7 @@ describe("People as each viewer sees it", () => {
 
   test("a chip keeps to one kind, and a Blocked or forgotten row says so", async () => {
     const c = (await render(<PeopleView view={await shown("maintainer", "1007")} kind="blocked" send={quiet} />)).container;
-    expect(c.querySelectorAll("tbody > tr[id^=person-]")).toHaveLength(2);
+    expect(c.querySelectorAll("tbody > tr[id^=person-]:not([id$=-open])")).toHaveLength(2);
     expect(byText(c, "a", /^Blocked\s*2$/)?.getAttribute("aria-current")).toBe("page");
     expect(c.textContent).toContain("forgotten, kept as Blocked");
     expect(c.textContent).toContain("Blocked 2026-12-01 17:25 UTC by @ada: spam in reports");
@@ -103,49 +103,73 @@ describe("People as each viewer sees it", () => {
   });
 });
 
-// Each button of the page, with what its field takes, on whose row.
-const presses: { open: string; viewer: "maintainer" | "admin"; label: string; kind: PeopleAct["kind"]; field?: string }[] = [
-  { open: "1003", viewer: "admin", label: "Make Maintainer", kind: "maintainer" },
-  { open: "1003", viewer: "admin", label: "Remove from M team", kind: "m-team-remove" },
-  { open: "1002", viewer: "admin", label: "Remove Maintainer", kind: "maintainer-remove" },
-  { open: "1003", viewer: "maintainer", label: "Block", kind: "block", field: "Reason (optional)" },
-  { open: "1003", viewer: "maintainer", label: "Revoke", kind: "revoke" },
-  { open: "1003", viewer: "maintainer", label: "End all access", kind: "end-all" },
-  { open: "1003", viewer: "maintainer", label: "Sign out", kind: "sign-out" },
-  { open: "1003", viewer: "maintainer", label: "End Lease", kind: "end-lease", field: "Why (optional)" },
-  { open: "1003", viewer: "maintainer", label: "Raise cap", kind: "cap", field: "Cap, in Macs" },
-  { open: "1004", viewer: "maintainer", label: "End enrollment", kind: "end-enrollment" },
-  { open: "1007", viewer: "maintainer", label: "Unblock", kind: "unblock" },
-  { open: "1006", viewer: "maintainer", label: "Approve", kind: "approve" },
-  { open: "1006", viewer: "maintainer", label: "Decline", kind: "decline", field: "Reason (optional)" },
-  { open: "1003", viewer: "maintainer", label: "Forget", kind: "forget" },
-  { open: "1004", viewer: "maintainer", label: "Mark as M team", kind: "m-team" },
-  { open: "1007", viewer: "maintainer", label: "Mark as M team", kind: "mark", field: "A GitHub handle, signed in or not" },
+// Each button of the page, where it is, with what its field takes, and the
+// action it must send.
+type Press = {
+  open: string;
+  viewer: "maintainer" | "admin";
+  label: string;
+  within: string;
+  sends: Partial<PeopleAct>;
+  field?: [string, string];
+};
+const row = (id: string) => `#person-${id}-open`;
+const presses: Press[] = [
+  { open: "1003", viewer: "admin", label: "Make Maintainer", within: row("1003"), sends: { kind: "maintainer", id: 1003 } },
+  { open: "1003", viewer: "admin", label: "Remove from M team", within: row("1003"), sends: { kind: "m-team-remove", id: 1003 } },
+  { open: "1002", viewer: "admin", label: "Remove Maintainer", within: row("1002"), sends: { kind: "maintainer-remove", id: 1002 } },
+  { open: "1003", viewer: "maintainer", label: "Block", within: row("1003"), sends: { kind: "block", id: 1003 }, field: ["Reason (optional)", "spam"] },
+  { open: "1003", viewer: "maintainer", label: "Revoke", within: row("1003"), sends: { kind: "revoke", id: 1003 } },
+  { open: "1003", viewer: "maintainer", label: "End all access", within: row("1003"), sends: { kind: "end-all", id: 1003 } },
+  { open: "1003", viewer: "maintainer", label: "Sign out", within: row("1003"), sends: { kind: "sign-out", id: 1003 } },
+  { open: "1003", viewer: "maintainer", label: "End Lease", within: row("1003"), sends: { kind: "end-lease", id: 1003 }, field: ["Why (optional)", "done"] },
+  { open: "1003", viewer: "maintainer", label: "Raise cap", within: row("1003"), sends: { kind: "cap", id: 1003 }, field: ["Cap, in Macs", "3"] },
+  { open: "1004", viewer: "maintainer", label: "End enrollment", within: row("1004"), sends: { kind: "end-enrollment", id: 1004 } },
+  { open: "1007", viewer: "maintainer", label: "Unblock", within: row("1007"), sends: { kind: "unblock", id: 1007 } },
+  { open: "1003", viewer: "maintainer", label: "Forget", within: row("1003"), sends: { kind: "forget", id: 1003 } },
+  { open: "1004", viewer: "maintainer", label: "Mark as M team", within: row("1004"), sends: { kind: "m-team", id: 1004 } },
+  { open: "", viewer: "maintainer", label: "Approve", within: "#request-1006", sends: { kind: "approve", id: 1006 } },
+  { open: "", viewer: "maintainer", label: "Decline", within: "#request-1006", sends: { kind: "decline", id: 1006 }, field: ["Reason (optional)", "no room"] },
+  { open: "", viewer: "maintainer", label: "Forget", within: "#forget-1004", sends: { kind: "forget", id: 1004 } },
+  { open: "", viewer: "maintainer", label: "Mark as M team", within: "main", sends: { kind: "mark", as: "m-team" }, field: ["#mark-handle", "adda"] },
+  { open: "", viewer: "maintainer", label: "Give an Invite", within: "main", sends: { kind: "mark", as: "invite" }, field: ["#mark-handle", "adda"] },
 ];
 
 describe("every action asks twice and says labd's refusal in its own words", () => {
-  test.each(presses)("$label", async ({ open, viewer, label, kind, field }) => {
-    const sent: [PeopleAct, boolean][] = [];
-    const refused = (refusals as Record<string, string>)[kind];
-    const send: PeopleSend = async (action, confirm): Promise<Reply> => {
-      sent.push([action, confirm]);
+  test.each(presses)("$label in $within", async ({ open, viewer, label, within, sends, field }) => {
+    const sent: [PeopleAct, boolean, string][] = [];
+    const refused = (refusals as Record<string, string>)[sends.kind as string];
+    const send: PeopleSend = async (action, confirm, value): Promise<Reply> => {
+      sent.push([action, confirm, value]);
       return confirm ? { ok: false, sentence: refused } : { ok: true, confirm: `${label}: are you sure?` };
     };
-    const c = (await render(<PeopleView view={await shown(viewer, open)} send={send} />)).container;
-    if (field) await type(byText(c, "input", field) ?? c.querySelector(`#mark-handle`), kind === "cap" ? "3" : "adda");
-    const buttons = [...c.querySelectorAll("button")].filter((b) => b.textContent?.trim() === label);
-    await press(buttons[0]);
+    const c = (await render(<PeopleView view={await shown(viewer, open || undefined)} send={send} />)).container;
+    const region = (within === "main" ? c : c.querySelector(within)) as HTMLElement;
+    expect(region, within).not.toBeNull();
+    if (field) await type(field[0].startsWith("#") ? region.querySelector(field[0]) : byText(region, "input", field[0]), field[1]);
+    await press(byText(region, "button", label));
     expect(sent.filter(([, confirm]) => confirm)).toHaveLength(0);
     const armed = [...c.querySelectorAll("button")].find((b) => b.textContent !== label && document.activeElement === b);
     expect(armed, "the sentence to confirm").toBeDefined();
+    if (field && !field[0].startsWith("#")) expect(armed?.textContent?.includes(field[1]) || sent.length > 0).toBe(true);
     await press(armed);
-    expect(sent.at(-1)?.[0].kind).toBe(kind);
-    expect(sent.at(-1)?.[1]).toBe(true);
+    const [action, confirm, value] = sent.at(-1) ?? [];
+    expect(action).toMatchObject(sends);
+    expect(confirm).toBe(true);
+    if (field) expect(value === field[1] || (action as { handle?: string }).handle === field[1]).toBe(true);
     expect(c.querySelector('[role="alert"]')?.textContent).toBe(refused);
   });
 
   test("every kind of write has its refusal tested", () => {
-    expect(new Set(presses.map((p) => p.kind))).toEqual(new Set(Object.keys(refusals)));
+    expect(new Set(presses.map((p) => p.sends.kind))).toEqual(new Set(Object.keys(refusals)));
+  });
+
+  test("every person listed opens", async () => {
+    for (const viewer of ["maintainer", "admin"] as const) {
+      for (const p of (await shown(viewer)).people.people ?? []) {
+        expect((await shown(viewer, String(p.account_id))).open?.account_id, `${viewer} ${p.account_id}`).toBe(p.account_id);
+      }
+    }
   });
 });
 

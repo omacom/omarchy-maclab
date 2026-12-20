@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { act } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { BootReply } from "@/app/(lab)/boot/actions";
 import { type BootForm, crashSpec, jobWrite, load, specOf, submit } from "@/app/(lab)/boot/data";
@@ -165,9 +166,32 @@ describe("the form", () => {
     const c = (await render(<BootView data={data} {...sendAs("maintainer", "refusing", sent)} />)).container;
     await press(byText(c, "button", "Crash test"));
     expect(sent).toEqual([]);
-    await press(byText(c, "button", data.CrashSentence));
+    await press(byText(c, "button", data.CrashSentence.replace("Crash test:", "Crash test on m2-max:")));
     expect(sent).toEqual([{ crash: "m2-max", confirm: true }]);
     expect(c.querySelector("[role=alert]")?.textContent).toBe(refusals.crash);
+  });
+
+  test("choosing another Mac drops a Crash test asked for the first; the next asks for the new one", async () => {
+    const sent: unknown[] = [];
+    const data = await shown("admin");
+    const c = (await render(<BootView data={data} {...sendAs("admin", "", sent)} />)).container;
+    await press(byText(c, "button", "Crash test"));
+    expect(byText(c, "button", "Boot it")?.hasAttribute("disabled")).toBe(true);
+    const select = c.querySelector("select") as HTMLSelectElement;
+    await act(async () => {
+      select.value = "m4-max";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(c.textContent).not.toContain("Nothing has changed yet.");
+    expect(byText(c, "button", "Boot it")?.hasAttribute("disabled")).toBe(false);
+    await press(byText(c, "button", "Crash test"));
+    await press(byText(c, "button", /^Crash test on m4-max:/));
+    expect(sent).toEqual([{ crash: "m4-max", confirm: true }]);
+  });
+
+  test("a Mac asked for that is not offered leaves the guide naming none", async () => {
+    expect((await shown("maintainer", { mac: "m1-pro" })).GuideMac).toBe("MAC");
+    expect((await shown("maintainer", { mac: "m2-max" })).GuideMac).toBe("m2-max");
   });
 
   test("a job goes to labd's jobs route", () => {

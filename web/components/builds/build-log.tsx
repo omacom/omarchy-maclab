@@ -34,14 +34,18 @@ export function BuildLog({
   const reread = useEffectEvent(() => router.refresh());
   const [lines, setLines] = useState(first);
   const [state, setState] = useState(was);
+  // Where the log the page shows ends, and the state it began following in:
+  // the page read again brings a newer end, which the lines shown have not
+  // reached, so following goes on from its own.
+  const [start] = useState({ from, was });
   const [trouble, setTrouble] = useState("");
   const well = useRef<HTMLPreElement>(null);
 
   useEffect(() => {
-    if (!open(was)) return;
+    if (!open(start.was)) return;
     let stop = false;
-    let offset = from;
-    let now = was;
+    let offset = start.from;
+    let now = start.was;
     void (async () => {
       while (!stop && open(now)) {
         const r = await more(id, offset);
@@ -70,7 +74,7 @@ export function BuildLog({
     return () => {
       stop = true;
     };
-  }, [id, from, was, more, quiet]);
+  }, [id, start, more, quiet]);
 
   // Follow the end, unless the reader has scrolled up to read.
   useEffect(() => {

@@ -83,7 +83,7 @@
           "Href": "/models/j314s",
           "Name": "MacBook Pro (14-inch, 2021)",
           "Meta": "M1 Pro \u00b7 omarchy 4.0.2",
-          "Build": "",
+          "Build": "4.0.2 \u00b7 2026-12-18",
           "ToggleID": "",
           "Builds": 0,
           "Cells": [
@@ -139,7 +139,7 @@
           "Href": "/models/j416c",
           "Name": "MacBook Pro (16-inch, 2023)",
           "Meta": "M2 Max \u00b7 omarchy 4.0.2",
-          "Build": "",
+          "Build": "4.0.2 \u00b7 2026-12-18",
           "ToggleID": "",
           "Builds": 0,
           "Cells": [
@@ -244,7 +244,7 @@
         "SetHref": "",
         "SetPage": "",
         "Runtime": "omarchy-4.0.2-20261218",
-        "Release": "",
+        "Release": "2026.12.1",
         "Extras": []
       },
       "Counts": {
@@ -292,5 +292,37 @@
       }
     }
   ],
-  "Matched": []
+  "Matched": [
+    {
+      "PublicID": "r5d0c8e",
+      "Uploaded": "2026-12-18 19:30 UTC",
+      "Href": "/reports/r5d0c8e",
+      "Model": "MacBook Pro (14-inch, 2021)",
+      "Label": "omarchy 4.0.2",
+      "Kernel": "7.2.0-aurora1",
+      "BuildID": "omarchy-4.0.2-20261218",
+      "Build": {
+        "Label": "4.0.2 \u00b7 2026-12-17",
+        "Words": "omarchy 4.0.2 built 2026-12-17",
+        "Href": "/reports?build=omarchy+4.0.2",
+        "MatchedSet": "aurora-7.2-rc3",
+        "SetHref": "/candidates/aurora-7.2-rc3",
+        "SetPage": "",
+        "Runtime": "omarchy-4.0.2-20261218",
+        "Release": "",
+        "Extras": []
+      },
+      "Counts": {
+        "Pass": 208,
+        "Fail": 1,
+        "Gap": 4,
+        "Skip": 13
+      },
+      "Verified": false,
+      "Mac": {
+        "state": "not-validated",
+        "words": "not validated"
+      }
+    }
+  ]
 }

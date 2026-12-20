@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { act } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cancel, cancelWrite, load as loadBuild, moreLog, tail } from "@/app/(lab)/builds/[id]/data";
 import { load as loadBuilds } from "@/app/(lab)/builds/data";
@@ -180,6 +181,25 @@ describe("a build's log and state, live", () => {
     expect(more.mock.calls.map((call) => call[1])).toEqual([10, 34]);
     await vi.waitFor(() => expect(refreshed).toHaveBeenCalledOnce());
     expect(c.querySelector("[role=status]")?.textContent).toBe("The build is done.");
+  });
+
+  test("the page read again while the build runs loses no line and does not start following again", async () => {
+    let release: (r: LogReply) => void = () => {};
+    const more = vi.fn(
+      (_id: string, offset: number) =>
+        new Promise<LogReply>((resolve) => {
+          release = resolve;
+          void offset;
+        }),
+    );
+    const log = (offset: number) => <BuildLog id={running} lines={["a"]} offset={offset} state="running" more={more} quiet={1} />;
+    const shown = await render(log(2));
+    await vi.waitFor(() => expect(more).toHaveBeenCalledOnce());
+    await shown.rerender(log(40));
+    await act(async () => release({ ok: true, text: "b\n", offset: 4, state: "running" }));
+    await vi.waitFor(() => expect(more).toHaveBeenCalledTimes(2));
+    expect(more.mock.calls.map((call) => call[1])).toEqual([2, 4]);
+    expect(shown.container.querySelector("pre")?.textContent).toBe("a\nb");
   });
 
   test("a finished build's log is not asked again", async () => {

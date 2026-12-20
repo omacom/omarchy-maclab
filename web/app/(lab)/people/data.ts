@@ -25,8 +25,12 @@ import person1003 from "@/test/fixtures/people/person-1003.json";
 import person1003Admin from "@/test/fixtures/people/person-1003.admin.json";
 import person1004 from "@/test/fixtures/people/person-1004.json";
 import person1004Admin from "@/test/fixtures/people/person-1004.admin.json";
+import person1005 from "@/test/fixtures/people/person-1005.json";
+import person1006 from "@/test/fixtures/people/person-1006.json";
 import person1007 from "@/test/fixtures/people/person-1007.json";
 import person1007Admin from "@/test/fixtures/people/person-1007.admin.json";
+import person1008 from "@/test/fixtures/people/person-1008.json";
+import person1009 from "@/test/fixtures/people/person-1009.json";
 import refusals from "@/test/fixtures/people/refusals.json";
 
 export type PeopleView = { me: MeAnswer; people: PeopleShown; open: PersonOpened | null };
@@ -39,7 +43,11 @@ const opened: Record<string, { maintainer: PersonOpened; admin: PersonOpened }> 
   "1002": { maintainer: person1002, admin: person1002Admin },
   "1003": { maintainer: person1003, admin: person1003Admin },
   "1004": { maintainer: person1004, admin: person1004Admin },
+  "1005": { maintainer: person1005, admin: person1005 },
+  "1006": { maintainer: person1006, admin: person1006 },
   "1007": { maintainer: person1007, admin: person1007Admin },
+  "1008": { maintainer: person1008, admin: person1008 },
+  "1009": { maintainer: person1009, admin: person1009 },
 };
 
 const personOf = (viewer: ViewerKind, id: string): PersonOpened | undefined =>

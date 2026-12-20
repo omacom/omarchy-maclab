@@ -14,6 +14,7 @@ export async function render(element: ReactElement) {
   await act(async () => root.render(element));
   return {
     container,
+    rerender: (next: ReactElement) => act(async () => root.render(next)),
     unmount: () => {
       act(() => root.unmount());
       container.remove();

@@ -29,6 +29,8 @@ type Step =
 export function useTwice() {
   const router = useRouter();
   const [step, setStep] = useState<Step>({ at: "idle" });
+  // The control the person asked from, focused again if they leave it as it is.
+  const from = useRef<HTMLElement | null>(null);
 
   const settle = (reply: Reply, send: Send) => {
     if (!reply.ok) setStep({ at: "refused", sentence: reply.sentence });
@@ -40,6 +42,7 @@ export function useTwice() {
   };
 
   const ask = async (send: Send, sentence?: string) => {
+    from.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (sentence) {
       setStep({ at: "armed", sentence, warnings: [], send });
       return;
@@ -55,7 +58,19 @@ export function useTwice() {
     settle(await send(true), send);
   };
 
-  return { step, ask, confirm, reset: () => setStep({ at: "idle" }) };
+  const back = useRef(false);
+  useEffect(() => {
+    if (back.current && step.at === "idle") from.current?.focus();
+    back.current = false;
+  }, [step.at]);
+  // Left as it is: the focus goes back where it was, unless the person has
+  // moved on to another control, whose change dropped the question.
+  const reset = (moved = false) => {
+    back.current = !moved;
+    setStep({ at: "idle" });
+  };
+
+  return { step, ask, confirm, reset };
 }
 
 // The second asking and what came of it: the sentence as the button that
@@ -67,8 +82,8 @@ export function Twice({ twice, children }: { twice: ReturnType<typeof useTwice>;
     if (step.at === "armed") armed.current?.focus();
   }, [step.at]);
 
-  if (step.at === "armed") {
-    return (
+  const asking =
+    step.at === "armed" ? (
       <div className="grid justify-items-start gap-2 rounded-md border border-rule-warning bg-panel-warning p-3">
         <p className="text-caption text-ink-secondary">Nothing has changed yet.</p>
         {step.warnings.map((w) => (
@@ -79,15 +94,17 @@ export function Twice({ twice, children }: { twice: ReturnType<typeof useTwice>;
         <Button ref={armed} variant="destructive" className="h-auto min-h-8 py-1 whitespace-normal text-left" onClick={confirm}>
           {step.sentence}
         </Button>
-        <button type="button" className="text-caption text-link hover:text-link-hover" onClick={reset}>
+        <button type="button" className="text-caption text-link hover:text-link-hover" onClick={() => reset()}>
           Leave it as it is
         </button>
       </div>
-    );
-  }
+    ) : null;
   return (
     <div className="grid justify-items-start gap-1">
-      {children}
+      {asking}
+      <div hidden={!!asking} className="contents">
+        {children}
+      </div>
       {step.at === "refused" && (
         <p role="alert" className="text-caption text-destructive">
           {step.sentence}
@@ -130,6 +147,7 @@ export function Ask({
         onSubmit={(e) => {
           e.preventDefault();
           const said = value.trim();
+          if (field?.required && !said) return;
           void twice.ask((confirm) => send(confirm, said), said && valued ? valued.replaceAll("{value}", said) : sentence);
         }}
       >

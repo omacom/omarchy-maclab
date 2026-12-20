@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { BootView } from "@/components/boot/boot-view";
 import { LabPage, Unanswered } from "@/components/lab-page";
+import { Refresh } from "@/components/refresh";
 import { fixtureViewer, forPage } from "@/lib/fixture-labd";
 import { bootIt, crashIt } from "./actions";
 import { load } from "./data";
@@ -25,5 +26,10 @@ export default async function BootPage({ searchParams }: PageProps<"/boot">) {
       </LabPage>
     );
   }
-  return <BootView data={shown.data} boot={bootIt} crash={crashIt} />;
+  return (
+    <>
+      <Refresh />
+      <BootView data={shown.data} boot={bootIt} crash={crashIt} />
+    </>
+  );
 }

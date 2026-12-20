@@ -6,9 +6,11 @@
 import { answer, type Called, type FixtureState, fixtureState, fixtureViewer, type ViewerKind } from "@/lib/fixture-labd";
 import type { CandidatePage } from "@/lib/shapes";
 import rc3 from "@/test/fixtures/candidates/candidate-aurora-7.2-rc3.json";
+import rc1 from "@/test/fixtures/candidates/candidate-aurora-7.3-rc1.json";
+import mesa from "@/test/fixtures/candidates/candidate-mesa-25.3-test.json";
 import { anyone } from "../data";
 
-const sets: Record<string, CandidatePage> = { "aurora-7.2-rc3": rc3 };
+const sets: Record<string, CandidatePage> = { "aurora-7.2-rc3": rc3, "aurora-7.3-rc1": rc1, "mesa-25.3-test": mesa };
 
 export async function load({
   viewer = fixtureViewer(),

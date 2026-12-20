@@ -1,0 +1,35 @@
+{
+  "account_id": 1005,
+  "handle": "mina",
+  "kind": "External volunteer",
+  "you": false,
+  "twin": false,
+  "macs": [],
+  "leases": [],
+  "signed_in": 0,
+  "counted": false,
+  "leave_no_mac": true,
+  "last_seen": "2026-12-17 11:30 UTC",
+  "lend": true,
+  "blocked_at": "",
+  "blocked_by": "",
+  "blocked_reason": "",
+  "may_block": true,
+  "block_sentence": "Block now: leave to lend taken back",
+  "leaves_team": "",
+  "tokens": [],
+  "macs_signed_in": [],
+  "end_all": "",
+  "forget": "Forget now: this account's records erased",
+  "forget_why": "",
+  "record": [
+    {
+      "when": "2026-12-17 11:00 UTC",
+      "line": "@hedy gave @mina an Invite"
+    }
+  ],
+  "lease_record": [],
+  "lends": 0,
+  "cap": 2,
+  "join_command": ""
+}

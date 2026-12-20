@@ -142,6 +142,35 @@ describe("each write asks twice and shows labd's refusal", () => {
     expect(refusals.promote).toContain("needs their own Lease on m2-max");
   });
 
+  test("Promotion keeps the Lease rule: under the person's own Lease; Admin also on a free Mac; under another's, nobody", async () => {
+    const asks = async (viewer: ViewerKind, mac: string) => promote(viewer, "2026.12.1", mac, false, "");
+    expect(await asks("maintainer", "m2-max")).toMatchObject({ ok: true });
+    expect(await asks("maintainer", "m4-max")).toEqual({
+      ok: false,
+      status: 403,
+      sentence: "@ada needs their own Lease on m4-max for a Promotion: `lab lease m4-max`",
+    });
+    expect(await asks("admin", "m4-max")).toMatchObject({ ok: true });
+    expect(await asks("admin", "m2-max")).toMatchObject({ ok: false, status: 409, sentence: /^m2-max is leased by @ada/ });
+    expect(await asks("maintainer", "m1-pro")).toMatchObject({ ok: false, status: 409, sentence: /^m1-pro is leased by @grace/ });
+  });
+
+  test("the M team records the first verdict only; changing, revoking and recording again are a Maintainer's", async () => {
+    const asks = (viewer: ViewerKind, release: string, s: Verdict) => verdict(viewer, release, s, "why", false, "");
+    expect(await asks("m-team", "2026.12.0-rc2", "not_qualified")).toMatchObject({ ok: true });
+    expect(await asks("m-team", "2026.12.0-rc2", "qualified")).toMatchObject({ ok: false, status: 409, sentence: /no passed Installed run/ });
+    expect(await asks("m-team", "2026.12.1", "not_qualified")).toEqual({
+      ok: false,
+      status: 403,
+      sentence: "Release 2026.12.1 already has a verdict (qualified, by @grace): only a Maintainer changes it, revokes it or records one again",
+    });
+    expect(await asks("m-team", "2026.12.1", "revoked")).toMatchObject({ ok: false, sentence: "only a Maintainer revokes a verdict" });
+    expect(await asks("m-team", "2026.11.3", "qualified")).toMatchObject({ ok: false, status: 403, sentence: /records one again$/ });
+    expect(await asks("maintainer", "2026.12.1", "revoked")).toMatchObject({ ok: true });
+    expect(await asks("maintainer", "2026.11.3", "revoked")).toMatchObject({ ok: false, sentence: "Release 2026.11.3's verdict is already revoked" });
+    expect(await asks("maintainer", "2026.12.0-rc2", "revoked")).toMatchObject({ ok: false, sentence: "Release 2026.12.0-rc2 has no verdict to revoke" });
+  });
+
   test("the writes go to labd's routes, the Promotion with the Mac's passed Installed run", async () => {
     expect(contract).toContain("\n  /api/installed/{release}/verdict:\n    post:");
     expect(contract).toContain("\n  /api/installed/{release}/promote:\n    post:");

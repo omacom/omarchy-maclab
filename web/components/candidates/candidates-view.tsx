@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { LabPage, Quiet, t, Tag } from "@/components/lab-page";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import type { CandidatePage, CandidatesPage, FindingView, MatrixView, RunView } from "@/lib/shapes";
+import type { BuildView, CandidatePage, CandidatesPage, FindingView, MatrixView, RunView } from "@/lib/shapes";
 import { cn } from "@/lib/utils";
 
 const link = "text-link hover:text-link-hover";
@@ -183,6 +183,7 @@ function Matrix({ m }: { m: MatrixView }) {
                   {g.Row.Name}
                 </Link>
                 <div className="text-caption text-muted-foreground">{g.Row.Meta}</div>
+                {g.Row.Build && <div className="text-caption text-muted-foreground">{g.Row.Build}</div>}
               </th>
               {(g.Row.Cells ?? []).map((c) => (
                 <td
@@ -211,6 +212,50 @@ function Matrix({ m }: { m: MatrixView }) {
   );
 }
 
+// A run's build as labd's pages say it: the image release, the build, its
+// set page, runtime, the set matched by its omarchy package, and the rest.
+function BuildSummary({ b }: { b: BuildView | null }) {
+  if (!b) return <Quiet>–</Quiet>;
+  const parts: ReactNode[] = [];
+  if (b.Release) parts.push(<span title="The image release this Mac was installed from">image {b.Release}</span>);
+  parts.push(
+    <Link href={b.Href} title={b.Words} className={link}>
+      {b.Label}
+    </Link>,
+  );
+  if (b.SetPage)
+    parts.push(
+      <Link href={b.SetPage} className={link}>
+        set page
+      </Link>,
+    );
+  if (b.Runtime) parts.push(`runtime ${b.Runtime}`);
+  if (b.MatchedSet)
+    parts.push(
+      <span title="matched by its omarchy package">
+        set{" "}
+        {b.SetHref ? (
+          <Link href={b.SetHref} className={link}>
+            {b.MatchedSet}
+          </Link>
+        ) : (
+          b.MatchedSet
+        )}
+      </span>,
+    );
+  for (const extra of b.Extras ?? []) parts.push(extra);
+  return (
+    <span>
+      {parts.map((part, i) => (
+        <span key={i}>
+          {i > 0 && " · "}
+          {part}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function Runs({ runs }: { runs: RunView[] }) {
   if (!runs.length) return <p className="text-muted-foreground">No run yet.</p>;
   return (
@@ -236,13 +281,7 @@ function Runs({ runs }: { runs: RunView[] }) {
               </td>
               <td className={t.cell}>{r.Label}</td>
               <td className={t.cell}>
-                {r.Build ? (
-                  <Link href={r.Build.Href} title={r.Build.Words} className={link}>
-                    {r.Build.Label}
-                  </Link>
-                ) : (
-                  <Quiet>–</Quiet>
-                )}
+                <BuildSummary b={r.Build} />
               </td>
               <td className={cn(t.cell, "font-mono text-id text-muted-foreground")}>{r.Kernel}</td>
               <td className={cn(t.cell, "whitespace-nowrap")}>
@@ -315,7 +354,8 @@ export function CandidateView({ page: p }: { page: CandidatePage }) {
               ))}
             </ul>
             <p className="text-caption text-muted-foreground">
-              Solid once {p.Legend.Agreement} machines agree or a Verified run confirms.
+              <span className="font-mono">{p.Legend.Works}</span> outlined: unconfirmed. Solid once {p.Legend.Agreement} machines
+              agree or a Verified run confirms. A square&apos;s details are its title, and are read out with it.
             </p>
           </>
         ) : (

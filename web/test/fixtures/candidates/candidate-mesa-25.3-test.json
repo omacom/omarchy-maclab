@@ -1,0 +1,171 @@
+{
+  "Name": "mesa-25.3-test",
+  "Runs": "2 runs",
+  "VerifiedRuns": "1 Verified run",
+  "Verdict": "ready",
+  "Words": "Passing: Verified runs on 1 model, nothing failing",
+  "Lab": "",
+  "Failures": [],
+  "Partials": [],
+  "Tested": true,
+  "Matrix": {
+    "Grouped": false,
+    "Features": [
+      {
+        "ID": "gpu",
+        "Name": "GPU",
+        "Layer": "kernel",
+        "LayerWords": "kernel",
+        "Href": "/features/gpu"
+      },
+      {
+        "ID": "suspend",
+        "Name": "Suspend",
+        "Layer": "kernel",
+        "LayerWords": "kernel",
+        "Href": "/features/suspend"
+      },
+      {
+        "ID": "wifi",
+        "Name": "Wi-Fi",
+        "Layer": "firmware",
+        "LayerWords": "firmware",
+        "Href": "/features/wifi"
+      }
+    ],
+    "Groups": [
+      {
+        "Row": {
+          "Summary": false,
+          "History": false,
+          "Board": "j413",
+          "Stack": "omarchy",
+          "Version": "4.0.2",
+          "BuildID": "omarchy-4.0.1-20261130",
+          "Href": "/models/j413",
+          "Name": "MacBook Air (M2, 2022)",
+          "Meta": "M2 \u00b7 omarchy 4.0.1",
+          "Build": "4.0.1 \u00b7 2026-11-30",
+          "ToggleID": "",
+          "Builds": 0,
+          "Cells": [
+            {
+              "Class": "cell cell-works",
+              "Title": "works",
+              "Feature": "gpu",
+              "State": "works",
+              "Verified": "1",
+              "Kernels": "",
+              "TestedAt": "",
+              "Link": "",
+              "Glyph": "\u2713",
+              "Tip": null
+            },
+            {
+              "Class": "cell cell-works",
+              "Title": "works",
+              "Feature": "suspend",
+              "State": "works",
+              "Verified": "1",
+              "Kernels": "",
+              "TestedAt": "",
+              "Link": "",
+              "Glyph": "\u2713",
+              "Tip": null
+            },
+            {
+              "Class": "cell cell-works",
+              "Title": "works",
+              "Feature": "wifi",
+              "State": "works",
+              "Verified": "1",
+              "Kernels": "",
+              "TestedAt": "",
+              "Link": "",
+              "Glyph": "\u2713",
+              "Tip": null
+            }
+          ]
+        },
+        "HistoryID": "",
+        "Builds": []
+      }
+    ]
+  },
+  "Legend": {
+    "States": [
+      {
+        "State": "works",
+        "Glyph": "\u2713",
+        "Words": "works"
+      },
+      {
+        "State": "partial",
+        "Glyph": "~",
+        "Words": "partial"
+      },
+      {
+        "State": "regression",
+        "Glyph": "\u2717",
+        "Words": "regression"
+      },
+      {
+        "State": "fails",
+        "Glyph": "!",
+        "Words": "doesn't work"
+      },
+      {
+        "State": "missing",
+        "Glyph": "\u00b7",
+        "Words": "expected missing"
+      },
+      {
+        "State": "unknown",
+        "Glyph": "?",
+        "Words": "unknown hardware"
+      },
+      {
+        "State": "not-tested",
+        "Glyph": " ",
+        "Words": "not tested"
+      }
+    ],
+    "Works": "\u2713",
+    "Agreement": 2
+  },
+  "Reports": [
+    {
+      "PublicID": "r4b2a1f",
+      "Uploaded": "2026-12-11 08:02 UTC",
+      "Href": "/reports/r4b2a1f",
+      "Model": "MacBook Air (M2, 2022)",
+      "Label": "omarchy 4.0.1",
+      "Kernel": "7.1.4-aurora2",
+      "BuildID": "omarchy-4.0.2-20261218",
+      "Build": {
+        "Label": "4.0.1 \u00b7 2026-11-30",
+        "Words": "omarchy 4.0.1 built 2026-11-30",
+        "Href": "/reports?build=omarchy+4.0.2",
+        "MatchedSet": "",
+        "SetHref": "",
+        "SetPage": "",
+        "Runtime": "omarchy-4.0.2-20261218",
+        "Release": "",
+        "Extras": []
+      },
+      "Counts": {
+        "Pass": 220,
+        "Fail": 0,
+        "Gap": 2,
+        "Skip": 9
+      },
+      "Verified": true,
+      "Mac": {
+        "handle": "grace",
+        "state": "validated",
+        "words": "validated"
+      }
+    }
+  ],
+  "Matched": []
+}
