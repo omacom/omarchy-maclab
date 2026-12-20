@@ -1206,7 +1206,7 @@ exec /bin/mv "$@"
 	if !strings.Contains(out, "reports.db could not be put in place") || !strings.Contains(out, mark+" is back and answers") {
 		t.Errorf("no word of the rename or the way back:\n%s", out)
 	}
-	order(t, m.calls(), "ops POST /agents/line Deploy of "+old+" on the mini failed its check", "as-lab rm -f "+m.path("var/lab/data/reports.db.restored"))
+	order(t, m.calls(), "ops POST /agents/line Deploy of "+old+" on the mini stopped part-way", "as-lab rm -f "+m.path("var/lab/data/reports.db.restored"))
 }
 
 // Another Deploy that ends while this one downloads changes what runs: the
