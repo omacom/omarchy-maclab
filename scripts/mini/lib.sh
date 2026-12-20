@@ -125,6 +125,10 @@ WEB_NEXT_LABEL="org.omarchy-mac.lab.web-next"
 WEB_DATA="$LAB_WEB/data"
 WEB_SECRETS="$LAB_WEB/secrets"
 WEB_STORE="$WEB_DATA/auth.db"
+# The web's jobs a Deploy started, one a line, root's: a Deploy writes each
+# it installs and takes out each it unloads. The undo of the set-up, which
+# removes /var/lab-web, takes it with it.
+WEB_STARTED="$LAB_WEB/started"
 # What setup --web makes in the web's secrets, each the web's account's
 # alone: the Ed25519 key it signs its Web passes with (PKCS #8, PEM) and
 # the public half (SPKI, PEM), and its own secret, which signs its cookies.
@@ -1084,14 +1088,16 @@ web_jobs() {
 }
 
 # web_started BUILD: the web's jobs BUILD carries that a Deploy started:
-# those whose LaunchDaemon file it installed. A mini set up for the web
-# after the Deploy of its build has none until the Deploy of a newer one:
-# till then the Dead-man switch and a Deploy of the running build ask after
-# nothing of the web, as before the set-up.
+# those it wrote in WEB_STARTED, or whose LaunchDaemon file is installed (a
+# Deploy before the record installed it). A mini set up for the web after
+# the Deploy of its build has none until the Deploy of a newer one: till
+# then the Dead-man switch and a Deploy of the running build ask after
+# nothing of the web, as before the set-up. Once one is started, a
+# LaunchDaemon file removed by hand does not take it out of their watch.
 web_started() {
   local label
   for label in $(web_jobs "$1"); do
-    [[ ! -f $LAUNCHD_DIR/$label.plist ]] || echo "$label"
+    if [[ -f $LAUNCHD_DIR/$label.plist ]] || grep -qxF "$label" "$WEB_STARTED" 2>/dev/null; then echo "$label"; fi
   done
 }
 

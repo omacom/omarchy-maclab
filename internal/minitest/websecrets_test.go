@@ -404,11 +404,9 @@ func publicPEM(t *testing.T, pub ed25519.PublicKey) string {
 }
 
 // labd's key file may hold two keys, for a change of key: one that holds
-// the web's, in either place, is kept as it is. One labd would refuse (a
-// third block, something after a key) is given the web's key, and the check
-// fails it meanwhile. One labd takes, a key split over lines by hand, is
-// not written over: the set-up fails, saying why, as it does for a public
-// half that is not the key's or one labd would not read.
+// the web's, in either place, is kept as it is. One that holds anything
+// else is not written over: the set-up fails, saying why, as it does for a
+// public half that is not the key's or one labd would not read.
 func TestTheSetUpForTheWebKeepsASecondKeyAndReadsKeysAsLabdDoes(t *testing.T) {
 	m, _ := webMini(t)
 	k := newKey(t)
@@ -435,34 +433,36 @@ func TestTheSetUpForTheWebKeepsASecondKeyAndReadsKeysAsLabdDoes(t *testing.T) {
 		}
 	}
 
-	for name, text := range map[string]string{
-		"three keys":         publicPEM(t, web) + publicPEM(t, next) + publicPEM(t, next),
-		"after a key":        publicPEM(t, web) + "junk\n",
-		"another block type": strings.ReplaceAll(publicPEM(t, web), "PUBLIC KEY", "RSA PUBLIC KEY"),
-	} {
-		write(t, labdFile, text, 0o600)
-		if out := m.ok("setup", "--web"); !strings.Contains(out, "give labd the web's public key") {
-			t.Errorf("%s: labd's file was left as it was:\n%s", name, out)
-		}
-		if keys := labdKeys(t, m); len(keys) != 1 || !keys[0].Equal(web) {
-			t.Errorf("%s: labd's file does not hold the web's key alone", name)
-		}
-	}
-
-	// A key split over lines by hand is one labd takes: the set-up does not
-	// write over it, and says why.
+	// A file that holds anything else is never written over: labd may take
+	// a key in it (Go's PEM reads a key split over lines, and a BEGIN line
+	// with spaces after it).
 	one := strings.Split(publicPEM(t, web), "\n")
 	for name, text := range map[string]string{
+		"three keys":            publicPEM(t, web) + publicPEM(t, next) + publicPEM(t, next),
+		"after a key":           publicPEM(t, web) + "junk\n",
+		"another block type":    strings.ReplaceAll(publicPEM(t, web), "PUBLIC KEY", "RSA PUBLIC KEY"),
 		"a key cut in two":      strings.Replace(publicPEM(t, web), "\n", "\n\n", 2),
 		"a key wrapped by hand": one[0] + "\n" + one[1][:30] + "\n" + one[1][30:] + "\n" + one[2] + "\n" + publicPEM(t, next),
+		"spaces after BEGIN":    one[0] + "  \n" + one[1][:30] + "\n" + one[1][30:] + "\n" + one[2] + "\n" + publicPEM(t, next),
 	} {
 		write(t, labdFile, text, 0o600)
-		if out := m.refused("setup", "--web"); !strings.Contains(out, "holds a key split over lines: labd takes it") {
+		if out := m.refused("setup", "--web"); !strings.Contains(out, "Nothing was written over") {
 			t.Errorf("%s: not refused with its reason:\n%s", name, out)
 		}
 		if read(t, labdFile) != text {
 			t.Errorf("%s: labd's file was written over", name)
 		}
+	}
+
+	// One labd takes as it is, read-only, keeps both keys, given back to
+	// lab alone as the set-up writes it.
+	write(t, labdFile, publicPEM(t, next)+publicPEM(t, web), 0o400)
+	m.ok("setup", "--web")
+	if keys := labdKeys(t, m); len(keys) != 2 || !keys[0].Equal(next) || !keys[1].Equal(web) {
+		t.Error("a read-only file with two keys lost one")
+	}
+	if info, err := os.Stat(labdFile); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("labd's file is %v, %v", info, err)
 	}
 	write(t, labdFile, publicPEM(t, web), 0o600)
 
@@ -605,5 +605,14 @@ func TestTheSetUpForTheWebLeavesTheDeadManSwitchAndTheRunningDeployAsTheyWere(t 
 	os.Remove(m.path("var/lab-web/web/web.sock"))
 	if out := m.refused("dead-man"); len(o.pinged()) != 4 || !strings.Contains(out, "the web's web did not answer") {
 		t.Errorf("a stopped web once started: pinged %v\n%s", o.pinged(), out)
+	}
+	// Its LaunchDaemon file removed by hand while it is down does not take
+	// it out of the watch: the switch and the check still ask after it.
+	os.Remove(m.path("Library/LaunchDaemons/" + webLabel + ".plist"))
+	if out := m.refused("dead-man"); len(o.pinged()) != 4 || !strings.Contains(out, "the web's web did not answer") {
+		t.Errorf("a web started once, its file removed: pinged %v\n%s", o.pinged(), out)
+	}
+	if out := m.refused("check", "services"); !strings.Contains(out, "FAIL  "+webLabel) {
+		t.Errorf("the check takes a web started once, its file removed:\n%s", out)
 	}
 }

@@ -481,16 +481,6 @@ make_pass_key() {
 # pem_hex PEM: the bytes of PEM's one block, in hex.
 pem_hex() { printf '%s\n' "$1" | awk 'NF && !/^-----/' | tr -d '\r\n' | base64 -d 2>/dev/null | od -An -v -tx1 | tr -d ' \n'; }
 
-# pem_joined PEM: PEM with the lines between each BEGIN and its END joined
-# into one, as labd reads a block whatever its lines.
-pem_joined() {
-  printf '%s\n' "$1" | tr -d '\r' | awk '
-    /^-----BEGIN / { print; body = ""; inside = 1; next }
-    /^-----END / && inside { print body; print; inside = 0; next }
-    inside { gsub(/[ \t]/, ""); body = body $0; next }
-    { print }'
-}
-
 # pass_pair_ok KEY PUB: the web's key (PKCS #8) and its public half (SPKI)
 # are one pair. Neither form tells the other, and no program here does
 # Ed25519 but ssh-keygen: the two are put back into OpenSSH's own form, in a
@@ -524,6 +514,13 @@ pass_pair_ok() {
 # give_labd_key: labd's key file holds the web's public half alone.
 give_labd_key() { web_read "$WEB_PASS_PUB" | lab_file "$LABD_WEB_KEYS"; }
 
+# give_labd_keys KEYS: labd's key file holds KEYS (spki_keys' lines) again,
+# each a block of its own.
+give_labd_keys() {
+  local k
+  for k in $1; do printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$k"; done | lab_file "$LABD_WEB_KEYS"
+}
+
 # make_auth_secret: 32 random bytes, in base64.
 make_auth_secret() {
   local s
@@ -534,7 +531,7 @@ make_auth_secret() {
 }
 
 web_secrets() {
-  local f mine="" labd=""
+  local f mine="" labd="" text=""
   if [[ ! -e $WEB_PASS_KEY && ! -L $WEB_PASS_KEY ]]; then
     change "make the web's key for its Web passes, $WEB_PASS_KEY, and its public half, $WEB_PASS_PUB" make_pass_key
   elif [[ ! -e $WEB_PASS_PUB && ! -L $WEB_PASS_PUB ]]; then
@@ -563,22 +560,24 @@ web_secrets() {
     fail "$WEB_AUTH_SECRET is not a secret as the set-up makes it. Remove it and run this again: a new one is made, and everyone signs in to the web again"
   fi
   # labd's key file is the lab account's alone and holds the web's key; a
-  # second key beside it, for a change of key, is kept. One labd refuses
-  # (a third key, something that is no key) is given the web's key. One
-  # labd takes and the set-up does not read, a key split over lines by
-  # hand, is the owner's to put right: it is not written over, since a key
-  # labd takes now would go with it.
-  if [[ -f $LABD_WEB_KEYS && ! -L $LABD_WEB_KEYS && "$(looks "$LABD_WEB_KEYS")" == "-rw------- $LAB_OWNER:"* ]]; then
-    labd="$(as_lab /bin/cat "$LABD_WEB_KEYS" 2>/dev/null)" || fail "$LABD_WEB_KEYS could not be read as $LAB_OWNER: nothing was written over"
-    if [[ -z "$(spki_keys "$labd")" && -n "$(spki_keys "$(pem_joined "$labd")")" ]]; then
-      fail "$LABD_WEB_KEYS holds a key split over lines: labd takes it, and the set-up reads only a key on one line, as it writes them. Nothing was written over: put each key on one line between its BEGIN and END lines, or remove the file, and run this again"
+  # second key beside it, for a change of key, is kept. A file that holds
+  # anything else (a key split over lines by hand, a third key, something
+  # that is no key) is never written over: labd may take a key in it that
+  # would go with it. It is the owner's to put right, or to remove.
+  if [[ -e $LABD_WEB_KEYS || -L $LABD_WEB_KEYS ]]; then
+    [[ -f $LABD_WEB_KEYS && ! -L $LABD_WEB_KEYS ]] || fail "$LABD_WEB_KEYS is $(looks "$LABD_WEB_KEYS"), not a file. Nothing was written over: remove it and run this again"
+    text="$(as_lab /bin/cat "$LABD_WEB_KEYS" 2>/dev/null)" || fail "$LABD_WEB_KEYS could not be read as $LAB_OWNER. Nothing was written over: give it to $LAB_OWNER, or remove it, and run this again"
+    if [[ -n ${text//[[:space:]]/} ]]; then
+      labd="$(spki_keys "$text")"
+      [[ -n $labd ]] || fail "$LABD_WEB_KEYS is not one or two Ed25519 public keys as the set-up writes them, each a PEM block with its key on one line: labd may take a key in it. Nothing was written over: put it so, or remove the file, and run this again"
     fi
-    labd=$'\n'"$(spki_keys "$labd")"$'\n'
   fi
   if [[ -z $mine ]]; then
     change "give labd the web's public key, in $LABD_WEB_KEYS" true
-  elif [[ $labd != *$'\n'"$mine"$'\n'* ]]; then
+  elif [[ $'\n'$labd$'\n' != *$'\n'"$mine"$'\n'* ]]; then
     change "give labd the web's public key, in $LABD_WEB_KEYS: labd reads the file again by itself" give_labd_key
+  elif [[ "$(looks "$LABD_WEB_KEYS")" != "-rw------- $LAB_OWNER:"* ]]; then
+    change "give $LABD_WEB_KEYS, with the keys in it, back to $LAB_OWNER alone" give_labd_keys "$labd"
   fi
 }
 

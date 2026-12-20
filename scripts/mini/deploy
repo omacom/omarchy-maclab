@@ -324,14 +324,33 @@ stop_web() {
 # unload_web LABEL WHY: that job of the web is stopped and its file removed.
 # One that does not stop keeps its file.
 unload_web() {
-  web_known "$1" || return 0
+  web_known "$1" || { web_record "$1" 0; return 0; }
   if ! stopped "$1"; then
     say "$1 did not stop (20 s): it stays installed"
     web_stuck+=" $1"
     return 0
   fi
   rm -f "$LAUNCHD_DIR/$1.plist"
+  web_record "$1" 0
   say "unloaded $1: $2"
+}
+
+# web_record LABEL STARTED: LABEL is written in WEB_STARTED (1), or taken
+# out of it (0). Nothing is written on a mini with no /var/lab-web.
+web_record() {
+  local rest
+  [[ -d $LAB_WEB && ! -L $LAB_WEB ]] || return 0
+  rest="$(grep -vxF "$1" "$WEB_STARTED" 2>/dev/null || true)"
+  if (( $2 )); then rest="${rest:+$rest$'\n'}$1"; fi
+  if [[ -z $rest ]]; then
+    rm -f "$WEB_STARTED"
+    return 0
+  fi
+  rm -f "$WEB_STARTED.new"
+  if ! { printf '%s\n' "$rest" > "$WEB_STARTED.new" && chown "$ROOT_OWNER:$ROOT_GROUP" "$WEB_STARTED.new" &&
+    chmod 0644 "$WEB_STARTED.new" && mv -f "$WEB_STARTED.new" "$WEB_STARTED"; }; then
+    say "could not write $WEB_STARTED"
+  fi
 }
 
 # web_follows TAG: the web's jobs are those the build of TAG carries, each
@@ -357,6 +376,7 @@ web_follows() {
       say "could not install $file"
       continue
     fi
+    web_record "$label" 1
     launchctl enable "system/$label" || true
     if launchctl bootstrap system "$file" && loaded "$label"; then
       say "started $label from the build of $1"
