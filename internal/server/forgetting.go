@@ -377,9 +377,17 @@ func (s *Server) forgetHeld(by Person, k knownPerson, f forgetting) error {
 	if err := s.reports.Forget(f.id, f.handles...); err != nil {
 		return fmt.Errorf("reports.db: %w", err)
 	}
+	// The Join commands the forgetting deletes, a Volunteer's own and another
+	// Volunteer's whose lend replaces this person's Mac sign-in: no approval
+	// runs while s.forgetting is held, so these are all of them.
+	lendTokens, err := s.store.lendTokensOf(f.id)
+	if err != nil {
+		return fmt.Errorf("labd.db: %w", err)
+	}
 	if err := s.store.forget(f); err != nil {
 		return fmt.Errorf("labd.db: %w", err)
 	}
+	s.lendTokensGone(lendTokens)
 	// A request opened while the forgetting swept, under a session of a
 	// sign-in made meanwhile, which counts no more.
 	s.conns.end(accountConnKey(f.id))
@@ -572,6 +580,25 @@ var unscrubbed = map[string]bool{"exec_record": true, "web_cuts": true, "web_ses
 // table but the Exec record and the web's cut list, in one transaction.
 // Whether they are Blocked is read inside it: a Block that landed since the
 // person was read holds.
+// lendTokensOf are the token hashes of the Join commands a forgetting of
+// the account deletes (forget).
+func (st *store) lendTokensOf(accountID int64) (hashes []string, err error) {
+	rows, err := st.db.Query(`SELECT token_hash FROM tokens WHERE token_hash IN (SELECT token_hash FROM join_commands WHERE volunteer_id = ?1)
+		OR token_hash IN (SELECT token_hash FROM lend_grants WHERE account_id = ?1 OR was_account_id = ?1)`, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var h string
+		if err := rows.Scan(&h); err != nil {
+			return nil, err
+		}
+		hashes = append(hashes, h)
+	}
+	return hashes, rows.Err()
+}
+
 func (st *store) forget(f forgetting) error {
 	tx, err := st.db.Begin()
 	if err != nil {

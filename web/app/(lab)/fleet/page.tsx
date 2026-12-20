@@ -1,0 +1,97 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { LatencyChart, TimelineChart } from "@/components/fleet/charts";
+import { Updated } from "@/components/fleet/elapsed";
+import { FleetFilters } from "@/components/fleet/filters";
+import { FleetTable } from "@/components/fleet/fleet-table";
+import { Inspector } from "@/components/fleet/inspector";
+import { LiveRefresh } from "@/components/live-refresh";
+import { NotAnswered, SignInFirst } from "@/components/refused";
+import { type Listed, narrow, query, readView, stateChoices } from "@/lib/fleet/list";
+import { type FleetMac, inspect, load } from "./data";
+
+export const metadata: Metadata = { title: "Fleet · Omarchy Mac Lab" };
+
+const listed = (m: FleetMac): Listed => ({
+  name: m.row.name,
+  state: m.row.state,
+  stateClass: m.row.state_class,
+  chip: m.chip,
+  kernel: m.kernel,
+  holder: m.row.holder,
+  mine: m.row.mine,
+});
+
+// Fleet: every Mac labd shows the viewer, its state, who holds its Lease
+// until when and what it runs; a Mac's job in the side panel; and for those
+// labd shows them to, boot latency and the fleet timeline.
+export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
+  const view = readView(await searchParams);
+  const answer = await load();
+  if (answer.kind === "not-found") notFound();
+  if (answer.kind === "sign-in") return <SignInFirst />;
+  const data = answer.kind === "ok" ? answer.data : null;
+  const all = data?.macs ?? [];
+  const shown = narrow(all, listed, view);
+  const team = all.some((m) => !m.card);
+  const selected = all.find((m) => m.row.name === view.mac);
+  const inspected = selected ? await inspect(selected.row.name, selected.job?.id) : null;
+
+  return (
+    <main className="mx-auto grid max-w-7xl gap-6 px-(--shell-gutter) pt-(--page-top) pb-16">
+      <LiveRefresh kinds={["device", "job"]} />
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <h1 className="text-page-title">Fleet</h1>
+          <span className="text-ink-secondary" aria-live="polite">
+            {shown.length === all.length ? `${all.length} ${all.length === 1 ? "Mac" : "Macs"}` : `${shown.length} of ${all.length} Macs`}
+          </span>
+        </div>
+        {data && all.length > 0 ? <FleetFilters key={query(view)} view={view} states={stateChoices(all.map(listed))} leased={team} /> : null}
+      </div>
+
+      {answer.kind === "error" ? <NotAnswered sentence={answer.sentence} /> : null}
+
+      {data?.needsHands.length ? (
+        <div role="note" aria-label="Macs waiting for a person" className="lab-panel grid gap-1 [--panel-bg:var(--panel-warning)]">
+          {data.needsHands.map((h) => (
+            <p key={h.name} className="text-ink-body">
+              <Link href={`/macs/${encodeURIComponent(h.name)}`} className="font-mono text-id text-link hover:text-link-hover">
+                {h.name}
+              </Link>{" "}
+              needs hands: {h.why}
+            </p>
+          ))}
+        </div>
+      ) : null}
+
+      {data ? (
+        all.length === 0 ? (
+          <p className="text-muted-foreground">{data.empty}</p>
+        ) : (
+          <div className={inspected ? "grid gap-6 lg:grid-cols-(--fleet-grid)" : "grid gap-6"}>
+            <div className="grid content-start gap-3">
+              {shown.length ? (
+                <FleetTable macs={shown} view={view} at={data.at} />
+              ) : (
+                <p className="text-muted-foreground">No Mac fits these filters.</p>
+              )}
+              <div className="text-caption text-muted-foreground">
+                <Updated key={data.at} at={data.at} />
+              </div>
+            </div>
+            {inspected ? <Inspector key={inspected.name} inspected={inspected} close={`/fleet${query({ ...view, mac: "" })}`} /> : null}
+          </div>
+        )
+      ) : null}
+
+      {data?.charts ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <LatencyChart latency={data.charts.latency} />
+          <TimelineChart timeline={data.charts.timeline} />
+        </div>
+      ) : null}
+    </main>
+  );
+}
