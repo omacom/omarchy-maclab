@@ -1,0 +1,14 @@
+{
+  "read": {
+    "status": 200,
+    "body": {
+      "mac": "vol-air",
+      "account": "grace",
+      "expires": "2026-12-20T08:14:00Z"
+    }
+  },
+  "approve": {
+    "status": 409,
+    "body": "@grace's role in the lab changed while the request was on the way, and what it sent was not done. Nothing was changed.\n"
+  }
+}
