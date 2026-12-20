@@ -7,7 +7,7 @@
 <h2>The Availability window</h2>
 <p>Nothing from the lab starts outside the window, the baseline included. A Mac lent with <code>lab lend</code> starts open at all hours, <code>always</code>. Set the weekly schedule on My Macs, or at the Mac, in the Mac's local time. First see what the Mac has:</p>
 <lab-code prompt="$">sudo lab-agent window show</lab-code>
-<p>To let the lab in only on weekday nights, take <code>always</code> away and add the hours you want. While <code>always</code> stays, a narrower window changes nothing.</p>
+<p>To let the lab in only on weekday nights, take <code>always</code> away, and any other window <code>show</code> lists that you do not want, then add the hours you want. While <code>always</code> stays, a narrower window changes nothing.</p>
 <lab-code prompt="$">sudo lab-agent window remove always</lab-code>
 <lab-code prompt="$">sudo lab-agent window add mon-fri 19:00-07:00</lab-code>
 <p>Run <code>window show</code> again to check. A window that crosses midnight belongs to the day it starts. <code>window remove</code> with the same words takes a window away again.</p>
@@ -21,7 +21,7 @@
 <p>These take effect at once on the Mac and work with the lab out of reach.</p>
 
 <h3>What the window does to jobs</h3>
-<p>The lab starts a job only inside the window, on AC power, and when the job's expected length fits in what is left of it. At the window's end, or on a Pause, <code>lab-agent</code> stops the job itself and the Mac returns to its Known-good kernel within a second or two; the job ends <code>incomplete</code>, and the lab queues it again for a later window unless it ran under someone's Lease. A Lease on the Mac ends with the window at the latest. Nothing wakes a sleeping Mac: a window it sleeps through is missed.</p>
+<p>The lab starts a job only inside the window, on AC power, and when the job's expected length fits in what is left of it. At the window's end, or on a Pause, <code>lab-agent</code> stops the job itself and the Mac returns to its Known-good kernel within a second or two; the job ends <code>incomplete</code>, and the lab queues it again for a later window, unless it ran under someone's Lease (the lab's own scheduled runs are queued at the Mac's next slot instead). A Lease on the Mac ends with the window at the latest. Nothing wakes a sleeping Mac: a window it sleeps through is missed.</p>
 <p>On My Macs the site only takes away, and undoes only what it took: <strong>Pause</strong> (until a time or Resume), <strong>Limit to Qualification</strong> (until "Remove limit") and <strong>Leave</strong>. An Admin may override a weekly window if required; the Mac's record names the Admin.</p>
 
 <h2>The Access level</h2>

@@ -18,7 +18,7 @@
   <li>Take <code>lab_lease</code> before a series of jobs that must not interleave with others', such as benchmarks. A Mac someone else leases is theirs until the Lease ends: wait, or use another Mac.</li>
   <li>A Mac in <code>needs_hands</code> is waiting for a person. Tell the user; do not retry.</li>
   <li>A tool never answers with a token. <code>lab_enroll</code>, <code>lab_macos_enroll</code> and <code>lab_builder_add</code> write the Join command, the macOS runner's line or the builder's token into a new file you name, and say only where it is.</li>
-  <li><code>lab_installed_verdict</code> and <code>lab_installed_promote</code> first answer with what the lab is about to do, warnings included, and do it only when called again with <code>confirm</code>. <code>confirm</code> on the first call goes on at once, as <code>--yes</code> does: use it only when the person has already said yes to exactly this. The verdict is a person's, never the agent's.</li>
+  <li><code>lab_installed_verdict</code> and <code>lab_installed_promote</code> without <code>confirm</code> answer only with what the lab is about to do, warnings included; called again with <code>confirm</code>, they do it. <code>confirm</code> on the first call goes on at once, as <code>--yes</code> does: use it only when the person has already said yes to exactly this. The verdict is a person's, never the agent's.</li>
   <li>The text of a <code>lab_exec</code> command is kept in the Exec record for 12 months: never put a secret in one.</li>
 </ul>
 <p>A tool's refusal is the lab's, word for word: a refusal for lack of a Lease says how to take one.</p>

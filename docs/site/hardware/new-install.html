@@ -23,7 +23,7 @@
     A Maintainer may then run <code>lab crashtest m1air</code> under their own Lease, which panics it on purpose to check it recovers by itself.</li>
   <li>Check its cable:
     <lab-code prompt="$">lab oob m1air</lab-code>
-    If it says the Mac is not sighted, find, at the back of the lab server, the port its cable is in. Then a Proving reset of that port places it: the Mac restarts, and it counts only if that Mac returns and every other Mac keeps its boot. A Maintainer runs it under their own Lease, or Admin on a free Mac; name the port you saw, <code>left</code>, <code>middle</code> or <code>right</code>:
+    If it says the Mac is not sighted, find, at the back of the lab server, the port its cable is in. Then a Proving reset of that port places it: the Mac restarts, and it counts only if that Mac returns and every other Lab-owned Mac keeps its boot. A Maintainer runs it under their own Lease, or Admin on a free Mac; name the port you saw, <code>left</code>, <code>middle</code> or <code>right</code>:
     <lab-code prompt="$">lab reset m1air --prove PORT</lab-code></li>
   <li>Sign the Mac in again for Verified runs: its Machine key is new. A Maintainer does it under their own Lease, or Admin on a free Mac:
     <lab-code prompt="$">lab sign-in m1air</lab-code></li>

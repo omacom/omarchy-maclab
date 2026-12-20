@@ -1,5 +1,5 @@
 <h1>Published reports</h1>
-<p>A test report is Published when it is shown on the lab's public site, whether a person uploaded it from their own Mac or the lab published it from one of its runs. Every report is signed with its Mac's Machine key, and every report shows its Mac's handle.</p>
+<p>A test report is Published when it is shown on the lab's public site, whether a person uploaded it from their own Mac or the lab published it from one of its runs. Every Published report is signed with its Mac's Machine key, and every report shows its Mac's handle.</p>
 
 <h2>Verified runs and Community runs</h2>
 <ul>
@@ -29,4 +29,4 @@
 </ul>
 
 <h2>Reference and regressions</h2>
-<p>A Mac's Reference is its latest accepted Known-good run: a baseline that passed, or a later passing Known-good run with nothing regressed and the Known-good command line. Every later run on that Mac is compared with it (an Installed run is compared with the report frozen before the install instead): a check that passed on the Known-good kernel and fails on a test kernel is a regression. A run that skipped checks its Reference passed names them, and that missing coverage keeps it from counting as a fully compared release-gate pass.</p>
+<p>A Mac's Reference is its latest accepted Known-good run: a baseline that passed, or a later passing Known-good run with nothing regressed and the Known-good command line, a staged Mesa run aside. Every later run on that Mac is compared with it (an Installed run is compared with the report frozen before the install instead): a check that passed on the Known-good kernel and fails on a test kernel is a regression, unless it is one of the checks of how a Lab boot is packaged, which are listed apart, or a failure the job allowed with <code>--omt-allow</code>. A run that skipped checks its Reference passed names them, and that missing coverage keeps it from counting as a fully compared release-gate pass.</p>
