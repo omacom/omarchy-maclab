@@ -9,7 +9,7 @@
   },
   "approve": {
     "status": 401,
-    "body": "the session has ended, and what it sent was not done Nothing was changed.\n",
+    "body": "the session has ended, and what it sent was not done. Nothing was changed.\n",
     "refused": "session"
   }
 }

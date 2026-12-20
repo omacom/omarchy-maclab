@@ -9,6 +9,6 @@
   },
   "approve": {
     "status": 409,
-    "body": "@grace's role in the lab changed while the request was on the way, and what it sent was not done Nothing was changed.\n"
+    "body": "@grace's role in the lab changed while the request was on the way, and what it sent was not done. Nothing was changed.\n"
   }
 }

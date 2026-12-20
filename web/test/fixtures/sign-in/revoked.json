@@ -9,6 +9,6 @@
   },
   "approve": {
     "status": 409,
-    "body": "the Lab token that asked was revoked while its request was on the way, and what it sent was not done Nothing was changed.\n"
+    "body": "the Lab token that asked was revoked while its request was on the way, and what it sent was not done. Nothing was changed.\n"
   }
 }

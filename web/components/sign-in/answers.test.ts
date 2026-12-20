@@ -69,7 +69,7 @@ describe("approving a lab sign-in", () => {
   test("shows each refusal as labd says it", () => {
     for (const [status, said] of [
       [409, "@ravi needs their own Lease on m2-max for lab sign-in: `lab lease m2-max`"],
-      [409, "@grace's role in the lab changed while the request was on the way, and what it sent was not done Nothing was changed."],
+      [409, "@grace's role in the lab changed while the request was on the way, and what it sent was not done. Nothing was changed."],
       [503, "m2-max did not answer within 20s: it may be off, asleep or out of reach. Nothing was changed."],
       [403, "You are signed in as @edith, but lab sign-in was run as @ravi. Sign in as @ravi to approve it."],
     ] as const) {
@@ -87,7 +87,7 @@ describe("approving a lab sign-in", () => {
   });
 
   test("asks a person whose session ended, before or during the approval, to sign in again", () => {
-    for (const body of ["refused: the session has ended: sign in again\n", "the session has ended, and what it sent was not done Nothing was changed.\n"]) {
+    for (const body of ["refused: the session has ended: sign in again\n", "the session has ended, and what it sent was not done. Nothing was changed.\n"]) {
       expect(readApproval({ status: 401, refused: "session", body })).toEqual({
         kind: "refused",
         sentence: "Your session has ended, so nothing was signed in: sign in again.",
