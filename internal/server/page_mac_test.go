@@ -259,9 +259,9 @@ func TestAnMTeamMemberSeesLiveOnlyUnderTheirOwnLease(t *testing.T) {
 	if text := rowText(fence); !strings.Contains(text, "Live needs your own Lease on m1-pro.") || !strings.Contains(text, "@grace holds it until "+when(lease.Expires)) || buttons(fence) != "" {
 		t.Errorf("the fence under another's Lease: %s", fence)
 	}
-	// A Maintainer still looks.
-	if got := cards(ravi.macPage("m1-pro", "live")); got != "live-screen live-logs live-reset" {
-		t.Errorf("a Maintainer's Live under another's Lease: %q", got)
+	// A Maintainer does not look either.
+	if page := ravi.macPage("m1-pro", "live"); strings.Contains(page, "data-live") || cards(page) != "" {
+		t.Errorf("a Maintainer's Live under another's Lease: %q", cards(page))
 	}
 
 	// What the stream carries of a Mac's live views follows the same rule.
@@ -273,8 +273,8 @@ func TestAnMTeamMemberSeesLiveOnlyUnderTheirOwnLease(t *testing.T) {
 		if l.s.streamsTo(actor{as: linusIs}, kind, "m1-pro") {
 			t.Errorf("a member without the Lease is streamed %s", kind)
 		}
-		if !l.s.streamsTo(actor{as: caller{maintainer: "ravi"}}, kind, "m1-pro") {
-			t.Errorf("a Maintainer's stream lacks %s", kind)
+		if l.s.streamsTo(actorFor(*l.personOf(maintainerID)), kind, "m1-pro") {
+			t.Errorf("a Maintainer without the Lease is streamed %s", kind)
 		}
 	}
 	for _, kind := range []string{"device", "job"} {

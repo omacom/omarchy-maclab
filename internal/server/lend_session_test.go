@@ -395,8 +395,9 @@ func TestLabLendCrashReconciliationAndWithdrawnRequest(t *testing.T) {
 
 func TestLabLendMigration19To20Upgrade(t *testing.T) {
 	// Verify v19 (original 11-col), v19 (14-col), AND v20 (a2147ddc without
-	// lend_enrolled) all upgrade cleanly to v21 without duplicate-column or
-	// missing-table errors.
+	// lend_enrolled) all upgrade cleanly to the latest without duplicate-column
+	// or missing-table errors. Each has the Exec record a real one has, which
+	// a later migration changes.
 	schemas := map[string]string{
 		"v19-orig-11col": `CREATE TABLE lend_grants (
 			token_hash TEXT PRIMARY KEY, challenge TEXT NOT NULL, pub_key TEXT NOT NULL,
@@ -425,6 +426,10 @@ func TestLabLendMigration19To20Upgrade(t *testing.T) {
 			machine_id TEXT NOT NULL, account_id INTEGER NOT NULL
 		); PRAGMA user_version = 20;`,
 	}
+	execRecord, err := labdMigrations.ReadFile("migrations/0009_exec_record.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, ddl := range schemas {
 		t.Run(name, func(t *testing.T) {
 			dbPath := filepath.Join(t.TempDir(), "labd.db")
@@ -432,7 +437,7 @@ func TestLabLendMigration19To20Upgrade(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := db.Exec(ddl); err != nil {
+			if _, err := db.Exec(string(execRecord) + ddl); err != nil {
 				db.Close()
 				t.Fatal(err)
 			}

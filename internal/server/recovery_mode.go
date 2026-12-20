@@ -184,7 +184,7 @@ func (s *Server) hRecoveryMode(w http.ResponseWriter, r *http.Request) {
 	defer v.recoveryMu.Unlock()
 	current := v.snapshot()
 	if s.may(who, v, toChangeRecoveryMode(q.Holder, current.Lease)) != nil || current.ActiveJob != "" || len(v.queue) > 0 {
-		httpErr(w, 409, "own lease covering transition and idle device required")
+		httpErr(w, 409, "own lease covering transition and idle device required: `lab lease %s`", v.d.Name)
 		return
 	}
 	transition := func() error { return s.transitionRecoveryMode(r.Context(), v, q.Mode, q.Transaction, q.Holder, "") }

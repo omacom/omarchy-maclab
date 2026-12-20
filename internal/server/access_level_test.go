@@ -273,6 +273,7 @@ func TestQualificationAccessLevelRejectsExecAtLabd(t *testing.T) {
 
 func TestQualificationAccessLevelRejectsScriptAndGUIScriptJobsAtSubmit(t *testing.T) {
 	l, _ := windowEndLab(t, labConfig{})
+	l.leased()
 	before := len(l.jobsOf())
 	for _, c := range []struct {
 		flag string
@@ -293,6 +294,7 @@ func TestQualificationAccessLevelRejectsScriptAndGUIScriptJobsAtSubmit(t *testin
 
 func TestQualificationAccessLevelAllowsQualificationWork(t *testing.T) {
 	l, _ := windowEndLab(t, labConfig{})
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-qual behavior=ok"), Tests: []api.TestSpec{{Name: "gui-smoke", Builtin: "gui-smoke"}}})
 	j := l.jobAPI(id, 60*time.Second)
 	l.expect(j, api.OutcomePass)
@@ -313,6 +315,7 @@ func TestFullAccessLevelAllowsExecAndScripts(t *testing.T) {
 	if r.StatusCode != 200 || !strings.Contains(res.Stdout, "sim ran: uname -a") {
 		t.Fatalf("lab exec on a Mac at Full: %s %s", r.Status, body)
 	}
+	l.leased()
 	if r, body := l.alSubmit(l.alScriptJob("7.2-gui", "echo in your session", true)); r.StatusCode != 200 {
 		t.Fatalf("a --gui-script job on a Mac at Full: %s %s", r.Status, body)
 	}
@@ -394,6 +397,7 @@ func TestLoweringTheAccessLevelEndsALeaseAtOnce(t *testing.T) {
 
 func TestLoweringTheAccessLevelEndsAScriptJobIncomplete(t *testing.T) {
 	l, _ := windowEndLab(t, labConfig{})
+	l.leased()
 	l.alSetAccess("full")
 	l.sim.SetTestLength(time.Minute)
 	id := l.submitJob(l.alScriptJob("7.2-lowered", "sleep 60", false))
@@ -409,6 +413,7 @@ func TestLoweringTheAccessLevelEndsAScriptJobIncomplete(t *testing.T) {
 
 func TestLoweringTheAccessLevelLeavesAJobItStillAllowsRunning(t *testing.T) {
 	l, _ := windowEndLab(t, labConfig{})
+	l.leased()
 	l.alSetAccess("full")
 	l.sim.SetTestLength(3 * time.Second)
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-kept behavior=ok"), Tests: []api.TestSpec{{Name: "long-work", Builtin: "x"}}})
@@ -441,12 +446,14 @@ func TestScreenshotsAndTheLiveJournalNeedALeaseInsideTheWindowAtBothLevels(t *te
 
 func TestScreenshotsAndTheLiveJournalAreAllowedWhileAJobHoldsTheMac(t *testing.T) {
 	l, _ := windowEndLab(t, labConfig{})
+	l.leased()
 	l.longJob("7.2-watched")
 	l.alWatchAllowed("a job holds the Mac inside its window at Qualification")
 }
 
 func TestJobCapturesStillHappenAtQualification(t *testing.T) {
 	l, _ := windowEndLab(t, labConfig{})
+	l.leased()
 	j := l.jobAPI(l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-shots behavior=ok")}), 60*time.Second)
 	l.expect(j, api.OutcomePass)
 	var shots int
@@ -467,8 +474,10 @@ func TestEveryMaintainerActionIsInTheMacsAuditLog(t *testing.T) {
 	if r, _, body := l.alExecLeased(harnessAda, "uname -a # al-first"); r.StatusCode != 200 {
 		t.Fatalf("exec: %s %s", r.Status, body)
 	}
+	l.leased()
 	id := l.submitJob(l.alScriptJob("7.2-audited", "echo al-audited-script", false))
 	l.expect(l.jobAPI(id, 90*time.Second), api.OutcomePass)
+	l.giveBack()
 	if r, _, body := l.alExecLeased(grace, "ls /home # al-last"); r.StatusCode != 200 {
 		t.Fatalf("exec as grace: %s %s", r.Status, body)
 	}
@@ -491,6 +500,7 @@ func TestEveryMaintainerActionIsInTheMacsAuditLog(t *testing.T) {
 // already in the log.
 func TestAuditEntryIsWrittenBeforeTheActionRuns(t *testing.T) {
 	l, _ := windowEndLab(t, labConfig{})
+	l.leased()
 	id, _ := l.longJob("7.2-running")
 	l.alWaitLog(harnessMaintainer, id, "long-work")
 	if j, _ := l.jobNow(id); j.State != api.JobTesting {
@@ -517,6 +527,7 @@ func TestCommandsReachTheMacWithTheMaintainersNameAndJob(t *testing.T) {
 func TestLogReadsTheAuditLogWithLabdDown(t *testing.T) {
 	sw := &labdSwitch{}
 	l, _ := windowEndLab(t, labConfig{wrap: sw.wrap})
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-offline-log behavior=ok")})
 	l.expect(l.jobAPI(id, 60*time.Second), api.OutcomePass)
 	l.alWaitLog(id)
@@ -533,6 +544,7 @@ func TestLabdKeepsItsOwnCopyOfTheAuditLog(t *testing.T) {
 	if r, _, body := l.alExecLeased(harnessAda, "uptime # al-labd-copy"); r.StatusCode != 200 {
 		t.Fatalf("exec: %s %s", r.Status, body)
 	}
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-copied behavior=ok")})
 	l.expect(l.jobAPI(id, 60*time.Second), api.OutcomePass)
 	path := "/api/devices/" + l.name + "/audit"
@@ -554,6 +566,7 @@ func TestLabdKeepsItsOwnCopyOfTheAuditLog(t *testing.T) {
 
 func TestJobsListsTheLabsJobsOnTheMac(t *testing.T) {
 	l, _ := windowEndLab(t, labConfig{})
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-listed behavior=ok")})
 	l.expect(l.jobAPI(id, 60*time.Second), api.OutcomePass)
 	out := l.mustVolunteer("jobs")
@@ -578,6 +591,7 @@ func TestStatusShowsTheLatestAuditEntries(t *testing.T) {
 
 func TestPublishingIsOffOnAVolunteerMacUntilPublishOn(t *testing.T) {
 	l, _ := publishingWindowLab(t)
+	l.leased()
 	published := func() int {
 		t.Helper()
 		every, err := l.s.reports.Every(l.s.catalogue)
@@ -644,13 +658,14 @@ func TestAccessLevelDoesNotApplyToALabOwnedMac(t *testing.T) {
 	if r.StatusCode != 200 || !strings.Contains(res.Stdout, "sim ran: uname -a") {
 		t.Fatalf("lab exec on a Lab-owned Mac: %s %s", r.Status, body)
 	}
+	l.leased()
 	r, body = l.alSubmit(l.alScriptJob("7.2-gui-owned", "echo hi", true))
 	var j api.Job
 	if r.StatusCode != 200 || json.Unmarshal([]byte(body), &j) != nil {
 		t.Fatalf("a --gui-script job on a Lab-owned Mac: %s %s", r.Status, body)
 	}
 	l.wait(j.ID, 90*time.Second)
-	l.alWatchAllowed("a Lab-owned Mac needs no lease to be watched")
+	l.alWatchAllowed("a Lab-owned Mac has no Access level to keep its Maintainer from watching it under their Lease")
 }
 
 func TestAccessAndPublishRejectBadInput(t *testing.T) {
@@ -682,6 +697,7 @@ func TestAVolunteersOwnLiveJournalReadIsInTheAuditLogUnderTheirName(t *testing.T
 	v.mu.Lock()
 	v.volunteeredBy = "visitor@github"
 	v.mu.Unlock()
+	l.leased()
 	l.longJob("7.2-own-journal")
 	r := httptest.NewRequest("GET", labdAt+"/api/devices/"+l.name+"/logs?lines=5", nil)
 	r.RemoteAddr = "100.64.0.2:40000"

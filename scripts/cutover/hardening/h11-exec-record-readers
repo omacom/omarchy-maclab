@@ -1,41 +1,51 @@
 #!/bin/bash
 # Hardening's test 11: an Exec record is seen only by its three kinds of
 # people, and a record past 12 months is deleted (spec section 16, Ready
-# item 8; section 12 "The Exec record").
+# item 8; section 12 "The Exec record"; ADR 0008).
 #
 #   h11-exec-record-readers [--dry-run | --local | --lab] [--mac NAME] [--records DIR]
 #
-# The three are the Maintainers, the person who ran the command and the
-# Mac's Volunteer. Locally a Volunteer's simulated Mac gets two lines, one
-# a Maintainer's and one an M team member's, and the Exec record is read as
-# each kind of person: a Maintainer and the Volunteer see both, the member
-# their own, another member none; a person with no role, a stranger to the
-# Mac and a signed-out browser are refused. Then a line dated 366 days back
-# is written into labd's database, and labd, started again, deletes it and
-# keeps the rest.
+# It runs under the saved login of an Admin and needs a Maintainer who is
+# no Admin: through the Lab address it asks for their Lab token and stops
+# without one. On the free Lab-owned Mac that Maintainer is refused lab exec
+# with no Lease, and the Admin's runs, marked in the Exec record as run
+# without a Lease and told to the Lab group in one line.
 #
-# Through the Lab address Preview has nobody but the owner: the test reads
-# the record as the owner, and signed out, and says that the others' rule is
-# shown by the local run; a line past 12 months cannot be made there
-# without writing into the lab's database, so the test reads the oldest
-# line and says how old it is.
+# The three are the Maintainers, Admins among them, the person who ran the
+# command and the Mac's Volunteer. Locally a Volunteer's simulated Mac gets
+# two lines, the attempts with no Lease of the Maintainer and of an M team
+# member, and the Exec record is read as each kind of person: a Maintainer
+# and the Volunteer see both, the member their own, another member none; a
+# person with no role, a stranger to the Mac and a signed-out browser are
+# refused. Then a line dated 366 days back is written into labd's database,
+# and labd, started again, deletes it and keeps the rest.
+#
+# Through the Lab address the test also reads the record under the saved
+# login and signed out, and says that the others' rule is shown by the
+# local run; a line past 12 months cannot be made there without writing
+# into the lab's database, so it reads the oldest line and says how old.
 set -euo pipefail
 # shellcheck source=scripts/cutover/hardening/lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
-usage() { sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 hd_options "$@"
 no_rest
 
 if [[ $MODE == dry ]]; then
   cat <<PLAN
-$ME: dry run. Through $ADDRESS, under the saved login of a Maintainer, it would:
+$ME: dry run. Through $ADDRESS, under the saved login of an Admin, with a Lab token of a Maintainer who is no Admin
+(asked for at a prompt that shows nothing), it would:
+  0. see that nobody holds a Lease on $MAC; ask lab exec $MAC as the Maintainer with no Lease, then as the Admin
+     expects: the Maintainer refused, 409, saying \`lab lease $MAC\`; the Admin's command runs, the Exec record
+     marks it run without a Lease, and the Lab group gets one line, "<Admin> ran lab exec on $MAC without a Lease."
   1. ask GET /api/devices/$MAC/execs under the saved login, and signed out
      expects: 200 with the lines, and 401
   2. read the oldest line's time
      expects: under 12 months old
   3. write docs/acceptance/$(today)-hardening-11.md and its line in docs/acceptance/$RESULTS_NAME
-Locally: the record of a Volunteer's Mac read by a Maintainer, its Volunteer, the member who ran a line,
+Locally: two attempts with no Lease on a Volunteer's Mac, a Maintainer's who is no Admin and a member's, refused and recorded;
+its record read by that Maintainer, its Volunteer, the member who ran a line,
 another member, a person with no role, the Volunteer on another Mac and a signed-out browser,
      expects: both lines, both lines, their own line, none, 403, 404, 401
 then a line 366 days old written in labd's database and labd started again,
@@ -47,10 +57,37 @@ fi
 
 begin 11 "the Exec record is seen only by its three kinds of people, and is deleted at 12 months"
 : > "$WORK/out.session"
+
+# unleased_exec: on the free Lab-owned $MAC a Maintainer who is no Admin is
+# refused lab exec with no Lease, and the Admin's runs: the Exec record marks
+# it run without a Lease and the Lab group gets its one line.
+unleased_exec() {
+  local tag
+  tag="h11-$(nonce)"
+  "$LAB_CMD" status "$MAC" > "$WORK/mac.out" 2>&1 || give_up "lab status $MAC: $(plain "$WORK/mac.out")"
+  ! grep -q '^  lease:' "$WORK/mac.out" || stopped "somebody holds a Lease on $MAC now: run this when $MAC is free"
+  ask m-free --token-file "$WORK/maint.token" --json "{\"command\":\"echo $tag-maint\"}" POST "/api/devices/$MAC/exec"
+  answered m-free 409 "\`lab lease $MAC\`" || give_up "a Maintainer's lab exec on $MAC with no Lease: $(status_of m-free) $(said_of m-free)"
+  rec "@$MAINT, a Maintainer, asked lab exec on $MAC with no Lease: $(status_of m-free), $(said_of m-free)"
+  "$LAB_CMD" exec "$MAC" "echo $tag-admin" > "$WORK/admin.out" 2>&1 || give_up "the Admin's lab exec on a free $MAC: $(plain "$WORK/admin.out")"
+  grep -q "$tag-admin" "$WORK/admin.out" || give_up "the Admin's lab exec on a free $MAC did not run: $(plain "$WORK/admin.out")"
+  rec "@$ADMIN, an Admin, ran lab exec on $MAC with no Lease"
+  told_lab_group "$ADMIN ran lab exec on $MAC without a Lease." "the Admin's lab exec without a Lease"
+  ask own-execs --rows handle,command,state,without_lease,why GET "/api/devices/$MAC/execs"
+  [[ "$(status_of own-execs)" == 200 ]] || give_up "the Exec record of $MAC: $(status_of own-execs) $(said_of own-execs)"
+  rows own-execs | grep "$tag" > "$WORK/own-lines" || true
+  grep -q "^$MAINT|echo $tag-maint|refused||.*Lease" "$WORK/own-lines" || give_up "the Maintainer's refused attempt is not in the Exec record with why: $(tr '\n' ';' < "$WORK/own-lines")"
+  grep -q "^$ADMIN|echo $tag-admin|ran|true|" "$WORK/own-lines" || give_up "the Admin's command is not in the Exec record as run without a Lease: $(tr '\n' ';' < "$WORK/own-lines")"
+  while IFS= read -r line; do rec "Exec record: $line"; done < "$WORK/own-lines"
+}
+
 if ! playing; then
+  admin_login
+  maintainer
+  unleased_exec
   ask owner-reads --rows time,handle,command,state GET "/api/devices/$MAC/execs"
   [[ "$(status_of owner-reads)" == 200 ]] || give_up "the owner reading the Exec record of $MAC: $(status_of owner-reads) $(said_of owner-reads)"
-  rec "the owner, a Maintainer, reads the Exec record of $MAC: $(rows owner-reads | wc -l | tr -d ' ') lines"
+  rec "@$ADMIN, an Admin, reads the Exec record of $MAC: $(rows owner-reads | wc -l | tr -d ' ') lines"
   ask out-reads --session "$WORK/out.session" GET "/api/devices/$MAC/execs"
   [[ "$(status_of out-reads)" == 401 ]] || give_up "a signed-out browser reading the Exec record: $(status_of out-reads)"
   rec "a signed-out browser: 401"
@@ -60,21 +97,24 @@ if ! playing; then
     (( age <= 366 )) || give_up "the oldest line of the Exec record of $MAC is $age days old"
     rec "the oldest line is $age days old"
   fi
-  rec "the rule for the other two kinds and for everyone else, and the deletion at 12 months, are shown by the local run: Preview has nobody but the owner, and a line past 12 months cannot be made here without writing into the lab's database"
+  rec "the rule for the other two kinds and for everyone else, and the deletion at 12 months, are shown by the local run: it needs people of every kind, and a line past 12 months cannot be made here without writing into the lab's database"
   passed
 fi
 
 people
+admin_login
+maintainer
 local_mac "$MAC"
+unleased_exec
 volunteers=loaner
 volunteer_mac "$volunteers"
 token_for member h11-member
 cp "$WORK/member.token" "$WORK/m.token"
 token_for other h11-other
 cp "$WORK/other.token" "$WORK/o.token"
-rec "@lender lends $volunteers; @member and @other are on the M team; $MAC is Lab-owned"
+rec "@lender lends $volunteers; @$MAINT is a Maintainer; @member and @other are on the M team; $MAC is Lab-owned"
 tag="h11-$(nonce)"
-ask a --json "{\"command\":\"echo $tag-maintainer\"}" POST "/api/devices/$volunteers/exec"
+ask a --token-file "$WORK/maint.token" --json "{\"command\":\"echo $tag-maintainer\"}" POST "/api/devices/$volunteers/exec"
 ask b --token-file "$WORK/m.token" --json "{\"command\":\"echo $tag-member\"}" POST "/api/devices/$volunteers/exec"
 [[ "$(status_of a)" == 409 && "$(status_of b)" == 40[39] ]] || give_up "the two attempts on $volunteers were not refused for the Lease: $(status_of a) $(status_of b)"
 rec "a Maintainer and @member each asked lab exec on $volunteers with no Lease: refused, and recorded"
@@ -89,7 +129,7 @@ reads() {
   [[ $got == "$want" ]] || give_up "$who sees of the Exec record of $mac: \"$got\", not \"$want\""
   rec "$who reading the Exec record of $mac: $status${want:+, sees: $want}"
 }
-reads "a Maintainer" 200 "maintainer member" "$volunteers"
+reads "a Maintainer" 200 "maintainer member" "$volunteers" --token-file "$WORK/maint.token"
 reads "the Mac's Volunteer (@lender)" 200 "maintainer member" "$volunteers" --session "$WORK/lender.session"
 reads "the member who ran one (@member)" 200 "member" "$volunteers" --token-file "$WORK/m.token"
 reads "a member who ran none (@other)" 200 "" "$volunteers" --token-file "$WORK/o.token"
@@ -109,6 +149,6 @@ rec "a line dated 366 days back was written into labd's database, and labd start
 start_labd "$LOCAL_PORT"
 wait_until 30 eval "[[ \"\$(sqlite3 \"file:$LOCAL_DATA/labd.db?mode=ro\" \"SELECT count(*) FROM exec_record WHERE command LIKE '%$tag-a-year-ago'\")\" == 0 ]]" \
   || give_up "labd started again and kept the line dated 366 days back"
-reads "a Maintainer, after" 200 "maintainer member" "$volunteers"
+reads "a Maintainer, after" 200 "maintainer member" "$volunteers" --token-file "$WORK/maint.token"
 rec "labd deleted the line past 12 months at its start, and kept the two of this run"
 passed

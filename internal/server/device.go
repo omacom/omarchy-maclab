@@ -38,9 +38,11 @@ type dev struct {
 	pending       []api.Command
 	inflight      map[string]time.Time
 	sent          map[string]api.Command
-	target        map[string]string // command ID -> the boot it was issued for
-	grants        map[string]string // artifact sha256 -> the job a command sent it for (see grantLocked)
-	fetchGrant    *fetchGrant       // a Maintainer's explicit grant (see hArtifactGrants)
+	target        map[string]string       // command ID -> the boot it was issued for
+	still         map[string]func() error // asked again as the Mac is handed a command sendIf queued (see sendIf)
+	refused       map[string]error        // what still refused, for its caller as it is
+	grants        map[string]string       // artifact sha256 -> the job a command sent it for (see grantLocked)
+	fetchGrant    *fetchGrant             // a Maintainer's explicit grant (see hArtifactGrants)
 	results       map[string]api.CommandResult
 	gaveUp        map[string]time.Time // commands labd stopped waiting for, and when (see forget)
 	taken         map[string]time.Time // results their waiter took, and when (see takeResultLocked)
@@ -65,6 +67,8 @@ type dev struct {
 	resetting bool
 	// proving: a Proving reset of the Mac was admitted and has not ended.
 	proving bool
+	// promoting: a Promotion of the Mac is being made.
+	promoting bool
 	// updating: lab agent-update holds the Mac (agent_software.go).
 	updating *agentUpdating
 	// agentStart is the api.Checkin.AgentStart labd last heard, and
@@ -139,7 +143,7 @@ type dev struct {
 }
 
 func newDev(s *Server, d api.Device, secretHash string) *dev {
-	v := &dev{s: s, d: d, secretHash: secretHash, volunteeredBy: d.VolunteeredBy, inflight: map[string]time.Time{}, sent: map[string]api.Command{}, target: map[string]string{},
+	v := &dev{s: s, d: d, secretHash: secretHash, volunteeredBy: d.VolunteeredBy, inflight: map[string]time.Time{}, sent: map[string]api.Command{}, target: map[string]string{}, still: map[string]func() error{}, refused: map[string]error{},
 		results: map[string]api.CommandResult{}, gaveUp: map[string]time.Time{}, taken: map[string]time.Time{}, changed: make(chan struct{}), queue: make(chan string, 256), gone: make(chan struct{}), stop: make(chan struct{}), auditHave: -1}
 	return v
 }
@@ -651,7 +655,17 @@ func (v *dev) deliver(bootID string) api.CheckinResponse {
 		if t := v.target[c.ID]; t != "" && t != bootID {
 			v.results[c.ID] = api.CommandResult{ID: c.ID, Error: errDeviceLost.Error()}
 			delete(v.target, c.ID)
+			delete(v.still, c.ID)
 			continue
+		}
+		if may := v.still[c.ID]; may != nil {
+			delete(v.still, c.ID)
+			if err := may(); err != nil {
+				v.results[c.ID] = api.CommandResult{ID: c.ID, Error: err.Error()}
+				v.refused[c.ID] = err
+				delete(v.target, c.ID)
+				continue
+			}
 		}
 		idleCleanup := v.d.ActiveJob == "" && (c.Kind == api.CmdCleanup && c.JobID == "" || v.cleaning && c.Kind == api.CmdCandidateCleanup)
 		// The idle clean-up, decided or queued before the Mac came to wait
@@ -879,7 +893,7 @@ func (v *dev) sendForBoot(c caller, boot, kind, job string, args any) (string, s
 // sendIf is sendForBoot for a command that goes only while may, when
 // given, finds no reason against it. may is asked in the hold of v.mu that
 // queues the command, so nothing changes between the two; on its refusal
-// nothing is queued.
+// nothing is queued. It is asked again as the Mac is handed the command.
 func (v *dev) sendIf(c caller, boot, kind, job string, args any, may func() error) (string, string, error) {
 	maintainer := orStr(c.maintainer, c.team) // the handle of whoever asked, in the field the agent has
 	if maintainer == "" && c.login == "" && job != "" {
@@ -895,6 +909,10 @@ func (v *dev) sendIf(c caller, boot, kind, job string, args any, may func() erro
 		if err := may(); err != nil {
 			return "", "", err
 		}
+		if v.still == nil {
+			v.still = map[string]func() error{}
+		}
+		v.still[cmd.ID] = may
 	}
 	v.grantLocked(cmd)
 	v.pending = append(v.pending, cmd)
@@ -1031,6 +1049,7 @@ func (v *dev) callWhile(ctx context.Context, boot, kind, job string, args any, t
 	deadline := v.s.now().Add(timeout)
 	var (
 		res            api.CommandResult
+		refused        error
 		lost, timedOut bool
 		quietSince     time.Time // last check-in before the Mac went quiet
 		sleptNoted     bool
@@ -1043,7 +1062,8 @@ func (v *dev) callWhile(ctx context.Context, boot, kind, job string, args any, t
 		v.mu.Lock()
 		done := func() bool {
 			if r, ok := v.takeResultLocked(id); ok {
-				res = r
+				res, refused = r, v.refused[id]
+				delete(v.refused, id)
 				return true
 			}
 			if v.goneWhy != "" || v.d.BootID != boot {
@@ -1128,6 +1148,9 @@ func (v *dev) callWhile(ctx context.Context, boot, kind, job string, args any, t
 	if lost {
 		return errDeviceLost
 	}
+	if refused != nil {
+		return refused
+	}
 	if !res.OK {
 		if res.Error == errDeviceLost.Error() {
 			return errDeviceLost
@@ -1181,6 +1204,8 @@ func (v *dev) forgetLocked(id string) {
 	delete(v.inflight, id)
 	delete(v.sent, id)
 	delete(v.target, id)
+	delete(v.still, id)
+	delete(v.refused, id)
 	delete(v.results, id)
 	for i, c := range v.pending {
 		if c.ID == id {

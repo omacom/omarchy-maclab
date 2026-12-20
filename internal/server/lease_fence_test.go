@@ -110,6 +110,7 @@ func TestAnMTeamMemberCancelsOnlyTheirOwnJobs(t *testing.T) {
 	grace, linus := l.member("grace"), l.member("linus")
 	ada := testMaintainer{Name: harnessMaintainer, Token: harnessToken}
 
+	l.leaseAs(ada, 0)
 	adas := l.longJobAs(ada, "7.2-adas", 4*time.Second)
 	for _, m := range []testMaintainer{grace, linus} {
 		if r, body := l.as(m.Token, "POST", "/api/jobs/"+adas+"/cancel", nil); r.StatusCode != http.StatusForbidden || !strings.Contains(body, "own jobs") {
@@ -117,6 +118,7 @@ func TestAnMTeamMemberCancelsOnlyTheirOwnJobs(t *testing.T) {
 		}
 	}
 	l.expect(l.jobAPI(adas, 60*time.Second), api.OutcomePass)
+	l.giveBack()
 
 	l.leaseAs(grace, 0)
 	hers := l.longJobAs(grace, "7.2-hers", time.Minute)
@@ -146,38 +148,47 @@ func TestAnMTeamMemberCancelsOnlyTheirOwnJobs(t *testing.T) {
 	}
 }
 
-// A Maintainer acts without a Lease on a free Mac, lab exec excepted
-// (exec_record_test.go). Under another person's Lease a Maintainer is
-// refused jobs, exec and a reset, still looks, and ends the Lease, which is
-// recorded.
-func TestAMaintainerActsOnAFreeMacAndWaitsUnderAnothersLease(t *testing.T) {
+// A Maintainer acts on a Mac only under their own Lease: on a free Mac they
+// are refused jobs, exec, a reset and its live screen and journal, with
+// words that say how to take one, and still look at the screens it kept.
+// Admin acts on a free Mac (without_a_lease_test.go). Under another
+// person's Lease both are refused, naming the holder and the end, and a
+// Maintainer ends the Lease, which is recorded.
+func TestAMaintainerActsOnlyUnderTheirOwnLeaseAndEndsAnothers(t *testing.T) {
 	l := newLab(t, true)
 	l.baseline()
-	grace := l.member("grace")
-	looks := map[string]bool{"a screenshot": true, "the kept screens": true, "the live journal": true}
+	grace, admin := l.member("grace"), l.admin()
+	kept := map[string]bool{"the kept screens": true}
 
-	for _, f := range l.fenced() {
-		if f.what == "a reset" || f.what == "a job" || f.what == "lab exec" {
-			continue // each has tests of its own on a free Mac
-		}
-		if r, body := f.ask(harnessToken); r.StatusCode != 200 {
-			t.Fatalf("on a free Mac, ada asked for %s: %s %s", f.what, r.Status, body)
-		}
-	}
-	taken := l.leaseAs(grace, 0)
 	for _, f := range l.fenced() {
 		r, body := f.ask(harnessToken)
 		switch {
-		case looks[f.what] && r.StatusCode != 200:
-			t.Errorf("under grace's Lease, ada asked for %s: %s %s", f.what, r.Status, body)
-		case !looks[f.what] && (r.StatusCode != http.StatusConflict || !strings.Contains(body, "leased by grace@laptop (grace) until "+taken.Expires.Local().Format(time.TimeOnly))):
-			t.Errorf("under grace's Lease, ada asked for %s: %s %s; want a refusal naming the holder and the end", f.what, r.Status, body)
+		case kept[f.what] && r.StatusCode != 200:
+			t.Errorf("on a free Mac, ada asked for %s: %s %s", f.what, r.Status, body)
+		case !kept[f.what] && (r.StatusCode != http.StatusForbidden && r.StatusCode != http.StatusConflict || !strings.Contains(body, "`lab lease "+l.name+"`")):
+			t.Errorf("on a free Mac, ada asked for %s: %s %s; want a refusal that says how to take a Lease", f.what, r.Status, body)
+		}
+	}
+	if jobs, _ := l.s.store.jobs(l.name, 100, true); len(jobs) != 0 {
+		t.Fatalf("on a free Mac, a job of ada's was queued: %+v", jobs[0])
+	}
+	taken := l.leaseAs(grace, 0)
+	for _, f := range l.fenced() {
+		for _, m := range []testMaintainer{harnessAda, admin} {
+			r, body := f.ask(m.Token)
+			switch {
+			case kept[f.what] && r.StatusCode != 200:
+				t.Errorf("under grace's Lease, %s asked for %s: %s %s", m.Name, f.what, r.Status, body)
+			case !kept[f.what] && (r.StatusCode != http.StatusConflict || !strings.Contains(body, "leased by grace@laptop (grace) until "+taken.Expires.Local().Format(time.TimeOnly))):
+				t.Errorf("under grace's Lease, %s asked for %s: %s %s; want a refusal naming the holder and the end", m.Name, f.what, r.Status, body)
+			}
 		}
 	}
 	if r, body := l.get("DELETE", "/api/devices/"+l.name+"/lease?force=1&why="+url.QueryEscape("needed for the release")); r.StatusCode != 200 {
 		t.Fatalf("ada ending grace's Lease: %s %s", r.Status, body)
 	}
 	l.wantLeaseEvents("taken", "ended by @ada: needed for the release")
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-after behavior=ok")})
 	l.expect(l.jobAPI(id, 60*time.Second), api.OutcomePass)
 }
@@ -188,6 +199,7 @@ func TestTheMTeamReadsEveryJobAndTheAuditLogIsItsVolunteers(t *testing.T) {
 	l := newLab(t, true)
 	l.baseline()
 	grace := l.member("grace")
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-adas behavior=ok")})
 	done := l.jobAPI(id, 60*time.Second)
 	l.expect(done, api.OutcomePass)

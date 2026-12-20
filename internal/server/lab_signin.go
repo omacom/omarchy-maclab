@@ -10,9 +10,10 @@ package server
 // that key in as the account: what `omarchy-m-test --sign-in` does from the
 // Mac.
 //
-// Who may: a Lab-owned Mac any Maintainer, any time; a Volunteer's Mac its
-// Volunteer alone. The GitHub account must be the person's own, the one
-// their Lab token is of: an address sent to someone else signs nothing in.
+// Who may: a Lab-owned Mac a Maintainer under their own Lease, or Admin on
+// a free Mac (may); a Volunteer's Mac its Volunteer alone. The GitHub
+// account must be the person's own, the one their Lab token is of: an
+// address sent to someone else signs nothing in.
 // The Mac's handle stays the account it is, unless --replace makes the
 // account that signed in its handle. A Mac that does not answer in
 // labSignInWait changes nothing.
@@ -427,7 +428,8 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 		s.log.Printf("lab sign-in of %s as @%s: %v", t.mac, who.Login, err)
 		return refused("The lab could not read who you are. Try again.%s", unchanged)
 	}
-	if err := s.may(actorFor(p), v, toSignIn); err != nil {
+	unleased := false
+	if err := s.may(actorFor(p), v, toSignIn.noting(&unleased)); err != nil {
 		return refused("%v", err)
 	}
 	if v.snapshot().ID != t.device {
@@ -486,6 +488,9 @@ func (s *Server) labSignIn(ctx context.Context, t *labSignIn, who githubIdentity
 		was = before.Handle
 	}
 	s.agents.MacSignedIn(who.Login, t.mac, was)
+	if unleased {
+		s.withoutALease(actorFor(p), t.mac, "signed "+t.mac+" in")
+	}
 	s.macChanged(v)
 	runs := "Its runs are published as Community runs; Verified runs come from Macs of the Omarchy M team."
 	if verified {

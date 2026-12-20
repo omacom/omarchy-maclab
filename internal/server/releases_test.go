@@ -228,7 +228,7 @@ func TestQualifiedNeedsAPassedInstalledRunOfThatRelease(t *testing.T) {
 
 	// Everything else is a warning in the sentence: "not qualified" while
 	// every Configuration has a passed run.
-	pass := l.run(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
+	pass := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
 	l.expect(pass, api.OutcomePass)
 	_, a, _ := l.verdict(grace.Token, api.VerdictRequest{State: api.ReleaseNotQualified, Note: "a hunch"})
 	if len(a.Warnings) == 0 || !strings.Contains(a.Confirm, a.Warnings[0]) {
@@ -246,7 +246,7 @@ func TestQualifiedNeedsAPassedInstalledRunOfThatRelease(t *testing.T) {
 	// An Installed run that fails later adds a warning and changes nothing.
 	l.waitDevice(func(d api.Device) bool { return d.State == api.StateReady })
 	broken = true
-	failed := l.run(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
+	failed := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
 	if failed.Outcome == api.OutcomePass {
 		t.Fatalf("the tampered run passed: %s", failed.Summary)
 	}
@@ -448,7 +448,7 @@ func TestPromotionNeedsThatMacsOwnPassedRunAndRevokingUndoesNothing(t *testing.T
 	if r, _, raw := promote(harnessToken, map[string]any{"device": "sim-mac", "job": "j-none", "confirm": true}); r.StatusCode != http.StatusNotFound && r.StatusCode != http.StatusConflict {
 		t.Fatalf("promoting with no run: %s %s", r.Status, raw)
 	}
-	j := l.run(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
+	j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
 	l.expect(j, api.OutcomePass)
 	ask := map[string]any{"device": "sim-mac", "job": j.ID}
 	if r, _, raw := promote(grace.Token, ask); r.StatusCode != http.StatusForbidden {

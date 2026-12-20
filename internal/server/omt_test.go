@@ -211,7 +211,7 @@ func TestInstalledJobUnattendedSkip(t *testing.T) {
 				return []byte(fmt.Sprintf(`{"tool":{"version":"0.1.15"},"machine":{"kernel":%q},"unattended":true,"checks":[
 {"id":"boot.kernel-package","status":"pass"},{"id":"hardware.drivers","status":"pass"},{"id":"wifi.connected","status":"skip"},{"id":"system.snapshots","status":"fail"}]}`, kernel))
 			}
-			j := l.run(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
+			j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
 			l.expect(j, api.OutcomeTestsFailed)
 			if ir := j.Result.Installed; ir == nil || ir.OMT != "REGRESSION" {
 				t.Fatalf("installed result %+v", ir)

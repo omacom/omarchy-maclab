@@ -105,8 +105,9 @@ func TestBuilderRoutesRefuseMaintainerTokens(t *testing.T) {
 
 func TestJobRecordsTheSubmittingMaintainer(t *testing.T) {
 	l := newLab(t, false)
-	l.waitDevice(func(d api.Device) bool { return d.BootID != "" })
+	l.baseline()
 	grace := l.addMaintainer(harnessToken, "grace")
+	l.leaseAs(grace, 0)
 	// a client-sent maintainer is ignored: the handle comes from the token
 	resp, body := l.as(grace.Token, "POST", "/api/jobs", map[string]any{"device": l.name, "baseline": true, "maintainer": "mallory"})
 	var j map[string]any

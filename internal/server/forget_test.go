@@ -266,7 +266,7 @@ func TestForgettingAMacWhileItsHardResetWaitsIsRefused(t *testing.T) {
 	go func() { _, err := l.oob.client.Probe(context.Background(), portLeft); probed <- err }()
 	<-probing
 	answer := make(chan string, 1)
-	go func() { r, body := l.resetAs(harnessToken, l.name, ""); answer <- r.Status + " " + body }()
+	go func() { r, body := l.adminReset(l.name, ""); answer <- r.Status + " " + body }()
 	v := l.s.dev(l.name)
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
 		v.mu.Lock()
@@ -347,7 +347,7 @@ func TestAMacIsNotRetiredWhileAPersonsHardResetIsOnItsWay(t *testing.T) {
 	go func() { _, err := l.oob.client.Probe(context.Background(), portLeft); probed <- err }()
 	<-probing
 	answer := make(chan string, 1)
-	go func() { r, body := l.resetAs(harnessToken, l.name, ""); answer <- r.Status + " " + body }()
+	go func() { r, body := l.adminReset(l.name, ""); answer <- r.Status + " " + body }()
 	v := l.s.dev(l.name)
 	waitingAtTheController(t, v)
 
