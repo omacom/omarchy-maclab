@@ -1,0 +1,206 @@
+package cutovertest
+
+import (
+	"bufio"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/omacom/omarchy-maclab/internal/webpass"
+	_ "modernc.org/sqlite"
+)
+
+// stoppedLabd is a labd process on the web's socket, which the test stops
+// as launchd does: SIGTERM.
+type stoppedLabd struct {
+	t      *testing.T
+	cmd    *exec.Cmd
+	data   string
+	socket string
+	key    ed25519.PrivateKey
+	web    *http.Client
+	exited chan struct{}
+	mu     sync.Mutex
+	log    strings.Builder
+}
+
+func newStoppedLabd(t *testing.T, args ...string) *stoppedLabd {
+	t.Helper()
+	bin := bins(t)
+	dir := shortTemp(t)
+	l := &stoppedLabd{t: t, data: filepath.Join(dir, "data"), socket: filepath.Join(dir, "web", "labd.sock"), exited: make(chan struct{})}
+	if err := os.Mkdir(filepath.Join(dir, "web"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.key = key
+	keys := filepath.Join(dir, "web-pass.pub")
+	if err := os.WriteFile(keys, webpass.MarshalPublicKey(pub), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l.cmd = exec.Command(filepath.Join(bin, "labd"), append([]string{"--listen=127.0.0.1:0", "--data=" + l.data,
+		"--web-socket=" + l.socket, "--web-pass-keys=" + keys, "--public-url=https://lab.example.org", "--omt=false"}, args...)...)
+	l.cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	pipe, err := l.cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		l.cmd.Process.Kill()
+		<-l.exited
+	})
+	listening := make(chan struct{})
+	said := regexp.MustCompile(`labd listening on .* and the web's socket`)
+	go func() {
+		var once sync.Once
+		sc := bufio.NewScanner(pipe)
+		for sc.Scan() {
+			l.mu.Lock()
+			l.log.WriteString(sc.Text() + "\n")
+			l.mu.Unlock()
+			if said.MatchString(sc.Text()) {
+				once.Do(func() { close(listening) })
+			}
+		}
+		l.cmd.Wait()
+		close(l.exited)
+	}()
+	select {
+	case <-listening:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("labd did not say it listens on the web's socket:\n%s", l.said())
+	}
+	l.web = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", l.socket)
+	}}}
+	return l
+}
+
+// shortTemp is a temporary folder with a path short enough for a socket.
+func shortTemp(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "labd-stop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
+func (l *stoppedLabd) said() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.log.String()
+}
+
+func passID() string {
+	b := make([]byte, 12)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// own asks labd as the web does for itself, and is the status and body.
+func (l *stoppedLabd) own(method, target, body string) (int, string) {
+	l.t.Helper()
+	now := time.Now()
+	r, err := http.NewRequest(method, "http://labd"+target, strings.NewReader(body))
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set(webpass.Header, webpass.Mint(l.key, webpass.Pass{Own: true, ID: passID(), Method: method, Path: target, Made: now, Expires: now.Add(30 * time.Second)}))
+	resp, err := l.web.Do(r)
+	if err != nil {
+		l.t.Fatalf("%s %s: %v", method, target, err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+// slowWrite starts a write under the person's session whose body comes
+// only in part: labd holds the session's lock while it waits for the rest.
+// It is the connection, to close.
+func (l *stoppedLabd) slowWrite(account int64, session string, began time.Time) net.Conn {
+	l.t.Helper()
+	target := "/lend/confirm"
+	now := time.Now()
+	pass := webpass.Mint(l.key, webpass.Pass{ID: passID(), Account: account, Session: session, SessionBegan: began,
+		Method: "POST", Path: target, Made: now, Expires: now.Add(30 * time.Second)})
+	c, err := net.Dial("unix", l.socket)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: labd\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 1000\r\n%s: %s\r\n\r\ncode=", target, webpass.Header, pass)
+	return c
+}
+
+// endKept is whether labd's database keeps session as ended.
+func endKept(t *testing.T, data, session string) bool {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(data, "labd.db")+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM web_sessions_ended WHERE session = ?`, session).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n == 1
+}
+
+// A person signs out of one session while a write under it is still under
+// way; past the grace labd answers the web that it keeps the end once the
+// write is done. labd is then stopped, as every Deploy's restart stops it:
+// the write ends while it stops, and the end is kept before labd exits.
+func TestASignOutLeftPastTheGraceIsKeptWhenLabdIsStopped(t *testing.T) {
+	l := newStoppedLabd(t)
+	const account = 7700501
+	if code, body := l.own("POST", "/api/web/sign-in", fmt.Sprintf(`{"account":%d,"handle":"petra"}`, account)); code != http.StatusOK {
+		t.Fatalf("the sign-in: %d %s", code, body)
+	}
+	time.Sleep(5 * time.Millisecond)
+	session, began := "a-session-of-petra", time.Now()
+	write := l.slowWrite(account, session, began)
+	defer write.Close()
+	time.Sleep(300 * time.Millisecond)
+	if code, body := l.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`); code != http.StatusServiceUnavailable {
+		t.Fatalf("the report, a write still under way past the grace: %d %s\n%s", code, body, l.said())
+	}
+	if err := l.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	// The write ends a second into the stop, its person gone.
+	time.Sleep(time.Second)
+	write.Close()
+	select {
+	case <-l.exited:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("labd did not exit within 30 s of SIGTERM:\n%s", l.said())
+	}
+	if !endKept(t, l.data, session) {
+		t.Errorf("labd exited without keeping the end it said it would keep:\n%s", l.said())
+	}
+}
