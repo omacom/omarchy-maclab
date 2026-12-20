@@ -172,6 +172,35 @@ func TestAMacOSRunPastItsDeadlineNeedsHands(t *testing.T) {
 	}
 }
 
+func TestMacOSNameMatchesAnotherEnrollment(t *testing.T) {
+	dir := t.TempDir()
+	m := openMacOSRuns(dir)
+	const name = "d-123456789abc"
+	const current = "d-abcdef123456"
+	m.st.Owners[name] = current
+	m.st.Runs[current] = &api.MacOSRun{Mac: name, State: api.MacOSQueued}
+	m.st.Aside[current] = macosAside{Set: "current"}
+	m.st.Runs[name] = &api.MacOSRun{Mac: "retired", State: api.MacOSCancelled}
+	m.st.Aside[name] = macosAside{Set: "retired"}
+	if err := m.saveLocked(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened := openMacOSRuns(dir)
+	if r := reopened.run(name); r == nil || r.Mac != name {
+		t.Fatalf("previous labd lost current run: %+v", r)
+	}
+	new(Server).restoreMacOSRuns(reopened)
+	for id, mac := range map[string]string{current: name, name: "retired"} {
+		if r := reopened.run(id); r == nil || r.Mac != mac {
+			t.Errorf("run for %s after restart: %+v", mac, r)
+		}
+		if a, ok := reopened.asideOf(id); !ok || a.Set != m.st.Aside[id].Set {
+			t.Errorf("set aside for %s after restart: %+v", mac, a)
+		}
+	}
+}
+
 // Queued runs and enrolled runners outlive a restart of labd. A secret kept
 // before secrets belonged to an enrollment is dropped: that runner enrolls
 // again.

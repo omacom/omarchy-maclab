@@ -86,10 +86,18 @@ type macosRunner struct {
 	Said       time.Time `json:"said,omitempty"`
 }
 
+// macosByEnrollment keeps entries without a current Mac name separate
+// on disk. A Mac name can itself be another Mac's enrollment id.
+type macosByEnrollment struct {
+	Runs  map[string]*api.MacOSRun `json:"runs,omitempty"`
+	Aside map[string]macosAside    `json:"aside,omitempty"`
+}
+
 type macosState struct {
-	Tokens   map[string]macosToken    `json:"tokens"`   // hash of a one-time token
-	Enrolled map[string]macosRunner   `json:"enrolled"` // hash of a runner's secret
-	Runs     map[string]*api.MacOSRun `json:"runs"`     // enrollment in memory, Mac name on disk
+	ByEnrollment *macosByEnrollment       `json:"by_enrollment,omitempty"`
+	Tokens       map[string]macosToken    `json:"tokens"`   // hash of a one-time token
+	Enrolled     map[string]macosRunner   `json:"enrolled"` // hash of a runner's secret
+	Runs         map[string]*api.MacOSRun `json:"runs"`     // enrollment in memory, Mac name on disk
 	// Owners lets labd restore the name-keyed entries without guessing
 	// which enrollment a name belonged to. Older versions ignore it.
 	Owners       map[string]string     `json:"owners,omitempty"`
@@ -178,20 +186,23 @@ func (m *macosRuns) takeBack(enrollment string) error {
 }
 
 func (m *macosRuns) saveLocked() error {
-	// The previous labd looks up runs and sets aside by name. Leave
-	// finished runs of Retired Macs under their enrollment alone.
+	// The previous labd looks up runs and sets aside by name.
 	disk := m.st
-	disk.Runs = maps.Clone(m.st.Runs)
-	disk.Aside = maps.Clone(m.st.Aside)
+	disk.Runs = make(map[string]*api.MacOSRun)
+	disk.Aside = make(map[string]macosAside)
+	rest := macosByEnrollment{Runs: maps.Clone(m.st.Runs), Aside: maps.Clone(m.st.Aside)}
 	for name, id := range m.st.Owners {
 		if r := m.st.Runs[id]; r != nil {
-			delete(disk.Runs, id)
 			disk.Runs[name] = r
+			delete(rest.Runs, id)
 		}
 		if a, ok := m.st.Aside[id]; ok {
-			delete(disk.Aside, id)
 			disk.Aside[name] = a
+			delete(rest.Aside, id)
 		}
+	}
+	if len(rest.Runs) != 0 || len(rest.Aside) != 0 {
+		disk.ByEnrollment = &rest
 	}
 	b, err := json.MarshalIndent(disk, "", "  ")
 	if err != nil {
@@ -415,6 +426,12 @@ var errNoRun = errors.New("no macOS run for this Mac")
 // A name alone cannot identify the Mac that started a run.
 func (s *Server) restoreMacOSRuns(m *macosRuns) {
 	runs := make(map[string]*api.MacOSRun)
+	aside := make(map[string]macosAside)
+	if rest := m.st.ByEnrollment; rest != nil {
+		maps.Copy(runs, rest.Runs)
+		maps.Copy(aside, rest.Aside)
+		m.st.ByEnrollment = nil
+	}
 	changed := false
 	for key, r := range m.st.Runs {
 		switch {
@@ -443,7 +460,6 @@ func (s *Server) restoreMacOSRuns(m *macosRuns) {
 		runs[key] = r
 	}
 	m.st.Runs = runs
-	aside := make(map[string]macosAside)
 	for key, a := range m.st.Aside {
 		id := m.st.Owners[key]
 		if id == "" {

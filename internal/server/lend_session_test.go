@@ -730,14 +730,14 @@ func TestLabLendStartupReconcileAuditRenameAndMacOSTimerNoDeadlock(t *testing.T)
 		t.Fatal(err)
 	}
 	overdue := l.clock.Now().Add(-time.Minute)
-	m := l.s.macOS()
-	m.mu.Lock()
-	m.st.Runs["edith-overdue"] = &api.MacOSRun{PerfRun: pr.ID, ID: "r-1", Mac: "edith-overdue", State: api.MacOSStarted, Deadline: &overdue}
-	if err := m.saveLocked(); err != nil {
-		m.mu.Unlock()
+	r := &api.MacOSRun{PerfRun: pr.ID, ID: "r-1", Mac: "edith-overdue", State: api.MacOSStarted, Deadline: &overdue}
+	b, err := json.Marshal(macosState{Runs: map[string]*api.MacOSRun{r.Mac: r}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(l.s.macOS().path, b, 0o600); err != nil {
 		t.Fatalf("save macos runs: %v", err)
 	}
-	m.mu.Unlock()
 
 	// Fresh Server on the same DataDir must start cleanly without deadlocking
 	// or racing s.devs, rename the orphaned bare audit log, and transition the
