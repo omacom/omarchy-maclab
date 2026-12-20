@@ -1,0 +1,434 @@
+{
+  "rows": [
+    {
+      "row": "M1",
+      "slots": [
+        {
+          "chip": "M1",
+          "made": true,
+          "wide": false,
+          "macs": [
+            {
+              "name": "m1-mini",
+              "kind": "Lab-owned",
+              "volunteer": "",
+              "cable": "not sighted",
+              "no_hard_reset": "the lab has no Sighting of m1-mini: a Proving reset shows which cable it is on",
+              "configuration": "Mac mini (M1, 2020) · 8 cores",
+              "state": "Needs hands",
+              "state_class": "hands",
+              "old_agent": "",
+              "lab_agent": "",
+              "holder": "",
+              "holder_kind": "",
+              "holder_class": "",
+              "until": "",
+              "can_lease": false,
+              "mine": false,
+              "why": "needs hands: it takes a Lease once it is back",
+              "warning": "",
+              "board": "j274",
+              "picture": "/assets/macs/j274.svg",
+              "menu": {
+                "live": false,
+                "reset": false,
+                "reset_why": "",
+                "reset_sentence": "",
+                "cancel_job": "",
+                "cancel_sentence": ""
+              },
+              "handle": null
+            },
+            {
+              "name": "m1-air",
+              "kind": "Volunteer's",
+              "volunteer": "alex",
+              "cable": "",
+              "no_hard_reset": "",
+              "configuration": "MacBook Air (M1, 2020) · 8 cores",
+              "state": "Outside its window",
+              "state_class": "paused",
+              "old_agent": "",
+              "lab_agent": "",
+              "holder": "",
+              "holder_kind": "",
+              "holder_class": "",
+              "until": "",
+              "can_lease": false,
+              "mine": false,
+              "why": "outside its Availability window",
+              "warning": "",
+              "board": "j313",
+              "picture": "/assets/macs/j313.svg",
+              "menu": {
+                "live": false,
+                "reset": false,
+                "reset_why": "",
+                "reset_sentence": "",
+                "cancel_job": "",
+                "cancel_sentence": ""
+              },
+              "handle": {
+                "handle": "alex",
+                "state": "signed-in",
+                "words": "signed in as @alex"
+              }
+            }
+          ]
+        },
+        {
+          "chip": "M1 Pro",
+          "made": true,
+          "wide": false,
+          "macs": [
+            {
+              "name": "m1-pro",
+              "kind": "Lab-owned",
+              "volunteer": "",
+              "cable": "sighted",
+              "no_hard_reset": "",
+              "configuration": "MacBook Pro (14-inch, M1 Pro, 2021) · 10 cores",
+              "state": "Leased",
+              "state_class": "ready",
+              "old_agent": "",
+              "lab_agent": "",
+              "holder": "grace",
+              "holder_kind": "M team",
+              "holder_class": "badge-team",
+              "until": "Sun 18:00 AEST",
+              "can_lease": false,
+              "mine": true,
+              "why": "",
+              "warning": "",
+              "board": "j314s",
+              "picture": "/assets/macs/j314s.svg",
+              "menu": {
+                "live": true,
+                "reset": true,
+                "reset_why": "",
+                "reset_sentence": "Hard reset: m1-pro is forced to restart now, whatever it is doing",
+                "cancel_job": "",
+                "cancel_sentence": ""
+              },
+              "handle": null
+            }
+          ]
+        },
+        {
+          "chip": "M1 Max",
+          "made": true,
+          "wide": false,
+          "macs": []
+        }
+      ]
+    },
+    {
+      "row": "M2",
+      "slots": [
+        {
+          "chip": "M2",
+          "made": true,
+          "wide": false,
+          "macs": [
+            {
+              "name": "m2-air",
+              "kind": "Volunteer's",
+              "volunteer": "linus",
+              "cable": "",
+              "no_hard_reset": "",
+              "configuration": "MacBook Air (M2, 2022) · 8 cores",
+              "state": "Leased",
+              "state_class": "ready",
+              "old_agent": "",
+              "lab_agent": "",
+              "holder": "ravi",
+              "holder_kind": "M team",
+              "holder_class": "badge-team",
+              "until": "Sun 15:30 AEST",
+              "can_lease": false,
+              "mine": false,
+              "why": "leased by @ravi until Sun 15:30 AEST",
+              "warning": "",
+              "board": "j413",
+              "picture": "/assets/macs/j413.svg",
+              "menu": {
+                "live": false,
+                "reset": false,
+                "reset_why": "",
+                "reset_sentence": "",
+                "cancel_job": "",
+                "cancel_sentence": ""
+              },
+              "handle": {
+                "handle": "linus",
+                "state": "signed-in",
+                "words": "signed in as @linus"
+              }
+            }
+          ]
+        },
+        {
+          "chip": "M2 Pro",
+          "made": true,
+          "wide": false,
+          "macs": []
+        },
+        {
+          "chip": "M2 Max",
+          "made": true,
+          "wide": false,
+          "macs": [
+            {
+              "name": "m2-max",
+              "kind": "Lab-owned",
+              "volunteer": "",
+              "cable": "sighted",
+              "no_hard_reset": "",
+              "configuration": "MacBook Pro (14-inch, M2 Max, 2023) · 12 cores",
+              "state": "Running a job",
+              "state_class": "running",
+              "old_agent": "",
+              "lab_agent": "",
+              "holder": "ada",
+              "holder_kind": "Maintainer",
+              "holder_class": "badge-maintainer",
+              "until": "Sun 19:10 AEST",
+              "can_lease": false,
+              "mine": false,
+              "why": "leased by @ada until Sun 19:10 AEST",
+              "warning": "",
+              "board": "j414c",
+              "picture": "/assets/macs/j414c.svg",
+              "menu": {
+                "live": false,
+                "reset": false,
+                "reset_why": "",
+                "reset_sentence": "",
+                "cancel_job": "",
+                "cancel_sentence": ""
+              },
+              "handle": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "row": "M3",
+      "slots": [
+        {
+          "chip": "M3",
+          "made": true,
+          "wide": false,
+          "macs": [
+            {
+              "name": "m3-air",
+              "kind": "Volunteer's",
+              "volunteer": "alex",
+              "cable": "",
+              "no_hard_reset": "",
+              "configuration": "MacBook Air (13-inch, M3, 2024) · 8 cores",
+              "state": "Paused",
+              "state_class": "paused",
+              "old_agent": "",
+              "lab_agent": "",
+              "holder": "",
+              "holder_kind": "",
+              "holder_class": "",
+              "until": "",
+              "can_lease": false,
+              "mine": false,
+              "why": "paused by its Volunteer",
+              "warning": "",
+              "board": "j613",
+              "picture": "/assets/macs/j613.svg",
+              "menu": {
+                "live": false,
+                "reset": false,
+                "reset_why": "",
+                "reset_sentence": "",
+                "cancel_job": "",
+                "cancel_sentence": ""
+              },
+              "handle": {
+                "handle": "alex",
+                "state": "signed-in",
+                "words": "signed in as @alex"
+              }
+            }
+          ]
+        },
+        {
+          "chip": "M3 Pro",
+          "made": true,
+          "wide": false,
+          "macs": [
+            {
+              "name": "m3-pro",
+              "kind": "Lab-owned",
+              "volunteer": "",
+              "cable": "sighted",
+              "no_hard_reset": "",
+              "configuration": "MacBook Pro (14-inch, M3 Pro, 2023) · 12 cores",
+              "state": "Recovering",
+              "state_class": "recovering",
+              "old_agent": "",
+              "lab_agent": "",
+              "holder": "",
+              "holder_kind": "",
+              "holder_class": "",
+              "until": "",
+              "can_lease": false,
+              "mine": false,
+              "why": "recovering: it takes a Lease once it is back",
+              "warning": "",
+              "board": "j514s",
+              "picture": "/assets/macs/j514s.svg",
+              "menu": {
+                "live": false,
+                "reset": false,
+                "reset_why": "",
+                "reset_sentence": "",
+                "cancel_job": "",
+                "cancel_sentence": ""
+              },
+              "handle": null
+            }
+          ]
+        },
+        {
+          "chip": "M3 Max",
+          "made": true,
+          "wide": false,
+          "macs": [
+            {
+              "name": "m3-max",
+              "kind": "Lab-owned",
+              "volunteer": "",
+              "cable": "no cable",
+              "no_hard_reset": "m3-max is on no cable of the lab server",
+              "configuration": "MacBook Pro (16-inch, M3 Max, 2023) · 16 cores",
+              "state": "Not seen",
+              "state_class": "offline",
+              "old_agent": "1.38.2",
+              "lab_agent": "1.42.0",
+              "holder": "",
+              "holder_kind": "",
+              "holder_class": "",
+              "until": "",
+              "can_lease": false,
+              "mine": false,
+              "why": "m3-max is not seen: the lab has not heard from it for 3 days",
+              "warning": "",
+              "board": "j516c",
+              "picture": "/assets/macs/j516c.svg",
+              "menu": {
+                "live": false,
+                "reset": false,
+                "reset_why": "",
+                "reset_sentence": "",
+                "cancel_job": "",
+                "cancel_sentence": ""
+              },
+              "handle": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "row": "M4",
+      "slots": [
+        {
+          "chip": "M4",
+          "made": true,
+          "wide": false,
+          "macs": []
+        },
+        {
+          "chip": "M4 Pro",
+          "made": true,
+          "wide": false,
+          "macs": [
+            {
+              "name": "m4-pro",
+              "kind": "Lab-owned",
+              "volunteer": "",
+              "cable": "sighted",
+              "no_hard_reset": "",
+              "configuration": "MacBook Pro (14-inch, M4 Pro, 2024) · 14 cores",
+              "state": "Needs baseline",
+              "state_class": "baseline",
+              "old_agent": "",
+              "lab_agent": "",
+              "holder": "",
+              "holder_kind": "",
+              "holder_class": "",
+              "until": "",
+              "can_lease": false,
+              "mine": false,
+              "why": "has not passed its baseline",
+              "warning": "",
+              "board": "j604",
+              "picture": "/assets/macs/j604.svg",
+              "menu": {
+                "live": false,
+                "reset": false,
+                "reset_why": "",
+                "reset_sentence": "",
+                "cancel_job": "",
+                "cancel_sentence": ""
+              },
+              "handle": null
+            }
+          ]
+        },
+        {
+          "chip": "M4 Max",
+          "made": true,
+          "wide": false,
+          "macs": [
+            {
+              "name": "m4-max",
+              "kind": "Lab-owned",
+              "volunteer": "",
+              "cable": "sighted",
+              "no_hard_reset": "",
+              "configuration": "MacBook Pro (14-inch, M4 Max, 2024) · 16 cores",
+              "state": "Free",
+              "state_class": "ready",
+              "old_agent": "",
+              "lab_agent": "",
+              "holder": "",
+              "holder_kind": "",
+              "holder_class": "",
+              "until": "",
+              "can_lease": true,
+              "mine": false,
+              "why": "",
+              "warning": "",
+              "board": "j614c",
+              "picture": "/assets/macs/j614c.svg",
+              "menu": {
+                "live": false,
+                "reset": false,
+                "reset_why": "",
+                "reset_sentence": "",
+                "cancel_job": "",
+                "cancel_sentence": ""
+              },
+              "handle": null
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "needs_hands": [
+    {
+      "name": "m1-mini",
+      "why": "stopped answering after two Hard resets: someone at the Mac holds the power button"
+    }
+  ],
+  "empty": ""
+}
