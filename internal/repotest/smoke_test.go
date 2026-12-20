@@ -125,6 +125,20 @@ func TestTheSmokeTestConfirmsADeletionAsABrowserDoes(t *testing.T) {
 	if strings.Contains(sent[0], "?") || strings.Count(sent[0], "s3cret") != 1 || strings.Contains(sent[0], "_method") {
 		t.Errorf("the confirmation carries the secret in its address, or a field the page's form has not: %s", sent[0])
 	}
+	// The report is read from labd's JSON, which a lab serves with its own
+	// pages on or off, never from labd's page for it.
+	var reads []string
+	for _, c := range curls {
+		if strings.HasSuffix(c, " https://lab.test/api/reports/abc") {
+			reads = append(reads, c)
+		}
+		if !strings.Contains(c, "-X POST") && strings.HasSuffix(c, " https://lab.test/reports/abc") {
+			t.Errorf("the smoke test asked for the report's page: %s", c)
+		}
+	}
+	if len(reads) != 3 {
+		t.Errorf("the report read from labd's JSON %d times, want after the upload, after the link was opened and after the deletion: %q", len(reads), curls)
+	}
 }
 
 // A smoke test that fails after its upload leaves no report on the lab: it
@@ -133,8 +147,8 @@ func TestTheSmokeTestConfirmsADeletionAsABrowserDoes(t *testing.T) {
 func TestAFailedSmokeTestDeletesItsReport(t *testing.T) {
 	const link = "https://lab.test/reports/abc/deletion?token=s3cret"
 	status, said, curls := smoke(t, "page-down")
-	if status == 0 || !strings.Contains(said, "FAIL: report page not reachable") {
-		t.Fatalf("the smoke test against a lab whose report page is down: exit %d\n%s", status, said)
+	if status == 0 || !strings.Contains(said, "FAIL: the report is not in labd's JSON") {
+		t.Fatalf("the smoke test against a lab whose report JSON is down: exit %d\n%s", status, said)
 	}
 	if sent := confirmations(curls); len(sent) != 1 || !strings.Contains(sent[0], "--data-urlencode token=s3cret") || !strings.Contains(sent[0], "-X POST https://lab.test/reports/abc/deletion ") {
 		t.Fatalf("the failed run sent these confirmations: %q\n%s", sent, said)
