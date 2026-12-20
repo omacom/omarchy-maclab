@@ -1,0 +1,580 @@
+#!/usr/bin/env bash
+#
+# A wizard walks a human through a manual procedure, step by step.
+#
+# Everything above the "STAGES" marker is the wizard library: do not hand-edit
+# it. Author the per-step stages below the marker.
+
+set -euo pipefail
+
+# ──────────────────────────────────────────────────────────────────────────
+# Wizard library: delightful, consistent UX, identical across every wizard.
+# ──────────────────────────────────────────────────────────────────────────
+
+if [[ -t 1 ]] && command -v tput >/dev/null 2>&1 && [[ "$(tput colors 2>/dev/null || echo 0)" -ge 8 ]]; then
+  BOLD=$(tput bold); DIM=$(tput dim); RESET=$(tput sgr0)
+  BLUE=$(tput setaf 4); GREEN=$(tput setaf 2); YELLOW=$(tput setaf 3)
+else
+  BOLD=""; DIM=""; RESET=""; BLUE=""; GREEN=""; YELLOW=""
+fi
+
+# Author sets this at the top of the stages section.
+TOTAL_STAGES=0
+
+_STAGE_INDEX=0
+ENV_FILE="${ENV_FILE:-.env}"
+WRITTEN_ENV=()    # KEYs written to ENV_FILE this run
+WRITTEN_SECRET=() # secret NAMEs set this run
+SKIPPED=()        # things we couldn't do (e.g. gh missing)
+
+# _clear wipes the terminal so only the current step is on screen. No-op when
+# output isn't a terminal, so piped logs stay readable.
+_clear() {
+  [[ -t 1 ]] || return 0
+  if command -v tput >/dev/null 2>&1 && tput clear 2>/dev/null; then return 0; fi
+  printf '\033[2J\033[3J\033[H'
+}
+
+# banner "Title" shows the opening frame: what this wizard does.
+banner() {
+  _clear
+  printf '\n%s%s  %s%s\n' "$BOLD" "$BLUE" "$1" "$RESET"
+  printf '%s  %s stages%s\n\n' "$DIM" "$TOTAL_STAGES" "$RESET"
+  printf '%s  You drive the browser; this wizard tells you exactly what to do and\n' "$DIM"
+  printf '  captures the values you copy back. Stop any time with Ctrl-C and re-run\n'
+  printf '  later, since it remembers values already saved.%s\n' "$RESET"
+  pause "Ready to start?"
+}
+
+# stage "Name" clears the screen, then announces a stage and shows progress.
+# Clearing keeps only the current step on screen.
+stage() {
+  _clear
+  _STAGE_INDEX=$((_STAGE_INDEX + 1))
+  printf '\n%s%s▸ Stage %s/%s · %s%s\n' \
+    "$BOLD" "$BLUE" "$_STAGE_INDEX" "$TOTAL_STAGES" "$1" "$RESET"
+}
+
+# say "..." prints a plain instruction line.
+say()  { printf '  %s\n' "$1"; }
+# step "..." is a numbered-feeling action the human takes in the browser.
+step() { printf '  %s•%s %s\n' "$BLUE" "$RESET" "$1"; }
+note() { printf '  %s%s%s\n' "$DIM" "$1" "$RESET"; }
+warn() { printf '  %s⚠ %s%s\n' "$YELLOW" "$1" "$RESET"; }
+
+# open_url URL opens it in the human's browser, cross-platform incl. WSL.
+open_url() {
+  local url="$1"
+  printf '  %s↗ opening%s %s\n' "$GREEN" "$RESET" "$url"
+  { if   command -v wslview     >/dev/null 2>&1; then wslview "$url"
+    elif command -v explorer.exe >/dev/null 2>&1; then explorer.exe "$url"
+    elif command -v xdg-open    >/dev/null 2>&1; then xdg-open "$url"
+    elif command -v open        >/dev/null 2>&1; then open "$url"
+    else false; fi
+  } >/dev/null 2>&1 || warn "couldn't open a browser, so visit it manually: $url"
+}
+
+# pause "msg" waits for the human to confirm they've done the manual part.
+pause() {
+  printf '  %s%s%s ' "$DIM" "${1:-Press Enter to continue}" "$RESET"
+  read -r _ || true
+}
+
+# confirm "question" is a y/N gate; returns success on yes.
+confirm() {
+  local reply=""
+  printf '  %s? %s [y/N] ' "$YELLOW" "$1"
+  read -r reply || true
+  [[ "$reply" =~ ^[Yy] ]]
+}
+
+# _existing KEY: current value of KEY in ENV_FILE, if any, with write_env's single
+# quotes or a plain dotenv double-quoted value undone.
+_existing() {
+  [[ -f "$ENV_FILE" ]] || return 1
+  local line value sq="'\\''"; line=$(grep -E "^${1}=" "$ENV_FILE" | tail -n1) || return 1
+  value="${line#*=}"
+  if [[ "$value" == \'*\' ]]; then value="${value:1:${#value}-2}"; value="${value//"$sq"/\'}"
+  elif [[ "$value" == \"*\" ]]; then
+    value="${value:1:${#value}-2}"
+    [[ "$value" == *[\\\$\"]* ]] && return 1   # escapes, $ or ": can't decode safely; ask again
+  fi
+  printf '%s' "$value"
+}
+
+# ask KEY "Prompt" reads a value into $KEY. Offers the existing .env value as
+# a default on re-runs (Enter keeps it). Visible input (non-secret), edited
+# with Readline. Fails at EOF with no input.
+ask() {
+  local key="$1" prompt="$2" current input s=$'\001' e=$'\002' p rc=0
+  current=$(_existing "$key" || true)
+  # Readline needs the colour codes wrapped in \001..\002 to place the cursor.
+  p="  $s$BOLD$e$prompt$s$RESET$e "
+  [[ -n "$current" ]] && p+="$s$DIM$e[Enter keeps current]$s$RESET$e "
+  read -e -r -p "$p" input || rc=1
+  if (( rc )) && [[ -z "$input" ]]; then return 1; fi
+  [[ -z "$input" && -n "$current" ]] && input="$current"
+  printf -v "$key" '%s' "$input"
+}
+
+# ask_secret KEY "Prompt" is like ask, but input is hidden.
+ask_secret() {
+  local key="$1" prompt="$2" current input rc=0
+  current=$(_existing "$key" || true)
+  if [[ -n "$current" ]]; then
+    printf '  %s%s%s %s[Enter keeps current]%s ' "$BOLD" "$prompt" "$RESET" "$DIM" "$RESET"
+  else
+    printf '  %s%s%s ' "$BOLD" "$prompt" "$RESET"
+  fi
+  read -rs input || rc=1
+  printf '\n'
+  if (( rc )) && [[ -z "$input" ]]; then return 1; fi
+  [[ -z "$input" && -n "$current" ]] && input="$current"
+  printf -v "$key" '%s' "$input"
+}
+
+# write_env KEY VALUE upserts KEY='VALUE' into ENV_FILE (replaces any existing
+# line) and sets $KEY. Idempotent. Creates ENV_FILE at mode 0600; writes through
+# a symlink and keeps an existing file's mode.
+write_env() {
+  local key="$1" value="$2" tmp sq="'\\''"
+  [[ -e "$ENV_FILE" ]] || (umask 077 && : > "$ENV_FILE")
+  tmp=$(mktemp)
+  grep -vE "^${key}=" "$ENV_FILE" > "$tmp" || true
+  printf "%s='%s'\n" "$key" "${value//\'/$sq}" >> "$tmp"
+  cat "$tmp" > "$ENV_FILE"
+  rm -f "$tmp"
+  printf -v "$key" '%s' "$value"
+  WRITTEN_ENV+=("$key")
+  printf '  %s✓ wrote%s %s → %s\n' "$GREEN" "$RESET" "$key" "$ENV_FILE"
+}
+
+# set_secret NAME VALUE sets a GitHub Actions repo secret via gh. Falls back
+# to a warning (and records it) if gh is unavailable or unauthenticated.
+set_secret() {
+  local name="$1" value="$2"
+  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+    if printf '%s' "$value" | gh secret set "$name" >/dev/null 2>&1; then
+      WRITTEN_SECRET+=("$name")
+      printf '  %s✓ set%s GitHub secret %s\n' "$GREEN" "$RESET" "$name"
+      return
+    fi
+  fi
+  SKIPPED+=("GitHub secret $name (set it manually: gh secret set $name)")
+  warn "skipped GitHub secret $name: gh not ready; set it later"
+}
+
+# set_var NAME VALUE sets a GitHub Actions repo variable (non-secret).
+set_var() {
+  local name="$1" value="$2"
+  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+    if gh variable set "$name" --body "$value" >/dev/null 2>&1; then
+      printf '  %s✓ set%s GitHub variable %s\n' "$GREEN" "$RESET" "$name"
+      return
+    fi
+  fi
+  SKIPPED+=("GitHub variable $name")
+  warn "skipped GitHub variable $name, gh not ready; set it later"
+}
+
+# finish clears, then shows a closing summary of everything configured.
+finish() {
+  _clear
+  printf '\n%s%s  ✓ Setup complete%s\n' "$BOLD" "$GREEN" "$RESET"
+  (( ${#WRITTEN_ENV[@]} ))    && note "wrote ${#WRITTEN_ENV[@]} value(s) to $ENV_FILE: ${WRITTEN_ENV[*]}"
+  (( ${#WRITTEN_SECRET[@]} )) && note "set ${#WRITTEN_SECRET[@]} GitHub secret(s): ${WRITTEN_SECRET[*]}"
+  if (( ${#SKIPPED[@]} )); then
+    printf '\n'; warn "still to do by hand:"
+    for s in "${SKIPPED[@]}"; do note "  - $s"; done
+  fi
+  printf '\n'
+}
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# STAGES: author this section. One stage() per step the human takes.
+# Replace the example below. Set TOTAL_STAGES to match the stages you write.
+# Keep every stage inside run_wizard and the last line as is: bash then parses
+# the whole file before the first prompt, so an edit mid-run can't break it.
+# ──────────────────────────────────────────────────────────────────────────
+#
+# The owner's part of the move to the lab's web (docs/plans/lab-web.md), on
+# the owner's Mac, ready before the code that needs it lands:
+#
+#   1. the preview's sign-in callback in the lab's GitHub OAuth app   (#149)
+#   2. the Docs address's DNS record, through scripts/cloud/tunnel.sh (#149)
+#   3. the docs hook's secret, made on the mini for labd alone        (#165)
+#   4. the GitHub webhook that points at the docs hook                (#165)
+#
+#   web-owner                 a dry run: each step, the owner's part and what
+#                             is checked. Asks nothing, sends nothing
+#   web-owner --where         which steps are done
+#   web-owner --run           go on from the first step not done; with
+#                             --again, every step again
+#   web-owner secret          the owner's line of step 3: make the secret on
+#                             the mini, as the lab account, unless one is there
+#   web-owner hook            the owner's line of step 4: point the webhook at
+#                             the docs hook with the mini's secret, and ping it
+#
+#   --mini HOST          the mini over ssh (default lab-mini)
+#   --token-file FILE    the Cloudflare token for tunnel.sh; without it
+#                        tunnel.sh asks at its own hidden prompt
+#   --state FILE         the record of the steps done
+#
+# The guided run never does the owner's part: it says the click or the one
+# line to type in another terminal, waits, then checks read-only (tunnel.sh
+# --check, DNS, the secret file's type, owner and mode by sudo -n stat, the
+# webhook's last delivery's status). No secret is shown, logged or typed: the
+# secret is made on the mini and goes from there to GitHub through a pipe.
+# A step that waits for code not landed yet is named and passed over; run it
+# again later and it resumes. Exit: 0 all done, 1 a check failed, 2 usage,
+# 4 a step waits for code.
+
+run_wizard() {
+
+TOTAL_STAGES=4
+
+ME="$(basename "$0")"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+CLOUD="$REPO/scripts/cloud"
+SLUG="omacom/omarchy-maclab"
+ISSUES="https://github.com/$SLUG/issues"
+LAB_HOST="lab.omarchy-mac.org"
+DOCS_HOST="docs.omarchy-mac.org"
+# The lab's OAuth app. A client id is public: it is in every sign-in link.
+CLIENT_ID="Ov23liyct9clXDWu2d42"
+LABD_CALLBACK="https://$LAB_HOST/auth/github/callback"
+NEXT_CALLBACK="https://$LAB_HOST/next/auth/callback/github"
+HOOK_URL="https://$LAB_HOST/api/docs/hook"
+# Where labd's --docs-hook-secret-file reads it (deploy/org.omarchy-mac.lab.labd.plist).
+SECRET_FILE="/var/lab/secrets/docs-hook-secret"
+MINI="lab-mini"
+TOKEN_FILE=""
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-mac-lab/web-owner"
+mode=dry
+verb=""
+again=0
+WAITS=()
+WHY=""
+
+usage() { sed -n '/^# The owner.s part of the move/,/^# 4 a step waits/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+fail() { printf '%s: %s\n' "$ME" "$*" >&2; exit 1; }
+set_mode() {
+  [[ $mode == dry || $mode == "$1" ]] || { printf '%s: --%s and --%s are two modes: give one. Nothing was done.\n' "$ME" "$mode" "$1" >&2; exit 2; }
+  mode="$1"
+}
+
+while (( $# )); do
+  case "$1" in
+    --dry-run) ;;
+    --run) set_mode run ;;
+    --where) set_mode where ;;
+    --again) again=1 ;;
+    secret | hook) [[ -z $verb ]] || usage; verb="$1" ;;
+    --mini) (( $# >= 2 )) || usage; MINI="$2"; shift ;;
+    --token-file) (( $# >= 2 )) || usage; TOKEN_FILE="$2"; shift ;;
+    --state) (( $# >= 2 )) || usage; STATE="$2"; shift ;;
+    -h | --help) usage ;;
+    *) printf '%s: an option it does not take: %s. Nothing was done.\n' "$ME" "$1" >&2; exit 2 ;;
+  esac
+  shift
+done
+[[ $MINI =~ ^[A-Za-z0-9._@-]+$ ]] || fail "--mini is a host, or USER@HOST"
+[[ -z $verb || $mode == dry ]] || fail "$verb is a line of its own: give it no mode"
+
+# The lines the owner types.
+mini_opt() { [[ $MINI == lab-mini ]] || printf ' --mini %s' "$MINI"; }
+token_opt() { [[ -z $TOKEN_FILE ]] || printf ' --token-file %s' "$TOKEN_FILE"; }
+line() { printf '%s %s%s' "$0" "$1" "$(mini_opt)"; }
+type_line() {
+  step "In another terminal, in $REPO, type:"
+  printf '\n      %s%s%s\n\n' "$BOLD" "$1" "$RESET"
+}
+
+# The record of the steps done: a line a step, its name and when.
+done_at() { (( again )) && return 1; [[ -f $STATE ]] && grep -E "^$1 " "$STATE" | tail -n 1 | cut -d' ' -f2-; }
+is_done() { [[ -n "$(done_at "$1" || true)" ]]; }
+mark() {
+  (umask 077; mkdir -p "$(dirname "$STATE")" && printf '%s %s%s\n' "$1" "$(date -u +%Y-%m-%dT%H:%MZ)" "${2:+ $2}" >> "$STATE") || fail "cannot write $STATE"
+  printf '  %s✓ done%s\n' "$GREEN" "$RESET"
+}
+
+on_mini() { ssh -o BatchMode=yes -o ConnectTimeout=15 "$MINI" "$@"; }
+
+# check_secret: the secret file on the mini is a file, the lab account's,
+# that no one else reads. Its content is never asked for.
+check_secret() {
+  local out kind owner perm size
+  if ! out="$(on_mini "sudo -n stat -f '%HT %Su %Lp %z' $SECRET_FILE" < /dev/null 2>&1)"; then
+    case "$out" in
+      *"No such file"*) WHY="there is no $SECRET_FILE on $MINI yet" ;;
+      *password*) WHY="sudo on $MINI asked for a password: the check runs sudo -n" ;;
+      *) WHY="$MINI did not answer over ssh (ssh $MINI)" ;;
+    esac
+    return 1
+  fi
+  out="$(printf '%s' "$out" | tail -n 1)"
+  size="${out##* }"; out="${out% *}"
+  perm="${out##* }"; out="${out% *}"
+  owner="${out##* }"; kind="${out% *}"
+  if [[ $kind != "Regular File" ]]; then WHY="$SECRET_FILE on $MINI is not a plain file ($kind)"; return 1; fi
+  if [[ $owner != lab ]]; then WHY="$SECRET_FILE on $MINI is $owner's, and labd runs as lab: type $(line secret) again"; return 1; fi
+  if [[ ! $perm =~ ^[0-7]?00$ ]]; then WHY="$SECRET_FILE on $MINI is mode $perm, and labd takes it only when no one else may read it: type $(line secret) again"; return 1; fi
+  if [[ ! $size =~ ^[0-9]+$ ]] || (( size < 32 )); then WHY="$SECRET_FILE on $MINI is empty or short ($size bytes)"; return 1; fi
+  say "${GREEN}ok${RESET} $SECRET_FILE on $MINI: a plain file, lab's, mode $perm, $size bytes"
+}
+
+# hook_id: the one webhook of the repository that points at the docs hook,
+# into HOOK as "ID ACTIVE EVENTS CONTENT-TYPE".
+HOOK=""
+hook_id() {
+  local hooks n
+  HOOK=""
+  hooks="$(gh api "repos/$SLUG/hooks?per_page=100" < /dev/null 2>/dev/null)" || { WHY="gh could not list $SLUG's webhooks: gh auth status, and admin on the repository"; return 1; }
+  n="$(jq --arg u "$HOOK_URL" '[.[] | select(.config.url == $u)] | length' <<< "$hooks")" || { WHY="gh gave no list of webhooks"; return 1; }
+  if [[ $n == 0 ]]; then WHY="no webhook of $SLUG points at $HOOK_URL yet"; return 1; fi
+  if [[ $n != 1 ]]; then WHY="$n webhooks point at $HOOK_URL: delete all but one (https://github.com/$SLUG/settings/hooks)"; return 1; fi
+  HOOK="$(jq -r --arg u "$HOOK_URL" '.[] | select(.config.url == $u) | "\(.id) \(.active) \(.events | join(",")) \(.config.content_type)"' <<< "$hooks")"
+}
+
+# check_hook: the webhook is there as it should be and its last delivery
+# went through. Of a delivery only its status and event are read.
+# 0 good, 1 not yet, 4 labd has no docs hook yet.
+check_hook() {
+  local id active events ctype last code event
+  hook_id || return 1
+  read -r id active events ctype <<< "$HOOK"
+  if [[ $active != true || $events != push || $ctype != json ]]; then
+    WHY="webhook $id is active=$active, events $events, content $ctype; want active, push alone, json: type $(line hook) again"
+    return 1
+  fi
+  last="$(gh api "repos/$SLUG/hooks/$id/deliveries?per_page=1" < /dev/null 2>/dev/null | jq -r '.[0] // empty | "\(.status_code) \(.event)"')" || { WHY="gh could not read webhook $id's deliveries"; return 1; }
+  read -r code event <<< "$last"
+  case "$code" in
+    200 | 202) say "${GREEN}ok${RESET} webhook $id: its last delivery ($event) answered $code" ;;
+    404) WHY="webhook $id's last delivery ($event) answered 404: the labd running on the mini has no docs hook yet. It comes with a Lab release that carries $ISSUES/192 (pull request). Once one is deployed, type $(line hook) again, then run this again"; return 4 ;;
+    403) WHY="webhook $id's last delivery ($event) answered 403: labd took the signature for a wrong one, or has no secret it may read. Type $(line hook) again: it sends GitHub the mini's secret and pings" ; return 1 ;;
+    "") WHY="GitHub has sent webhook $id nothing yet: type $(line hook) again, which pings it"; return 1 ;;
+    *) WHY="webhook $id's last delivery ($event) answered $code: see https://github.com/$SLUG/settings/hooks/$id (Recent Deliveries)"; return 1 ;;
+  esac
+}
+
+# tunnel_knows_docs: tunnel.sh's dry run names the Docs address once #149
+# teaches it the Docs address's record. It sends nothing.
+tunnel_knows_docs() {
+  local out
+  out="$("$CLOUD/tunnel.sh" < /dev/null 2>/dev/null)" || return 1
+  [[ $out == *"$DOCS_HOST"* ]]
+}
+
+check_dns() {
+  local out rc=0 answer
+  if [[ -n $TOKEN_FILE ]]; then
+    out="$("$CLOUD/tunnel.sh" --check --token-file "$TOKEN_FILE" < /dev/null)" || rc=$?
+  else
+    out="$("$CLOUD/tunnel.sh" --check)" || rc=$?
+  fi
+  printf '%s\n' "$out" | sed 's/^/    /'
+  if (( rc != 0 )); then WHY="tunnel.sh --check says not all is as it should be"; return 1; fi
+  if ! printf '%s\n' "$out" | grep -E '^ok ' | grep -F "$DOCS_HOST" > /dev/null; then WHY="tunnel.sh --check said nothing of $DOCS_HOST"; return 1; fi
+  answer="$(dig +short "$DOCS_HOST" A < /dev/null 2>/dev/null | head -n 1)" || true
+  if [[ -z $answer ]]; then WHY="Cloudflare has the record and the public DNS does not answer for $DOCS_HOST yet: check again in a minute"; return 1; fi
+  say "${GREEN}ok${RESET} $DOCS_HOST answers in public DNS ($answer, Cloudflare's)"
+}
+
+# retry CHECK: after the owner's part, check until it passes or he stops.
+retry() {
+  local rc
+  while :; do
+    rc=0; "$1" || rc=$?
+    (( rc == 0 || rc == 4 )) && return "$rc"
+    warn "$WHY"
+    confirm "Check again?" || return 1
+  done
+}
+
+waits() { WAITS+=("$1: $2"); warn "waits: $2"; }
+
+# ── The owner's two lines ──────────────────────────────────────────────────
+
+# make_secret: what runs on the mini, as the lab account, so nothing is
+# written through a link another put there; umask 077 makes the file the
+# lab account's alone. The secret goes from openssl into the file only.
+make_secret() {
+  cat <<EOF
+umask 077
+f=$SECRET_FILE
+d=\$(dirname "\$f")
+[ -d "\$d" ] || { echo "no \$d: scripts/mini/setup makes it" >&2; exit 1; }
+[ ! -L "\$f" ] || { echo "\$f is a link: remove it" >&2; exit 1; }
+if [ -s "\$f" ]; then
+  chmod 600 "\$f" && echo kept
+else
+  rm -f "\$f.new" && openssl rand -hex 32 > "\$f.new" && chmod 600 "\$f.new" && mv -f "\$f.new" "\$f" && echo made
+fi
+EOF
+}
+
+if [[ $verb == secret ]]; then
+  out="$(make_secret | on_mini "sudo -n -u lab /bin/sh -s")" || fail "the mini made no secret${out:+: $out}"
+  case "$out" in
+    *made*) say "$ME: made the docs hook's secret in $SECRET_FILE on $MINI, for labd alone; it was not shown" ;;
+    *) say "$ME: $SECRET_FILE on $MINI was there already and is kept" ;;
+  esac
+  check_secret || fail "$WHY"
+  exit 0
+fi
+
+if [[ $verb == hook ]]; then
+  check_secret > /dev/null || fail "$WHY: make the secret first: $(line secret)"
+  id=""
+  if hook_id; then id="${HOOK%% *}"; elif [[ $WHY != "no webhook"* ]]; then fail "$WHY"; fi
+  # The secret goes from the mini to gh in memory and a pipe, never to the
+  # screen; GitHub never shows it back.
+  body="$(on_mini "sudo -n -u lab cat $SECRET_FILE" < /dev/null | jq -nRc --arg url "$HOOK_URL" \
+    '(input | if test("^[0-9a-f]{64}$") then . else error("the secret on the mini is not one this script made") end) as $s
+     | {name: "web", active: true, events: ["push"], config: {url: $url, content_type: "json", insecure_ssl: "0", secret: $s}}')" \
+    || fail "the secret could not be read from $MINI"
+  if [[ -z $id ]]; then
+    id="$(printf '%s' "$body" | gh api -X POST "repos/$SLUG/hooks" --input - 2>/dev/null | jq -r '.id // empty')" || true
+    body=""
+    [[ -n $id ]] || fail "GitHub made no webhook: gh needs admin on $SLUG (gh auth refresh -s admin:repo_hook)"
+    say "$ME: webhook $id points at $HOOK_URL, for pushes, signed with the mini's secret; GitHub pings it once made"
+  else
+    printf '%s' "$body" | jq -c 'del(.name)' | gh api -X PATCH "repos/$SLUG/hooks/$id" --input - > /dev/null 2>&1 || { body=""; fail "GitHub did not update webhook $id: gh needs admin on $SLUG"; }
+    body=""
+    gh api -X POST "repos/$SLUG/hooks/$id/pings" < /dev/null > /dev/null 2>&1 || fail "GitHub did not ping webhook $id"
+    say "$ME: webhook $id points at $HOOK_URL, for pushes, signed with the mini's secret; GitHub pinged it"
+  fi
+  exit 0
+fi
+
+# ── Dry run and --where ───────────────────────────────────────────────────
+
+if [[ $mode == dry ]]; then
+  cat <<EOF
+$ME: a dry run. Nothing is asked, sent or opened. --run walks these:
+
+1/4  The preview's sign-in callback ($ISSUES/149)
+     you: GitHub > Settings > Developer settings > OAuth Apps > the lab's app ($CLIENT_ID):
+          keep $LABD_CALLBACK, add $NEXT_CALLBACK, Update application
+     checked: nothing can be read of it; you say yes, or that the page takes one callback only
+2/4  The Docs address's DNS record ($ISSUES/149)
+     waits until scripts/cloud/tunnel.sh names $DOCS_HOST
+     you: scripts/cloud/tunnel.sh --apply$(token_opt)
+     checked: scripts/cloud/tunnel.sh --check$(token_opt); dig +short $DOCS_HOST
+3/4  The docs hook's secret on the mini ($ISSUES/165)
+     you: $(line secret)
+     checked: ssh $MINI sudo -n stat $SECRET_FILE: a plain file, lab's, no one else's to read
+4/4  The GitHub webhook ($ISSUES/165)
+     you: $(line hook)
+     checked: gh api: one webhook at $HOOK_URL, push, json; its last delivery's status 200 or 202
+     waits on 404, until a Lab release with the docs hook is deployed
+
+The record of what is done: $STATE
+EOF
+  exit 0
+fi
+
+if [[ $mode == where ]]; then
+  for s in callback dns secret hook; do
+    if is_done "$s"; then say "$s: done $(done_at "$s")"; else say "$s: not done"; fi
+  done
+  exit 0
+fi
+
+# ── The guided run ────────────────────────────────────────────────────────
+
+command -v jq > /dev/null || fail "needs jq"
+banner "Omarchy Mac Lab: your part of the lab's web (#149, #165)"
+
+stage "The preview's sign-in callback ($ISSUES/149)"
+if is_done callback; then
+  say "done $(done_at callback)"
+else
+  say "The preview at /next signs people in with the lab's GitHub OAuth app."
+  say "GitHub must know its callback address before the Deploy that opens /next."
+  open_url "https://github.com/settings/developers"
+  step "OAuth Apps > the lab's app, Omarchy Mac Lab (client id $CLIENT_ID)."
+  note "  (If the app is the omacom organization's: https://github.com/organizations/omacom/settings/applications)"
+  step "Keep the callback URL it has: $LABD_CALLBACK"
+  step "Add a second one: $NEXT_CALLBACK"
+  step "Update application. No new client secret: nothing else changes."
+  if confirm "Is the second callback URL saved?"; then
+    mark callback
+  elif confirm "Does the page take one callback URL only?"; then
+    say "Then leave it as it is: GitHub also takes a callback under the registered one,"
+    say "and the web's callback goes under labd's. Say so on $ISSUES/149:"
+    say "  \"The OAuth app takes one callback URL only.\""
+    mark callback one-field
+  else
+    fail "the callback is not added: run this again when it is"
+  fi
+fi
+pause "Press Enter for the next step."
+
+stage "The Docs address's DNS record ($ISSUES/149)"
+if is_done dns; then
+  say "done $(done_at dns)"
+elif ! tunnel_knows_docs; then
+  waits dns "scripts/cloud/tunnel.sh does not make $DOCS_HOST's record yet; that comes with $ISSUES/149. Run this again once it has merged"
+else
+  say "$DOCS_HOST gets a record pointing at the lab's one tunnel, as $LAB_HOST has."
+  say "The preview needs none: it is /next on $LAB_HOST."
+  type_line "scripts/cloud/tunnel.sh --apply$(token_opt)"
+  note "It asks for the Cloudflare token at its own hidden prompt unless given --token-file."
+  pause "Press Enter once it has run."
+  rc=0; retry check_dns || rc=$?
+  (( rc == 0 )) || fail "the Docs address's record is not as it should be: run this again to go on from here"
+  mark dns
+fi
+pause "Press Enter for the next step."
+
+stage "The docs hook's secret on the mini ($ISSUES/165)"
+if is_done secret; then
+  say "done $(done_at secret)"
+elif check_secret 2> /dev/null; then
+  mark secret
+else
+  say "labd checks each of GitHub's deliveries against a secret only it reads:"
+  say "$SECRET_FILE on $MINI. It is made there and never shown."
+  type_line "$(line secret)"
+  pause "Press Enter once it has run."
+  rc=0; retry check_secret || rc=$?
+  (( rc == 0 )) || fail "the secret is not on the mini: run this again to go on from here"
+  mark secret
+fi
+pause "Press Enter for the next step."
+
+stage "The GitHub webhook to the docs hook ($ISSUES/165)"
+if is_done hook; then
+  say "done $(done_at hook)"
+elif ! is_done secret; then
+  fail "the secret comes first (step 3)"
+elif check_hook 2> /dev/null; then
+  mark hook
+else
+  say "GitHub tells labd of each push to main at $HOOK_URL, signed with the mini's secret."
+  say "The line sends the secret from the mini to GitHub through a pipe; you never see it."
+  type_line "$(line hook)"
+  pause "Press Enter once it has run."
+  rc=0; retry check_hook || rc=$?
+  case $rc in
+    0) mark hook ;;
+    4) waits hook "$WHY" ;;
+    *) fail "the webhook is not as it should be: run this again to go on from here" ;;
+  esac
+fi
+
+if (( ${#WAITS[@]} )); then
+  _clear
+  printf '\n%s%s  Your part is done as far as the code allows%s\n' "$BOLD" "$YELLOW" "$RESET"
+  for w in "${WAITS[@]}"; do note "  - $w"; done
+  note "Run $0 --run again later: it goes on from there."
+  printf '\n'
+  exit 4
+fi
+finish
+}
+
+run_wizard "$@"; exit
