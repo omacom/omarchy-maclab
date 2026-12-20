@@ -10,6 +10,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -384,11 +385,12 @@ func (st *store) endedBy(secretHash string) (string, error) {
 	return by, err
 }
 
-// lender is the person who lends a Mac, and their role while it is lent.
+// lender is the person who lends a Mac, and their role while it is lent;
+// err when labd could not read it.
 type lender struct {
 	account int64
 	role    roles.Kind
-	known   bool
+	err     error
 }
 
 // lenderOf is v's lender as v leaves, read before it does.
@@ -399,14 +401,23 @@ func (s *Server) lenderRole(account int64) lender {
 		return lender{}
 	}
 	p, err := s.person(account)
-	return lender{account, p.Role(), err == nil}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		s.log.Printf("the role of account %d, who lends a Mac that leaves: %v", account, err)
+	}
+	return lender{account, p.Role(), err}
 }
 
-// lenderAfter ends the lender's open requests when their role went with
-// the Mac, as an External volunteer's does with their last Mac: their roles
-// are read again on the next. A lender whose role stays keeps them.
+// lenderAfter ends the lender's open requests unless their role is the
+// same as before the Mac left, as an External volunteer's is not with
+// their last Mac: their roles are read again on the next. When labd could
+// not read the role before or after, it ends them too: a person who may
+// have lost a role keeps no access on the strength of it, and one who did
+// not only asks again.
 func (s *Server) lenderAfter(was lender) {
-	if !was.known || s.lenderRole(was.account) == was {
+	if was.account == 0 {
+		return
+	}
+	if now := s.lenderRole(was.account); was.err == nil && now.err == nil && now.role == was.role {
 		return
 	}
 	s.conns.end(accountConnKey(was.account))
