@@ -1036,6 +1036,17 @@ a change to the Mac's record | a Volunteer's Mac | M team member | any | 403 @gr
 a change to the Mac's record | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this needs a Maintainer
 a change to the Mac's record | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this needs a Maintainer
 a change to the Mac's record | a Volunteer's Mac | the lab itself | any | -
+the Mac's handle, refreshed | a Lab-owned Mac | Admin | any | 200
+the Mac's handle, refreshed | a Lab-owned Mac | Maintainer | any | 200
+the Mac's handle, refreshed | a Lab-owned Mac | M team member | any | 403 @grace is an M team member; this needs a Maintainer
+the Mac's handle, refreshed | a Lab-owned Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this needs a Maintainer
+the Mac's handle, refreshed | a Lab-owned Mac | the lab itself | any | -
+the Mac's handle, refreshed | a Volunteer's Mac | Admin | any | 200
+the Mac's handle, refreshed | a Volunteer's Mac | Maintainer | any | 200
+the Mac's handle, refreshed | a Volunteer's Mac | M team member | any | 403 @grace is an M team member; this needs a Maintainer
+the Mac's handle, refreshed | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this needs a Maintainer
+the Mac's handle, refreshed | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this needs a Maintainer
+the Mac's handle, refreshed | a Volunteer's Mac | the lab itself | any | -
 whether the Mac's results count | a Lab-owned Mac | Admin | any | 409 MAC is a Lab-owned Mac: its values make the headline already.
 whether the Mac's results count | a Lab-owned Mac | Maintainer | any | 409 MAC is a Lab-owned Mac: its values make the headline already.
 whether the Mac's results count | a Lab-owned Mac | M team member | any | 403 @grace is an M team member; this needs a Maintainer
@@ -1551,6 +1562,78 @@ the end of another person's Lease on People, as JSON | a Volunteer's Mac | M tea
 the end of another person's Lease on People, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this needs a Maintainer
 the end of another person's Lease on People, as JSON | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this needs a Maintainer
 the end of another person's Lease on People, as JSON | a Volunteer's Mac | the lab itself | any | -
+the Mac's Availability window on the Mac's page, as JSON | a Lab-owned Mac | Admin | any | 404 Not found.
+the Mac's Availability window on the Mac's page, as JSON | a Lab-owned Mac | Maintainer | any | 403 This is an Admin's to do.
+the Mac's Availability window on the Mac's page, as JSON | a Lab-owned Mac | M team member | any | 403 @grace is an M team member; this needs a Maintainer
+the Mac's Availability window on the Mac's page, as JSON | a Lab-owned Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this needs a Maintainer
+the Mac's Availability window on the Mac's page, as JSON | a Lab-owned Mac | the lab itself | any | -
+the Mac's Availability window on the Mac's page, as JSON | a Volunteer's Mac | Admin | any | 409 No Pause taken on the site holds this Mac. The site undoes only what it took: what was set on the Mac is changed on the Mac.
+the Mac's Availability window on the Mac's page, as JSON | a Volunteer's Mac | Maintainer | any | 403 This is an Admin's to do.
+the Mac's Availability window on the Mac's page, as JSON | a Volunteer's Mac | M team member | any | 403 @grace is an M team member; this needs a Maintainer
+the Mac's Availability window on the Mac's page, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this needs a Maintainer
+the Mac's Availability window on the Mac's page, as JSON | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this needs a Maintainer
+the Mac's Availability window on the Mac's page, as JSON | a Volunteer's Mac | the lab itself | any | -
+the Mac's page, as JSON | a Lab-owned Mac | Admin | free | 200 with it
+the Mac's page, as JSON | a Lab-owned Mac | Admin | own Lease | 200 with it
+the Mac's page, as JSON | a Lab-owned Mac | Admin | another's Lease | 200 without it
+the Mac's page, as JSON | a Lab-owned Mac | Maintainer | free | 200 without it
+the Mac's page, as JSON | a Lab-owned Mac | Maintainer | own Lease | 200 with it
+the Mac's page, as JSON | a Lab-owned Mac | Maintainer | another's Lease | 200 without it
+the Mac's page, as JSON | a Lab-owned Mac | M team member | free | 200 without it
+the Mac's page, as JSON | a Lab-owned Mac | M team member | own Lease | 200 with it
+the Mac's page, as JSON | a Lab-owned Mac | M team member | another's Lease | 200 without it
+the Mac's page, as JSON | a Lab-owned Mac | another Volunteer | any | 404 no device "MAC"
+the Mac's page, as JSON | a Lab-owned Mac | the lab itself | any | -
+the Mac's page, as JSON | a Volunteer's Mac | Admin | free | 200 with it
+the Mac's page, as JSON | a Volunteer's Mac | Admin | own Lease | 200 with it
+the Mac's page, as JSON | a Volunteer's Mac | Admin | another's Lease | 200 without it
+the Mac's page, as JSON | a Volunteer's Mac | Maintainer | free | 200 without it
+the Mac's page, as JSON | a Volunteer's Mac | Maintainer | own Lease | 200 with it
+the Mac's page, as JSON | a Volunteer's Mac | Maintainer | another's Lease | 200 without it
+the Mac's page, as JSON | a Volunteer's Mac | M team member | free | 200 without it
+the Mac's page, as JSON | a Volunteer's Mac | M team member | own Lease | 200 with it
+the Mac's page, as JSON | a Volunteer's Mac | M team member | another's Lease | 200 without it
+the Mac's page, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 200 with it
+the Mac's page, as JSON | a Volunteer's Mac | another Volunteer | any | 404 no device "MAC"
+the Mac's page, as JSON | a Volunteer's Mac | the lab itself | any | -
+the boot flow's form, as JSON | a Lab-owned Mac | Admin | free | 200 with it
+the boot flow's form, as JSON | a Lab-owned Mac | Admin | own Lease | 200 with it
+the boot flow's form, as JSON | a Lab-owned Mac | Admin | another's Lease | 200 without it
+the boot flow's form, as JSON | a Lab-owned Mac | Maintainer | free | 200 without it
+the boot flow's form, as JSON | a Lab-owned Mac | Maintainer | own Lease | 200 with it
+the boot flow's form, as JSON | a Lab-owned Mac | Maintainer | another's Lease | 200 without it
+the boot flow's form, as JSON | a Lab-owned Mac | M team member | free | 200 without it
+the boot flow's form, as JSON | a Lab-owned Mac | M team member | own Lease | 200 with it
+the boot flow's form, as JSON | a Lab-owned Mac | M team member | another's Lease | 200 without it
+the boot flow's form, as JSON | a Lab-owned Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
+the boot flow's form, as JSON | a Lab-owned Mac | the lab itself | any | -
+the boot flow's form, as JSON | a Volunteer's Mac | Admin | free | 200 with it
+the boot flow's form, as JSON | a Volunteer's Mac | Admin | own Lease | 200 with it
+the boot flow's form, as JSON | a Volunteer's Mac | Admin | another's Lease | 200 without it
+the boot flow's form, as JSON | a Volunteer's Mac | Maintainer | free | 200 without it
+the boot flow's form, as JSON | a Volunteer's Mac | Maintainer | own Lease | 200 with it
+the boot flow's form, as JSON | a Volunteer's Mac | Maintainer | another's Lease | 200 without it
+the boot flow's form, as JSON | a Volunteer's Mac | M team member | free | 200 without it
+the boot flow's form, as JSON | a Volunteer's Mac | M team member | own Lease | 200 with it
+the boot flow's form, as JSON | a Volunteer's Mac | M team member | another's Lease | 200 without it
+the boot flow's form, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this is for the M team and Maintainers
+the boot flow's form, as JSON | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
+the boot flow's form, as JSON | a Volunteer's Mac | the lab itself | any | -
+the Releases page, as JSON | a Lab-owned Mac | Admin | free | 200 with it
+the Releases page, as JSON | a Lab-owned Mac | Admin | own Lease | 200 with it
+the Releases page, as JSON | a Lab-owned Mac | Admin | another's Lease | 200 without it
+the Releases page, as JSON | a Lab-owned Mac | Maintainer | free | 200 without it
+the Releases page, as JSON | a Lab-owned Mac | Maintainer | own Lease | 200 with it
+the Releases page, as JSON | a Lab-owned Mac | Maintainer | another's Lease | 200 without it
+the Releases page, as JSON | a Lab-owned Mac | M team member | any | 200 without it
+the Releases page, as JSON | a Lab-owned Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
+the Releases page, as JSON | a Lab-owned Mac | the lab itself | any | -
+the Releases page, as JSON | a Volunteer's Mac | Admin | any | 200 without it
+the Releases page, as JSON | a Volunteer's Mac | Maintainer | any | 200 without it
+the Releases page, as JSON | a Volunteer's Mac | M team member | any | 200 without it
+the Releases page, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this is for the M team and Maintainers
+the Releases page, as JSON | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
+the Releases page, as JSON | a Volunteer's Mac | the lab itself | any | -
 the fleet | a Lab-owned Mac | Admin | any | 200 with it
 the fleet | a Lab-owned Mac | Maintainer | any | 200 with it
 the fleet | a Lab-owned Mac | M team member | any | 200 with it
