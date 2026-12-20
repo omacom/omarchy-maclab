@@ -999,16 +999,19 @@ func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 	// since it was saved. Its cancel drops lend sessions only under
 	// lendApproveMu (endJoinCommandsOf), so a Join command still waiting
 	// here is the one the Mac is told, and one gone is never told.
-	if waiting, err := s.store.joinCommandWaiting(hashSecret(token)); err != nil || !waiting {
+	if waiting, err := s.store.joinCommandWaiting(hashSecret(token)); err != nil {
+		// Unread: the Mac is told nothing, and keeps waiting until its code
+		// runs out; the command, told to nobody, runs out in its hour.
+		s.lendApproveMu.Unlock()
+		s.forgetting.RUnlock()
+		s.pageFailed(w, err)
+		return
+	} else if !waiting {
 		if s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRefused, Message: lendCancelledForTheMac}, true) {
 			claimed = false
 		}
 		s.lendApproveMu.Unlock()
 		s.forgetting.RUnlock()
-		if err != nil {
-			s.pageFailed(w, err)
-			return
-		}
 		s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusConflict,
 			Data: lendConfirmPage{Terms: terms, Refused: lendCancelledSentence}})
 		return

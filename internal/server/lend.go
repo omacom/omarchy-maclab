@@ -288,6 +288,10 @@ var errAskerCut = errors.New("refused: the access that asked for this Join comma
 // errNameHeld is a Join command asked for a name another unused one holds.
 var errNameHeld = errors.New("another Join command holds the name")
 
+// errMacNamed is a Volunteer's Join command asked for the name of a Mac in
+// the lab.
+var errMacNamed = errors.New("a Mac in the lab has the name")
+
 // addJoinCommand stores a Join command's token. One a person makes for
 // their own Mac takes the place of the unused one they had, which it
 // returns; one for a Lab-owned Mac stands beside the Maintainer's others.
@@ -353,6 +357,17 @@ func (st *store) addJoinCommandAndGrant(hash string, req api.EnrollTokenRequest,
 	if held > 0 {
 		return nil, time.Time{}, errNameHeld
 	}
+	if req.VolunteerID != 0 {
+		// A Mac of that name enrolled since the name was checked: its first
+		// check-in would spend this command with its own (spendTokens).
+		var taken bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM devices WHERE name = ?)`, req.Name).Scan(&taken); err != nil {
+			return nil, time.Time{}, err
+		}
+		if taken {
+			return nil, time.Time{}, errMacNamed
+		}
+	}
 	if _, err := tx.Exec(`INSERT INTO tokens(token_hash,name,label,model,volunteer,requester,volunteer_name,contact,volunteer_login,expires)
 		VALUES(?,?,?,?,?,'','','','',?)`, hash, req.Name, req.Label, req.Model, req.Volunteer, exp.Unix()); err != nil {
 		return nil, time.Time{}, err
@@ -397,6 +412,10 @@ func (st *store) cancelJoinCommandsMadeBy(accountID int64, labOwned bool, now ti
 			return nil, err
 		}
 		out = append(out, *c)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -717,6 +736,8 @@ func (s *Server) makeLendToken(r *http.Request, model lendModel, rawName string,
 	cancelled, exp, err := s.store.addJoinCommandAndGrant(tokHash, req, p.AccountID, askerOf(r), s.now, deadline, time.Time{}, grant)
 	if errors.Is(err, errNameHeld) {
 		return "", "", "", time.Time{}, refuse(http.StatusConflict, "A Join command for a Mac called %s is waiting already: names are unique.", name)
+	} else if errors.Is(err, errMacNamed) {
+		return "", "", "", time.Time{}, refuse(http.StatusConflict, "A Mac called %s is in the lab already: names are unique.", name)
 	} else if err != nil {
 		return "", "", "", time.Time{}, err
 	}
@@ -728,6 +749,23 @@ func (s *Server) makeLendToken(r *http.Request, model lendModel, rawName string,
 	s.saidOfJoinCommand(r, "made a Join command for "+name)
 	s.labGroup.JoinCommandMade(name, "")
 	return token, name, cancelledHash, exp, nil
+}
+
+// lendTokensGone drops the lend sessions of the Join commands with these
+// token hashes, which were cancelled. An approval of a lend tells its Mac
+// under lendApproveMu once it has found its Join command still waiting, so
+// under the same lock a session is dropped after its Mac was told, or the
+// approval finds its command gone and never tells it (pLendConfirmApprove).
+// Nothing that holds lendApproveMu calls it.
+func (s *Server) lendTokensGone(hashes []string) {
+	if len(hashes) == 0 {
+		return
+	}
+	s.lendApproveMu.Lock()
+	defer s.lendApproveMu.Unlock()
+	for _, h := range hashes {
+		s.lendSessions.dropByTokenHash(h)
+	}
 }
 
 // saidOfJoinCommand writes a Join command's line of the People record for
@@ -752,15 +790,11 @@ func (s *Server) endJoinCommandsOf(p, by Person, labOwned bool) {
 		s.log.Printf("the Join commands @%s made: %v", p.Handle, err)
 		return
 	}
-	// An approval of a lend tells its Mac under lendApproveMu, once it has
-	// found its Join command still waiting: the lend sessions of those
-	// cancelled are dropped after it has told the Mac, or it finds the
-	// command gone and never tells it (pLendConfirmApprove).
-	s.lendApproveMu.Lock()
+	hashes := make([]string, 0, len(gone))
 	for _, c := range gone {
-		s.lendSessions.dropByTokenHash(c.TokenHash)
+		hashes = append(hashes, c.TokenHash)
 	}
-	s.lendApproveMu.Unlock()
+	s.lendTokensGone(hashes)
 	for _, c := range gone {
 		l := recordLine{At: s.now(), ActorID: by.AccountID, Actor: by.Handle, What: "cancelled the Join command for " + c.Name}
 		if by.AccountID != p.AccountID {

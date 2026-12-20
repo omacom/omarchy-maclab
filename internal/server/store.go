@@ -435,6 +435,10 @@ func (s *store) dropTokens(name string) (gone []string, err error) {
 		}
 		gone = append(gone, h)
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
