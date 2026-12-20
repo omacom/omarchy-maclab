@@ -19,6 +19,11 @@ import (
 
 const edgeRay = "8f00ba4dfeed1234-BNE"
 
+// deletionPath is a report's deletion link, and reportPath a report, whose
+// deletion the old page posted there: labd keeps serving both after the
+// switch, so the tunnel sends them to labd, not to the web.
+var deletionPath, reportPath = regexp.MustCompile(`^/reports/[^/]+/deletion$`), regexp.MustCompile(`^/reports/[^/]+$`)
+
 // darkEdge plays the edge in front of a real labd for the Dark recordings,
 // labd with its pages off as after the switch: the pages are the lab's
 // web's, played here, which states the cache policy labd stated for them
@@ -60,7 +65,11 @@ func newDarkEdge(t *testing.T, stale bool) *darkEdge {
 	webURL, _ := url.Parse(web.URL)
 	webProxy := httputil.NewSingleHostReverseProxy(webURL)
 	// aPage is a path the tunnel sends to the web after the switch.
-	aPage := func(path string) bool {
+	aPage := func(r *http.Request) bool {
+		path := r.URL.Path
+		if deletionPath.MatchString(path) || (r.Method == http.MethodPost && reportPath.MatchString(path)) {
+			return false
+		}
 		return !strings.HasPrefix(path, "/api/") && path != "/install" && path != "/install/lab" && path != "/healthz" && path != "/join"
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
@@ -124,7 +133,7 @@ func newDarkEdge(t *testing.T, stale bool) *darkEdge {
 			}
 			w.WriteHeader(code)
 			io.WriteString(w, "<!DOCTYPE html><html><body><h1>a whole page of Cloudflare's</h1><span>error code: "+number+"</span></body></html>")
-		case aPage(r.URL.Path):
+		case aPage(r):
 			webProxy.ServeHTTP(w, r)
 		default:
 			proxy.ServeHTTP(w, r)
@@ -180,6 +189,28 @@ func (e *darkEdge) record(ssh string, args ...string) (out string, code int, rec
 
 // The recordings write down what the edge did, whichever it was: here it
 // goes on serving the copy it has while the tunnel, then labd, is stopped.
+// The played edge sends a report's deletion link to labd, which keeps it
+// after the switch, and a report's page to the web. Each asks for another
+// report: the edge serves a copy it keeps whatever the method.
+func TestTheDarkEdgeSendsTheDeletionLinkToLabd(t *testing.T) {
+	e := newDarkEdge(t, false)
+	for _, c := range []struct {
+		method, path string
+		web          bool
+	}{{"GET", "/reports/one", true}, {"GET", "/reports/two/deletion", false}, {"POST", "/reports/three/deletion", false}, {"POST", "/reports/four", false}} {
+		req, _ := http.NewRequest(c.method, e.srv.URL+"/"+labName+c.path, nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if fromWeb := strings.Contains(string(b), "<title>Omarchy Mac Lab</title>"); fromWeb != c.web {
+			t.Errorf("%s %s: from the web %v, want %v: %d %.80s", c.method, c.path, fromWeb, c.web, resp.StatusCode, b)
+		}
+	}
+}
+
 func TestTheDarkRecordingsWriteDownAnEdgeThatServesItsCopy(t *testing.T) {
 	added := recordsAdded(t, "*dark-recordings*")
 	e := newDarkEdge(t, true)
