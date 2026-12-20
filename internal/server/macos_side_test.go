@@ -530,6 +530,20 @@ func TestAnAttendedMacsRunIsDroppedWithNobodyInADay(t *testing.T) {
 		t.Fatalf("queued again before an Omarchy side: %+v", l.s.macOS().run(l.s.dev(l.name).snapshot().ID))
 	}
 
+	// A late finish from the previous enrollment does not count.
+	previous, err := l.s.store.openPerfRun(perf.Run{Mac: l.name, Enrollment: "previous", Set: testSet, Side: perf.SideOmarchy, Release: "2026.11", List: sets.Quick}, l.s.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock.Advance(time.Second)
+	if err := l.s.store.endPerfRun(previous.ID, perf.Failed, l.s.now()); err != nil {
+		t.Fatal(err)
+	}
+	l.s.macOSWanted(v)
+	if l.s.macOS().run(v.snapshot().ID).ID != run.ID {
+		t.Fatal("queued after another enrollment's Omarchy side")
+	}
+
 	// The Mac's next Omarchy side ends: the macOS side is due again.
 	om, err := l.s.store.openPerfRun(perf.Run{Mac: l.name, Enrollment: v.snapshot().ID, Set: testSet, Side: perf.SideOmarchy, Release: "2026.11", List: sets.Quick}, l.s.now())
 	if err != nil {

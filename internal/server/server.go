@@ -554,12 +554,11 @@ func (s *Server) reconcileRetiredNamedState() ([]RetiredMac, error) {
 	for _, row := range rows {
 		active[row.d.Name] = true
 	}
-	retired, err := s.store.retiredMacs(10000)
+	retired, err := s.store.retiredMacs(-1)
 	if err != nil {
 		return nil, err
 	}
 	seen := map[string]bool{}
-	var retiredNames []RetiredMac
 	for _, m := range retired {
 		if active[m.Name] || seen[m.Name] {
 			continue
@@ -569,9 +568,8 @@ func (s *Server) reconcileRetiredNamedState() ([]RetiredMac, error) {
 			return nil, fmt.Errorf("startup retired cleanup %s: audit log: %w", m.Name, err)
 		}
 		s.dropNamedState(m.Name)
-		retiredNames = append(retiredNames, m)
 	}
-	return retiredNames, nil
+	return retired, nil
 }
 
 // clock is where labd reads time: Config.Clock, or the wall clock when unset.
@@ -763,7 +761,7 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	if err := s.reconcileBlockedDevices(); err != nil {
 		return nil, err
 	}
-	retiredNames, err := s.reconcileRetiredNamedState()
+	retiredMacs, err := s.reconcileRetiredNamedState()
 	if err != nil {
 		return nil, err
 	}
@@ -819,11 +817,19 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	// Revoke any macOS runners left by retired Macs AFTER s.devs is populated
 	// so restoring persisted macOS run timers (including overdue ones) never
 	// races fleet loading.
-	for _, retired := range retiredNames {
-		if _, err := s.macOS().revoke(retired.Name, retired.ID); err != nil {
-			s.log.Printf("startup retired cleanup %s: macOS runner: %v", retired.Name, err)
+	if len(retiredMacs) > 0 {
+		m := s.macOS()
+		m.mu.Lock()
+		for _, retired := range retiredMacs {
+			m.revokeLocked(retired.Name, retired.ID)
+		}
+		err := m.saveLocked()
+		m.mu.Unlock()
+		if err != nil {
+			s.log.Printf("startup retired cleanup: macOS runners: %v", err)
 		}
 	}
+	s.cancelDroppedMacOSRuns()
 	s.seedMacHandles()
 	s.adoptReleases()
 	s.publishPerf()

@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -763,5 +764,71 @@ func TestLabLendStartupReconcileAuditRenameAndMacOSTimerNoDeadlock(t *testing.T)
 	renamed := strings.TrimSuffix(auditBare, ".jsonl") + "." + d.ID + ".jsonl"
 	if _, err := os.Stat(renamed); err != nil {
 		t.Fatalf("renamed audit log %s missing after startup recovery: %v", renamed, err)
+	}
+}
+
+func TestRestartRevokesARetiredMacWhoseNameWasTaken(t *testing.T) {
+	l, _, grace, edith := lendFourLab(t)
+	const name = "shelf-mac"
+	old, _ := grace.lent(name)
+	id := old.snapshot().ID
+	grace.did("/my-macs/"+name+"/leave", "device_id", id, "sure", "yes")
+	next, _ := edith.lent(name)
+	// Restore the runner and queued work left by a crash just after retire.
+	m := l.s.macOS()
+	if err := m.enrolSecret(name, id, "old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.enrolSecret(name, next.snapshot().ID, "new"); err != nil {
+		t.Fatal(err)
+	}
+	want := perf.Run{Mac: name, Enrollment: id, Set: testSet, Side: perf.SideMacOS, MacOSBuild: testMacOSBuild, List: sets.Full}
+	pr, err := l.s.store.openPerfRun(want, l.s.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.queueRun(id, &api.MacOSRun{Mac: name, PerfRun: pr.ID}, l.s.now()); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(t.Context(), Config{DataDir: l.s.cfg.DataDir, Clock: l.clock, MachineIDKey: testMachineIDKey()}, l.s.log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { waitServer(t, s) })
+	if s.macOS().enrolled(name, id) || s.macOS().run(id) != nil || !s.macOS().enrolled(name, next.snapshot().ID) {
+		t.Error("restart did not revoke just the retired enrollment")
+	}
+	if got, err := s.store.perfRun(pr.ID); err != nil || got.State != perf.Cancelled {
+		t.Errorf("retired attempt: %s, %v", got.State, err)
+	}
+	want.Enrollment = next.snapshot().ID
+	if _, err := s.store.openPerfRun(want, s.now()); err != nil {
+		t.Errorf("replacement: %v", err)
+	}
+}
+
+func TestRestartKeepsUnidentifiedMacOSWorkAndAnAsideWithoutARun(t *testing.T) {
+	l, _, grace, _ := lendFourLab(t)
+	v, _ := grace.lent("shelf-mac")
+	path := filepath.Join(l.s.cfg.DataDir, "macos-runs.json")
+	if err := os.WriteFile(path, []byte(`{"runs":{"other":{"mac":"other","id":"r-lost","state":"started","perf_run":123}},"aside":{"shelf-mac":{"set":"bench-3"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out logBuf
+	s, err := New(t.Context(), Config{DataDir: l.s.cfg.DataDir, Clock: l.clock, MachineIDKey: testMachineIDKey()}, log.New(&out, "", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { waitServer(t, s) })
+	m := s.macOS()
+	if a, ok := m.asideOf(v.snapshot().ID); !ok || a.Set != "bench-3" {
+		t.Error("lost the set aside")
+	}
+	if !strings.Contains(out.String(), "r-lost") {
+		t.Error("no warning about the unidentified run")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "r-lost") || !strings.Contains(string(data), api.MacOSCancelled) {
+		t.Errorf("unidentified run not saved as cancelled: %v", err)
 	}
 }

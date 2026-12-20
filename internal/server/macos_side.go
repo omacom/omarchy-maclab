@@ -93,13 +93,13 @@ func (s *Server) queueMacOSSideOf(mac, enrollment string, set *sets.Set) (*api.M
 			if last.Done != nil {
 				since = *last.Done
 			}
-			if n, err := s.store.omarchySidesEnded(mac, since); err != nil || n == 0 {
+			if n, err := s.store.omarchySidesEnded(enrollment, since); err != nil || n == 0 {
 				return nil, err
 			}
 		}
 	}
 	if aside, ok := s.macOS().asideOf(enrollment); ok && aside.Set == set.Name {
-		if n, err := s.store.omarchySidesEnded(mac, aside.At); err != nil || n == 0 {
+		if n, err := s.store.omarchySidesEnded(enrollment, aside.At); err != nil || n == 0 {
 			return nil, err
 		}
 		if err := s.macOS().takeBack(enrollment); err != nil {
@@ -659,9 +659,9 @@ JOIN perf_runs r ON r.id = p.run WHERE p.run=? ORDER BY p.id`, id))
 }
 
 // omarchySidesEnded is how many of the Mac's Omarchy attempts ended after t.
-func (st *store) omarchySidesEnded(mac string, t time.Time) (int, error) {
+func (st *store) omarchySidesEnded(enrollment string, t time.Time) (int, error) {
 	var n int
-	err := st.db.QueryRow(`SELECT count(*) FROM perf_runs WHERE mac=? AND side=? AND ended > ?`, mac, perf.SideOmarchy, t.UnixMicro()).Scan(&n)
+	err := st.db.QueryRow(`SELECT count(*) FROM perf_runs WHERE enrollment=? AND side=? AND ended > ?`, enrollment, perf.SideOmarchy, t.UnixMicro()).Scan(&n)
 	return n, err
 }
 

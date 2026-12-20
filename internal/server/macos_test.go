@@ -187,11 +187,18 @@ func TestMacOSRunsAreKeptInTheDataDir(t *testing.T) {
 	if _, err := m.queueRun("enr-1", &api.MacOSRun{Mac: "m2-max", Tier: api.TierExtended, Set: testSet, PerfRun: 3}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
+	if err := m.putAside("enr-1", testSet, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// The previous labd opens the file and looks up both by name.
 	m2 := openMacOSRuns(dir)
+	if a, ok := m2.asideOf("m2-max"); !ok || a.Set != testSet {
+		t.Error("rollback lost the set aside")
+	}
 	if e, ok := m2.runnerOf("mos_x"); !ok || e.Mac != "m2-max" || e.Enrollment != "enr-1" || !e.Unattended {
 		t.Errorf("runner lost: %+v %v", e, ok)
 	}
-	if r := m2.run("enr-1"); r == nil || r.State != api.MacOSQueued || r.PerfRun != 3 {
+	if r := m2.run("m2-max"); r == nil || r.State != api.MacOSQueued || r.PerfRun != 3 {
 		t.Errorf("run lost: %+v", r)
 	}
 

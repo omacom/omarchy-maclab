@@ -29,6 +29,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -88,8 +89,12 @@ type macosRunner struct {
 type macosState struct {
 	Tokens   map[string]macosToken    `json:"tokens"`   // hash of a one-time token
 	Enrolled map[string]macosRunner   `json:"enrolled"` // hash of a runner's secret
-	Runs     map[string]*api.MacOSRun `json:"runs"`     // enrollment -> latest run
-	Builds   map[string]macosBuild    `json:"builds,omitempty"`
+	Runs     map[string]*api.MacOSRun `json:"runs"`     // enrollment in memory, Mac name on disk
+	// Owners lets labd restore the name-keyed entries without guessing
+	// which enrollment a name belonged to. Older versions ignore it.
+	Owners       map[string]string     `json:"owners,omitempty"`
+	Unidentified []*api.MacOSRun       `json:"unidentified,omitempty"`
+	Builds       map[string]macosBuild `json:"builds,omitempty"`
 	// Aside is, per Mac, the run a Compare of another set set aside: its
 	// set is not queued again until an Omarchy side ends after it.
 	Aside map[string]macosAside `json:"aside,omitempty"`
@@ -129,6 +134,9 @@ func openMacOSRuns(dir string) *macosRuns {
 		if t.Enrollment == "" {
 			delete(m.st.Tokens, h)
 		}
+	}
+	if m.st.Owners == nil {
+		m.st.Owners = map[string]string{}
 	}
 	if m.st.Runs == nil {
 		m.st.Runs = map[string]*api.MacOSRun{}
@@ -170,7 +178,22 @@ func (m *macosRuns) takeBack(enrollment string) error {
 }
 
 func (m *macosRuns) saveLocked() error {
-	b, err := json.MarshalIndent(m.st, "", "  ")
+	// The previous labd looks up runs and sets aside by name. Leave
+	// finished runs of Retired Macs under their enrollment alone.
+	disk := m.st
+	disk.Runs = maps.Clone(m.st.Runs)
+	disk.Aside = maps.Clone(m.st.Aside)
+	for name, id := range m.st.Owners {
+		if r := m.st.Runs[id]; r != nil {
+			delete(disk.Runs, id)
+			disk.Runs[name] = r
+		}
+		if a, ok := m.st.Aside[id]; ok {
+			delete(disk.Aside, id)
+			disk.Aside[name] = a
+		}
+	}
+	b, err := json.MarshalIndent(disk, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -208,6 +231,7 @@ func (m *macosRuns) queueRun(enrollment string, r *api.MacOSRun, now time.Time) 
 	}
 	r = cloneRun(r)
 	r.ID, r.State, r.Queued = "mos-"+randHex(6), api.MacOSQueued, now
+	m.st.Owners[r.Mac] = enrollment
 	m.st.Runs[enrollment] = r
 	return cloneRun(r), m.saveLocked()
 }
@@ -326,6 +350,11 @@ var errNoRunner = errors.New("no macOS runner is enrolled")
 func (m *macosRuns) revoke(mac, enrollment string) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	n := m.revokeLocked(mac, enrollment)
+	return n, m.saveLocked()
+}
+
+func (m *macosRuns) revokeLocked(mac, enrollment string) int {
 	n := 0
 	for h, e := range m.st.Enrolled {
 		if e.Enrollment == enrollment {
@@ -345,12 +374,15 @@ func (m *macosRuns) revoke(mac, enrollment string) (int, error) {
 	if m.st.Builds[mac].Enrollment == enrollment {
 		delete(m.st.Builds, mac)
 	}
+	if m.st.Owners[mac] == enrollment {
+		delete(m.st.Owners, mac)
+	}
 	delete(m.st.Aside, enrollment)
 	if stop := m.timers[enrollment]; stop != nil {
 		close(stop)
 		delete(m.timers, enrollment)
 	}
-	return n, m.saveLocked()
+	return n
 }
 
 // takeDropped is the Performance runs of the runs revoke dropped, for labd
@@ -379,31 +411,72 @@ func (m *macosRuns) change(enrollment string, f func(r *api.MacOSRun) error) (*a
 
 var errNoRun = errors.New("no macOS run for this Mac")
 
+// restoreMacOSRuns binds older runs through their Performance attempts.
+// A name alone cannot identify the Mac that started a run.
+func (s *Server) restoreMacOSRuns(m *macosRuns) {
+	runs := make(map[string]*api.MacOSRun)
+	changed := false
+	for key, r := range m.st.Runs {
+		switch {
+		case key != r.Mac:
+			if id, ok := s.enrollmentOf(r.Mac); ok && id == key {
+				m.st.Owners[r.Mac] = key
+				changed = true
+			}
+		case m.st.Owners[r.Mac] != "":
+			key = m.st.Owners[r.Mac]
+		default:
+			changed = true
+			pr, err := s.store.perfRun(r.PerfRun)
+			if err != nil || pr.Mac != r.Mac || pr.Side != perf.SideMacOS || pr.Enrollment == "" {
+				s.log.Printf("macOS run %s: cannot identify the enrollment from Performance run %d", r.ID, r.PerfRun)
+				if !api.MacOSEnded(r.State) {
+					now := s.now()
+					r.State, r.Done, r.Error = api.MacOSCancelled, &now, "cannot identify the enrollment from the Performance run"
+				}
+				m.st.Unidentified = append(m.st.Unidentified, r)
+				continue
+			}
+			key = pr.Enrollment
+			m.st.Owners[r.Mac] = key
+		}
+		runs[key] = r
+	}
+	m.st.Runs = runs
+	aside := make(map[string]macosAside)
+	for key, a := range m.st.Aside {
+		id := m.st.Owners[key]
+		if id == "" {
+			if current, ok := s.enrollmentOf(key); ok {
+				id = current
+				m.st.Owners[key] = id
+				changed = true
+			}
+		}
+		if id != "" {
+			key = id
+		}
+		aside[key] = a
+	}
+	m.st.Aside = aside
+	if changed {
+		if err := m.saveLocked(); err != nil {
+			s.log.Printf("saving restored macOS runs: %v", err)
+		}
+	}
+}
+
 // macOS is labd's macOS runs, opened at the first use; it arms the deadline
 // of a run that was started before labd restarted.
 func (s *Server) macOS() *macosRuns {
 	s.macosOnce.Do(func() {
 		s.macos = openMacOSRuns(s.cfg.DataDir)
-		// Older files used names. The attempt identifies the Mac even
-		// when another Mac has taken its name since.
 		m := s.macos
-		runs := make(map[string]*api.MacOSRun)
-		for key, r := range m.st.Runs {
-			if key == r.Mac {
-				pr, err := s.store.perfRun(r.PerfRun)
-				if err != nil || pr.Mac != r.Mac || pr.Enrollment == "" {
-					continue
-				}
-				key = pr.Enrollment
-				if a, ok := m.st.Aside[r.Mac]; ok {
-					delete(m.st.Aside, r.Mac)
-					m.st.Aside[key] = a
-				}
+		s.restoreMacOSRuns(m)
+		for enrollment, r := range m.st.Runs {
+			if id, ok := s.enrollmentOf(r.Mac); !ok || id != enrollment {
+				continue
 			}
-			runs[key] = r
-		}
-		m.st.Runs = runs
-		for enrollment, r := range runs {
 			switch {
 			case (r.State == api.MacOSStarted || r.State == api.MacOSRunning) && r.Deadline != nil:
 				s.armMacOSTimerOn(m, enrollment, r.ID, r.Deadline.Sub(s.now()), s.macOSDeadlinePassed)

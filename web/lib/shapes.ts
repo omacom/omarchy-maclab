@@ -39,6 +39,7 @@ export type PersonShown = {
   you: boolean;
   twin: boolean;
   macs: string[] | null;
+  enrollments: { name: string; device_id: string }[] | null;
   leases: string[] | null;
   signed_in: number;
   counted: boolean;

@@ -57,7 +57,7 @@ func (st *store) openPerfRun(r perf.Run, now time.Time) (perf.Run, error) {
 	}
 	defer tx.Rollback()
 	var running int
-	if err := tx.QueryRow(`SELECT count(*) FROM perf_runs WHERE mac=? AND side=? AND state=?`, r.Mac, r.Side, perf.Running).Scan(&running); err != nil {
+	if err := tx.QueryRow(`SELECT count(*) FROM perf_runs WHERE enrollment=? AND side=? AND state=?`, r.Enrollment, r.Side, perf.Running).Scan(&running); err != nil {
 		return r, err
 	}
 	if running > 0 {
