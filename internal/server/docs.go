@@ -652,6 +652,13 @@ func unpackDocs(r io.Reader, set string) (files int, size int64, err error) {
 			if err != nil {
 				return 0, 0, refusedf("%s cannot be written: %v", shown, err)
 			}
+			// The web shows a page's file time as the day it last changed:
+			// GitHub's tarball gives each file the time of its commit.
+			if !h.ModTime.IsZero() {
+				if err := os.Chtimes(to, h.ModTime, h.ModTime); err != nil {
+					return 0, 0, err
+				}
+			}
 			size += n
 		default:
 			return 0, 0, refusedf("%s is not a regular file or a folder", shown)

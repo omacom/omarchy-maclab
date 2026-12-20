@@ -235,6 +235,10 @@ func TestASignedDeliveryForMainPublishesThatCommitsPages(t *testing.T) {
 		if info.Mode() != want {
 			t.Errorf("%s is %v, want %v", path, info.Mode(), want)
 		}
+		// The web shows a file's time as the day the page last changed.
+		if commitTime := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC); !d.IsDir() && !info.ModTime().Equal(commitTime) {
+			t.Errorf("%s has the time %v, want the commit's %v", path, info.ModTime(), commitTime)
+		}
 		return nil
 	})
 	if got := l.sets(); !slices.Equal(got, []string{a}) {
