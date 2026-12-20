@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"flag"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -188,5 +189,86 @@ func TestThePassesItMintsAreTheWebs(t *testing.T) {
 	}
 	if err := askCommand(flag.NewFlagSet("ask", flag.ContinueOnError), []string{"--pass-key", key, "GET", "/api/auth"}); err == nil {
 		t.Error("a pass for nobody was sent")
+	}
+}
+
+// A person signed in as the lab's web signs them in: the web tells labd
+// under its own pass, and the session it keeps names the account, an id of
+// its own and the time it began. Every request of that session carries a
+// pass naming those three, the same each time, never the time of the
+// request: a cut that ends the session refuses its later passes. Whether
+// labd refused a pass, and why, is said.
+func TestASessionSignedInAtTheWebKeepsItsIdAndItsBeginning(t *testing.T) {
+	dir, err := os.MkdirTemp("", "probe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	key, pub := filepath.Join(dir, "pass.key"), filepath.Join(dir, "pass.pub")
+	var buf bytes.Buffer
+	out = &buf
+	defer func() { out = os.Stdout }()
+	if err := passKeyCommand(flag.NewFlagSet("pass-key", flag.ContinueOnError), []string{"--key", key, "--public", pub}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(pub)
+	keys, err := webpass.ParsePublicKeys(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(dir, "web.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan webpass.Pass, 4)
+	var signedIn string
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, err := webpass.Parse(r.Header.Get(webpass.Header), keys)
+		if err != nil || p.Method != r.Method || p.Path != r.RequestURI {
+			t.Errorf("%s %s: %+v %v", r.Method, r.RequestURI, p, err)
+		}
+		if r.URL.Path == "/api/web/sign-in" {
+			body, _ := io.ReadAll(r.Body)
+			signedIn = string(body)
+			if !p.Own {
+				t.Error("the sign-in was not under the web's own pass")
+			}
+			io.WriteString(w, `{"account":1002,"handle":"member","cuts":[]}`)
+			return
+		}
+		got <- p
+		w.Header().Set("X-Lab-Pass-Refused", "session")
+		w.WriteHeader(http.StatusUnauthorized)
+	})}
+	go srv.Serve(ln)
+	defer srv.Close()
+	t.Setenv("LAB_WEB_SOCKET", sock)
+	t.Setenv("LAB_WEB_PASS_KEY", key)
+	session := filepath.Join(dir, "member.session")
+	if err := webSignInCommand(flag.NewFlagSet("web-sign-in", flag.ContinueOnError), []string{"--session", session, "--as", "1002", "--handle", "member"}); err != nil {
+		t.Fatal(err)
+	}
+	if signedIn != `{"account":1002,"handle":"member"}` {
+		t.Errorf("the web told labd %s", signedIn)
+	}
+	if st, err := os.Stat(session); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("the session file: %v %v", st, err)
+	}
+	for range 2 {
+		time.Sleep(10 * time.Millisecond)
+		if err := askCommand(flag.NewFlagSet("ask", flag.ContinueOnError), []string{"--session", session, "GET", "/api/me"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := <-got, <-got
+	if first.Account != 1002 || first.Own || first.Session == "" || first.Session != second.Session || !first.SessionBegan.Equal(second.SessionBegan) || first.ID == second.ID {
+		t.Errorf("the passes of one session: %+v and %+v", first, second)
+	}
+	if !strings.Contains(buf.String(), "refused=session\n") {
+		t.Errorf("the refusal was not said:\n%s", buf.String())
+	}
+	if strings.Contains(buf.String(), "eyJ") || strings.Contains(buf.String(), first.Session) {
+		t.Errorf("the probe printed a pass or the session:\n%s", buf.String())
 	}
 }

@@ -30,6 +30,10 @@
 #
 # --local: no edge, so no cf-cache-status. What is proved is the policy
 # labd states for each kind of answer, through the stand-in for the tunnel.
+# Its labd serves no page of its own, as after the switch to the lab's web
+# (--pages=false): the pages and their files are looked for and must not be
+# there; "never" asks an export with the session cookie's name, /api/status
+# and an export with a Lab token in place of /, /status and / with a token.
 set -euo pipefail
 # shellcheck source=scripts/cutover/front-door/lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
@@ -57,6 +61,14 @@ ASSET="public, max-age=31536000, immutable"
 INSTALL="public, max-age=300"
 STALE_PAGE=/terms
 
+# What "never" asks in place of a page, at a labd that serves none.
+SIGNED_PATH=/
+STATUS_PATH=/status
+if [[ $MODE == local ]]; then
+  SIGNED_PATH=/api/v1/reports.json
+  STATUS_PATH=/api/status
+fi
+
 if [[ $MODE == dry ]]; then
   cat <<PLAN
 $ME: dry run. Through $ADDRESS it would, with curl:
@@ -64,6 +76,8 @@ $ME: dry run. Through $ADDRESS it would, with curl:
      until cf-cache-status is HIT, and want labd's policy on each ("$BROWSER" for a page or an export)
   2. ask / with the session cookie's name, /api/auth, an API read under the saved login (the probe) and /status,
      three times each, and want never a HIT, and "$SESSION" on the page for a session
+     (with --local, whose labd serves no page: the pages and a file under /assets/ answer 404 with no page, and
+     /api/v1/reports.json with the cookie's name, /api/status and an export with a Lab token stand in for /, /status and / with a token)
   3. wait until the edge's copy of $STALE_PAGE is over 60 s old, ask again and want UPDATING (served stale while refreshed), then HIT
   4. write docs/acceptance/$(TZ=Australia/Brisbane date +%Y-%m-%d)-front-door-13.md
 Nothing was sent.
@@ -121,15 +135,23 @@ never() {
 # 1. Kept.
 KEPT=""
 i=0
-for path in $PAGES; do
-  i=$((i + 1))
-  kept "page.$i" "$path" "$BROWSER"
-done
-through="$(header page.1 cloudflare-cdn-cache-control)"
 if [[ $MODE == local ]]; then
-  [[ $through == "$EDGE" ]] || flunk "a public page says $through for the edge's own header, not \"$EDGE\""
-  (( bad )) || rec "each of the $i signed-out public pages says \"$BROWSER\" to the browser and \"$EDGE\" to the edge"
+  # labd serves no page of its own: each page, and the interface's files, is
+  # the web's, and labd answers 404 with no page.
+  for path in / /matrix /terms /status /assets/app.css; do
+    i=$((i + 1))
+    ask "page.$i" "$ADDRESS$path"
+    if [[ $STATUS != 404 ]] || grep -qiE '<!doctype|<html|<body' "$WORK/page.$i.body"; then
+      flunk "$path: HTTP $STATUS from a labd with its pages off"
+    fi
+  done
+  (( bad )) || rec "labd serves no page of its own here: / /matrix /terms /status and a file under /assets/ answer 404 with no page. The pages are the web's"
 else
+  for path in $PAGES; do
+    i=$((i + 1))
+    kept "page.$i" "$path" "$BROWSER"
+  done
+  through="$(header page.1 cloudflare-cdn-cache-control)"
   (( bad )) || rec "each of the $i signed-out public pages says \"$BROWSER\" and was answered from the copy the edge keeps:$KEPT"
   rec "the header meant for the edge alone reaches the browser: ${through:-no}"
 fi
@@ -140,15 +162,21 @@ for path in $EXPORTS; do
   i=$((i + 1))
   kept "export.$i" "$path" "$BROWSER"
 done
-(( bad > was )) || rec "the exports are kept the same way:${KEPT:- $EXPORTS}"
-asset="$(grep -oE '/assets/[A-Za-z0-9._/-]+' "$WORK/page.1.body" | head -n 1 || true)"
-if [[ -n $asset ]]; then
-  KEPT=""
-  was=$bad
-  kept asset "$asset" "$ASSET"
-  (( bad > was )) || rec "a fingerprinted file of the interface says \"$ASSET\"${KEPT:+, from the copy the edge keeps:$KEPT}"
+if [[ $MODE == local ]]; then
+  through="$(header export.1 cloudflare-cdn-cache-control)"
+  [[ $through == "$EDGE" ]] || flunk "an export says $through for the edge's own header, not \"$EDGE\""
+  (( bad > was )) || rec "each of the $i exports says \"$BROWSER\" to the browser and \"$EDGE\" to the edge"
 else
-  flunk "the home page names no file under /assets/"
+  (( bad > was )) || rec "the exports are kept the same way:${KEPT:- $EXPORTS}"
+  asset="$(grep -oE '/assets/[A-Za-z0-9._/-]+' "$WORK/page.1.body" | head -n 1 || true)"
+  if [[ -n $asset ]]; then
+    KEPT=""
+    was=$bad
+    kept asset "$asset" "$ASSET"
+    (( bad > was )) || rec "a fingerprinted file of the interface says \"$ASSET\"${KEPT:+, from the copy the edge keeps:$KEPT}"
+  else
+    flunk "the home page names no file under /assets/"
+  fi
 fi
 ask install "$ADDRESS/install"
 if [[ $STATUS == 200 && "$(policy install)" == "$INSTALL" ]]; then
@@ -160,13 +188,14 @@ fi
 # 2. Never.
 NEVER=""
 was=$bad
-never cookie "/ with the session cookie's name" -H "Cookie: lab_session=fd13-not-a-session" "$ADDRESS/"
-[[ "$(policy cookie)" == "$SESSION" ]] || flunk "/ asked with the session cookie says Cache-Control: $(policy cookie), not \"$SESSION\""
-[[ -z "$(header cookie cloudflare-cdn-cache-control)" ]] || flunk "/ asked with the session cookie carries the edge's own header"
+if [[ $MODE == local ]]; then signed_what="an export"; else signed_what="a page"; fi
+never cookie "$SIGNED_PATH with the session cookie's name" -H "Cookie: lab_session=fd13-not-a-session" "$ADDRESS$SIGNED_PATH"
+[[ "$(policy cookie)" == "$SESSION" ]] || flunk "$SIGNED_PATH asked with the session cookie says Cache-Control: $(policy cookie), not \"$SESSION\""
+[[ -z "$(header cookie cloudflare-cdn-cache-control)" ]] || flunk "$SIGNED_PATH asked with the session cookie carries the edge's own header"
 never auth "/api/auth with no credential" "$ADDRESS/api/auth"
 [[ "$(policy auth)" == no-store ]] || flunk "/api/auth says Cache-Control: $(policy auth), not no-store"
-never status "/status" "$ADDRESS/status"
-[[ "$(policy status)" == no-store ]] || flunk "/status says Cache-Control: $(policy status), not no-store"
+never status "$STATUS_PATH" "$ADDRESS$STATUS_PATH"
+[[ "$(policy status)" == no-store ]] || flunk "$STATUS_PATH says Cache-Control: $(policy status), not no-store"
 seen=""
 for _ in 1 2 3; do
   "$PROBE" get /api/devices > "$WORK/api.out" 2> "$WORK/api.err" || { flunk "an API read under the saved login failed: $(plain "$WORK/api.err")"; break; }
@@ -177,12 +206,12 @@ for _ in 1 2 3; do
 done
 [[ $MODE == lab ]] || seen="no edge here"
 NEVER="$NEVER; /api/devices under the saved login ($seen)"
-"$PROBE" get / > "$WORK/token.out" 2> "$WORK/token.err" || flunk "a public page under the saved login failed: $(plain "$WORK/token.err")"
+"$PROBE" get "$SIGNED_PATH" > "$WORK/token.out" 2> "$WORK/token.err" || flunk "$signed_what under the saved login failed: $(plain "$WORK/token.err")"
 [[ "$(fact "$WORK/token.out" cache_control)" == no-store && "$(fact "$WORK/token.out" cache_status)" != HIT ]] \
-  || flunk "a public page asked with a Lab token says Cache-Control: $(fact "$WORK/token.out" cache_control), cf-cache-status $(fact "$WORK/token.out" cache_status)"
+  || flunk "$signed_what asked with a Lab token says Cache-Control: $(fact "$WORK/token.out" cache_control), cf-cache-status $(fact "$WORK/token.out" cache_status)"
 if (( bad == was )); then
-  rec "never answered from the copy the edge keeps:${NEVER#;}; / with a Lab token"
-  rec "a page asked with the session cookie says \"$SESSION\"; /api/auth, /status and an API read say no-store"
+  rec "never answered from the copy the edge keeps:${NEVER#;}; $SIGNED_PATH with a Lab token"
+  rec "$signed_what asked with the session cookie says \"$SESSION\"; /api/auth, $STATUS_PATH and an API read say no-store"
 fi
 
 if (( session )); then

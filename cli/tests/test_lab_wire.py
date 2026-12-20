@@ -6,7 +6,9 @@ upload and the status also run against that labd, started here on a loopback
 port with an empty data directory and a throwaway machine-id key. With
 OMARCHY_M_TEST_FAKE_GITHUB naming a built tools/fake-github as well, so does
 the whole of sign-in: the device flow, the sign-in, a Verified upload and the
-sign-out.
+sign-out. labd runs with its own pages switched off (--pages=false), as at the
+switch to the lab's web: the tool's report is read from labd's JSON, and that a
+browser sees it is the web's end-to-end tests' to prove.
 """
 
 from __future__ import annotations
@@ -222,7 +224,7 @@ class LabdTest(unittest.TestCase):
         log = open(os.path.join(work, "labd.log"), "w", encoding="utf-8")
         self.addCleanup(log.close)
         process = subprocess.Popen([LABD, f"--listen=127.0.0.1:{port}", f"--data={work}/data", f"--machine-id-key={key}",
-                                    *flags], stdout=log, stderr=subprocess.STDOUT)
+                                    "--pages=false", *flags], stdout=log, stderr=subprocess.STDOUT)
         self.addCleanup(process.wait)
         self.addCleanup(process.terminate)
         url = f"http://127.0.0.1:{port}"
@@ -234,6 +236,12 @@ class LabdTest(unittest.TestCase):
                 self.assertIsNone(process.poll(), "labd stopped while starting")
                 time.sleep(0.1)
         self.fail("labd did not start")
+
+    def report_json(self, url: str, link: str) -> dict:
+        """The report the link names, as labd's JSON has it."""
+        with urllib.request.urlopen(f"{url}/api/reports/{link.rsplit('/', 1)[1]}", timeout=10) as answer:
+            self.assertEqual(answer.status, 200)
+            return json.load(answer)
 
     def cli(self, url: str, *argv: str) -> tuple[int, str]:
         state = tempfile.mkdtemp()
@@ -282,8 +290,7 @@ class LabdTest(unittest.TestCase):
         self.assertTrue(uploaded.startswith(f"Uploaded. Your report: {url}/reports/"), said)
         link = uploaded.removeprefix("Uploaded. Your report: ")
         self.assertTrue(keep.startswith(f"Keep this link to delete it later: {link}/deletion?token="), said)
-        with urllib.request.urlopen(link, timeout=10) as page:
-            self.assertEqual(page.status, 200)
+        self.assertEqual(self.report_json(url, link)["url"], link)
 
         self.assertEqual(self.cli(url, "--upload", SIGNED_GOLDEN), (0, f"Already uploaded. Your report: {link}"))
 
@@ -325,8 +332,7 @@ class LabdTest(unittest.TestCase):
         link = uploaded.removeprefix("Uploaded. Your report: ")
         self.assertTrue(link.startswith(f"{url}/reports/"), said)
         self.assertEqual(counts, "It counts as a Verified run.")
-        with urllib.request.urlopen(link, timeout=10) as page:
-            self.assertIn("Verified run", page.read().decode("utf-8"))
+        self.assertIs(self.report_json(url, link)["verified"], True)
         self.assertEqual(cli("--upload", report), (0, f"Already uploaded. Your report: {link}"))
 
         status, said = cli("--sign-out")

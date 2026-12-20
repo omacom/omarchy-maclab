@@ -390,7 +390,11 @@ func (d *day) ready() {
 }
 
 // labdBehind starts the real labd on the mini's data directory, in Preview
-// with its ops socket, and puts it behind the Lab address.
+// with its ops socket, and puts it behind the Lab address. Its own pages
+// stay on: the day walked labd's sign-in and pages, and this is the one
+// check that keeps them on, beside the checks that run with them off,
+// until the clean-up after the switch to the lab's web takes the day's
+// scripts and this test away.
 func (d *day) labdBehind(app string) *server.Server {
 	d.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())

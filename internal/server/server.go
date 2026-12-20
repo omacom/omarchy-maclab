@@ -160,6 +160,12 @@ type Config struct {
 	// GitHub is the OAuth app people sign in through with a browser; nil
 	// leaves sign-in off (see ReadSignIn).
 	GitHub *GitHubApp
+	// PagesOff switches labd's own pages off, as the switch to the lab's
+	// web does (--pages=false, the plan's step 5.3): labd serves no page of
+	// its own but the deletion link's two, and only the API, the Mac and
+	// install paths and the health check remain beside them. Its own
+	// browser sign-in is off with them (browserSignInOff).
+	PagesOff bool
 	// browserSignInOff, for tests alone, turns labd's own browser sign-in
 	// off as the switch to the web is to (the plan's step 5.3): no browser
 	// session is made and no session cookie is read, while GitHub still
@@ -622,6 +628,9 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	if cfg.StageTimeout == 0 {
 		cfg.StageTimeout = 20 * time.Minute
 	}
+	if cfg.PagesOff {
+		cfg.browserSignInOff = true
+	}
 	if cfg.TestGrace == 0 {
 		cfg.TestGrace = 2 * time.Minute
 	}
@@ -1073,7 +1082,13 @@ func hashSecret(s string) string {
 func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
 	for _, rt := range s.apiRoutes() {
+		if s.cfg.PagesOff && aPage(rt.pattern) {
+			continue
+		}
 		s.register(m, rt)
+	}
+	if s.cfg.PagesOff {
+		return bodyDeadlines(s.edge(s.answerCuts(s.capBodies(m))))
 	}
 	// The interface's own files and pages: each page says who may open it.
 	s.site.Register(m)
@@ -1081,6 +1096,19 @@ func (s *Server) Handler() http.Handler {
 		m.HandleFunc(p.pattern, s.pageHandler(p))
 	}
 	return bodyDeadlines(s.edge(s.answerCuts(s.capBodies(s.withPages(m)))))
+}
+
+// withoutPages are the routes outside /api/ that labd serves with its pages
+// off (Config.PagesOff): the Mac and install paths, the deletion link's
+// pages, the deletion as the old page sent it, and the health check.
+var withoutPages = []string{"GET /install", "GET /install/lab", "GET /join", "GET /healthz",
+	"GET /reports/{id}/deletion", "POST /reports/{id}/deletion", "POST /reports/{id}"}
+
+// aPage is whether the route pattern is one of labd's own pages, or of its
+// own browser sign-in, which it serves only with its pages on.
+func aPage(pattern string) bool {
+	_, path, _ := strings.Cut(pattern, " ")
+	return !strings.HasPrefix(path, "/api/") && !slices.Contains(withoutPages, pattern)
 }
 
 // apiRoutes is labd's whole route table, the pages' own aside.

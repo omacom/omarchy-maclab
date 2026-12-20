@@ -37,11 +37,13 @@ import (
 
 const usage = `usage: hardening-probe <command>
 
-  ask [--token-file F | --session F | --pass-key F --as ACCOUNT] [--json BODY] [--header "K: V"]... [--out FILE] [--rows K,K...] [--timeout 3m] METHOD PATH
-      one request: its status and what it said in one line. With no
+  ask [--token-file F | --session F | --pass-key F --as ACCOUNT] [--json BODY] [--header "K: V"]... [--out FILE] [--rows K,K...] [--find REGEX] [--timeout 3m] METHOD PATH
+      one request: its status and what it said in one line, and refused=
+      the reason labd gave for refusing a Web pass, if it did. With no
       --token-file, --session or --pass-key it goes under the saved login. --rows prints
       one row= line for each object of a JSON array, the values of K,K...
-      (a.b is the b inside a)
+      (a.b is the b inside a); --find each first group of REGEX found= in
+      the answer's order, once
   hold [--token-file F | --session F | --pass-key F --as ACCOUNT] [--for SEC] PATH
       hold a stream (GET): opened=STATUS as soon as it answers, then
       ended=closed|timeout|error and seconds=N
@@ -54,6 +56,12 @@ const usage = `usage: hardening-probe <command>
       (LAB_WEB_SOCKET), with a Web pass of its own signed with the key in F,
       naming the GitHub account id ACCOUNT, the session ID (default
       "hardening-probe") and the one request
+  web-sign-in --session F --as ACCOUNT --handle HANDLE
+      sign in as the lab's web signs a person in, with the key in
+      LAB_WEB_PASS_KEY: labd is told under the web's own pass, and the
+      session the web keeps, its account, its id and when it began, goes
+      into F. A request with --session F then goes as the web sends it for
+      that session, with a Web pass of its own (never a cookie)
   sign-in --session F --as ACCOUNT [--return PATH]
       sign in as a browser does, at a lab whose GitHub is a stand-in that
       signs in any account it knows (tools/fake-github): the session goes
@@ -69,7 +77,8 @@ const usage = `usage: hardening-probe <command>
       each one, until stopped
 
 The lab's address is the saved login's, or LAB_ADDRESS; the web's socket
-is LAB_WEB_SOCKET.
+is LAB_WEB_SOCKET, and the key of a session signed in at the web
+LAB_WEB_PASS_KEY.
 `
 
 func main() {
@@ -89,6 +98,8 @@ func main() {
 		err = signInCommand(fs, os.Args[2:])
 	case "pass-key":
 		err = passKeyCommand(fs, os.Args[2:])
+	case "web-sign-in":
+		err = webSignInCommand(fs, os.Args[2:])
 	case "form":
 		err = formCommand(fs, os.Args[2:])
 	case "page":
@@ -152,6 +163,9 @@ type passer struct {
 	key     ed25519.PrivateKey
 	account int64
 	session string
+	// began is when the session began, for a session signed in at the
+	// web (webSession); zero for a session begun with each request.
+	began time.Time
 }
 
 // passOptions are the options a command that sends a Web pass takes.
@@ -173,25 +187,64 @@ func (o *passOptions) passer() (*passer, error) {
 	if o.account <= 0 {
 		return nil, errors.New("--pass-key needs --as ACCOUNT, the GitHub account id the pass names")
 	}
-	b, err := os.ReadFile(o.keyFile)
+	key, err := passKey(o.keyFile)
+	if err != nil {
+		return nil, err
+	}
+	return &passer{key: key, account: o.account, session: o.session}, nil
+}
+
+// mint is a fresh pass for one request, in the session it names: one
+// signed in at the web began then, any other now, after the person's
+// record, as a session of the web's is.
+func (p *passer) mint(method, target string) string {
+	now := time.Now()
+	began := p.began
+	if began.IsZero() {
+		began = now
+	}
+	return webpass.Mint(p.key, webpass.Pass{ID: newID(), Account: p.account, Session: p.session, SessionBegan: began,
+		Method: method, Path: target, Made: now, Expires: now.Add(30 * time.Second)})
+}
+
+func newID() string {
+	id := make([]byte, 12)
+	rand.Read(id)
+	return hex.EncodeToString(id)
+}
+
+// webSessionMark begins the file of a session signed in at the web:
+// "web ACCOUNT SESSION BEGAN", BEGAN in Unix nanoseconds.
+const webSessionMark = "web "
+
+// passKey is the test key for Web passes in the file at path.
+func passKey(path string) (ed25519.PrivateKey, error) {
+	if path == "" {
+		return nil, errors.New("a session signed in at the web needs the key of its passes: no LAB_WEB_PASS_KEY")
+	}
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
 	key, err := webpass.ParsePrivateKey(b)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %v", o.keyFile, err)
+		return nil, fmt.Errorf("%s: %v", path, err)
 	}
-	return &passer{key: key, account: o.account, session: o.session}, nil
+	return key, nil
 }
 
-// mint is a fresh pass for one request, in a session begun now: after the
-// person's record, as a session of the web's is.
-func (p *passer) mint(method, target string) string {
-	now := time.Now()
-	id := make([]byte, 12)
-	rand.Read(id)
-	return webpass.Mint(p.key, webpass.Pass{ID: hex.EncodeToString(id), Account: p.account, Session: p.session, SessionBegan: now,
-		Method: method, Path: target, Made: now, Expires: now.Add(30 * time.Second)})
+// webSession is the session signed in at the web that line holds.
+func webSession(line string) (*passer, error) {
+	var account, began int64
+	var session string
+	if n, _ := fmt.Sscanf(strings.TrimPrefix(line, webSessionMark), "%d %s %d", &account, &session, &began); n != 3 || account <= 0 || began <= 0 {
+		return nil, errors.New("the file does not hold a session signed in at the web")
+	}
+	key, err := passKey(os.Getenv("LAB_WEB_PASS_KEY"))
+	if err != nil {
+		return nil, err
+	}
+	return &passer{key: key, account: account, session: session, began: time.Unix(0, began)}, nil
 }
 
 // webSocket is a client whose every connection goes to the web's socket.
@@ -263,6 +316,15 @@ func newWho(tokenFile, sessionFile string, pass ...*passOptions) (*who, error) {
 	case sessionFile != "":
 		if b, e := os.ReadFile(sessionFile); e == nil && strings.TrimSpace(string(b)) == "" {
 			w.session = "" // signed out: a browser with no session
+		} else if e == nil && strings.HasPrefix(string(b), webSessionMark) {
+			if w.pass, err = webSession(strings.TrimSpace(string(b))); err != nil {
+				return nil, fmt.Errorf("%s: %v", sessionFile, err)
+			}
+			w.base, w.agent = "http://lab", "lab-web (hardening probe)"
+			if w.http, err = webSocket(); err != nil {
+				return nil, err
+			}
+			return w, nil
 		} else if w.session, err = readSecret(sessionFile); err != nil {
 			return nil, err
 		}
@@ -326,6 +388,9 @@ func (h *headers) Set(v string) error { *h = append(*h, v); return nil }
 func sayAnswer(resp *http.Response, b []byte, outFile string) error {
 	say("status", resp.StatusCode)
 	say("said", plain(b))
+	if why := resp.Header.Get("X-Lab-Pass-Refused"); why != "" {
+		say("refused", plain([]byte(why)))
+	}
 	if loc := resp.Header.Get("Location"); loc != "" {
 		say("location", plain([]byte(loc)))
 	}
@@ -343,6 +408,7 @@ func askCommand(fs *flag.FlagSet, args []string) error {
 	body := fs.String("json", "", "a JSON body")
 	outFile := fs.String("out", "", "write the answer's body here")
 	rows := fs.String("rows", "", "for a JSON array: one row= line for each object, these keys")
+	find := fs.String("find", "", "a regular expression whose first group is said for each match")
 	timeout := fs.Duration("timeout", 3*time.Minute, "how long to wait for the answer")
 	var hs headers
 	fs.Var(&hs, "header", `a header, "Name: value"; repeat for more`)
@@ -384,6 +450,9 @@ func askCommand(fs *flag.FlagSet, args []string) error {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if err := sayAnswer(resp, b, *outFile); err != nil {
+		return err
+	}
+	if err := sayFound(*find, b); err != nil {
 		return err
 	}
 	if *rows != "" {
@@ -494,6 +563,58 @@ func passKeyCommand(fs *flag.FlagSet, args []string) error {
 		return err
 	}
 	say("made", "a test key for Web passes")
+	return nil
+}
+
+// webSignInCommand signs a person in as the lab's web does: labd is told
+// first, under the web's own pass, and the session is the web's, begun once
+// labd has answered.
+func webSignInCommand(fs *flag.FlagSet, args []string) error {
+	sessionFile := fs.String("session", "", "where the session goes")
+	as := fs.Int64("as", 0, "the GitHub account id")
+	handle := fs.String("handle", "", "the account's GitHub handle")
+	fs.Parse(args)
+	if *sessionFile == "" || *as <= 0 || *handle == "" || fs.NArg() != 0 {
+		fs.Usage()
+		return errors.New("web-sign-in: --session F --as ACCOUNT --handle HANDLE")
+	}
+	key, err := passKey(os.Getenv("LAB_WEB_PASS_KEY"))
+	if err != nil {
+		return err
+	}
+	hc, err := webSocket()
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(struct {
+		Account int64  `json:"account"`
+		Handle  string `json:"handle"`
+	}{*as, *handle})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "POST", "http://lab/api/web/sign-in", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	req.Header.Set("User-Agent", "lab-web (hardening probe)")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(webpass.Header, webpass.Mint(key, webpass.Pass{Own: true, ID: newID(), Method: "POST", Path: "/api/web/sign-in", Made: now, Expires: now.Add(30 * time.Second)}))
+	resp, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		say("status", resp.StatusCode)
+		return fmt.Errorf("the lab did not sign account %d in: %d %s", *as, resp.StatusCode, plain(b))
+	}
+	began := time.Now()
+	if err := saveSession(*sessionFile, fmt.Sprintf("%s%d %s %d", webSessionMark, *as, "web-"+newID(), began.UnixNano())); err != nil {
+		return err
+	}
+	say("status", resp.StatusCode)
 	return nil
 }
 
@@ -687,25 +808,31 @@ func pageCommand(fs *flag.FlagSet, args []string) error {
 	if loc := resp.Header.Get("Location"); loc != "" {
 		say("location", plain([]byte(loc)))
 	}
-	if *find != "" {
-		re, err := regexp.Compile(*find)
-		if err != nil {
-			return err
-		}
-		seen := map[string]bool{}
-		var found []string
-		for _, m := range re.FindAllSubmatch(b, -1) {
-			if len(m) > 1 && !seen[string(m[1])] {
-				seen[string(m[1])] = true
-				found = append(found, string(m[1]))
-			}
-		}
-		for _, f := range found {
-			say("found", plain([]byte(f)))
-		}
+	if err := sayFound(*find, b); err != nil {
+		return err
 	}
 	if *outFile != "" {
 		return os.WriteFile(*outFile, b, 0o600)
+	}
+	return nil
+}
+
+// sayFound says found= for each first group of the regular expression find
+// in b, in b's order, once; nothing for no find.
+func sayFound(find string, b []byte) error {
+	if find == "" {
+		return nil
+	}
+	re, err := regexp.Compile(find)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, m := range re.FindAllSubmatch(b, -1) {
+		if len(m) > 1 && !seen[string(m[1])] {
+			seen[string(m[1])] = true
+			say("found", plain(m[1]))
+		}
 	}
 	return nil
 }

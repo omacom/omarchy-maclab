@@ -11,10 +11,10 @@
 #      under 100 ms. Twenty requests for / with curl; the time is from the
 #      request sent to the first byte, at the 95th percentile; the first two
 #      requests may fill the cache and are not counted.
-#   2. Any page the server renders takes under 100 ms at the 95th
-#      percentile: labd's own times, read on the mini by
-#      scripts/mini/page-times (over SSH as the lab account: the owner types
-#      the password sudo asks for).
+#   2. What a page asks of the server takes under 100 ms at the 95th
+#      percentile: labd's own times for the reads of its JSON the signed-out
+#      pages are made of, read on the mini by scripts/mini/page-times (over
+#      SSH as the lab account: the owner types the password sudo asks for).
 #   3. Transfers through the tunnel reach at least 80% of the slower end's
 #      link speed: 1 GiB up with lab upload and as much down with lab logs,
 #      against --link-up and --link-down.
@@ -31,12 +31,15 @@
 # --local runs the same measuring against a labd on this machine's
 # loopback: there is no edge, so target 1's HIT is not looked for, there is
 # no link to compare target 3 with, and no tunnel to hold to target 4's one
-# core: labd's CPU stands in for cloudflared's and is only shown.
+# core: labd's CPU stands in for cloudflared's and is only shown. Its labd
+# serves no page of its own, as after the switch to the lab's web, so
+# target 1 asks a signed-out export the edge keeps, /api/v1/matrix.json.
 set -euo pipefail
 # shellcheck source=scripts/cutover/front-door/lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
-usage() { sed -n '2,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
+LOCAL_FIRST=/api/v1/matrix.json
 fd_options "$@"
 link_up=""
 link_down=""
@@ -57,7 +60,7 @@ if [[ $MODE == dry ]]; then
   cat <<PLAN
 $ME: dry run. Through $ADDRESS, under the saved login, it would:
   1. curl $ADDRESS/ twenty times, signed out: cf-cache-status HIT and the first byte under 100 ms (95th percentile)
-  2. ssh -t MINI sudo -u lab $MINI_SCRIPTS/page-times: labd's own render times, under 100 ms (95th percentile)
+  2. ssh -t MINI sudo -u lab $MINI_SCRIPTS/page-times: labd's own times for the reads the pages are made of, under 100 ms (95th percentile)
   3. lab upload FILE (${SIZE:-$GIB} bytes) and lab logs JOB $JOB_FILE (as many): each at least 80% of --link-up and --link-down
   4. ssh MINI curl $TUNNEL_METRICS around each transfer: cloudflared under one core
   5. write docs/acceptance/$(TZ=Australia/Brisbane date +%Y-%m-%d)-front-door-16.md
@@ -67,7 +70,9 @@ PLAN
 fi
 
 workspace
+first_path=/
 if [[ $MODE == local ]]; then
+  first_path="$LOCAL_FIRST"
   [[ -n $SIZE ]] || SIZE=$((48 << 20))
   JOB_FILE_BYTES=$((8 << 20))
   local_lab
@@ -94,12 +99,12 @@ target() {
 # p95: the 95th percentile of the numbers on stdin.
 p95() { sort -n | awk '{ v[NR] = $1 } END { if (NR) { i = int(NR * 0.95); if (i < NR * 0.95) i++; print v[i] } }'; }
 
-# 1. The signed-out public page.
+# 1. The signed-out public page (locally, an export: labd serves no page).
 : > "$WORK/first-bytes"
 hits=0
 answered=200
 for n in $(seq 20); do
-  line="$(curl -s -o /dev/null -D "$WORK/head" --max-time 30 -w '%{http_code} %{time_starttransfer} %{time_pretransfer}' "$ADDRESS/" || true)"
+  line="$(curl -s -o /dev/null -D "$WORK/head" --max-time 30 -w '%{http_code} %{time_starttransfer} %{time_pretransfer}' "$ADDRESS$first_path" || true)"
   read -r code first pre <<<"${line:-000 0 0}"
   if [[ $code != 200 ]]; then answered="$code"; break; fi
   (( n > 2 )) || continue
@@ -108,26 +113,26 @@ for n in $(seq 20); do
   if tr -d '\r' < "$WORK/head" | grep -i '^cf-cache-status: HIT$' >/dev/null; then hits=$((hits + 1)); fi
 done
 if [[ $answered != 200 ]]; then
-  target fail 1 "the signed-out page answered $answered"
+  target fail 1 "the signed-out $first_path answered $answered"
 else
   first_byte="$(p95 < "$WORK/first-bytes")"
   word=pass
   if [[ $MODE == local ]]; then
     cache="$(tr -d '\r' < "$WORK/head" | sed -n 's/^[Cc]ache-[Cc]ontrol: //p' | head -n 1)"
     is "$first_byte < 100" || word=fail
-    target "$word" 1 "first byte in $first_byte ms at the 95th percentile of 18 requests. No edge here: a HIT was not looked for; labd says Cache-Control: ${cache:-nothing}"
+    target "$word" 1 "first byte of $first_path in $first_byte ms at the 95th percentile of 18 requests. No edge here: a HIT was not looked for; labd says Cache-Control: ${cache:-nothing}"
   else
     is "$first_byte < 100" && (( hits == 18 )) || word=fail
     target "$word" 1 "first byte in $first_byte ms at the 95th percentile of 18 requests; $hits of 18 were an edge HIT"
   fi
 fi
 
-# 2. labd's own render times.
+# 2. labd's own times for the pages' reads.
 field() { sed -n "s/^$1=\\([0-9]*\\)\$/\\1/p" "$WORK/pages" | head -n 1; }
 if mini_page_times > "$WORK/pages" && [[ -n "$(field probe_p95_ms)" && -n "$(field day_p95_ms)" ]]; then
   word=pass
   (( $(field probe_p95_ms) < 100 && $(field day_p95_ms) < 100 )) || word=fail
-  target "$word" 2 "labd took $(field probe_p95_ms) ms at the 95th percentile over $(field probe_requests) requests for $(field probe_pages) signed-out pages (slowest $(field probe_max_ms) ms), and $(field day_p95_ms) ms over the day's $(field day_requests) page requests"
+  target "$word" 2 "labd took $(field probe_p95_ms) ms at the 95th percentile over $(field probe_requests) requests for the $(field probe_pages) reads the signed-out pages are made of (slowest $(field probe_max_ms) ms), and $(field day_p95_ms) ms over the day's $(field day_requests) such reads"
 else
   target fail 2 "labd's render times could not be read; what the mini said is above"
 fi

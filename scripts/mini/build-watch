@@ -15,7 +15,7 @@
 # and the package build), it waits for the Builder's VM and, while it is up:
 #   - reads pf's state and the NAT rules a VM leaves the mini through,
 #     once: what to read when a build cannot reach the internet;
-#   - every --every seconds (10) has page-times ask labd for its pages and
+#   - every --every seconds (10) has page-times ask labd for the pages' reads and
 #     read how long labd took;
 #   - keeps the most memory the VM's own process held, and the most the
 #     whole machine had in use.
@@ -103,7 +103,7 @@ held() {
   du -k "$image" 2>/dev/null | awk '{ print $1 }' || true
 }
 
-# times: labd's own times for its pages, now, as page-times says them.
+# times: labd's own times for the pages' reads, now, as page-times says them.
 times() {
   as_lab "$here/page-times" 2>/dev/null | grep -E '^probe_(p95_ms|max_ms|requests|pages|failed)=[0-9]+$' | tr '\n' ' ' | sed 's/ $//' || true
 }
