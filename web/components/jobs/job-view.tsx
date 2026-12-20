@@ -38,7 +38,7 @@ function Fact({ term, children }: { term: string; children: React.ReactNode }) {
   );
 }
 
-function Stepper({ job }: { job: Job }) {
+export function Stepper({ job }: { job: Job }) {
   const { at, failed } = stepOf(job);
   return (
     <ol className="flex flex-wrap items-center gap-2 text-caption" aria-label="Steps">
