@@ -1,0 +1,492 @@
+{
+  "Name": "MacBook Air (13-inch, M2, 2022)",
+  "Board": "j413",
+  "Cores": "8-core CPU · 10-core GPU",
+  "Chip": "M2",
+  "BackHref": "/performance?release=6.18.2-aurora3",
+  "ModelHref": "/models/j413",
+  "Picker": {
+    "Action": "/performance/j413/8c-10g",
+    "Sets": [
+      {
+        "Value": "bench-4",
+        "Label": "bench-4 (current)",
+        "Selected": true
+      },
+      {
+        "Value": "bench-3",
+        "Label": "bench-3",
+        "Selected": false
+      },
+      {
+        "Value": "bench-2",
+        "Label": "bench-2",
+        "Selected": false
+      },
+      {
+        "Value": "bench-1",
+        "Label": "bench-1",
+        "Selected": false
+      }
+    ],
+    "Releases": [
+      {
+        "Value": "6.18.4-aurora7",
+        "Label": "6.18.4-aurora7 · no verdict yet",
+        "Selected": false
+      },
+      {
+        "Value": "6.18.3-aurora4",
+        "Label": "6.18.3-aurora4 · newest qualified",
+        "Selected": false
+      },
+      {
+        "Value": "6.18.2-aurora3",
+        "Label": "6.18.2-aurora3 · qualified",
+        "Selected": true
+      },
+      {
+        "Value": "6.18.1-aurora2",
+        "Label": "6.18.1-aurora2 · qualified",
+        "Selected": false
+      }
+    ],
+    "Volunteers": true,
+    "Older": false
+  },
+  "Kinds": "1 Volunteer",
+  "SSD": "512 GB",
+  "VolunteerHeadline": true,
+  "VolunteersHidden": false,
+  "Comparison": {
+    "Version": "26.1",
+    "Build": "25B78",
+    "Measured": "2026-12-02",
+    "Macs": "1 Mac paired",
+    "Note": ""
+  },
+  "Older": [],
+  "Release": {
+    "key": "6.18.2-aurora3",
+    "kernel": "6.18.2-aurora3",
+    "verdict": "qualified",
+    "position": 2
+  },
+  "MacOS": "macOS 26.1",
+  "Measured": true,
+  "Overall": {
+    "Has": true,
+    "Text": "78%",
+    "Colour": "orange",
+    "Width": "78.4",
+    "Trend": ""
+  },
+  "Gaps": [
+    {
+      "Category": "AI",
+      "Name": "llama.cpp generation, CPU",
+      "Where": "",
+      "WhereHref": "",
+      "API": "",
+      "Of": "of macOS 26.1",
+      "Figure": {
+        "Has": true,
+        "Text": "50%",
+        "Colour": "red",
+        "Width": "49.5",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    },
+    {
+      "Category": "AI",
+      "Name": "llama.cpp generation, GPU",
+      "Where": "",
+      "WhereHref": "",
+      "API": "API differs: Vulkan, Metal",
+      "Of": "of macOS 26.1",
+      "Figure": {
+        "Has": true,
+        "Text": "50%",
+        "Colour": "red",
+        "Width": "50.1",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    },
+    {
+      "Category": "AI",
+      "Name": "llama.cpp prompt, GPU",
+      "Where": "",
+      "WhereHref": "",
+      "API": "API differs: Vulkan, Metal",
+      "Of": "of macOS 26.1",
+      "Figure": {
+        "Has": true,
+        "Text": "57%",
+        "Colour": "red",
+        "Width": "56.7",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    },
+    {
+      "Category": "AI",
+      "Name": "MLX fp16 matmul",
+      "Where": "",
+      "WhereHref": "",
+      "API": "API differs: Vulkan (omarchy-mlx), Metal",
+      "Of": "of macOS 26.1",
+      "Figure": {
+        "Has": true,
+        "Text": "57%",
+        "Colour": "red",
+        "Width": "56.7",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    },
+    {
+      "Category": "Video",
+      "Name": "HEVC 4K hardware decode",
+      "Where": "",
+      "WhereHref": "",
+      "API": "API differs: VA-API (V4L2 request), VideoToolbox",
+      "Of": "of macOS 26.1",
+      "Figure": {
+        "Has": true,
+        "Text": "60%",
+        "Colour": "orange",
+        "Width": "60.2",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    },
+    {
+      "Category": "Power",
+      "Name": "All-core CPU load, energy",
+      "Where": "",
+      "WhereHref": "",
+      "API": "",
+      "Of": "of macOS 26.1",
+      "Figure": {
+        "Has": true,
+        "Text": "66%",
+        "Colour": "orange",
+        "Width": "65.6",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    },
+    {
+      "Category": "Power",
+      "Name": "1080p playback, energy",
+      "Where": "",
+      "WhereHref": "",
+      "API": "",
+      "Of": "of macOS 26.1",
+      "Figure": {
+        "Has": true,
+        "Text": "69%",
+        "Colour": "orange",
+        "Width": "68.7",
+        "Trend": ""
+      },
+      "Reason": "",
+      "Trend": ""
+    }
+  ],
+  "Sections": [
+    {
+      "ID": "cpu",
+      "Name": "CPU",
+      "Lines": [
+        {
+          "Key": "coremark-single",
+          "Group": "",
+          "Name": "CoreMark, one core",
+          "Unit": "iterations/s",
+          "API": ""
+        },
+        {
+          "Key": "coremark-all",
+          "Group": "",
+          "Name": "CoreMark, all cores",
+          "Unit": "iterations/s",
+          "API": ""
+        },
+        {
+          "Key": "7zip",
+          "Group": "",
+          "Name": "7-Zip",
+          "Unit": "MIPS",
+          "API": ""
+        }
+      ]
+    },
+    {
+      "ID": "gpu",
+      "Name": "GPU",
+      "Lines": [
+        {
+          "Key": "motionmark",
+          "Group": "",
+          "Name": "MotionMark",
+          "Unit": "score",
+          "API": ""
+        },
+        {
+          "Key": "clpeak-global-bandwidth",
+          "Group": "",
+          "Name": "clpeak global memory bandwidth",
+          "Unit": "GB/s",
+          "API": ""
+        },
+        {
+          "Key": "clpeak-fp32",
+          "Group": "",
+          "Name": "clpeak fp32 compute",
+          "Unit": "GFLOPS",
+          "API": ""
+        }
+      ]
+    },
+    {
+      "ID": "storage",
+      "Name": "Storage",
+      "Lines": [
+        {
+          "Key": "fio-seq-read@512",
+          "Group": "SSD 512 GB",
+          "Name": "Sequential read",
+          "Unit": "MB/s",
+          "API": ""
+        },
+        {
+          "Key": "fio-seq-write@512",
+          "Group": "SSD 512 GB",
+          "Name": "Sequential write",
+          "Unit": "MB/s",
+          "API": ""
+        },
+        {
+          "Key": "fio-rand-read-4k@512",
+          "Group": "SSD 512 GB",
+          "Name": "Random 4K read",
+          "Unit": "kIOPS",
+          "API": ""
+        },
+        {
+          "Key": "fio-rand-write-4k@512",
+          "Group": "SSD 512 GB",
+          "Name": "Random 4K write",
+          "Unit": "kIOPS",
+          "API": ""
+        }
+      ]
+    },
+    {
+      "ID": "memory",
+      "Name": "Memory",
+      "Lines": [
+        {
+          "Key": "stream-triad",
+          "Group": "",
+          "Name": "STREAM triad",
+          "Unit": "GB/s",
+          "API": ""
+        },
+        {
+          "Key": "stream-copy",
+          "Group": "",
+          "Name": "STREAM copy",
+          "Unit": "GB/s",
+          "API": ""
+        }
+      ]
+    },
+    {
+      "ID": "web",
+      "Name": "Web",
+      "Lines": [
+        {
+          "Key": "speedometer",
+          "Group": "",
+          "Name": "Speedometer",
+          "Unit": "score",
+          "API": ""
+        },
+        {
+          "Key": "jetstream",
+          "Group": "",
+          "Name": "JetStream",
+          "Unit": "score",
+          "API": ""
+        }
+      ]
+    },
+    {
+      "ID": "video",
+      "Name": "Video",
+      "Lines": [
+        {
+          "Key": "decode-h264-1080p",
+          "Group": "",
+          "Name": "H.264 1080p hardware decode",
+          "Unit": "frames/s",
+          "API": "API differs: VA-API (V4L2 request), VideoToolbox"
+        },
+        {
+          "Key": "decode-hevc-4k",
+          "Group": "",
+          "Name": "HEVC 4K hardware decode",
+          "Unit": "frames/s",
+          "API": "API differs: VA-API (V4L2 request), VideoToolbox"
+        }
+      ]
+    },
+    {
+      "ID": "ai",
+      "Name": "AI",
+      "Lines": [
+        {
+          "Key": "neural-engine-mobilenet-v1",
+          "Group": "",
+          "Name": "Neural engine, MobileNet v1",
+          "Unit": "inferences/s",
+          "API": "API differs: libane, Core ML"
+        },
+        {
+          "Key": "llama-prompt-gpu",
+          "Group": "",
+          "Name": "llama.cpp prompt, GPU",
+          "Unit": "tokens/s",
+          "API": "API differs: Vulkan, Metal"
+        },
+        {
+          "Key": "llama-gen-gpu",
+          "Group": "",
+          "Name": "llama.cpp generation, GPU",
+          "Unit": "tokens/s",
+          "API": "API differs: Vulkan, Metal"
+        },
+        {
+          "Key": "llama-gen-cpu",
+          "Group": "",
+          "Name": "llama.cpp generation, CPU",
+          "Unit": "tokens/s",
+          "API": ""
+        },
+        {
+          "Key": "mlx-matmul-fp16",
+          "Group": "",
+          "Name": "MLX fp16 matmul",
+          "Unit": "TFLOPS",
+          "API": "API differs: Vulkan (omarchy-mlx), Metal"
+        }
+      ]
+    },
+    {
+      "ID": "power",
+      "Name": "Power",
+      "Lines": [
+        {
+          "Key": "power-idle",
+          "Group": "",
+          "Name": "Idle, screen on",
+          "Unit": "W",
+          "API": ""
+        },
+        {
+          "Key": "power-playback-1080p",
+          "Group": "",
+          "Name": "1080p playback, energy",
+          "Unit": "J",
+          "API": ""
+        },
+        {
+          "Key": "power-all-core",
+          "Group": "",
+          "Name": "All-core CPU load, energy",
+          "Unit": "J",
+          "API": ""
+        }
+      ]
+    }
+  ],
+  "MoreGaps": 14,
+  "Packages": [
+    "linux-aurora",
+    "m1n1",
+    "mesa"
+  ],
+  "Stacks": [
+    {
+      "Kernel": "6.18.4-aurora7",
+      "Versions": [
+        "6.18.4-aurora7",
+        "1.5.2-1",
+        "26.0.0-2"
+      ]
+    },
+    {
+      "Kernel": "6.18.3-aurora4",
+      "Versions": [
+        "6.18.3-aurora4",
+        "1.5.2-1",
+        "25.3.1-1"
+      ]
+    },
+    {
+      "Kernel": "6.18.2-aurora3",
+      "Versions": [
+        "6.18.2-aurora3",
+        "1.5.2-1",
+        "25.3.1-1"
+      ]
+    },
+    {
+      "Kernel": "6.18.1-aurora2",
+      "Versions": [
+        "6.18.1-aurora2",
+        "1.5.2-1",
+        "25.3.1-1"
+      ]
+    }
+  ],
+  "OmarchyOnly": [
+    {
+      "Name": "Boot time",
+      "Unit": "s · lower is better",
+      "Cells": [
+        {
+          "Value": "13 s",
+          "Change": "−3% on the Release before",
+          "Current": false
+        },
+        {
+          "Value": "13.4 s",
+          "Change": "−2.9% on the Release before",
+          "Current": false
+        },
+        {
+          "Value": "13.8 s",
+          "Change": "−2.8% on the Release before",
+          "Current": true
+        },
+        {
+          "Value": "14.2 s",
+          "Change": "",
+          "Current": false
+        }
+      ]
+    }
+  ],
+  "DataHref": "/api/v1/performance.json?release=6.18.2-aurora3"
+}
