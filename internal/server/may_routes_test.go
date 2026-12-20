@@ -734,7 +734,7 @@ var readsWhoAsks = map[string]string{
 		access.go hAudit 2, live.go hStream 1, live.go streamsTo 1`,
 	"who may open a page, by the route's reach, and who the page is drawn for": `
 		pages.go pageHandler 2, pages.go viewerOf 1, form_json.go formAsJSON 1, pages.go render 2, page_reports.go issues 1, page_reports.go maintains 1,
-		page_json.go pageAsJSON 2`,
+		page_json.go pageAsJSON 2, page_compare.go pCompare 1`,
 	"who the person is and which pages they may open, told to them: what they may do on a Mac is may's own answer (/api/me)": `
 		me_json.go whoIsAsking 4`,
 	"whose name goes with a command or a line of the log": `

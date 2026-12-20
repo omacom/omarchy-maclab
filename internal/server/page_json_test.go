@@ -1,10 +1,13 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/roles"
@@ -14,6 +17,19 @@ import (
 // sets Maintainers only, Releases the M team and up, candidates anyone; a
 // person the page keeps out is told it is not there, as the page tells
 // them. A page of a person's asks for a Web pass; a Lab token is refused.
+// keptOut is how a page's JSON keeps a person out: one signed out is asked
+// to sign in, a Mac the person does not see is not found, and the rest is
+// refused.
+func keptOut(kind roles.Kind, target string) int {
+	switch {
+	case kind == roles.SignedOut:
+		return http.StatusUnauthorized
+	case kind == roles.External && strings.HasPrefix(target, "/api/macs/"):
+		return http.StatusNotFound
+	}
+	return http.StatusForbidden
+}
+
 func TestEachPagesJSONAnswersWhomItsPageDoes(t *testing.T) {
 	l := newMeLab(t)
 	maintainers := map[roles.Kind]bool{roles.Maintainer: true, roles.Admin: true}
@@ -51,8 +67,8 @@ func TestEachPagesJSONAnswersWhomItsPageDoes(t *testing.T) {
 			switch {
 			case c.opens[kind] && (code != http.StatusOK || page != http.StatusOK):
 				t.Errorf("%s: %s is answered %d and its page %d", c.target, kind, code, page)
-			case !c.opens[kind] && code != http.StatusUnauthorized && code != http.StatusForbidden && code != http.StatusNotFound:
-				t.Errorf("%s answers %s, whom %s keeps out (%d)", c.target, kind, c.page, page)
+			case !c.opens[kind] && code != keptOut(kind, c.target):
+				t.Errorf("%s answers %s %d, whom %s keeps out (%d): want %d", c.target, kind, code, c.page, page, keptOut(kind, c.target))
 			}
 		}
 	}
@@ -146,5 +162,67 @@ func TestAWindowChangeForAnEndedEnrollmentIsRefused(t *testing.T) {
 	}
 	if w := l.withPass(l.key, maintainerID, "POST", "/api/macs/lent-mac/window", `{"mode":"always","device_id":"d-lent-mac"}`); w.Code != http.StatusForbidden {
 		t.Errorf("a Maintainer's change: %d %s", w.Code, w.Body)
+	}
+}
+
+// A published Compare shows no raw journal line to the public, on its page
+// or in its JSON: a candidate's journal can name the Mac's host, its
+// addresses and home folders. A Maintainer, who sees it unpublished, does.
+func TestAPublicCompareShowsNoJournalLine(t *testing.T) {
+	l := newMeLab(t)
+	l.lrMac("m1-pro", "j316s", nil)
+	journal := "kernel: secret-desk-host eth0 192.0.2.77 up\nsystemd[1]: /home/somebody/.config failed"
+	published := l.s.now()
+	l.pcCompare("c-pub", published.Add(-time.Hour), api.CompareSpec{Before: "7.2", After: "edge-1"}, func(j *api.Job) {
+		j.Result.Compare.Sides[1].Journal = journal
+		j.Result.Compare.Published, j.Result.Compare.PublishedBy = &published, "ravi"
+	})
+	leaks := func(body string) bool {
+		for _, secret := range []string{"secret-desk-host", "192.0.2.77", "/home/somebody"} {
+			if strings.Contains(body, secret) {
+				return true
+			}
+		}
+		return false
+	}
+	for target, w := range map[string]*httptest.ResponseRecorder{
+		"the page":         l.withToken("", "GET", "/compares/c-pub", ""),
+		"its JSON":         l.withToken("", "GET", "/api/compares/c-pub", ""),
+		"an M team member": l.withPass(l.key, lrGrace, "GET", "/api/compares/c-pub", ""),
+	} {
+		if w.Code != http.StatusOK || leaks(w.Body.String()) {
+			t.Errorf("%s: %d, a journal line shown: %v", target, w.Code, leaks(w.Body.String()))
+		}
+	}
+	if w := l.withPass(l.key, maintainerID, "GET", "/api/compares/c-pub", ""); w.Code != http.StatusOK || !leaks(w.Body.String()) {
+		t.Errorf("a Maintainer is not shown the journal: %d", w.Code)
+	}
+}
+
+// A person's Promotion over JSON answers as the Releases page's form: a Mac
+// of the Release that the lab no longer has is 409, said, not a page not
+// found. A Lab token keeps lab's 404.
+func TestAPersonsPromotionOfAMacGoneAnswersAsItsForm(t *testing.T) {
+	l, msha, _ := installedLab(t, nil)
+	j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
+	l.expect(j, api.OutcomePass)
+	ada, err := l.s.person(testAccount(harnessMaintainer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.s.mu.Lock()
+	delete(l.s.devs, "sim-mac")
+	l.s.mu.Unlock()
+	body := `{"device":"sim-mac","job":"` + j.ID + `","confirm":true}`
+	r := httptest.NewRequest("POST", "/api/installed/9.9/promote", strings.NewReader(body))
+	r.SetPathValue("release", "9.9")
+	r = r.WithContext(context.WithValue(r.Context(), signedInKey{}, &signedIn{Person: ada}))
+	w := httptest.NewRecorder()
+	l.s.hPromote(w, r)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "no device sim-mac") {
+		t.Errorf("a person's Promotion of a Mac gone: %d %s", w.Code, w.Body)
+	}
+	if resp, said := l.as(harnessToken, "POST", "/api/installed/9.9/promote", promoteReq{Device: "sim-mac", Job: j.ID, Confirm: true}); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a Lab token's Promotion of a Mac gone: %s %s", resp.Status, said)
 	}
 }

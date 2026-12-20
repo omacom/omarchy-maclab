@@ -441,6 +441,7 @@ var wmActs = []wmAct{
 	wmAPI("the at-the-Mac macOS run", "POST", "/api/devices/{mac}/macos/at-mac", nil),
 	wmAPI("the Mac's Availability window", "POST", "/api/devices/{mac}/window", func(*wmCell) any { return api.WindowChange{Resume: true} }),
 	wmAPI("a change to the Mac's record", "PATCH", "/api/devices/{mac}", func(*wmCell) any { label := "bench"; return api.DevicePatch{Label: &label} }),
+	wmAPI("the Mac's handle, refreshed", "PATCH", "/api/devices/{mac}", func(*wmCell) any { return api.DevicePatch{Refresh: true} }),
 	wmAPI("whether the Mac's results count", "POST", "/api/devices/{mac}/counted", func(*wmCell) any { yes := true; return api.CountedRequest{Counted: &yes} }),
 
 	// What the lab's pages offer and take.

@@ -239,6 +239,7 @@ var meAgrees = []struct{ word, act string }{
 	{"sign_in", "lab sign-in"},
 	{"agent_update", "an agent update"},
 	{"counted", "whether the Mac's results count, on the Mac's page"},
+	{"handle", "the Mac's handle"},
 	{"window_override", "the Mac's Availability window on the Mac's page, as JSON"},
 	{"own_mac", "a Pause"},
 }
@@ -254,6 +255,19 @@ func refusedForTheMac(answer string) bool {
 		}
 	}
 	return false
+}
+
+// refusedForWho is whether a route's answer refuses the person, as may or
+// the route's reach does (401, 403, 404, 409), or as Macs does a Hard reset
+// the lab would not take now. Any other answer, a 500 say, is no answer the
+// test expects.
+func refusedForWho(answer string) bool {
+	for _, code := range []string{"401", "403", "404", "409"} {
+		if strings.HasPrefix(answer, code) {
+			return true
+		}
+	}
+	return strings.HasPrefix(answer, "503 no Hard reset was sent")
 }
 
 // whoMayActTable is testdata/who-may-act.txt by act, Mac, who asks and the
@@ -321,6 +335,10 @@ func TestMeSaysWhatTheRoutesOfWhoMayActAllow(t *testing.T) {
 						continue
 					}
 					lets := strings.HasPrefix(want, "2") || strings.HasPrefix(want, "3") || refusedForTheMac(want)
+					if !lets && !refusedForWho(want) {
+						t.Errorf("%s, %s, %s, %s: the route answers %s, which says neither that it let the person through nor that it refused them", pair.act, kind, who.kind, said, want)
+						continue
+					}
 					if got == "not told of the Mac" && !lets {
 						continue
 					}
@@ -340,7 +358,7 @@ func TestMeSaysWhatTheRoutesOfWhoMayActAllow(t *testing.T) {
 // formsAndRoutes pair each act of the table of who may act done on a
 // JSON route with the same act done by today's form.
 var formsAndRoutes = []struct{ route, form string }{
-	{"a change to the Mac's record", "the Mac's handle"},
+	{"the Mac's handle, refreshed", "the Mac's handle"},
 	{"whether the Mac's results count", "whether the Mac's results count, on the Mac's page"},
 	{"the Mac's Availability window on the Mac's page, as JSON", "the Mac's Availability window on the Mac's page"},
 	{"the report of another person's job, published", "the report of another person's job, published on its page"},
@@ -350,15 +368,19 @@ var formsAndRoutes = []struct{ route, form string }{
 // answerKind is whether an answer of the table of who may act lets the
 // person through, refuses them, or finds nothing.
 func answerKind(answer string) string {
+	lower := strings.ToLower(answer)
 	switch {
+	case strings.HasPrefix(answer, "2"), strings.HasPrefix(answer, "3"):
+		return "let through"
 	case strings.HasPrefix(answer, "404"):
 		return "not found"
-	case strings.HasPrefix(answer, "403"), strings.HasPrefix(answer, "409") && strings.Contains(answer, " is leased by "):
+	case strings.HasPrefix(answer, "401"), strings.HasPrefix(answer, "403"), strings.HasPrefix(answer, "409") && strings.Contains(answer, " is leased by "):
 		return "refused"
-	case strings.HasPrefix(answer, "5"):
-		return "failed"
+	// Past who may: what the Mac is, or what the job or Release lacks.
+	case refusedForTheMac(answer), strings.Contains(answer, "is a Lab-owned Mac: its values make the headline"), strings.Contains(lower, "not published: this job has no omarchy-m-test report"):
+		return "let through"
 	}
-	return "let through"
+	return "unexpected"
 }
 
 // Each act of a Mac's on a JSON route answers each kind of caller as its
@@ -380,6 +402,10 @@ func TestEachActOfAMacAnswersAsItsFormDoes(t *testing.T) {
 				continue
 			}
 			got, want := answerKind(route), answerKind(form)
+			if got == "unexpected" || want == "unexpected" {
+				t.Errorf("%s | %s: an answer the test does not expect: the JSON route %s, the form %s", pair.route, rest, route, form)
+				continue
+			}
 			if got != want && !(want == "not found" && got == "refused" && strings.HasPrefix(route, "403")) {
 				t.Errorf("%s | %s: the JSON route %s (%s), the form %s (%s)", pair.route, rest, got, route, want, form)
 			}
@@ -410,6 +436,54 @@ func TestTheAnswerOfMeIsWrittenSo(t *testing.T) {
 		}
 		if string(got) != c.want {
 			t.Errorf("%T is written as\n%s\nnot\n%s", c.answer, got, c.want)
+		}
+	}
+}
+
+// I am at the Mac is offered while the Mac's macOS run waits for a person,
+// to who may say so, as the Mac's page offers it; and only then.
+func TestMeOffersIAmAtTheMacWhileARunWaits(t *testing.T) {
+	l := newMeLab(t)
+	atMac := func(kind roles.Kind) bool {
+		for _, m := range meOf(t, l.as[kind].do("GET", "/api/me", "")).Macs {
+			if m.Name == "lab-mac" {
+				return slices.Contains(m.May, "at_mac")
+			}
+		}
+		return false
+	}
+	if atMac(roles.Maintainer) {
+		t.Fatal("I am at the Mac is offered with no macOS run waiting")
+	}
+	now := l.s.now()
+	expires := now.Add(time.Hour)
+	if _, err := l.s.macOS().queueRun(&api.MacOSRun{ID: "run-1", Mac: "lab-mac", Tier: api.TierExtended, Set: testSet, PerfRun: 7, Attended: true,
+		State: api.MacOSQueued, Queued: now, Told: &now, Expires: &expires}, now); err != nil {
+		t.Fatal(err)
+	}
+	if !atMac(roles.Maintainer) {
+		t.Error("a Maintainer is not offered I am at the Mac while its run waits")
+	}
+	page := l.as[roles.Maintainer].page("/macs/lab-mac")
+	if !strings.Contains(page, "/macos/at-mac") {
+		t.Error("the Mac's page does not offer it either: the test sets up no waiting run")
+	}
+	if atMac(roles.NoRole) {
+		t.Error("a person with no role is offered I am at the Mac")
+	}
+}
+
+// A Mac's handle is offered to who reaches its route, a Maintainer, and to
+// nobody else.
+func TestMeOffersTheHandleToMaintainers(t *testing.T) {
+	l := newMeLab(t)
+	for _, kind := range []roles.Kind{roles.External, roles.MTeam, roles.Maintainer, roles.Admin} {
+		offered := false
+		for _, m := range meOf(t, l.as[kind].do("GET", "/api/me", "")).Macs {
+			offered = offered || slices.Contains(m.May, "handle")
+		}
+		if want := kind == roles.Maintainer || kind == roles.Admin; offered != want {
+			t.Errorf("%s is offered the handle: %v", kind, offered)
 		}
 	}
 }

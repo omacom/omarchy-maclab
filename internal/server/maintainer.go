@@ -66,9 +66,12 @@ func (c *maintainerConns) end(name string) {
 // token it came with goes. A person without the role is told so.
 func (s *Server) maintainer(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		switch a, who := s.access(r); a {
-		case adminAccess:
+		a, who := s.access(r)
+		if maintainers.admits(a) {
 			s.asMaintainer(w, r, who, h)
+			return
+		}
+		switch a {
 		case viewAccess:
 			httpErr(w, 403, "%s may only look; this needs a Maintainer", who)
 		case signedInAccess:
@@ -89,15 +92,21 @@ func (s *Server) maintainer(h http.HandlerFunc) http.HandlerFunc {
 // and passes on who they are (see callerOf): what they see is their scope.
 func (s *Server) viewer(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		switch a, who := s.access(r); a {
-		case adminAccess:
-			s.asMaintainer(w, r, who, h)
-		case viewAccess:
-			asPerson(w, r, who, h)
-		case teamAccess:
-			s.asSignedIn(w, r, teamKey{}, h)
-		case ownAccess:
-			s.asSignedIn(w, r, personKey{}, h)
+		a, who := s.access(r)
+		if scoped.admits(a) {
+			switch a {
+			case adminAccess:
+				s.asMaintainer(w, r, who, h)
+			case viewAccess:
+				asPerson(w, r, who, h)
+			case teamAccess:
+				s.asSignedIn(w, r, teamKey{}, h)
+			case ownAccess:
+				s.asSignedIn(w, r, personKey{}, h)
+			}
+			return
+		}
+		switch a {
 		case signedInAccess:
 			httpErr(w, 403, "@%s is signed in with no role in the lab, which shows the public site only", who)
 		case blockedAccess:

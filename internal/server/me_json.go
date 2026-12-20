@@ -11,7 +11,6 @@ package server
 // anyone else, and is never kept by a cache.
 
 import (
-	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -115,6 +114,15 @@ var meActs = []struct {
 	{"counted", "POST /api/devices/{name}/counted", true, mayDo(func(actor, *api.Lease) act { return toMarkCounted })},
 	{"window_override", "POST /api/macs/{name}/window", true, mayDo(func(actor, *api.Lease) act { return toOverrideWindow })},
 	{"own_mac", "POST /api/my-macs/{name}/pause", false, mayDo(func(actor, *api.Lease) act { return toControlOwnMac })},
+	// I am at the Mac, while its macOS run waits for one who may say so.
+	{"at_mac", "POST /api/devices/{name}/macos/at-mac", false, func(s *Server, who actor, v *dev, _ *api.Lease) error {
+		if s.macOSWaitWords(v, who.Person) == "" {
+			return errNoMacOSWait
+		}
+		return nil
+	}},
+	// A Mac's handle, assigned: its reach is the whole decision.
+	{"handle", "PATCH /api/devices/{name}", false, func(*Server, actor, *dev, *api.Lease) error { return nil }},
 }
 
 // mayDo asks may the act a gives for who and the Mac's Lease now.
@@ -190,27 +198,13 @@ func (s *Server) whoIsAsking(p *Person) meAnswer {
 		v.mu.Unlock()
 		mac := meMac{Name: name, May: []string{}}
 		for _, a := range meActs {
-			if (!a.volunteers || volunteers) && reachLets(reaches[a.route], p.access()) && a.asks(s, who, v, l) == nil {
+			if (!a.volunteers || volunteers) && reaches[a.route].admits(p.access()) && a.asks(s, who, v, l) == nil {
 				mac.May = append(mac.May, a.word)
 			}
 		}
 		out.Macs = append(out.Macs, mac)
 	}
 	return out
-}
-
-// reachLets is whether a person with access a gets past a route's reach on
-// a Mac they see: as teamUp, maintainer and viewer admit them.
-func reachLets(r reach, a access) bool {
-	switch r {
-	case team:
-		return a == adminAccess || a == teamAccess
-	case maintainers:
-		return a == adminAccess
-	case macNamed:
-		return a == adminAccess || a == teamAccess || a == ownAccess
-	}
-	panic(fmt.Sprintf("/api/me asks of a route whose reach it does not know: %d", r))
 }
 
 // opensMyMacs is whether My Macs opens for p, as its page decides: for who

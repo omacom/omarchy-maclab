@@ -136,7 +136,16 @@ func (s *Server) pCompare(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	s.render(w, r, "compare", web.Page{Title: "Compare " + j.Spec.Compare.Before + " and " + j.Spec.Compare.After, Data: comparePage{j.Spec.Device, compareViewOf(j)}})
+	cv := compareViewOf(j)
+	if !roles.Maintainers.Allows(s.viewerOf(r).Kind) {
+		// A candidate's journal is raw: it can name the Mac's host, its
+		// addresses and home folders. It stays with who sees the Compare
+		// unpublished.
+		for i := range cv.Sides {
+			cv.Sides[i].Journal = ""
+		}
+	}
+	s.render(w, r, "compare", web.Page{Title: "Compare " + j.Spec.Compare.Before + " and " + j.Spec.Compare.After, Data: comparePage{j.Spec.Device, cv}})
 }
 
 func (s *Server) pComparePublish(w http.ResponseWriter, r *http.Request) {
