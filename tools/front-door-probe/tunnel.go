@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -41,6 +42,7 @@ type standIn struct {
 	silence time.Duration
 	faults  map[string]bool
 	up      *http.Transport
+	errs    io.Writer // where it says why it answered with a page of its own; stderr if nil
 	n       atomic.Int64
 	files   atomic.Int64
 }
@@ -62,6 +64,32 @@ func page(w http.ResponseWriter, status int, ray, what string) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(status)
 	fmt.Fprintf(w, "<!DOCTYPE html>\n<html><head><title>%s</title></head><body><h1>%s</h1><p>error code: %d</p><p>Ray ID: <code>%s</code></p></body></html>\n", what, what, status, strings.TrimSuffix(ray, "-BNE"))
+}
+
+// heldMax is the largest body the stand-in holds to send it again.
+const heldMax = 1 << 20
+
+// heldBody reads out's body, if it has one of a known length of at most
+// heldMax, and gives out a GetBody for it.
+func heldBody(out *http.Request) {
+	if out.Body == nil || out.Body == http.NoBody || out.ContentLength < 0 || out.ContentLength > heldMax {
+		return
+	}
+	b, err := io.ReadAll(io.LimitReader(out.Body, heldMax))
+	out.Body.Close()
+	out.Body = io.NopCloser(bytes.NewReader(b))
+	if err != nil {
+		return
+	}
+	out.ContentLength = int64(len(b))
+	out.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(b)), nil }
+}
+
+func (t *standIn) errOut() io.Writer {
+	if t.errs == nil {
+		return os.Stderr
+	}
+	return t.errs
 }
 
 func (t *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -100,12 +128,17 @@ func (t *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// a page of its own, afterwards by cutting it.
 	quiet := time.AfterFunc(t.silence, cancel)
 	defer quiet.Stop()
+	// A body it holds lets Go's transport send it again on a new connection
+	// to labd when a kept one failed before a byte of it was written; one
+	// labd may have read is never sent again.
+	heldBody(out)
 	resp, err := t.up.RoundTrip(out)
 	if err != nil {
 		status := http.StatusBadGateway
 		if ctx.Err() != nil && r.Context().Err() == nil {
 			status = 524
 		}
+		fmt.Fprintf(t.errOut(), "front-door-probe: %s %s: %d: %v\n", r.Method, r.URL.Path, status, err)
 		page(w, status, ray, "The origin did not answer")
 		return
 	}

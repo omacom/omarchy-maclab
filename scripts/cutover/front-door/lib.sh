@@ -275,11 +275,17 @@ mini_transport() {
 }
 
 # mini_cpu: the CPU seconds cloudflared has used so far. Under --local,
-# labd's, as a stand-in.
+# labd's, as a stand-in: from /proc where there is one, since Linux's ps
+# says whole seconds and a transfer on loopback lasts less than one.
 mini_cpu() {
   local t
   if [[ $MODE == local ]]; then
-    ps -o time= -p "$LABD_PID" | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; printf "%.2f\n", s }'
+    if [[ -r /proc/$LABD_PID/stat ]]; then
+      # utime and stime in clock ticks, after the name, which may hold spaces
+      awk -v hz="$(getconf CLK_TCK)" '{ sub(/^.*\) /, ""); printf "%.2f\n", ($12 + $13) / hz }' "/proc/$LABD_PID/stat"
+    else
+      ps -o time= -p "$LABD_PID" | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; printf "%.2f\n", s }'
+    fi
     return 0
   fi
   # shellcheck disable=SC2029
