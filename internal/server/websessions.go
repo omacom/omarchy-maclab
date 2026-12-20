@@ -405,23 +405,30 @@ func (s *Server) endWebSession(id string) error {
 	l := s.passes.sessionLock(id)
 	locked := make(chan struct{})
 	go func() { l.Lock(); close(locked) }()
-	keep := func() error {
-		err := s.store.endWebSession(id, wallMillis())
+	release := func() {
 		l.Unlock()
 		s.passes.sessionUnlock(id, l)
 		s.passes.markEnding(id, -1)
+	}
+	keep := func() error {
+		err := s.store.endWebSession(id, wallMillis())
+		release()
 		return err
 	}
 	select {
 	case <-locked:
 		return keep()
 	case <-s.clock().After(webWritesGrace):
-		go func() {
+		// labd stopping waits for it (Wait), so the end is written while
+		// labd runs; once labd has stopped it is not written at all.
+		if !s.startBg(func() {
 			<-locked
 			if err := keep(); err != nil {
 				s.log.Printf("the web's session that ended, once its writes were done: %v", err)
 			}
-		}()
+		}) {
+			go func() { <-locked; release() }()
+		}
 		return errWritesUnderWay
 	}
 }
