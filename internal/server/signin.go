@@ -324,9 +324,9 @@ func (s *Server) sessionCut(value string, si *signedIn) *bodyCut {
 		return roleCut(now.Person)
 	}
 	if p, err := s.person(si.AccountID); err == nil && p.Blocked {
-		return &bodyCut{http.StatusForbidden, blockedSentence}
+		return &bodyCut{http.StatusForbidden, blockedSentence, ""}
 	}
-	return &bodyCut{http.StatusUnauthorized, "refused: " + errSessionEnded.Error() + ", and what it sent was not done"}
+	return &bodyCut{http.StatusUnauthorized, "refused: " + errSessionEnded.Error() + ", and what it sent was not done", ""}
 }
 
 // liveBody is the body of a request that changes something and is no
@@ -350,10 +350,12 @@ func (b *liveBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// bodyCut is why a body was cut on its way, and its answer.
+// bodyCut is why a body was cut on its way, and its answer. pass is what
+// the web can do about a cut of a Web pass's body (webpass.go).
 type bodyCut struct {
 	code int
 	why  string
+	pass passRefusal
 }
 
 func (c *bodyCut) Error() string { return c.why }
@@ -389,6 +391,9 @@ func (c *cutAnswer) WriteHeader(code int) {
 	c.wrote = true
 	if why := c.body.cut.Load(); why != nil {
 		c.drop = true
+		if why.pass != "" {
+			c.ResponseWriter.Header().Set(passRefusedHeader, string(why.pass))
+		}
 		c.s.refuse(c.ResponseWriter, c.r, why.code, "%s", why.why)
 		return
 	}

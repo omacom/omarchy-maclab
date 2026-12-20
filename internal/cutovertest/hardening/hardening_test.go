@@ -1119,3 +1119,45 @@ func TestTheScriptsPassShellcheck(t *testing.T) {
 		t.Errorf("shellcheck: %v\n%s", err, out)
 	}
 }
+
+// A gate test can run a signed-in person through the probe as the lab's web
+// does: with web_passes the local labd takes Web passes on the web's socket,
+// and web_ask (or the probe's --pass-key) sends one for an account. labd
+// treats the caller as that person, and refuses a person it does not know.
+func TestAGateTestRunsASignedInPersonThroughTheProbe(t *testing.T) {
+	t.Parallel()
+	bin := bins(t)
+	slots <- struct{}{}
+	defer func() { <-slots }()
+	gate := `set -euo pipefail
+. "$1"
+ME=web-pass-check
+hd_options --local --bin "$2"
+workspace
+need_probe
+web_passes
+local_lab
+people
+web_ask owner "$OWNER_ID" GET /api/auth
+web_ask member "$MEMBER_ID" GET /api/auth
+web_ask nobody "$NOBODY_ID" GET /api/devices
+web_ask stranger 4242 GET /api/devices
+for who in owner member nobody stranger; do
+  echo "$who: $(status_of "$who") $(said_of "$who")"
+done
+"$PROBE" hold --pass-key "$WORK/web-pass.key" --as "$MEMBER_ID" --for 2 /api/stream | grep '^opened='
+`
+	out, code := run(t, nil, "bash", "-c", gate, "gate", script(t, "lib.sh"), bin)
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	for _, want := range []string{`owner: 200 {"account_id":1001,`, `"kind":"Admin"`, `member: 200 {"account_id":1002,`, `"kind":"M team member"`,
+		"nobody: 403 ", "stranger: 401 refused: the session has ended", "opened=200"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the run lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "eyJ") {
+		t.Errorf("a pass was printed:\n%s", out)
+	}
+}

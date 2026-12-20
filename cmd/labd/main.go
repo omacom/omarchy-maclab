@@ -46,6 +46,7 @@ func main() {
 	listen := flag.String("listen", envOr("MACLAB_LISTEN", "127.0.0.1:7770"), "the loopback port, for callers on this machine (the Builder, the Out-of-band controller's client side, break-glass): it believes nothing a caller forwards, and labd listens on no other network address")
 	socket := flag.String("socket", "", "the tunnel's Unix socket, which cloudflared dials: made for the account labd runs as alone, and the only place the edge's CF-Connecting-IP and forwarded headers are believed (needs --public-url)")
 	webSocket := flag.String("web-socket", "", "the web's Unix socket, which the lab's web dials: made for the account labd runs as and for the group of the folder it is in, which the mini's set-up makes the web's. The only place the web's X-Lab-Client-IP is believed, and a request on it is one for the Lab address (needs --public-url). While its folder is not there, labd opens none and serves without it")
+	webPassKeys := flag.String("web-pass-keys", "", "the file of the web's public keys (PEM, one, or two for a change of key), which sign the Web passes the lab's web sends on its socket for a signed-in person: a plain file of the account labd runs as that no other account may write. Read at start and again whenever it changes; without it labd takes no pass")
 	publicURL := flag.String("public-url", "", "the Lab address people and Macs reach labd at, e.g. https://lab.omarchy-mac.org: every link labd builds names it, and through the tunnel labd answers to no other name but --alias")
 	alias := flag.String("alias", "", "the Alias, e.g. maclab.omarchy.org: the one other name the tunnel carries. A page request on it gets a 308 to the same path at the Lab address; anything under /api/ is refused")
 	preview := flag.Bool("preview", false, "the lab is in Preview: answering at the Lab address, closed, before it opens. Every answer tells crawlers not to index it")
@@ -179,7 +180,7 @@ func main() {
 		docsConfig.API = app.APIURL
 	}
 	s, err := server.New(ctx, server.Config{DataDir: *data, Clock: labClock(), Docs: docsConfig,
-		PublicURL: pub, Alias: *alias, Preview: *preview, Release: version, GitHub: app, Admins: admins, OOB: controller, MachineIDKey: idKey, Signal: sender, SignalDir: *signalDir, Watch: watch,
+		PublicURL: pub, Alias: *alias, Preview: *preview, Release: version, GitHub: app, Admins: admins, OOB: controller, MachineIDKey: idKey, Signal: sender, SignalDir: *signalDir, Watch: watch, WebPassKeys: *webPassKeys,
 		OMT: *omt, OMTPublish: *omtPublish, OMTEvery: *omtEvery,
 		BootTimeout: *bootTimeout, OfflineAfter: *offlineAfter, AliveWindow: *aliveWindow, QuietGrace: *quietGrace, StageTimeout: *stageTimeout, WatchdogOpenTimeout: *watchdogOpenTimeout, RebootWarning: *rebootWarning, NtfyURL: *ntfy, NotifyCmd: *notifyCmd,
 		SourceHosts: hosts, ArtifactBudget: *artifactGB << 30, Transfers: server.Transfers{AtOnce: *partsAtOnce},

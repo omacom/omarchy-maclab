@@ -1,10 +1,10 @@
 // Command hardening-probe is what Hardening's tests (scripts/cutover/hardening/)
 // cannot do with lab and curl alone: send one request under the saved login,
-// a Lab token kept in a file or a browser's session, hold a stream and say how
-// it ended, act as a browser on the lab's own pages, and count who connects
-// to a port.
+// a Lab token kept in a file or a browser's session, or as the lab's web with
+// a Web pass for a signed-in person, hold a stream and say how it ended, act
+// as a browser on the lab's own pages, and count who connects to a port.
 //
-// It prints key=value lines and never a token, a session or a page. Under
+// It prints key=value lines and never a token, a session, a pass or a page. Under
 // the saved login it is the Go client the lab command is: the login is read
 // by internal/client, which sends a saved Lab token only to the address it
 // was saved for.
@@ -14,6 +14,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -29,18 +32,28 @@ import (
 
 	"github.com/omacom/omarchy-maclab/internal/client"
 	"github.com/omacom/omarchy-maclab/internal/labhttp"
+	"github.com/omacom/omarchy-maclab/internal/webpass"
 )
 
 const usage = `usage: hardening-probe <command>
 
-  ask [--token-file F | --session F] [--json BODY] [--header "K: V"]... [--out FILE] [--rows K,K...] [--timeout 3m] METHOD PATH
+  ask [--token-file F | --session F | --pass-key F --as ACCOUNT] [--json BODY] [--header "K: V"]... [--out FILE] [--rows K,K...] [--timeout 3m] METHOD PATH
       one request: its status and what it said in one line. With no
-      --token-file or --session it goes under the saved login. --rows prints
+      --token-file, --session or --pass-key it goes under the saved login. --rows prints
       one row= line for each object of a JSON array, the values of K,K...
       (a.b is the b inside a)
-  hold [--token-file F | --session F] [--for SEC] PATH
+  hold [--token-file F | --session F | --pass-key F --as ACCOUNT] [--for SEC] PATH
       hold a stream (GET): opened=STATUS as soon as it answers, then
       ended=closed|timeout|error and seconds=N
+  pass-key --key F --public F
+      make a test key for Web passes, standing in for the web's: the
+      private half into --key, the public half, as labd reads it
+      (--web-pass-keys), into --public
+  With --pass-key F --as ACCOUNT [--pass-session ID] a request goes as the
+      lab's web sends it for a signed-in person: on the web's socket
+      (LAB_WEB_SOCKET), with a Web pass of its own signed with the key in F,
+      naming the GitHub account id ACCOUNT, the session ID (default
+      "hardening-probe") and the one request
   sign-in --session F --as ACCOUNT [--return PATH]
       sign in as a browser does, at a lab whose GitHub is a stand-in that
       signs in any account it knows (tools/fake-github): the session goes
@@ -55,7 +68,8 @@ const usage = `usage: hardening-probe <command>
       take connections on a loopback port: port=N, then connection=N for
       each one, until stopped
 
-The lab's address is the saved login's, or LAB_ADDRESS.
+The lab's address is the saved login's, or LAB_ADDRESS; the web's socket
+is LAB_WEB_SOCKET.
 `
 
 func main() {
@@ -73,6 +87,8 @@ func main() {
 		err = holdCommand(fs, os.Args[2:])
 	case "sign-in":
 		err = signInCommand(fs, os.Args[2:])
+	case "pass-key":
+		err = passKeyCommand(fs, os.Args[2:])
 	case "form":
 		err = formCommand(fs, os.Args[2:])
 	case "page":
@@ -120,13 +136,75 @@ func plain(b []byte) string {
 }
 
 // who is how a request is let in: the saved login, a Lab token in a file,
-// or a browser's session in a file.
+// a browser's session in a file, or a Web pass made for each request.
 type who struct {
 	base    string
 	token   string
 	session string
+	pass    *passer
 	agent   string
 	http    *http.Client
+}
+
+// passer makes a Web pass for each request, as the lab's web does for a
+// signed-in person.
+type passer struct {
+	key     ed25519.PrivateKey
+	account int64
+	session string
+}
+
+// passOptions are the options a command that sends a Web pass takes.
+type passOptions struct {
+	keyFile, session string
+	account          int64
+}
+
+func (o *passOptions) add(fs *flag.FlagSet) {
+	fs.StringVar(&o.keyFile, "pass-key", "", "a test key for Web passes (pass-key): send as the lab's web, on its socket")
+	fs.Int64Var(&o.account, "as", 0, "with --pass-key: the GitHub account id the pass names")
+	fs.StringVar(&o.session, "pass-session", "hardening-probe", "with --pass-key: the web's session the pass names")
+}
+
+func (o *passOptions) passer() (*passer, error) {
+	if o.keyFile == "" {
+		return nil, nil
+	}
+	if o.account <= 0 {
+		return nil, errors.New("--pass-key needs --as ACCOUNT, the GitHub account id the pass names")
+	}
+	b, err := os.ReadFile(o.keyFile)
+	if err != nil {
+		return nil, err
+	}
+	key, err := webpass.ParsePrivateKey(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %v", o.keyFile, err)
+	}
+	return &passer{key: key, account: o.account, session: o.session}, nil
+}
+
+// mint is a fresh pass for one request.
+func (p *passer) mint(method, target string) string {
+	now := time.Now()
+	id := make([]byte, 12)
+	rand.Read(id)
+	return webpass.Mint(p.key, webpass.Pass{ID: hex.EncodeToString(id), Account: p.account, Session: p.session, SessionBegan: now.Add(-time.Hour),
+		Method: method, Path: target, Made: now, Expires: now.Add(30 * time.Second)})
+}
+
+// webSocket is a client whose every connection goes to the web's socket.
+func webSocket() (*http.Client, error) {
+	path := os.Getenv("LAB_WEB_SOCKET")
+	if path == "" {
+		return nil, errors.New("a Web pass goes on the web's socket: no LAB_WEB_SOCKET")
+	}
+	return &http.Client{
+		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", path)
+		}},
+		CheckRedirect: noRedirect,
+	}, nil
 }
 
 const browserAgent = "Mozilla/5.0 (hardening probe)"
@@ -156,12 +234,24 @@ func address() (string, error) {
 	return a, nil
 }
 
-func newWho(tokenFile, sessionFile string) (*who, error) {
+func newWho(tokenFile, sessionFile string, pass ...*passOptions) (*who, error) {
 	w := &who{agent: "lab/" + strings.TrimPrefix(client.Release, "v") + " (hardening probe)"}
 	var err error
+	if len(pass) > 0 {
+		if w.pass, err = pass[0].passer(); err != nil {
+			return nil, err
+		}
+	}
 	switch {
-	case tokenFile != "" && sessionFile != "":
-		return nil, errors.New("--token-file or --session, not both")
+	case (tokenFile != "" && sessionFile != "") || (w.pass != nil && (tokenFile != "" || sessionFile != "")):
+		return nil, errors.New("--token-file, --session or --pass-key: one of them")
+	case w.pass != nil:
+		// The web's socket answers for the Lab address whatever the name.
+		w.base, w.agent = "http://lab", "lab-web (hardening probe)"
+		if w.http, err = webSocket(); err != nil {
+			return nil, err
+		}
+		return w, nil
 	case tokenFile != "":
 		if w.token, err = readSecret(tokenFile); err != nil {
 			return nil, err
@@ -221,6 +311,9 @@ func (w *who) request(ctx context.Context, method, path string, body io.Reader) 
 	if w.session != "" {
 		req.AddCookie(&http.Cookie{Name: w.cookieName(), Value: w.session})
 	}
+	if w.pass != nil {
+		req.Header.Set(webpass.Header, w.pass.mint(method, req.URL.RequestURI()))
+	}
 	return req, nil
 }
 
@@ -244,6 +337,8 @@ func sayAnswer(resp *http.Response, b []byte, outFile string) error {
 func askCommand(fs *flag.FlagSet, args []string) error {
 	tokenFile := fs.String("token-file", "", "a file that holds a Lab token")
 	sessionFile := fs.String("session", "", "a file that holds a browser's session")
+	var po passOptions
+	po.add(fs)
 	body := fs.String("json", "", "a JSON body")
 	outFile := fs.String("out", "", "write the answer's body here")
 	rows := fs.String("rows", "", "for a JSON array: one row= line for each object, these keys")
@@ -255,7 +350,7 @@ func askCommand(fs *flag.FlagSet, args []string) error {
 		fs.Usage()
 		return errors.New("ask: METHOD PATH")
 	}
-	w, err := newWho(*tokenFile, *sessionFile)
+	w, err := newWho(*tokenFile, *sessionFile, &po)
 	if err != nil {
 		return err
 	}
@@ -326,12 +421,14 @@ func holdCommand(fs *flag.FlagSet, args []string) error {
 	tokenFile := fs.String("token-file", "", "a file that holds a Lab token")
 	sessionFile := fs.String("session", "", "a file that holds a browser's session")
 	holdFor := fs.Float64("for", 60, "how long to hold it at most, in seconds")
+	var po passOptions
+	po.add(fs)
 	fs.Parse(args)
 	if fs.NArg() != 1 {
 		fs.Usage()
 		return errors.New("hold: PATH")
 	}
-	w, err := newWho(*tokenFile, *sessionFile)
+	w, err := newWho(*tokenFile, *sessionFile, &po)
 	if err != nil {
 		return err
 	}
@@ -371,6 +468,31 @@ func holdCommand(fs *flag.FlagSet, args []string) error {
 	default:
 		say("ended", "closed")
 	}
+	return nil
+}
+
+// passKeyCommand makes a test key for Web passes, as the web's set-up
+// makes the web's: the private half for the probe, the public half for
+// labd's --web-pass-keys, each readable by its owner alone.
+func passKeyCommand(fs *flag.FlagSet, args []string) error {
+	keyFile := fs.String("key", "", "where the private half goes")
+	pubFile := fs.String("public", "", "where the public half goes")
+	fs.Parse(args)
+	if *keyFile == "" || *pubFile == "" || fs.NArg() != 0 {
+		fs.Usage()
+		return errors.New("pass-key: --key F --public F")
+	}
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(*keyFile, webpass.MarshalPrivateKey(key), 0o600); err != nil {
+		return err
+	}
+	if err := os.WriteFile(*pubFile, webpass.MarshalPublicKey(pub), 0o600); err != nil {
+		return err
+	}
+	say("made", "a test key for Web passes")
 	return nil
 }
 
