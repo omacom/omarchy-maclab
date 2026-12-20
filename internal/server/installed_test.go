@@ -685,12 +685,10 @@ func TestPublishDirSyncFailures(t *testing.T) {
 // that fails at any of those points fails the promotion with the previous
 // references and known-good kernel in place, so it can be tried again.
 func TestPromotionDurability(t *testing.T) {
-	// Each of its eight Promotions asks that the Mac is checking in. On the
-	// lab's fast clock a heartbeat goes stale in 150 ms of wall time, which a
-	// busy -race runner can hold up a check-in for: give it a minute, so only
-	// the injected failures fail a Promotion.
+	// Each of its eight Promotions asks that the Mac is checking in: only the
+	// injected failures may fail one.
 	var c labConfig
-	c.withConfig(func(cfg *Config) { cfg.AliveWindow = time.Minute })
+	c.steadyHeartbeat()
 	l, msha, _ := installedLabWith(t, c, nil)
 	j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
 	l.expect(j, api.OutcomePass)

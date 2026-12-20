@@ -266,6 +266,15 @@ type labConfig struct {
 	silent bool
 }
 
+// steadyHeartbeat has labd count the Mac alive for a minute of its clock
+// after it last heard it: 6 s of wall time on the lab's fast clock, not the
+// 150 ms of the test default. A test that holds the Mac's check-ins, or a
+// busy -race runner that holds them up, then has no request refused as "not
+// checking in" while the Mac is fine.
+func (c *labConfig) steadyHeartbeat() {
+	c.withConfig(func(cfg *Config) { cfg.AliveWindow = time.Minute })
+}
+
 // withConfig runs fn after any existing c.config.
 func (c *labConfig) withConfig(fn func(*Config)) {
 	prev := c.config
