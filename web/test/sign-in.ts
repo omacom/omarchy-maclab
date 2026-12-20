@@ -9,7 +9,8 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { connect, createServer, type Server } from "node:net";
+import { createServer as createHttpServer, request as httpRequest } from "node:http";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
@@ -67,36 +68,45 @@ async function startGitHub(dir: string): Promise<{ url: string; stop: () => void
 
 // labd's socket as the web reaches it, through a gate that can hold the
 // web's polls for cuts: so a test says whether a poll runs between two
-// steps, and not the clock.
+// steps, and not the clock. Each request is passed on whole, as HTTP.
 async function labdGate(labdSocket: string, at: string) {
   let open = true;
   let waiting: (() => void)[] = [];
-  const server: Server = createServer((from) => {
-    const to = connect(labdSocket);
-    let queue = Promise.resolve();
-    from.on("data", (chunk: Buffer) => {
-      queue = queue.then(async () => {
-        // The poll's ask, not a sign-in's acknowledging of a cut it brought.
-        if (!open && chunk.toString("latin1").startsWith("GET /api/web/cuts")) await new Promise<void>((go) => waiting.push(go));
-        to.write(chunk);
-      });
+  // The polls labd has been asked and has not yet answered.
+  let asking = 0;
+  const server = createHttpServer(async (req, res) => {
+    // The poll's ask, not a sign-in's acknowledging of a cut it brought.
+    const poll = req.method === "GET" && (req.url ?? "").startsWith("/api/web/cuts");
+    if (poll && !open) await new Promise<void>((go) => waiting.push(go));
+    if (poll) asking++;
+    const on = httpRequest({ socketPath: labdSocket, method: req.method, path: req.url, headers: req.headers }, (answer) => {
+      if (poll) asking--;
+      res.writeHead(answer.statusCode ?? 502, answer.headers);
+      answer.pipe(res);
     });
-    to.pipe(from);
-    from.on("close", () => to.destroy());
-    to.on("close", () => from.destroy());
-    from.on("error", () => {});
-    to.on("error", () => {});
+    on.on("error", () => {
+      if (poll) asking--;
+      res.destroy();
+    });
+    req.pipe(on);
   });
   server.listen(at);
   await new Promise((up) => server.once("listening", up));
   return {
-    hold: () => void (open = false),
+    // Holds every poll from now on, once labd has answered any it was asked.
+    hold: async () => {
+      open = false;
+      await vi.waitFor(() => expect(asking).toBe(0), { timeout: 30_000, interval: 50 });
+    },
     release: () => {
       open = true;
       for (const go of waiting) go();
       waiting = [];
     },
-    close: () => new Promise((done) => server.close(done)),
+    close: () => {
+      server.closeAllConnections();
+      return new Promise((done) => server.close(done));
+    },
   };
 }
 
@@ -390,6 +400,7 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       const hedys = await newBrowser();
       await signIn(hedys, hedy);
       const oldHedy = userOf(hedy.account);
+      expect(oldHedy).toBeDefined();
       expect(sessionsOf(grace.account).length).toBeGreaterThanOrEqual(2);
 
       const ended = Date.now();
@@ -414,11 +425,15 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       // Forgotten, and signing in again with the web's polls held: the
       // sign-in brings the cut, and the old account is erased before the new
       // one is made.
-      gate.hold();
-      await asAdmin("forget", hedy.account);
-      const back = await newBrowser();
-      await signIn(back, hedy, undefined, () => expect(userOf(hedy.account)?.id).toBe(oldHedy?.id));
-      gate.release();
+      await gate.hold();
+      let back: Page;
+      try {
+        await asAdmin("forget", hedy.account);
+        back = await newBrowser();
+        await signIn(back, hedy, undefined, () => expect(userOf(hedy.account)?.id).toBe(oldHedy?.id));
+      } finally {
+        gate.release();
+      }
       expect(await header(back)).toMatch(/@hedy · Signed in, no role/);
       const newHedy = userOf(hedy.account);
       expect(newHedy?.id).not.toBe(oldHedy?.id);

@@ -15,7 +15,9 @@ export async function LabHeader() {
       </Link>
       {signInOn() && (
         <div className="ml-auto flex min-w-0 items-center gap-3 text-caption">
-          <HeaderPerson first={person} />
+          {/* Keyed by who: a refresh of the page that finds someone else, or
+              nobody, starts it again. */}
+          <HeaderPerson key={JSON.stringify(person)} first={person} />
         </div>
       )}
     </header>
