@@ -58,7 +58,7 @@
     <tr><td><code>boot_failed</code></td><td>the Mac came back on its Known-good kernel, with no clear cause</td></tr>
     <tr><td><code>lost_contact</code></td><td>labd lost the Mac. Either the Lab boot never reached labd, or lost it after checking in, and its deadline or <code>lab-agent</code>'s watchdog rebooted it to the Known-good kernel (the kernel or the Release broke networking, or the network went down); or it came back on the same boot, so its network went and not its kernel. The summary says which</td></tr>
     <tr><td><code>stage_failed</code></td><td>the kernel could not be staged; the summary gives the reason and <code>lab retry &lt;job&gt;</code></td></tr>
-    <tr><td><code>incomplete</code></td><td>a Volunteer's window closed, they paused, or they lowered the Access level. The lab queues it again for later, except a job that ran under a Lease; the lab's own scheduled runs (Performance, macOS, the test suite's refresh) wait for the Mac's next slot instead</td></tr>
+    <tr><td><code>incomplete</code></td><td>a Volunteer's window closed, they paused, or they lowered the Access level; or the Mac left the lab mid-job, which is not queued again. The lab queues the others again for later, except a job that ran under a Lease; the lab's own scheduled runs (Performance, macOS, the test suite's refresh) wait for the Mac's next slot instead</td></tr>
     <tr><td><code>build_failed</code>, <code>infra_error</code>, <code>canceled</code></td><td>the build failed, the lab had trouble, or the job was cancelled: they say nothing about the kernel</td></tr>
   </tbody>
 </table>

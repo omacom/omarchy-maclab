@@ -146,6 +146,7 @@ test.each<[string, Record<string, string>, RegExp]>([
   ["a chart that is not JSON", { "docs/site/kernels/default-kernel.html": "<h1>x</h1><lab-chart>{type: line}</lab-chart>" }, /chart 1 is not JSON/],
   // Commands: one to a copyable block.
   ["two commands in one copyable block", { "docs/site/kernels/default-kernel.html": '<h1>x</h1>\n<lab-code prompt="$">lab builder add spare\nlab builder remove spare</lab-code>' }, /default-kernel\.html:2: a <lab-code> block holds 2 commands/],
+  ["two commands joined by && in one copyable block", { "docs/site/kernels/default-kernel.html": '<h1>x</h1><lab-code prompt="$">lab lease m1air &amp;&amp; lab run m1air</lab-code>' }, /a <lab-code> block holds 2 commands/],
   ["a copyable block with no command", { "docs/site/kernels/default-kernel.html": '<h1>x</h1><lab-code prompt="$">  </lab-code>' }, /a <lab-code> block holds no command/],
 ])("refuses %s", async (_, change, problem) => {
   write({ ...good, ...change });
@@ -162,6 +163,24 @@ test("counts a command continued with a backslash as one, and output in <pre><co
       '<h1>x</h1><lab-code prompt="$">lab run m1air \\\n  --kernel k.tar.zst</lab-code><pre><code>job j1 queued\njob j1 passed</code></pre>',
   });
   expect(await check()).toEqual([]);
+});
+
+test.each<[string, string, number]>([
+  ["a pipe", "curl -fsSL https://lab.omarchy-mac.org/install/lab | LAB_NO_PROMPT=1 bash", 1],
+  ["a redirection", "bin/labd >log 2>&1", 1],
+  ["a line continued", "lab run m1air \\\n  --kernel k.tar.zst", 1],
+  ["separators inside double quotes", 'lab exclude j1 --reason "the AP went; down && up || not"', 1],
+  ["separators inside single quotes", "echo 'a; b && c || d'", 1],
+  ["an escaped separator", "find . -exec ls {} \\;", 1],
+  ["a comment", "pnpm docs # then; open it && read", 1],
+  ["two lines", "lab status\nlab jobs", 2],
+  ["a semicolon", "lab status; lab jobs", 2],
+  ["&&", "lab lease m1air && lab run m1air", 2],
+  ["||", "lab gate k || lab jobs", 2],
+  ["a backslash then a space before the line's end", "lab status \\ \nlab jobs", 2],
+  ["a doubled backslash before the line's end", "lab status \\\\\nlab jobs", 2],
+])("counts commands: %s", (_, text, count) => {
+  expect(commandCount(text)).toBe(count);
 });
 
 test("refuses a page that is a link, whatever it points at", async () => {

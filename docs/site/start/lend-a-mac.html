@@ -10,7 +10,7 @@
   <li>A bootloader that can restart the Mac with nobody at it, the tools the lab needs, and room for test kernels: 300 MB, or under Limine what a test kernel's boot image needs on the EFI partition.</li>
   <li>A GitHub account, to sign in with in any browser. No GitHub token and no Lab token ever touches the Mac.</li>
 </ul>
-<p>Three things only warn: a system that cannot be snapshotted gets no Installed runs, a laptop on battery starts jobs only on AC power, and a journal that is not kept across restarts means a Lab boot that fails sends back no logs.</p>
+<p>Two things only warn: a system that cannot be snapshotted gets no Installed runs, and a laptop on battery starts jobs only on AC power. Set-up also keeps the journal on disk across restarts; if it cannot, the check that follows set-up warns that a Lab boot that fails sends back no logs.</p>
 
 <h2>Procedure</h2>
 <ol>
