@@ -517,6 +517,23 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     expect(built.text).toContain("Not found");
   });
 
+  test("draws its not-found page on the server for every page that is not found", async () => {
+    // A notFound() thrown while a page renders would leave an empty document
+    // for scripts to fill in (lib/not-found.ts): what a reader sees without
+    // them is the designed page, under the policy and in the app's language.
+    for (const path of [...fixturePages, "/me", "/lend", "/results", "/no-such-page", "/_global-error", "/docs/no-such", "/docs/kernels/nope"]) {
+      const answer = await get(socket, path);
+      expect(answer.status, path).toBe(404);
+      expectEveryScriptToCarryTheNonce(answer);
+      expect(answer.text, path).not.toContain("__next_error__");
+      const shown = new JSDOM(answer.text.replace(/<script\b[^]*?<\/script>/g, "")).window.document;
+      expect(shown.documentElement.lang, path).toBe("en");
+      const words = path.startsWith("/docs/") ? "The docs have no page at this address." : "The lab has no page at this address.";
+      expect(shown.querySelector("h1")?.textContent, path).toBe("Not found");
+      expect(shown.body.textContent, path).toContain(words);
+    }
+  });
+
   test("sets no cookie for a signed-out viewer", async () => {
     const { all } = await fetched(socket, page);
     for (const path of [...labPages, ...fixturePages, "/theme", "/no-such-page", ...all]) {
@@ -526,7 +543,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
   });
 
   test("serves the Lab address's pages to a signed-out viewer, each with the terms in its footer", async () => {
-    for (const path of [...labPages, "/no-such-page"]) {
+    for (const path of [...labPages, ...fixturePages, "/no-such-page"]) {
       const answer = await get(socket, path);
       expect(answer.status, path).toBe(labPages.includes(path) ? 200 : 404);
       expectEveryScriptToCarryTheNonce(answer);
@@ -556,7 +573,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
   });
 
   test("passes axe on the Lab address's pages", async () => {
-    for (const path of [...labPages, "/no-such-page"]) {
+    for (const path of [...labPages, ...fixturePages, "/no-such-page"]) {
       const { window } = new JSDOM((await get(socket, path)).text, { runScripts: "outside-only", pretendToBeVisual: true });
       window.eval(axe.source);
       const result = await (window as unknown as { axe: typeof axe }).axe.run(window.document, {
@@ -1008,6 +1025,10 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
         const answer = await page(path);
         expect(answer.status, path).toBe(404);
         expectEveryScriptToCarryTheNonce(answer);
+        // Drawn on the server: the Docs address's own not-found page.
+        const shown = answer.text.replace(/<script\b[^]*?<\/script>/g, "");
+        expect(shown, path).toContain("The docs have no page at this address.");
+        expect(shown, path).toContain("Omarchy Mac Docs");
       }
       expect((await page("/kernels")).headers.location).toBe("/kernels/available-builds");
     });
