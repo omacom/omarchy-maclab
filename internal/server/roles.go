@@ -188,7 +188,7 @@ func (st *store) block(accountID, by int64, reason string, now time.Time) error 
 	if n, _ := res.RowsAffected(); n == 0 {
 		return sql.ErrNoRows
 	}
-	if _, err := tx.Exec(`DELETE FROM browser_sessions WHERE account_id = ?`, accountID); err != nil {
+	if err := endBrowserSessionsOf(tx, accountID); err != nil {
 		return err
 	}
 	if err := st.cutWebSessions(tx, accountID, false); err != nil {
@@ -441,10 +441,7 @@ func mayBlock(by *Person, k knownPerson) error {
 // blockEnds says what a Block of k ends now, as the button that asks twice
 // states it.
 func (s *Server) blockEnds(k knownPerson) string {
-	var ends []string
-	if n, _ := s.store.countSessions(k.AccountID, s.now()); n > 0 {
-		ends = append(ends, counted(n, "browser", "browsers")+" signed out")
-	}
+	ends := []string{"every browser session signed out"}
 	if tokens, _ := s.store.labTokens(k.AccountID); len(tokens) > 0 {
 		n := len(tokens)
 		ends = append(ends, counted(n, "Lab token", "Lab tokens")+" stopped")
