@@ -1502,6 +1502,9 @@ func (s *Server) hEnrollToken(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.store.addJoinCommandAsked(hashSecret(tok), req, by, s.askerOf(r), now, exp); errors.Is(err, errNameHeld) {
 		httpErr(w, 409, "a Join command for a Mac called %s is waiting already: names are unique", req.Name)
 		return
+	} else if errors.Is(err, errMacNamed) {
+		httpErr(w, 409, "device %s already enrolled", req.Name)
+		return
 	} else if errors.Is(err, errAskerCut) {
 		if si := signedInOf(r); si != nil && si.web != nil {
 			s.answerPassCut(w, r, si, passSessionEnded)
@@ -1611,15 +1614,14 @@ func (s *Server) hJoinAgent(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "lab-agent", st.ModTime(), f)
 }
 
-func (s *Server) tokenValid(hash string) bool {
+func (s *Server) tokenValid(hash string) (bool, error) {
 	_, err := s.store.token(hash, s.now())
-	return err == nil
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
-// refusedToken answers a request whose enrollment token labd does not
-// take, and logs it. A refused token is never posted to a group: anyone on
-// the internet can produce one. It counts with the other refused
-// credentials (refused.go): past the limit the answer is 429.
 // boundTo binds the token to the Mac whose activation key hashes to keyHash
 // and says whether it is that Mac's; if not, it has answered: a token gone
 // meanwhile as unknown, another Mac's as such, and the lab's own failure as
@@ -1637,6 +1639,10 @@ func (s *Server) boundTo(w http.ResponseWriter, r *http.Request, name, tokHash, 
 	return err == nil && mine
 }
 
+// refusedToken answers a request whose enrollment token labd does not
+// take, and logs it. A refused token is never posted to a group: anyone on
+// the internet can produce one. It counts with the other refused
+// credentials (refused.go): past the limit the answer is 429.
 func (s *Server) refusedToken(w http.ResponseWriter, r *http.Request, code int, why string) {
 	s.log.Printf("refused an enrollment token on %s %s: %s", r.Method, r.URL.Path, why)
 	if s.tooManyRefused(w, r) {
@@ -1646,7 +1652,7 @@ func (s *Server) refusedToken(w http.ResponseWriter, r *http.Request, code int, 
 }
 
 // enrollFailed answers an enrollment the lab failed on its side.
-const enrollFailed = "The lab couldn't enroll %s: it failed on its side, not this Mac's. Try again; if it fails again, tell a Maintainer."
+const enrollFailed = "The lab couldn't enroll %s: it failed on its side, not this Mac's. Run lab lend (or the Join command) again; if it fails again, tell a Maintainer."
 
 const (
 	tokenRefused   = "enrollment token unknown, used or expired"
@@ -1673,8 +1679,11 @@ func (s *Server) hEnroll(w http.ResponseWriter, r *http.Request) {
 	}
 	tokHash := hashSecret(req.Token)
 	t, err := s.store.tokenState(tokHash, s.now())
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		s.refusedToken(w, r, 403, tokenRefused)
+		return
+	} else if err != nil {
+		s.refusedEnrollment(w, "a Mac", err)
 		return
 	}
 	if _, sum := s.terms(); req.TermsSHA256 != sum {
@@ -1855,15 +1864,26 @@ func (s *Server) enrollAgain(w http.ResponseWriter, r *http.Request, t *api.Enro
 	}
 	v.mu.Lock()
 	ok := !v.forgotten && v.d.BootID == "" && v.enrolledWith == tokHash
+	var saveErr error
 	if ok {
+		// The new secret is the Mac's only once it is saved: one a restart
+		// would lose is never handed out.
+		had := v.secretHash
 		v.secretHash = hashSecret(secret)
-		v.grants, v.fetchGrant = nil, nil
-		v.saveLocked()
+		if saveErr = v.storeLocked(); saveErr != nil {
+			v.secretHash = had
+		} else {
+			v.grants, v.fetchGrant = nil, nil
+		}
 	}
 	d := v.d
 	v.mu.Unlock()
 	if !ok {
 		s.refusedToken(w, r, 403, tokenRefused)
+		return
+	}
+	if saveErr != nil {
+		s.refusedEnrollment(w, t.Name, saveErr)
 		return
 	}
 	s.log.Printf("enrolled %s again with its own activation, before its first check-in", t.Name)

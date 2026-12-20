@@ -481,17 +481,13 @@ func (r *jobRun) bootMacOSFor(ctx context.Context, run *api.MacOSRun) (m *api.Ma
 
 // macOSNotTakenBy is macOSNotTaken for v's new boot, while v is still the
 // Mac called name: a check-in taken just before v left ends no run of the
-// Mac that took the name since. Under lockName no Mac takes it meanwhile.
+// Mac that took the name since. Under lockName no Mac takes the name, and v
+// leaves the fleet only under it, so the run is v's (an ending that is
+// under way and may yet fail ends it too).
 func (s *Server) macOSNotTakenBy(v *dev, name string) {
 	unlockName := s.lockName(name)
 	defer unlockName()
-	if s.dev(name) != v {
-		return
-	}
-	v.mu.Lock()
-	gone := v.forgotten
-	v.mu.Unlock()
-	if !gone {
+	if s.dev(name) == v {
 		s.macOSNotTaken(name)
 	}
 }

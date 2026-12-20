@@ -96,6 +96,34 @@ ON CONFLICT(id) DO UPDATE SET name=excluded.name, secret_hash=excluded.secret_ha
 	return err
 }
 
+// saveDeviceUnderCap saves d, a Volunteer's Mac coming back, only while
+// the other Macs its Volunteer lends are under their cap.
+func (s *store) saveDeviceUnderCap(d *api.Device, secretHash string, admins []int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	most, err := lendCapIn(tx, d.VolunteerID, admins)
+	if err != nil {
+		return err
+	}
+	var others int
+	if err := tx.QueryRow(`SELECT count(*) FROM devices
+		WHERE json_extract(data, '$.volunteer_id') = ? AND id != ?
+		  AND COALESCE(json_extract(data, '$.state'), '') != ?`, d.VolunteerID, d.ID, string(api.StateLeft)).Scan(&others); err != nil {
+		return err
+	}
+	if most != 0 && others >= most {
+		return refuse(http.StatusConflict, "%s cannot come back: its Volunteer lends %d other Macs, which is their cap. One has to Leave first, or a Maintainer raises the cap.", d.Name, others)
+	}
+	b, _ := json.Marshal(d)
+	if _, err := tx.Exec(`UPDATE devices SET name=?, secret_hash=?, data=? WHERE id=?`, d.Name, secretHash, string(b), d.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // deleteDevice drops a device's record. Its jobs stay in the history.
 func (s *store) deleteDevice(id string) error {
 	_, err := s.db.Exec(`DELETE FROM devices WHERE id=?`, id)
@@ -220,11 +248,8 @@ func (s *store) activateAndSave(hash, keyHash string, now time.Time, d *api.Devi
 				if capRow.Valid && int(capRow.Int64) > cap {
 					cap = int(capRow.Int64)
 				}
-				var active int
-				if err := tx.QueryRow(`SELECT count(*) FROM devices
-					WHERE json_extract(data, '$.volunteer_id') = ?
-					  AND COALESCE(json_extract(data, '$.state'), '') != ?`,
-					t.VolunteerID, string(api.StateLeft)).Scan(&active); err != nil {
+				active, err := macsLentIn(tx, t.VolunteerID)
+				if err != nil {
 					return false, err
 				}
 				if active >= cap {

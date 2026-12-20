@@ -182,6 +182,8 @@ type namedTest struct {
 // asPeople sign their people in through the lab's web, who ask under Web
 // passes.
 var asPeople = []namedTest{
+	{"TestALabOwnedJoinCommandIsRefusedForTheNameOfAMacEnrollingNow", TestALabOwnedJoinCommandIsRefusedForTheNameOfAMacEnrollingNow},
+	{"TestALeaveTakenBackStaysUnderTheCap", TestALeaveTakenBackStaysUnderTheCap},
 	{"TestALendApprovedWhileTheLastMacUnderTheCapEnrollsIsRefused", TestALendApprovedWhileTheLastMacUnderTheCapEnrollsIsRefused},
 	{"TestALateFirstCheckInOfAMacThatLeftSpendsNoLendOfItsName", TestALateFirstCheckInOfAMacThatLeftSpendsNoLendOfItsName},
 	{"TestAJoinCommandWhoseEnrollmentFailsAfterActivationIsSpent", TestAJoinCommandWhoseEnrollmentFailsAfterActivationIsSpent},

@@ -802,8 +802,15 @@ func (s *Server) renderConfirmForSession(w http.ResponseWriter, r *http.Request,
 		s.pageFailed(w, err)
 		return false
 	}
-	if l.Cap != 0 && len(l.Macs) >= l.Cap {
-		msg := fmt.Sprintf("You lend %d Macs, which is your cap. One has to Leave first, or a Maintainer raises your cap.", len(l.Macs))
+	// A Mac enrolling now is in the store before it is in the fleet.
+	lent, err := macsLentIn(s.store.db, p.AccountID)
+	if err != nil {
+		s.pageFailed(w, err)
+		return false
+	}
+	lent = max(lent, len(l.Macs))
+	if l.Cap != 0 && lent >= l.Cap {
+		msg := fmt.Sprintf("You lend %d Macs, which is your cap. One has to Leave first, or a Maintainer raises your cap.", lent)
 		resolved = s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRefused, Message: msg}, claimed)
 		page.Refused = msg
 		s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusConflict, Data: page})
@@ -829,7 +836,10 @@ func (s *Server) renderConfirmForSession(w http.ResponseWriter, r *http.Request,
 	}
 	page.Name = strings.TrimSpace(typedName)
 	if page.Name == "" {
-		page.Name = s.suggestedNameFor(ls.model)
+		if page.Name, err = s.suggestedNameFor(ls.model); err != nil {
+			s.pageFailed(w, err)
+			return false
+		}
 	}
 	page.ShowConfirm = true
 	s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: status, Data: page})

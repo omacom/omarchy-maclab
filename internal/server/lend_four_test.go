@@ -95,9 +95,13 @@ func TestALendApprovedWhileTheLastMacUnderTheCapEnrollsIsRefused(t *testing.T) {
 	}
 	if strings.Contains(w.Body.String(), `id="lend-done"`) {
 		st := l.pollLend(sixth.ID)
-		t.Errorf("a sixth Mac past the cap was told %s; it enrolls: %v", st.State, l.enrolls(st.Token, sixthProof))
+		t.Fatalf("a sixth Mac past the cap was told %s; it enrolls: %v", st.State, l.enrolls(st.Token, sixthProof))
 	} else if !strings.Contains(refusalIn(w.Body.String()), "your cap") {
 		t.Errorf("the sixth approval: %d %s", w.Code, refusalIn(w.Body.String()))
+	}
+	// What the Mac's lab lend reads on its next poll.
+	if st := l.macReadsNow(sixth.ID); st.State != api.LendStateRefused || !strings.Contains(st.Message, "your cap") {
+		t.Errorf("the sixth Mac sees %s %q, want refused at the cap", st.State, st.Message)
 	}
 }
 
@@ -114,5 +118,100 @@ func TestAnEnrollmentTheLabFailsIsAnsweredAsTheLabsFailure(t *testing.T) {
 	w := l.asMac("POST", "/api/agent/enroll", "", string(b))
 	if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "Name taken") {
 		t.Errorf("the Mac is told %d %q", w.Code, strings.TrimSpace(w.Body.String()))
+	}
+}
+
+// A Mac leaving with lab-agent uninstall cancels its own jobs, never those
+// of the Mac that took its name while it was leaving.
+func TestAMacLeavingCancelsNoJobOfTheMacThatTookItsName(t *testing.T) {
+	l, _, grace, edith := lendFourLab(t)
+	old, secret := grace.lent("shelf-mac")
+	var job *api.Job
+	beforeLeaveCancels = func() {
+		beforeLeaveCancels = nil
+		if err := l.s.endEnrollment(old, leaving{how: leftByMaintainer, by: Person{AccountID: maintainerID, Handle: "ravi"}}); err != nil {
+			t.Errorf("ending the old Mac's enrollment: %v", err)
+		}
+		ediths, _ := edith.lent("shelf-mac")
+		job = &api.Job{ID: "j-ediths", State: api.JobQueued, DeviceID: ediths.snapshot().ID, Spec: api.JobSpec{Device: "shelf-mac"}}
+		if err := l.s.store.saveJob(job); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { beforeLeaveCancels = nil })
+	l.asMac("POST", "/api/agent/leave", secret, `{"reason":"lab-agent uninstall"}`)
+	if beforeLeaveCancels != nil {
+		t.Fatal("the old Mac's leave never came to its jobs")
+	}
+	if j, err := l.s.store.job("j-ediths"); err != nil || j.State != api.JobQueued {
+		t.Errorf("the old Mac's leave cancelled the job of edith's Mac: %+v %v", j, err)
+	}
+}
+
+// Taking a leave back (lab-agent uninstall stopping) brings a Volunteer's
+// Mac back only under their cap: a Mac that took its place keeps it.
+func TestALeaveTakenBackStaysUnderTheCap(t *testing.T) {
+	l, _, grace, _ := lendFourLab(t)
+	for i := 1; i <= 4; i++ {
+		l.addMac(fmt.Sprintf("grace-%d", i), graceID)
+	}
+	leaving, secret := grace.lent("shelf-mac")
+	if w := l.asMac("POST", "/api/agent/leave", secret, `{"reason":"lab-agent uninstall"}`); w.Code != http.StatusOK || leaving.snapshot().State != api.StateLeft {
+		t.Fatalf("leave: %d %s", w.Code, w.Body)
+	}
+	grace.lent("fifth-mac") // the left Mac does not count: grace lends 5 again
+	w := l.asMac("POST", "/api/agent/leave", secret, `{"reason":"uninstall stopped","undo":true}`)
+	if w.Code == http.StatusOK || leaving.snapshot().State != api.StateLeft {
+		t.Errorf("the leave was taken back past the cap: %d %s, %s now", w.Code, strings.TrimSpace(w.Body.String()), leaving.snapshot().State)
+	}
+	if n := l.count(`SELECT count(*) FROM devices WHERE json_extract(data, '$.volunteer_id') = ? AND json_extract(data, '$.state') != ?`, graceID, string(api.StateLeft)); n > 5 {
+		t.Errorf("grace lends %d Macs, past her cap of 5", n)
+	}
+}
+
+// A Join command for a Lab-owned Mac is refused for the name of a Mac
+// enrolling now, before it is in the fleet: its first check-in would spend it.
+func TestALabOwnedJoinCommandIsRefusedForTheNameOfAMacEnrollingNow(t *testing.T) {
+	l, _, _, told, proof, _, _ := enrollingVolunteer(t, "busy-mac")
+	answers := make(chan *httptest.ResponseRecorder, 1)
+	afterLendActivated = func() {
+		afterLendActivated = nil
+		answers <- l.asMac("POST", "/api/enroll-tokens", "lab_adm_secret", `{"name":"busy-mac"}`)
+	}
+	t.Cleanup(func() { afterLendActivated = nil })
+	if !l.enrolls(told.Token, proof) {
+		t.Fatal("the lent Mac does not enroll")
+	}
+	if w := <-answers; w.Code != http.StatusConflict {
+		t.Errorf("a Join command for busy-mac made while it enrolled: %d %s", w.Code, strings.TrimSpace(w.Body.String()))
+	}
+}
+
+// macReadsNow is the lend session as lab lend reads it now, without
+// waiting for it to change.
+func (l *signInLab) macReadsNow(id string) (st api.LendStatus) {
+	l.t.Helper()
+	w := l.asMac("GET", "/api/lend/session?wait=0", id, "")
+	body := w.Body.Bytes()
+	if strings.HasPrefix(w.Header().Get("Content-Type"), heldType) {
+		body = heldLast(l.t, w.Body.String()).Result
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(body, &st) != nil {
+		l.t.Fatalf("GET /api/lend/session: %d %s", w.Code, w.Body)
+	}
+	return st
+}
+
+// Of two raises of a cap at once, the higher stands: the one written last
+// lowers nothing.
+func TestOfTwoCapRaisesTheHigherStands(t *testing.T) {
+	l, _, _, _ := lendFourLab(t)
+	for _, macs := range []int{7, 6} {
+		if _, err := l.s.store.setLendCap(graceID, macs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := l.s.store.lendCapOf(graceID); err != nil || got != 7 {
+		t.Errorf("grace's cap is %d (%v), want 7", got, err)
 	}
 }

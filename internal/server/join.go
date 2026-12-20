@@ -26,8 +26,10 @@ package server
 import (
 	"bytes"
 	"crypto/sha256"
+	"database/sql"
 	"debug/elf"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -50,7 +52,16 @@ var reEnrollToken = regexp.MustCompile(`^enr_[0-9a-f]{32}$`)
 func (s *Server) joinToken(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tok := bearer(r)
-		if !strings.HasPrefix(tok, "enr_") || len(tok) > 200 || !s.tokenValid(hashSecret(tok)) {
+		valid := false
+		if strings.HasPrefix(tok, "enr_") && len(tok) <= 200 {
+			var err error
+			if valid, err = s.tokenValid(hashSecret(tok)); err != nil {
+				s.log.Printf("reading an enrollment token: %v", err)
+				httpErr(w, http.StatusInternalServerError, "The lab couldn't read this Join command: it failed on its side. Run it again; if it fails again, tell a Maintainer.")
+				return
+			}
+		}
+		if !valid {
 			if tok != "" {
 				s.refusedToken(w, r, 401, "enrollment token unknown, used or expired")
 				return
@@ -85,8 +96,11 @@ func (s *Server) hJoinCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	tokHash, keyHash := hashSecret(bearer(r)), hashSecret(req.ActivationKey)
 	t, err := s.store.tokenState(tokHash, s.now())
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		s.refusedToken(w, r, 401, tokenRefused)
+		return
+	} else if err != nil {
+		s.refusedEnrollment(w, "a Mac", err)
 		return
 	}
 	if t.BoundTo != "" && t.BoundTo != keyHash {
