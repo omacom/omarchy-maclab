@@ -831,15 +831,15 @@ the report of another person's job, published | a Volunteer's Mac | M team membe
 the report of another person's job, published | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this is for the M team and Maintainers
 the report of another person's job, published | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
 the report of another person's job, published | a Volunteer's Mac | the lab itself | any | -
-Done | a Lab-owned Mac | Admin | any | 409 job JOB is not waiting for a person
-Done | a Lab-owned Mac | Maintainer | any | 409 job JOB is not waiting for a person
+Done | a Lab-owned Mac | Admin | any | 404 no job JOB
+Done | a Lab-owned Mac | Maintainer | any | 404 no job JOB
 Done | a Lab-owned Mac | M team member | any | 404 no job JOB
 Done | a Lab-owned Mac | another Volunteer | any | 404 no job JOB
 Done | a Lab-owned Mac | the lab itself | any | -
-Done | a Volunteer's Mac | Admin | any | 409 job JOB is not waiting for a person
-Done | a Volunteer's Mac | Maintainer | any | 409 job JOB is not waiting for a person
+Done | a Volunteer's Mac | Admin | any | 404 no job JOB
+Done | a Volunteer's Mac | Maintainer | any | 404 no job JOB
 Done | a Volunteer's Mac | M team member | any | 404 no job JOB
-Done | a Volunteer's Mac | the Mac's Volunteer | any | 409 job JOB is not waiting for a person
+Done | a Volunteer's Mac | the Mac's Volunteer | any | 404 no job JOB
 Done | a Volunteer's Mac | another Volunteer | any | 404 no job JOB
 Done | a Volunteer's Mac | the lab itself | any | -
 the report of a Compare, published | a Lab-owned Mac | Admin | any | 404 no Compare JOB

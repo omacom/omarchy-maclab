@@ -800,21 +800,17 @@ type compareHandsDone struct {
 
 // hCompareDone is Done for whoever may press it: a Maintainer, or the
 // Volunteer who lends the Mac. To anyone else a Compare is not found, as
-// on its page; a job nothing waits for says so, as it always did.
+// on its page; a Compare nothing waits for says so.
 func (s *Server) hCompareDone(w http.ResponseWriter, r *http.Request) {
 	id, p := r.PathValue("id"), leaser(r)
 	j, err := s.store.job(id)
 	if err != nil {
 		j = &api.Job{ID: id}
 	}
-	v := s.dev(j.Spec.Device)
-	if s.may(actorFor(p), v, toPressDone(j)) != nil {
-		httpErr(w, http.StatusNotFound, "no job %s", id)
-		return
-	}
-	// A job its caller does not see is not found, but while it waits for
-	// the Mac's Volunteer.
-	if !s.seesJobAs(p, j) && !s.waitsForHands(id) {
+	// A job that is no Compare, or one its caller does not see but while it
+	// waits for the Mac's Volunteer, is not found, as on the page.
+	if s.may(actorFor(p), s.dev(j.Spec.Device), toPressDone(j)) != nil || err != nil || j.Spec.Compare == nil ||
+		!s.seesJobAs(p, j) && !s.waitsForHands(id) {
 		httpErr(w, http.StatusNotFound, "no job %s", id)
 		return
 	}

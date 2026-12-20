@@ -180,6 +180,8 @@ func viewersOf(r reach) []string {
 	switch r {
 	case anyone:
 		return kindsFrom(roles.SignedOut)
+	case personal:
+		return kindsFrom(roles.NoRole)
 	case scoped, macNamed, jobNamed:
 		return kindsFrom(roles.External)
 	case team, teamBuilds:

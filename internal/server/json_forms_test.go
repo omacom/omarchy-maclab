@@ -151,6 +151,25 @@ func TestPeopleAsJSONIsWhatThePageShows(t *testing.T) {
 	if err := json.Unmarshal([]byte(got.body), &opened); err != nil || opened.LeavesTeam == "" {
 		t.Errorf("grace's row opened has no Remove from M team: %s", got.body)
 	}
+
+	// Of an expired token, the row says only when it expired; a Blocked
+	// person's row lists no token, as the page.
+	token := pl.signedIn(graceID).makeToken("old", "30")
+	if w := pl.asToken(token, "GET", "/api/devices", "198.51.100.7"); w.Code != http.StatusOK {
+		t.Fatalf("grace's token: %d", w.Code)
+	}
+	pl.clock.Advance(31 * 24 * time.Hour)
+	got = pl.asJSON(maintainerID, "GET", "/api/people/"+strconv.Itoa(graceID), nil)
+	if err := json.Unmarshal([]byte(got.body), &opened); err != nil || len(opened.Tokens) != 1 || !opened.Tokens[0].Expired || opened.Tokens[0].Expires == "" ||
+		opened.Tokens[0].LastUsed != "" || opened.Tokens[0].Address != "" || strings.Contains(got.body, "198.51.100.7") {
+		t.Errorf("grace's expired token: %s", got.body)
+	}
+	pl.signedIn(edithID).makeToken("laptop", "90")
+	wantSaid(t, "Block", pl.asJSON(maintainerID, "POST", "/api/people/"+strconv.Itoa(edithID)+"/block", reasonBody{Reason: "spam", Confirm: true}), `200 {"done":true}`)
+	got = pl.asJSON(maintainerID, "GET", "/api/people/"+strconv.Itoa(edithID), nil)
+	if err := json.Unmarshal([]byte(got.body), &opened); err != nil || len(opened.Tokens) != 0 || opened.Kind != "Blocked" {
+		t.Errorf("a Blocked person's row: %s", got.body)
+	}
 	wantSaid(t, "an unknown person", pl.asJSON(maintainerID, "GET", "/api/people/424242", nil), "404 The lab knows no such person.")
 	wantSaid(t, "an M team member", pl.asJSON(graceID, "GET", "/api/people", nil), "403 @grace is an M team member; this needs a Maintainer")
 }
@@ -191,13 +210,16 @@ func TestTheLendingVolunteerPressesDoneThroughJSON(t *testing.T) {
 	hands.mu.Lock()
 	delete(hands.m, "c-hands")
 	hands.mu.Unlock()
-	wantSaid(t, "a Maintainer, on a job nothing waits for", pl.asJSON(maintainerID, "POST", "/api/compares/c-none/done", nil), "409 job c-none is not waiting for a person")
+	wantSaid(t, "a Maintainer, on no job", pl.asJSON(maintainerID, "POST", "/api/compares/c-none/done", nil), "404 no job c-none")
+	pl.pjJob("j-plain", "m1-pro", linusID, "linus", pl.s.now(), func(j *api.Job) { j.DeviceID = v.snapshot().ID })
+	wantSaid(t, "the lending Volunteer, on a job that is no Compare", pl.asJSON(linusID, "POST", "/api/compares/j-plain/done", nil), "404 no job j-plain")
+	wantSaid(t, "a Maintainer, on a job that is no Compare", pl.asJSON(maintainerID, "POST", "/api/compares/j-plain/done", nil), "404 no job j-plain")
 	// Nothing waits now: the unpublished Compare is a Maintainer's alone,
 	// and not found to the Volunteer, as an unknown job is.
 	wantSaid(t, "the lending Volunteer, nothing waiting", pl.asJSON(linusID, "POST", "/api/compares/c-hands/done", nil), "404 no job c-hands")
 	wantSaid(t, "a Maintainer, nothing waiting", pl.asJSON(maintainerID, "POST", "/api/compares/c-hands/done", nil), "409 job c-hands is not waiting for a person")
 	var mine myMacs
-	if got := pl.asJSON(linusID, "GET", "/api/my-macs", nil); got.status != http.StatusOK || json.Unmarshal([]byte(got.body), &mine) != nil || len(mine.Cards) != 1 || len(mine.Cards[0].Jobs) != 0 {
+	if got := pl.asJSON(linusID, "GET", "/api/my-macs", nil); got.status != http.StatusOK || json.Unmarshal([]byte(got.body), &mine) != nil || len(mine.Cards) != 1 || len(mine.Cards[0].Jobs) != 1 || mine.Cards[0].Jobs[0].ID != "j-plain" {
 		t.Errorf("the card lists an unpublished Compare: %s", got.said())
 	}
 	wantSaid(t, "an M team member", pl.asJSON(graceID, "POST", "/api/compares/c-hands/done", nil), "404 no job c-hands")
@@ -315,6 +337,23 @@ func TestAVolunteersOwnMacAnswersAsJSONAsItsCardDoes(t *testing.T) {
 	}
 	if got := as(linusID, "GET", "/api/reports/"+one, nil); got != "404 No report has that id." {
 		t.Errorf("the deleted report: %s", got)
+	}
+
+	// Its last Mac gone, the Volunteer has no role, and My Macs is still
+	// theirs, as the page is: the Mac that left.
+	if got := as(linusID, "POST", "/api/my-macs/vol-air/leave", confirmBody{Confirm: true}); got != `200 {"done":true}` {
+		t.Fatalf("Leave: %s", got)
+	}
+	if role := l.who(linusID).Role().String(); role != "Signed in, no role" {
+		t.Fatalf("linus is %q", role)
+	}
+	var mine myMacs
+	if got := as(linusID, "GET", "/api/my-macs", nil); !strings.HasPrefix(got, "200 ") || json.Unmarshal([]byte(got[4:]), &mine) != nil || len(mine.Cards) != 0 || len(mine.Left) != 1 || mine.Left[0].Name != "vol-air" {
+		t.Errorf("My Macs of a former Volunteer: %s", got)
+	}
+	token := ravi.makeToken("laptop", "90")
+	if w := l.asToken(token, "GET", "/api/my-macs", "203.0.113.9"); w.Code != http.StatusForbidden || strings.TrimSpace(w.Body.String()) != personsOnly {
+		t.Errorf("a Lab token: %d %s", w.Code, w.Body)
 	}
 
 }

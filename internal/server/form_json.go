@@ -228,7 +228,7 @@ func (s *Server) jsonRoutes() []route {
 		form("POST /people/{id}/leases/{mac}/end", maintainers, whyBody{}),
 		form("POST /people/{id}/enrollments/{mac}/end", maintainers, nil),
 
-		{"GET /api/my-macs", scoped, s.hMyMacs},
+		{"GET /api/my-macs", personal, s.hMyMacs},
 		form("POST /my-macs/{name}/pause", macNamed, pauseBody{}),
 		form("POST /my-macs/{name}/resume", macNamed, nil),
 		form("POST /my-macs/{name}/limit", macNamed, nil),

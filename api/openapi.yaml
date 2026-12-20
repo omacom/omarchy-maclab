@@ -425,7 +425,7 @@ paths:
     get:
       tags: [fleet]
       summary: "My Macs: a card for each Mac the viewer lends, as its Volunteer sees it, its macOS side and the wait of its macOS run among it, and the Macs that left."
-      x-lab-viewers: ["External volunteer", "M team member", Maintainer, Admin]
+      x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
       x-lab-credential: "Web pass"
       responses:
         "200":
