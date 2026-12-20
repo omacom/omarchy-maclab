@@ -30,20 +30,20 @@ fi
 # names in quotes, and a newline within a name made a ?, which no answer asks
 # about.
 files=$(git diff --name-only --no-renames -z "$base"...HEAD | tr '\n\0' '?\n')
-# matches GREP-OPTIONS PATTERN: true when grep finds a line among the files,
+# matches GREP-OPTIONS PATTERN <<<"$files": true when grep finds a line,
 # false when it finds none. Any other end of grep is an error, which ends
 # this script before it answers: with no answers every job would be skipped,
 # and a skip passes.
 matches() {
   local status=0
-  grep -q "$@" <<<"$files" || status=$?
+  grep -q "$@" || status=$?
   case $status in 0) echo true ;; 1) echo false ;; *) exit "$status" ;; esac
 }
-go=$(matches -Ev '^(cli/|docs/)|\.md$')
-scripts=$(matches -E '^(scripts/|deploy/|tools/|release/|cmd/|internal/(minitest|cutovertest|carrytest|cloudtest)/|go\.(mod|sum)$|\.github/)')
-import=$(matches -E '^(internal/oldsite/|schema/golden/|go\.(mod|sum)$|\.github/)')
-cli=$(matches -E '^cli/')
-web=$(matches -E '^(web/|api/|docs/design/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/)')
-docs=$(matches -E '^docs/site/')
-other=$(matches -Ev '^docs/site/')
+go=$(matches -Ev '^(cli/|docs/)|\.md$' <<<"$files")
+scripts=$(matches -E '^(scripts/|deploy/|tools/|release/|cmd/|internal/(minitest|cutovertest|carrytest|cloudtest)/|go\.(mod|sum)$|\.github/)' <<<"$files")
+import=$(matches -E '^(internal/oldsite/|schema/golden/|go\.(mod|sum)$|\.github/)' <<<"$files")
+cli=$(matches -E '^cli/' <<<"$files")
+web=$(matches -E '^(web/|api/|docs/design/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/)' <<<"$files")
+docs=$(matches -E '^docs/site/' <<<"$files")
+other=$(matches -Ev '^docs/site/' <<<"$files")
 printf '%s\n' "go=$go" "scripts=$scripts" "import=$import" "cli=$cli" "web=$web" "docs=$docs" "other=$other"

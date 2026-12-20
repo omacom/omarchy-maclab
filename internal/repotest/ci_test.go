@@ -627,7 +627,8 @@ func TestADraftRunsNothingAndNeverPassesTheRequiredCheck(t *testing.T) {
 		if id == "changes" || id == "result" {
 			continue
 		}
-		if !strings.Contains(text[id], "    needs: changes\n") || strings.Contains(text[id], "always()") || strings.Contains(text[id], "cancelled()") {
+		cond := regexp.MustCompile(`(?m)^    if: (.*)$`).FindStringSubmatch(text[id])
+		if !strings.Contains(text[id], "    needs: changes\n") || cond == nil || regexp.MustCompile(`always\(\)|cancelled\(\)|failure\(\)`).MatchString(cond[1]) {
 			t.Errorf("%s can run without the changes job", id)
 		}
 	}
