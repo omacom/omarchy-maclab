@@ -28,14 +28,17 @@ package server
 //     names it is refused, and a write under one is let in only while the
 //     report waits (sessionLock): whichever comes first stands.
 //
-// A cut is listed only for an account the web has signed in (web_accounts):
+// A cut is listed only for an account the web has signed in (people.web_signed_in):
 // with no web, nobody would acknowledge one, and a forgetting's cut would
 // name the person for good. Times are the wall clock's, the one the web's
 // store and its passes keep, in whole milliseconds, as that store has them.
 // A cut's time is the millisecond after it: a session begun in the same
-// millisecond, which the store cannot tell from one begun before, is cut.
+// millisecond, which the store cannot tell from one begun before, is cut;
+// a sign-in is answered only once that millisecond has come, so that what
+// the web makes after it is never older than a cut.
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -117,7 +120,7 @@ func (st *store) cutWebSessions(tx *sql.Tx, accountID int64, erase bool) error {
 		return err
 	}
 	var signedIn bool
-	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM web_accounts WHERE account_id = ?)`, accountID).Scan(&signedIn); err != nil || !signedIn {
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM people WHERE account_id = ? AND web_signed_in)`, accountID).Scan(&signedIn); err != nil || !signedIn {
 		return err
 	}
 	const replaced = `FROM web_cuts WHERE account_id = ? AND at <= ? AND (? OR erase = 0)`
@@ -236,32 +239,42 @@ const signedInUpsert = `INSERT INTO people (account_id, handle, added, last_seen
 
 // webSignIn makes or updates the person who signed in at the web, unless
 // they are Blocked, keeps that the web has their account, and gives their
-// cuts not yet acknowledged, in one step.
-func (st *store) webSignIn(id int64, handle string, now time.Time) ([]webCut, error) {
+// cuts not yet acknowledged, and the latest time a cut of theirs is at, in
+// one step.
+func (st *store) webSignIn(id int64, handle string, now time.Time) (_ []webCut, latest time.Time, err error) {
+	cuts, at, err := st.webSignInTx(id, handle, now)
+	return cuts, time.UnixMicro(at), err
+}
+
+func (st *store) webSignInTx(id int64, handle string, now time.Time) ([]webCut, int64, error) {
 	tx, err := st.db.Begin()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer tx.Rollback()
 	var blocked bool
 	switch err := tx.QueryRow(`SELECT blocked_at IS NOT NULL FROM people WHERE account_id = ?`, id).Scan(&blocked); {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
-		return nil, err
+		return nil, 0, err
 	case blocked:
-		return nil, errSignInBlocked
+		return nil, 0, errSignInBlocked
 	}
 	if _, err := tx.Exec(signedInUpsert, id, handle, now.UnixMicro(), now.UnixMicro(), wallMillis().UnixMicro()); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	if _, err := tx.Exec(`INSERT OR IGNORE INTO web_accounts (account_id) VALUES (?)`, id); err != nil {
-		return nil, err
+	if _, err := tx.Exec(`UPDATE people SET web_signed_in = 1 WHERE account_id = ?`, id); err != nil {
+		return nil, 0, err
+	}
+	var latest int64
+	if err := tx.QueryRow(`SELECT max(coalesce(sessions_from, 0), coalesce((SELECT max(at) FROM web_cuts WHERE account_id = ?), 0)) FROM people WHERE account_id = ?`, id, id).Scan(&latest); err != nil {
+		return nil, 0, err
 	}
 	cuts, err := webCutsOf(tx, id)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return cuts, tx.Commit()
+	return cuts, latest, tx.Commit()
 }
 
 func (s *Server) hWebSignIn(w http.ResponseWriter, r *http.Request) {
@@ -275,7 +288,10 @@ func (s *Server) hWebSignIn(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, http.StatusUnprocessableEntity, "%v", err)
 		return
 	}
-	cuts, err := s.store.webSignIn(in.Account, handle, s.now())
+	cuts, latest, err := s.store.webSignIn(in.Account, handle, s.now())
+	// What the web makes once answered begins when the person's latest cut
+	// is at, or after: in the millisecond of the cut it would be cut too.
+	time.Sleep(min(time.Until(latest), 2*time.Millisecond))
 	switch {
 	case errors.Is(err, errSignInBlocked):
 		httpErr(w, http.StatusForbidden, "%s", blockedSentence)
@@ -345,14 +361,27 @@ func (st *store) endWebSession(id string, now time.Time) error {
 	return err
 }
 
+// webWritesGrace is how long a session's end waits for the writes under it
+// to be done before it cuts them: a write cut may still be done, and then it
+// was done first.
+const webWritesGrace = 5 * time.Second
+
 // endWebSession ends one session of the web's: its open requests that
 // write nothing end, then it is kept as ended once the writes under it let
-// in before have been done (their work in the background too), and any
-// request of it opened meanwhile ends.
+// in before have been done (their work in the background too) or, after
+// webWritesGrace, cut, and any request of it opened meanwhile ends. No
+// write under it is let in while it waits.
 func (s *Server) endWebSession(id string) error {
 	s.conns.end(webSessionConnKey(id))
 	l := s.passes.sessionLock(id)
-	l.Lock()
+	locked := make(chan struct{})
+	go func() { l.Lock(); close(locked) }()
+	select {
+	case <-locked:
+	case <-time.After(cmp.Or(s.passes.writesGrace, webWritesGrace)):
+		s.conns.end(webWriteConnKey(id))
+		<-locked
+	}
 	err := s.store.endWebSession(id, wallMillis())
 	l.Unlock()
 	s.passes.sessionUnlock(id, l)

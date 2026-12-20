@@ -579,6 +579,11 @@ func (st *store) forget(f forgetting) error {
 		}
 	}
 	exec(`DELETE FROM browser_sessions WHERE account_id = ?`, f.id)
+	if err == nil {
+		// The web erases the account, made before now, with its sessions,
+		// if it has it.
+		err = st.cutWebSessions(tx, f.id, true)
+	}
 	var blocked bool
 	if err == nil {
 		// After a write: no Block commits between this read and the rest.
@@ -601,18 +606,11 @@ func (st *store) forget(f forgetting) error {
 	exec(`UPDATE people_record SET note = '' WHERE about_id = ?`, f.id)
 	if blocked {
 		exec(`UPDATE people SET handle = '', blocked_reason = '', last_seen = NULL, added = blocked_at, lend_cap = NULL, forget_asked = NULL,
-			maintainer = 0, m_team = 0, leave_to_lend = 0 WHERE account_id = ?`, f.id)
+			maintainer = 0, m_team = 0, leave_to_lend = 0, web_signed_in = 0 WHERE account_id = ?`, f.id)
 	} else {
 		exec(`DELETE FROM people WHERE account_id = ?`, f.id)
 	}
 	if err != nil {
-		return err
-	}
-	// The web erases the account, made before now, with its sessions.
-	if err := st.cutWebSessions(tx, f.id, true); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM web_accounts WHERE account_id = ?`, f.id); err != nil {
 		return err
 	}
 	if err := forgetRetired(tx, f); err != nil {

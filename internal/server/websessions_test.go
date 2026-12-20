@@ -76,9 +76,6 @@ func (fw *fakeWeb) signIn(id int64, handle string) (string, passAnswer) {
 		fw.apply(c)
 		fw.ack(c)
 	}
-	// A cut made in the same millisecond as a session cuts it, as labd and
-	// the store cannot tell which came first: the web is never that quick.
-	time.Sleep(2 * time.Millisecond)
 	if _, ok := fw.accounts[id]; !ok {
 		fw.accounts[id] = time.Now()
 	}
@@ -345,7 +342,7 @@ func TestTheCutListAndItsAcknowledgement(t *testing.T) {
 	ravi.did(personPath(petraID, "end-all-access"), "sure", "yes")
 	cuts := fw.cuts()
 	if len(cuts) != 2 || cuts[0].Account != graceID || cuts[1].Account != petraID || cuts[0].Erase || cuts[1].Erase ||
-		cuts[0].At.Before(before) || !cuts[0].At.Before(cuts[1].At) || cuts[1].At.After(wallMillis()) {
+		cuts[0].At.Before(before) || !cuts[0].At.Before(cuts[1].At) || cuts[1].At.After(cutMillis()) {
 		t.Fatalf("the cut list: %+v", cuts)
 	}
 	// A session begun after the cut is no older than it, and stays.
@@ -586,7 +583,7 @@ func TestAWriteRacingASingleSignOut(t *testing.T) {
 			go func() {
 				wrote <- pl.web("POST", "/people/mark", fw.pass(session, "POST", "/people/mark"), "handle=linus&as=m-team", "Content-Type", "application/x-www-form-urlencoded")
 			}()
-			<-at[stop]
+			within(t, at[stop], "the write on its way")
 			reported := make(chan passAnswer, 1)
 			go func() { reported <- pl.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`) }()
 			if first == "the report" {
@@ -693,6 +690,77 @@ func opsGet(t *testing.T, s *Server, target string) string {
 	return w.Body.String()
 }
 
+// A sign-in made in the millisecond of a cut is answered once that
+// millisecond is over: the session and the account the web makes after it
+// are newer than the cut, and counted.
+func TestASignInRightAfterACutIsAnsweredOnceTheCutIsPast(t *testing.T) {
+	pl := newPassLab(t)
+	fw := newFakeWeb(pl)
+	ravi := pl.signedIn(maintainerID)
+	for range 20 {
+		fw.signIn(petraID, petraHandle)
+		ravi.did(personPath(petraID, "end-all-access"), "sure", "yes")
+		session, a := fw.signIn(petraID, petraHandle)
+		var at int64
+		pl.s.store.db.QueryRow(`SELECT sessions_from FROM people WHERE account_id = ?`, petraID).Scan(&at)
+		if session == "" || fw.sessions[session].began.Before(time.UnixMicro(at)) {
+			t.Fatalf("a sign-in right after a cut at %v: %d, its session begun %v", time.UnixMicro(at), a.status, fw.sessions[session].began)
+		}
+		if a := pl.web("GET", "/api/auth", fw.pass(session, "GET", "/api/auth"), ""); a.status != http.StatusOK {
+			t.Fatalf("the session of a sign-in right after a cut: %d %s", a.status, a.body)
+		}
+	}
+	ravi.did(personPath(petraID, "forget"), "sure", "yes")
+	session, _ := fw.signIn(petraID, petraHandle)
+	if _, ok := fw.accounts[petraID]; !ok || session == "" {
+		t.Fatal("the sign-in right after a forgetting made no account")
+	}
+	fw.poll(true)
+	if _, ok := fw.accounts[petraID]; !ok {
+		t.Error("the forgetting's cut erased the account made after it")
+	}
+}
+
+// A single sign-out waits for a write under the session only so long, then
+// cuts it, and lets no new write in meanwhile.
+func TestASingleSignOutWaitsForAWriteOnlySoLong(t *testing.T) {
+	pl := newPassLab(t)
+	fw := newFakeWeb(pl)
+	pl.signedIn(maintainerID)
+	pl.signedIn(linusID)
+	session, _ := fw.signIn(maintainerID, "ravi")
+	pl.s.passes.writesGrace = 100 * time.Millisecond
+	checked, goOn := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	hook := func(stage string) {
+		if stage == "checked" {
+			once.Do(func() { close(checked); <-goOn })
+		}
+	}
+	pl.s.passes.hook.Store(&hook)
+	defer once.Do(func() {})
+	wrote := make(chan passAnswer, 1)
+	go func() {
+		wrote <- pl.web("POST", "/people/mark", fw.pass(session, "POST", "/people/mark"), "handle=linus&as=m-team", "Content-Type", "application/x-www-form-urlencoded")
+	}()
+	within(t, checked, "the write on its way")
+	reported := make(chan passAnswer, 1)
+	go func() { reported <- pl.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`) }()
+	// Past the grace the write is cut: going on, it is not done.
+	select {
+	case <-reported:
+		t.Fatal("the report did not wait for the write")
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(goOn)
+	if a := within(t, reported, "the report"); a.status != http.StatusOK {
+		t.Fatalf("the report: %d %s", a.status, a.body)
+	}
+	if a := within(t, wrote, "the write"); a.status == http.StatusSeeOther || pl.who(linusID).MTeam {
+		t.Errorf("the write cut by the report answered %d, and was done: %v", a.status, pl.who(linusID).MTeam)
+	}
+}
+
 func within[T any](t *testing.T, ch <-chan T, what string) T {
 	t.Helper()
 	select {
@@ -774,8 +842,11 @@ func TestASessionEndedStaysEndedAndIsLetGoInTime(t *testing.T) {
 	ravi := pl.signedIn(maintainerID)
 	fw.signIn(petraID, petraHandle)
 	fw.signIn(maintainerID, "ravi")
-	session := "sid-" + petraHandle + "-1"
-	began := time.Now().Add(-time.Second)
+	session := "sid_" + petraHandle + "_1"
+	began := time.Now()
+	if a := pl.web("GET", "/api/auth", fw.passOf(maintainerID, session, began, "GET", "/api/auth"), ""); a.status != http.StatusOK {
+		t.Fatalf("the session before it ended: %d %s", a.status, a.body)
+	}
 	if a := pl.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`); a.status != http.StatusOK {
 		t.Fatalf("the session ended: %d %s", a.status, a.body)
 	}
@@ -821,7 +892,7 @@ func TestAStreamLetInAsItsSessionEndsEnds(t *testing.T) {
 		io.Copy(io.Discard, resp.Body)
 		ended <- true
 	}()
-	<-judged
+	within(t, judged, "the stream on its way")
 	if a := pl.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`); a.status != http.StatusOK {
 		t.Fatalf("the session ended: %d %s", a.status, a.body)
 	}
