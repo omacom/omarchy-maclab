@@ -1908,7 +1908,12 @@ func (s *Server) hCheckin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := agentDev(r)
-	v.heartbeat(ci)
+	if !v.heartbeat(ci) {
+		// Its enrollment is ending: the agent keeps what it sent and tries
+		// again, so nothing is lost if the ending fails.
+		httpErr(w, http.StatusServiceUnavailable, "this Mac's enrollment is ending; try again")
+		return
+	}
 	// Long poll: hold the check-in until there is a command for this boot.
 	hold, _ := strconv.Atoi(r.URL.Query().Get("wait_ms"))
 	wait := min(time.Duration(hold)*time.Millisecond, s.cfg.Interval)

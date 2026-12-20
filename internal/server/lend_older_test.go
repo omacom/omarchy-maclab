@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/reports"
@@ -39,7 +38,9 @@ func TestALateFirstCheckInOfAMacThatLeftSpendsNoLendOfItsName(t *testing.T) {
 		t.Fatalf("the new Mac was told %s", told.State)
 	}
 	// The old Mac's first check-in, let in before it left, comes now.
-	old.heartbeat(api.Checkin{BootID: "late-boot"})
+	if old.heartbeat(api.Checkin{BootID: "late-boot"}) {
+		t.Errorf("the late check-in of the Mac that left was taken")
+	}
 	if got := old.snapshot().BootID; got != "" {
 		t.Errorf("the late check-in of the Mac that left was taken: its boot is %q", got)
 	}
@@ -94,26 +95,18 @@ func TestAJoinCommandWhoseEnrollmentFailsAfterActivationIsSpent(t *testing.T) {
 			// The second lend is asked for before, so that nothing beside the
 			// enrollment can stop the test.
 			second, secondProof := l.startLend([]string{"apple," + lendModelID}, true)
-			var secondAnswer *httptest.ResponseRecorder
+			answers := make(chan *httptest.ResponseRecorder, 1)
 			afterLendActivated = func() {
 				afterLendActivated = nil
 				// The Mac's sign-in changes, so signing it in fails.
 				if _, _, err := l.s.macSignIns.SignInMachine(machineID, linusID, "linus"); err != nil {
 					t.Error(err)
 				}
-				done := make(chan struct{})
-				go func() {
-					defer close(done)
-					if name == "End all access by a Maintainer" {
-						lendCuts[name](l, by, "")
-					} else {
-						secondAnswer = grace.post("/lend/confirm/approve", "code", second.Code, "name", "second-mac", "accept_terms", termsSum())
-					}
-				}()
-				select {
-				case <-done:
-				case <-time.After(10 * time.Second):
-					t.Error("what happened meanwhile never finished")
+				// Neither waits on the enrollment's locks, so it finishes here.
+				if name == "End all access by a Maintainer" {
+					lendCuts[name](l, by, "")
+				} else {
+					answers <- grace.post("/lend/confirm/approve", "code", second.Code, "name", "second-mac", "accept_terms", termsSum())
 				}
 			}
 			t.Cleanup(func() { afterLendActivated = nil })
@@ -134,8 +127,13 @@ func TestAJoinCommandWhoseEnrollmentFailsAfterActivationIsSpent(t *testing.T) {
 				}
 				return
 			}
-			if secondAnswer == nil || !strings.Contains(secondAnswer.Body.String(), `id="lend-done"`) {
-				t.Fatalf("the second approval was not confirmed")
+			select {
+			case w := <-answers:
+				if !strings.Contains(w.Body.String(), `id="lend-done"`) {
+					t.Fatalf("the second approval: %d %s", w.Code, refusalIn(w.Body.String()))
+				}
+			default:
+				t.Fatal("the second lend was never approved")
 			}
 			if unused != 1 {
 				t.Errorf("grace has %d unused Join commands, want the second lend's", unused)

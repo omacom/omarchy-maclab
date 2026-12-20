@@ -489,8 +489,9 @@ func (s *Server) firstBaselineEnded(v *dev, job, outcome string) {
 	s.labGroup.FirstBaseline(name, passed)
 }
 
-// heartbeat records a check-in. Commands are handed out separately by deliver.
-func (v *dev) heartbeat(ci api.Checkin) {
+// heartbeat records a check-in, and says whether it was taken. Commands are
+// handed out separately by deliver.
+func (v *dev) heartbeat(ci api.Checkin) (taken bool) {
 	name, published, rebooted, retryFirstBaseline := "", false, false, false
 	var backNotice *Notification
 	defer func() {
@@ -518,7 +519,7 @@ func (v *dev) heartbeat(ci api.Checkin) {
 	// nothing: the Mac's name may be another Mac's now, whose Join command,
 	// macOS run or agent rollout it would touch.
 	if v.forgotten {
-		return
+		return false
 	}
 	if v.heard.After(now) {
 		now = v.heard
@@ -640,6 +641,7 @@ func (v *dev) heartbeat(ci api.Checkin) {
 	}
 	v.bump()
 	v.publishLocked()
+	return true
 }
 
 // deliver hands pending commands to a check-in from the current boot.
