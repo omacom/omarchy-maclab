@@ -33,8 +33,10 @@ elif (( post )); then
   say "<h1>Report deleted</h1>"
 elif (( code )); then
   printf 404
-elif [[ $url != *token=* && $FAKE_MODE != ok && $FAKE_MODE != older-labd ]]; then
+elif [[ $url != *token=* && $FAKE_MODE != ok && $FAKE_MODE != older-labd && $FAKE_MODE != other-json ]]; then
   exit 22
+elif [[ $url == */api/reports/abc ]]; then
+  if [[ $FAKE_MODE == other-json ]]; then say '{"id":"xyz"}'; else say '{"id":"abc","url":"https://lab.test/reports/abc"}'; fi
 else
   say page
 fi
@@ -163,6 +165,18 @@ func TestAFailedSmokeTestDeletesItsReport(t *testing.T) {
 	}
 	if !strings.Contains(said, link) {
 		t.Errorf("the report is left on the lab and its deletion link is not said:\n%s", said)
+	}
+}
+
+// An answer at the report's JSON address that is not the uploaded report,
+// though it says 200, fails the smoke test, and the report is still deleted.
+func TestASmokeTestFailsWhenTheReportsJSONIsAnotherReport(t *testing.T) {
+	status, said, curls := smoke(t, "other-json")
+	if status == 0 || !strings.Contains(said, "FAIL: labd's JSON at https://lab.test/api/reports/abc is not the report uploaded") {
+		t.Fatalf("the smoke test against a lab whose report JSON is another report's: exit %d\n%s", status, said)
+	}
+	if sent := confirmations(curls); len(sent) != 1 || !strings.Contains(sent[0], "-X POST https://lab.test/reports/abc/deletion ") {
+		t.Errorf("the failed run sent these confirmations: %q\n%s", sent, said)
 	}
 }
 
