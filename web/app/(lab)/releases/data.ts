@@ -35,7 +35,9 @@ export const mTeamUp: readonly ViewerKind[] = ["m-team", "maintainer", "admin"];
 export const maintainers: readonly ViewerKind[] = ["maintainer", "admin"];
 
 // Who holds a Lease on which Mac, as the viewers' own answers (/api/me) say.
-const leases: Record<string, string> = Object.fromEntries(viewers.flatMap((v) => (me(v).leases ?? []).map((l) => [l.mac, l.holder])));
+const leases: Record<string, { holder: string; expires: string }> = Object.fromEntries(
+  viewers.flatMap((v) => (me(v).leases ?? []).map((l) => [l.mac, l])),
+);
 
 type Seen = "m-team" | "maintainer" | "admin";
 const opened: Record<string, Record<Seen, ReleaseOpen>> = {
@@ -134,12 +136,13 @@ export async function promote(
   // The Lease rule (fenceLocked in internal/server/may.go): under the
   // person's own Lease; Admin also on a free Mac; under another's, nobody.
   const handle = me(viewer).person?.handle ?? "";
-  const holder = leases[mac];
-  if (holder && holder !== handle)
+  const lease = leases[mac];
+  const holder = lease?.holder;
+  if (lease && holder !== handle)
     return {
       ok: false,
       status: 409,
-      sentence: `${mac} is leased by @${holder} until 14:00 UTC; its holder does that, or a Maintainer ends the Lease first (\`lab release ${mac} --force\`)`,
+      sentence: `${mac} is leased by @${holder} until ${lease.expires.slice(11, 19)}; its holder does that, or a Maintainer ends the Lease first (\`lab release ${mac} --force\`)`,
     };
   if (!holder && viewer !== "admin")
     return { ok: false, status: 403, sentence: `@${handle} needs their own Lease on ${mac} for a Promotion: \`lab lease ${mac}\`` };

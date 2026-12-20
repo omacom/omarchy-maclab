@@ -63,10 +63,9 @@ export function useTwice() {
     if (back.current && step.at === "idle") from.current?.focus();
     back.current = false;
   }, [step.at]);
-  // Left as it is: the focus goes back where it was, unless the person has
-  // moved on to another control, whose change dropped the question.
-  const reset = (moved = false) => {
-    back.current = !moved;
+  // Left as it is: the focus goes back where it was.
+  const reset = () => {
+    back.current = true;
     setStep({ at: "idle" });
   };
 
@@ -94,7 +93,7 @@ export function Twice({ twice, children }: { twice: ReturnType<typeof useTwice>;
         <Button ref={armed} variant="destructive" className="h-auto min-h-8 py-1 whitespace-normal text-left" onClick={confirm}>
           {step.sentence}
         </Button>
-        <button type="button" className="text-caption text-link hover:text-link-hover" onClick={() => reset()}>
+        <button type="button" className="text-caption text-link hover:text-link-hover" onClick={reset}>
           Leave it as it is
         </button>
       </div>

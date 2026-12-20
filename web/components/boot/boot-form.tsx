@@ -46,7 +46,6 @@ export function BootForm({
   });
   const [refused, setRefused] = useState("");
   const [sending, start] = useTransition();
-  const crashing = useTwice();
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
   // The page is read again every minute: a Mac it no longer offers is chosen
   // again, not sent.
@@ -81,10 +80,7 @@ export function BootForm({
           aria-label="Mac"
           required
           value={mac}
-          onChange={(e) => {
-            if (crashing.step.at === "armed") crashing.reset(true);
-            set("mac", e.target.value);
-          }}
+          onChange={(e) => set("mac", e.target.value)}
           className="h-8 w-full rounded-md border border-input bg-surface-inset px-2 text-ui"
         >
           {!mac && (
@@ -193,22 +189,39 @@ export function BootForm({
         </p>
       )}
       <div className="flex flex-wrap items-start gap-3">
-        <Button type="submit" disabled={sending || crashing.step.at === "armed"}>
+        <Button type="submit" disabled={sending}>
           Boot it
         </Button>
-        {data.MayCrash && (
-          <Twice twice={crashing}>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={sending || crashing.step.at === "sending"}
-              onClick={() => void crashing.ask((confirm) => crash(mac, confirm), mac ? data.CrashSentence.replace(/^Crash test:/, `Crash test on ${mac}:`) : data.CrashSentence)}
-            >
-              Crash test
-            </Button>
-          </Twice>
-        )}
+        {/* A Crash test asked for one Mac is dropped when another is chosen, or
+            the page read again offers it no more: the question is that Mac's. */}
+        {data.MayCrash && <Crash key={mac} mac={mac} sentence={data.CrashSentence} crash={crash} busy={sending} />}
       </div>
     </form>
+  );
+}
+
+function Crash({
+  mac,
+  sentence,
+  crash,
+  busy,
+}: {
+  mac: string;
+  sentence: string;
+  crash: (mac: string, confirm: boolean) => Promise<Reply>;
+  busy: boolean;
+}) {
+  const crashing = useTwice();
+  return (
+    <Twice twice={crashing}>
+      <Button
+        type="button"
+        variant="destructive"
+        disabled={busy || crashing.step.at === "sending"}
+        onClick={() => void crashing.ask((confirm) => crash(mac, confirm), mac ? sentence.replace(/^Crash test:/, `Crash test on ${mac}:`) : sentence)}
+      >
+        Crash test
+      </Button>
+    </Twice>
   );
 }

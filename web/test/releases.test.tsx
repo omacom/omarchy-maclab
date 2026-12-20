@@ -151,8 +151,12 @@ describe("each write asks twice and shows labd's refusal", () => {
       sentence: "@ada needs their own Lease on m4-max for a Promotion: `lab lease m4-max`",
     });
     expect(await asks("admin", "m4-max")).toMatchObject({ ok: true });
-    expect(await asks("admin", "m2-max")).toMatchObject({ ok: false, status: 409, sentence: /^m2-max is leased by @ada/ });
-    expect(await asks("maintainer", "m1-pro")).toMatchObject({ ok: false, status: 409, sentence: /^m1-pro is leased by @grace/ });
+    expect(await asks("admin", "m2-max")).toMatchObject({ ok: false, status: 409, sentence: /^m2-max is leased by @ada until 14:00:00;/ });
+    expect(await asks("maintainer", "m1-pro")).toMatchObject({
+      ok: false,
+      status: 409,
+      sentence: "m1-pro is leased by @grace until 12:30:00; its holder does that, or a Maintainer ends the Lease first (`lab release m1-pro --force`)",
+    });
   });
 
   test("the M team records the first verdict only; changing, revoking and recording again are a Maintainer's", async () => {

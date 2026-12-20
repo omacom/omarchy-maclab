@@ -15,19 +15,19 @@
   "MayCrash": true,
   "Macs": [
     {
-      "Name": "m2-max",
-      "About": "MacBook Pro (16-inch, 2023) \u00b7 M2 Max \u00b7 Lab-owned",
+      "Name": "m4-max",
+      "About": "MacBook Pro (16-inch, 2024) · M4 Max · Lab-owned",
       "Chosen": true
     },
     {
-      "Name": "m4-max",
-      "About": "MacBook Pro (16-inch, 2024) \u00b7 M4 Max \u00b7 Lab-owned",
+      "Name": "m3-max",
+      "About": "MacBook Pro (16-inch, Nov 2023) · M3 Max · Lab-owned",
       "Chosen": false
     }
   ],
   "NotOffered": "",
   "Unchosen": false,
-  "GuideMac": "m2-max",
+  "GuideMac": "m4-max",
   "Offered": [
     {
       "Name": "gui-smoke",

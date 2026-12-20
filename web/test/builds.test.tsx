@@ -202,6 +202,24 @@ describe("a build's log and state, live", () => {
     expect(shown.container.querySelector("pre")?.textContent).toBe("a\nb");
   });
 
+  test("a new function for the same question, after lines came, goes on from where the log got to", async () => {
+    const answers: LogReply[] = [{ ok: true, text: "b\n", offset: 4, state: "running" }];
+    const offsets: number[] = [];
+    const asker = () =>
+      vi.fn(async (_id: string, offset: number): Promise<LogReply> => {
+        offsets.push(offset);
+        return answers.shift() ?? new Promise<LogReply>(() => {});
+      });
+    const log = (more: (id: string, offset: number) => Promise<LogReply>) => (
+      <BuildLog id={running} lines={["a"]} offset={2} state="running" more={more} quiet={1} />
+    );
+    const shown = await render(log(asker()));
+    await vi.waitFor(() => expect(shown.container.querySelector("pre")?.textContent).toBe("a\nb"));
+    await shown.rerender(log(asker()));
+    await vi.waitFor(() => expect(offsets).toEqual([2, 4]));
+    expect(shown.container.querySelector("pre")?.textContent).toBe("a\nb");
+  });
+
   test("a finished build's log is not asked again", async () => {
     const more = vi.fn();
     await render(<BuildLog id={done} lines={["x"]} offset={1} state="done" more={more} />);

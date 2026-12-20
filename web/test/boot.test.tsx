@@ -176,17 +176,28 @@ describe("the form", () => {
     const data = await shown("admin");
     const c = (await render(<BootView data={data} {...sendAs("admin", "", sent)} />)).container;
     await press(byText(c, "button", "Crash test"));
-    expect(byText(c, "button", "Boot it")?.hasAttribute("disabled")).toBe(true);
+    expect(byText(c, "button", /^Crash test on m4-max:/)).toBeDefined();
     const select = c.querySelector("select") as HTMLSelectElement;
     await act(async () => {
-      select.value = "m4-max";
+      select.value = "m3-max";
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(c.textContent).not.toContain("Nothing has changed yet.");
-    expect(byText(c, "button", "Boot it")?.hasAttribute("disabled")).toBe(false);
     await press(byText(c, "button", "Crash test"));
-    await press(byText(c, "button", /^Crash test on m4-max:/));
-    expect(sent).toEqual([{ crash: "m4-max", confirm: true }]);
+    await press(byText(c, "button", /^Crash test on m3-max:/));
+    expect(sent).toEqual([{ crash: "m3-max", confirm: true }]);
+  });
+
+  test("a Crash test asked for a Mac the page, read again, offers no more is dropped", async () => {
+    const sent: unknown[] = [];
+    const data = await shown("admin");
+    const send = sendAs("admin", "", sent);
+    const shownPage = await render(<BootView data={data} {...send} />);
+    await press(byText(shownPage.container, "button", "Crash test"));
+    await shownPage.rerender(<BootView data={{ ...data, Macs: (data.Macs ?? []).filter((m) => m.Name !== "m4-max") }} {...send} />);
+    expect(shownPage.container.textContent).not.toContain("Nothing has changed yet.");
+    expect(byText(shownPage.container, "button", /^Crash test on m4-max:/)).toBeUndefined();
+    expect(sent).toEqual([]);
   });
 
   test("a Mac asked for that is not offered leaves the guide naming none", async () => {

@@ -38,6 +38,12 @@ export function BuildLog({
   // the page read again brings a newer end, which the lines shown have not
   // reached, so following goes on from its own.
   const [start] = useState({ from, was });
+  // The page read again hands a new function for the same question: it is
+  // asked from where the log has got to, not started again.
+  const ask = useRef(more);
+  useEffect(() => {
+    ask.current = more;
+  });
   const [trouble, setTrouble] = useState("");
   const well = useRef<HTMLPreElement>(null);
 
@@ -48,7 +54,7 @@ export function BuildLog({
     let now = start.was;
     void (async () => {
       while (!stop && open(now)) {
-        const r = await more(id, offset);
+        const r = await ask.current(id, offset);
         if (stop) return;
         if (!r.ok) {
           setTrouble(r.sentence);
@@ -74,7 +80,7 @@ export function BuildLog({
     return () => {
       stop = true;
     };
-  }, [id, start, more, quiet]);
+  }, [id, start, quiet]);
 
   // Follow the end, unless the reader has scrolled up to read.
   useEffect(() => {
