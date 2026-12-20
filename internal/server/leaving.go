@@ -279,6 +279,10 @@ func (s *Server) leftOnPeopleRecord(d *api.Device, l leaving) {
 // person's that is leaving the lab already.
 var retiringWait = 10 * time.Second
 
+// afterEnrollmentsScanned, when set, runs once endEnrollmentsOf has read
+// which Macs the person lends; tests move a name to another Mac there.
+var afterEnrollmentsScanned func()
+
 // endEnrollmentsOf has every Mac enrolled under the person's account id
 // leave the lab, as l says, the ones that told the lab they are leaving
 // among them. A Mac another ending holds is waited for: when that ending
@@ -293,6 +297,9 @@ func (s *Server) endEnrollmentsOf(accountID int64, l leaving) error {
 		names, err := scanNames(s.store.db.Query(`SELECT name FROM devices WHERE json_extract(data, '$.volunteer_id') = ? ORDER BY name`, accountID))
 		if err != nil {
 			return err
+		}
+		if afterEnrollmentsScanned != nil {
+			afterEnrollmentsScanned()
 		}
 		var errs []error
 		for _, name := range names {
