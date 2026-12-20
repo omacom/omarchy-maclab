@@ -1209,12 +1209,41 @@ func (s *Server) promotion(ctx context.Context, by Person, release string, req p
 		return promotionAsked{Confirm: sentence, Warnings: warnings}, nil
 	}
 	// The Lease is asked again as the Promotion is made: the evidence took
-	// time to read.
-	if err := s.may(actorFor(by), v, toPromote); err != nil {
+	// time to read. From then the Mac is the Promotion's until it ends: no
+	// Lease is taken on it and no job given it.
+	who := actorFor(by)
+	if err := s.may(who, v, toPromote); err != nil {
 		return nil, err
 	}
-	line, err := s.promote(ctx, v, release, j, by.Handle, ledger, map[string][]byte{s.omtBaselinePath(req.Device): ob, s.baselinePath(req.Device): dm})
+	v.mu.Lock()
+	err = s.fenceLocked(v, who.Person, fencePromote, nil)
+	if err == nil && v.promoting {
+		err = refuse(409, "a Promotion of %s is under way", d.Name)
+	}
+	if err == nil {
+		v.promoting = true
+	}
+	v.mu.Unlock()
 	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		v.mu.Lock()
+		v.promoting = false
+		v.bump()
+		v.mu.Unlock()
+	}()
+	// And a last time as the Mac is handed the known-good to record.
+	still := func() error {
+		if err := s.fenceLocked(v, who.Person, fencePromote, nil); err != nil {
+			return errNotSent{refuse(409, "%v, so the Promotion was not sent to %s", err, d.Name)}
+		}
+		return nil
+	}
+	line, err := s.promote(ctx, v, release, j, by.Handle, ledger, map[string][]byte{s.omtBaselinePath(req.Device): ob, s.baselinePath(req.Device): dm}, still)
+	if errors.As(err, new(errNotSent)) {
+		return nil, refuse(409, "%v", err)
+	} else if err != nil {
 		return nil, refuse(500, "%v", err)
 	}
 	if unleased {
@@ -1283,7 +1312,7 @@ func (s *Server) promotionInputs(j *api.Job, report []byte, status map[string]st
 // the old references are kept as <file>.before-<job>, the agent records the
 // kernel as its own known-good last, and any failure puts the old ones back
 // and says so in the ledger.
-func (s *Server) promote(ctx context.Context, v *dev, release string, j *api.Job, by, ledger string, refs map[string][]byte) (string, error) {
+func (s *Server) promote(ctx context.Context, v *dev, release string, j *api.Job, by, ledger string, refs map[string][]byte, still func() error) (string, error) {
 	var paths []string
 	for p := range refs {
 		paths = append(paths, p)
@@ -1348,6 +1377,9 @@ func (s *Server) promote(ctx context.Context, v *dev, release string, j *api.Job
 		if lerr != nil {
 			msg += fmt.Sprintf("; the ledger could not record the failure: %v", lerr)
 		}
+		if errors.As(why, new(errNotSent)) {
+			return errNotSent{errors.New(msg)}
+		}
 		return errors.New(msg)
 	}
 	var applied []string
@@ -1380,9 +1412,12 @@ func (s *Server) promote(ctx context.Context, v *dev, release string, j *api.Job
 	if err != nil {
 		return "", failed(applied, fmt.Errorf("saving the known-good kernel: %v", err))
 	}
-	if err := v.call(ctx, api.CmdRecordKnownGood, "", api.RecordKnownGoodArgs{Kernel: j.Result.BootKernel}, s.recordKnownGoodWait(), nil); err != nil {
+	if err := v.callIf(ctx, api.CmdRecordKnownGood, "", api.RecordKnownGoodArgs{Kernel: j.Result.BootKernel}, s.recordKnownGoodWait(), nil, still); err != nil {
 		why := fmt.Errorf("the agent did not record %s as its known-good: %v", j.Result.BootKernel, err)
-		if !errors.Is(err, errAgentRefused) {
+		switch {
+		case errors.As(err, new(errNotSent)):
+			why = errNotSent{why}
+		case !errors.Is(err, errAgentRefused):
 			why = fmt.Errorf("%v (it may have; its previous record is known-good.json.prev on the Mac)", why)
 		}
 		v.mu.Lock()
@@ -1390,7 +1425,7 @@ func (s *Server) promote(ctx context.Context, v *dev, release string, j *api.Job
 		serr := v.storeLocked()
 		v.mu.Unlock()
 		if serr != nil {
-			why = fmt.Errorf("%v; and putting back labd's known-good %s failed: %v", why, prev, serr)
+			why = fmt.Errorf("%w; and putting back labd's known-good %s failed: %v", why, prev, serr)
 		}
 		return "", failed(applied, why)
 	}

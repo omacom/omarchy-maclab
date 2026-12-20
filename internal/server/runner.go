@@ -370,6 +370,9 @@ func (s *Server) runJobAsked(ctx context.Context, v *dev, j *api.Job, c *jobCanc
 			// its reset would cut the job
 			return fmt.Sprintf("waiting: a Proving reset of %s is under way", v.d.Name)
 		}
+		if v.promoting {
+			return fmt.Sprintf("waiting: a Promotion of %s is under way", v.d.Name)
+		}
 		if v.updating != nil {
 			return fmt.Sprintf("waiting: %s's %s", v.d.Name, agentBeingUpdated)
 		}

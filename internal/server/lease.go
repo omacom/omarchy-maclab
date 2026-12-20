@@ -239,6 +239,11 @@ func (s *Server) takeLease(v *dev, p Person, holder string, ttl time.Duration) (
 		v.mu.Unlock()
 		return api.Lease{}, err
 	}
+	if v.promoting && v.liveLeaseLocked() == nil {
+		name := v.d.Name
+		v.mu.Unlock()
+		return api.Lease{}, refuse(409, "a Promotion of %s is under way: take its Lease once it ends", name)
+	}
 	lease := &api.Lease{Holder: holder, Maintainer: p.Handle, By: p.Handle, AccountID: p.AccountID, Expires: s.now().Add(ttl)}
 	switch had, own := v.liveLeaseLocked(), found.running != "" && v.d.ActiveJob == found.running; {
 	case had != nil:

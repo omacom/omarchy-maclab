@@ -423,6 +423,7 @@ func (h *heldCheckins) wrap(l **lab) func(http.Handler) http.Handler {
 }
 
 func (h *heldCheckins) during(ask func()) {
+	h.ran.Store(false)
 	h.up.Store(true)
 	time.Sleep(100 * time.Millisecond) // a check-in already past the gate ends: labd holds one for its Interval, 200 ms of the lab's clock
 	ask()
@@ -502,4 +503,56 @@ func TestAProvingResetWaitingAtTheControllerIsNotSentOnceTheMacIsLeased(t *testi
 	}
 	time.Sleep(300 * time.Millisecond)
 	l.wantResets("the Mac was leased before the Proving reset's turn")
+}
+
+// A Promotion holds the Mac until it ends: nobody takes a Lease on it
+// meanwhile, and the Lease is asked again as the Mac is handed the
+// known-good to record, so a Promotion whose Lease ended is not sent.
+func TestAPromotionHoldsTheMacAndIsNotSentOnceItsLeaseEnded(t *testing.T) {
+	var l *lab
+	held := &heldCheckins{}
+	l, msha, _ := installedLabWith(t, labConfig{wrap: held.wrap(&l)}, nil)
+	j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
+	l.expect(j, api.OutcomePass)
+	v := l.s.dev("sim-mac")
+	kg := v.snapshot().KnownGood
+	promote := func(token string) (*http.Response, string) {
+		return l.as(token, "POST", "/api/installed/9.9/promote", map[string]any{"device": "sim-mac", "job": j.ID, "confirm": true})
+	}
+
+	// ada's Promotion, whose Lease she gives back before the Mac is handed
+	// the known-good.
+	held.then = func(*dev) {
+		if r, body := l.as(harnessToken, "DELETE", "/api/devices/sim-mac/lease", nil); r.StatusCode != 200 {
+			t.Errorf("ada releasing: %s %s", r.Status, body)
+		}
+	}
+	var r *http.Response
+	var body string
+	held.during(func() { r, body = promote(harnessToken) })
+	if !held.ran.Load() {
+		t.Fatalf("the Lease did not end while the Promotion waited for the Mac: %s %s", r.Status, body)
+	}
+	if r.StatusCode != http.StatusConflict || !strings.Contains(body, "was not sent") || strings.Contains(body, "it may have") {
+		t.Fatalf("a Promotion whose Lease ended before it reached the Mac: %s %s", r.Status, body)
+	}
+	if got := v.snapshot().KnownGood; got != kg || l.sim.RecordedKnownGood == tKrel {
+		t.Fatalf("a Promotion not sent moved the known-good: labd %s, the Mac %s", got, l.sim.RecordedKnownGood)
+	}
+
+	// Admin's, on the free Mac: grace takes no Lease while it is made.
+	var taken error
+	held.then = func(v *dev) {
+		_, taken = l.s.takeLease(v, Person{AccountID: 4242, Handle: "grace", MTeam: true}, "grace@laptop", 0)
+	}
+	held.during(func() { r, body = promote(l.admin().Token) })
+	if !held.ran.Load() || r.StatusCode != http.StatusOK || v.snapshot().KnownGood != tKrel {
+		t.Fatalf("Admin's Promotion of the free Mac: %s %s", r.Status, body)
+	}
+	if taken == nil || !strings.Contains(taken.Error(), "Promotion") {
+		t.Fatalf("a Lease taken while Admin's Promotion was made: %v", taken)
+	}
+	if lease := v.snapshot().Lease; lease != nil {
+		t.Fatalf("the Mac was leased during the Promotion: %+v", lease)
+	}
 }
