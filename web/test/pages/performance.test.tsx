@@ -11,7 +11,7 @@ import { MatchedTable } from "@/components/performance/matched-table";
 import { configKey, figure, value } from "@/lib/performance/shape";
 import type { MacPerf, PerfExport } from "@/lib/performance/types";
 import macs from "@/test/fixtures/performance/macs.json";
-import { axeViolations, byText, click, render } from "../render";
+import { axeViolations, byText, click, render } from "./render";
 import { NotFound, router } from "./mocks";
 
 vi.mock("next/navigation", async () => (await import("./mocks")).navigation);

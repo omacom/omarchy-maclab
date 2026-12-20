@@ -11,7 +11,7 @@ import JobsPage from "@/app/(lab)/jobs/page";
 import { JobView } from "@/components/jobs/job-view";
 import type { Job } from "@/lib/jobs/types";
 import jobs from "@/test/fixtures/jobs/jobs.json";
-import { axeViolations, byText, click, render } from "../render";
+import { axeViolations, byText, click, render } from "./render";
 import { NotFound, router } from "./mocks";
 
 vi.mock("next/navigation", async () => (await import("./mocks")).navigation);

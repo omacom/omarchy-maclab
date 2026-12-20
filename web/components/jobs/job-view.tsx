@@ -21,7 +21,7 @@ import {
   testVerdict,
 } from "@/lib/jobs/job";
 import type { Job, JobActs, OMTCheck } from "@/lib/jobs/types";
-import type { LiveSource } from "@/lib/live";
+import type { LiveSource } from "@/components/live-refresh";
 import { cn } from "@/lib/utils";
 import { took, whenDay } from "@/lib/when";
 import { JobActions } from "./job-actions";
