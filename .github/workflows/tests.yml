@@ -5,9 +5,14 @@ name: tests
 # the nightly run and a manual run test everything. CI result is the one
 # required check. scripts/ci-local runs the same commands on a developer's
 # machine.
+#
+# A draft pull request runs nothing but the result, which reports under
+# another name than CI result, so a draft never passes the required check.
+# Making a pull request a draft cancels its run; marking it ready starts one.
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [main]
     tags: ["v*"]
@@ -18,9 +23,18 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run of its earlier head, whose
+# result nothing can merge any more. Every other run has a group of its own:
+# a shared group would drop a waiting run on main when a third arrived.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('tests-pr-{0}', github.event.pull_request.number) || format('tests-{0}', github.run_id) }}
+  cancel-in-progress: true
+
 jobs:
   changes:
     name: What the change needs
+    # A draft needs nothing: every job that waits for this one is skipped.
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     outputs:
       go: ${{ steps.changes.outputs.go }}
@@ -149,17 +163,24 @@ jobs:
       - run: shellcheck --version
       - run: go test ${{ runner.os == 'Linux' && '-race' || '' }} -timeout 30m $(.github/scripts/go-packages scripts)
 
-  tools:
-    name: Builder, boot-test and workflow tools
+  python:
+    # The Builder's, boot-test's and the workflow tools' Python, and
+    # omarchy-m-test on the oldest and newest Python it supports, on one
+    # runner: each is a few minutes.
+    name: Builder, boot-test, workflow tools and omarchy-m-test
     needs: changes
     if: needs.changes.outputs.other == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.14"   # the bt2 fixtures need 3.14 (tarfile w:zst), as the Macs run
+          # The last is python3: the bt2 fixtures need 3.14 (tarfile w:zst), as the Macs run.
+          python-version: |
+            3.11
+            3.13
+            3.14
       - run: bash -n scripts/lab-only-autounlock
       - run: python3 scripts/test-lab-only-autounlock.py
       - run: python3 -B -m unittest discover -s builder -p 'test_*.py'
@@ -168,40 +189,16 @@ jobs:
         working-directory: tools/bt2
       - run: python3 -I -B -m unittest discover -s scripts/boot-test -p 'test_https_runtime.py' -v
       - run: python3 -I -B -m unittest discover -s scripts/workflow/m1 -p 'test_https_controller.py' -v
-
-  spec:
-    name: TLA+ specs
-    needs: changes
-    if: needs.changes.outputs.other == 'true'
-    # Today's design must pass, and each replayed bug must fail.
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-      - run: make spec
-
-  cli:
-    name: omarchy-m-test
-    needs: changes
-    if: needs.changes.outputs.other == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python: ["3.11", "3.13"]
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - name: Host boundary and stdlib-only imports
-        run: python cli/scripts/check_boundary.py
-      - name: Tests
+      - name: omarchy-m-test's host boundary and stdlib-only imports, Python 3.11
+        run: python3.11 cli/scripts/check_boundary.py
+      - name: omarchy-m-test, Python 3.11
         working-directory: cli
-        run: python -m unittest discover -s tests -t . -v
+        run: python3.11 -m unittest discover -s tests -t . -v
+      - name: omarchy-m-test's host boundary and stdlib-only imports, Python 3.13
+        run: python3.13 cli/scripts/check_boundary.py
+      - name: omarchy-m-test, Python 3.13
+        working-directory: cli
+        run: python3.13 -m unittest discover -s tests -t . -v
 
   gpu-native:
     name: GPU helper compile and CPU-only guards
@@ -225,28 +222,49 @@ jobs:
           name: gpu-helper-${{ matrix.os }}
           path: ${{ runner.temp }}/gpu-helper/
 
-  installer:
-    name: Installer and release tarball
+  checks:
+    # Today's TLA+ design must pass and each replayed bug fail; the installer
+    # and every file of a Lab release; the feature catalogue against Asahi's
+    # tables; the report schema and its golden reports. One runner: each is
+    # a few minutes or less.
+    name: TLA+ specs, installer, release tarball, catalogue and report schema
     needs: changes
     if: needs.changes.outputs.other == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - run: make spec
+      # The release's scripts run on the runner's own Python, as before.
       - name: Install, upgrade in place, refuse tampered and foreign-signed releases
         run: installer/test.sh
       - name: Every file of a Lab release, built unsigned, then signed with a throwaway key and verified
         run: release/check.sh
       - name: The smoke test against a labd started here, open, then the install line in Preview
         run: release/smoke-local.sh
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Asahi layer matches the pinned snapshot of Asahi's tables
+        run: python catalogue/asahi_tables.py check
+      - run: pip install check-jsonschema==0.33.0
+      - name: Schema is valid draft 2020-12
+        run: check-jsonschema --check-metaschema schema/*.schema.json
+      - name: Golden reports validate
+        run: check-jsonschema --schemafile schema/report-v1.schema.json schema/golden/*.json schema/golden/signed/*.json schema/golden/benchmarks/*.json
 
   release-web:
     # The web as a Lab release ships it: built by release/web.sh on the Node
     # release/node-pin pins, packed into the mini's bundle, and started from
     # the unpacked bundle on its own Node, on a Unix socket. Only macOS runs
-    # the mini's Node; the installer job checks the rest of the release on
+    # the mini's Node; the checks job checks the rest of the release on
     # Linux, with builds that stand in for the web's.
     name: The Lab release's web, started on macOS
     needs: changes
@@ -270,35 +288,6 @@ jobs:
         run: release/web.sh "$RUNNER_TEMP/web"
       - name: Every file of a Lab release that carries them, and the shipped web started
         run: LAB_WEB="$RUNNER_TEMP/web" release/check.sh
-
-  catalogue:
-    name: Feature catalogue
-    needs: changes
-    if: needs.changes.outputs.other == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: Asahi layer matches the pinned snapshot of Asahi's tables
-        run: python catalogue/asahi_tables.py check
-
-  schema:
-    name: Report schema
-    needs: changes
-    if: needs.changes.outputs.other == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - run: pip install check-jsonschema==0.33.0
-      - name: Schema is valid draft 2020-12
-        run: check-jsonschema --check-metaschema schema/*.schema.json
-      - name: Golden reports validate
-        run: check-jsonschema --schemafile schema/report-v1.schema.json schema/golden/*.json schema/golden/signed/*.json schema/golden/benchmarks/*.json
 
   import:
     # The import of the old site's reports reads a Postgres. Its other tests
@@ -392,10 +381,12 @@ jobs:
   result:
     # The one required check: green when every job that ran passed. A job a
     # pull request did not need is skipped, and a skip passes: a change to
-    # the docs pages alone is green once the docs check is.
-    name: CI result
+    # the docs pages alone is green once the docs check is. A draft's run
+    # skips every other job and reports under another name: it must run,
+    # since a skipped CI result would pass.
+    name: ${{ github.event.pull_request.draft && 'Draft, tested once ready' || 'CI result' }}
     if: always()
-    needs: [changes, go-linux, go-macos, lab-wire, go-scripts, tools, spec, cli, gpu-native, installer, release-web, catalogue, schema, import, web, docs]
+    needs: [changes, go-linux, go-macos, lab-wire, go-scripts, python, gpu-native, checks, release-web, import, web, docs]
     runs-on: ubuntu-latest
     steps:
       - env:

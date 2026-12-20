@@ -1094,6 +1094,11 @@ func (s *Server) hPromote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := s.promotion(r.Context(), leaser(r), r.PathValue("release"), req)
+	// A person asks as the Releases page's form does, which says what the
+	// Promotion lacks, a Mac gone included, and never that it is not found.
+	if no := (*refusal)(nil); signedInOf(r) != nil && errors.As(err, &no) && no.code == http.StatusNotFound {
+		err = refuse(http.StatusConflict, "%s", no.msg)
+	}
 	if err != nil {
 		httpErr(w, releaseStatus(err), "%v", err)
 		return

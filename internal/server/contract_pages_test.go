@@ -36,20 +36,20 @@ func formJSON(route string) pageToday {
 // pages. A page route without a row here fails the contract's test.
 var pagesToday = []pageToday{
 	// Results, for anyone.
-	{route: "GET /{$}", calls: []string{"GET /api/v1/matrix.json"}, tickets: []int{174}},
-	{route: "GET /matrix", calls: []string{"GET /api/v1/matrix.json"}, tickets: []int{174}},
-	{route: "GET /gaps", tickets: []int{174}},
-	{route: "GET /features", tickets: []int{174}},
-	{route: "GET /features/{id}", tickets: []int{174}},
-	{route: "GET /models", tickets: []int{174}},
-	{route: "GET /models/{board}", tickets: []int{174}},
+	{route: "GET /{$}", calls: []string{"GET /api/home", "GET /api/v1/matrix.json"}},
+	{route: "GET /matrix", calls: []string{"GET /api/matrix", "GET /api/v1/matrix.json"}},
+	{route: "GET /gaps", calls: []string{"GET /api/gaps"}},
+	{route: "GET /features", calls: []string{"GET /api/features"}},
+	{route: "GET /features/{id}", calls: []string{"GET /api/features/{id}"}},
+	{route: "GET /models", calls: []string{"GET /api/models"}},
+	{route: "GET /models/{board}", calls: []string{"GET /api/models/{board}"}},
 	{route: "GET /aurora", calls: []string{"GET /api/v1/aurora.json"}},
-	{route: "GET /candidates", tickets: []int{174}},
-	{route: "GET /candidates/{set}", tickets: []int{174}},
-	{route: "GET /performance", calls: []string{"GET /api/v1/performance.json"}, tickets: []int{174}},
-	{route: "GET /performance/{board}/{cores}", calls: []string{"GET /api/v1/performance.json"}, tickets: []int{174}},
+	{route: "GET /candidates", calls: []string{"GET /api/candidates"}},
+	{route: "GET /candidates/{set}", calls: []string{"GET /api/candidates/{set}"}},
+	{route: "GET /performance", calls: []string{"GET /api/performance", "GET /api/v1/performance.json"}},
+	{route: "GET /performance/{board}/{cores}", calls: []string{"GET /api/performance/{board}/{cores}", "GET /api/v1/performance.json"}},
 	{route: "GET /benchmarks", note: "It moved to /performance: the web sends its visitors on."},
-	{route: "GET /data", tickets: []int{174}},
+	{route: "GET /data", calls: []string{"GET /api/data"}},
 	{route: "GET /status", calls: []string{"GET /api/status"}, page: "/status"},
 
 	// Reports.
@@ -68,9 +68,9 @@ var pagesToday = []pageToday{
 	{route: "POST /sign-out", tickets: []int{144}, note: "Sign-in is the web's own."},
 	{route: "GET /sign-in/mac/{id}", calls: []string{"GET /api/sign-in/mac/{id}", "POST /api/sign-in/mac/{id}/approve"}, tickets: []int{162}, browserOnly: true},
 
-	// A person's own account. Who the person is to the lab (ticket 135) is
-	// for `lab` and MCP too; the rest is the person's alone.
-	{route: "GET /me", tickets: []int{135, 137}, browserOnly: true, either: []string{"GET /api/me"}},
+	// A person's own account. Who the person is to the lab is for `lab` and
+	// MCP too; the rest is the person's alone.
+	{route: "GET /me", calls: []string{"GET /api/me"}, tickets: []int{137}, browserOnly: true, either: []string{"GET /api/me"}},
 	browserOnly("POST /me/tokens", 137),
 	browserOnly("POST /me/tokens/{token}/renew", 137),
 	browserOnly("POST /me/tokens/{token}/revoke", 137),
@@ -107,15 +107,15 @@ var pagesToday = []pageToday{
 	// The fleet. With show=mine it is the viewer's own Macs, a card each as
 	// on My Macs.
 	{route: "GET /macs", calls: []string{"GET /api/macs", "GET /api/my-macs"}, browserOnly: true},
-	{route: "GET /macs/{name}", calls: []string{"GET /api/devices/{name}", "GET /api/devices/{name}/leases", "GET /api/devices/{name}/audit", "GET /api/devices/{name}/execs", "GET /api/devices/{name}/macos-runs", "GET /api/devices/{name}/screens", "GET /api/devices/{name}/screens/{file}", "GET /api/devices/{name}/logs", "POST /api/devices/{name}/screenshot", "GET /api/jobs", "GET /api/stream"}, tickets: []int{135, 174}},
+	{route: "GET /macs/{name}", calls: []string{"GET /api/devices/{name}", "GET /api/devices/{name}/leases", "GET /api/devices/{name}/audit", "GET /api/devices/{name}/execs", "GET /api/devices/{name}/macos-runs", "GET /api/devices/{name}/screens", "GET /api/devices/{name}/screens/{file}", "GET /api/devices/{name}/logs", "POST /api/devices/{name}/screenshot", "GET /api/jobs", "GET /api/stream", "GET /api/macs/{name}", "GET /api/me"}},
 	{route: "POST /macs/{name}/lease", calls: []string{"POST /api/devices/{name}/lease"}},
 	{route: "POST /macs/{name}/renew", calls: []string{"POST /api/devices/{name}/lease"}},
 	{route: "POST /macs/{name}/release", calls: []string{"DELETE /api/devices/{name}/lease"}},
 	{route: "POST /macs/{name}/hard-reset", calls: []string{"POST /api/devices/{name}/reset"}},
-	{route: "POST /macs/{name}/handle", calls: []string{"PATCH /api/devices/{name}"}, tickets: []int{174}},
-	{route: "POST /macs/{name}/counted", calls: []string{"POST /api/devices/{name}/counted"}, tickets: []int{174}},
-	{route: "POST /macs/{name}/window", calls: []string{"POST /api/devices/{name}/window"}, tickets: []int{174}},
-	{route: "GET /boot", calls: []string{"GET /api/devices"}, tickets: []int{174}},
+	{route: "POST /macs/{name}/handle", calls: []string{"PATCH /api/devices/{name}"}},
+	{route: "POST /macs/{name}/counted", calls: []string{"POST /api/devices/{name}/counted"}},
+	{route: "POST /macs/{name}/window", calls: []string{"POST /api/macs/{name}/window"}},
+	{route: "GET /boot", calls: []string{"GET /api/boot", "GET /api/devices"}},
 	{route: "POST /boot", calls: []string{"POST /api/jobs"}},
 
 	// Jobs and Compares.
@@ -123,20 +123,20 @@ var pagesToday = []pageToday{
 	{route: "GET /jobs/{id}", calls: []string{"GET /api/jobs/{id}", "GET /api/jobs/{id}/files/{name...}"}},
 	{route: "POST /jobs/{id}/cancel", calls: []string{"POST /api/jobs/{id}/cancel"}},
 	{route: "POST /jobs/{id}/retry", calls: []string{"POST /api/jobs/{id}/retry"}},
-	{route: "POST /jobs/{id}/publish", calls: []string{"POST /api/jobs/{id}/publish"}, tickets: []int{174}},
-	{route: "GET /compares", calls: []string{"GET /api/jobs"}, tickets: []int{174}},
-	{route: "GET /compares/{id}", calls: []string{"GET /api/jobs/{id}"}, tickets: []int{174}},
-	{route: "POST /compares/{id}/publish", calls: []string{"POST /api/compares/{id}/publish"}, tickets: []int{174}},
+	{route: "POST /jobs/{id}/publish", calls: []string{"POST /api/jobs/{id}/publish"}},
+	{route: "GET /compares", calls: []string{"GET /api/compares", "GET /api/jobs"}},
+	{route: "GET /compares/{id}", calls: []string{"GET /api/compares/{id}", "GET /api/jobs/{id}"}},
+	{route: "POST /compares/{id}/publish", calls: []string{"POST /api/compares/{id}/publish"}},
 
 	// Builds and Releases.
-	{route: "GET /builds", calls: []string{"GET /api/builds"}, tickets: []int{174}},
-	{route: "GET /builds/{id}", calls: []string{"GET /api/builds/{id}", "GET /api/builds/{id}/log", "GET /api/builds/{id}/files/{name}"}, tickets: []int{174}},
-	{route: "POST /builds/{id}/cancel", calls: []string{"POST /api/builds/{id}/cancel"}, tickets: []int{174}},
-	{route: "GET /builds/sets", calls: []string{"GET /api/sets"}, tickets: []int{174}},
-	{route: "GET /builds/sets/{name}", calls: []string{"GET /api/sets/{name}"}, tickets: []int{174}},
-	{route: "GET /releases", calls: []string{"GET /api/installed"}, tickets: []int{174}},
-	{route: "POST /releases/{release}/verdict", calls: []string{"POST /api/installed/{release}/verdict"}, tickets: []int{174}},
-	{route: "POST /releases/{release}/macs/{mac}/promote", calls: []string{"POST /api/installed/{release}/promote"}, tickets: []int{174}},
+	{route: "GET /builds", calls: []string{"GET /api/builds"}},
+	{route: "GET /builds/{id}", calls: []string{"GET /api/builds/{id}", "GET /api/builds/{id}/log", "GET /api/builds/{id}/files/{name}"}},
+	{route: "POST /builds/{id}/cancel", calls: []string{"POST /api/builds/{id}/cancel"}},
+	{route: "GET /builds/sets", calls: []string{"GET /api/sets"}},
+	{route: "GET /builds/sets/{name}", calls: []string{"GET /api/sets/{name}"}},
+	{route: "GET /releases", calls: []string{"GET /api/releases", "GET /api/installed"}},
+	{route: "POST /releases/{release}/verdict", calls: []string{"POST /api/installed/{release}/verdict"}},
+	{route: "POST /releases/{release}/macs/{mac}/promote", calls: []string{"POST /api/installed/{release}/promote"}},
 
 	// People and roles.
 	{route: "GET /people", calls: []string{"GET /api/people", "GET /api/people/{id}"}, browserOnly: true},
