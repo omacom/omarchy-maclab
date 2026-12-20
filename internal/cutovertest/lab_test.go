@@ -235,7 +235,7 @@ func TestTheTransferTestsRunAgainstALocalLabd(t *testing.T) {
 	routes := read(t, filepath.Join(repo(t), "deploy", "cloudflared.yml"))
 	for name, wants := range map[string][]string{
 		"fd15-transport":   {"quic, up: 50331648 bytes in ", "quic, down: 50331648 bytes in ", "http2, up: ", "http2, down: ", "of a core", "Mbit/s over both directions", ": pass"},
-		"fd16-performance": {"target 1: pass. first byte in ", "target 2: pass. labd took ", " requests for 1", "target 3: pass.", "target 4: pass.", ": pass"},
+		"fd16-performance": {"target 1: pass. first byte in ", "target 2: pass. labd took ", " requests for 1", "target 3: pass.", "target 4: pass. labd, standing in for cloudflared, used ", " while downloading: there is no tunnel here to hold under one core", ": pass"},
 	} {
 		out, code := local(t, name)
 		if code != 0 {
@@ -253,6 +253,30 @@ func TestTheTransferTestsRunAgainstALocalLabd(t *testing.T) {
 	if entries := added(); len(entries) != 0 {
 		t.Errorf("a local run left a record in docs/acceptance: %v", entries)
 	}
+}
+
+// Under --local labd's CPU is read finer than a second: a transfer on
+// loopback lasts less than one, and Linux's ps says whole seconds.
+func TestALocalLabdsCPUIsReadFinerThanASecond(t *testing.T) {
+	busy := exec.Command("/bin/sh", "-c", "while :; do :; done")
+	if err := busy.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { busy.Process.Kill(); busy.Wait() }()
+	lib := filepath.Join(repo(t), "scripts", "cutover", "front-door", "lib.sh")
+	var said []string
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		out, code := run(t, nil, "", "bash", "-c", `. "$0"; MODE=local LABD_PID="$1"; mini_cpu`, lib, fmt.Sprint(busy.Process.Pid))
+		cpu := strings.TrimSpace(out)
+		if code != 0 || !regexp.MustCompile(`^\d+\.\d\d$`).MatchString(cpu) {
+			t.Fatalf("mini_cpu under --local: exit %d, %q", code, out)
+		}
+		if !strings.HasSuffix(cpu, ".00") {
+			return
+		}
+		said = append(said, cpu)
+	}
+	t.Fatalf("a process that kept one core busy for 10 s had its CPU read in whole seconds only: %v", said)
 }
 
 // madeUpLab is a labd on loopback with sign-in through a stand-in for

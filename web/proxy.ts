@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
 import { contentSecurityPolicy } from "@/lib/csp";
+import { docsPath, onDocsAddress } from "@/lib/docs/address";
 
 // Next makes one document ahead of any request: its own page for a failure of
 // the server, which it also serves at this path. Made when the app is built,
@@ -21,16 +22,24 @@ export function proxy(request: NextRequest) {
 
   const headers = new Headers(request.headers);
   headers.set("Content-Security-Policy", policy);
+  // The Docs address shows the docs pages at its root, and nothing else.
+  const docs = onDocsAddress(request.headers.get("host")) ? docsPath(request.nextUrl.pathname) : undefined;
   const response =
     request.nextUrl.pathname === builtAhead
       ? NextResponse.rewrite(noPage(request), { request: { headers } })
-      : NextResponse.next({ request: { headers } });
+      : docs
+        ? NextResponse.rewrite(to(request, docs), { request: { headers } })
+        : NextResponse.next({ request: { headers } });
   response.headers.set("Content-Security-Policy", policy);
   return response;
 }
 
 function noPage(request: NextRequest) {
+  return to(request, "/_not-found");
+}
+
+function to(request: NextRequest, pathname: string) {
   const url = request.nextUrl.clone();
-  url.pathname = "/_not-found";
+  url.pathname = pathname;
   return url;
 }
