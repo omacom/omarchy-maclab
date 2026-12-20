@@ -514,14 +514,17 @@ func (v *dev) heartbeat(ci api.Checkin) {
 	now := v.s.now()
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	// A check-in let in before the Mac left the lab and coming after does
+	// nothing: the Mac's name may be another Mac's now, whose Join command,
+	// macOS run or agent rollout it would touch.
+	if v.forgotten {
+		return
+	}
 	if v.heard.After(now) {
 		now = v.heard
 	}
 	name, rebooted = v.d.Name, v.d.BootID != "" && ci.BootID != v.d.BootID
-	// A Mac that left the lab spends nothing: its name may be another Mac's
-	// now, whose Join command spendTokens would take (a first check-in let
-	// in before it left and coming after).
-	if v.d.BootID == "" && !v.forgotten {
+	if v.d.BootID == "" {
 		if err := v.s.store.spendTokens(v.d.Name); err != nil {
 			v.s.log.Printf("spend enrollment tokens for %s: %v", v.d.Name, err)
 		}

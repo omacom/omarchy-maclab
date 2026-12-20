@@ -374,24 +374,31 @@ func (s *store) rollbackActivation(hash, keyHash, deviceID string) (spent bool, 
 }
 
 // rollbackPendingLend undoes an uncommitted labd.db enrollment on startup when
-// reports.db has no lend_receipts entry for deviceID.
+// reports.db has no lend_receipts entry for deviceID, and spends its token as
+// rollbackActivation does.
 func (s *store) rollbackPendingLend(hash, deviceID string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM devices WHERE id=?`, deviceID); err != nil {
-		return err
+	for _, q := range []struct {
+		sql string
+		arg string
+	}{
+		{`DELETE FROM devices WHERE id=?`, deviceID},
+		{`DELETE FROM tokens WHERE token_hash=?`, hash},
+		{`DELETE FROM lend_pending WHERE device_id=?`, deviceID},
+		{`DELETE FROM lend_enrolled WHERE device_id=?`, deviceID},
+	} {
+		if _, err := tx.Exec(q.sql, q.arg); err != nil {
+			return err
+		}
 	}
-	if _, err := tx.Exec(`UPDATE tokens SET activated_by='' WHERE token_hash=?`, hash); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM lend_pending WHERE device_id=?`, deviceID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM lend_enrolled WHERE device_id=?`, deviceID); err != nil {
-		return err
+	for _, q := range []string{dropOrphans, dropGrantOrphans} {
+		if _, err := tx.Exec(q); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
