@@ -65,7 +65,14 @@ func (s *Server) held(w http.ResponseWriter, r *http.Request, work func() (any, 
 	keep := s.clock().NewTicker(keepaliveEvery)
 	defer keep.Stop()
 	last := make(chan api.HeldLine, 1)
+	pw := passWorkOf(r)
+	if pw != nil {
+		pw.Add(1)
+	}
 	if !s.startBg(func() {
+		if pw != nil {
+			defer pw.Done()
+		}
 		v, err := work()
 		if err != nil {
 			last <- api.HeldLine{Error: err.Error(), Status: statusOf(err)}
@@ -78,6 +85,9 @@ func (s *Server) held(w http.ResponseWriter, r *http.Request, work func() (any, 
 		}
 		last <- api.HeldLine{Result: b}
 	}) {
+		if pw != nil {
+			pw.Done()
+		}
 		return
 	}
 	for {

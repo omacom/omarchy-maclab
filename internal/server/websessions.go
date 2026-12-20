@@ -383,7 +383,8 @@ func (st *store) endWebSession(id string, now time.Time) error {
 // webWritesGrace is how long the web's report that a session ended waits
 // for the writes under the session let in before it. It only bounds the
 // answer: past it labd answers errWritesUnderWay and keeps the session as
-// ended once those writes are done, still under the lock, never before.
+// ended once those writes are done, their work in the background too (a
+// Proving reset waiting for its Mac), still under the lock, never before.
 const webWritesGrace = 5 * time.Second
 
 // errWritesUnderWay is a session's end not kept yet, a write under it
@@ -394,8 +395,9 @@ var errWritesUnderWay = refuse(http.StatusServiceUnavailable, "a write under tha
 // under the session is let in, nor anything its open requests go on to
 // ask again (webPasses.ending, passCut), and those requests end. It is kept
 // as ended under the session's lock, which every write under the session
-// holds while it is done (passRequest): what a write saves either stands
-// before the end or is refused after it, however long the write takes.
+// holds while it is done, its work in the background too (passRequest):
+// what a write saves either stands before the end or is refused after it,
+// however long the write takes.
 func (s *Server) endWebSession(id string) error {
 	s.passes.markEnding(id, 1)
 	s.conns.end(webSessionConnKey(id))

@@ -858,6 +858,50 @@ func TestASingleSignOutIsNeverKeptBetweenALeasesCheckAndItsSave(t *testing.T) {
 	}
 }
 
+// The work a write under a session goes on with in the background (held),
+// its request cut by a single sign-out, is done before the end is kept: a
+// held write (freezing an installer entry, a Proving reset) saves nothing
+// after the end.
+func TestAWritesWorkInTheBackgroundIsDoneBeforeASingleSignOutIsKept(t *testing.T) {
+	pl := newPassLab(t)
+	fw := newFakeWeb(pl)
+	session, _ := fw.signIn(petraID, petraHandle)
+	target := "/api/devices/m1-pro/lease"
+	r := httptest.NewRequest("POST", target, strings.NewReader("{}"))
+	r.Header.Set(webpass.Header, fw.pass(session, "POST", target))
+	r.Header.Set("Accept", heldType)
+	r, done, ok := pl.s.passRequest(httptest.NewRecorder(), r)
+	if !ok {
+		t.Fatal("the write was not let in")
+	}
+	working, finish := make(chan struct{}), make(chan struct{})
+	saved := make(chan bool, 1)
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		defer done()
+		pl.s.held(httptest.NewRecorder(), r, func() (any, error) {
+			close(working)
+			<-finish
+			saved <- endedKept(t, pl.s, session)
+			return nil, nil
+		})
+	}()
+	within(t, working, "the work in the background")
+	reported := make(chan passAnswer, 1)
+	go func() { reported <- pl.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`) }()
+	within(t, answered, "the write's request, cut by the sign-out")
+	pl.clock.Advance(webWritesGrace)
+	if a := within(t, reported, "the report"); a.status != http.StatusServiceUnavailable {
+		t.Fatalf("the report, the write's work still going past the grace: %d %s", a.status, a.body)
+	}
+	close(finish)
+	if within(t, saved, "the work's save") {
+		t.Error("the end was kept before the write's work in the background saved")
+	}
+	waitEndedKept(t, pl.s, session)
+}
+
 // endedKept is whether labd keeps session as ended.
 func endedKept(t *testing.T, s *Server, session string) bool {
 	t.Helper()

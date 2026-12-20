@@ -194,6 +194,18 @@ func (ws *webSession) connKey() string {
 	return webSessionConnKey(ws.id)
 }
 
+// passWork is the work a write under a pass goes on with once its request
+// is answered or cut (held): the write's session lock is held until it ends.
+type passWork struct{ sync.WaitGroup }
+
+type passWorkKey struct{}
+
+// passWorkOf is the passWork of r's write under a pass, nil for any other.
+func passWorkOf(r *http.Request) *passWork {
+	pw, _ := r.Context().Value(passWorkKey{}).(*passWork)
+	return pw
+}
+
 type passRefusal string
 
 const (
@@ -292,21 +304,25 @@ func (s *Server) passRequest(w http.ResponseWriter, r *http.Request) (_ *http.Re
 		return r, func() {}, false
 	}
 	if ws.writes {
-		// The whole of the write is done under its session's lock: the
+		// The whole of the write is done under its session's lock, the
+		// work it goes on with in the background (held) too: the
 		// session's end is kept only under it, so whatever the write
 		// saves is before the end or refused after it, on every route.
-		// Work it lets loose in the background (held) is not waited for:
-		// a job's or a reset's report is the lab's own record.
 		l := s.passes.sessionLock(ws.id)
 		l.RLock()
+		work := new(passWork)
+		r = r.WithContext(context.WithValue(r.Context(), passWorkKey{}, work))
 		closed := done
 		done = func() {
 			if hook != nil {
 				(*hook)("served")
 			}
-			l.RUnlock()
-			s.passes.sessionUnlock(ws.id, l)
-			closed()
+			go func() {
+				work.Wait()
+				l.RUnlock()
+				s.passes.sessionUnlock(ws.id, l)
+				closed()
+			}()
 		}
 	}
 	person, err := s.person(p.Account)
