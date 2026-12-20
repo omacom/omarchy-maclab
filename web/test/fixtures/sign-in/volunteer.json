@@ -1,0 +1,20 @@
+{
+  "read": {
+    "status": 200,
+    "body": {
+      "mac": "vol-air",
+      "account": "grace",
+      "expires": "2026-12-20T08:14:00Z"
+    }
+  },
+  "approve": {
+    "status": 200,
+    "body": {
+      "id": "volunteer",
+      "expires": "2026-12-20T08:14:00Z",
+      "state": "done",
+      "handle": "grace",
+      "message": "vol-air is signed in as @grace. Its runs are published as Community runs; Verified runs come from Macs of the Omarchy M team."
+    }
+  }
+}

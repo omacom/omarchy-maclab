@@ -1,0 +1,6 @@
+{
+  "read": {
+    "status": 403,
+    "body": "You are signed in as @edith, but lab sign-in was run as @ravi. Sign in as @ravi to approve it.\n"
+  }
+}

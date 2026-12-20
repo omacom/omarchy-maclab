@@ -1,0 +1,14 @@
+{
+  "read": {
+    "status": 200,
+    "body": {
+      "mac": "m2-max",
+      "account": "ravi",
+      "expires": "2026-12-20T08:14:00Z"
+    }
+  },
+  "approve": {
+    "status": 409,
+    "body": "m2-max's handle is @owner, and you signed in as @ravi. To make @ravi its handle, run lab sign-in m2-max --replace. Nothing was changed.\n"
+  }
+}

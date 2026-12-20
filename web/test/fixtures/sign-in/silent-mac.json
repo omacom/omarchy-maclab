@@ -1,0 +1,14 @@
+{
+  "read": {
+    "status": 200,
+    "body": {
+      "mac": "m2-max",
+      "account": "ravi",
+      "expires": "2026-12-20T08:14:00Z"
+    }
+  },
+  "approve": {
+    "status": 503,
+    "body": "m2-max did not answer within 20s: it may be off, asleep or out of reach. Nothing was changed.\n"
+  }
+}

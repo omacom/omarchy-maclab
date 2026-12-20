@@ -1,0 +1,12 @@
+{
+  "looked": "Sun 20 Dec 18:04 AEST",
+  "parts": [
+    { "name": "Server", "state": "ok", "text": "up since Sat 19 Dec 09:12 AEST, release v1.4.2" },
+    { "name": "Tunnel", "state": "ok", "text": "connected" },
+    { "name": "Builder", "state": "ok", "text": "asking for work" },
+    { "name": "Out-of-band controller", "state": "bad", "text": "not answering since Sun 20 Dec 17:51 AEST" },
+    { "name": "Last good backup", "state": "ok", "text": "Sun 20 Dec 03:00 AEST, 15 h 4 min ago" },
+    { "name": "Last Restore drill", "state": "none", "text": "none yet" },
+    { "name": "Last restart", "state": "ok", "text": "the mini on Sat 19 Dec 09:11 AEST" }
+  ]
+}
