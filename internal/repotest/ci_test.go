@@ -301,10 +301,10 @@ func TestTheWorkflowAsksChangesOnlyForWhatItAnswers(t *testing.T) {
 // golden reports its corpus is made of, the modules or the workflow; the
 // web's job only for the web, the contract its types are made from, the
 // design its stylesheet is held to, pnpm's files or the workflow. labd's
-// own pages are Go, and none of the web. The docs check runs for the docs
-// pages, docs/site/, and for the web whose reader it is; every other job
-// runs for anything but the docs pages, as it did for every change before
-// the docs lane.
+// own pages are Go, and none of the web. The docs check's job runs for the
+// docs pages, docs/site/, alone (the web's job runs the check too); every
+// other job runs for anything but the docs pages, as it did for every change
+// before the docs lane.
 func TestAPullRequestRunsWhatItsFilesCanBreak(t *testing.T) {
 	for _, tool := range []string{"git", "bash"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -321,14 +321,14 @@ func TestAPullRequestRunsWhatItsFilesCanBreak(t *testing.T) {
 		{"internal/oldsite/oldsitetest/oldsitetest.go", "go import other"},
 		{"schema/golden/production/reports.json", "go import other"},
 		{"go.sum", "go scripts import other"},
-		{".github/workflows/tests.yml", "go scripts import web docs other"},
-		{"web/app/page.tsx", "go web docs other"},
-		{"web/lib/docs/check.ts", "go web docs other"},
-		{"web/.node-version", "go web docs other"},
+		{".github/workflows/tests.yml", "go scripts import web other"},
+		{"web/app/page.tsx", "go web other"},
+		{"web/lib/docs/check.ts", "go web other"},
+		{"web/.node-version", "go web other"},
 		{"api/openapi.yaml", "go web other"},
-		{"package.json", "go web docs other"},
-		{"pnpm-lock.yaml", "go web docs other"},
-		{"pnpm-workspace.yaml", "go web docs other"},
+		{"package.json", "go web other"},
+		{"pnpm-lock.yaml", "go web other"},
+		{"pnpm-workspace.yaml", "go web other"},
 		{"cmd/labd/import.go", "go scripts other"},
 		{"scripts/mini/deploy", "go scripts other"},
 		{"cli/omarchy_m_test/network.py", "cli other"},
@@ -347,12 +347,12 @@ func TestAPullRequestRunsWhatItsFilesCanBreak(t *testing.T) {
 		{"site/docs/site/boot-once.html", "go other"},
 		// A name Git would print in quotes counts as any other, and a name
 		// with a newline in it is one name.
-		{"web/app/café/page.tsx", "go web docs other"},
+		{"web/app/café/page.tsx", "go web other"},
 		{"docs/guía.md", "other"},
 		{"docs/note\npackage.json", "other"},
 		{"docs/site/guía/página.html", "docs"},
 		{"docs/site/a\nweb/b.ts", "docs"},
-		{"web/a\ndocs/site/b.html", "go web docs other"},
+		{"web/a\ndocs/site/b.html", "go web other"},
 		{"docs/a\ndocs/site/b.html", "other"},
 	} {
 		base := git(t, repo, "rev-parse", "HEAD")
@@ -377,7 +377,7 @@ func TestAPullRequestRunsWhatItsFilesCanBreak(t *testing.T) {
 		git   [][]string
 		needs string
 	}{
-		{"moving web/app/page.tsx to docs/page.md", [][]string{{"mv", "web/app/page.tsx", "docs/page.md"}}, "go web docs other"},
+		{"moving web/app/page.tsx to docs/page.md", [][]string{{"mv", "web/app/page.tsx", "docs/page.md"}}, "go web other"},
 		{"moving a docs page within docs/site", [][]string{{"mv", "docs/site/kernels/boot-once.html", "docs/site/kernels/boot-twice.html"}}, "docs"},
 		{"moving Go code into docs/site", [][]string{{"mv", "internal/server/server.go", "docs/site/kernels/server.html"}}, "go docs other"},
 		{"moving a docs page out of docs/site", [][]string{{"mv", "docs/site/index.html", "docs/index.html"}}, "docs other"},
@@ -478,7 +478,7 @@ func TestEveryJobRunsOnlyForWhatTheChangeNeeds(t *testing.T) {
 		{[]string{"cli/omarchy_m_test/network.py"}, "lab-wire " + always},
 		{[]string{"internal/server/server.go"}, "go-linux go-macos lab-wire " + always},
 		{[]string{"docs/site/kernels/boot-once.html", "internal/server/server.go"}, "go-linux go-macos lab-wire " + always + " docs"},
-		{[]string{"web/lib/docs/check.ts"}, "go-linux go-macos lab-wire " + always + " web docs"},
+		{[]string{"web/lib/docs/check.ts"}, "go-linux go-macos lab-wire " + always + " web"},
 	} {
 		base := git(t, repo, "rev-parse", "HEAD")
 		for _, file := range c.files {

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,7 +47,7 @@ const good = {
     "<lab-callout kind=note><p>Clone with git@github.com:omacom/omarchy-maclab.git.</p></lab-callout>",
     '<lab-code prompt="$">pnpm docs # http://127.0.0.1:3000/docs</lab-code>',
     `<lab-chart>${chart}</lab-chart>`,
-    "<ul><li>user@1000.service<li>3440x1440@59.97<li>192.0.2.10 and 2001:db8::1, for example</ul>",
+    "<ul><li>user@1000.service<li>3440x1440@59.97<li>ssh into the Mac, as <code>ssh omarchy</code></ul>",
     "<table><tr><th>Mac<td>m2-max</table>",
   ].join("\n"),
   "docs/site/kernels/default-kernel.html": "<h1>Default kernel</h1><h2>Which kernel</h2><p>The one Aurora ships.</p>",
@@ -80,15 +81,25 @@ test.each<[string, Record<string, string>, RegExp]>([
   ["an IPv4 address in a link", { "docs/site/lab/power-ladder.html": '<p><a href="http://10.0.0.1:8080/">the mini</a></p>' }, /power-ladder\.html:1: an IP address/],
   ["an IP address written as entities", { "docs/site/lab/power-ladder.html": "<p>At 10&#46;0.0.1.</p>" }, /power-ladder\.html:1: an IP address/],
   ["an IPv6 address", { "docs/site/lab/power-ladder.html": "<p>Then\nfe80::1c2b:3aff:fe4d:5e6f%en0.</p>" }, /power-ladder\.html:2: an IP address/],
+  ["an IPv6 prefix", { "docs/site/lab/power-ladder.html": "<p>The prefix fd12:3456::.</p>" }, /an IP address/],
+  ["an address split across elements", { "docs/site/lab/power-ladder.html": "<p>At 10.0.<strong>0.9</strong>.</p>" }, /an IP address/],
+  ["an address in a chart's escapes", { "docs/site/kernels/default-kernel.html": `<h1>x</h1><lab-chart>${chart.replace("m2-max boot times", "at \\u0031\\u0030.0.0.1")}</lab-chart>` }, /default-kernel\.html: an IP address/],
+  ["an address in the nav's escapes", { "docs/site/nav.json": good["docs/site/nav.json"].replace('"title":"lab"', '"title":"\\u0031\\u0030.0.0.1"') }, /nav\.json: an IP address/],
   ["a MAC address", { "docs/site/lab/power-ladder.html": "<p>Wi-Fi 3c:22:fb:01:02:03.</p>" }, /a MAC address/],
   ["an e-mail address", { "docs/site/lab/power-ladder.html": "<p>Ask bob@example.org.</p>" }, /an e-mail address/],
   ["a mailto link", { "docs/site/lab/power-ladder.html": '<p><a href="mailto:bob@example.org">Bob</a></p>' }, /an e-mail address/],
   ["a hostname on a private network", { "docs/site/lab/power-ladder.html": "<p>ssh example-mac.local</p>" }, /a hostname/],
   ["a Tailscale hostname", { "docs/site/lab/power-ladder.html": "<p>ssh mini.tail1234.ts.net</p>" }, /a hostname/],
+  ["a hostname as hostnamectl gives it", { "docs/site/lab/power-ladder.html": "<pre>Static hostname: mini-office</pre>" }, /a hostname/],
+  ["a machine ssh is sent to", { "docs/site/lab/power-ladder.html": "<pre>ssh mini.example.org</pre>" }, /a hostname/],
+  ["a machine ssh is sent to as someone", { "docs/site/lab/power-ladder.html": "<pre>ssh -A ada@mini</pre>" }, /a hostname/],
   ["a link to a machine by its name alone", { "docs/site/lab/power-ladder.html": '<p><a href="http://lab-mini:8080/">it</a></p>' }, /a hostname/],
   ["a GitHub token", { "docs/site/lab/power-ladder.html": `<p>${"gh" + "p_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"}</p>` }, /a token-like string/],
   ["a private key", { "docs/site/lab/power-ladder.html": `<pre>-----BEGIN OPENSSH ${"PRIVATE"} KEY-----</pre>` }, /a token-like string/],
   ["a secret of mixed letters and digits", { "docs/site/lab/power-ladder.html": "<p>token: Zq8vR2kLmP4xT7nW1yB5cD9fG3hJ6sQ0</p>" }, /a token-like string/],
+  ["a Lab token", { "docs/site/lab/power-ladder.html": `<p>${"lab" + "_" + "0123456789abcdef".repeat(2) + "01234567"}</p>` }, /a token-like string/],
+  ["a builder's token", { "docs/site/lab/power-ladder.html": `<p>${"bldr" + "_" + "fedcba9876543210".repeat(2) + "fedcba98"}</p>` }, /a token-like string/],
+  ["a Join command's token", { "docs/site/lab/power-ladder.html": `<p>${"mos_enr" + "_" + "0123456789abcdef".repeat(2)}</p>` }, /a token-like string/],
   ["a hex secret", { "docs/site/lab/power-ladder.html": "<p>secret: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08</p>" }, /a token-like string/],
   ["private data in the nav", { "docs/site/nav.json": good["docs/site/nav.json"].replace('"title":"lab"', '"title":"lab at 192.168.1.20"') }, /nav\.json:1: an IP address/],
   // Links.
@@ -98,11 +109,16 @@ test.each<[string, Record<string, string>, RegExp]>([
   ["a link to a section there is not", { "docs/site/lab/power-ladder.html": '<p><a href="/firmware">x</a></p>' }, /a link that leads nowhere/],
   ["a link to a file of the repository there is not", { "docs/site/lab/power-ladder.html": '<p><a href="../../adr/0099-none.md">x</a></p>' }, /a link that leads nowhere: \.\.\/\.\.\/adr\/0099-none\.md/],
   ["a link out of the repository", { "docs/site/lab/power-ladder.html": '<p><a href="../../../../../etc/hosts">x</a></p>' }, /a link that leads nowhere/],
+  ["a link to no host", { "docs/site/lab/power-ladder.html": '<p><a href="https://">x</a></p>' }, /a link that leads nowhere/],
+  ["a link to the Docs address's page there is not", { "docs/site/lab/power-ladder.html": '<p><a href="https://docs.omarchy-mac.org/kernels/gone">x</a></p>' }, /a link that leads nowhere/],
+  ["a link to the repository's file there is not", { "docs/site/lab/power-ladder.html": '<p><a href="https://github.com/omacom/omarchy-maclab/blob/main/docs/none.md">x</a></p>' }, /a link that leads nowhere/],
+  ["a link to a heading of its own, after a query", { "docs/site/lab/power-ladder.html": '<p><a href="?x=1#nowhere">x</a></p>' }, /a link that leads nowhere/],
   ["a javascript: link", { "docs/site/lab/power-ladder.html": '<p><a href="javascript:alert(1)">x</a></p>' }, /a link the web takes out: javascript:alert\(1\)/],
   ["a link to another host with no scheme", { "docs/site/lab/power-ladder.html": '<p><a href="//example.org/x">x</a></p>' }, /a link the web takes out/],
   // The nav.
   ["a page missing from the nav", { "docs/site/lab/new-page.html": "<h1>New</h1>" }, /lab\/new-page\.html: not in nav\.json/],
   ["a section missing from the nav", { "docs/site/firmware/apple.html": "<h1>Apple</h1>" }, /firmware\/apple\.html: not in nav\.json/],
+  ["a section in the nav twice", { "docs/site/nav.json": JSON.stringify({ sections: [...JSON.parse(nav({ kernels: ["boot-once", "default-kernel"], lab: ["power-ladder"] })).sections, { folder: "kernels", title: "Again", pages: [] }] }) }, /nav\.json: names the section kernels twice/],
   ["a page in the nav with no file", { "docs/site/nav.json": nav({ kernels: ["boot-once", "default-kernel", "gone"], lab: ["power-ladder"] }) }, /nav\.json: names kernels\/gone, which has no page/],
   ["a nav.json that does not parse", { "docs/site/nav.json": "{sections: []" }, /nav\.json: not JSON/],
   ["a nav.json the nav reader refuses", { "docs/site/nav.json": JSON.stringify({ sections: [{ folder: "Kernels", title: "x", pages: [] }] }) }, /nav\.json: not a nav/],
@@ -116,6 +132,8 @@ test.each<[string, Record<string, string>, RegExp]>([
   ["an end tag with nothing open", { "docs/site/lab/power-ladder.html": "<p>one</b></p>" }, /power-ladder\.html:1: <\/b> closes nothing that is open/],
   ["headings closed crosswise", { "docs/site/lab/power-ladder.html": "<h2>one</h3>" }, /<h2> is never closed/],
   ["a reference to a character there is not", { "docs/site/lab/power-ladder.html": "<p>a &bogus; b</p>" }, /power-ladder\.html:1: not valid HTML/],
+  ["a list that holds other than items", { "docs/site/lab/power-ladder.html": "<ul><p>wrong</p></ul>" }, /<p> within <ul>, which holds only <li>/],
+  ["an item outside a list", { "docs/site/lab/power-ladder.html": "<li>alone</li>" }, /<li> outside <ol> or <ul> is taken out by the web/],
   ["a script", { "docs/site/lab/power-ladder.html": "<p>x</p><script>alert(1)</script>" }, /power-ladder\.html:1: <script> is taken out by the web/],
   ["an image", { "docs/site/lab/power-ladder.html": '<p><img src="x.png" alt="x"></p>' }, /<img> is taken out by the web/],
   // Charts.
@@ -153,7 +171,34 @@ test("finds no private data where there is none", () => {
     "fix-macsmc-optional-battery-properties",
     "https://github.com/omacom/omarchy-maclab/commit/7e4c6c28a3f1e0b2d4c6e8f0a1b3c5d7e9f1a2b4",
     "http://localhost:3000/ and http://127.0.0.1:3000/ and ::1",
+    "ssh into the Mac, or use ssh to reach it; ssh -p 22 omarchy; ssh-keygen -t ed25519",
+    "hostname: omarchy; the hostname is yours",
   ]) {
     expect(privateData(text)).toEqual([]);
   }
+});
+
+test("refuses more files or bytes than labd publishes", async () => {
+  write({ ...good, ...Object.fromEntries(Array.from({ length: 2001 }, (_, n) => [`docs/site/lab/page-${n}.html`, "<p>x</p>"])) });
+  expect((await check()).filter((problem) => problem.startsWith("docs/site:"))).toEqual(["docs/site: 2006 files: labd publishes at most 2000"]);
+  rmSync(join(site, "lab"), { recursive: true });
+  write({ ...good, ...Object.fromEntries(Array.from({ length: 20 }, (_, n) => [`docs/site/lab/page-${n}.html`, `<p>${"x".repeat(1_048_000)}</p>`])) });
+  expect(await check()).toEqual(expect.arrayContaining([expect.stringMatching(/^docs\/site: \d+ bytes: labd publishes at most 20000000$/)]));
+});
+
+test("takes a link to a file git does not track for one that leads nowhere", async () => {
+  write({ ...good, "web/node_modules/x/README.md": "x", "docs/site/lab/power-ladder.html": '<p><a href="../../../web/node_modules/x/README.md">x</a> <a href="../../spec/spec.md">y</a></p>' });
+  execFileSync("git", ["init", "--quiet"], { cwd: repository });
+  execFileSync("git", ["add", "docs"], { cwd: repository });
+  expect(await check()).toEqual(["docs/site/lab/power-ladder.html:1: a link that leads nowhere: ../../../web/node_modules/x/README.md"]);
+});
+
+test("never prints the private data a link holds", async () => {
+  const secret = "Zq8vR2kLmP4xT7nW1yB5cD9fG3hJ6sQ0";
+  write({ ...good, "docs/site/lab/power-ladder.html": `<p><a href="mailto:bob@example.org">Bob</a> <a href="../kernels/gone?key=${secret}">x</a></p>` });
+  const said = (await check()).join("\n");
+  expect(said).toMatch(/a link the web takes out: mailto:<e-mail address>/);
+  expect(said).toMatch(/a link that leads nowhere: \.\.\/kernels\/gone\?key=<token-like string>/);
+  expect(said).not.toContain("bob@example.org");
+  expect(said).not.toContain(secret);
 });

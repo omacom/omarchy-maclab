@@ -1,12 +1,14 @@
+import { execFileSync } from "node:child_process";
 import { lstatSync } from "node:fs";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import type { Element, Root, RootContent } from "hast";
 import { fromHtml } from "hast-util-from-html";
+import { docsHost } from "./address";
 import { readArticle, repository, shown, type Article } from "./article";
 import { chartSchema } from "./chart";
 import { maxPageBytes } from "./folder";
-import { buildNav, find, isName, type Listing, navFile, reserved } from "./nav";
+import { buildNav, find, isName, type Listing, type Nav, navFile, reserved } from "./nav";
 import { schema } from "./sanitize";
 
 // The docs check: what a pull request's docs pages (docs/site/) must be
@@ -42,8 +44,15 @@ export async function checkDocs(folder: string, repositoryRoot: string): Promise
   const listing: Listing = new Map();
   const pages: Page[] = [];
   let navText: string | undefined;
+  let files = 0;
+  let bytes = 0;
+  const count = async (path: string) => {
+    files += 1;
+    bytes += (await lstat(path)).size;
+  };
   for (const entry of await readdir(folder, { withFileTypes: true })) {
     const path = join(folder, entry.name);
+    if (entry.isFile()) await count(path);
     if (entry.name === "nav.json" && entry.isFile()) {
       navText = await readFile(path, "utf8");
     } else if (entry.name === "index.html" && entry.isFile()) {
@@ -52,6 +61,7 @@ export async function checkDocs(folder: string, repositoryRoot: string): Promise
       const files: string[] = [];
       for (const inner of await readdir(path, { withFileTypes: true })) {
         const file = join(path, inner.name);
+        if (inner.isFile()) await count(file);
         const page = inner.name.replace(/\.html$/, "");
         if (!inner.isFile()) {
           say(file, `the web never shows it: ${inner.isDirectory() ? "a folder within a section" : "not a regular file"}`);
@@ -67,6 +77,8 @@ export async function checkDocs(folder: string, repositoryRoot: string): Promise
       say(path, "the web never shows it: the docs hold nav.json, index.html and a folder a section");
     }
   }
+  if (files > maxFiles) say(folder, `${files} files: labd publishes at most ${maxFiles}`);
+  if (bytes > maxBytes) say(folder, `${bytes} bytes: labd publishes at most ${maxBytes}`);
 
   // The nav: every page in it, and nothing in it that has no page.
   const navFilePath = join(folder, "nav.json");
@@ -74,19 +86,22 @@ export async function checkDocs(folder: string, repositoryRoot: string): Promise
   if (navText === undefined) {
     if (listing.size > 0) say(navFilePath, "missing: it names the sections and their pages");
   } else {
-    scanPrivate(navText, (line, text) => say(navFilePath, text, line));
     try {
       navJSON = JSON.parse(navText);
     } catch (error) {
       say(navFilePath, `not JSON: ${(error as Error).message}`);
     }
+    scanPrivate(navText, (line, text) => say(navFilePath, text, line), jsonStrings(navJSON));
   }
   const named = navJSON === undefined ? undefined : navFile.safeParse(navJSON);
   if (named && !named.success) say(navFilePath, `not a nav: ${issues(named.error.issues)}`);
   const inNav = new Set<string>();
   if (named?.success) {
+    const sections = new Set<string>();
     for (const section of named.data.sections) {
       if (reserved.has(section.folder)) say(navFilePath, `names ${section.folder}, which is the search page's`);
+      if (sections.has(section.folder)) say(navFilePath, `names the section ${section.folder} twice`);
+      sections.add(section.folder);
       for (const { page } of section.pages) {
         const key = `${section.folder}/${page}`;
         if (inNav.has(key)) say(navFilePath, `names ${key} twice`);
@@ -106,18 +121,26 @@ export async function checkDocs(folder: string, repositoryRoot: string): Promise
   const nav = buildNav(navJSON, listing);
   const articles = new Map<string, Article>();
   for (const page of pages) articles.set(key(page.at), readArticle(page.html, page.at, ""));
+  const tracked = trackedFiles(repositoryRoot);
   for (const page of pages) {
     const at = (text: string, line?: number) => say(page.file, text, line);
+    const article = articles.get(key(page.at))!;
     const tree = checkHTML(page.html, at);
-    checkLinks(tree, page, articles, nav, repositoryRoot, at);
-    checkCharts(articles.get(key(page.at))!, at);
-    scanPrivate(page.html, (line, text) => at(text, line), texts(tree));
+    checkLinks(tree, page, articles, nav, tracked, at);
+    const charts = checkCharts(article, at);
+    // The source, what it reads as, what a reader reads (an address split
+    // across elements is whole there) and the strings of its charts.
+    scanPrivate(page.html, (line, text) => at(text, line), [...texts(tree), { text: article.text }, ...charts.flatMap(jsonStrings)]);
   }
 
   return written(problems);
 }
 
 const key = (at?: { section: string; page: string }) => (at ? `${at.section}/${at.page}` : "");
+
+// What labd's docs hook publishes at most (docs/plans/lab-web.md, 1.5).
+const maxFiles = 2000;
+const maxBytes = 20_000_000;
 
 async function statOf(path: string) {
   try {
@@ -137,7 +160,20 @@ function written(problems: Problem[]) {
   return problems
     .map((problem, n) => ({ ...problem, n }))
     .sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : (a.line ?? 0) - (b.line ?? 0) || a.n - b.n))
-    .map(({ file, line, text }) => `${file}${line ? `:${line}` : ""}: ${text}`);
+    .map(({ file, line, text }) => `${file}${line ? `:${line}` : ""}: ${hidden(text)}`);
+}
+
+// A problem names what it found in a page, a link for one: never with the
+// private data in it, which a public log of CI would show.
+function hidden(text: string) {
+  let out = "";
+  let from = 0;
+  for (const finding of privateData(text)) {
+    if (finding.index < from) continue;
+    out += `${text.slice(from, finding.index)}<${finding.kind.replace(/^an? /, "")}>`;
+    from = finding.index + finding.match.length;
+  }
+  return out + text.slice(from);
 }
 
 function issues(list: { path: PropertyKey[]; message: string }[]) {
@@ -148,6 +184,8 @@ function issues(list: { path: PropertyKey[]; message: string }[]) {
 const optionalEnd = new Set(["li", "dt", "dd", "p", "rt", "rp", "optgroup", "option", "colgroup", "caption", "thead", "tbody", "tfoot", "tr", "td", "th"]);
 const voids = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 const shownElements = new Set(schema.tagNames);
+// What a list may hold, as HTML has it.
+const lists: Record<string, string[]> = { ul: ["li"], ol: ["li"], dl: ["dt", "dd"] };
 
 type Say = (text: string, line?: number) => void;
 
@@ -162,13 +200,26 @@ function checkHTML(html: string, say: Say): Root {
   });
   const closings = new Set<number>();
   const comments: [number, number][] = [];
-  walk(tree, (node) => {
+  walk(tree, (node, parents) => {
     if (node.type === "comment" && node.position) comments.push([node.position.start.offset ?? 0, node.position.end.offset ?? 0]);
     if (node.type !== "element") return;
     const line = node.position?.start.line;
     const tags = (node.data as { position?: { opening?: { start: { offset?: number } }; closing?: { start: { offset?: number } } } } | undefined)?.position;
     if (tags?.closing?.start.offset !== undefined) closings.add(tags.closing.start.offset);
     if (!shownElements.has(node.tagName)) say(`<${node.tagName}> is taken out by the web`, line);
+    const within = schema.ancestors?.[node.tagName];
+    if (within && !parents.some((parent) => within.includes(parent.tagName))) {
+      say(`<${node.tagName}> outside ${within.map((tag) => `<${tag}>`).join(" or ")} is taken out by the web`, line);
+    }
+    const holds = lists[node.tagName];
+    for (const child of node.children) {
+      if (holds && child.type === "element" && !holds.includes(child.tagName)) {
+        say(`<${child.tagName}> within <${node.tagName}>, which holds only ${holds.map((tag) => `<${tag}>`).join(" and ")}`, child.position?.start.line);
+      }
+      if (holds && child.type === "text" && child.value.trim() !== "") {
+        say(`text within <${node.tagName}>, which holds only ${holds.map((tag) => `<${tag}>`).join(" and ")}`, child.position?.start.line);
+      }
+    }
     if (tags?.opening && !tags.closing && !voids.has(node.tagName) && !optionalEnd.has(node.tagName)) {
       say(`<${node.tagName}> is never closed`, line);
     }
@@ -181,19 +232,20 @@ function checkHTML(html: string, say: Say): Root {
   return tree;
 }
 
-function walk(node: Root | Element, enter: (node: RootContent) => void) {
+function walk(node: Root | Element, enter: (node: RootContent, parents: Element[]) => void, parents: Element[] = []) {
   for (const child of node.children as RootContent[]) {
-    enter(child);
-    if (child.type === "element") walk(child, enter);
+    enter(child, parents);
+    if (child.type === "element") walk(child, enter, [...parents, child]);
   }
 }
 
 const lineAt = (text: string, offset: number) => text.slice(0, offset).split("\n").length;
 
 // A link leads to a page there is, or to one of its headings, or to a file
-// of the repository; one the web takes out leads nowhere. Links out of the
-// repository are not followed.
-function checkLinks(tree: Root, page: Page, articles: Map<string, Article>, nav: ReturnType<typeof buildNav>, repositoryRoot: string, say: Say) {
+// of the repository; one the web takes out leads nowhere. A link to the Docs
+// address or to the repository on GitHub is checked as a relative one is;
+// other links out are not followed.
+function checkLinks(tree: Root, page: Page, articles: Map<string, Article>, nav: Nav, tracked: Tracked, say: Say) {
   const file = page.at ? `/docs/site/${page.at.section}/${page.at.page}.html` : "/docs/site/index.html";
   const links: { href: string; line?: number }[] = [];
   walk(tree, (node) => {
@@ -202,15 +254,28 @@ function checkLinks(tree: Root, page: Page, articles: Map<string, Article>, nav:
     }
   });
   const headings = (at?: { section: string; page: string }) => new Set(articles.get(key(at))?.headings.map((heading) => heading.id));
+  const docsPage = (url: URL) => leadsToAPage(url, articles, nav, headings);
 
   for (const { href, line } of links) {
+    const address = href.trim();
+    let leads: boolean;
     if (!keptByTheWeb(href)) {
       say(`a link the web takes out: ${href}`, line);
-    } else if (href.startsWith("#")) {
-      if (!headings(page.at).has(decode(href.slice(1)) ?? "")) say(`a link that leads nowhere: ${href}`, line);
-    } else if (!/^https?:/i.test(href.trim()) && !href.startsWith("?") && href !== "") {
-      if (!leadsSomewhere(shown(href, file, ""), articles, nav, repositoryRoot, headings)) say(`a link that leads nowhere: ${href}`, line);
+      continue;
+    } else if (/^https?:/i.test(address)) {
+      const url = URL.canParse(address) ? new URL(address) : undefined;
+      if (!url || !url.hostname) leads = false;
+      else if (url.hostname === docsHost) leads = docsPage(url);
+      else if (url.href.startsWith(`${repository}/`)) leads = inRepository(url, tracked);
+      else continue;
+    } else if (address === "" || address.startsWith("#") || address.startsWith("?")) {
+      const fragment = address.includes("#") ? decode(address.slice(address.indexOf("#") + 1)) : "";
+      leads = fragment === "" || (fragment !== undefined && headings(page.at).has(fragment));
+    } else {
+      const target = shown(href, file, "");
+      leads = target.startsWith(`${repository}/`) ? inRepository(new URL(target), tracked) : docsPage(new URL(target, "https://docs.invalid"));
     }
+    if (!leads) say(`a link that leads nowhere: ${href}`, line);
   }
 }
 
@@ -232,23 +297,12 @@ function decode(text: string) {
   }
 }
 
-// Where the web sends a reader (article.ts's shown), checked: a file of the
-// repository on GitHub, or a docs address.
-function leadsSomewhere(
-  target: string,
-  articles: Map<string, Article>,
-  nav: ReturnType<typeof buildNav>,
-  repositoryRoot: string,
-  headings: (at?: { section: string; page: string }) => Set<string>,
-) {
-  if (target.startsWith(`${repository}/`)) {
-    const path = decode(new URL(target).pathname.slice(new URL(repository).pathname.length + 1));
-    return path !== undefined && !path.split("/").includes("..") && existsIn(repositoryRoot, path);
-  }
-  const url = new URL(target, "https://docs.invalid");
+// A docs address: the front page, the search page, a section (which leads to
+// its first page) or a page, and the heading its fragment names.
+function leadsToAPage(url: URL, articles: Map<string, Article>, nav: Nav, headings: (at?: { section: string; page: string }) => Set<string>) {
   const parts = url.pathname.split("/").filter(Boolean).map(decode);
   const fragment = url.hash ? decode(url.hash.slice(1)) : undefined;
-  if (parts.some((part) => part === undefined)) return false;
+  if (parts.some((part) => part === undefined) || fragment === "") return false;
   if (parts.length === 0) return !fragment || (articles.has("") && headings(undefined).has(fragment));
   if (parts.length === 1) return !fragment && (parts[0] === "search" || nav.sections.some((section) => section.folder === parts[0]));
   if (parts.length !== 2) return false;
@@ -257,18 +311,41 @@ function leadsSomewhere(
   return !fragment || headings({ section: found.page.section, page: found.page.page }).has(fragment);
 }
 
-// A file of the repository, not a link out of it.
-function existsIn(root: string, path: string) {
+// A file or folder of the repository on GitHub, at main.
+function inRepository(url: URL, tracked: Tracked) {
+  const path = decode(url.pathname.slice(new URL(repository).pathname.length + 1));
+  return path !== undefined && path !== "" && !path.split("/").includes("..") && tracked(path.replace(/\/$/, ""));
+}
+
+// The files of the repository a link may name: those git tracks (not what a
+// build or an install left beside them), or, out of a git checkout, those
+// there are.
+type Tracked = (path: string) => boolean;
+
+function trackedFiles(root: string): Tracked {
   try {
-    lstatSync(join(root, path));
-    return true;
+    const listed = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 << 20 });
+    const known = new Set<string>();
+    for (const file of listed.split("\0").filter(Boolean)) {
+      for (let path = file; path !== ""; path = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "") known.add(path);
+    }
+    return (path) => known.has(path);
   } catch {
-    return false;
+    return (path) => {
+      try {
+        lstatSync(join(root, path));
+        return true;
+      } catch {
+        return false;
+      }
+    };
   }
 }
 
-// Every chart a page holds, as the web reads it, passes the schema.
-function checkCharts(article: Article, say: Say) {
+// Every chart a page holds, as the web reads it, passes the schema. The
+// charts' JSON, for the privacy rules.
+function checkCharts(article: Article, say: Say): unknown[] {
+  const charts: unknown[] = [];
   let n = 0;
   const visit = (node: Root | Element) => {
     for (const child of node.children as RootContent[]) {
@@ -282,6 +359,7 @@ function checkCharts(article: Article, say: Say) {
           say(`chart ${n} is not JSON: ${(error as Error).message}`);
           continue;
         }
+        charts.push(value);
         const chart = chartSchema.safeParse(value);
         if (!chart.success) say(`chart ${n} is not a chart: ${issues(chart.error.issues)}`);
         continue;
@@ -290,6 +368,14 @@ function checkCharts(article: Article, say: Say) {
     }
   };
   visit(article.tree);
+  return charts;
+}
+
+// Every string of a JSON value, its escapes read.
+function jsonStrings(value: unknown): { text: string }[] {
+  if (typeof value === "string") return [{ text: value }];
+  if (value && typeof value === "object") return Object.entries(value).flatMap(([name, inner]) => [{ text: name }, ...jsonStrings(inner)]);
+  return [];
 }
 
 // Everything of a page a reader can be given: its text and every
@@ -310,19 +396,22 @@ function texts(tree: Root) {
 
 // Private data, as the privacy rules for reports name it
 // (cli/omarchy_m_test/privacy.py): IP and MAC addresses, e-mail addresses,
-// hostnames and token-like strings. What names no one is let through: the
-// loopback and documentation addresses, the lab's public names, systemd's
-// user@ units, GitHub's git@github.com, and a hex string in a link's path
-// (a commit's). A finding is named by its kind and first characters only.
+// hostnames and token-like strings, the lab's own tokens among them. What
+// names no one is let through: the loopback address (the web's local
+// preview is http://127.0.0.1:3000), systemd's user@ units, GitHub's
+// git@github.com, and a hex string alone in a link's path (a commit's). A
+// finding is named by its kind and first characters only.
 type Finding = { kind: string; match: string; index: number };
 
 const H = "[0-9A-Fa-f]";
+// Names no one's machine is known by: the image's own and Arch's.
+const notPersonal = new Set(["localhost", "github.com", "omarchy", "archlinux", "alarm"]);
 const H16 = `${H}{1,4}`;
 const rules: { kind: string; pattern: RegExp; allow?: (match: string, text: string, index: number) => boolean }[] = [
   {
     kind: "an IP address",
     pattern: /(?<![\w.-])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?!\w|\.\d)/g,
-    allow: (ip) => /^(?:127\.|0\.0\.0\.0$|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.)/.test(ip),
+    allow: (ip) => ip.startsWith("127."),
   },
   {
     kind: "an IP address",
@@ -330,7 +419,12 @@ const rules: { kind: string; pattern: RegExp; allow?: (match: string, text: stri
       `(?<![\\w:.])(?:(?:${H16}:){7}${H16}|(?:${H16}(?::${H16}){0,6})?::(?:${H16}(?::${H16}){0,6})?(?<=[0-9A-Fa-f]))(?:%[\\w.-]+)?(?![\\w:])`,
       "g",
     ),
-    allow: (ip) => ip === "::1" || /^2001:0?db8:/i.test(ip),
+    allow: (ip) => ip === "::1",
+  },
+  {
+    // One that ends in ::, as a prefix is written.
+    kind: "an IP address",
+    pattern: new RegExp(`(?<![\\w:.])(?:${H16}:){1,7}:(?![\\w:])`, "g"),
   },
   {
     kind: "a MAC address",
@@ -346,6 +440,20 @@ const rules: { kind: string; pattern: RegExp; allow?: (match: string, text: stri
     kind: "a hostname",
     pattern:
       /(?<![\w.-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+(?:local|localdomain|lan|home|internal|intranet|corp|private|home\.arpa|ts\.net)(?![\w-]|\.[A-Za-z0-9])/gi,
+  },
+  {
+    // A machine's name as hostnamectl and /etc/hostname's readers give it.
+    kind: "a hostname",
+    pattern: /(?<=\b(?:static |pretty |transient )?hostname\s*[:=]\s*["']?)[A-Za-z0-9][\w.-]*/gi,
+    allow: (host) => notPersonal.has(host.toLowerCase()),
+  },
+  {
+    // The machine ssh and its kin are sent to: after a user@, or a name
+    // with a hyphen, a dot or a digit in it, as no word of prose has.
+    kind: "a hostname",
+    pattern:
+      /(?<=\b(?:ssh|scp|sftp|mosh|rsync)\s+(?:-\S+\s+)*)(?:[\w.-]+@[A-Za-z0-9][\w.-]*|(?=[\w.-]*[-.\d])(?![\d.]+\b)[A-Za-z0-9][\w.-]*)/gi,
+    allow: (host) => notPersonal.has(host.toLowerCase().replace(/^.*@/, "")),
   },
   {
     // A link to a machine by its name alone.
@@ -366,6 +474,7 @@ const rules: { kind: string; pattern: RegExp; allow?: (match: string, text: stri
     pattern: /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])/g,
     allow: (run, text, index) => {
       if (/^[0-9A-Fa-f]+$/.test(run)) return text[index - 1] === "/";
+      if (/[0-9A-Fa-f]{32}/.test(run)) return false;
       return !(/[A-Z]/.test(run) && /[a-z]/.test(run) && (run.match(/\d/g)?.length ?? 0) >= 3);
     },
   },

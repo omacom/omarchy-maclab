@@ -13,8 +13,8 @@
 #            docs/design/ (the theme its stylesheet is held to), the root
 #            package.json, pnpm's lockfile and workspace file, or this
 #            workflow, for the lab's web
-#   docs     docs/site/ (the docs pages), the web (whose reader the docs check
-#            is), pnpm's files or this workflow, for the docs check
+#   docs     docs/site/, the docs pages, for their check (the web's job runs
+#            it too, for a change to the web whose reader it is)
 #   other    anything but docs/site/, for every job that ran for every change
 #            before the docs lane: a change to the docs pages alone needs
 #            only the docs check
@@ -35,5 +35,5 @@ echo "scripts=$(any '^(scripts/|deploy/|tools/|release/|cmd/|internal/(minitest|
 echo "import=$(any '^(internal/oldsite/|schema/golden/|go\.(mod|sum)$|\.github/)')"
 echo "cli=$(any '^cli/')"
 echo "web=$(any '^(web/|api/|docs/design/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/)')"
-echo "docs=$(any '^(docs/site/|web/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/)')"
+echo "docs=$(any '^docs/site/')"
 echo "other=$(grep -Evq '^docs/site/' <<<"$files" && echo true || echo false)"
