@@ -616,3 +616,22 @@ func TestTheSetUpForTheWebLeavesTheDeadManSwitchAndTheRunningDeployAsTheyWere(t 
 		t.Errorf("the check takes a web started once, its file removed:\n%s", out)
 	}
 }
+
+// A Deploy that cannot write down a web job it starts does not start it,
+// and fails: the Dead-man switch would not know to watch it.
+func TestADeployThatCannotRecordTheWebItStartsFails(t *testing.T) {
+	m, _ := webMini(t)
+	k := newKey(t)
+	m.pinned(k)
+	m.labd()
+	m.ok("setup", "--web", "--release-key", k.signers)
+	if err := os.MkdirAll(m.path("var/lab-web/started"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := newRelease(t)
+	webRelease(t, k, r.dir, "v0.2.0", carry{web: true})
+	out := m.refused("deploy", "--from", r.from("v0.2.0"), "v0.2.0")
+	if !strings.Contains(out, webLabel+" is not started: the Dead-man switch would not know a Deploy started it") {
+		t.Errorf("a Deploy that could not record the web:\n%s", out)
+	}
+}
