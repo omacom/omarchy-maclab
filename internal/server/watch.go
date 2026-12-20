@@ -99,12 +99,17 @@ const (
 )
 
 // StatusPart is one line of /status.
-type StatusPart struct{ Name, State, Text string }
+type StatusPart struct {
+	Name  string `json:"name"`
+	State string `json:"state"`
+	Text  string `json:"text"`
+}
 
-// Status is /status: the lab's parts as labd last saw them.
+// Status is /status: the lab's parts as labd last saw them. Looked is ""
+// until labd has looked once.
 type Status struct {
-	Looked string
-	Parts  []StatusPart
+	Looked string       `json:"looked"`
+	Parts  []StatusPart `json:"parts"`
 }
 
 type watcher struct {

@@ -180,6 +180,8 @@ func viewersOf(r reach) []string {
 	switch r {
 	case anyone:
 		return kindsFrom(roles.SignedOut)
+	case personal:
+		return kindsFrom(roles.NoRole)
 	case scoped, macNamed, jobNamed:
 		return kindsFrom(roles.External)
 	case team, teamBuilds:
@@ -1119,6 +1121,95 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	asked(ravi, "GET", "/api/sign-in/mac/"+ticket.ID, "")
 	asked(ravi, "POST", "/api/sign-in/mac/"+ticket.ID+"/approve", "")
 
+	// What only a page gave before, as the lab's web asks it: People, a
+	// Volunteer's own Macs, the Maintainers' actions on reports, Macs by
+	// Chip and Status.
+	const grace, edith, linus = int64(graceID), int64(edithID), int64(linusID)
+	twice := func(account int64, target, body string) {
+		t.Helper()
+		asked(account, "POST", target, body)
+		asked(account, "POST", target, strings.Replace(strings.Replace(body, "{}", `{"confirm":true}`, 1), "{\"", `{"confirm":true,"`, 1))
+	}
+	refused := func(account int64, method, target, body string) {
+		t.Helper()
+		if w := p.withPass(kept.passKey, account, method, target, body); w.Code != http.StatusForbidden {
+			t.Errorf("%s %s: %d %s, want it refused", method, target, w.Code, w.Body)
+		}
+	}
+	p.signedIn(graceID).makeToken("laptop", "90")
+	p.signedIn(linusID)
+	edithB := p.signedIn(edithID)
+	edithB.did("/lend/request", "model", lendModelID, "note", "a Mac on the desk")
+	asked(ravi, "GET", "/api/people", "")
+	asked(ravi, "POST", "/api/people/mark", `{"handle":"grace","as":"m-team"}`)
+	asked(ravi, "POST", "/api/people/mark", `{"handle":"linus","as":"invite"}`)
+	asked(ravi, "GET", fmt.Sprintf("/api/people/%d", grace), "")
+	asked(ravi, "POST", fmt.Sprintf("/api/people/%d/request/decline", edith), `{"reason":"not this model"}`)
+	edithB.did("/lend/request", "model", lendModelID, "note", "a Mac on the desk")
+	asked(ravi, "POST", fmt.Sprintf("/api/people/%d/request/approve", edith), "")
+	asked(ravi, "POST", fmt.Sprintf("/api/people/%d/cap", edith), `{"macs":6}`)
+	refused(ravi, "POST", fmt.Sprintf("/api/people/%d/maintainer", grace), "")
+	asked(owner, "POST", fmt.Sprintf("/api/people/%d/maintainer", grace), "")
+	refused(ravi, "POST", fmt.Sprintf("/api/people/%d/maintainer/remove", grace), "")
+	twice(owner, fmt.Sprintf("/api/people/%d/maintainer/remove", grace), "{}")
+	asked(ravi, "POST", fmt.Sprintf("/api/people/%d/m-team", edith), "")
+	twice(ravi, fmt.Sprintf("/api/people/%d/m-team/remove", edith), "{}")
+	twice(ravi, fmt.Sprintf("/api/people/%d/tokens/%d/revoke", grace, p.tokenID(graceID, "laptop")), "{}")
+	twice(ravi, fmt.Sprintf("/api/people/%d/end-all-access", grace), "{}")
+	p.mustMacSignIn("graces-mac", graceID)
+	twice(ravi, fmt.Sprintf("/api/people/%d/macs/%d/sign-out", grace, p.macSignIns(graceID)[0].ID), "{}")
+	p.lrMac("lab-air", "j314s", nil)
+	p.signedIn(graceID).did("/macs/lab-air/lease", "hours", "1")
+	twice(ravi, fmt.Sprintf("/api/people/%d/leases/lab-air/end", grace), `{"why":"the Mac is needed"}`)
+
+	p.lrMac("linus-mac", "j314s", func(d *api.Device) {
+		lrVolunteers(api.AccessFull, now.Add(24*time.Hour))(d)
+		d.VolunteerID, d.Publish = linusID, true
+	})
+	p.lrMac("linus-air", "j314s", func(d *api.Device) {
+		lrVolunteers(api.AccessFull, now.Add(24*time.Hour))(d)
+		d.VolunteerID = linusID
+	})
+	p.ran("j-linus", "linus-mac", maintainerID, nil, nil)
+	var published publishedReport
+	if w := p.withPass(kept.passKey, ravi, "POST", "/api/jobs/j-linus/publish", ""); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &published) != nil {
+		t.Fatalf("the report of j-linus, published: %d %s", w.Code, w.Body)
+	}
+	report := published.ReportURL[strings.LastIndex(published.ReportURL, "/")+1:]
+	asked(linus, "GET", "/api/my-macs", "")
+	twice(linus, "/api/my-macs/linus-mac/pause", `{"until":"2030-01-01T07:00"}`)
+	asked(linus, "POST", "/api/my-macs/linus-mac/resume", "")
+	twice(linus, "/api/my-macs/linus-mac/limit", "{}")
+	asked(linus, "POST", "/api/my-macs/linus-mac/remove-limit", "")
+	asked(linus, "POST", "/api/my-macs/linus-mac/window", `{"mode":"custom","day":["mon","tue"],"from":"19:00","to":"07:00"}`)
+	asked(linus, "POST", "/api/my-macs/linus-mac/macos", "")
+	asked(ravi, "GET", "/api/macs", "")
+	asked(ravi, "GET", "/api/reports", "")
+	asked(ravi, "POST", "/api/reports/"+report+"/hide", "")
+	asked(ravi, "GET", "/api/reports/"+report, "")
+	asked(ravi, "POST", "/api/reports/"+report+"/show", "")
+	asked(ravi, "GET", "/api/status", "")
+	twice(linus, "/api/my-macs/linus-mac/reports/"+report+"/delete", "{}")
+	p.ran("j-linus-2", "linus-mac", maintainerID, nil, nil)
+	if w := p.withPass(kept.passKey, ravi, "POST", "/api/jobs/j-linus-2/publish", ""); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &published) != nil {
+		t.Fatalf("the report of j-linus-2, published: %d %s", w.Code, w.Body)
+	}
+	twice(ravi, "/api/reports/"+published.ReportURL[strings.LastIndex(published.ReportURL, "/")+1:]+"/delete", "{}")
+	twice(linus, "/api/my-macs/linus-mac/leave", "{}")
+	twice(ravi, fmt.Sprintf("/api/people/%d/enrollments/linus-air/end", linus), "{}")
+	twice(ravi, fmt.Sprintf("/api/people/%d/block", edith), `{"reason":"spam"}`)
+	asked(ravi, "POST", fmt.Sprintf("/api/people/%d/unblock", edith), "")
+	twice(ravi, fmt.Sprintf("/api/people/%d/forget", edith), "{}")
+	// A Lab token reaches none of what only a browser session reached.
+	token := p.signedIn(maintainerID).makeToken("contract", "90")
+	for _, m := range marks {
+		if slices.Contains(tokenRoutes, m.route) || strings.HasPrefix(m.route, "GET /api/v1/") || m.route == "GET /api/status" || m.route == "GET /api/reports/{id}" {
+			continue
+		}
+		method, path, _ := strings.Cut(m.route, " ")
+		p.asToken(token, method, pathValue.ReplaceAllString(path, "x"), "203.0.113.9")
+	}
+
 	// The public results in every form an export gives them: the old site's
 	// production reports and the repository's golden ones, Verified runs
 	// among them, a report that says little of its build and one of no
@@ -1126,15 +1217,20 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	results := newPublicLab(t, nil)
 	results.h = kept.of(results.h)
 	results.production()
-	results.add(goldenDoc(t, "m2-max-image2"), "verified:a")
-	results.add(goldenDoc(t, "m2-max-converged"), "verified:b")
-	results.add(goldenDoc(t, "m1-pro-converged"), "c")
+	ids := []string{
+		results.add(goldenDoc(t, "m2-max-image2"), "verified:a"),
+		results.add(goldenDoc(t, "m2-max-converged"), "verified:b"),
+		results.add(goldenDoc(t, "m1-pro-converged"), "c"),
+	}
 	bare := goldenDoc(t, "m1-pro-mx-mac")
 	bare["system"].(doc)["packages"] = []any{doc{"name": "omarchy", "version": "4.0.0-1"}}
-	results.add(bare, "d")
+	ids = append(ids, results.add(bare, "d"))
 	reference := goldenDoc(t, "m1-pro-mx-mac")
 	reference["system"].(doc)["stack"] = "reference"
-	results.add(reference, "e")
+	ids = append(ids, results.add(reference, "e"))
+	for _, id := range ids {
+		results.export("/api/reports/" + id)
+	}
 	for _, export := range []string{
 		"reports.json", "reports.json?gen=m2&tool=0.2.0",
 		"matrix.json", "matrix.json?gen=m2&layer=asahi", "matrix.json?group=release", "matrix.json?group=model", "matrix.json?confirmed=1",

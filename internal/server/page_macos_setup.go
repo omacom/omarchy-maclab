@@ -17,7 +17,10 @@ func init() {
 }
 
 // macOSLine is the one-time line a card shows once.
-type macOSLine struct{ Line, Expires string }
+type macOSLine struct {
+	Line    string `json:"line"`
+	Expires string `json:"expires"`
+}
 
 // macOSWords is a card's macOS fact: whether the runner is enrolled, and
 // whether a macOS run needs a person at the Mac.
@@ -42,5 +45,10 @@ func (s *Server) pSetUpMacOS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Printf("the Volunteer of %s made its macOS runner's line", t.Mac)
-	s.renderMyMacsWith(w, r, nil, map[string]*macOSLine{t.Mac: {Line: t.Line, Expires: utcMinute(t.Expires)}})
+	line := &macOSLine{Line: t.Line, Expires: utcMinute(t.Expires)}
+	if asJSONForm(r) {
+		writeJSON(w, line)
+		return
+	}
+	s.renderMyMacsWith(w, r, nil, map[string]*macOSLine{t.Mac: line})
 }

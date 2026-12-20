@@ -61,17 +61,18 @@ type macsData struct {
 // macsRow is a row of Macs: an M generation ("M2") with a slot for each of
 // its Chips, another Chip ("Neo (A18 Pro)"), or "Board unknown".
 type macsRow struct {
-	Row   string
-	Slots []macsSlot
+	Row   string     `json:"row"`
+	Slots []macsSlot `json:"slots"`
 }
 
 // macsSlot is one Chip's Macs. Made is whether the catalogue has a board
 // with the Chip, so that a slot with no Mac says "No Mac yet"; Wide is a
 // row's only slot.
 type macsSlot struct {
-	Chip       string
-	Made, Wide bool
-	Macs       []macRow
+	Chip string   `json:"chip"`
+	Made bool     `json:"made"`
+	Wide bool     `json:"wide"`
+	Macs []macRow `json:"macs"`
 }
 
 // macMenu is what a card's ⋯ menu adds to the Lease's buttons: Live for
@@ -79,43 +80,58 @@ type macsSlot struct {
 // or the Lease holder (ResetWhy is why the lab would take none now), and
 // "Cancel its job" for who may cancel its job.
 type macMenu struct {
-	Live                      bool
-	Reset                     bool
-	ResetWhy, ResetSentence   string
-	CancelJob, CancelSentence string
+	Live           bool   `json:"live"`
+	Reset          bool   `json:"reset"`
+	ResetWhy       string `json:"reset_why"`
+	ResetSentence  string `json:"reset_sentence"`
+	CancelJob      string `json:"cancel_job"`
+	CancelSentence string `json:"cancel_sentence"`
 }
 
 type macRow struct {
-	Name string
+	Name string `json:"name"`
 	// Kind is whose Mac it is in words; Volunteer its Volunteer's handle,
 	// when the lab knows it.
-	Kind, Volunteer string
+	Kind      string `json:"kind"`
+	Volunteer string `json:"volunteer"`
 	// Cable is a Lab-owned Mac as sighted, not sighted or no cable, and
 	// NoHardReset why no Hard reset can reach it now.
-	Cable, NoHardReset string
-	Configuration      string
+	Cable         string `json:"cable"`
+	NoHardReset   string `json:"no_hard_reset"`
+	Configuration string `json:"configuration"`
 	// State is the Mac's state in plain words and StateClass its colour.
-	State, StateClass string
+	State      string `json:"state"`
+	StateClass string `json:"state_class"`
 	// OldAgent is the Mac's lab-agent when it is older than the lab's,
 	// which is LabAgent.
-	OldAgent, LabAgent string
+	OldAgent string `json:"old_agent"`
+	LabAgent string `json:"lab_agent"`
 	// Holder is who holds its Lease, HolderKind their kind and Until its end.
-	Holder, HolderKind, HolderClass, Until string
+	Holder      string `json:"holder"`
+	HolderKind  string `json:"holder_kind"`
+	HolderClass string `json:"holder_class"`
+	Until       string `json:"until"`
 	// CanLease, or Mine: the viewer holds its Lease, and renews or releases.
-	CanLease, Mine bool
+	CanLease bool `json:"can_lease"`
+	Mine     bool `json:"mine"`
 	// Why is why the Mac takes no Lease; Warning what a Maintainer is told
 	// beside a Lease they may still take.
-	Why, Warning string
+	Why     string `json:"why"`
+	Warning string `json:"warning"`
 	// Board is the Mac's board, "" when the lab cannot tell, and Picture
 	// the picture its card shows.
-	Board, Picture string
-	Menu           macMenu
+	Board   string  `json:"board"`
+	Picture string  `json:"picture"`
+	Menu    macMenu `json:"menu"`
 	// Handle is the Mac's GitHub handle and its state.
-	Handle *api.MacHandle
+	Handle *api.MacHandle `json:"handle"`
 }
 
 // handsRow is a Mac that waits for a person, and why.
-type handsRow struct{ Name, Why string }
+type handsRow struct {
+	Name string `json:"name"`
+	Why  string `json:"why"`
+}
 
 func showOf(raw string) string {
 	if raw == showMine || raw == showLeased {
@@ -161,6 +177,14 @@ func (s *Server) renderMacsWith(w http.ResponseWriter, r *http.Request, show str
 		s.render(w, r, "macs", page)
 		return
 	}
+	s.macsOf(p, show, &data)
+	page.Data = data
+	s.render(w, r, "macs", page)
+}
+
+// macsOf fills in data the Macs under the filter show, all or leased, as p
+// sees them.
+func (s *Server) macsOf(p Person, show string, data *macsData) {
 	type mac struct {
 		v *dev
 		d DeviceView
@@ -201,8 +225,6 @@ func (s *Server) renderMacsWith(w http.ResponseWriter, r *http.Request, show str
 		data.Empty = map[string]string{showAll: "No Mac is enrolled.", showLeased: "You hold no Lease."}[show]
 	}
 	data.Rows, data.Pictures = s.macsByChip(data.Macs, show == showAll)
-	page.Data = data
-	s.render(w, r, "macs", page)
 }
 
 func (s *Server) macRow(v *dev, d DeviceView, p Person, mine bool) macRow {
@@ -472,4 +494,41 @@ func (s *Server) pMacsRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.backToMacs(w, r, s.releaseLease(v, p, "", false, ""))
+}
+
+// macsShown is Macs by Chip: the Macs under a filter, all or the ones the
+// viewer leases, grouped by Chip, and those waiting for a person. Empty is
+// said in place of the Macs when there is none.
+type macsShown struct {
+	Rows       []macsRow  `json:"rows"`
+	NeedsHands []handsRow `json:"needs_hands"`
+	Empty      string     `json:"empty"`
+}
+
+func (s *Server) hMacs(w http.ResponseWriter, r *http.Request) {
+	if !s.personAsks(w, r) {
+		return
+	}
+	show := showOf(r.URL.Query().Get("show"))
+	if show == showMine {
+		httpErr(w, http.StatusBadRequest, "The Macs one lends are GET /api/my-macs.")
+		return
+	}
+	var data macsData
+	s.macsOf(leaser(r), show, &data)
+	out := macsShown{Rows: data.Rows, NeedsHands: data.NeedsHands, Empty: data.Empty}
+	if out.Rows == nil {
+		out.Rows = []macsRow{}
+	}
+	if out.NeedsHands == nil {
+		out.NeedsHands = []handsRow{}
+	}
+	for i := range out.Rows {
+		for j := range out.Rows[i].Slots {
+			if out.Rows[i].Slots[j].Macs == nil {
+				out.Rows[i].Slots[j].Macs = []macRow{}
+			}
+		}
+	}
+	writeJSON(w, out)
 }
