@@ -3,8 +3,8 @@
 // browser is the machine's Chrome, driven headless with a profile of its own.
 //
 // The web is served on a loopback port and named http://lab.localhost:PORT
-// (LAB_WEB_URL), which the browser sends to that port; docs.localhost is
-// another host on the same port.
+// (LAB_WEB_URL), which the browser sends to that port; the Docs address's
+// name is sent to the same port.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
@@ -18,6 +18,7 @@ import { callLabd } from "../lib/labd/client";
 import { forgetKey, mintPass } from "../lib/labd/pass";
 import { signIn as signInToLabd } from "../lib/labd/sessions";
 import type { Viewer } from "../lib/labd/viewer";
+import { docsHost } from "../lib/docs/address";
 import { admin, ask, type Labd, startLabd } from "./labd";
 
 const repo = join(import.meta.dirname, "..", "..");
@@ -74,7 +75,11 @@ async function chrome(): Promise<Browser | undefined> {
     return await chromium.launch({
       channel: "chrome",
       headless: true,
-      args: ["--host-resolver-rules=MAP lab.localhost 127.0.0.1, MAP docs.localhost 127.0.0.1"],
+      // The Docs address is the real one's name, sent to this machine.
+      args: [
+        `--host-resolver-rules=MAP lab.localhost 127.0.0.1, MAP ${docsHost} 127.0.0.1`,
+        "--disable-features=HttpsUpgrades",
+      ],
     });
   } catch {
     return undefined;
@@ -110,7 +115,7 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       store = join(dir, "data", "auth.db");
       const port = await freePort();
       lab = `http://lab.localhost:${port}`;
-      docs = `http://docs.localhost:${port}`;
+      docs = `http://${docsHost}:${port}`;
       web = serve(port, {
         LAB_WEB_URL: lab,
         LAB_WEB_SIGN_IN: "on",
@@ -155,10 +160,11 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       return context.newPage();
     }
 
-    // Signs in as one of the stand-in's people, from the sign-in page asked
-    // to return to back.
-    async function signIn(page: Page, who: { handle: string }, back = "/status") {
-      await page.goto(at(`/sign-in?return=${encodeURIComponent(back)}`));
+    // Signs in as one of the stand-in's people, from the header's link on
+    // the page back.
+    async function signIn(page: Page, who: { handle: string }, back = "/status?from=header") {
+      await page.goto(at(back));
+      await page.locator("header").getByRole("link", { name: "Sign in", exact: true }).click();
       await page.getByRole("button", { name: "Sign in with GitHub" }).click();
       await page.getByRole("link", { name: `Sign in as @${who.handle}` }).click();
       await page.waitForLoadState("load");
@@ -203,8 +209,9 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
     test("a first sign-in returns to the page it came from, with no role; signing out ends the session", async (t) => {
       if (!browser) t.skip();
       const page = await newBrowser();
-      await signIn(page, grace, "/status");
-      expect(new URL(page.url()).pathname).toBe(`${base}/status`);
+      await signIn(page, grace);
+      const back = new URL(page.url());
+      expect(`${back.pathname}${back.search}`).toBe(`${base}/status?from=header`);
       expect(await header(page)).toMatch(/@grace · Signed in, no role/);
 
       const cookies = await page.context().cookies();
@@ -249,6 +256,8 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
 
     test("a session token copied from the store, sent as the cookie, signs nobody in", async (t) => {
       if (!browser) t.skip();
+      const mine = await newBrowser();
+      await signIn(mine, grace);
       const [session] = sessionsOf(grace.account);
       const fromStore = String(session.token);
       for (const value of [fromStore, signed(fromStore, secret)]) {
@@ -264,11 +273,18 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       if (!browser) t.skip();
       const page = await newBrowser();
       await signIn(page, grace);
-      const sent: string[] = [];
-      page.on("request", (r) => void sent.push(r.headers().cookie ?? ""));
-      await page.goto(docs);
-      expect(sent.length).toBeGreaterThan(0);
-      for (const cookie of sent) expect(cookie).not.toContain("session_token");
+      const sent = async (url: string) => {
+        const answer = await page.goto(url);
+        return { cookie: (await answer!.request().allHeaders()).cookie ?? "", answer: answer! };
+      };
+      // The Lab address's page is sent it.
+      expect((await sent(at("/status"))).cookie).toMatch(/lab\.session_token=/);
+      const { cookie, answer } = await sent(docs);
+      // The web answered as the Docs address: the docs pages, at its root.
+      expect(answer.status()).toBe(200);
+      expect(await page.title()).toMatch(/docs/i);
+      expect(cookie).not.toContain("session_token");
+      expect(await answer.headerValue("set-cookie")).toBeNull();
     });
 
     test("a return address on another host is refused", async (t) => {

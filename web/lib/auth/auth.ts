@@ -106,7 +106,11 @@ export async function migrate(db: DatabaseSync, secret: string) {
 export async function startAuth(path: string, secret: string): Promise<Auth> {
   const db = openStore(path);
   await migrate(db, secret);
-  return make(db, secret);
+  const made = make(db, secret);
+  // Better Auth sets itself up in the background: a failure there is this
+  // start's failure, not a later request's.
+  await made.$context;
+  return made;
 }
 
 // The web's one instance, made the first time it is asked for, and kept

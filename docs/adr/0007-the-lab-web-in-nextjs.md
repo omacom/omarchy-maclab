@@ -40,7 +40,7 @@ We decided:
 - The parity test against Rails (`page_parity_test.go`), `scripts/parity-gate` and `site/` go with the Rails retirement that comes first.
 - The web is a second process to watch: the dead-man switch, `scripts/mini/check` and the post-Deploy smoke test cover it. When it is down, labd's API, Macs and `lab` keep working.
 - Whoever controls the web can sign a Web pass for anyone, Admin included. The web runs as its own user with its key readable only by it, nothing calls into it, and labd logs the session behind every act.
-- Better Auth keeps a session's token in its store unhashed, where labd kept only a hash. The cookie carries the token signed with a secret the store does not hold, so a row copied from the store signs nobody in, and the bearer plugin stays off. The store is not backed up: it holds nothing a sign-in does not make again.
+- Better Auth would keep a session's token in its store unhashed; the web puts a hashing of the token in front of its store (a plugin over Better Auth's adapter), so the store keeps only a SHA-256 of each token, as labd did. The cookie carries the token signed with a secret the store does not hold besides, so a row copied from the store signs nobody in, and the bearer plugin stays off. The store is not backed up: it holds nothing a sign-in does not make again.
 - `lab sign-in <mac>`'s browser step becomes an approval by a signed-in person, where it was a GitHub round trip of labd's own that made no session.
 - A write from a browser is checked by origin in the web; labd's CSRF token goes with its browser session.
 - Who a person is lives in the web's `auth.db`, what they may do in `labd.db`, joined by the GitHub id.

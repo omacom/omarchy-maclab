@@ -97,6 +97,11 @@ describe("the store", () => {
     expect((await asked(auth, made.cookie))?.user.id).toBe(ada.id);
   });
 
+  test("keeps Better Auth's check of its schema, the hashing of tokens put in front of it", async () => {
+    const ctx = await (await startAuth(file, secret)).$context;
+    expect(ctx.explicitSchemaCheck).toBeTypeOf("function");
+  });
+
   test("its file deleted, the web starts with an empty one", async () => {
     const first = await startAuth(file, secret);
     await person(first, 1001, "ada");

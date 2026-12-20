@@ -26,7 +26,8 @@ test("asks labd for cuts when sign-in starts, and every half minute after", asyn
   vi.useFakeTimers();
   const { startSignIn, cutsEvery } = await import("./start");
   expect(cutsEvery).toBe(30_000);
-  await startSignIn();
+  startSignIn();
+  await vi.advanceTimersByTimeAsync(0);
   expect(polled.n).toBe(1);
   await vi.advanceTimersByTimeAsync(29_000);
   expect(polled.n).toBe(1);
@@ -35,7 +36,7 @@ test("asks labd for cuts when sign-in starts, and every half minute after", asyn
   await vi.advanceTimersByTimeAsync(60_000);
   expect(polled.n).toBe(4);
   // Started again, it polls no more often.
-  await startSignIn();
+  startSignIn();
   await vi.advanceTimersByTimeAsync(30_000);
   expect(polled.n).toBe(5);
 });
@@ -48,7 +49,7 @@ test("a sign-in that cannot start yet is tried again at the next poll, and the c
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
   started.fails = 2;
   const before = polled.n;
-  await startSignIn();
+  startSignIn();
   await vi.advanceTimersByTimeAsync(30_000);
   expect(polled.n).toBe(before);
   // Said once, not at every poll.

@@ -123,17 +123,19 @@ function hashing<A extends DBTransactionAdapter>(adapter: A): A {
 }
 
 // The plugin that puts hashing in front of the store, for every call Better
-// Auth makes, in a transaction too.
+// Auth makes, in a transaction too. The adapter is changed in place, not
+// replaced: Better Auth keys its check of the store's schema by the
+// adapter's identity.
 export function hashedTokens(): BetterAuthPlugin {
   return {
     id: "lab-hashed-session-tokens",
     init(ctx) {
       const adapter = ctx.adapter;
-      const outer: DBAdapter = {
-        ...hashing(adapter),
-        transaction: (callback) => adapter.transaction((trx) => callback(hashing(trx))),
-      };
-      return { context: { adapter: outer } };
+      const original: DBAdapter = { ...adapter };
+      Object.assign(adapter, hashing(original), {
+        transaction: (callback: (trx: DBTransactionAdapter) => Promise<unknown>) =>
+          original.transaction((trx) => callback(hashing(trx))),
+      });
     },
   };
 }

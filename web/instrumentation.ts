@@ -7,5 +7,5 @@ export async function register() {
   const { signInOn } = await import("@/lib/auth/settings");
   if (!signInOn()) return;
   const { startSignIn } = await import("@/lib/auth/start");
-  await startSignIn();
+  startSignIn();
 }

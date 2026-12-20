@@ -39,9 +39,11 @@ async function poll() {
   }
 }
 
-export async function startSignIn() {
+// Starts the polls, the first at once. The web serves its pages without
+// waiting for it: labd may be slow to answer.
+export function startSignIn() {
   if (slot.labWebCutPoll) return;
   slot.labWebCutPoll = setInterval(poll, cutsEvery);
   slot.labWebCutPoll.unref();
-  await poll();
+  void poll();
 }
