@@ -14,6 +14,9 @@ import (
 var labdWallWaits = map[string]int{
 	"gc.go":      1, // hourly artifact GC: no test waits for it
 	"leaving.go": 1, // a request's 20 ms poll on another one's leaving, bounded in wall time
+	// a web sign-in answered once its cut's millisecond is past: at most
+	// 2 ms, against the wall clock the web's store and cuts keep
+	"websessions.go": 1,
 }
 
 var wallWait = regexp.MustCompile(`\btime\.(Sleep|After|AfterFunc|NewTimer|NewTicker|Tick)\(`)
