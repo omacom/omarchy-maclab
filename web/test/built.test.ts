@@ -356,6 +356,13 @@ describe("a build made to be served under /next", { timeout: minute }, () => {
   });
 });
 
+// The Lab address's pages a signed-out viewer may open (Status asks labd, and
+// with no labd here shows the Dark page), and those that show labd's answers
+// from fixtures until they call labd: built without LAB_WEB_FIXTURES=1 they
+// are not found.
+const labPages = ["/", "/status"];
+const fixturePages = ["/terms", "/sign-in/mac/signed-out", "/sign-in/mac/maintainer", "/sign-in/mac/0123456789abcdef"];
+
 describe("the web, built and served on a Unix socket", { timeout: minute }, () => {
   let dir: string;
   let socket: string;
@@ -368,7 +375,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     socket = join(dir, "web.sock");
     server = serve("--socket", socket);
     await server.listening;
-    page = await get(socket, "/");
+    page = await get(socket, "/theme");
   }, 10 * minute);
 
   afterAll(async () => {
@@ -522,7 +529,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     expect(policyOf(page)).not.toMatch(/unsafe/);
     expect(policyOf(page)).toMatch(/(^|;)\s*default-src 'none'(;|$)/);
 
-    const again = await get(socket, "/");
+    const again = await get(socket, "/theme");
     expectEveryScriptToCarryTheNonce(again);
     expect(nonceOf(again)).not.toBe(nonceOf(page));
   });
@@ -625,11 +632,71 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     expect(built.text).toContain("Not found");
   });
 
+  test("draws its not-found page on the server for every page that is not found", async () => {
+    // A notFound() thrown while a page renders would leave an empty document
+    // for scripts to fill in (lib/not-found.ts): what a reader sees without
+    // them is the designed page, under the policy and in the app's language.
+    for (const path of [...fixturePages, "/me", "/lend", "/results", "/no-such-page", "/_global-error", "/docs/no-such", "/docs/kernels/nope"]) {
+      const answer = await get(socket, path);
+      expect(answer.status, path).toBe(404);
+      expectEveryScriptToCarryTheNonce(answer);
+      expect(answer.text, path).not.toContain("__next_error__");
+      const shown = new JSDOM(answer.text.replace(/<script\b[^]*?<\/script>/g, "")).window.document;
+      expect(shown.documentElement.lang, path).toBe("en");
+      const words = path.startsWith("/docs/") ? "The docs have no page at this address." : "The lab has no page at this address.";
+      expect(shown.querySelector("h1")?.textContent, path).toBe("Not found");
+      expect(shown.body.textContent, path).toContain(words);
+    }
+  });
+
   test("sets no cookie for a signed-out viewer", async () => {
     const { all } = await fetched(socket, page);
-    for (const path of ["/", "/no-such-page", ...all]) {
+    for (const path of [...labPages, ...fixturePages, "/theme", "/no-such-page", ...all]) {
       const answer = await get(socket, path);
       expect(answer.headers["set-cookie"], path).toBeUndefined();
+    }
+  });
+
+  test("serves the Lab address's pages to a signed-out viewer, each with the terms in its footer", async () => {
+    for (const path of [...labPages, ...fixturePages, "/no-such-page"]) {
+      const answer = await get(socket, path);
+      expect(answer.status, path).toBe(labPages.includes(path) ? 200 : 404);
+      expectEveryScriptToCarryTheNonce(answer);
+      const { document } = new JSDOM(answer.text).window;
+      if (path === "/status") expect(document.body.textContent).toContain("Omarchy Mac Lab cannot be reached right now");
+      const terms = [...document.querySelectorAll("footer a")].find((a) => a.textContent === "Terms");
+      expect(terms?.getAttribute("href"), path).toBe("/terms");
+    }
+  });
+
+  test("reads no fixture and carries none: a page that would show one is not found", async () => {
+    // What only the fixtures say: a Status part, a lab sign-in's refusal, the terms' digest.
+    const told = ["release v1.4.2", "needs their own Lease on m2-max", "95acc62011fc090b81380fb1fc68c514b888ac3558e97b37d652f5b1481c71b7"];
+    const files = readdirSync(join(web, ".next"), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name));
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const text = readFileSync(file, "latin1");
+      for (const word of told) expect(text.includes(word), `${file} holds "${word}"`).toBe(false);
+    }
+    for (const path of fixturePages) {
+      const answer = await get(socket, path);
+      expect(answer.status, path).toBe(404);
+      expectEveryScriptToCarryTheNonce(answer);
+      for (const word of told) expect(answer.text, path).not.toContain(word);
+    }
+  });
+
+  test("passes axe on the Lab address's pages", async () => {
+    for (const path of [...labPages, ...fixturePages, "/no-such-page"]) {
+      const { window } = new JSDOM((await get(socket, path)).text, { runScripts: "outside-only", pretendToBeVisual: true });
+      window.eval(axe.source);
+      const result = await (window as unknown as { axe: typeof axe }).axe.run(window.document, {
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] },
+      });
+      const violations = result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" | ")}`);
+      expect(violations, path).toEqual([]);
     }
   });
 
@@ -1074,6 +1141,10 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
         const answer = await page(path);
         expect(answer.status, path).toBe(404);
         expectEveryScriptToCarryTheNonce(answer);
+        // Drawn on the server: the Docs address's own not-found page.
+        const shown = answer.text.replace(/<script\b[^]*?<\/script>/g, "");
+        expect(shown, path).toContain("The docs have no page at this address.");
+        expect(shown, path).toContain("Omarchy Mac Docs");
       }
       expect((await page("/kernels")).headers.location).toBe("/kernels/available-builds");
     });

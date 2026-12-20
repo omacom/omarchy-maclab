@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	osuser "os/user"
@@ -306,6 +307,11 @@ func (u *uninstaller) stayInLab(cfg *Config) {
 	resp, err := u.leave(cfg, api.LeaveRequest{Reason: "lab-agent uninstall stopped before it stopped the agent", Undo: true})
 	if err == nil && !resp.Back {
 		err = errors.New("this labd can't take a leave back")
+	}
+	var refused *statusError
+	if errors.As(err, &refused) && refused.Code == http.StatusConflict {
+		u.say("labd at %s keeps %s out of the lab (%v)", cfg.Server, cfg.Name, err)
+		return
 	}
 	if err != nil {
 		u.say("labd at %s may still list %s as left, refusing its jobs (%v): on the controller, run `lab reset %s`", cfg.Server, cfg.Name, err, cfg.Name)

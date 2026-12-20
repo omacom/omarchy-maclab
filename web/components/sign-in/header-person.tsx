@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { SignInLink } from "@/components/sign-in/sign-in-link";
+import { HeaderSignInLink } from "@/components/sign-in/header-sign-in-link";
 import type { SignedIn } from "@/lib/auth/who";
 import { withBase } from "@/lib/base-path";
 
@@ -25,7 +25,7 @@ export function HeaderPerson({ first }: { first: SignedIn }) {
     return () => asked.abort();
   }, [path]);
 
-  if (!person) return <SignInLink />;
+  if (!person) return <HeaderSignInLink />;
   return (
     <>
       {person.handle && (

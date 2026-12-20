@@ -1,35 +1,11 @@
-"use client";
-
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { buttonVariants } from "@/components/ui/button";
 
-const className = "text-link hover:text-link-hover";
-
-// The header's Sign in link, coming back to the page the browser is on now:
-// the header is in a layout, which stays as the browser moves between pages.
-function Here() {
-  const path = usePathname();
-  const query = useSearchParams().toString();
-  const page = query ? `${path}?${query}` : path;
-  const href = page.startsWith("/sign-in") ? "/sign-in" : `/sign-in?return=${encodeURIComponent(page)}`;
+// The web's sign-in page (ticket 144), coming back to this address after.
+export function SignInLink({ back, children }: { back: string; children: string }) {
   return (
-    <Link href={href} className={className}>
-      Sign in
+    <Link href={`/sign-in?return=${encodeURIComponent(back)}`} className={buttonVariants()}>
+      {children}
     </Link>
-  );
-}
-
-export function SignInLink() {
-  return (
-    <Suspense
-      fallback={
-        <Link href="/sign-in" className={className}>
-          Sign in
-        </Link>
-      }
-    >
-      <Here />
-    </Suspense>
   );
 }

@@ -1,0 +1,15 @@
+{
+  "read": {
+    "status": 200,
+    "body": {
+      "mac": "m2-max",
+      "account": "ravi",
+      "expires": "2026-12-20T08:14:00Z"
+    }
+  },
+  "approve": {
+    "status": 403,
+    "body": "This GitHub account is blocked from Omarchy Mac Lab.\n",
+    "refused": "blocked"
+  }
+}
