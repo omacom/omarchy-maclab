@@ -1,0 +1,34 @@
+<h1>Lab boots come back by themselves</h1>
+<p>A Lab boot gets the Mac back to its Known-good kernel without help, on every Mac, with three exceptions: a Candidate boot that changes the boot loader (see <a href="where-a-kernel-comes-from.html">Where a kernel comes from</a>); a Mac stopped at a U-Boot prompt or the Limine menu, which U-Boot keeps feeding the watchdog through, so nothing resets it; and a hang in m1n1 itself, which no watchdog covers. Those need the lab's recovery: a Hard reset for a Lab-owned Mac the lab has a Sighting of, while its Out-of-band controller is healthy, and otherwise, or where that does not bring it back, a person at the Mac (Needs hands). The one-shot is spent by the time anything below fires, so each restart lands on the Mac's own entry.</p>
+
+<h2>What brings a Lab boot back</h2>
+<dl>
+  <dt>A panic</dt>
+  <dd><code>panic=10</code> on the test boot's command line restarts the Mac 10 seconds after a panic, even one before the sysctl applies.</dd>
+  <dt>An early hang</dt>
+  <dd>U-Boot leaves the Mac's hardware watchdog running into Linux, and <code>apple_wdt</code> takes it over. With <code>watchdog.open_timeout=N</code> the kernel stops feeding it unless something opens it within N seconds, so a boot that hangs before then is reset within about 30 seconds more. N is half the job's boot timeout, and at least 120. A test kernel must be built with <code>apple_wdt</code>, or the watchdog resets it about 60 seconds into every boot; the job flags one without it.</dd>
+  <dt>A later hang</dt>
+  <dd>On a test boot <code>lab-agent</code> holds the watchdog and feeds it only while systemd answers it; during a test, only while the test runs within its own time limit and a short margin; and outside tests, only while labd has been in touch in the last 10 minutes. A Mac waiting at a U-Boot prompt or the Limine menu is never reset by the watchdog, however long it waits: U-Boot feeds it while it or Limine waits.</dd>
+  <dt>No contact, or the job's end</dt>
+  <dd>Before every Lab boot, <code>lab-agent</code> writes two deadlines: <strong>no contact</strong> (twice the job's boot timeout, at most 9 minutes) and a <strong>hard ceiling</strong> (the job's end). <code>maclab-lab-boot-deadlines.service</code>, an early unit with no network, restarts a Lab boot when either passes, and on a Volunteer's Mac as soon as its Availability window closes. A boot that came back only through its deadline fails as <code>lost_contact</code>.</dd>
+</dl>
+
+<h2>Recovery tiers</h2>
+<table>
+  <thead>
+    <tr><th scope="col">Tier</th><th scope="col">The Mac has</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>0</td><td>the panic restart, the one-shot fallback and the Lab boot deadlines</td></tr>
+    <tr><td>1</td><td>also the hardware watchdog (<code>apple_wdt</code>, held by <code>lab-agent</code> on a test boot)</td></tr>
+    <tr><td>2</td><td>also a Hard reset: a Lab-owned Mac the lab has a Sighting of, while the Out-of-band controller is healthy</td></tr>
+  </tbody>
+</table>
+<p>When all of that fails, labd climbs <a href="../hardware/power-ladder.html">the power ladder</a>.</p>
+
+<h2>What a lost boot leaves</h2>
+<p>After any recovery, <code>lab-agent</code> uploads the lost boot's journal, and any pstore records, as <code>prevboot/</code> in the job. What a crashed boot leaves is incomplete: these Macs have no pstore backend, so the panic message itself reaches only a serial console, which the lab does not read. Writes made in the last seconds before a panic can be lost, and journald syncs to disk every 5 minutes by default, so the journal may end well before the crash. labd's job events, which name each test as it starts, show where a boot crashed.</p>
+
+<lab-callout kind="note"><p>A test can set <code>require_watchdog: true</code> to refuse to run until <code>lab-agent</code> has opened the watchdog on that boot.</p></lab-callout>
+
+<p>To check all this on a real Mac, see <a href="../hardware/hardware-validation.html">Hardware validation</a>.</p>
