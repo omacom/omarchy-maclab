@@ -10,6 +10,10 @@
 //	        a fraction allowed), method and path of the one request it is
 //	        for (path as the request target is sent: with its query)
 //
+// The web's own pass, for its own calls to labd (telling it of a sign-in or
+// of a session that ended, asking for cuts), names no person: its type is
+// OwnType, its sub is "web", and it has no sid or auth_time.
+//
 // Nothing else is read: no other algorithm or type, no member that is not
 // listed (crit included), no member twice, no padding or other alphabet of
 // base64. labd's public half of the key is PEM ("PUBLIC KEY", SPKI), the
@@ -28,6 +32,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,9 +42,13 @@ const (
 	// Header is the request header a pass travels in.
 	Header = "X-Lab-Web-Pass"
 	// Type is the pass's own JOSE type.
-	Type     = "lab-web-pass+jwt"
-	Issuer   = "web"
-	Audience = "labd"
+	Type = "lab-web-pass+jwt"
+	// OwnType is the JOSE type of the web's own pass, and OwnSubject its
+	// sub.
+	OwnType    = "lab-web-own-pass+jwt"
+	OwnSubject = "web"
+	Issuer     = "web"
+	Audience   = "labd"
 	// MaxLife is the longest a pass is good for, and how long after it was
 	// made labd still takes it.
 	MaxLife = 60 * time.Second
@@ -55,8 +64,10 @@ const (
 	MaxID = 128
 )
 
-// Pass is what a good pass says.
+// Pass is what a good pass says. The web's own pass names no person: it has
+// Own set, and no Account, Session or SessionBegan.
 type Pass struct {
+	Own          bool
 	ID           string // jti
 	Account      int64  // sub: the person's GitHub account id
 	Session      string // sid: the web's session
@@ -89,8 +100,26 @@ func claimsJSON(p Pass) []byte {
 	return b
 }
 
-// Mint is p signed with key, as the web makes it.
+func ownClaimsJSON(p Pass) []byte {
+	b, _ := json.Marshal(struct {
+		Iss    string      `json:"iss"`
+		Aud    string      `json:"aud"`
+		Sub    string      `json:"sub"`
+		Jti    string      `json:"jti"`
+		Iat    json.Number `json:"iat"`
+		Exp    json.Number `json:"exp"`
+		Method string      `json:"method"`
+		Path   string      `json:"path"`
+	}{Issuer, Audience, OwnSubject, p.ID, numericDate(p.Made), numericDate(p.Expires), p.Method, p.Path})
+	return b
+}
+
+// Mint is p signed with key, as the web makes it: the web's own pass when p
+// is Own.
 func Mint(key ed25519.PrivateKey, p Pass) string {
+	if p.Own {
+		return Sign(key, []byte(`{"alg":"EdDSA","typ":"`+OwnType+`"}`), ownClaimsJSON(p))
+	}
 	return Sign(key, []byte(`{"alg":"EdDSA","typ":"`+Type+`"}`), claimsJSON(p))
 }
 
@@ -121,9 +150,10 @@ func Parse(token string, keys []ed25519.PublicKey) (Pass, error) {
 	if err != nil {
 		return p, fmt.Errorf("its header: %w", err)
 	}
-	if hdr["alg"] != "EdDSA" || hdr["typ"] != Type {
-		return p, fmt.Errorf("alg %q and typ %q: only EdDSA and %s", hdr["alg"], hdr["typ"], Type)
+	if hdr["alg"] != "EdDSA" || (hdr["typ"] != Type && hdr["typ"] != OwnType) {
+		return p, fmt.Errorf("alg %q and typ %q: only EdDSA and %s or %s", hdr["alg"], hdr["typ"], Type, OwnType)
 	}
+	p.Own = hdr["typ"] == OwnType
 	sig, err := b64.DecodeString(parts[2])
 	if err != nil || len(sig) != ed25519.SignatureSize {
 		return p, errors.New("its signature is not one")
@@ -145,23 +175,38 @@ func Parse(token string, keys []ed25519.PublicKey) (Pass, error) {
 	if err != nil {
 		return p, errors.New("its claims are not base64url")
 	}
-	c, err := members(cb, "iss", "aud", "sub", "sid", "auth_time", "jti", "iat", "exp", "method", "path")
+	texts, times := []string{"iss", "aud", "sub", "sid", "jti", "method", "path"}, map[string]*time.Time{"iat": &p.Made, "exp": &p.Expires, "auth_time": &p.SessionBegan}
+	if p.Own {
+		texts = []string{"iss", "aud", "sub", "jti", "method", "path"}
+		delete(times, "auth_time")
+	}
+	names := append(slices.Clone(texts), "iat", "exp")
+	if !p.Own {
+		names = append(names, "auth_time")
+	}
+	c, err := members(cb, names...)
 	if err != nil {
 		return p, fmt.Errorf("its claims: %w", err)
 	}
 	if c["iss"] != Issuer || c["aud"] != Audience {
 		return p, fmt.Errorf("iss %q, aud %q", c["iss"], c["aud"])
 	}
-	for _, name := range []string{"iss", "aud", "sub", "sid", "jti", "method", "path"} {
+	for _, name := range texts {
 		if _, ok := c[name].(string); !ok || c[name] == "" {
 			return p, fmt.Errorf("%s is no string, or empty", name)
 		}
 	}
 	sub := c["sub"].(string)
-	if p.Account, err = strconv.ParseInt(sub, 10, 64); err != nil || p.Account <= 0 || strconv.FormatInt(p.Account, 10) != sub {
-		return p, fmt.Errorf("sub %q is no GitHub account id", sub)
+	switch {
+	case p.Own && sub != OwnSubject:
+		return p, fmt.Errorf("sub %q in the web's own pass", sub)
+	case p.Own:
+	default:
+		if p.Account, err = strconv.ParseInt(sub, 10, 64); err != nil || p.Account <= 0 || strconv.FormatInt(p.Account, 10) != sub {
+			return p, fmt.Errorf("sub %q is no GitHub account id", sub)
+		}
 	}
-	for name, at := range map[string]*time.Time{"iat": &p.Made, "exp": &p.Expires, "auth_time": &p.SessionBegan} {
+	for name, at := range times {
 		n, ok := c[name].(json.Number)
 		if !ok {
 			return p, fmt.Errorf("%s is no number", name)
@@ -172,7 +217,10 @@ func Parse(token string, keys []ed25519.PublicKey) (Pass, error) {
 		}
 		*at = time.Unix(0, int64(f*1e9))
 	}
-	p.ID, p.Session, p.Method, p.Path = c["jti"].(string), c["sid"].(string), c["method"].(string), c["path"].(string)
+	p.ID, p.Method, p.Path = c["jti"].(string), c["method"].(string), c["path"].(string)
+	if !p.Own {
+		p.Session = c["sid"].(string)
+	}
 	if len(p.ID) > MaxID || len(p.Session) > MaxID {
 		return p, fmt.Errorf("jti or sid is longer than %d bytes", MaxID)
 	}

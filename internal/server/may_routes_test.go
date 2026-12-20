@@ -114,6 +114,8 @@ var noActOnAMac = map[string]string{
 		POST /api/people/{id}/forget, POST /api/people/{id}/cap, POST /api/people/{id}/request/approve, POST /api/people/{id}/request/decline,
 		POST /api/people/{id}/macs/{signin}/sign-out, POST /api/people/{account}/tokens/{token}/revoke, POST /api/people/{account}/end-all-access,
 		GET /api/status, GET /api/reports, GET /api/reports/{id}, POST /api/reports/{id}/hide, POST /api/reports/{id}/show, POST /api/reports/{id}/delete`,
+	"the lab's web asks for itself, with its own pass, of no Mac": `
+		POST /api/web/sign-in, POST /api/web/sessions/ended, GET /api/web/cuts, DELETE /api/web/cuts/{id}`,
 }
 
 // noActHolds is what a reason of noActOnAMac asks of each route listed
@@ -139,6 +141,7 @@ var noActHolds = map[string]func(pattern string, reach any, gone bool) bool{
 	},
 	"the serial console":   func(_ string, reach any, gone bool) bool { return gone && reach == team },
 	"it asks nothing of a": func(pattern string, _ any, _ bool) bool { return !namesAMac(pattern) },
+	"the lab's web asks":   func(pattern string, reach any, _ bool) bool { return reach == webItself && !namesAMac(pattern) },
 }
 
 // readsOfAMac are the routes that name a Mac and only read what Scope shows
