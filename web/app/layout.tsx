@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
-import Link from "next/link";
 import { connection } from "next/server";
 import "./globals.css";
 
@@ -29,14 +28,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     // Dark only. `dark` and `data-lab` are on the root so that a menu or a
     // dialog drawn outside the page shares the theme.
     <html lang="en" className={`dark ${geist.variable} ${geistMono.variable}`} data-lab="">
-      <body>
-        <header className="flex h-(--shell-height) items-center border-b px-(--shell-gutter)">
-          <Link href="/" className="text-panel font-medium tracking-heading">
-            Omarchy Mac Lab
-          </Link>
-        </header>
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   );
 }
