@@ -1,0 +1,45 @@
+<h1>Test a Mac with lab test</h1>
+<p><code>lab test</code> is the lab test suite: run on an Apple Silicon Mac under Omarchy, it checks the Mac's hardware, shows you the exact report and uploads it only if you say so. It needs no Lab login and no Lease, and the Mac need not be in the lab.</p>
+
+<h2>Procedure</h2>
+<ol>
+  <li>On the Mac, install <code>lab</code>. The line takes the latest Lab release's <code>lab</code> for the machine (while the lab is in Preview, the Release candidate the lab server runs), checks its signature and puts it in <code>.local/bin</code> in your home folder, with no root. Run it again to update.
+    <lab-code prompt="$">curl -fsSL https://lab.omarchy-mac.org/install/lab | bash</lab-code></li>
+  <li>Run the suite. It first asks you to accept what it does, and runs nothing until you do; then answer what it asks of you as it goes:
+    <lab-code prompt="$">lab test</lab-code></li>
+  <li>Read the report it shows: it is exactly what would be uploaded. It asks before uploading, and uploads only when you say so. If the report could not be signed, it says why; the lab accepts only signed reports.</li>
+</ol>
+<p>While the lab is in Preview it takes no upload yet, and says so: until it opens, omarchy-m-testing.org is the live site.</p>
+<p>The install line can also lend the Mac to the lab. On an Omarchy Mac not yet in the lab it offers a choice: lend the Mac (the default, for Test machines only), test it (it runs <code>lab test</code> for you), lend and test it, or exit. To only test, choose 2.</p>
+<p>The suite needs <code>python3</code> and <code>ssh-keygen</code>, both on a stock Omarchy install. On macOS, or with a <code>lab</code> built for another machine, <code>lab test</code> says where it runs and does nothing.</p>
+
+<h2>Options</h2>
+<p><code>lab test --help</code> lists them all. The ones people use most:</p>
+<dl>
+  <dt><code>--dry-run</code></dt><dd>Run and write the report, but never upload it.</dd>
+  <dt><code>--unattended</code></dt><dd>Nobody is at the Mac during the checks: run the automatic ones only and skip the disruptive sections. The on-screen video check still takes an active, unlocked screen for a few seconds (<code>--skip video</code> leaves it out). It still asks you to accept at the start, and before uploading unless it is a dry run. The lab's jobs run it with <code>--dry-run</code> this way.</dd>
+  <dt><code>--skip SECTION</code></dt><dd>Leave a section out; repeat it, or separate sections with commas.</dd>
+  <dt><code>--output FILE</code></dt><dd>Where to write the report.</dd>
+  <dt><code>--upload REPORT</code></dt><dd>Send a report an earlier run saved, as it is; runs no checks.</dd>
+  <dt><code>--explain REPORT</code></dt><dd>Explain a saved report's results against the feature catalogue; runs no checks.</dd>
+</dl>
+
+<h2>Verified runs and Community runs</h2>
+<p>A published report is a Verified run when its Mac was signed in as a member of the Omarchy M team when it was uploaded; any other published report is a Community run. Sign a Mac in one of two ways:</p>
+<ul>
+  <li>A Mac in the lab, from your own computer: <code>lab sign-in &lt;mac&gt;</code> opens GitHub in your browser, and the Mac's <code>lab-agent</code> signs the lab's challenge with its Machine key. Nothing is typed at the Mac. See <a href="the-lab-command.html#signing-a-mac-in">The lab command</a>.</li>
+  <li>Any Mac, at the Mac, with GitHub's device flow:
+    <lab-code prompt="$">lab test --sign-in</lab-code>
+    <code>--status</code> says who the Mac is signed in as, and <code>--sign-out</code> signs it out.</li>
+</ul>
+
+<h2>The Machine key</h2>
+<p>Every report the lab accepts is signed with the Mac's Machine key. A Mac that has the key the old <code>omarchy-m-test</code> made (<code>.local/state/omarchy-m-test/machine-key</code> in your home folder) keeps signing with it where it is; any other Mac gets <code>.local/state/lab/machine-key</code> there. A Mac that is reinstalled gets a new key, so sign it in again.</p>
+
+<h2>While the lab is Dark</h2>
+<p>A test still runs in full. The upload says "Omarchy Mac Lab cannot be reached right now." and keeps the report; send it later with <code>lab test --upload &lt;path&gt;</code>.</p>
+
+<h2>In the lab's own jobs</h2>
+<p>Where the lab has the suite turned on, every job on a Mac with a desktop user and a recent enough <code>lab-agent</code> also runs it in the desktop session (crash tests, macOS runs and Performance runs aside: a Performance run runs its benchmarks instead), about 70 checks of the boot chain, drivers, GPU, video decode, display, audio, Wi-Fi, power and CPU, and short benchmarks, in 1 to 3 minutes. In jobs it keeps its old name, <code>omarchy-m-test</code>. A baseline that passes becomes the Mac's Reference, and so does a later passing Known-good run with nothing regressed and the Known-good command line (a staged Mesa run never does); a test kernel's run is compared with it: a check that passes on the Known-good kernel and fails on the test kernel is a regression and fails the job, unless it is one of the checks of how a Lab boot is packaged, which are listed apart, or a failure the job allowed with <code>--omt-allow</code>. <a href="../releases/published-reports.html">Published reports</a> says which runs the lab publishes.</p>
+
+<lab-callout kind="note"><p><code>lab test</code> replaces <code>omarchy-m-test</code>, the same suite under its old name, over two Lab releases. Until the second, <code>omarchy-m-test</code> and its install line still work for the Macs whose <code>lab-agent</code> has not updated.</p></lab-callout>

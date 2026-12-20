@@ -4,6 +4,7 @@ import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/a
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, vi } from "vitest";
+import { refusedStyles } from "@/test/served-styles";
 
 // A router that goes nowhere, for components that ask for one.
 export const router = () =>
@@ -27,6 +28,8 @@ export async function render(page: Page, { params = {}, search = {} }: Ask = {})
 
 export function shown(tree: ReactNode) {
   const html = renderToStaticMarkup(<AppRouterContext.Provider value={router()}>{tree}</AppRouterContext.Provider>);
+  // No page is served with a style the production policy refuses.
+  expect(refusedStyles(html)).toEqual([]);
   const dom = new JSDOM(
     `<!doctype html><html lang="en"><head><title>Results</title></head><body><main>${html}</main></body></html>`,
     { runScripts: "outside-only", pretendToBeVisual: true },

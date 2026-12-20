@@ -29,6 +29,7 @@ import axe from "axe-core";
 import { JSDOM } from "jsdom";
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
 import { type Labd, startLabd } from "./labd";
+import { refusedStyles } from "./served-styles";
 
 const web = join(import.meta.dirname, "..");
 const minute = 60_000;
@@ -50,6 +51,8 @@ function environment(extra: Record<string, string> = {}) {
   delete env.LAB_WEB_FIXTURE_STATE;
   delete env.NODE_PATH;
   delete env.LAB_WEB_FIXTURES;
+  delete env.LAB_WEB_FIXTURE_VIEWER;
+  delete env.LAB_WEB_FIXTURE_STATE;
   return { ...env, ...extra } as NodeJS.ProcessEnv;
 }
 
@@ -411,6 +414,33 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     }
   });
 
+  test("serves no style its policy refuses, on the pages that draw charts and SVG marks", async () => {
+    // The same build, started as a developer starts it to see the pages with
+    // their fixtures: Recharts' style attributes, and React's hidden
+    // <svg style="display:none"> when its stream breaks inside an SVG, show
+    // only on pages with data, and only as a server streams them.
+    const own = socketDir();
+    onTestFinished(() => rmSync(own, { recursive: true, force: true }));
+    const at = join(own, "web.sock");
+    const played = forTest(run(["server.mjs", "--socket", at], { LAB_WEB_FIXTURES: "1", LAB_WEB_FIXTURE_VIEWER: "maintainer" }));
+    await played.listening;
+    for (const path of [
+      "/performance",
+      "/performance/j414c/12c-38g",
+      "/performance/j314s/10c-16g",
+      "/performance/j413/8c-10g",
+      "/fleet",
+      "/fleet?mac=m2-max",
+      "/macs/m2-max",
+      "/jobs/1047",
+    ]) {
+      const answer = await get(at, path);
+      expect(answer.status, path).toBe(200);
+      expectEveryScriptToCarryTheNonce(answer);
+      expect(refusedStyles(answer.text, nonceOf(answer)), path).toEqual([]);
+    }
+  });
+
   test("has no page that reads fixtures, and carries none of them", async () => {
     for (const path of ["/jobs", "/jobs/1047", "/performance", "/performance/j314s/10c-16g", "/fleet", "/fleet?mac=m2-max", "/macs/m2-max", "/macs/m2-max?tab=live"]) {
       expect((await get(socket, path)).status, path).toBe(404);
@@ -474,6 +504,54 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     const again = await get(socket, "/");
     expectEveryScriptToCarryTheNonce(again);
     expect(nonceOf(again)).not.toBe(nonceOf(page));
+  });
+
+  // Pages that read fixtures until the labd client lands: a build, served
+  // without LAB_WEB_FIXTURES=1, shows none of them, and carries none.
+  const played = [
+    "/people",
+    "/people?open=1003",
+    "/builds",
+    "/builds/b1220-084112-7c3e",
+    "/builds/sets",
+    "/builds/sets/aurora-7.2-rc3",
+    "/candidates",
+    "/candidates/aurora-7.2-rc3",
+    "/releases",
+    "/releases?open=2026.12.1",
+    "/boot",
+  ];
+  const fixtureMarks = ["b1220-084112-7c3e", "Spare Mac, free most nights", "j1217-1130", "s2idle entry refused", "@hedy"];
+
+  test.each(played)("answers %s with not found when it reads no fixtures", async (path) => {
+    const answer = await get(socket, path);
+    expect(answer.status).toBe(404);
+    // What the address itself says comes back in the page; nothing else may.
+    for (const mark of fixtureMarks.filter((m) => !path.includes(m))) expect(answer.text).not.toContain(mark);
+  });
+
+  test("holds no fixture in what it built", () => {
+    const fixtures = join(web, "test", "fixtures");
+    const names = new Set(
+      readdirSync(fixtures, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => e.name),
+    );
+    const held: string[] = [];
+    const walk = (at: string) => {
+      for (const e of readdirSync(at, { withFileTypes: true })) {
+        const path = join(at, e.name);
+        if (e.isDirectory()) {
+          if (e.name !== "cache") walk(path);
+        } else if (e.isFile()) {
+          if (names.has(e.name)) held.push(path);
+          const text = readFileSync(path, "latin1");
+          if (fixtureMarks.some((mark) => text.includes(mark))) held.push(path);
+        }
+      }
+    };
+    walk(join(web, ".next"));
+    expect(held).toEqual([]);
   });
 
   test("gives a path with no page the policy too", async () => {

@@ -1,0 +1,35 @@
+{
+  "account_id": 1007,
+  "handle": "eve",
+  "kind": "Blocked",
+  "you": false,
+  "twin": false,
+  "macs": [],
+  "leases": [],
+  "signed_in": 0,
+  "counted": false,
+  "leave_no_mac": false,
+  "last_seen": "2026-12-01 17:20 UTC",
+  "lend": false,
+  "blocked_at": "2026-12-01 17:25 UTC",
+  "blocked_by": "ada",
+  "blocked_reason": "spam in reports",
+  "may_block": false,
+  "block_sentence": "",
+  "leaves_team": "",
+  "tokens": [],
+  "macs_signed_in": [],
+  "end_all": "",
+  "forget": "Forget now: this account's records erased",
+  "forget_why": "",
+  "record": [
+    {
+      "when": "2026-12-01 17:25 UTC",
+      "line": "@ada blocked @eve: spam in reports"
+    }
+  ],
+  "lease_record": [],
+  "lends": 0,
+  "cap": 0,
+  "join_command": ""
+}

@@ -124,21 +124,27 @@ func TestIdleOfflineFailedHardResetAlertsOnceAndRespectsCooldown(t *testing.T) {
 		return fm.resets == 1 && v.snapshot().State == api.StateRecovering
 	})
 
-	// Advance past BootTimeout without check-in: reset times out and alerts once.
-	// Step the fake clock inside waitUntil so waitFor's timer cannot race the advance.
+	// Let BootTimeout pass without a check-in: the reset times out and alerts
+	// once. The clock moves only once the wait for the reset's boot is on it,
+	// and by exactly BootTimeout, so a slow idleRecover never carries the clock
+	// past the cooldown before the test looks inside it.
+	sent := o.clock.Now()
+	waitUntil(t, 2*time.Second, func() bool { return o.clock.Waits(sent.Add(o.s.cfg.BootTimeout)) })
+	o.clock.Advance(o.s.cfg.BootTimeout)
 	waitUntil(t, 2*time.Second, func() bool {
-		if v.snapshot().State == api.StateOffline && len(o.told()) == 1 {
-			return true
-		}
-		o.clock.Advance(time.Minute)
-		return false
+		return v.snapshot().State == api.StateOffline && len(o.told()) == 1
 	})
 	if !strings.Contains(o.told()[0], "one automatic Hard reset through the left port did not bring it back.") {
 		t.Fatalf("unexpected alert: %q", o.told()[0])
 	}
 
 	// Within the 1-hour cooldown, no second Hard reset goes out and no duplicate alert.
+	// The reset's mark stays as it was, so none was even scheduled.
+	mark, _ := o.s.lastIdleReset(v.snapshot().ID)
 	o.minutes(30)
+	if again, _ := o.s.lastIdleReset(v.snapshot().ID); !again.Equal(mark) {
+		t.Fatalf("a reset was scheduled during cooldown: its mark moved from %s to %s", mark, again)
+	}
 	fm.mu.Lock()
 	resets := fm.resets
 	fm.mu.Unlock()

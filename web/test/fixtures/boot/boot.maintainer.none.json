@@ -1,0 +1,39 @@
+{
+  "Mac": "",
+  "Kernel": "artifact",
+  "SHA": "",
+  "Source": "",
+  "Cmdline": "",
+  "Scripts": "",
+  "Timeout": "240",
+  "Tests": null,
+  "ScriptsGUI": false,
+  "Flash": "",
+  "Maintainer": true,
+  "Admin": false,
+  "MaySource": true,
+  "MayCrash": true,
+  "Macs": [],
+  "NotOffered": "",
+  "Unchosen": false,
+  "GuideMac": "MAC",
+  "Offered": [
+    {
+      "Name": "gui-smoke",
+      "About": "Hyprland answers, a monitor is up, screenshot",
+      "Checked": false
+    },
+    {
+      "Name": "gui-terminal",
+      "About": "open a terminal, type into it, screenshot",
+      "Checked": false
+    },
+    {
+      "Name": "suspend-devices",
+      "About": "suspend and resume the devices, network back",
+      "Checked": false
+    }
+  ],
+  "BuildsClosed": "M team builds are not open yet: only a Maintainer builds on the lab's Builder for now",
+  "CrashSentence": "Crash test: the Mac panics on its Known-good kernel and restarts; anyone using it loses their session"
+}
