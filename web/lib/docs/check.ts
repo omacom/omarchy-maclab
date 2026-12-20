@@ -128,6 +128,7 @@ export async function checkDocs(folder: string, repositoryRoot: string): Promise
     const tree = checkHTML(page.html, at);
     checkLinks(tree, page, articles, nav, tracked, at);
     const charts = checkCharts(article, at);
+    checkCommands(tree, at);
     // The source, what it reads as, what a reader reads (an address split
     // across elements is whole there) and the strings of its charts.
     scanPrivate(page.html, (line, text) => at(text, line), [...texts(tree), { text: article.text }, ...charts.flatMap(jsonStrings)]);
@@ -371,6 +372,42 @@ function checkCharts(article: Article, say: Say): unknown[] {
   };
   visit(article.tree);
   return charts;
+}
+
+// A <lab-code> block is one command: its copy button copies the whole block,
+// so a block of several would run them all at one paste, the second whether
+// or not the first did what it should. One logical line, then, a line that
+// ends in a backslash going on to the next. Output, or anything else not to
+// be run, is shown in <pre><code>, which has no copy button.
+function checkCommands(tree: Root, say: Say) {
+  walk(tree, (node) => {
+    if (node.type !== "element" || node.tagName !== "lab-code") return;
+    const count = commandCount(textOf(node));
+    if (count !== 1) {
+      say(
+        count === 0
+          ? "a <lab-code> block holds no command"
+          : `a <lab-code> block holds ${count} commands, and its copy button copies them all: give each its own block, or show output in <pre><code>`,
+        node.position?.start.line,
+      );
+    }
+  });
+}
+
+// The commands a block's text holds: its lines that are not blank, a line
+// that ends in a backslash joined to the next.
+export function commandCount(text: string): number {
+  let count = 0;
+  let continued = false;
+  for (const line of text.split("\n")) {
+    if (!continued && line.trim() !== "") count += 1;
+    continued = /\\\s*$/.test(line);
+  }
+  return count;
+}
+
+function textOf(node: Element): string {
+  return node.children.map((child) => (child.type === "text" ? child.value : child.type === "element" ? textOf(child) : "")).join("");
 }
 
 // Every string of a JSON value, its escapes read.

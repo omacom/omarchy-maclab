@@ -2,17 +2,22 @@
 <p>The Builder is the part of the lab that turns source into a kernel or a package for a Mac to run. There is one, <code>lab-builder</code> on the lab server, and it makes one build at a time.</p>
 
 <h2>Build a kernel</h2>
-<lab-code prompt="$">lab build https://github.com/AsahiLinux/linux/pull/123 --device m1air
-lab build https://github.com/AsahiLinux/linux/pull/123 --config ./my.config</lab-code>
-<p><code>--device</code> builds with that Mac's own running config; <code>--config</code> builds one kernel for every Mac. labd resolves a repository, branch, commit or pull request to one commit, and reuses an identical earlier build. Follow a build and fetch what it made:</p>
-<lab-code prompt="$">lab builds
-lab build-log &lt;build&gt; -f
-lab build-get &lt;build&gt; -o ./build</lab-code>
+<p>With one Mac's own running config:</p>
+<lab-code prompt="$">lab build https://github.com/AsahiLinux/linux/pull/123 --device m1air</lab-code>
+<p>Or one kernel for every Mac, from a config of your own:</p>
+<lab-code prompt="$">lab build https://github.com/AsahiLinux/linux/pull/123 --config ./my.config</lab-code>
+<p>labd resolves a repository, branch, commit or pull request to one commit, and reuses an identical earlier build. List the builds:</p>
+<lab-code prompt="$">lab builds</lab-code>
+<p>Follow one build's log as it runs:</p>
+<lab-code prompt="$">lab build-log &lt;build&gt; -f</lab-code>
+<p>Fetch what it made into <code>./build</code>:</p>
+<lab-code prompt="$">lab build-get &lt;build&gt; -o ./build</lab-code>
 <p>A config with <code>CONFIG_CC_IS_CLANG=y</code> is built with <code>LLVM=1</code>, any other with gcc, and the log's <code>toolchain:</code> line says which. After <code>olddefconfig</code> a <code>config:</code> warning lists every option the build dropped.</p>
 
 <h2>Build release packages</h2>
-<lab-code prompt="$">lab package ./linux-aurora
-lab package ./linux-aurora --pkgrel 11.14 -o ./rel</lab-code>
+<lab-code prompt="$">lab package ./linux-aurora</lab-code>
+<p>With another pkgrel, putting the packages in <code>./rel</code>:</p>
+<lab-code prompt="$">lab package ./linux-aurora --pkgrel 11.14 -o ./rel</lab-code>
 <p>A package build runs the PKGBUILD with <code>makepkg</code> in an Arch Linux ARM image made like the release machine, and returns every package with the PKGBUILD as built. <code>lab</code> uploads only the recipe's own files; <code>makepkg</code> downloads the rest. <code>--commit</code> points the recipe's <code>_commit</code> at another commit of its repository, and <code>--pkgrel</code> sets pkgrel; either one refreshes the checksums.</p>
 
 <h2>Who builds, and from what</h2>

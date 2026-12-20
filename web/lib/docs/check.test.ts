@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { checkDocs, privateData } from "./check";
+import { checkDocs, commandCount, privateData } from "./check";
 
 // A repository with docs pages in docs/site, as a pull request has them.
 let repository: string;
@@ -144,10 +144,24 @@ test.each<[string, Record<string, string>, RegExp]>([
   // Charts.
   ["a chart the schema refuses", { "docs/site/kernels/default-kernel.html": `<h1>x</h1><lab-chart>${chart.replace('"line"', '"pie"')}</lab-chart>` }, /default-kernel\.html: chart 1 is not a chart: type/],
   ["a chart that is not JSON", { "docs/site/kernels/default-kernel.html": "<h1>x</h1><lab-chart>{type: line}</lab-chart>" }, /chart 1 is not JSON/],
+  // Commands: one to a copyable block.
+  ["two commands in one copyable block", { "docs/site/kernels/default-kernel.html": '<h1>x</h1>\n<lab-code prompt="$">lab builder add spare\nlab builder remove spare</lab-code>' }, /default-kernel\.html:2: a <lab-code> block holds 2 commands/],
+  ["a copyable block with no command", { "docs/site/kernels/default-kernel.html": '<h1>x</h1><lab-code prompt="$">  </lab-code>' }, /a <lab-code> block holds no command/],
 ])("refuses %s", async (_, change, problem) => {
   write({ ...good, ...change });
   const problems = await check();
   expect(problems).toEqual(expect.arrayContaining([expect.stringMatching(problem)]));
+});
+
+test("counts a command continued with a backslash as one, and output in <pre><code> as none", async () => {
+  expect(commandCount("lab run m1air \\\n  --kernel k.tar.zst\n")).toBe(1);
+  expect(commandCount("lab status\n\nlab jobs")).toBe(2);
+  write({
+    ...good,
+    "docs/site/lab/power-ladder.html":
+      '<h1>x</h1><lab-code prompt="$">lab run m1air \\\n  --kernel k.tar.zst</lab-code><pre><code>job j1 queued\njob j1 passed</code></pre>',
+  });
+  expect(await check()).toEqual([]);
 });
 
 test("refuses a page that is a link, whatever it points at", async () => {

@@ -18,9 +18,10 @@
 <lab-callout kind="warning"><p>Installed runs run on Lab-owned Macs only. Until Rollback exists on real Macs, labd refuses an Installed run, freeze-entry and Promotion on a Volunteer's Mac, and it sends no Install operation to any Mac.</p></lab-callout>
 
 <h2>Record the verdict</h2>
-<lab-code prompt="$">lab installed verdict --release 12.0 qualified --note "passed on both Lab-owned Macs"
-lab installed verdict --release 12.0 not-qualified --note "the display stays dark after the install"
-lab installed verdict --release 12.0 --revoke --note "recorded against the wrong Release"</lab-code>
+<p>Give one of these, with your own note:</p>
+<lab-code prompt="$">lab installed verdict --release 12.0 qualified --note "passed on both Lab-owned Macs"</lab-code>
+<lab-code prompt="$">lab installed verdict --release 12.0 not-qualified --note "the display stays dark after the install"</lab-code>
+<lab-code prompt="$">lab installed verdict --release 12.0 --revoke --note "recorded against the wrong Release"</lab-code>
 <ul>
   <li>A Release has one of four states: no verdict, qualified, not qualified, revoked.</li>
   <li>The first verdict is any M team member's; every later one (a change, a revoke, a new one after a revoke) is a Maintainer's.</li>

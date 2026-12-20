@@ -29,8 +29,9 @@
 
 <h2>Leaving the lab</h2>
 <p>Take the lab off the Mac first, then turn auto-unlock off. The order matters: the Lab boot images <code>lab-agent</code> stages are built from this Mac's initramfs, so they hold the key too, and <code>disable</code> refuses while one is still there.</p>
-<lab-code prompt="$">sudo lab-agent uninstall
-lab autounlock disable</lab-code>
+<lab-code prompt="$">sudo lab-agent uninstall</lab-code>
+<p>Then, once that has finished:</p>
+<lab-code prompt="$">lab autounlock disable</lab-code>
 <p>On a Volunteer's Mac, <code>sudo lab-agent leave</code> takes the lab off instead. <code>disable</code> asks for your passphrase, removes every auto-unlock key slot first, so the copies of the key left on the Mac open nothing, then the key file and the argument, and rebuilds the boot images.</p>
 <p><code>disable</code> protects the disk against whoever has the Mac next. It cannot protect against anyone who had the Mac while auto-unlock was enabled: they could have saved the volume key or copied the data. If the Mac was out of your hands meanwhile, reinstall, or re-encrypt the volume with <code>cryptsetup reencrypt</code>.</p>
 

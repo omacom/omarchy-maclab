@@ -5,7 +5,7 @@
 <p>Sign in on the Lab address and open My Macs. Each Mac you lend has a card: its state in plain words, its Availability window, Access level and publishing, who holds a Lease on it and until when, its newest jobs, its records, and the reports the lab published from it. The card's buttons are Pause, Limit and Leave. What only the Mac can give is shown as the command you type there.</p>
 
 <h2>The Availability window</h2>
-<p>Nothing from the lab starts outside the window, the baseline included. A Mac lent with <code>lab lend</code> starts open at all hours, <code>always</code>. Set the weekly schedule on My Macs, or at the Mac, in the Mac's local time. First see what the Mac has:</p>
+<p>Nothing from the lab starts outside the window, the baseline included. A Mac lent for the first time starts open at all hours, <code>always</code>; a Mac that already had a weekly schedule, from an earlier enrollment or another lab, keeps it. Set the weekly schedule on My Macs, or at the Mac, in the Mac's local time. First see what the Mac has:</p>
 <lab-code prompt="$">sudo lab-agent window show</lab-code>
 <p>To let the lab in only on weekday nights, take <code>always</code> away, and any other window <code>show</code> lists that you do not want, then add the hours you want. While <code>always</code> stays, a narrower window changes nothing.</p>
 <lab-code prompt="$">sudo lab-agent window remove always</lab-code>
@@ -22,7 +22,7 @@
 
 <h3>What the window does to jobs</h3>
 <p>The lab starts a job only inside the window, on AC power, and when the job's expected length fits in what is left of it. At the window's end, or on a Pause, <code>lab-agent</code> stops the job itself and the Mac returns to its Known-good kernel within a second or two; the job ends <code>incomplete</code>, and the lab queues it again for a later window, unless it ran under someone's Lease (the lab's own scheduled runs are queued at the Mac's next slot instead). A Lease on the Mac ends with the window at the latest. Nothing wakes a sleeping Mac: a window it sleeps through is missed.</p>
-<p>On My Macs the site only takes away, and undoes only what it took: <strong>Pause</strong> (until a time or Resume), <strong>Limit to Qualification</strong> (until "Remove limit") and <strong>Leave</strong>. An Admin may override a weekly window if required; the Mac's record names the Admin.</p>
+<p>On My Macs you can add or remove a weekly window, <code>always</code> included, so the site can widen the schedule as well as narrow it; the Mac takes the change at its next check-in. Otherwise the site only takes away, and undoes only what it took: <strong>Pause</strong> (until a time or Resume), <strong>Limit to Qualification</strong> (until "Remove limit") and <strong>Leave</strong>. Open now, Full and publishing are given only at the Mac. An Admin may override a weekly window if required; the Mac's record names the Admin.</p>
 
 <h2>The Access level</h2>
 <p>Every Mac starts at Qualification. It allows no <code>lab exec</code>, <code>--script</code> or <code>--gui-script</code>: labd refuses them and <code>lab-agent</code> refuses them again, whatever labd sends. Baselines, crash tests, the built-in tests, the lab test suite and lab kernels still run.</p>

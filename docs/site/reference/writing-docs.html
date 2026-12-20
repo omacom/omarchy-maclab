@@ -33,7 +33,7 @@
   <dt><code>&lt;lab-callout kind="note"&gt;</code>, <code>&lt;lab-callout kind="warning"&gt;</code></dt>
   <dd>A Note or a Warning, around one or more paragraphs.</dd>
   <dt><code>&lt;lab-code prompt="$"&gt;</code></dt>
-  <dd>A command to type, one per line, shown after its prompt. The reader's copy button copies the commands without the prompt. Anything inside it is text: write <code>&amp;lt;</code> for a <code>&lt;</code>.</dd>
+  <dd>One command to type, shown after its prompt. The reader's copy button copies the whole block without the prompt, so a block holds one command: a long one may go on over several lines, each but the last ending in <code>\</code>. The docs check refuses a block of two. Output, or anything not to be run, goes in <code>&lt;pre&gt;&lt;code&gt;</code>, which has no copy button. Anything inside <code>&lt;lab-code&gt;</code> is text: write <code>&amp;lt;</code> for a <code>&lt;</code>.</dd>
   <dt><code>&lt;lab-chart&gt;</code></dt>
   <dd>A line chart from the JSON inside it: a <code>type</code> of <code>"line"</code>, a <code>title</code>, an optional <code>unit</code>, and up to six <code>series</code>, each a <code>name</code>, an optional <code>colour</code> from 1 to 6 and its <code>points</code>, every series at the same points. <code>web/lib/docs/chart.ts</code> is the schema.</dd>
 </dl>
