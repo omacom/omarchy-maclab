@@ -249,8 +249,13 @@ var meAgrees = []struct{ word, act string }{
 // allows, and the route still finds the Mac offline, without the job asked
 // of it, or with no Pause to resume.
 func refusedForTheMac(answer string) bool {
-	for _, state := range []string{" is offline", " is not responding", "is not an installed job", "No Pause taken on the site holds this Mac"} {
-		if strings.Contains(answer, state) {
+	for _, state := range []struct{ status, says string }{
+		{"409", " is offline"},
+		{"409", " is not responding"},
+		{"400", "is not an installed job"},
+		{"409", "No Pause taken on the site holds this Mac"},
+	} {
+		if strings.HasPrefix(answer, state.status+" ") && strings.Contains(answer, state.says) {
 			return true
 		}
 	}
@@ -377,7 +382,7 @@ func answerKind(answer string) string {
 	case strings.HasPrefix(answer, "401"), strings.HasPrefix(answer, "403"), strings.HasPrefix(answer, "409") && strings.Contains(answer, " is leased by "):
 		return "refused"
 	// Past who may: what the Mac is, or what the job or Release lacks.
-	case refusedForTheMac(answer), strings.Contains(answer, "is a Lab-owned Mac: its values make the headline"), strings.Contains(lower, "not published: this job has no omarchy-m-test report"):
+	case refusedForTheMac(answer), strings.HasPrefix(answer, "409 ") && (strings.Contains(answer, "is a Lab-owned Mac: its values make the headline") || strings.Contains(lower, "not published: this job has no omarchy-m-test report")):
 		return "let through"
 	}
 	return "unexpected"
