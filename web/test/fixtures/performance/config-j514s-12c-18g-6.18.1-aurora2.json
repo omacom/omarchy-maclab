@@ -3,7 +3,7 @@
   "Board": "j514s",
   "Cores": "12-core CPU · 18-core GPU",
   "Chip": "M3 Pro",
-  "BackHref": "/performance",
+  "BackHref": "/performance?release=6.18.1-aurora2",
   "ModelHref": "/models/j514s",
   "Picker": {
     "Action": "/performance/j514s/12c-18g",
@@ -82,6 +82,48 @@
     "Trend": ""
   },
   "Gaps": [],
+  "Sections": [
+    {
+      "ID": "cpu",
+      "Name": "CPU",
+      "Lines": null
+    },
+    {
+      "ID": "gpu",
+      "Name": "GPU",
+      "Lines": null
+    },
+    {
+      "ID": "storage",
+      "Name": "Storage",
+      "Lines": null
+    },
+    {
+      "ID": "memory",
+      "Name": "Memory",
+      "Lines": null
+    },
+    {
+      "ID": "web",
+      "Name": "Web",
+      "Lines": null
+    },
+    {
+      "ID": "video",
+      "Name": "Video",
+      "Lines": null
+    },
+    {
+      "ID": "ai",
+      "Name": "AI",
+      "Lines": null
+    },
+    {
+      "ID": "power",
+      "Name": "Power",
+      "Lines": null
+    }
+  ],
   "MoreGaps": 0,
   "Packages": [
     "linux-aurora",

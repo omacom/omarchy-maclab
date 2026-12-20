@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import JobPage from "@/app/(lab)/jobs/[id]/page";
 import JobLoading from "@/app/(lab)/jobs/[id]/loading";
 import JobsLoading from "@/app/(lab)/jobs/loading";
+import { forget } from "@/app/(lab)/jobs/fixtures";
 import JobsPage from "@/app/(lab)/jobs/page";
 import { JobView } from "@/components/jobs/job-view";
 import type { Job } from "@/lib/jobs/types";
@@ -20,7 +21,10 @@ function as(viewer: string, state = "") {
   vi.stubEnv("LAB_WEB_FIXTURE_STATE", state);
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  forget();
+});
 afterEach(() => vi.unstubAllEnvs());
 
 const list = async (params: Record<string, string> = {}) =>
@@ -29,12 +33,19 @@ const page = async (id: string) => render(await JobPage({ params: Promise.resolv
 const rows = (root: HTMLElement) => [...root.querySelectorAll("tbody tr")].map((r) => r.querySelector("a")!.textContent);
 
 describe("Jobs", () => {
-  test.each(["m-team", "maintainer", "admin"])("lists every job the lab answers %s, newest first", async (viewer) => {
+  test.each(["maintainer", "admin"])("lists every job for %s, newest first", async (viewer) => {
     as(viewer);
     const root = await list();
     expect(rows(root)).toEqual(["1046", "1047", "1045", "1044", "1043", "1042", "1041", "1040", "1039"]);
     expect(root.textContent).toContain("9 shown");
     expect(await axeViolations(root)).toEqual([]);
+  });
+
+  test("lists for M team every job but a Compare not published, as labd scopes it", async () => {
+    as("m-team");
+    const root = await list();
+    expect(rows(root)).toEqual(["1046", "1047", "1045", "1044", "1043", "1042", "1041", "1039"]);
+    expect(root.textContent).toContain("8 shown");
   });
 
   test("filters by Mac, state, kind and person from the address, and its pickers say so", async () => {
@@ -130,10 +141,20 @@ describe("a job's page", () => {
     expect(document.activeElement).toBe(byText(root, "button", "Cancel job 1047"));
     await click(byText(root, "button", "Keep it running"));
     expect(root.textContent).not.toContain("Cancel job 1047 on");
+    expect(document.activeElement).toBe(byText(root, "button", "Cancel"));
+    await click(byText(root, "button", "Cancel"));
+    const group = root.querySelector("[role=group]")!;
+    await act(async () => group.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(root.querySelector("[role=group]")).toBeNull();
+    expect(document.activeElement).toBe(byText(root, "button", "Cancel"));
     await click(byText(root, "button", "Cancel"));
     await click(byText(root, "button", "Cancel job 1047"));
     expect(root.querySelector("[role=status] p")!.textContent).toContain("Job 1047 is canceled.");
     expect(router.refresh).toHaveBeenCalled();
+    // labd answers the job canceled from then on.
+    const again = await page("1047");
+    expect(again.textContent).toContain("Canceled");
+    expect(byText(again, "button", "Cancel")).toBeUndefined();
   });
 
   test("Retry queues the job again and offers Undo", async () => {
@@ -147,6 +168,41 @@ describe("a job's page", () => {
     await click(byText(root, "button", "Undo"));
     expect(said()).toContain(`Job ${again} is canceled.`);
     expect(byText(root, "button", "Undo")).toBeUndefined();
+  });
+
+  test("the job Retry queued has its page, and a new id each time", async () => {
+    as("m-team");
+    const root = await page("1042");
+    await click(byText(root, "button", "Retry"));
+    const first = /Job (\d+)/.exec(root.querySelector("[role=status] p")!.textContent!)![1];
+    const queued = await page(first);
+    expect(queued.querySelector("h1")!.textContent).toBe(`Job ${first}`);
+    expect(queued.textContent).toContain("queued");
+    expect(byText(queued, "button", "Cancel")).toBeDefined();
+    await click(byText(root, "button", "Undo"));
+    const again = await page("1042");
+    await click(byText(again, "button", "Retry"));
+    const second = /Job (\d+)/.exec(again.querySelector("[role=status] p")!.textContent!)![1];
+    expect(second).not.toBe(first);
+  });
+
+  test("Undo goes after five seconds, but not while it is hovered or focused", async () => {
+    as("m-team");
+    const root = await page("1042");
+    vi.useFakeTimers();
+    try {
+      await click(byText(root, "button", "Retry"));
+      const toast = root.querySelector("[role=status] p")!;
+      await act(async () => toast.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+      await act(async () => vi.advanceTimersByTime(10_000));
+      expect(byText(root, "button", "Undo")).toBeDefined();
+      await act(async () => toast.dispatchEvent(new MouseEvent("mouseout", { bubbles: true })));
+      await act(async () => vi.advanceTimersByTime(5_000));
+      expect(byText(root, "button", "Undo")).toBeUndefined();
+      expect(toast.querySelector("a")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test.each([
@@ -167,6 +223,7 @@ describe("a job's page", () => {
   test.each([
     ["volunteer", "1045"],
     ["no-role", "1045"],
+    ["m-team", "1040"],
     ["maintainer", "9999"],
   ])("as %s, job %s is not found", async (viewer, id) => {
     as(viewer);
@@ -178,9 +235,23 @@ describe("a job's page", () => {
     expect((await page("1045")).textContent).toContain("Sign in to see this page");
   });
 
-  test("error: says labd did not answer", async () => {
+  test("error: says labd did not answer, and asks again by itself", async () => {
     as("maintainer", "error");
-    expect(byText(await page("1045"), "[role=alert] p", "The lab could not answer")).toBeDefined();
+    vi.useFakeTimers();
+    try {
+      expect(byText(await page("1045"), "[role=alert] p", "The lab could not answer")).toBeDefined();
+      await act(async () => vi.advanceTimersByTime(60_000));
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("links its files under the build's base path", async () => {
+    as("maintainer");
+    const root = await page("1045");
+    const file = root.querySelector<HTMLAnchorElement>('a[href$="/files/omt/report.json"]')!;
+    expect(file.getAttribute("href")).toBe(`${process.env.LAB_WEB_BASE_PATH ?? ""}/relay/api/jobs/1045/files/omt/report.json`);
   });
 });
 
@@ -222,6 +293,23 @@ describe("a running job, live", () => {
     expect(root.textContent).toContain("Paused, 2 new lines");
     await click(byText(root, "button", "Resume"));
     expect(lines(root)).toHaveLength(6);
+  });
+
+  test("a log paused when its job ends can still be resumed", async () => {
+    let show!: (job: Job) => void;
+    function Harness() {
+      const [job, setJob] = useState(at(4));
+      show = setJob;
+      return <JobView job={job} acts={acts} />;
+    }
+    const root = await render(<Harness />);
+    await click(byText(root, "button", "Pause"));
+    const ended: Job = { ...full, state: "done", outcome: "pass", updated: new Date(Date.parse(full.updated) + 1000).toISOString() };
+    await act(async () => show(ended));
+    expect(lines(root)).toHaveLength(4);
+    await click(byText(root, "button", "Resume"));
+    expect(lines(root)).toEqual(full.events!.map((e) => e.msg));
+    expect(byText(root, "button", "Pause")).toBeUndefined();
   });
 
   test("asks labd again every minute while visible, on the stream's job events and on reconnect", async () => {

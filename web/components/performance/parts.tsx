@@ -1,4 +1,4 @@
-import type { Way } from "@/lib/performance/shape";
+import { type Series, segments, type Way } from "@/lib/performance/shape";
 import type { PerfFigureView } from "@/lib/performance/types";
 import { cn } from "@/lib/utils";
 
@@ -74,16 +74,32 @@ export function Change({ text, way }: { text: string; way: Way | null }) {
   );
 }
 
-// A sparkline of values: 96 × 24, a 1 px stroke, no axes, fill or markers.
-export function Sparkline({ values, className }: { values: number[]; className?: string }) {
-  if (values.length < 2) return <span className={cn("inline-block h-6 w-24", className)} aria-hidden="true" />;
-  const lo = Math.min(...values);
-  const hi = Math.max(...values);
-  const span = hi - lo || 1;
-  const points = values.map((v, i) => `${(96 * i) / (values.length - 1)},${23 - (22 * (v - lo)) / span}`).join(" ");
+// A series across Releases, small: each run of joined values its own
+// stroke, a lone value a point, so a gap or a change of basis stays one.
+// Its figures are in the chart's table.
+export function Sparkline({ series, className }: { series: Pick<Series, "values" | "joined">; className?: string }) {
+  const got = series.values.filter((v): v is number => v !== null);
+  if (got.length === 0) return <span className={cn("inline-block h-6 w-24", className)} aria-hidden="true" />;
+  const lo = Math.min(...got);
+  const span = Math.max(...got) - lo || 1;
+  const n = Math.max(series.values.length - 1, 1);
+  const at = (i: number) => [(96 * i) / n, 23 - (22 * ((series.values[i] as number) - lo)) / span] as const;
   return (
     <svg viewBox="0 0 96 24" aria-hidden="true" className={cn("h-6 w-24 shrink-0 overflow-visible", className)}>
-      <polyline points={points} fill="none" strokeWidth="1" strokeLinejoin="round" className="stroke-chart-1" />
+      {segments(series).map(([first, last]) =>
+        first === last ? (
+          <circle key={first} cx={at(first)[0]} cy={at(first)[1]} r="1.5" className="fill-chart-1" />
+        ) : (
+          <polyline
+            key={first}
+            points={Array.from({ length: last - first + 1 }, (_, i) => at(first + i).join(",")).join(" ")}
+            fill="none"
+            strokeWidth="1"
+            strokeLinejoin="round"
+            className="stroke-chart-1"
+          />
+        ),
+      )}
     </svg>
   );
 }

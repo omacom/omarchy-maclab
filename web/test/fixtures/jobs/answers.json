@@ -1,5 +1,5 @@
 {
-  "_about": "What labd answers each kind of viewer, standing in for the labd client (ticket 143). list is GET /api/jobs: the Jobs list is for M team and up, as page_jobs.go has it. job is GET /api/jobs/{id}, by id, \"*\" for any other; acts is not in api/openapi.yaml yet and is shaped after page_jobs.go's CanCancel and Retry. The M team member is grace, who holds the Lease on m1-pro; the Volunteer is linus, who lends m2-air.",
+  "_about": "What labd answers each kind of viewer, standing in for the labd client (ticket 143). list is GET /api/jobs: the Jobs list is for M team and up, as page_jobs.go has it, and holds the jobs the viewer may read, those job answers with 200. job is GET /api/jobs/{id}, by id, \"*\" for any other; acts is not in api/openapi.yaml yet and is shaped after page_jobs.go's CanCancel and Retry. The M team member is grace, who holds the Lease on m1-pro and may not read job 1040, a Compare not published (scope.go's seesJob); the Volunteer is linus, who lends m2-air.",
   "list": {
     "signed-out": 401,
     "no-role": 404,
@@ -47,11 +47,7 @@
         }
       },
       "1040": {
-        "status": 200,
-        "acts": {
-          "cancel": false,
-          "retry": false
-        }
+        "status": 404
       },
       "1041": {
         "status": 200,

@@ -108,6 +108,12 @@ export type PerfPage = {
 
 export type PerfCohortView = { Version: string; Build: string; Measured: string; Macs: string; Note: string };
 
+// A line of a category's section on a Configuration's page: what labd calls
+// the row, its unit, its SSD group, and its "API differs" words.
+export type PerfLineView = { Group: string; Name: string; Unit: string; API: string };
+
+export type PerfSectionView = { ID: string; Name: string; Lines: PerfLineView[] | null };
+
 export type PerfConfigPage = {
   Name: string;
   Board: string;
@@ -124,6 +130,8 @@ export type PerfConfigPage = {
   MacOS: string;
   Gaps: PerfGapView[] | null;
   MoreGaps: number;
+  // labd's lines, a section per category, in its rows' order.
+  Sections: PerfSectionView[] | null;
   Packages: string[] | null;
   Stacks: { Kernel: string; Versions: string[] | null }[] | null;
   OmarchyOnly: { Name: string; Unit: string; Cells: { Value: string; Change: string; Current: boolean }[] | null }[] | null;

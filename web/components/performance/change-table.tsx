@@ -6,7 +6,9 @@ import { Bar, Change } from "./parts";
 // Each Configuration's Overall on the Release shown, as bars from a common
 // zero against a shared maximum, with its change in points from the Release
 // before. The table is the chart: every figure is printed.
-export function ChangeTable({ release, before, rows }: { release: string; before: string | null; rows: ChangeRow[] }) {
+// query is the reader's set, Release and Volunteers choice, which a
+// Configuration's link keeps, as labd's links do.
+export function ChangeTable({ release, before, rows, query }: { release: string; before: string | null; rows: ChangeRow[]; query: string }) {
   const max = Math.max(100, ...rows.map((r) => r.value ?? 0));
   return (
     <section aria-labelledby="change-title" className="lab-panel grid content-start gap-4 [--panel-bg:var(--panel-comparison)]">
@@ -48,7 +50,7 @@ export function ChangeTable({ release, before, rows }: { release: string; before
             {rows.map((r) => (
               <TableRow key={r.key} className="border-rule-grid hover:bg-transparent">
                 <TableHead scope="row" className="font-normal">
-                  <Link href={`/performance/${r.key}`} title={r.name} className="text-ink-body hover:text-link-hover">
+                  <Link href={`/performance/${r.key}${query}`} title={r.name} className="text-ink-body hover:text-link-hover">
                     {r.label}
                   </Link>
                 </TableHead>
@@ -56,8 +58,12 @@ export function ChangeTable({ release, before, rows }: { release: string; before
                   <Bar value={r.value} max={max} />
                 </TableCell>
                 <TableCell className="text-right font-mono text-data">{figure(r.value)}</TableCell>
-                <TableCell className="text-right">
-                  <Change text={before ? signed(r.points, "pts") : "Base"} way={r.way} />
+                <TableCell className="w-24 text-right whitespace-normal">
+                  {r.unlike ? (
+                    <span className="inline-block text-caption whitespace-normal text-muted-foreground">not like with like</span>
+                  ) : (
+                    <Change text={before ? signed(r.points, "pts") : "Base"} way={r.way} />
+                  )}
                 </TableCell>
               </TableRow>
             ))}

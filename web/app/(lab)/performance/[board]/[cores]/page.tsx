@@ -12,7 +12,7 @@ import { Tiles } from "@/components/performance/tiles";
 import { NotAnswered, SignInFirst } from "@/components/refused";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { askQuery, readAsk } from "@/lib/performance/ask";
-import { configKey } from "@/lib/performance/shape";
+import { configKey, rowKey } from "@/lib/performance/shape";
 import { load } from "./data";
 
 export async function generateMetadata({ params }: PageProps<"/performance/[board]/[cores]">): Promise<Metadata> {
@@ -41,6 +41,7 @@ export default async function ConfigurationPage({ params, searchParams }: PagePr
   if (answer.kind === "error") {
     return (
       <main className="mx-auto grid max-w-7xl gap-6 px-(--shell-gutter) pt-(--page-top) pb-16">
+        <LiveRefresh kinds={["job"]} />
         <h1 className="text-page-title">Performance</h1>
         <NotAnswered sentence={answer.sentence} />
       </main>
@@ -51,8 +52,8 @@ export default async function ConfigurationPage({ params, searchParams }: PagePr
   const current = exports.find((e) => e.release?.kernel === page.Release?.kernel);
   const config = current?.configurations?.find((c) => configKey(c) === key);
   const headline = config?.headline ?? null;
-  const metrics = headline?.metrics?.filter((m) => m.capacity === undefined) ?? [];
-  const metric = metrics.some((m) => m.metric === ask.metric) ? ask.metric : (metrics[0]?.metric ?? "");
+  const metrics = headline?.metrics ?? [];
+  const metric = metrics.some((m) => rowKey(m) === ask.metric) ? ask.metric : metrics[0] ? rowKey(metrics[0]) : "";
   const back = `/performance${askQuery({ ...ask, metric: "" })}`;
   return (
     <main className="mx-auto grid max-w-7xl gap-6 px-(--shell-gutter) pt-(--page-top) pb-16">
@@ -110,7 +111,7 @@ export default async function ConfigurationPage({ params, searchParams }: PagePr
               more={page.MoreGaps}
               empty={`No row is beyond its tolerance under macOS on ${page.Release.kernel}.`}
             />
-            <MatchedTable headline={headline} volunteers={config?.volunteers} release={page.Release.kernel} />
+            <MatchedTable headline={headline} volunteers={config?.volunteers} release={page.Release.kernel} sections={page.Sections ?? []} />
           </div>
         </>
       ) : (

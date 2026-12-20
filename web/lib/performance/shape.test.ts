@@ -6,6 +6,7 @@ import e3hidden from "@/test/fixtures/performance/export-6.18.3-aurora4.no-volun
 import e4 from "@/test/fixtures/performance/export-6.18.4-aurora7.json";
 import macs from "@/test/fixtures/performance/macs.json";
 import {
+  alike,
   categoryOf,
   changeOn,
   configKey,
@@ -17,8 +18,10 @@ import {
   metricAcross,
   overallOf,
   rowsOf,
+  segments,
   shortName,
   signed,
+  spark,
   trendOf,
   value,
 } from "./shape";
@@ -59,10 +62,42 @@ describe("a trend", () => {
     expect(m3.values[1]).toBe(config(e2 as PerfExport, "j514s/12c-18g").headline!.overall);
   });
 
-  test("as chart rows, holds every value of every series", () => {
-    const rows = rowsOf(t);
+  test("as chart rows, holds every value of every series, each in one run", () => {
+    const { rows, runs } = rowsOf(t);
     expect(rows.map((r) => r.release)).toEqual(t.releases);
-    for (const s of t.series) expect(rows.map((r) => r[s.key])).toEqual(s.values);
+    t.series.forEach((s, at) => {
+      const mine = runs.filter((r) => r.series === at);
+      const drawn = rows.map((row) => mine.map((r) => row[r.key]).find((v) => v !== null) ?? null);
+      expect(drawn).toEqual(s.values);
+    });
+  });
+
+  test("joins two Releases only like with like, and breaks the line where they are not", () => {
+    // j414c's llama-gen-cpu fell back on 6.18.4-aurora7: one row fewer.
+    const m2max = t.series.find((s) => s.key === "j414c/12c-38g")!;
+    expect(m2max.joined).toEqual([false, true, true, false]);
+    expect(segments(m2max)).toEqual([
+      [0, 2],
+      [3, 3],
+    ]);
+    const m1pro = t.series.find((s) => s.key === "j314s/10c-16g")!;
+    expect(m1pro.joined).toEqual([false, true, true, true]);
+    // The fallback is AI's; CPU's rows are the same, so CPU's line goes on.
+    expect(trendOf(exports, categoryOf("AI"), "AI").series.find((s) => s.key === "j414c/12c-38g")!.joined[3]).toBe(false);
+    expect(trendOf(exports, categoryOf("CPU"), "CPU").series.find((s) => s.key === "j414c/12c-38g")!.joined[3]).toBe(true);
+  });
+
+  test("a sparkline keeps a break and a gap", () => {
+    expect(spark({ values: [1, 2, null, 4, 5], joined: [false, true, false, false, true] })).toEqual([[1, 2], [4, 5]]);
+    expect(spark({ values: [1, 2, 3], joined: [false, true, false] })).toEqual([[1, 2], [3]]);
+  });
+
+  test("is not like with like across another macOS build or count of Macs", () => {
+    const a = config(e3 as PerfExport, "j314s/10c-16g").headline!;
+    expect(alike(a, structuredClone(a))).toBe(true);
+    expect(alike(a, { ...a, macos_build: "25D1" })).toBe(false);
+    expect(alike(a, { ...a, macs_paired: 2 })).toBe(false);
+    expect(alike(a, null)).toBe(false);
   });
 
   test("of a category draws that category's figure", () => {
@@ -109,6 +144,14 @@ describe("the change on a Release", () => {
   test("of a Release labd did not answer is nothing", () => {
     expect(changeOn(exports, "6.0.0")).toEqual({ before: null, rows: [] });
   });
+
+  test("gives no change where the two Releases are not like with like", () => {
+    const { rows } = changeOn(exports, "6.18.4-aurora7");
+    const m2max = rows.find((r) => r.key === "j414c/12c-38g")!;
+    expect(m2max).toMatchObject({ unlike: true, points: null, way: null });
+    expect(m2max.value).toBe(config(e4 as PerfExport, m2max.key).headline!.overall);
+    expect(rows.find((r) => r.key === "j314s/10c-16g")!.unlike).toBe(false);
+  });
 });
 
 describe("a benchmark across Releases", () => {
@@ -143,6 +186,22 @@ describe("a benchmark across Releases", () => {
     const late = metricAcross(exports, "j514s/12c-18g", "7zip");
     expect(late.rows[0]).toMatchObject({ score: null, change: null });
     expect(late.rows[1].change).toBe(0);
+  });
+
+  test("tells a Storage row by its SSD capacity", () => {
+    const rows = config(e3 as PerfExport, "j414c/12c-38g").headline!.metrics!.filter((m) => m.category === "Storage");
+    expect(rows.every((m) => m.capacity === 2000)).toBe(true);
+    const seq = metricAcross(exports, "j414c/12c-38g", `${rows[0].metric}@2000`);
+    expect(seq.rows[2].score).toBe(rows[0].omarchy);
+    expect(metricAcross(exports, "j414c/12c-38g", `${rows[0].metric}@1000`).rows.every((r) => r.score === null)).toBe(true);
+  });
+
+  test("gives no change on another count of Macs than the Base's", () => {
+    const more = structuredClone(exports);
+    for (const m of config(more[0], "j314s/10c-16g").headline!.metrics!) m.macs = 2;
+    const { rows } = metricAcross(more, "j314s/10c-16g", "7zip");
+    expect(rows[3]).toMatchObject({ unlike: true, change: null });
+    expect(rows[2].unlike).toBe(false);
   });
 
   test("has no change from a Base of zero", () => {
@@ -180,9 +239,10 @@ describe("words", () => {
   });
 
   test.each([
-    [19483.53, "19,484"],
-    [59.25, "59.3"],
-    [6.418, "6.42"],
+    [19483.53, "19,483.53"],
+    [59.25, "59.25"],
+    [6.418, "6.418"],
+    [1200, "1,200"],
     [null, "–"],
   ])("a value %s is %s", (v, want) => {
     expect(value(v)).toBe(want);

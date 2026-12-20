@@ -27,6 +27,7 @@ import { took, whenDay } from "@/lib/when";
 import { JobActions } from "./job-actions";
 import { LiveLog } from "./live-log";
 import { By, Mac, State, toneText } from "./parts";
+import { withBase } from "@/lib/base-path";
 
 function Fact({ term, children }: { term: string; children: React.ReactNode }) {
   return (
@@ -356,7 +357,7 @@ export function JobView({ job: answered, acts, source }: { job: Job; acts: JobAc
             {files.map((f) => (
               <li key={f}>
                 <a
-                  href={`/relay/api/jobs/${encodeURIComponent(job.id)}/files/${f.split("/").map(encodeURIComponent).join("/")}`}
+                  href={withBase(`/relay/api/jobs/${encodeURIComponent(job.id)}/files/${f.split("/").map(encodeURIComponent).join("/")}`)}
                   className="font-mono text-id text-link hover:text-link-hover"
                 >
                   {f}

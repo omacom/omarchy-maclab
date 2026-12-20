@@ -1,4 +1,4 @@
-import { categoryOf, figure, spark, trendOf } from "@/lib/performance/shape";
+import { categoryOf, figure, trendOf } from "@/lib/performance/shape";
 import type { PerfExport, PerfExportComparison } from "@/lib/performance/types";
 import { Sparkline } from "./parts";
 
@@ -8,7 +8,7 @@ export function Tiles({ headline, exports, configuration }: { headline: PerfExpo
   return (
     <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Categories">
       {(headline.categories ?? []).map((c) => {
-        const line = trendOf(exports, categoryOf(c.name)).series.find((s) => s.key === configuration);
+        const line = trendOf(exports, categoryOf(c.name), c.name).series.find((s) => s.key === configuration);
         return (
           <li key={c.name} className="lab-panel flex items-center justify-between gap-3 [--panel-bg:var(--tile-median)]">
             <div className="grid gap-1">
@@ -18,7 +18,7 @@ export function Tiles({ headline, exports, configuration }: { headline: PerfExpo
                 {c.coverage.measured} of {c.coverage.rows} measured
               </span>
             </div>
-            <Sparkline values={spark(line?.values ?? [])} />
+            <Sparkline series={line ?? { values: [], joined: [] }} />
           </li>
         );
       })}

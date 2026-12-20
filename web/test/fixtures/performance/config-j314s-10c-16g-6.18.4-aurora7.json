@@ -3,7 +3,7 @@
   "Board": "j314s",
   "Cores": "10-core CPU · 16-core GPU",
   "Chip": "M1 Pro/Max/Ultra",
-  "BackHref": "/performance",
+  "BackHref": "/performance?release=6.18.4-aurora7",
   "ModelHref": "/models/j314s",
   "Picker": {
     "Action": "/performance/j314s/10c-16g",
@@ -87,7 +87,7 @@
       "Name": "llama.cpp prompt, GPU",
       "Where": "",
       "WhereHref": "",
-      "API": "",
+      "API": "API differs: Vulkan, Metal",
       "Of": "of macOS 26.2",
       "Figure": {
         "Has": true,
@@ -104,7 +104,7 @@
       "Name": "llama.cpp generation, GPU",
       "Where": "",
       "WhereHref": "",
-      "API": "",
+      "API": "API differs: Vulkan, Metal",
       "Of": "of macOS 26.2",
       "Figure": {
         "Has": true,
@@ -121,7 +121,7 @@
       "Name": "MLX fp16 matmul",
       "Where": "",
       "WhereHref": "",
-      "API": "",
+      "API": "API differs: Vulkan (omarchy-mlx), Metal",
       "Of": "of macOS 26.2",
       "Figure": {
         "Has": true,
@@ -138,7 +138,7 @@
       "Name": "HEVC 4K hardware decode",
       "Where": "",
       "WhereHref": "",
-      "API": "",
+      "API": "API differs: VA-API (V4L2 request), VideoToolbox",
       "Of": "of macOS 26.2",
       "Figure": {
         "Has": true,
@@ -189,7 +189,7 @@
       "Name": "H.264 1080p hardware decode",
       "Where": "",
       "WhereHref": "",
-      "API": "",
+      "API": "API differs: VA-API (V4L2 request), VideoToolbox",
       "Of": "of macOS 26.2",
       "Figure": {
         "Has": true,
@@ -200,6 +200,200 @@
       },
       "Reason": "",
       "Trend": ""
+    }
+  ],
+  "Sections": [
+    {
+      "ID": "cpu",
+      "Name": "CPU",
+      "Lines": [
+        {
+          "Group": "",
+          "Name": "CoreMark, one core",
+          "Unit": "iterations/s",
+          "API": ""
+        },
+        {
+          "Group": "",
+          "Name": "CoreMark, all cores",
+          "Unit": "iterations/s",
+          "API": ""
+        },
+        {
+          "Group": "",
+          "Name": "7-Zip",
+          "Unit": "MIPS",
+          "API": ""
+        }
+      ]
+    },
+    {
+      "ID": "gpu",
+      "Name": "GPU",
+      "Lines": [
+        {
+          "Group": "",
+          "Name": "MotionMark",
+          "Unit": "score",
+          "API": ""
+        },
+        {
+          "Group": "",
+          "Name": "clpeak global memory bandwidth",
+          "Unit": "GB/s",
+          "API": ""
+        },
+        {
+          "Group": "",
+          "Name": "clpeak fp32 compute",
+          "Unit": "GFLOPS",
+          "API": ""
+        }
+      ]
+    },
+    {
+      "ID": "storage",
+      "Name": "Storage",
+      "Lines": [
+        {
+          "Group": "SSD 1 TB",
+          "Name": "Sequential read",
+          "Unit": "MB/s",
+          "API": ""
+        },
+        {
+          "Group": "SSD 1 TB",
+          "Name": "Sequential write",
+          "Unit": "MB/s",
+          "API": ""
+        },
+        {
+          "Group": "SSD 1 TB",
+          "Name": "Random 4K read",
+          "Unit": "kIOPS",
+          "API": ""
+        },
+        {
+          "Group": "SSD 1 TB",
+          "Name": "Random 4K write",
+          "Unit": "kIOPS",
+          "API": ""
+        }
+      ]
+    },
+    {
+      "ID": "memory",
+      "Name": "Memory",
+      "Lines": [
+        {
+          "Group": "",
+          "Name": "STREAM triad",
+          "Unit": "GB/s",
+          "API": ""
+        },
+        {
+          "Group": "",
+          "Name": "STREAM copy",
+          "Unit": "GB/s",
+          "API": ""
+        }
+      ]
+    },
+    {
+      "ID": "web",
+      "Name": "Web",
+      "Lines": [
+        {
+          "Group": "",
+          "Name": "Speedometer",
+          "Unit": "score",
+          "API": ""
+        },
+        {
+          "Group": "",
+          "Name": "JetStream",
+          "Unit": "score",
+          "API": ""
+        }
+      ]
+    },
+    {
+      "ID": "video",
+      "Name": "Video",
+      "Lines": [
+        {
+          "Group": "",
+          "Name": "H.264 1080p hardware decode",
+          "Unit": "frames/s",
+          "API": "API differs: VA-API (V4L2 request), VideoToolbox"
+        },
+        {
+          "Group": "",
+          "Name": "HEVC 4K hardware decode",
+          "Unit": "frames/s",
+          "API": "API differs: VA-API (V4L2 request), VideoToolbox"
+        }
+      ]
+    },
+    {
+      "ID": "ai",
+      "Name": "AI",
+      "Lines": [
+        {
+          "Group": "",
+          "Name": "Neural engine, MobileNet v1",
+          "Unit": "inferences/s",
+          "API": "API differs: libane, Core ML"
+        },
+        {
+          "Group": "",
+          "Name": "llama.cpp prompt, GPU",
+          "Unit": "tokens/s",
+          "API": "API differs: Vulkan, Metal"
+        },
+        {
+          "Group": "",
+          "Name": "llama.cpp generation, GPU",
+          "Unit": "tokens/s",
+          "API": "API differs: Vulkan, Metal"
+        },
+        {
+          "Group": "",
+          "Name": "llama.cpp generation, CPU",
+          "Unit": "tokens/s",
+          "API": ""
+        },
+        {
+          "Group": "",
+          "Name": "MLX fp16 matmul",
+          "Unit": "TFLOPS",
+          "API": "API differs: Vulkan (omarchy-mlx), Metal"
+        }
+      ]
+    },
+    {
+      "ID": "power",
+      "Name": "Power",
+      "Lines": [
+        {
+          "Group": "",
+          "Name": "Idle, screen on",
+          "Unit": "W",
+          "API": ""
+        },
+        {
+          "Group": "",
+          "Name": "1080p playback, energy",
+          "Unit": "J",
+          "API": ""
+        },
+        {
+          "Group": "",
+          "Name": "All-core CPU load, energy",
+          "Unit": "J",
+          "API": ""
+        }
+      ]
     }
   ],
   "MoreGaps": 9,

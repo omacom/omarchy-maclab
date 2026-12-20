@@ -1,6 +1,7 @@
-// A Mac keeps its colour in every view (docs/design/DESIGN.md): one of the
-// six series, chosen by its name alone, so that no list's order or filter
-// moves it. Each entry is written out in full for the build to find.
+// A Mac keeps its colour in every view (docs/design/DESIGN.md): the lab's
+// Macs the series DESIGN.md gives them, any other one of the six by its name
+// alone, so that no list's order or filter moves it. Each entry is written
+// out in full for the build to find.
 
 export const macColours = [
   { stroke: "stroke-chart-1", bg: "bg-chart-1", text: "text-chart-1", variable: "var(--chart-1)" },
@@ -11,8 +12,12 @@ export const macColours = [
   { stroke: "stroke-chart-6", bg: "bg-chart-6", text: "text-chart-6", variable: "var(--chart-6)" },
 ] as const;
 
-// macColour is the series of the Mac called name: FNV-1a over its name.
+const named: Record<string, number> = { "m1-pro": 0, "m2-max": 1, "m2-air": 2, "m1-mini": 3, "m3-pro": 4, "m4-max": 5 };
+
+// macColour is the series of the Mac called name: DESIGN.md's, or FNV-1a
+// over its name.
 export function macColour(name: string) {
+  if (name in named) return macColours[named[name]];
   let h = 0x811c9dc5;
   for (let i = 0; i < name.length; i++) {
     h ^= name.charCodeAt(i);

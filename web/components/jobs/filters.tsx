@@ -5,6 +5,7 @@ import type * as React from "react";
 import { Button } from "@/components/ui/button";
 import { jobKinds } from "@/lib/jobs/job";
 import { type Filters, query, readFilters, sorts, stateFilters } from "@/lib/jobs/list";
+import { withBase } from "@/lib/base-path";
 
 const select =
   "h-8 rounded-md border border-input bg-card px-2 text-ui text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring";
@@ -51,7 +52,7 @@ export function JobFilters({ filters, macs, people }: { filters: Filters; macs: 
   }
   const keep = (list: string[], v: string) => (v && !list.includes(v) ? [...list, v] : list);
   return (
-    <form method="get" action="/jobs" onSubmit={onSubmit} className="flex flex-wrap items-end gap-3" aria-label="Filter jobs">
+    <form method="get" action={withBase("/jobs")} onSubmit={onSubmit} className="flex flex-wrap items-end gap-3" aria-label="Filter jobs">
       <Pick
         label="Mac"
         name="mac"

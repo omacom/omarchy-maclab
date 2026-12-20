@@ -16,9 +16,9 @@ const tones: Record<LineTone, string> = {
 };
 
 // The job's log as it grows. Pause holds what is shown while the job goes
-// on; reading earlier lines keeps the place; Resume shows the rest. The
-// lines are not read out one by one: the job's stage is, apart (see
-// JobView).
+// on, and until Resume even once it ends; reading earlier lines keeps the
+// place; Resume shows the rest. The lines are not read out one by one: the
+// job's stage is, apart (see JobView).
 export function LiveLog({ events, live }: { events: JobEvent[]; live: boolean }) {
   const [held, setHeld] = useState<JobEvent[] | null>(null);
   const [copied, setCopied] = useState(false);
@@ -54,18 +54,16 @@ export function LiveLog({ events, live }: { events: JobEvent[]; live: boolean })
           </span>
         ) : null}
         <span className="ml-auto flex gap-2">
-          {live ? (
-            held ? (
-              <Button variant="outline" onClick={() => setHeld(null)}>
-                <Play aria-hidden="true" />
-                Resume
-              </Button>
-            ) : (
-              <Button variant="outline" onClick={() => setHeld(events)}>
-                <Pause aria-hidden="true" />
-                Pause
-              </Button>
-            )
+          {held ? (
+            <Button variant="outline" onClick={() => setHeld(null)}>
+              <Play aria-hidden="true" />
+              Resume
+            </Button>
+          ) : live ? (
+            <Button variant="outline" onClick={() => setHeld(events)}>
+              <Pause aria-hidden="true" />
+              Pause
+            </Button>
           ) : null}
           <Button variant="outline" onClick={copy} disabled={shown.length === 0}>
             <Copy aria-hidden="true" />

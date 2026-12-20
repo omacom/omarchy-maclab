@@ -1,19 +1,22 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { figure, value } from "@/lib/performance/shape";
-import type { PerfExportComparison } from "@/lib/performance/types";
+import { figure, rowKey, value } from "@/lib/performance/shape";
+import type { PerfExportComparison, PerfSectionView } from "@/lib/performance/types";
 
 // A Configuration's benchmarks on one Release, category by category: what
 // Omarchy measured, what macOS did on the same Macs, the percent of macOS,
 // or why a row has no figure; and the Volunteer Macs' percent where they
-// show.
+// show. labd's lines (sections) name each row and say where its two systems
+// use different APIs; a section's lines are its rows, in their order.
 export function MatchedTable({
   headline,
   volunteers,
   release,
+  sections,
 }: {
   headline: PerfExportComparison;
   volunteers?: PerfExportComparison;
   release: string;
+  sections: PerfSectionView[];
 }) {
   const categories = headline.categories ?? [];
   const metrics = headline.metrics ?? [];
@@ -31,6 +34,7 @@ export function MatchedTable({
       </div>
       {categories.map((cat) => {
         const rows = metrics.filter((m) => m.category === cat.name);
+        const lines = sections.find((s) => s.Name === cat.name)?.Lines ?? [];
         return (
           <details key={cat.name} open={["CPU", "GPU", "AI"].includes(cat.name)} className="grid gap-2">
             <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-3 py-1">
@@ -63,16 +67,18 @@ export function MatchedTable({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((m) => {
-                  const v = volunteers?.metrics?.find((x) => x.metric === m.metric && x.capacity === m.capacity);
+                {rows.map((m, at) => {
+                  const v = volunteers?.metrics?.find((x) => rowKey(x) === rowKey(m));
+                  const line = lines[at];
                   return (
-                    <TableRow key={`${m.metric}@${m.capacity ?? ""}`} className="border-rule-grid hover:bg-transparent">
-                      <TableHead scope="row" className="font-normal">
-                        <span className="font-mono text-id text-ink-body">{m.metric}</span>
-                        {m.capacity ? <span className="text-caption text-muted-foreground"> · SSD {m.capacity} GB</span> : null}
+                    <TableRow key={rowKey(m)} className="border-rule-grid hover:bg-transparent">
+                      <TableHead scope="row" className="font-normal whitespace-normal">
+                        <span className="text-ink-body">{line?.Name ?? m.metric}</span>
+                        {m.capacity ? <span className="text-caption text-muted-foreground"> · {line?.Group || `SSD ${m.capacity} GB`}</span> : null}
                         <span className="block text-caption text-muted-foreground">
-                          {m.unit} · {m.higher_is_better ? "higher is better" : "lower is better"}
+                          <span className="font-mono">{m.metric}</span> · {m.unit} · {m.higher_is_better ? "higher is better" : "lower is better"}
                         </span>
+                        {line?.API ? <span className="block text-caption text-result-partial">{line.API}</span> : null}
                       </TableHead>
                       <TableCell className="text-right font-mono text-data">
                         {m.omarchy === null && m.reason ? (

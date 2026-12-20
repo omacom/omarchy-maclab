@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { JobView } from "@/components/jobs/job-view";
+import { LiveRefresh } from "@/components/live-refresh";
 import { NotAnswered, SignInFirst } from "@/components/refused";
 import { load } from "./data";
 
@@ -17,6 +18,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
   if (answer.kind === "error") {
     return (
       <main className="mx-auto grid max-w-5xl gap-6 px-(--shell-gutter) pt-(--page-top) pb-16">
+        <LiveRefresh kinds={["job"]} />
         <h1 className="text-page-title">Job</h1>
         <NotAnswered sentence={answer.sentence} />
       </main>

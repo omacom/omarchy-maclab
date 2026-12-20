@@ -3,9 +3,10 @@
 import { useRouter } from "next/navigation";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { type PerfAsk, askQuery } from "@/lib/performance/ask";
-import { metricAcross, signed, value } from "@/lib/performance/shape";
+import { metricAcross, rowKey, signed, value } from "@/lib/performance/shape";
 import type { PerfExport, PerfExportMetric } from "@/lib/performance/types";
 import { Bar, Change } from "./parts";
+import { withBase } from "@/lib/base-path";
 
 const select =
   "h-8 max-w-full rounded-md border border-input bg-card px-2 text-ui text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring";
@@ -39,10 +40,10 @@ export function MetricTable({
         </h2>
         <p className="text-caption text-muted-foreground">
           Omarchy&apos;s score{unit ? ` in ${unit}` : ""}, {higher ? "higher" : "lower"} is better; the change is
-          from the Base, the first Release measured.
+          from the Base, the first Release measured, where it is on as many Macs and the same macOS build.
         </p>
       </div>
-      <form method="get" action={path} onSubmit={(e) => e.preventDefault()}>
+      <form method="get" action={withBase(path)} onSubmit={(e) => e.preventDefault()}>
         {ask.set ? <input type="hidden" name="set" value={ask.set} /> : null}
         {ask.release ? <input type="hidden" name="release" value={ask.release} /> : null}
         {ask.volunteers ? null : <input type="hidden" name="volunteers" value="false" />}
@@ -55,8 +56,9 @@ export function MetricTable({
             onChange={(e) => router.push(`${path}${askQuery({ ...ask, metric: e.currentTarget.value })}`, { scroll: false })}
           >
             {metrics.map((m) => (
-              <option key={m.metric} value={m.metric}>
+              <option key={rowKey(m)} value={rowKey(m)}>
                 {m.category}: {m.metric}
+                {m.capacity ? ` · SSD ${m.capacity} GB` : ""}
               </option>
             ))}
           </select>
@@ -101,7 +103,11 @@ export function MetricTable({
                 <TableCell className="text-right font-mono text-data">{value(r.score)}</TableCell>
                 <TableCell className="text-right font-mono text-data text-ink-secondary">{value(r.macos)}</TableCell>
                 <TableCell className="text-right">
-                  <Change text={at === base ? "Base" : signed(r.change)} way={at === base ? null : r.way} />
+                  {r.unlike ? (
+                    <span className="inline-block text-caption whitespace-normal text-muted-foreground">not like with like</span>
+                  ) : (
+                    <Change text={at === base ? "Base" : signed(r.change)} way={at === base ? null : r.way} />
+                  )}
                 </TableCell>
               </TableRow>
             );

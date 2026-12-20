@@ -9,7 +9,7 @@ import { OverallChart } from "@/components/performance/overall-chart";
 import { PerfLegend } from "@/components/performance/parts";
 import { PerfPickers } from "@/components/performance/pickers";
 import { NotAnswered, SignInFirst } from "@/components/refused";
-import { readAsk } from "@/lib/performance/ask";
+import { askQuery, readAsk } from "@/lib/performance/ask";
 import { changeOn } from "@/lib/performance/shape";
 import { load } from "./data";
 
@@ -25,6 +25,7 @@ export default async function PerformancePage({ searchParams }: PageProps<"/perf
   if (answer.kind === "error") {
     return (
       <main className="mx-auto grid max-w-7xl gap-6 px-(--shell-gutter) pt-(--page-top) pb-16">
+        <LiveRefresh kinds={["job"]} />
         <h1 className="text-page-title">Performance</h1>
         <NotAnswered sentence={answer.sentence} />
       </main>
@@ -60,7 +61,7 @@ export default async function PerformancePage({ searchParams }: PageProps<"/perf
         <>
           <div className="grid gap-4 lg:grid-cols-(--performance-top)">
             <OverallChart exports={exports} />
-            <ChangeTable release={release.kernel} before={change?.before ?? null} rows={change?.rows ?? []} />
+            <ChangeTable release={release.kernel} before={change?.before ?? null} rows={change?.rows ?? []} query={askQuery({ ...ask, metric: "" })} />
           </div>
           <div className={macs.kind === "ok" ? "grid gap-4 lg:grid-cols-(--performance-bottom)" : "grid gap-4"}>
             <Gaps

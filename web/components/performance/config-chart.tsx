@@ -7,13 +7,13 @@ import { TrendChart } from "./trend-chart";
 // One Configuration's Overall against macOS, Release by Release; its table
 // has each category's too, which the tiles draw as sparklines.
 export function ConfigChart({ exports, configuration, categories }: { exports: PerfExport[]; configuration: string; categories: string[] }) {
-  const one = (pick: Parameters<typeof trendOf>[1], name: string) => {
-    const t = trendOf(exports, pick);
+  const one = (pick: Parameters<typeof trendOf>[1], name: string, category?: string) => {
+    const t = trendOf(exports, pick, category);
     const s = t.series.find((x) => x.key === configuration);
     return { releases: t.releases, series: s ? { ...s, key: name, label: name, name } : null };
   };
   const overall = one(overallOf, "Overall");
-  const series = [overall.series, ...categories.map((c) => one(categoryOf(c), c).series)].filter((s): s is Series => s !== null);
+  const series = [overall.series, ...categories.map((c) => one(categoryOf(c), c, c).series)].filter((s): s is Series => s !== null);
   return (
     <TrendChart
       id="trend"

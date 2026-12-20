@@ -29,6 +29,11 @@ type Props = {
   more?: string;
 };
 
+// anew says a value is not like with like with an earlier one of its series.
+function anew(s: Series, at: number): boolean {
+  return s.values[at] !== null && !s.joined[at] && s.values.slice(0, at).some((v) => v !== null);
+}
+
 function lastAt(s: Series): number {
   for (let i = s.values.length - 1; i >= 0; i--) if (s.values[i] !== null) return i;
   return -1;
@@ -66,7 +71,7 @@ function Tip({ active, payload, label, names }: { active?: boolean; payload?: Po
   return (
     <div className="grid gap-1 rounded-md bg-popover px-3 py-2 font-mono text-data shadow-popover">
       <p className="text-ink-secondary">{String(label)}</p>
-      {payload.map((p) => {
+      {payload.filter((p) => p.value !== null && p.value !== undefined).map((p) => {
         const s = names.get(String(p.dataKey));
         return s ? (
           <p key={s.key} className="flex justify-between gap-4 text-ink-primary">
@@ -87,17 +92,15 @@ export function TrendChart({ id, title, description, trend, of, colourOf, refere
   const [only, setOnly] = useState<string | null>(null);
   const shown = draws === undefined ? drawn(trend) : { ...trend, series: drawn(trend).series.slice(0, draws) };
   const colour = (s: Series, at: number) => colourOf?.(s, at) ?? seriesColours[at % seriesColours.length];
-  const keyOf = new Map(shown.series.map((s, at) => [s.key, `s${at}`]));
-  const names = new Map(shown.series.map((s, at) => [`s${at}`, s]));
-  const rows = rowsOf({
-    releases: shown.releases,
-    series: shown.series.map((s, at) => ({ ...s, key: `s${at}` })),
-  });
+  // Series keys may hold any character; a run's data key is its place.
+  const { rows, runs } = rowsOf({ releases: shown.releases, series: shown.series.map((s, at) => ({ ...s, key: `s${at}` })) });
+  const names = new Map(runs.map((r) => [r.key, shown.series[r.series]]));
+  const breaks = trend.series.some((s) => s.values.some((v, at) => v !== null && at > 0 && !s.joined[at] && s.values.slice(0, at).some((x) => x !== null)));
   const values = shown.series.flatMap((s) => s.values.filter((v): v is number => v !== null));
   const top = Math.max(reference?.value ?? 0, ...values);
   const ceiling = Math.ceil((top * 1.08) / 10) * 10;
   // The isolated series is drawn last, on top.
-  const order = [...shown.series.keys()].sort((a, b) => Number(shown.series[a].key === only) - Number(shown.series[b].key === only));
+  const order = runs.toSorted((a, b) => Number(shown.series[a.series].key === only) - Number(shown.series[b.series].key === only));
   const more = trend.series.length - shown.series.length;
   const nudge = endNudges(shown.series, ceiling);
 
@@ -116,7 +119,7 @@ export function TrendChart({ id, title, description, trend, of, colourOf, refere
         <p className="text-muted-foreground">Nothing measured to draw yet.</p>
       ) : table ? (
         <Table className="text-ui">
-          <caption className="sr-only">{title}</caption>
+          {breaks ? null : <caption className="sr-only">{title}</caption>}
           <TableHeader>
             <TableRow className="border-rule-grid hover:bg-transparent">
               <TableHead scope="col" className="text-ink-secondary">
@@ -138,11 +141,22 @@ export function TrendChart({ id, title, description, trend, of, colourOf, refere
                 {s.values.map((v, at) => (
                   <TableCell key={at} className="text-right font-mono text-data">
                     {figure(v)}
+                    {anew(s, at) ? (
+                      <>
+                        <span aria-hidden="true">*</span>
+                        <span className="sr-only"> (not like with like with the Release before)</span>
+                      </>
+                    ) : null}
                   </TableCell>
                 ))}
               </TableRow>
             ))}
           </TableBody>
+          {breaks ? (
+            <caption className="caption-bottom pt-2 text-left text-caption text-muted-foreground">
+              * Not like with like with the Release before it: other rows, Macs or macOS build, so no trend is drawn.
+            </caption>
+          ) : null}
         </Table>
       ) : (
         <>
@@ -172,14 +186,15 @@ export function TrendChart({ id, title, description, trend, of, colourOf, refere
                 isAnimationActive={false}
                 content={<Tip names={names} />}
               />
-              {order.map((at) => {
+              {order.map((run) => {
+                const at = run.series;
                 const s = shown.series[at];
                 const dim = only !== null && only !== s.key;
                 const end = lastAt(s);
                 return (
                   <Line
-                    key={s.key}
-                    dataKey={keyOf.get(s.key)}
+                    key={run.key}
+                    dataKey={run.key}
                     name={s.label}
                     type="linear"
                     stroke={colour(s, at)}
@@ -187,17 +202,18 @@ export function TrendChart({ id, title, description, trend, of, colourOf, refere
                     strokeDasharray={dashes[at]}
                     strokeOpacity={dim ? 0.25 : 1}
                     strokeLinejoin="round"
-                    dot={false}
+                    // A Release joined to neither neighbour is a point.
+                    dot={run.first === run.last ? { r: 2, fill: colour(s, at), stroke: "none", fillOpacity: dim ? 0.25 : 1 } : false}
                     activeDot={{ r: 4, fill: colour(s, at), stroke: "none" }}
                     connectNulls={false}
                     isAnimationActive={false}
                     label={({ x, y, index }: { x?: number | string; y?: number | string; index?: number }) =>
-                      index === end && !dim ? (
+                      index === end && run.last === end && !dim ? (
                         <text key={s.key} x={Number(x) + 8} y={Number(y)} dy={4 + (nudge.get(s.key) ?? 0)} fill={colour(s, at)} className="font-mono text-axis">
                           {s.label}
                         </text>
                       ) : (
-                        <g key={`${s.key}-${index}`} />
+                        <g key={`${run.key}-${index}`} />
                       )
                     }
                   />
@@ -226,6 +242,11 @@ export function TrendChart({ id, title, description, trend, of, colourOf, refere
               </li>
             ))}
           </ul>
+          {breaks ? (
+            <p className="text-caption text-muted-foreground">
+              A line breaks where a Release is not like with like with the one before: other rows, Macs or macOS build.
+            </p>
+          ) : null}
           {more > 0 ? (
             <p className="text-caption text-muted-foreground">
               {moreNote ?? `${more} more in the table: a chart draws ${maxSeries} at most.`}

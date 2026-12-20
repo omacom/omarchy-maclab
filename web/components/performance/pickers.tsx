@@ -5,6 +5,7 @@ import type * as React from "react";
 import { Button } from "@/components/ui/button";
 import { askQuery, readAsk } from "@/lib/performance/ask";
 import type { PerfPickerView } from "@/lib/performance/types";
+import { withBase } from "@/lib/base-path";
 
 const select =
   "h-8 rounded-md border border-input bg-card px-2 text-ui text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring";
@@ -30,7 +31,7 @@ export function PerfPickers({ picker, path, keep = {} }: { picker: PerfPickerVie
   const submit = (e: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) => e.currentTarget.form?.requestSubmit();
 
   return (
-    <form method="get" action={path} onSubmit={onSubmit} className="flex flex-wrap items-end gap-3" aria-label="What to show">
+    <form method="get" action={withBase(path)} onSubmit={onSubmit} className="flex flex-wrap items-end gap-3" aria-label="What to show">
       {Object.entries(keep).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}

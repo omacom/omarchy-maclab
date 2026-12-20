@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { act } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import ConfigurationPage from "@/app/(lab)/performance/[board]/[cores]/page";
 import PerformanceLoading from "@/app/(lab)/performance/loading";
@@ -32,12 +33,18 @@ const exportOf = (release: string, volunteers = true) => answers[`export-${relea
 const macNames = [...new Set((macs.macs as MacPerf[]).map((m) => m.name))];
 
 // The table a panel shows once its Table is pressed: each row's header and
-// its cells' text.
+// its cells' figures, a figure not like with like with the one before it
+// marked "*".
 async function tableOf(root: HTMLElement, title: string) {
   const panel = byText(root, "section", new RegExp(`^${title}`))!;
   await click(panel.querySelector("button[aria-pressed=false]"));
-  return [...panel.querySelectorAll("tbody tr")].map((tr) => [tr.querySelector("th")!.textContent, ...[...tr.querySelectorAll("td")].map((td) => td.textContent)]);
+  return [...panel.querySelectorAll("tbody tr")].map((tr) => [
+    tr.querySelector("th")!.textContent,
+    ...[...tr.querySelectorAll("td")].map((td) => td.firstChild!.textContent! + (td.textContent!.includes("*") ? "*" : "")),
+  ]);
 }
+
+const bare = (cell: string | null) => cell!.replace(/\*$/, "");
 
 describe("Performance, for anyone", () => {
   test("shows Configurations and names no Mac to the public", async () => {
@@ -64,9 +71,46 @@ describe("Performance, for anyone", () => {
       const name = row[0];
       releases.forEach((release, at) => {
         const c = exportOf(release).configurations!.find((x) => x.name === name);
-        expect(row[at + 1]).toBe(figure(c?.headline?.overall ?? null));
+        expect(bare(row[at + 1])).toBe(figure(c?.headline?.overall ?? null));
       });
     }
+  });
+
+  test("draws no trend across Releases that are not like with like, and says so", async () => {
+    as("signed-out");
+    const root = await overview();
+    const panel = byText(root, "section", /^Overall against macOS/)!;
+    expect(panel.textContent).toContain("A line breaks where a Release is not like with like");
+    // j414c fell back on a row on 6.18.4-aurora7: its line stops before it.
+    const table = await tableOf(root, "Overall against macOS");
+    const m2max = table.find((r) => r[0]!.includes("M2 Max"))!;
+    expect(m2max.slice(1).map((c) => c!.endsWith("*"))).toEqual([false, false, false, true]);
+    const m1pro = table.find((r) => r[0]!.includes("M1 Pro"))!;
+    expect(m1pro.slice(1).some((c) => c!.endsWith("*"))).toBe(false);
+  });
+
+  test("gives no change on a Release that is not like with like with the one before", async () => {
+    as("signed-out");
+    const root = await overview({ release: "6.18.4-aurora7" });
+    const panel = byText(root, "section", /^Overall on 6\.18\.4-aurora7/)!;
+    const row = panel.querySelector('a[href^="/performance/j414c/12c-38g"]')!.closest("tr")!;
+    expect(row.querySelectorAll("td")[2].textContent).toBe("not like with like");
+  });
+
+  test("a Configuration's links keep the reader's Release and Volunteers choice", async () => {
+    as("signed-out");
+    const root = await overview({ release: "6.18.2-aurora3", volunteers: "false" });
+    const want = "/performance/j314s/10c-16g?release=6.18.2-aurora3&volunteers=false";
+    expect(byText(root, "section", /^Overall on/)!.querySelector(`a[href="${want}"]`)).not.toBeNull();
+    expect(byText(root, "section", /^Matched macOS results/)!.querySelector(`a[href="${want}"]`)).not.toBeNull();
+    const gap = byText(root, "section", /^Biggest gaps/)!.querySelector("a")!;
+    expect(gap.getAttribute("href")).toMatch(/\?release=6\.18\.2-aurora3&volunteers=false$/);
+  });
+
+  test("says where a gap's two systems use different APIs", async () => {
+    as("signed-out");
+    const gaps = byText(await overview(), "section", /^Biggest gaps/)!;
+    expect(gaps.textContent).toContain("API differs: Vulkan, Metal");
   });
 
   test("the change on the Release shown is labd's Overall and its points from the Release before", async () => {
@@ -155,7 +199,7 @@ describe("Performance, for M team and up", () => {
       const name = row[0]!.split(" · ")[0];
       releases.forEach((release, at) => {
         const m = (macs.macs as MacPerf[]).find((x) => x.name === name && x.release === release);
-        expect(row[at + 1]).toBe(figure(m?.overall ?? null));
+        expect(bare(row[at + 1])).toBe(figure(m?.overall ?? null));
       });
     }
     expect(await axeViolations(root)).toEqual([]);
@@ -180,7 +224,7 @@ describe("a Configuration's page", () => {
     expect(table.map((r) => r[0])).toEqual(["Overall", ...c.headline!.categories!.map((x) => x.name)]);
     releases.forEach((release, at) => {
       const was = exportOf(release).configurations!.find((x) => configKey(x) === "j414c/12c-38g");
-      expect(table[0][at + 1]).toBe(figure(was?.headline?.overall ?? null));
+      expect(bare(table[0][at + 1])).toBe(figure(was?.headline?.overall ?? null));
     });
     for (const name of macNames) expect(root.innerHTML).not.toContain(name);
     expect(await axeViolations(root)).toEqual([]);
@@ -197,6 +241,43 @@ describe("a Configuration's page", () => {
     select.value = "coremark-all";
     select.dispatchEvent(new Event("change", { bubbles: true }));
     expect(router.push).toHaveBeenCalledWith("/performance/j314s/10c-16g?metric=coremark-all", { scroll: false });
+  });
+
+  test("names each benchmark as labd does, with its APIs where they differ, and Storage by SSD", async () => {
+    as("signed-out");
+    const root = await configuration("j414c", "12c-38g");
+    const matched = byText(root, "section", /^Matched macOS results on/)!;
+    const row = byText(matched, "tbody th", /llama-prompt-gpu/)!;
+    expect(row.textContent).toContain("API differs: Vulkan, Metal");
+    expect(byText(matched, "tbody th", /coremark-single/)!.textContent).not.toContain("API differs");
+    const storage = [...matched.querySelectorAll("tbody th")].filter((th) => th.textContent!.includes("SSD 2 TB"));
+    expect(storage.length).toBeGreaterThan(0);
+    const options = [...root.querySelectorAll<HTMLOptionElement>("select[name=metric] option")].map((o) => o.value);
+    expect(options.filter((v) => v.endsWith("@2000")).length).toBe(storage.length);
+  });
+
+  test("a benchmark's change is from its Base, and none where it is not like with like", async () => {
+    as("signed-out");
+    const root = await configuration("j414c", "12c-38g", { metric: "llama-gen-cpu" });
+    const panel = byText(root, "section", /^A benchmark across Releases/)!;
+    const cells = [...panel.querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent));
+    expect(cells[0][3]).toBe("Base");
+    // It fell back on 6.18.4-aurora7: no score, no change.
+    expect(cells[3][1]).toBe("–");
+    expect(cells[3][3]).toBe("—");
+  });
+
+  test("error: asks labd again by itself", async () => {
+    as("signed-out", "error");
+    vi.useFakeTimers();
+    try {
+      await overview();
+      await configuration("j314s", "10c-16g");
+      await act(async () => vi.advanceTimersByTime(60_000));
+      expect(router.refresh).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("a Configuration only Volunteers measured is not found with their Macs hidden", async () => {

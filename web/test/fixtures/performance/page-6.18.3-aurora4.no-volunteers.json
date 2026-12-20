@@ -69,8 +69,8 @@
       "Category": "AI",
       "Name": "MLX fp16 matmul",
       "Where": "MacBook Pro (14-inch, M3 Pro, Nov 2023) · 12 CPU · 18 GPU",
-      "WhereHref": "/performance/j514s/12c-18g",
-      "API": "",
+      "WhereHref": "/performance/j514s/12c-18g?volunteers=false",
+      "API": "API differs: Vulkan (omarchy-mlx), Metal",
       "Of": "of macOS 26.2",
       "Figure": {
         "Has": true,
@@ -86,8 +86,8 @@
       "Category": "AI",
       "Name": "llama.cpp prompt, GPU",
       "Where": "MacBook Pro (14-inch, M3 Pro, Nov 2023) · 12 CPU · 18 GPU",
-      "WhereHref": "/performance/j514s/12c-18g",
-      "API": "",
+      "WhereHref": "/performance/j514s/12c-18g?volunteers=false",
+      "API": "API differs: Vulkan, Metal",
       "Of": "of macOS 26.2",
       "Figure": {
         "Has": true,
@@ -103,8 +103,8 @@
       "Category": "Video",
       "Name": "H.264 1080p hardware decode",
       "Where": "MacBook Pro (14-inch, M3 Pro, Nov 2023) · 12 CPU · 18 GPU",
-      "WhereHref": "/performance/j514s/12c-18g",
-      "API": "",
+      "WhereHref": "/performance/j514s/12c-18g?volunteers=false",
+      "API": "API differs: VA-API (V4L2 request), VideoToolbox",
       "Of": "of macOS 26.2",
       "Figure": {
         "Has": true,
@@ -120,7 +120,7 @@
       "Category": "AI",
       "Name": "llama.cpp generation, CPU",
       "Where": "MacBook Pro (14-inch, M3 Pro, Nov 2023) · 12 CPU · 18 GPU",
-      "WhereHref": "/performance/j514s/12c-18g",
+      "WhereHref": "/performance/j514s/12c-18g?volunteers=false",
       "API": "",
       "Of": "of macOS 26.2",
       "Figure": {
@@ -137,8 +137,8 @@
       "Category": "AI",
       "Name": "llama.cpp generation, GPU",
       "Where": "MacBook Pro (14-inch, M3 Pro, Nov 2023) · 12 CPU · 18 GPU",
-      "WhereHref": "/performance/j514s/12c-18g",
-      "API": "",
+      "WhereHref": "/performance/j514s/12c-18g?volunteers=false",
+      "API": "API differs: Vulkan, Metal",
       "Of": "of macOS 26.2",
       "Figure": {
         "Has": true,
@@ -169,7 +169,7 @@
           "Name": "MacBook Pro (13-inch, M1, 2020)",
           "Board": "j293",
           "Cores": "8 CPU · 8 GPU",
-          "Href": "/performance/j293/8c-8g",
+          "Href": "/performance/j293/8c-8g?volunteers=false",
           "Kinds": "1 Lab-owned",
           "SSD": "512 GB",
           "MacOS": "",
@@ -229,7 +229,7 @@
           "Name": "MacBook Pro (14-inch, M1 Pro, 2021)",
           "Board": "j314s",
           "Cores": "10 CPU · 16 GPU",
-          "Href": "/performance/j314s/10c-16g",
+          "Href": "/performance/j314s/10c-16g?volunteers=false",
           "Kinds": "1 Lab-owned",
           "SSD": "1 TB",
           "MacOS": "26.2",
@@ -336,7 +336,7 @@
           "Name": "MacBook Pro (14-inch, M2 Max, 2023)",
           "Board": "j414c",
           "Cores": "12 CPU · 38 GPU",
-          "Href": "/performance/j414c/12c-38g",
+          "Href": "/performance/j414c/12c-38g?volunteers=false",
           "Kinds": "1 Lab-owned",
           "SSD": "2 TB",
           "MacOS": "26.2",
@@ -430,7 +430,7 @@
           "Name": "MacBook Pro (14-inch, M3 Pro, Nov 2023)",
           "Board": "j514s",
           "Cores": "12 CPU · 18 GPU",
-          "Href": "/performance/j514s/12c-18g",
+          "Href": "/performance/j514s/12c-18g?volunteers=false",
           "Kinds": "1 Lab-owned",
           "SSD": "1 TB",
           "MacOS": "26.2",
@@ -509,5 +509,5 @@
       ]
     }
   ],
-  "DataHref": "/api/v1/performance.json?release=6.18.3-aurora4&volunteers=false"
+  "DataHref": "/api/v1/performance.json?volunteers=false"
 }
