@@ -163,7 +163,7 @@ func menuLinks(t *testing.T, row string) string {
 }
 
 // A card's menu links to the Mac's page, and to Live for who may watch the
-// Mac: a Maintainer, or the M team member who holds its Lease.
+// Mac: whoever holds its Lease, or Admin on a free Mac.
 func TestAMacsMenuLinksToItsPage(t *testing.T) {
 	l := leaseLab(t)
 	l.lrMac("m1-pro", "j316s", nil)
@@ -172,7 +172,7 @@ func TestAMacsMenuLinksToItsPage(t *testing.T) {
 	for who, want := range map[*browser]string{
 		grace: "Open its page, Live: screen and logs, Records",
 		linus: "Open its page, Records",
-		ravi:  "Open its page, Live: screen and logs, Records",
+		ravi:  "Open its page, Records",
 	} {
 		rows, _ := macRows(who.macsPage(""))
 		if got := menuLinks(t, rows["m1-pro"]); got != want {

@@ -59,7 +59,7 @@ func TestRecoveryNetworkJobNeverUsesStaleConfiguredController(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil || status.Cable == nil || !strings.Contains(status.Cable.NoHardReset, "network-only") {
 		t.Fatal("the Mac is not shown as having no Hard reset", rec.Code, rec.Body.String())
 	}
-	if r, body := l.get("POST", "/api/devices/"+l.name+"/reset"); r.StatusCode != http.StatusConflict || !strings.Contains(body, "network-only") {
+	if r, body := l.adminReset(l.name, ""); r.StatusCode != http.StatusConflict || !strings.Contains(body, "network-only") {
 		t.Fatal("a Hard reset under the network-only policy", r.Status, body)
 	}
 	if got := c.counts(); got != before {

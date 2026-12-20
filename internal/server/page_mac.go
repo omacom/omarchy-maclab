@@ -369,12 +369,13 @@ func (s *Server) macJobs(c caller, d DeviceView) []macJobRow {
 // macEventsShown is how many kernel events Live starts with.
 const macEventsShown = 100
 
-// macLive is Live for who: the fence for an M team member who may not watch
-// the Mac, else what the page's script shows and keeps fresh.
+// macLive is Live for who: the fence for a person who may watch the Mac only
+// under their own Lease, else what the page's script shows and keeps fresh.
 func (s *Server) macLive(r *http.Request, v *dev, d DeviceView, who actor, row macRow) (*liveFence, *liveData) {
 	c := who.as
 	watch := s.may(who, v, toWatch)
-	if c.team != "" && watch != nil {
+	var fenced needsLease
+	if watch != nil && (c.team != "" || errors.As(watch, &fenced)) {
 		f := &liveFence{CanLease: row.CanLease}
 		if d.Lease != nil {
 			f.Holder, f.Until = row.Holder, row.Until
@@ -384,7 +385,7 @@ func (s *Server) macLive(r *http.Request, v *dev, d DeviceView, who actor, row m
 		return f, nil
 	}
 	base := s.basePath() + "/api/devices/" + url.PathEscape(d.Name)
-	live := &liveData{API: base, ViewOnly: !c.reads(), Logs: logsOf(r.URL.Query().Get("logs"))}
+	live := &liveData{API: base, ViewOnly: !c.reads() || watch == nil && s.may(who, v, toCapture) != nil, Logs: logsOf(r.URL.Query().Get("logs"))}
 	if !live.ViewOnly {
 		live.CSRF = CSRFToken(r)
 	}

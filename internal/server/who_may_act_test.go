@@ -484,6 +484,10 @@ var wmActs = []wmAct{
 func (c *wmCell) starts(of wmWho) string {
 	c.l.t.Helper()
 	id := c.job(of, false)
+	// Taken on a free Mac, it was taken without a Lease, as only Admin's is.
+	if c.v.snapshot().Lease == nil {
+		c.l.s.updateJobByID(id, func(j *api.Job) { j.WithoutLease = true })
+	}
 	c.l.s.startBg(func() { c.l.s.deviceLoop(c.v) })
 	defer close(c.v.stop)
 	defer c.l.s.cancelJob(id, "")

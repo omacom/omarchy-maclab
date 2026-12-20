@@ -6,12 +6,12 @@
 <section class="card">
 <h2 class="card-title">boot a kernel</h2>
 {{if .NotOffered}}<p class="job-warn">{{.NotOffered}}</p>
-{{end}}{{if not .Macs}}{{if .Maintainer}}<p><b>No Mac takes a job now.</b> Each is leased, outside its Availability window or has not passed its baseline.</p>
+{{end}}{{if not .Macs}}{{if .Admin}}<p><b>No Mac takes a job now.</b> Each is leased, outside its Availability window or has not passed its baseline.</p>
 {{else}}<p><b>You hold no Lease.</b> Lease a Mac first: a job runs only on a Mac you hold.</p>
 {{end}}<p><a class="button button-small" href="{{href "/macs"}}">Macs</a></p>
 {{else}}<form class="boot" method="post" action="{{href "/boot"}}"><input type="hidden" name="csrf_token" value="{{$.Viewer.CSRF}}">
 <fieldset>
-<legend>Mac <span class="dim">{{if .Maintainer}}free, or leased by you{{else}}those you lease{{end}}</span></legend>
+<legend>Mac <span class="dim">{{if .Admin}}free, or leased by you{{else}}those you lease{{end}}</span></legend>
 <select name="mac" required>
 {{if .Unchosen}}<option value="" selected disabled>Choose a Mac</option>
 {{end}}{{range .Macs}}<option value="{{.Name}}"{{if .Chosen}} selected{{end}}>{{.Name}} · {{.About}}</option>

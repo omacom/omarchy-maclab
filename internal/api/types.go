@@ -1502,6 +1502,9 @@ type Job struct {
 	// UnderLease is set once the job has run under its submitter's Lease:
 	// labd never queues such a job again by itself.
 	UnderLease bool `json:"under_lease,omitempty"`
+	// WithoutLease is set on a job Admin took on a free Mac with no Lease:
+	// only such a job of Admin's starts on a Mac nobody holds.
+	WithoutLease bool `json:"without_lease,omitempty"`
 	// DeviceID is the enrollment (Device.ID) of the Mac it was submitted for.
 	// Only that enrollment runs it, fetches its artifacts and adds its files;
 	// a job from before labd kept it is never run.

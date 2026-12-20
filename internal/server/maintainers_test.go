@@ -59,6 +59,21 @@ func (l *lab) admin() testMaintainer {
 	return l.addMaintainer("", harnessAdmin)
 }
 
+// leased has the harness's Maintainer take their own Lease on the Mac, as
+// everyone but Admin on a free Mac does before acting on it.
+func (l *lab) leased() api.Lease {
+	l.t.Helper()
+	return l.leaseAs(harnessAda, 0)
+}
+
+// giveBack has the harness's Maintainer release their Lease on the Mac.
+func (l *lab) giveBack() {
+	l.t.Helper()
+	if r, body := l.get("DELETE", "/api/devices/"+l.name+"/lease"); r.StatusCode != 200 {
+		l.t.Fatalf("%s releasing %s: %s %s", harnessMaintainer, l.name, r.Status, body)
+	}
+}
+
 // removeMaintainer takes the Maintainer role from name.
 func (l *lab) removeMaintainer(name string) {
 	l.t.Helper()

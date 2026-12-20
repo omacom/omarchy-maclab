@@ -506,6 +506,8 @@ func TestALaterFailedRunShowsAsAWarningOnTheRelease(t *testing.T) {
 
 func TestPromoteIsOnEachMacRowWithAPassedRunForAMaintainer(t *testing.T) {
 	l, _, _, ravi := twoReleases(t)
+	ravi.mustLease("m1-pro", "ravi@desk", 0)
+	ravi.mustLease("m2-max", "ravi@desk", 0)
 	page := ravi.releases("?open=9.9")
 	pro := page.sole(t, `tr.release-mac[id="release-9.9-mac-m1-pro"]`)
 	if got := pro.sole(t, `td[data-label="Promoted"] form`); got.attr("action") != "/releases/9.9/macs/m1-pro/promote" || got.sole(t, "button").words() != "Promote" {
@@ -588,7 +590,7 @@ func (l *lab) pageAs(p Person, h func(*Server, http.ResponseWriter, *http.Reques
 
 func TestPromoteOnTheReleasesPageAsksTwiceThenPromotesFromThePassedRun(t *testing.T) {
 	l, msha, _ := installedLab(t, nil)
-	j := l.run(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
+	j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
 	l.expect(j, api.OutcomePass)
 	l.waitDevice(func(d api.Device) bool { return d.State == api.StateReady && d.Kernel == j.Result.BootKernel })
 	ada, err := l.s.person(testAccount(harnessMaintainer))

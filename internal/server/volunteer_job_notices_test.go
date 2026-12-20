@@ -49,6 +49,7 @@ func newJobNoticeLab(t *testing.T, on bool) *noticeLab {
 func TestVolunteerGetsAStartingAndADoneNoticeOnTheirOwnTopicForAJob(t *testing.T) {
 	n := newJobNoticeLab(t, true)
 	topic := n.macTopic()
+	n.leased()
 	id := n.submitJob(api.JobSpec{Kernel: n.artifact("krel=7.2-ok behavior=ok")})
 	n.expect(n.jobAPI(id, 60*time.Second), api.OutcomePass)
 	if !n.waitPosts(topic, 5*time.Second, anyPost(func(p ntfyPost) bool { return p.jobDone(id) })) {
@@ -63,6 +64,7 @@ func TestVolunteerGetsAStartingAndADoneNoticeOnTheirOwnTopicForAJob(t *testing.T
 func TestTheStartingNoticeNamesTheJobTheLengthAndAsksNotToReboot(t *testing.T) {
 	n := newJobNoticeLab(t, true)
 	topic := n.macTopic()
+	n.leased()
 	id := n.submitJob(api.JobSpec{Kernel: n.artifact("krel=7.2-ok behavior=ok")})
 	n.expect(n.jobAPI(id, 60*time.Second), api.OutcomePass)
 	if !n.waitPosts(topic, 5*time.Second, anyPost(func(p ntfyPost) bool { return p.jobStarting(id) })) {
@@ -83,6 +85,7 @@ func TestTheStartingNoticeNamesTheJobTheLengthAndAsksNotToReboot(t *testing.T) {
 func TestTheDoneNoticeSaysHowTheJobEndedAndThatTheMacIsFree(t *testing.T) {
 	n := newJobNoticeLab(t, true)
 	topic := n.macTopic()
+	n.leased()
 	id := n.submitJob(api.JobSpec{Kernel: n.artifact("krel=7.2-nn behavior=no-network")})
 	j := n.jobAPI(id, 60*time.Second)
 	n.waitDevice(func(d api.Device) bool { return d.State == api.StateReady })
@@ -107,6 +110,7 @@ func TestTheDoneNoticeSaysHowTheJobEndedAndThatTheMacIsFree(t *testing.T) {
 func TestVolunteerJobNoticesAreOffUntilTheVolunteerAsks(t *testing.T) {
 	n := newJobNoticeLab(t, false)
 	topic := n.macTopic()
+	n.leased()
 	id := n.submitJob(api.JobSpec{Kernel: n.artifact("krel=7.2-ok behavior=ok")})
 	n.expect(n.jobAPI(id, 60*time.Second), api.OutcomePass)
 	time.Sleep(500 * time.Millisecond)
@@ -119,6 +123,7 @@ func TestVolunteerJobNoticesAreOffUntilTheVolunteerAsks(t *testing.T) {
 func TestVolunteerJobNoticesGoToTheMacsTopicAloneNeverNotifyCmd(t *testing.T) {
 	n := newJobNoticeLab(t, true)
 	topic := n.macTopic()
+	n.leased()
 	id := n.submitJob(api.JobSpec{Kernel: n.artifact("krel=7.2-ok behavior=ok")})
 	n.expect(n.jobAPI(id, 60*time.Second), api.OutcomePass)
 	n.waitPosts(topic, 5*time.Second, anyPost(func(p ntfyPost) bool { return p.jobDone(id) }))
@@ -160,6 +165,7 @@ func TestAHangEndsWithTheNeedsHandsNoticeAndNoAllClear(t *testing.T) {
 
 func TestALabOwnedMacGetsNoVolunteerNotices(t *testing.T) {
 	n := newNoticeLab(t, labConfig{})
+	n.leased()
 	id := n.submitJob(api.JobSpec{Kernel: n.artifact("krel=7.2-ok behavior=ok")})
 	n.expect(n.jobAPI(id, 60*time.Second), api.OutcomePass)
 	time.Sleep(500 * time.Millisecond)
@@ -177,6 +183,7 @@ func TestNotifyJobsOffStopsTheNoticesAgain(t *testing.T) {
 		t.Fatalf("notify --jobs off: %v\n%s", err, out)
 	}
 	n.waitDevice(func(d api.Device) bool { return !d.JobNotices })
+	n.leased()
 	id := n.submitJob(api.JobSpec{Kernel: n.artifact("krel=7.2-ok behavior=ok")})
 	n.expect(n.jobAPI(id, 60*time.Second), api.OutcomePass)
 	time.Sleep(500 * time.Millisecond)

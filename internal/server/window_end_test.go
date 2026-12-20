@@ -104,6 +104,30 @@ func (l *lab) longJob(krel string) (id, kernel string) {
 	return id, kernel
 }
 
+// labJob queues a job of the lab's own on the Mac and returns its ID. The
+// jobs that wait for a Volunteer's window are the lab's own: a person's is
+// taken only inside one, under their Lease or Admin's on a free Mac.
+func (l *lab) labJob(spec api.JobSpec) string {
+	l.t.Helper()
+	spec.Device = l.name
+	j, _, err := l.s.Submit(spec)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return j.ID
+}
+
+// longLabJob is longJob for a job of the lab's own, which labd tries again
+// in a later window when the window cuts it short.
+func (l *lab) longLabJob(krel string) (id, kernel string) {
+	l.t.Helper()
+	l.sim.SetTestLength(time.Minute)
+	kernel = l.artifact("krel=" + krel + " behavior=ok")
+	id = l.labJob(api.JobSpec{Kernel: kernel, Tests: []api.TestSpec{{Name: "long-work", Builtin: "x"}}})
+	l.waitTesting(id, krel)
+	return id, kernel
+}
+
 // waitTesting waits until the job is testing in its Lab boot of krel, and
 // checks it is still testing a second later: a job here must hold the Mac.
 func (l *lab) waitTesting(id, krel string) {
@@ -141,12 +165,13 @@ func (l *lab) backOnItsOwnSystem(labBoot string, d time.Duration, why string) {
 	l.t.Fatalf("%s, yet %s after the Mac still runs %s (%s)", why, d, k, c)
 }
 
-// cutByTheWindowEnd runs a long kernel job and brings the clock to the end
-// of the window, checking the job still held the Mac three seconds before.
+// cutByTheWindowEnd runs a long kernel job of the lab's own and brings the
+// clock to the end of the window, checking the job still held the Mac three
+// seconds before.
 func cutByTheWindowEnd(t *testing.T, c labConfig) (l *lab, clock *agent.FakeClock, id, kernel, labBoot string) {
 	t.Helper()
 	l, clock = windowEndLab(t, c)
-	id, kernel = l.longJob("7.2-cut")
+	id, kernel = l.longLabJob("7.2-cut")
 	labBoot, _, _ = l.sim.Identity()
 	end := l.endOpenNowSoon(clock)
 	l.advanceHeardTo(clock, end.Add(-3*time.Second))
@@ -221,6 +246,7 @@ func (l *lab) retryOf(id, kernel string, d time.Duration) *api.Job {
 func TestWindowEndMidJobWithLabdUnreachableStillReturnsTheMacOnTime(t *testing.T) {
 	sw := &labdSwitch{}
 	l, clock := windowEndLab(t, labConfig{wrap: sw.wrap})
+	l.leased()
 	id, _ := l.longJob("7.2-cut")
 	labBoot, _, _ := l.sim.Identity()
 	end := l.endOpenNowSoon(clock)
@@ -239,6 +265,7 @@ func TestWindowEndWhileStagingLeavesTheMacOnItsOwnSystem(t *testing.T) {
 	sha := l.artifact("krel=7.2-staging behavior=ok")
 	w.stall(sha)
 	boot, _, _ := l.sim.Identity()
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: sha})
 	select {
 	case <-w.hung:
@@ -257,7 +284,7 @@ func TestWindowEndWhileStagingLeavesTheMacOnItsOwnSystem(t *testing.T) {
 func TestJobThatFinishedJustBeforeTheWindowEndIsLeftAlone(t *testing.T) {
 	l, clock := windowEndLab(t, labConfig{})
 	kernel := l.artifact("krel=7.2-early behavior=ok")
-	id := l.submitJob(api.JobSpec{Kernel: kernel})
+	id := l.labJob(api.JobSpec{Kernel: kernel})
 	l.expect(l.jobAPI(id, 60*time.Second), api.OutcomePass)
 	l.waitDevice(func(d api.Device) bool { return d.State == api.StateReady && d.Kernel == agent.SimKnownGood })
 	boot, _, _ := l.sim.Identity()
@@ -280,6 +307,7 @@ func TestJobThatFinishedJustBeforeTheWindowEndIsLeftAlone(t *testing.T) {
 
 func TestPauseMidJobStopsItAsTheWindowEndWould(t *testing.T) {
 	l, _ := windowEndLab(t, labConfig{})
+	l.leased()
 	id, _ := l.longJob("7.2-paused")
 	labBoot, _, _ := l.sim.Identity()
 	l.mustVolunteer("pause")
@@ -296,6 +324,7 @@ func TestPauseMidJobStopsItAsTheWindowEndWould(t *testing.T) {
 // lab's clock: the wall time it takes is the machine's load.
 func TestPauseDuringALabBootThatHasNotReachedLabdReturnsTheMacAtOnce(t *testing.T) {
 	l, _ := windowEndLab(t, labConfig{})
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-offline behavior=no-network")})
 	labBoot := l.lostBoot("7.2-offline")
 	l.mustVolunteer("pause")
@@ -376,6 +405,7 @@ func TestPauseDoesNothingToALabOwnedMacsJob(t *testing.T) {
 	wallClock(t)
 	l := newLab(t, false)
 	l.baseline()
+	l.leased()
 	l.sim.SetTestLength(3 * time.Second)
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-owned behavior=ok"), Tests: []api.TestSpec{{Name: "long-work", Builtin: "x"}}})
 	l.waitTesting(id, "7.2-owned")
@@ -417,6 +447,7 @@ func TestLabAgentInhibitsSuspendWhileAJobHoldsTheMacAndReleasesItAfter(t *testin
 	if in := l.sim.Inhibitors(); slices.Contains(in, "sleep") {
 		t.Fatalf("suspend is inhibited with no job: %q", in)
 	}
+	l.leased()
 	l.sim.SetTestLength(3 * time.Second)
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-awake behavior=ok"), Tests: []api.TestSpec{{Name: "long-work", Builtin: "x"}}})
 	l.waitTesting(id, "7.2-awake")
@@ -434,6 +465,7 @@ func TestLabAgentInhibitsSuspendWhileAJobHoldsTheMacAndReleasesItAfter(t *testin
 func TestLabAgentNeverTouchesTheIdleLockOrScreensaverDuringAJob(t *testing.T) {
 	l, _ := windowEndLab(t, labConfig{})
 	stop := l.inhibitorsSeen()
+	l.leased()
 	l.sim.SetTestLength(2 * time.Second)
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-locked behavior=ok"), Tests: []api.TestSpec{{Name: "long-work", Builtin: "x"}}})
 	l.expect(l.jobAPI(id, 60*time.Second), api.OutcomePass)
@@ -452,7 +484,7 @@ func TestLabAgentNeverTouchesTheIdleLockOrScreensaverDuringAJob(t *testing.T) {
 func TestWindowTheMacSleepsThroughIsMissed(t *testing.T) {
 	l, clock, _ := windowLab(t, labConfig{})
 	l.addWindow(weekly(clock.Now().Add(10*time.Minute), 2*time.Hour))
-	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-asleep behavior=ok")})
+	id := l.labJob(api.JobSpec{Kernel: l.artifact("krel=7.2-asleep behavior=ok")})
 	l.staysQueued(id, time.Second, "the window opens in ten minutes")
 	boot, _, _ := l.sim.Identity()
 	l.sim.Sleep()

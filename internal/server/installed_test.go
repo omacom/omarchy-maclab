@@ -131,9 +131,33 @@ func installedLabWith(t *testing.T, c labConfig, tamper func(phase string, o map
 	}
 	v := l.s.dev("sim-mac")
 	v.mu.Lock()
-	v.d.Lease = &api.Lease{Holder: "tester", Expires: time.Now().Add(time.Hour)}
+	v.d.Lease = &api.Lease{Holder: "tester", Maintainer: harnessMaintainer, AccountID: testAccount(harnessMaintainer), Expires: time.Now().Add(time.Hour)}
 	v.mu.Unlock()
 	return l, installed.SHA256(mb), entry
+}
+
+// handLease has from give the tester's Lease back and to take it: a
+// Promotion is the Lease holder's.
+func (l *lab) handLease(from, to testMaintainer) {
+	l.t.Helper()
+	if r, body := l.as(from.Token, "DELETE", "/api/devices/"+l.name+"/lease", nil); r.StatusCode != 200 {
+		l.t.Fatalf("%s releasing: %s %s", from.Name, r.Status, body)
+	}
+	if r, body := l.as(to.Token, "POST", "/api/devices/"+l.name+"/lease", api.LeaseRequest{Holder: "tester", TTLSec: 3600}); r.StatusCode != 200 {
+		l.t.Fatalf("%s's Lease: %s %s", to.Name, r.Status, body)
+	}
+}
+
+// runHeld runs a job of the harness's Maintainer under their own Lease, the
+// tester's, as every Installed run is a person's.
+func (l *lab) runHeld(spec api.JobSpec) *api.Job {
+	l.t.Helper()
+	spec.Device = l.name
+	code, id, body := l.submitAs(harnessToken, spec)
+	if code != 200 {
+		l.t.Fatalf("submit: %d %s", code, body)
+	}
+	return l.wait(id, 60*time.Second)
 }
 
 // Build metadata describes the installed agent binary without lowering its
@@ -144,7 +168,7 @@ func TestInstalledJobBuildMetadata(t *testing.T) {
 	v.mu.Lock()
 	v.d.Facts.AgentVersion = installedMinAgent + "+gui-workspace"
 	v.mu.Unlock()
-	j := l.run(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
+	j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
 	l.expect(j, api.OutcomePass)
 }
 
@@ -169,7 +193,7 @@ func TestInstalledJob(t *testing.T) {
 		}
 	}
 
-	j := l.run(api.JobSpec{InstalledManifest: msha, Holder: "tester", Tests: []api.TestSpec{{Name: "display-check", Builtin: "x"}}})
+	j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester", Tests: []api.TestSpec{{Name: "display-check", Builtin: "x"}}})
 	l.expect(j, api.OutcomePass)
 	ir := j.Result.Installed
 	if ir == nil || ir.Verdicts["before"] != "MATCH" || ir.Verdicts["booted"] != "MATCH" || ir.Verdicts["after"] != "MATCH" || ir.OMT != "NO_REGRESSION" {
@@ -235,6 +259,7 @@ func TestInstalledJob(t *testing.T) {
 	// accepted_by in the body is ignored (these attempts all fail; the one
 	// that succeeds below sends none)
 	grace := l.addMaintainer(harnessToken, "grace")
+	l.handLease(harnessAda, grace)
 	promote := func() (*http.Response, string) {
 		return l.as(grace.Token, "POST", "/api/installed/9.9/promote", map[string]any{"device": "sim-mac", "job": j.ID, "accepted_by": "dave", "confirm": true})
 	}
@@ -363,7 +388,8 @@ func TestInstalledJob(t *testing.T) {
 	os.Chmod(bp, 0o644)
 	os.WriteFile(bp, []byte("stale\n"), 0o444)
 	os.Chmod(bp, 0o444)
-	if bj := l.run(api.JobSpec{Baseline: true, Holder: "tester"}); bj.Outcome != api.OutcomePass {
+	l.handLease(grace, harnessAda)
+	if bj := l.runHeld(api.JobSpec{Baseline: true, Holder: "tester"}); bj.Outcome != api.OutcomePass {
 		t.Fatalf("baseline after promotion: %s %s", bj.Outcome, bj.Summary)
 	}
 	if b, _ := os.ReadFile(bp); string(b) == "stale\n" {
@@ -373,7 +399,7 @@ func TestInstalledJob(t *testing.T) {
 
 func TestPromoteNeedsTheInstalledKernel(t *testing.T) {
 	l, msha, _ := installedLab(t, nil)
-	j := l.run(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
+	j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
 	l.expect(j, api.OutcomePass)
 	kg := l.s.dev("sim-mac").snapshot().KnownGood
 	agentKG := l.sim.RecordedKnownGood
@@ -424,7 +450,7 @@ func TestInstalledJobCatchesInheritedCmdline(t *testing.T) {
 			r["proc_cmdline"] = r["proc_cmdline"].(string) + " asahi.m3_backend=runtime"
 		}
 	})
-	j := l.run(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
+	j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
 	l.expect(j, api.OutcomeTestsFailed)
 	if v := j.Result.Installed.Verdicts; v["booted"] != "MISMATCH" || v["after"] != "MISMATCH" {
 		t.Fatalf("verdicts %v", v)
@@ -437,7 +463,7 @@ func TestInstalledJobStopsBeforeBootOnWrongState(t *testing.T) {
 		o["boot_bin"].(map[string]any)["sha256"] = tVml
 	})
 	boot0 := l.s.dev("sim-mac").snapshot().BootID
-	j := l.run(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
+	j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
 	l.expect(j, api.OutcomeTestsFailed)
 	if !strings.Contains(j.Summary, "before boot") || j.Result.Booted || l.s.dev("sim-mac").snapshot().BootID != boot0 {
 		t.Fatalf("summary %q booted %v", j.Summary, j.Result.Booted)
@@ -487,7 +513,7 @@ func TestInstalledJobFailsClosedWithoutKernelLogs(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			l, msha, _ := installedLab(t, nil)
 			l.sim.CollectHook = c.collect
-			j := l.run(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
+			j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
 			if c.want == "!fatal-both" {
 				l.expect(j, api.OutcomeUnhealthy)
 				if j.Result.Installed.Dmesg != "FATAL" || len(j.Result.Installed.KernelLogFatal) != 1 {
@@ -535,7 +561,7 @@ func TestInstalledJobFailsClosedWithoutFrozenCopy(t *testing.T) {
 			}
 		}
 	})
-	j := l.run(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
+	j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
 	l.expect(j, api.OutcomeInfra)
 	if !strings.Contains(j.Summary, "frozen copy") || j.Result.Installed.Frozen != "" {
 		t.Fatalf("summary %q frozen %q", j.Summary, j.Result.Installed.Frozen)
@@ -556,7 +582,7 @@ func TestInstalledJobFailsClosedOnEvidenceWriteError(t *testing.T) {
 			os.Chmod(filepath.Join(l.s.jobDir(id), "installed"), 0o555)
 		}
 	})
-	j := l.run(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
+	j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
 	os.Chmod(filepath.Join(l.s.jobDir(id), "installed"), 0o755)
 	l.expect(j, api.OutcomeInfra)
 	if !strings.Contains(j.Summary, "writing installed/identity-after.json") || j.Result.Installed.Frozen != "" {
@@ -660,7 +686,7 @@ func TestPublishDirSyncFailures(t *testing.T) {
 // references and known-good kernel in place, so it can be tried again.
 func TestPromotionDurability(t *testing.T) {
 	l, msha, _ := installedLab(t, nil)
-	j := l.run(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
+	j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
 	l.expect(j, api.OutcomePass)
 	kg := l.s.dev("sim-mac").snapshot().KnownGood
 	refs := []string{l.s.omtBaselinePath("sim-mac"), l.s.baselinePath("sim-mac")}
