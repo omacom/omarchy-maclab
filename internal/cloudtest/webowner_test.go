@@ -345,7 +345,13 @@ func TestWebOwnerDryRunSaysEachStepAndTouchesNothing(t *testing.T) {
 	if _, err := os.Stat(o.rec); err == nil {
 		t.Error("a dry run wrote a record")
 	}
-	// The lines it gives can be typed as they are.
+	// The lines it gives can be typed as they are, in the repository's folder.
+	cmd := exec.Command(o.script(), "--token-file", "token")
+	cmd.Env, cmd.Dir = o.env, o.state
+	where, _ := filepath.EvalSymlinks(o.state)
+	if b, _ := cmd.CombinedOutput(); !strings.Contains(string(b), "--token-file "+filepath.Join(where, "token")) {
+		t.Errorf("a token file named from elsewhere is not named whole:\n%s", b)
+	}
 	if out, _ := o.run("", "--token-file", "/a folder/token", "--mini", "me@mini"); !strings.Contains(out, `tunnel.sh --apply --token-file /a\ folder/token`) ||
 		!strings.Contains(out, "scripts/cutover/web-owner secret --mini me@mini") {
 		t.Errorf("the lines are not typeable:\n%s", out)
@@ -359,6 +365,8 @@ func TestWebOwnerRefusesWhatItWasNotMeantToDo(t *testing.T) {
 		code int
 	}{
 		{[]string{"--run", "--where"}, 2},
+		{[]string{"--dry-run", "--where"}, 2},
+		{[]string{"--where", "--dry-run"}, 2},
 		{[]string{"--nameservers"}, 2},
 		{[]string{"secret", "--run"}, 1},
 		{[]string{"--dry-run", "secret"}, 1},
