@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { load, type StatusView } from "@/app/(lab)/status/data";
 import { StatusShown } from "@/components/status/status";
-import { axeViolations, render } from "@/test/render";
+import { axeViolations, render } from "@/test/static-render";
 import notLooked from "@/test/fixtures/status/not-looked.json";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { approve, load } from "@/app/(lab)/sign-in/mac/[id]/data";
 import { ApprovalEnded } from "@/components/sign-in/approval";
 import { SignInPage } from "@/components/sign-in/sign-in-page";
-import { axeViolations, render } from "@/test/render";
+import { axeViolations, render } from "@/test/static-render";
 
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));

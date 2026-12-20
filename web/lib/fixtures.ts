@@ -1,13 +1,30 @@
-import { fixture, fixturesOn } from "@/lib/results/played";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 
-// Until the web calls labd (ticket 143), a page that shows labd's answers
-// reads them from web/test/fixtures/<page>/<name>.json, at run time and only
-// when LAB_WEB_FIXTURES=1, as lib/results/played.ts does for Results. Without
-// it such a page is "not found": a build of the web carries no fixture and
-// shows nobody's made-up data.
-export { fixturesOn };
+// Until the web calls labd (ticket 143), a page built before the shell reads
+// what labd would answer from web/test/fixtures/<page>/<name>.json, and only
+// where LAB_WEB_FIXTURES=1 says so: on a developer's machine and in the tests.
+// Anywhere else such a page is not found, so that nobody is shown made-up
+// Macs or people.
 
-// One fixture, or undefined: fixtures off, a name no fixture may have, or none.
-export async function readFixture(page: string, name: string): Promise<unknown> {
-  return fixturesOn() ? fixture<unknown>(page, name) : undefined;
+export const fixturesOn = () => process.env.LAB_WEB_FIXTURES === "1";
+
+const reName = /^[a-z0-9][a-z0-9-]{0,40}$/;
+
+// The fixture a page's address names with ?fixture=, else its first.
+export function fixtureNamed(asked: string | string[] | undefined, first: string): string {
+  const name = Array.isArray(asked) ? asked[0] : asked;
+  return name && reName.test(name) ? name : first;
 }
+
+export async function readFixture<T>(page: string, name: string): Promise<T | undefined> {
+  if (!fixturesOn() || !reName.test(page) || !reName.test(name)) return undefined;
+  try {
+    return JSON.parse(await readFile(join(process.cwd(), "test", "fixtures", page, `${name}.json`), "utf8")) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+// A page's data as labd gave it, or labd's refusal in its own words.
+export type Loaded<T> = { data: T } | { failed: string };

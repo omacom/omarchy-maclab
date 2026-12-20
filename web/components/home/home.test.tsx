@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { installLine, load } from "@/app/(lab)/data";
 import { HomeShown } from "@/components/home/home";
-import { axeViolations, render } from "@/test/render";
+import { axeViolations, render } from "@/test/static-render";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 

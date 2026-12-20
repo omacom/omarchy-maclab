@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { DarkNotice } from "@/components/dark/dark-notice";
-import { axeViolations, render } from "@/test/render";
+import { axeViolations, render } from "@/test/static-render";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 

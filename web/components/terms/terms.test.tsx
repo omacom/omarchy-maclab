@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { load, type TermsView } from "@/app/(lab)/terms/data";
 import { TermsShown } from "@/components/terms/terms";
-import { axeViolations, render } from "@/test/render";
+import { axeViolations, render } from "@/test/static-render";
 
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
