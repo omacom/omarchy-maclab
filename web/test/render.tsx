@@ -4,6 +4,7 @@
 import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { vi } from "vitest";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -46,4 +47,15 @@ export function byText(root: ParentNode, selector: string, text: string | RegExp
     const said = el.getAttribute("aria-label") ?? el.textContent ?? "";
     return typeof text === "string" ? said.trim() === text : text.test(said);
   });
+}
+
+// What a press brings once labd's stand-in has read its fixtures: the
+// element, waited for.
+export async function soon<T>(find: () => T | null | undefined): Promise<T> {
+  let got: T | null | undefined;
+  await vi.waitFor(() => {
+    got = find();
+    if (got === null || got === undefined) throw new Error("not there yet");
+  });
+  return got as T;
 }

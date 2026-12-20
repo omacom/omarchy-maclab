@@ -9,7 +9,7 @@ import type { Reply } from "@/components/ask-twice";
 import { BootView } from "@/components/boot/boot-view";
 import { type FixtureState, forPage, type ViewerKind, viewers } from "@/lib/fixture-labd";
 import refusals from "./fixtures/boot/refusals.json";
-import { byText, press, render, type } from "./render";
+import { byText, press, render, soon, type } from "./render";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {} }),
@@ -20,6 +20,8 @@ vi.mock("next/navigation", () => ({
     throw new Error(`to ${to}`);
   },
 }));
+
+vi.stubEnv("LAB_WEB_FIXTURES", "1");
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -97,7 +99,7 @@ describe("the Lease rule, said", () => {
   test("booting without the Lease is refused in labd's words, shown above the button", async () => {
     const c = (await render(<BootView data={await shown("maintainer", { sha })} {...sendAs("maintainer", "refusing")} />)).container;
     await press(byText(c, "button", "Boot it"));
-    expect(c.querySelector("[role=alert]")?.textContent).toBe(refusals.submit);
+    expect((await soon(() => c.querySelector("[role=alert]")))?.textContent).toBe(refusals.submit);
   });
 
   test("a Mac the viewer may not boot on now is not offered, and the page says why", async () => {
@@ -168,7 +170,7 @@ describe("the form", () => {
     expect(sent).toEqual([]);
     await press(byText(c, "button", data.CrashSentence.replace("Crash test:", "Crash test on m2-max:")));
     expect(sent).toEqual([{ crash: "m2-max", confirm: true }]);
-    expect(c.querySelector("[role=alert]")?.textContent).toBe(refusals.crash);
+    expect((await soon(() => c.querySelector("[role=alert]")))?.textContent).toBe(refusals.crash);
   });
 
   test("choosing another Mac drops a Crash test asked for the first; the next asks for the new one", async () => {

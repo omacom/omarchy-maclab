@@ -8,24 +8,16 @@ import {
   answer,
   type Called,
   type FixtureState,
+  fixture,
   fixtureState,
   fixtureViewer,
-  me,
+  held,
   type ViewerKind,
 } from "@/lib/fixture-labd";
-import type { BootData, Job, JobSpec } from "@/lib/shapes";
-import admin from "@/test/fixtures/boot/boot.admin.json";
-import adminNone from "@/test/fixtures/boot/boot.admin.none.json";
-import maintainer from "@/test/fixtures/boot/boot.maintainer.json";
-import mTeam from "@/test/fixtures/boot/boot.m-team.json";
-import mTeamNone from "@/test/fixtures/boot/boot.m-team.none.json";
-import refusals from "@/test/fixtures/boot/refusals.json";
+import type { BootData, Job, JobSpec, MeAnswer } from "@/lib/shapes";
 
 // Who labd answers the form and a job (x-lab-viewers).
 export const mTeamUp: readonly ViewerKind[] = ["m-team", "maintainer", "admin"];
-
-const offered: Record<string, BootData> = { "m-team": mTeam, maintainer, admin };
-const none: Record<string, BootData> = { "m-team": mTeamNone, maintainer: { ...maintainer, Macs: [] }, admin: adminNone };
 
 export async function load({
   viewer = fixtureViewer(),
@@ -36,8 +28,8 @@ export async function load({
   return answer(
     viewer,
     mTeamUp,
-    () => {
-      const data = (state === "empty" ? none : offered)[viewer];
+    async () => {
+      const data = await held<BootData>("boot", state === "empty" ? `boot.${viewer}.none` : `boot.${viewer}`);
       const macs = data.Macs ?? [];
       const known = macs.some((m) => m.Name === mac);
       const chosen = known ? mac : (macs[0]?.Name ?? "");
@@ -128,8 +120,8 @@ export async function submit(viewer: ViewerKind, spec: JobSpec, state: FixtureSt
   const said = await answer(viewer, mTeamUp, () => null, state === "refusing" ? "" : state);
   if (!said.ok) return said;
   const write = jobWrite(spec);
-  if (state === "refusing") return { ok: false, status: 403, sentence: write.body.crash ? refusals.crash : refusals.submit };
+  if (state === "refusing") return { ok: false, status: 403, sentence: (await held<Record<string, string>>("boot", "refusals"))[write.body.crash ? "crash" : "submit"] };
   return { ok: true, data: { id: "j1220-0930" } };
 }
 
-export const holderOf = (viewer: ViewerKind) => me(viewer).person?.handle ?? "";
+export const holderOf = async (viewer: ViewerKind) => (await fixture<MeAnswer>("me", viewer))?.person?.handle ?? "";

@@ -15,6 +15,8 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+vi.stubEnv("LAB_WEB_FIXTURES", "1");
+
 afterEach(() => {
   document.body.innerHTML = "";
 });

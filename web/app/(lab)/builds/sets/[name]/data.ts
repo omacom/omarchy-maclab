@@ -15,7 +15,7 @@ export async function load({
   name: string;
   state?: FixtureState;
 }): Promise<Called<PackageSet>> {
-  const found = await answer(viewer, maintainers, () => allSets.find((s) => s.name === name), state);
+  const found = await answer(viewer, maintainers, async () => (await allSets()).find((s) => s.name === name), state);
   if (!found.ok) return found;
   return found.data ? { ok: true, data: found.data } : { ok: false, status: 404, sentence: `no package set ${name}` };
 }

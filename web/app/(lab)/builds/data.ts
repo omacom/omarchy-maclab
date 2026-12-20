@@ -2,9 +2,8 @@
 // labd is played from web/test/fixtures/builds/ until the labd client (ticket
 // 143) asks the real one.
 
-import { answer, type Called, type FixtureState, fixtureState, fixtureViewer, type ViewerKind } from "@/lib/fixture-labd";
+import { answer, type Called, type FixtureState, fixtureState, fixtureViewer, held, type ViewerKind } from "@/lib/fixture-labd";
 import type { Build } from "@/lib/shapes";
-import builds from "@/test/fixtures/builds/builds.json";
 
 // Who labd answers Builds and package sets: the routes' x-lab-viewers.
 export const maintainers: readonly ViewerKind[] = ["maintainer", "admin"];
@@ -12,11 +11,11 @@ export const maintainers: readonly ViewerKind[] = ["maintainer", "admin"];
 // How many builds the page lists, newest first, as labd's own page.
 export const shownBuilds = 100;
 
-export const allBuilds: Build[] = builds;
+export const allBuilds = () => held<Build[]>("builds", "builds");
 
 export async function load({
   viewer = fixtureViewer(),
   state = fixtureState(),
 }: { viewer?: ViewerKind; state?: FixtureState } = {}): Promise<Called<Build[]>> {
-  return answer(viewer, maintainers, () => (state === "empty" ? [] : allBuilds.slice(0, shownBuilds)), state);
+  return answer(viewer, maintainers, async () => (state === "empty" ? [] : (await allBuilds()).slice(0, shownBuilds)), state);
 }

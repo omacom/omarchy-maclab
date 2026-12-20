@@ -7,51 +7,26 @@ import {
   answer,
   type Called,
   type FixtureState,
+  fixture,
   fixtureState,
   fixtureViewer,
+  held,
   me,
   type ViewerKind,
   written,
 } from "@/lib/fixture-labd";
 import type { MeAnswer, PeopleShown, PersonOpened } from "@/lib/shapes";
-import people from "@/test/fixtures/people/people.json";
-import peopleAdmin from "@/test/fixtures/people/people.admin.json";
-import peopleEmpty from "@/test/fixtures/people/people.empty.json";
-import person1001 from "@/test/fixtures/people/person-1001.json";
-import person1001Admin from "@/test/fixtures/people/person-1001.admin.json";
-import person1002 from "@/test/fixtures/people/person-1002.json";
-import person1002Admin from "@/test/fixtures/people/person-1002.admin.json";
-import person1003 from "@/test/fixtures/people/person-1003.json";
-import person1003Admin from "@/test/fixtures/people/person-1003.admin.json";
-import person1004 from "@/test/fixtures/people/person-1004.json";
-import person1004Admin from "@/test/fixtures/people/person-1004.admin.json";
-import person1005 from "@/test/fixtures/people/person-1005.json";
-import person1006 from "@/test/fixtures/people/person-1006.json";
-import person1007 from "@/test/fixtures/people/person-1007.json";
-import person1007Admin from "@/test/fixtures/people/person-1007.admin.json";
-import person1008 from "@/test/fixtures/people/person-1008.json";
-import person1009 from "@/test/fixtures/people/person-1009.json";
-import refusals from "@/test/fixtures/people/refusals.json";
 
 export type PeopleView = { me: MeAnswer; people: PeopleShown; open: PersonOpened | null };
 
 // Who labd answers People: the routes' x-lab-viewers.
 const maintainers: readonly ViewerKind[] = ["maintainer", "admin"];
 
-const opened: Record<string, { maintainer: PersonOpened; admin: PersonOpened }> = {
-  "1001": { maintainer: person1001, admin: person1001Admin },
-  "1002": { maintainer: person1002, admin: person1002Admin },
-  "1003": { maintainer: person1003, admin: person1003Admin },
-  "1004": { maintainer: person1004, admin: person1004Admin },
-  "1005": { maintainer: person1005, admin: person1005 },
-  "1006": { maintainer: person1006, admin: person1006 },
-  "1007": { maintainer: person1007, admin: person1007Admin },
-  "1008": { maintainer: person1008, admin: person1008 },
-  "1009": { maintainer: person1009, admin: person1009 },
-};
-
-const personOf = (viewer: ViewerKind, id: string): PersonOpened | undefined =>
-  opened[id]?.[viewer === "admin" ? "admin" : "maintainer"];
+// The person opened, as labd shows them to an Admin where that differs.
+async function personOf(viewer: ViewerKind, id: string): Promise<PersonOpened | undefined> {
+  if (!/^\d+$/.test(id)) return undefined;
+  return (viewer === "admin" ? await fixture<PersonOpened>("people", `person-${id}.admin`) : undefined) ?? fixture<PersonOpened>("people", `person-${id}`);
+}
 
 export async function load({
   viewer = fixtureViewer(),
@@ -61,7 +36,7 @@ export async function load({
   const list = await answer<PeopleShown>(
     viewer,
     maintainers,
-    () => (state === "empty" ? peopleEmpty : viewer === "admin" ? peopleAdmin : people),
+    () => held<PeopleShown>("people", state === "empty" ? "people.empty" : viewer === "admin" ? "people.admin" : "people"),
     state,
   );
   if (!list.ok) return list;
@@ -71,7 +46,7 @@ export async function load({
     const found = await answer(viewer, maintainers, () => personOf(viewer, open), state);
     one = found.ok ? (found.data ?? null) : null;
   }
-  return { ok: true, data: { me: me(viewer), people: list.data, open: one } };
+  return { ok: true, data: { me: await me(viewer), people: list.data, open: one } };
 }
 
 // The page's writes, each the route it calls; value is what its one field
@@ -148,8 +123,8 @@ export function writeOf(act: PeopleAct, value: string, confirm: boolean): Write 
 
 // What the stand-in for labd asks before a write it asks twice about: the
 // sentences of labd's People.
-function asked(viewer: ViewerKind, act: PeopleAct): string | undefined {
-  const person = "id" in act ? personOf(viewer, String(act.id)) : undefined;
+async function asked(viewer: ViewerKind, act: PeopleAct): Promise<string | undefined> {
+  const person = "id" in act ? await personOf(viewer, String(act.id)) : undefined;
   const handle = "handle" in act ? act.handle : "";
   switch (act.kind) {
     case "m-team-remove":
@@ -185,13 +160,14 @@ export async function act(
 ) {
   const write = writeOf(action, value, confirm);
   const reach = action.kind === "maintainer" || action.kind === "maintainer-remove" ? ["admin" as const] : maintainers;
+  const refusals = await fixture<Record<PeopleAct["kind"], string>>("people", "refusals");
   return written(
     viewer,
     reach,
     {
-      asks: asked(viewer, action),
+      asks: await asked(viewer, action),
       confirm: write.body?.confirm === true,
-      refusal: { ok: false, status: 409, sentence: refusals[action.kind] },
+      refusal: { ok: false, status: 409, sentence: refusals?.[action.kind] ?? "" },
     },
     state,
   );

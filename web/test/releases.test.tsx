@@ -7,7 +7,7 @@ import type { Reply } from "@/components/ask-twice";
 import { type ReleasesSend, ReleasesView } from "@/components/releases/releases-view";
 import { type FixtureState, forPage, replyOf, type ViewerKind, viewers } from "@/lib/fixture-labd";
 import refusals from "./fixtures/releases/refusals.json";
-import { byText, press, render, type } from "./render";
+import { byText, press, render, soon, type } from "./render";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {} }),
@@ -18,6 +18,8 @@ vi.mock("next/navigation", () => ({
     throw new Error(`to ${to}`);
   },
 }));
+
+vi.stubEnv("LAB_WEB_FIXTURES", "1");
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -109,26 +111,26 @@ describe("each write asks twice and shows labd's refusal", () => {
     await type(byText(c, "input", "Note (required)"), "Suspend fails on M1 Pro");
     await press(byText(c, "button", "Record not qualified"));
     expect(sent).toEqual([{ state: "not_qualified", note: "Suspend fails on M1 Pro", confirm: false }]);
-    await press(byText(c, "button", 'Record "not qualified" for Release 2026.12.0-rc2 as @grace, with the note "Suspend fails on M1 Pro"?'));
+    await press(await soon(() => byText(c, "button", 'Record "not qualified" for Release 2026.12.0-rc2 as @grace, with the note "Suspend fails on M1 Pro"?')));
     expect(sent).toHaveLength(2);
     expect(sent[1]).toMatchObject({ confirm: true });
-    expect(c.textContent).toContain("Done.");
+    await soon(() => (c.textContent?.includes("Done.") ? true : undefined));
   });
 
   test("a verdict labd refuses shows its sentence", async () => {
     const c = (await render(<ReleasesView data={await shown("maintainer", "2026.12.1")} send={sendAs("maintainer", "refusing")} />)).container;
     await type(byText(c, "input", "Note (required)"), "why");
     await press(byText(c, "button", "Revoke"));
-    expect(c.querySelector("[role=alert]")?.textContent).toBe(refusals.verdict);
+    expect((await soon(() => c.querySelector("[role=alert]")))?.textContent).toBe(refusals.verdict);
   });
 
   test("a Promotion: labd names the Mac's passed run, then promotes", async () => {
     const sent: unknown[] = [];
     const c = (await render(<ReleasesView data={await shown("maintainer", "2026.12.1")} send={sendAs("maintainer", "", sent)} />)).container;
     await press(byText(c, "button", "Promote"));
-    const sentence = byText(c, "button", /^Promote m2-max from Release 2026\.12\.1 as @ada\? Its Installed run j1217-1130 passed/);
-    expect(sentence).toBeDefined();
+    const sentence = await soon(() => byText(c, "button", /^Promote m2-max from Release 2026\.12\.1 as @ada\? Its Installed run j1217-1130 passed/));
     await press(sentence);
+    await soon(() => (sent.length === 2 ? true : undefined));
     expect(sent).toEqual([
       { release: "2026.12.1", mac: "m2-max", confirm: false },
       { release: "2026.12.1", mac: "m2-max", confirm: true },
@@ -138,7 +140,7 @@ describe("each write asks twice and shows labd's refusal", () => {
   test("a Promotion without the Lease is refused in labd's words, which say so", async () => {
     const c = (await render(<ReleasesView data={await shown("maintainer", "2026.12.1")} send={sendAs("maintainer", "refusing")} />)).container;
     await press(byText(c, "button", "Promote"));
-    expect(c.querySelector("[role=alert]")?.textContent).toBe(refusals.promote);
+    expect((await soon(() => c.querySelector("[role=alert]")))?.textContent).toBe(refusals.promote);
     expect(refusals.promote).toContain("needs their own Lease on m2-max");
   });
 

@@ -15,7 +15,7 @@ import { SetView, SetsView } from "@/components/builds/sets-view";
 import { rowOf, took, whenDay } from "@/components/builds/words";
 import { type Called, forPage, type ViewerKind, viewers } from "@/lib/fixture-labd";
 import builds from "./fixtures/builds/builds.json";
-import { byText, press, render } from "./render";
+import { byText, press, render, soon } from "./render";
 
 const refreshed = vi.fn();
 vi.mock("next/navigation", () => ({
@@ -27,6 +27,8 @@ vi.mock("next/navigation", () => ({
     throw new Error(`to ${to}`);
   },
 }));
+
+vi.stubEnv("LAB_WEB_FIXTURES", "1");
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -136,9 +138,9 @@ describe("one build", () => {
     await press(byText(c, "button", "Cancel"));
     expect(sent).toEqual([false]);
     const sentence = `Cancel: build ${running} stops, and a job waiting for it fails`;
-    await press(byText(c, "button", sentence));
+    await press(await soon(() => byText(c, "button", sentence)));
     expect(sent).toEqual([false, true]);
-    expect(c.textContent).toContain("Done.");
+    await soon(() => (c.textContent?.includes("Done.") ? true : undefined));
   });
 
   test("labd's refusal of a cancel is shown as labd says it", async () => {
@@ -156,7 +158,7 @@ describe("one build", () => {
       )
     ).container;
     await press(byText(c, "button", "Cancel"));
-    expect(c.querySelector("[role=alert]")?.textContent).toBe(`no build ${running}`);
+    expect((await soon(() => c.querySelector("[role=alert]")))?.textContent).toBe(`no build ${running}`);
   });
 
   test("a cancel goes to labd's cancel route with confirm", () => {
