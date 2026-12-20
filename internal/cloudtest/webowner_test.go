@@ -331,7 +331,7 @@ func TestWebOwnerDryRunSaysEachStepAndTouchesNothing(t *testing.T) {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
 	for _, want := range []string{"1/4", "4/4", nextCallback, "https://lab.omarchy-mac.org/auth/github/callback", docsHookURL,
-		"web-owner secret", "web-owner hook", "scripts/cloud/tunnel.sh --apply", "/var/lab/secrets/docs-hook-secret"} {
+		"you: scripts/cutover/web-owner secret", "you: scripts/cutover/web-owner hook", "scripts/cloud/tunnel.sh --apply", "/var/lab/secrets/docs-hook-secret"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the dry run does not say %q:\n%s", want, out)
 		}
@@ -345,6 +345,11 @@ func TestWebOwnerDryRunSaysEachStepAndTouchesNothing(t *testing.T) {
 	if _, err := os.Stat(o.rec); err == nil {
 		t.Error("a dry run wrote a record")
 	}
+	// The lines it gives can be typed as they are.
+	if out, _ := o.run("", "--token-file", "/a folder/token", "--mini", "me@mini"); !strings.Contains(out, `tunnel.sh --apply --token-file /a\ folder/token`) ||
+		!strings.Contains(out, "scripts/cutover/web-owner secret --mini me@mini") {
+		t.Errorf("the lines are not typeable:\n%s", out)
+	}
 }
 
 func TestWebOwnerRefusesWhatItWasNotMeantToDo(t *testing.T) {
@@ -356,6 +361,8 @@ func TestWebOwnerRefusesWhatItWasNotMeantToDo(t *testing.T) {
 		{[]string{"--run", "--where"}, 2},
 		{[]string{"--nameservers"}, 2},
 		{[]string{"secret", "--run"}, 1},
+		{[]string{"--dry-run", "secret"}, 1},
+		{[]string{"hook", "--dry-run"}, 1},
 		{[]string{"--mini", "a host; rm -rf /"}, 1},
 	} {
 		if out, code := o.run("", c.args...); code != c.code {
@@ -493,6 +500,14 @@ func TestWebOwnerWalksTheOwnersPartAndResumes(t *testing.T) {
 	if out, _ := o.run("", "--where", "--state", o.rec); strings.Count(out, ": done 20") != 4 {
 		t.Errorf("--where:\n%s", out)
 	}
+
+	// --again goes through every step once more, the record aside.
+	if out, code = o.run("\ny\n\n\n\n\n", append(args, "--again")...); code != 0 || !strings.Contains(out, "Setup complete") || strings.Contains(out, "done 20") {
+		t.Errorf("--again: exit %d\n%s", code, out)
+	}
+	if w := writes(f.sent()); len(w) != 0 {
+		t.Errorf("--again wrote to Cloudflare:\n%s", describe(w))
+	}
 	o.neverShown()
 }
 
@@ -535,6 +550,17 @@ func TestWebOwnersSecretLineKeepsOneThereAndNeverWritesThroughALink(t *testing.T
 		t.Error("a secret was written through the link")
 	}
 
+	// A file labd would read whole, with more than the secret in it: GitHub
+	// is not given its first line alone.
+	os.Remove(file)
+	os.WriteFile(file, []byte(kept+"\nmore\n"), 0o600)
+	if out, code := o.run("", "hook"); code != 1 || !strings.Contains(out, "is not one this script made") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	if o.sentSecret() != "" {
+		t.Error("GitHub was given part of the file")
+	}
+
 	// A file that is not labd's: the check says so.
 	os.Remove(file)
 	o.types("secret")
@@ -562,4 +588,18 @@ func TestWebOwnerParsesAndPassesShellcheck(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Errorf("shellcheck: %v\n%s", err, out)
 	}
+}
+
+// Traced, as with bash -x or SHELLOPTS=xtrace, it still shows no secret.
+func TestWebOwnerShowsNoSecretWhenTraced(t *testing.T) {
+	o := newOwner(t, newFake(t))
+	o.types("secret")
+	o.env = append(o.env, "SHELLOPTS=xtrace")
+	if out, code := o.run("", "hook"); code != 0 || !strings.Contains(out, "webhook 7 points at") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if o.sentSecret() != o.secret() {
+		t.Error("the webhook was not given the mini's secret")
+	}
+	o.neverShown()
 }

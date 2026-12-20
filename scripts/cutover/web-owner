@@ -233,6 +233,8 @@ finish() {
 run_wizard() {
 
 TOTAL_STAGES=4
+# Nothing traces this script's lines: one of them holds the secret.
+set +x
 
 ME="$(basename "$0")"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -252,7 +254,9 @@ MINI="lab-mini"
 TOKEN_FILE=""
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-mac-lab/web-owner"
 mode=dry
+mode_given=0
 verb=""
+have_secret=0
 again=0
 WAITS=()
 WHY=""
@@ -260,13 +264,14 @@ WHY=""
 usage() { sed -n '/^# The owner.s part of the move/,/^# 4 a step waits/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 fail() { printf '%s: %s\n' "$ME" "$*" >&2; exit 1; }
 set_mode() {
+  mode_given=1
   [[ $mode == dry || $mode == "$1" ]] || { printf '%s: --%s and --%s are two modes: give one. Nothing was done.\n' "$ME" "$mode" "$1" >&2; exit 2; }
   mode="$1"
 }
 
 while (( $# )); do
   case "$1" in
-    --dry-run) ;;
+    --dry-run) set_mode dry ;;
     --run) set_mode run ;;
     --where) set_mode where ;;
     --again) again=1 ;;
@@ -280,12 +285,14 @@ while (( $# )); do
   shift
 done
 [[ $MINI =~ ^[A-Za-z0-9._@-]+$ ]] || fail "--mini is a host, or USER@HOST"
-[[ -z $verb || $mode == dry ]] || fail "$verb is a line of its own: give it no mode"
+[[ -z $verb ]] || (( ! mode_given )) || fail "$verb is a line of its own: give it no mode"
 
 # The lines the owner types.
-mini_opt() { [[ $MINI == lab-mini ]] || printf ' --mini %s' "$MINI"; }
-token_opt() { [[ -z $TOKEN_FILE ]] || printf ' --token-file %s' "$TOKEN_FILE"; }
-line() { printf '%s %s%s' "$0" "$1" "$(mini_opt)"; }
+# Each is typed in the repository's folder, so it names this script from there.
+SELF="scripts/cutover/$ME"
+mini_opt() { [[ $MINI == lab-mini ]] || printf ' --mini %q' "$MINI"; }
+token_opt() { [[ -z $TOKEN_FILE ]] || printf ' --token-file %q' "$TOKEN_FILE"; }
+line() { printf '%s %s%s' "$SELF" "$1" "$(mini_opt)"; }
 type_line() {
   step "In another terminal, in $REPO, type:"
   printf '\n      %s%s%s\n\n' "$BOLD" "$1" "$RESET"
@@ -431,8 +438,9 @@ if [[ $verb == hook ]]; then
   if hook_id; then id="${HOOK%% *}"; elif [[ $WHY != "no webhook"* ]]; then fail "$WHY"; fi
   # The secret goes from the mini to gh in memory and a pipe, never to the
   # screen; GitHub never shows it back.
-  body="$(on_mini "sudo -n -u lab cat $SECRET_FILE" < /dev/null | jq -nRc --arg url "$HOOK_URL" \
-    '(input | if test("^[0-9a-f]{64}$") then . else error("the secret on the mini is not one this script made") end) as $s
+  # The whole file, trimmed as labd trims it, so GitHub signs with what labd checks.
+  body="$(on_mini "sudo -n -u lab cat $SECRET_FILE" < /dev/null | jq -Rsc --arg url "$HOOK_URL" \
+    '(gsub("^\\s+|\\s+$"; "") | if test("^[0-9a-f]{64}$") then . else error("the secret on the mini is not one this script made: remove it and type the secret line again") end) as $s
      | {name: "web", active: true, events: ["push"], config: {url: $url, content_type: "json", insecure_ssl: "0", secret: $s}}')" \
     || fail "the secret could not be read from $MINI"
   if [[ -z $id ]]; then
@@ -533,8 +541,10 @@ pause "Press Enter for the next step."
 stage "The docs hook's secret on the mini ($ISSUES/165)"
 if is_done secret; then
   say "done $(done_at secret)"
+  have_secret=1
 elif check_secret 2> /dev/null; then
   mark secret
+  have_secret=1
 else
   say "labd checks each of GitHub's deliveries against a secret only it reads:"
   say "$SECRET_FILE on $MINI. It is made there and never shown."
@@ -543,13 +553,14 @@ else
   rc=0; retry check_secret || rc=$?
   (( rc == 0 )) || fail "the secret is not on the mini: run this again to go on from here"
   mark secret
+  have_secret=1
 fi
 pause "Press Enter for the next step."
 
 stage "The GitHub webhook to the docs hook ($ISSUES/165)"
 if is_done hook; then
   say "done $(done_at hook)"
-elif ! is_done secret; then
+elif (( ! have_secret )); then
   fail "the secret comes first (step 3)"
 elif check_hook 2> /dev/null; then
   mark hook
@@ -570,7 +581,7 @@ if (( ${#WAITS[@]} )); then
   _clear
   printf '\n%s%s  Your part is done as far as the code allows%s\n' "$BOLD" "$YELLOW" "$RESET"
   for w in "${WAITS[@]}"; do note "  - $w"; done
-  note "Run $0 --run again later: it goes on from there."
+  note "Run $SELF --run again later: it goes on from there."
   printf '\n'
   exit 4
 fi
