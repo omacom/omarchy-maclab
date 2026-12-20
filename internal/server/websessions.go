@@ -460,13 +460,23 @@ func (s *Server) hWebSessionEnded(w http.ResponseWriter, r *http.Request) {
 // before sessions_from was kept counts them from when it was made. began
 // is rounded to the microsecond, which a pass's seconds hold exactly.
 func (st *store) webSessionCounts(accountID int64, id string, began time.Time) (bool, error) {
-	var counts bool
-	err := st.db.QueryRow(`SELECT coalesce(sessions_from, added - added % 1000, 0) <= ? AND NOT EXISTS (SELECT 1 FROM web_sessions_ended WHERE session = ?)
-		FROM people WHERE account_id = ?`, began.Round(time.Microsecond).UnixMicro(), id, accountID).Scan(&counts)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
+	counts, _, err := webSessionCountsIn(st.db, accountID, id, began)
 	return counts, err
+}
+
+type rowQuerier interface {
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// webSessionCountsIn is webSessionCounts read through q, in the transaction
+// of a write it guards, and whether the person is Blocked.
+func webSessionCountsIn(q rowQuerier, accountID int64, id string, began time.Time) (counts, blocked bool, err error) {
+	err = q.QueryRow(`SELECT coalesce(sessions_from, added - added % 1000, 0) <= ? AND NOT EXISTS (SELECT 1 FROM web_sessions_ended WHERE session = ?), blocked_at IS NOT NULL
+		FROM people WHERE account_id = ?`, began.Round(time.Microsecond).UnixMicro(), id, accountID).Scan(&counts, &blocked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	}
+	return counts, blocked, err
 }
 
 // sessionCounts reports whether the web's session still counts for p.

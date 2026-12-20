@@ -404,13 +404,18 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
   });
 
   test("has no page that reads fixtures, and carries none of them", async () => {
-    for (const path of ["/jobs", "/jobs/1047", "/performance", "/performance/j314s/10c-16g"]) {
+    for (const path of ["/jobs", "/jobs/1047", "/performance", "/performance/j314s/10c-16g", "/fleet", "/fleet?mac=m2-max", "/macs/m2-max", "/macs/m2-max?tab=live"]) {
       expect((await get(socket, path)).status, path).toBe(404);
     }
     // What the build wrote, not Next's cache nor a development server's.
     const fixtures = join(web, "test", "fixtures");
-    const names = new Set(["jobs", "performance"].flatMap((page) => readdirSync(join(fixtures, page))));
-    const marks = ["acquired m2-max under ada's Lease", "MacBook Pro (14-inch, M2 Max, 2023)"];
+    const names = new Set(["jobs", "performance", "fleet"].flatMap((page) => readdirSync(join(fixtures, page))));
+    const marks = [
+      "acquired m2-max under ada's Lease",
+      "MacBook Pro (14-inch, M2 Max, 2023)",
+      "stopped answering after two Hard resets",
+      "gpu-smoke: frame 2400 of 2400",
+    ];
     const built = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? (["cache", "dev"].includes(e.name) && dir === join(web, ".next") ? [] : built(join(dir, e.name))) : [join(dir, e.name)],

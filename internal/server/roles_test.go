@@ -287,7 +287,7 @@ func TestBlockedEndsSignInSessionsAndRoles(t *testing.T) {
 
 	// The first click asks, counting what ends; nothing has changed.
 	w := ravi.post(personPath(edithID, "block"), "reason", "uploads spam")
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Block now: 2 browsers signed out, no longer M team, leave to lend taken back") {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Block now: every browser session signed out, no longer M team, leave to lend taken back") {
 		t.Fatalf("the first click on Block: %d\n%s", w.Code, w.Body)
 	}
 	if !strings.Contains(w.Body.String(), `<input type="hidden" name="reason" value="uploads spam">`) {
