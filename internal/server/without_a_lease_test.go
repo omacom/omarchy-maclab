@@ -255,15 +255,25 @@ func TestAdminsJobTakenUnderHerLeaseDoesNotStartOnceItEnds(t *testing.T) {
 	l.wantUnleasedLines("a job taken under a Lease")
 }
 
+// acceptedOlderTerms has v accepted under terms older than the shipped ones
+// and holds it as labd does. The accepted terms change under v.mu, where
+// each check-in's decision reads them, so a check-in under way cannot undo
+// the wait.
+func acceptedOlderTerms(s *Server, v *dev) {
+	v.mu.Lock()
+	v.d.TermsSHA256 = "older-terms-sha"
+	v.mu.Unlock()
+	s.decideTerms(v)
+}
+
 // A Volunteer's Mac waiting for its Volunteer to accept changed terms takes
-// nothing, from Admin either. The wait is the terms changing, as a Deploy
-// brings: each check-in decides it again, so a flag set by hand would not
-// outlast the next one.
+// nothing, from Admin either. The wait is the Mac's accepted terms being
+// older than the shipped ones: each check-in decides it again, so a flag set
+// by hand would not outlast the next one.
 func TestAdminDoesNotActOnAMacWaitingForTheTerms(t *testing.T) {
 	l, clock, _ := windowLab(t, labConfig{})
 	l.addWindow(weekly(clock.Now().Add(-time.Minute), 6*time.Hour))
-	l.s.shippedTerms.Store(&newTerms)
-	l.s.termsTookEffect()
+	acceptedOlderTerms(l.s, l.s.dev(l.name))
 	at := l.s.now()
 	l.waitDevice(func(d api.Device) bool { return d.LastSeen.After(at) })
 	if r, body := l.execAs(l.admin(), "id"); r.StatusCode != http.StatusConflict || body != termsWaitingLine(l.name)+"\n" {
@@ -325,8 +335,9 @@ func TestAdminsExecIsHeldBackByALimitSetBeforeItReachesTheMac(t *testing.T) {
 	l.wantUnleasedLines("an exec held back")
 }
 
-// A window that closes before Admin's exec without a Lease is queued says
-// so, not that a Lease ended, and the Exec record has it refused.
+// A Mac that comes to wait for the terms before Admin's exec without a
+// Lease is queued says so, not that a Lease ended, and the Exec record has
+// it refused.
 func TestAdminsExecRefusedAsItIsQueuedSaysWhy(t *testing.T) {
 	l, clock, _ := windowLab(t, labConfig{})
 	w := weekly(clock.Now().Add(-time.Minute), 6*time.Hour)
@@ -334,10 +345,7 @@ func TestAdminsExecRefusedAsItIsQueuedSaysWhy(t *testing.T) {
 	l.mustVolunteer("access", "full")
 	l.waitDevice(func(d api.Device) bool { return d.AccessLevel == api.AccessFull })
 	v := l.s.dev(l.name)
-	l.s.execRecorded = func() {
-		l.s.shippedTerms.Store(&newTerms)
-		l.s.decideTerms(v)
-	}
+	l.s.execRecorded = func() { acceptedOlderTerms(l.s, v) }
 	r, body := l.execAs(l.admin(), "id")
 	l.s.execRecorded = nil
 	if r.StatusCode != http.StatusConflict || !strings.Contains(body, termsWaitingLine(l.name)) || strings.Contains(body, "Lease on") {
