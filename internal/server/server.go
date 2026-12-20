@@ -1545,6 +1545,10 @@ func (s *Server) hRevokeEnrollTokens(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"name": name, "revoked": n})
 }
 
+// afterLendActivated, when set, runs once a lend's Join command is activated
+// and before its Mac is signed in; tests change the sign-in and cut there.
+var afterLendActivated func()
+
 // hVolunteerGone answers the two routes of the retired ./volunteer.
 func (s *Server) hVolunteerGone(w http.ResponseWriter, r *http.Request) {
 	httpErr(w, http.StatusGone, "./volunteer is retired: sign in at %s and open Lend a Mac", s.publicBase(r))
@@ -1737,6 +1741,9 @@ func (s *Server) hEnroll(w http.ResponseWriter, r *http.Request) {
 	var macHandle *reports.MacHandle
 	var replacedHandle string
 	if grant != nil {
+		if afterLendActivated != nil {
+			afterLendActivated()
+		}
 		var serr error
 		macHandle, replacedHandle, serr = s.commitLendSignIn(d.ID, deviceKey, grant, machineID)
 		if serr != nil {
