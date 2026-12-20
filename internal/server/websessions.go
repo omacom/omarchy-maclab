@@ -419,9 +419,9 @@ func (s *Server) endWebSession(id string) error {
 	case <-locked:
 		return keep()
 	case <-s.clock().After(webWritesGrace):
-		// Wait waits for it, so the end is written before Wait returns;
-		// once Wait has begun it is not written at all. The report was
-		// answered to ask again either way.
+		// Wait waits for it to finish. Begun after Wait closed labd's
+		// background work, it releases the lock without writing. The
+		// report was answered to ask again either way.
 		if !s.startBg(func() {
 			<-locked
 			if err := keep(); err != nil {
