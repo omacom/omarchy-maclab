@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Says which parts of the tests a change needs, as name=true|false lines for
 # $GITHUB_OUTPUT, from the files changed since BASE. With no BASE (a push to
-# main, a tag, the nightly run) everything runs.
+# main, a tag, the nightly run) everything runs; a draft pull request's run,
+# changes BASE draft, needs nothing: it runs once the pull request is ready.
 #
 #   go       anything but cli/, docs/ and Markdown
 #   scripts  scripts/, deploy/, tools/, release/, cmd/ (the suites build their
@@ -20,6 +21,10 @@
 #            only the docs check
 set -euo pipefail
 base="${1:-}"
+if [[ "${2:-}" == draft ]]; then
+  printf '%s=false\n' go scripts import cli web docs other
+  exit 0
+fi
 if [[ -z "$base" ]]; then
   printf '%s=true\n' go scripts import cli web docs other
   exit 0

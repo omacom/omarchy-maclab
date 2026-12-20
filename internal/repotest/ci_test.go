@@ -42,7 +42,7 @@ func testsWorkflowJobs(t *testing.T) (ids []string, text map[string]string) {
 func TestCIResultWaitsForEveryOtherJob(t *testing.T) {
 	ids, text := testsWorkflowJobs(t)
 	result := text["result"]
-	if !strings.Contains(result, "    name: CI result\n") || !strings.Contains(result, "    if: always()\n") {
+	if !strings.Contains(result, "    name: "+ciResultName+"\n") || !strings.Contains(result, "    if: always()\n") {
 		t.Fatal("the tests workflow has no CI result job that runs whatever the others did")
 	}
 	needs := regexp.MustCompile(`(?m)^    needs: \[(.*)\]$`).FindStringSubmatch(result)
@@ -462,11 +462,11 @@ func TestEveryJobRunsOnlyForWhatTheChangeNeeds(t *testing.T) {
 
 	// A change to the web also starts the shipped web on macOS, in the
 	// workflow's order of jobs.
-	withReleaseWeb := func(jobs string) string { return strings.Replace(jobs, "installer", "installer release-web", 1) }
+	withReleaseWeb := func(jobs string) string { return strings.Replace(jobs, "checks", "checks release-web", 1) }
 
 	// What a change of anything but the docs pages ran before the docs lane,
 	// whatever its files: these jobs asked nothing of changes.
-	const always = "tools spec cli gpu-native installer catalogue schema"
+	const always = "python gpu-native checks"
 	repo := t.TempDir()
 	git(t, repo, "init", "--quiet")
 	git(t, repo, "commit", "--quiet", "--allow-empty", "-m", "the base")
@@ -599,5 +599,81 @@ func TestTheLocalRunGivesThePostgresToTheImportsStepAlone(t *testing.T) {
 	}
 	if len(unit) != 1 || !strings.Contains(unit[0], " env -u LAB_TEST_POSTGRES go test ") {
 		t.Errorf("scripts/ci-local tests the packages, the import's reader among them, with the Postgres still named: %q", unit)
+	}
+}
+
+// ciResultName is the result job's name: CI result, but for a draft.
+const ciResultName = "${{ github.event.pull_request.draft && 'Draft, tested once ready' || 'CI result' }}"
+
+// A draft pull request runs no job but the changes job and the result: the
+// changes script answers false for everything, given draft, and the changes
+// step gives it draft only for a draft pull request. The result then
+// reports under another name than CI result, so a draft's run never passes
+// the required check, and a head that is not a draft's has CI result only
+// from a run that ran its jobs. Marking a draft ready starts that run.
+func TestADraftRunsNothingAndNeverPassesTheRequiredCheck(t *testing.T) {
+	for _, tool := range []string{"git", "bash"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("needs %s", tool)
+		}
+	}
+	workflow := read(t, root(t), testsWorkflow)
+	ids, text := testsWorkflowJobs(t)
+	if !strings.Contains(workflow, "\non:\n  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n") {
+		t.Error("marking a draft ready does not start a run")
+	}
+	if !strings.Contains(text["changes"], `.github/scripts/changes "${{ github.event.pull_request.base.sha }}" ${{ github.event.pull_request.draft && 'draft' || '' }} | tee -a "$GITHUB_OUTPUT"`) {
+		t.Error("the changes step does not tell the script a draft from a pull request that is ready")
+	}
+	if !strings.Contains(text["result"], "    name: "+ciResultName+"\n") {
+		t.Errorf("the result job is not named %s", ciResultName)
+	}
+	repo := t.TempDir()
+	git(t, repo, "init", "--quiet")
+	git(t, repo, "commit", "--quiet", "--allow-empty", "-m", "the base")
+	base := git(t, repo, "rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(repo, "go.sum"), []byte("changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, repo, "add", "go.sum")
+	git(t, repo, "commit", "--quiet", "-m", "a change")
+	cmd := exec.Command("bash", filepath.Join(root(t), ".github", "scripts", "changes"), base, "draft")
+	cmd.Dir = repo
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, all := changes(t, repo, "")
+	answers := map[string]bool{}
+	var said []string
+	for _, line := range strings.Fields(string(out)) {
+		name, value, _ := strings.Cut(line, "=")
+		said = append(said, name)
+		answers[name] = value == "true"
+		if value != "false" {
+			t.Errorf("for a draft the script answers %s", line)
+		}
+	}
+	if strings.Join(said, " ") != strings.Join(all, " ") {
+		t.Errorf("for a draft the script answers %q, want every answer, %q", said, all)
+	}
+	for _, id := range ids {
+		if id != "changes" && id != "result" && jobRuns(t, id, text[id], answers) {
+			t.Errorf("%s runs for a draft", id)
+		}
+	}
+}
+
+// A new push to a pull request cancels the run of its earlier head; a push
+// to main, a tag, the nightly and a manual run each have a group of their
+// own, so nothing cancels them, nor drops one that waits.
+func TestOnlyAPullRequestsNewerPushCancelsARun(t *testing.T) {
+	workflow := read(t, root(t), testsWorkflow)
+	want := "\nconcurrency:\n  group: ${{ github.event_name == 'pull_request' && format('tests-pr-{0}', github.event.pull_request.number) || format('tests-{0}', github.run_id) }}\n  cancel-in-progress: true\n"
+	if !strings.Contains(workflow, want) {
+		t.Errorf("the workflow's concurrency is not %q", want)
+	}
+	if strings.Count(workflow, "concurrency:") != 1 {
+		t.Error("a job has a concurrency of its own")
 	}
 }
