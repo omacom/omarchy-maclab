@@ -1083,6 +1083,18 @@ web_jobs() {
   done
 }
 
+# web_started BUILD: the web's jobs BUILD carries that a Deploy started:
+# those whose LaunchDaemon file it installed. A mini set up for the web
+# after the Deploy of its build has none until the Deploy of a newer one:
+# till then the Dead-man switch and a Deploy of the running build ask after
+# nothing of the web, as before the set-up.
+web_started() {
+  local label
+  for label in $(web_jobs "$1"); do
+    [[ ! -f $LAUNCHD_DIR/$label.plist ]] || echo "$label"
+  done
+}
+
 # web_incomplete BUILD: why a job of the web BUILD carries could not run, or
 # nothing: each has its build of the web and the Node it runs on.
 web_incomplete() {

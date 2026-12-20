@@ -406,8 +406,9 @@ func publicPEM(t *testing.T, pub ed25519.PublicKey) string {
 // labd's key file may hold two keys, for a change of key: one that holds
 // the web's, in either place, is kept as it is. One labd would refuse (a
 // third block, something after a key) is given the web's key, and the check
-// fails it meanwhile. A public half labd would not read is refused with its
-// reason, never silently.
+// fails it meanwhile. One labd takes, a key split over lines by hand, is
+// not written over: the set-up fails, saying why, as it does for a public
+// half that is not the key's or one labd would not read.
 func TestTheSetUpForTheWebKeepsASecondKeyAndReadsKeysAsLabdDoes(t *testing.T) {
 	m, _ := webMini(t)
 	k := newKey(t)
@@ -437,7 +438,6 @@ func TestTheSetUpForTheWebKeepsASecondKeyAndReadsKeysAsLabdDoes(t *testing.T) {
 	for name, text := range map[string]string{
 		"three keys":         publicPEM(t, web) + publicPEM(t, next) + publicPEM(t, next),
 		"after a key":        publicPEM(t, web) + "junk\n",
-		"a key cut in two":   strings.Replace(publicPEM(t, web), "\n", "\n\n", 2),
 		"another block type": strings.ReplaceAll(publicPEM(t, web), "PUBLIC KEY", "RSA PUBLIC KEY"),
 	} {
 		write(t, labdFile, text, 0o600)
@@ -449,11 +449,36 @@ func TestTheSetUpForTheWebKeepsASecondKeyAndReadsKeysAsLabdDoes(t *testing.T) {
 		}
 	}
 
+	// A key split over lines by hand is one labd takes: the set-up does not
+	// write over it, and says why.
+	one := strings.Split(publicPEM(t, web), "\n")
+	for name, text := range map[string]string{
+		"a key cut in two":      strings.Replace(publicPEM(t, web), "\n", "\n\n", 2),
+		"a key wrapped by hand": one[0] + "\n" + one[1][:30] + "\n" + one[1][30:] + "\n" + one[2] + "\n" + publicPEM(t, next),
+	} {
+		write(t, labdFile, text, 0o600)
+		if out := m.refused("setup", "--web"); !strings.Contains(out, "holds a key split over lines: labd takes it") {
+			t.Errorf("%s: not refused with its reason:\n%s", name, out)
+		}
+		if read(t, labdFile) != text {
+			t.Errorf("%s: labd's file was written over", name)
+		}
+	}
+	write(t, labdFile, publicPEM(t, web), 0o600)
+
 	pub := m.path("var/lab-web/secrets/pass.pub")
 	good := read(t, pub)
 	write(t, pub, "-----BEGIN PUBLIC KEY-----\nnot a key\n-----END PUBLIC KEY-----\n", 0o600)
 	if out := m.refused("setup", "--web"); !strings.Contains(out, "holds no Ed25519 public key in the form labd reads") {
 		t.Errorf("a public half labd would not read was not refused with its reason:\n%s", out)
+	}
+	// A public half of another key: the web's passes would not be labd's.
+	write(t, pub, publicPEM(t, next), 0o600)
+	if out := m.refused("setup", "--web"); !strings.Contains(out, "are not one pair") {
+		t.Errorf("a public half of another key was not refused:\n%s", out)
+	}
+	if keys := labdKeys(t, m); len(keys) != 1 || !keys[0].Equal(web) {
+		t.Error("a pair that is not one was given to labd")
 	}
 	write(t, pub, good, 0o600)
 	key := m.path("var/lab-web/secrets/pass.key")
@@ -538,5 +563,47 @@ func TestTheCheckAndTheWebFactsTellAnUnusableSecretAndAnUnaskedAccount(t *testin
 		if !strings.Contains(out, want) {
 			t.Errorf("web-facts does not say %s:\n%s", want, out)
 		}
+	}
+}
+
+// The set-up for the web never silences the Dead-man switch, whatever the
+// order. Run after the Deploy of a build that carries the web, it starts
+// nothing: the switch goes on pinging, a Deploy of the running build says
+// what it said before, and the check notes the job a newer Deploy starts.
+// That Deploy starts the web, and from then on the switch watches it.
+func TestTheSetUpForTheWebLeavesTheDeadManSwitchAndTheRunningDeployAsTheyWere(t *testing.T) {
+	m, _ := webMini(t)
+	k := newKey(t)
+	m.pinned(k)
+	m.labd()
+	r := newRelease(t)
+	webRelease(t, k, r.dir, "v0.2.0", carry{web: true})
+	m.ok("deploy", "--from", r.from("v0.2.0"), "v0.2.0")
+	o := m.withOutside()
+	m.ok("dead-man")
+
+	m.ok("setup", "--web", "--release-key", k.signers)
+
+	if out := m.ok("dead-man"); len(o.pinged()) != 2 {
+		t.Fatalf("after the set-up the switch pinged %v:\n%s", o.pinged(), out)
+	}
+	out := m.ok("deploy", "--from", r.from("v0.2.0"), "v0.2.0")
+	if !strings.Contains(out, "v0.2.0 is already the running build, and labd answers\n") {
+		t.Errorf("the Deploy of the running build after the set-up says:\n%s", out)
+	}
+	m.runsTheWeb()
+	if out := m.ok("dead-man"); len(o.pinged()) != 3 {
+		t.Fatalf("after the set-up and a Deploy of the running build the switch pinged %v:\n%s", o.pinged(), out)
+	}
+
+	// The Deploy of a newer build starts the web, and the switch watches it.
+	m.web()
+	webRelease(t, k, r.dir, "v0.3.0", carry{web: true})
+	m.ok("deploy", "--from", r.from("v0.3.0"), "v0.3.0")
+	m.runsTheWeb(webLabel)
+	m.ok("dead-man")
+	os.Remove(m.path("var/lab-web/web/web.sock"))
+	if out := m.refused("dead-man"); len(o.pinged()) != 4 || !strings.Contains(out, "the web's web did not answer") {
+		t.Errorf("a stopped web once started: pinged %v\n%s", o.pinged(), out)
 	}
 }

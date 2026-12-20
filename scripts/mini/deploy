@@ -379,10 +379,11 @@ web_runs() {
   echo " The web answers: $names."
 }
 
-# verify_web: each job of the web that did not stop at the switch is named,
-# and fails it; each job the Deployed build carries is loaded and answers its
-# page on its socket, and no other is loaded. True on a mini never set up
-# for the web.
+# verify_web [started]: each job of the web that did not stop at the switch
+# is named, and fails it; each job the Deployed build carries (with
+# started: each a Deploy started, for the build that already runs) is
+# loaded and answers its page on its socket, and no other is loaded. True
+# on a mini never set up for the web.
 verify_web() {
   local n label jobs wrong=""
   if [[ -n $web_stuck ]]; then
@@ -390,7 +391,7 @@ verify_web() {
     return 1
   fi
   [[ -z $web_why ]] || return 0
-  jobs="$(web_jobs "$LAB_CURRENT")"
+  if [[ ${1:-} == started ]]; then jobs="$(web_started "$LAB_CURRENT")"; else jobs="$(web_jobs "$LAB_CURRENT")"; fi
   for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
     if ! grep -qx "$label" <<<"$jobs" && loaded "$label"; then
       say "$label is loaded, and the build of $(running) does not carry it"
@@ -751,7 +752,7 @@ builds_kept() {
 decide
 if [[ $previous == "$tag" ]]; then
   if verify; then
-    verify_web || fail "$tag is already the running build, and labd answers; the web does not"
+    verify_web started || fail "$tag is already the running build, and labd answers; the web does not"
     say "$tag is already the running build, and labd answers"
     exit 0
   fi

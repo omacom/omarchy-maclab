@@ -261,7 +261,7 @@ web() {
       continue
     fi
     if [[ ! -f $LAUNCHD_DIR/$label.plist ]]; then
-      bad "$label: no $(shown "$LAUNCHD_DIR/$label.plist"), though the Deployed build carries it. The next Deploy installs it"
+      note "$label: no $(shown "$LAUNCHD_DIR/$label.plist") yet: the mini was set up for the web after the Deploy of the running build, and the Deploy of a newer one starts it"
       continue
     fi
     daemon "$label" "${pair##*:}"
@@ -653,7 +653,7 @@ services_now() {
     echo "FAIL  the mini was set up for the web, and $wrong"
     failed=$((failed + 1))
   elif ! web_never; then
-    for label in $(web_jobs "$LAB_CURRENT"); do
+    for label in $(web_started "$LAB_CURRENT"); do
       if ! loaded "$label"; then
         echo "FAIL  $label: the Deployed build carries it, and it is not loaded"
         failed=$((failed + 1))
