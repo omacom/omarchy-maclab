@@ -549,7 +549,7 @@ func (l *lab) wait(id string, d time.Duration) *api.Job {
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {
 		j, err := l.s.store.job(id)
-		if err == nil && j.State == api.JobDone {
+		if err == nil && j.State == api.JobDone && l.freedOf(j) {
 			return j
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -557,6 +557,19 @@ func (l *lab) wait(id string, d time.Duration) *api.Job {
 	j, _ := l.s.store.job(id)
 	l.t.Fatalf("job %s did not finish: state %s events %v", id, j.State, j.Events)
 	return nil
+}
+
+// freedOf is whether labd has freed the Mac of done job j: it has the job
+// done before the step that takes the Mac out of Busy or Recovering, and a
+// Lease or a look at the Mac in between finds it still busy. Another job
+// on the Mac means that step is over.
+func (l *lab) freedOf(j *api.Job) bool {
+	v := l.s.dev(j.Spec.Device)
+	if v == nil {
+		return true
+	}
+	d := v.snapshot()
+	return d.State != api.StateBusy && d.State != api.StateRecovering || d.ActiveJob != "" && d.ActiveJob != j.ID
 }
 
 func (l *lab) baseline() {
