@@ -10,8 +10,8 @@
 #                                  stopped at are settled and added
 #
 # It never stashes: with uncommitted changes it refuses, and so it does with
-# files git does not track under internal/ or api/, which the tests would
-# read and the merge would not hold.
+# files git does not track under internal/ or api/, and Go files there it
+# ignores, which the tests would read and the merge would not hold.
 set -euo pipefail
 
 GENERATED=(api/openapi.yaml internal/server/testdata/who-may-act.txt)
@@ -31,12 +31,13 @@ esac
 cd "$(git rev-parse --show-toplevel)"
 branch=$(git symbolic-ref --quiet --short HEAD) || die "HEAD is not on a branch"
 merging() { git rev-parse --quiet --verify MERGE_HEAD >/dev/null; }
-untracked=$(git ls-files --others --exclude-standard -- internal api)
+untracked=$({ git ls-files --others --exclude-standard -- internal api; git ls-files --others --ignored --exclude-standard -- 'internal/*.go'; } | sort -u)
 [[ -z $untracked ]] || die "files git does not track, which the tests would read: commit or move them first:"$'\n'"$untracked"
 
 if (( cont )); then
   merging || die "no merge is under way"
-  [[ $(git rev-parse MERGE_HEAD) == "$(git rev-parse origin/main)" ]] || die "the merge under way is not of origin/main"
+  # Main's commit as it was, though a fetch may have moved origin/main since.
+  git merge-base --is-ancestor MERGE_HEAD origin/main || die "the merge under way is not of origin/main"
   # What the tests read is what the commit holds: every settled file added.
   git diff --quiet -- . "${GENERATED[@]/#/:!}" || die "changes not added: git add the files you settled, then run --continue again"
 else

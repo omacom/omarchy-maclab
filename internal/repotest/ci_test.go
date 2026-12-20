@@ -507,8 +507,10 @@ func TestEveryJobRunsOnlyForWhatTheChangeNeeds(t *testing.T) {
 }
 
 // CI result's step is run here as GitHub runs it, with the results of the
-// jobs it waits for: it passes when the docs check alone ran and passed,
-// and fails when any job failed or was cancelled.
+// jobs it waits for and a stand-in for gh that answers for each job of the
+// run: it passes when the docs check alone ran and passed, and fails when
+// any job failed or was cancelled, a shard of a matrix job too though the
+// job's own result reads success.
 func TestCIResultPassesTheDocsLaneAloneAndNoFailure(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("needs bash")
@@ -518,10 +520,22 @@ func TestCIResultPassesTheDocsLaneAloneAndNoFailure(t *testing.T) {
 	if len(m) != 1 {
 		t.Fatal("CI result does not have one step of lines to run")
 	}
-	step := filepath.Join(t.TempDir(), "step")
+	dir := t.TempDir()
+	step := filepath.Join(dir, "step")
 	if err := os.WriteFile(step, []byte(regexp.MustCompile(`(?m)^          `).ReplaceAllString(m[0][1], "")), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bin", "gh"), []byte("#!/bin/sh\nprintf '%s' \"$JOBS\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		passed    = "completed success Go (ubuntu-latest, 1/4)\ncompleted success Go (ubuntu-latest, 2/4)\ncompleted skipped The docs pages\n"
+		itself    = "in_progress null CI result\n"
+		cancelled = "completed cancelled Go (ubuntu-latest, 3/4)\n"
+	)
 	results := func(docs, others string) string {
 		var r []string
 		for _, id := range ids {
@@ -538,18 +552,21 @@ func TestCIResultPassesTheDocsLaneAloneAndNoFailure(t *testing.T) {
 		return strings.Join(r, " ")
 	}
 	for _, c := range []struct {
-		when, results string
-		passes        bool
+		when, results, jobs string
+		passes              bool
 	}{
-		{"the docs check alone ran and passed", results("success", "skipped"), true},
-		{"the docs check alone ran and failed", results("failure", "skipped"), false},
-		{"the docs check was cancelled", results("cancelled", "skipped"), false},
-		{"every job ran and passed", results("success", "success"), true},
-		{"every job but the docs check ran, and one failed", results("skipped", "success") + " failure", false},
-		{"changes failed and every other job was skipped", "failure " + results("skipped", "skipped"), false},
+		{"the docs check alone ran and passed", results("success", "skipped"), passed + itself, true},
+		{"the docs check alone ran and failed", results("failure", "skipped"), passed + itself, false},
+		{"the docs check was cancelled", results("cancelled", "skipped"), passed + itself, false},
+		{"every job ran and passed", results("success", "success"), passed + itself, true},
+		{"every job but the docs check ran, and one failed", results("skipped", "success") + " failure", passed + itself, false},
+		{"changes failed and every other job was skipped", "failure " + results("skipped", "skipped"), passed + itself, false},
+		{"a shard was cancelled and its job's result reads success", results("success", "success"), passed + cancelled + itself, false},
+		{"gh named no job at all", results("success", "success"), "", false},
+		{"gh named another job still running", results("success", "success"), passed + "queued null Go (ubuntu-latest, 4/4)\n" + itself, false},
 	} {
 		cmd := exec.Command("bash", "-e", step)
-		cmd.Env = append(os.Environ(), "RESULTS="+c.results)
+		cmd.Env = append(os.Environ(), "RESULTS="+c.results, "JOBS="+c.jobs, "RUNNER_TEMP="+dir, "PATH="+filepath.Join(dir, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 		out, err := cmd.CombinedOutput()
 		if _, ended := err.(*exec.ExitError); err != nil && !ended {
 			t.Fatal(err)

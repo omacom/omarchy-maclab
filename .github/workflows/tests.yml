@@ -7,9 +7,9 @@ name: tests
 # machine.
 #
 # A draft pull request's Go jobs test only the packages its change affects
-# (.github/scripts/go-affected), and its run then reports "Draft result"
-# instead of CI result: only a run that tested every package reports CI
-# result, so a draft's run never passes the required check. Marking the pull
+# (.github/scripts/go-affected), and a run that tested fewer than all reports
+# "Draft result" instead of CI result: only a run that tested every package
+# reports CI result, and so passes the required check. Marking the pull
 # request ready starts a run that tests them all.
 #
 # The slow Go jobs run in shards (.github/scripts/go-shard), balanced by
@@ -442,13 +442,29 @@ jobs:
     # reports under another name, so the required check never passes on it.
     name: ${{ needs.changes.outputs.affected == 'all' && 'CI result' || 'Draft result, affected packages only' }}
     if: always()
+    permissions:
+      actions: read
     needs: [changes, go-linux, go-macos, lab-wire, go-scripts, tools, spec, cli, gpu-native, installer, release-web, catalogue, schema, import, web, docs]
     runs-on: ubuntu-latest
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           echo "$RESULTS"
           for r in $RESULTS; do
             case "$r" in success|skipped) ;; *) exit 1 ;; esac
           done
+          # A matrix job can read success with one of its shards cancelled
+          # before a runner took it, so each job of this run's attempt is
+          # asked too: every one ended in success or a skip, but this one.
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" --jq '.jobs[] | "\(.status) \(.conclusion) \(.name)"' > "$RUNNER_TEMP/jobs"
+          unfinished=0
+          while read -r status conclusion name; do
+            if [[ $status != completed ]]; then
+              unfinished=$((unfinished + 1))
+              continue
+            fi
+            case "$conclusion" in success|skipped) ;; *) echo "$name: $conclusion"; exit 1 ;; esac
+          done < "$RUNNER_TEMP/jobs"
+          (( unfinished == 1 ))

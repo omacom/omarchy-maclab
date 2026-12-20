@@ -29,6 +29,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -298,7 +299,11 @@ func list(root string, flags, pkgs []string) (map[string][]string, error) {
 			tests[f[1]] = names
 			names = nil
 		case len(f) == 1 && (strings.HasPrefix(line, "Test") || strings.HasPrefix(line, "Fuzz") || strings.HasPrefix(line, "Example")):
-			names = append(names, line)
+			// A package's own tests and its _test package's may share a
+			// name; -run runs both, so the name goes to one shard once.
+			if !slices.Contains(names, line) {
+				names = append(names, line)
+			}
 		default:
 			return nil, fmt.Errorf("go test -list said %q", line)
 		}

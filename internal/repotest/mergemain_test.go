@@ -311,6 +311,22 @@ func TestMergeMainContinuesOnlyWhatItCanCommitAsWritten(t *testing.T) {
 			t.Errorf("merge-main --continue ended with status %d:\n%s", status, said)
 		}
 	})
+	t.Run("origin/main moved on meanwhile", func(t *testing.T) {
+		work := conflict(t)
+		writeFile(t, work, "notes.txt", "both\n")
+		git(t, work, "add", "notes.txt")
+		// Another clone pushes to main, and a fetch here sees it.
+		other := filepath.Join(filepath.Dir(work), "other")
+		git(t, filepath.Dir(work), "clone", "--quiet", "origin.git", "other")
+		writeFile(t, other, "later.txt", "later\n")
+		git(t, other, "add", "later.txt")
+		git(t, other, "commit", "--quiet", "-m", "later on main")
+		git(t, other, "push", "--quiet", "origin", "HEAD:main")
+		git(t, work, "fetch", "--quiet", "origin")
+		if said, status := mergeMain(t, work, "--continue"); status != 0 {
+			t.Errorf("merge-main --continue ended with status %d:\n%s", status, said)
+		}
+	})
 	t.Run("a merge of another branch", func(t *testing.T) {
 		work := mergeMainRepo(t)
 		git(t, work, "switch", "--quiet", "-c", "other")
