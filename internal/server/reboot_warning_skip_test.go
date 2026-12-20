@@ -81,8 +81,12 @@ func TestNoRebootWarningNorWaitForAVolunteersOwnJob(t *testing.T) {
 	v.mu.Lock()
 	v.d.VolunteerID = veraID
 	v.mu.Unlock()
+	vera := Person{AccountID: veraID, Handle: "vera", Maintainer: true}
+	if _, err := l.s.takeLease(v, vera, "vera@home", 0); err != nil {
+		t.Fatalf("vera's Lease on her own Mac: %v", err)
+	}
 	start := time.Now()
-	j, code, err := l.s.submit(actorFor(Person{AccountID: veraID, Handle: "vera", Maintainer: true}), api.JobSpec{
+	j, code, err := l.s.submit(actorFor(vera), api.JobSpec{
 		Device: l.name,
 		Kernel: l.artifact("krel=7.2-own-job behavior=ok"),
 	}, "")

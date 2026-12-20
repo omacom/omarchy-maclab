@@ -87,7 +87,7 @@ func TestChangedTermsHoldAVolunteersMacsUntilTheyAcceptOnMyMacs(t *testing.T) {
 	// No job and no Lease, in the one line lab shows; the Lease held ended.
 	line := termsWaitingLine("vol-air") + "\n"
 	job, _ := json.Marshal(api.JobSpec{Device: "vol-air", Baseline: true})
-	if w := ravi.write("POST", "/api/jobs", string(job), "Content-Type", "application/json"); w.Code != http.StatusConflict || w.Body.String() != line {
+	if w := l.signedIn(ownerID).write("POST", "/api/jobs", string(job), "Content-Type", "application/json"); w.Code != http.StatusConflict || w.Body.String() != line {
 		t.Errorf("a job on a Mac waiting for the terms: %d %q, want 409 %q", w.Code, w.Body.String(), line)
 	}
 	if code, _, body := grace.lease("vol-air", "grace@desk", time.Hour); code != http.StatusConflict || body != line {
@@ -231,7 +231,7 @@ func TestLabAgentStatusSaysChangedTermsWaitOnMyMacs(t *testing.T) {
 		t.Fatalf("no terms Notice: %+v", n.ntfy.all())
 	}
 	checkNotice(t, termsNotices(n.ntfy.at(topic))[0], n.name)
-	r, body := n.post("/api/jobs", api.JobSpec{Device: n.name, Kernel: n.artifact("krel=7.2-ok behavior=ok")})
+	r, body := n.as(n.admin().Token, "POST", "/api/jobs", api.JobSpec{Device: n.name, Kernel: n.artifact("krel=7.2-ok behavior=ok")})
 	if r.StatusCode != http.StatusConflict || body != termsWaitingLine(n.name)+"\n" {
 		t.Errorf("a job: %s %q", r.Status, body)
 	}
@@ -305,6 +305,7 @@ func TestUnmarkingAVolunteerMidJobStopsTheJobAtTheNextCheckIn(t *testing.T) {
 	l.s.termsTookEffect()
 	l.addWindow(weekly(clock.Now().Add(-time.Minute), 6*time.Hour))
 	h.armed.Store(true)
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-unmarked behavior=ok")})
 	select {
 	case <-h.held:

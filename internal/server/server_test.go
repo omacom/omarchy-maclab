@@ -562,6 +562,7 @@ func TestPreflightWarningsDontBlockJobs(t *testing.T) {
 	l.sim.SetPreflight(nil, warning)
 	l.baseline()
 	l.waitDevice(func(d api.Device) bool { return slices.Equal(d.Facts.Warnings, warning) && d.Facts.PreflightOK })
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-rc1 behavior=ok")})
 	l.waitJob(id, func(j *api.Job) bool { return j.State != api.JobQueued })
 	l.sim.SetPreflight(problem, nil)
@@ -746,8 +747,10 @@ func (l *lab) get(method, path string) (*http.Response, string) {
 func TestLiveStreamScreenAndLogs(t *testing.T) {
 	l := newLab(t, true)
 	l.baseline()
+	l.leased()
 
-	// The stream carries job, device and screen events while a job runs.
+	// The stream carries job, device and screen events while a job of the
+	// lease holder's runs.
 	req, _ := http.NewRequest("GET", l.url+"/api/stream", nil)
 	req.Header.Set("Authorization", "Bearer "+harnessToken)
 	resp, err := http.DefaultClient.Do(req)
@@ -764,7 +767,7 @@ func TestLiveStreamScreenAndLogs(t *testing.T) {
 			}
 		}
 	}()
-	j := l.run(api.JobSpec{Kernel: l.artifact("krel=7.2-live behavior=ok")})
+	j := l.jobAPI(l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-live behavior=ok")}), 60*time.Second)
 	l.expect(j, api.OutcomePass)
 	seen := map[string]bool{}
 	for len(kinds) > 0 {
@@ -1579,6 +1582,7 @@ func TestRetryJob(t *testing.T) {
 	l.expect(j, api.OutcomeStageFailed)
 	l.sim.FailStage(nil)
 
+	l.leased()
 	resp, body := l.post("/api/jobs/"+j.ID+"/retry?holder=second", nil)
 	if resp.StatusCode != 200 {
 		t.Fatalf("retry: %d %s", resp.StatusCode, body)
@@ -1591,6 +1595,7 @@ func TestRetryJob(t *testing.T) {
 		t.Fatalf("retry of %s: %s %+v %v", j.ID, n.ID, n.Spec, n.Events)
 	}
 	l.expect(l.wait(n.ID, 60*time.Second), api.OutcomePass)
+	l.giveBack()
 	if resp, _ := l.post("/api/jobs/nope/retry", nil); resp.StatusCode != 404 {
 		t.Fatalf("retry of no job: %d", resp.StatusCode)
 	}
@@ -1914,6 +1919,7 @@ func TestNetworkBackOnTheSameBootIsLostContactThoughSilentAtTheDeadline(t *testi
 	l := newLabWith(t, labConfig{silent: true, config: func(c *Config) { c.TestGrace = 2 * time.Second }})
 	l.baseline()
 	l.sim.SuspendFor = 8 * time.Second
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok"), Tests: []api.TestSpec{{Name: "quiet-suspend-wifi", Builtin: "x", TimeoutSec: 10}}})
 	var lost time.Time
 	l.waitJob(id, func(j *api.Job) bool {

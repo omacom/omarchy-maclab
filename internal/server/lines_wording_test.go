@@ -53,6 +53,11 @@ func TestEveryEventHasItsLine(t *testing.T) {
 		{"lab", func() { g.LeaseEndedLeftTeam("ada", "m1-pro") }, "ada's Lease on m1-pro ended: ada left the M team."},
 		{"lab", func() { g.LeaseEndedBlocked("ada", "m1-pro") }, "ada's Lease on m1-pro ended: ada was Blocked."},
 
+		// The Lab group: what Admin does on a free Mac, without a Lease.
+		{"lab", func() { g.WithoutALease("owner", "ran lab exec on m1-pro") }, "owner ran lab exec on m1-pro without a Lease."},
+		{"lab", func() { g.WithoutALease("owner", "queued job j1114-000001-0000 on m1-pro") }, "owner queued job j1114-000001-0000 on m1-pro without a Lease."},
+		{"lab", func() { g.WithoutALease("owner", "is watching m1-pro") }, "owner is watching m1-pro without a Lease."},
+
 		// The Lab group: the People record's lines, with no handle but a
 		// Maintainer's.
 		{"lab", func() { g.RequestToLendMade() }, "A Request to lend is waiting. https://lab.omarchy-mac.org/people"},

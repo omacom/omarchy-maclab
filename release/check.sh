@@ -30,7 +30,17 @@
 #     release workflow's runners) and the tag; a program built for the
 #     other system, a script, a missing program or BUILD.json, or a symlink
 #     is refused before anything is built; and a release that leaves some
-#     out verifies only under LAB_RELEASE_WITHOUT, which names nothing else.
+#     out verifies only under LAB_RELEASE_WITHOUT, which names nothing else;
+#   - the server bundle carries the Node release/node-pin pins (fetched from
+#     nodejs.org and checked against its pin) and the web's two builds it was
+#     given, file for file and link for link, readable by all and the files
+#     they share packed once; a Node that does not match its pin, a missing
+#     build or one built for the other's path, a development dependency, a
+#     link out of a build, or a build over RELEASE_WEB_BOUND is refused
+#     before anything is built. The builds stand in for the web's unless
+#     LAB_WEB names what release/web.sh built: then, on macOS on arm64, the
+#     shipped web is started from the unpacked bundle on its own Node and
+#     asked over a Unix socket.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -40,6 +50,13 @@ gnu_tools
 t="$(mktemp -d)"
 trap 'rm -rf "$t"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
+# The web release/web.sh built, given only to the one build that carries it:
+# it starts only on the mini's system.
+given_web="${LAB_WEB:-}"
+unset LAB_WEB
+if [[ -n $given_web && "$(uname -s)-$(uname -m)" != Darwin-arm64 ]]; then
+  fail "LAB_WEB names a web to start, and only macOS on arm64 runs the mini's Node"
+fi
 
 number="7.8.9-rc.7"
 tag="v$number"
@@ -104,7 +121,94 @@ refused_bench "a program beside a symlink"
 if LAB_RELEASE_WITHOUT="lab-linux-amd64" LAB_RELEASE="$tag" "$repo/release/build.sh" "$t/refused" >/dev/null 2>&1; then fail "left out lab-linux-amd64, which is not a benchmark program's archive"; fi
 [[ ! -e $t/refused/lab-linux-arm64 ]] || fail "a refused LAB_RELEASE_WITHOUT still built something"
 
-LAB_RELEASE="$tag" RELEASE_ALLOWED_SIGNERS="$t/allowed_signers" RESET_TOOL="$t/macvdmtool" BENCH_PROGRAMS="$t/bench" "$repo/release/build.sh" "$t/dist" >/dev/null
+# The web: the pinned Node, from LAB_WEB or else from nodejs.org, checked
+# against its pin, and two builds that stand in for the web's (only macOS on
+# arm64 builds the web: release/web.sh), each with what a build holds and its
+# production dependencies as pnpm lays them out, linked from node_modules.
+node_file="$(pinned node | cut -d' ' -f2)"
+mkdir "$t/node"
+if [[ -n $given_web ]]; then
+  cp "$given_web/$node_file" "$t/node/"
+else
+  curl -fsSL --retry 5 --retry-all-errors -o "$t/node/$node_file" "https://nodejs.org/dist/$(node_version)/$node_file" || fail "could not download $node_file"
+fi
+why="$(refused_pin node "$t/node/$node_file")"
+[[ -z $why ]] || fail "the Node to build with: $why"
+standin_web() { # standin_web DIR: stand-ins for the web's two builds, and the pinned Node
+  mkdir -p "$1"
+  cp "$t/node/$node_file" "$1/"
+  python3 - "$1" "$repo/web/package.json" "$repo/web/server.mjs" <<'PY'
+import json, os, shutil, sys
+out, package, server = sys.argv[1:]
+deps = json.load(open(package))["dependencies"]
+for build, base in (("web", ""), ("web-next", "/next")):
+    d = os.path.join(out, build)
+    os.makedirs(os.path.join(d, ".next", "static", "chunks"))
+    open(os.path.join(d, ".next", "static", "chunks", "page.js"), "w").write(f"stands in for a script of {build}\n")
+    shutil.copy(server, d)
+    json.dump({"name": "web", "dependencies": deps, "devDependencies": {}}, open(os.path.join(d, "package.json"), "w"))
+    open(os.path.join(d, ".next", "BUILD_ID"), "w").write(f"stands in for the build of {build}\n")
+    json.dump({"config": {"basePath": base}}, open(os.path.join(d, ".next", "required-server-files.json"), "w"))
+    for name in deps:
+        real = os.path.join(d, "node_modules", ".pnpm", name.replace("/", "+") + "@0.0.0", "node_modules", name)
+        os.makedirs(real)
+        json.dump({"name": name}, open(os.path.join(real, "package.json"), "w"))
+        link = os.path.join(d, "node_modules", name)
+        os.makedirs(os.path.dirname(link), exist_ok=True)
+        os.symlink(os.path.relpath(real, os.path.dirname(link)), link)
+PY
+}
+standin_web "$t/web"
+refused_web() { # refused_web WHY: LAB_WEB=$t/bad is refused before anything is built
+  if LAB_RELEASE="$tag" RESET_TOOL="$t/macvdmtool" BENCH_PROGRAMS="$t/bench" LAB_WEB="$t/bad" "$repo/release/build.sh" "$t/refused" >/dev/null 2>&1; then fail "built $1"; fi
+  [[ ! -e $t/refused/lab-linux-arm64 ]] || fail "$1 was refused but still built something"
+}
+rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
+printf 'x' >> "$t/bad/$node_file"
+refused_web "with a Node that does not match its SHA-256 in release/node-pin"
+rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
+mv "$t/bad/$node_file" "$t/bad/${node_file/darwin-arm64/linux-arm64}"
+refused_web "with a Node other than the pinned one"
+rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
+rm -rf "$t/bad/web-next"
+refused_web "without the web's build for /next"
+rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
+rm "$t/bad/web/.next/BUILD_ID"
+refused_web "a build of the web that was never built"
+rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
+rm "$t/bad/web/server.mjs"
+refused_web "a build of the web without its server"
+rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
+rm -rf "$t/bad/web-next/.next/static"
+refused_web "a build of the web without its static files"
+rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
+cp "$t/bad/web/.next/required-server-files.json" "$t/bad/web-next/.next/required-server-files.json"
+refused_web "a build for the root as the build for /next"
+dev="$(python3 -c 'import json, sys; print(next(iter(json.load(open(sys.argv[1]))["devDependencies"])))' "$repo/web/package.json")"
+rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
+mkdir -p "$t/bad/web-next/node_modules/$dev" && printf '{}\n' > "$t/bad/web-next/node_modules/$dev/package.json"
+refused_web "a build that holds the development dependency $dev"
+rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
+mkdir -p "$t/bad/web/node_modules/.pnpm/${dev//\//+}@1.0.0"
+refused_web "a build whose store holds the development dependency $dev"
+rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
+mkdir -p "$t/bad/web/node_modules/.pnpm/next@0.0.0/node_modules/next/node_modules/$dev"
+refused_web "a build with the development dependency $dev under a production one"
+rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
+truncate -s $((RELEASE_WEB_BOUND + 1)) "$t/bad/web/.next/big"
+refused_web "a build of the web over $RELEASE_WEB_BOUND bytes"
+rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
+ln -s /etc/passwd "$t/bad/web/node_modules/passwd"
+refused_web "a build of the web with a link out of itself"
+rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
+ln -s ../../web/server.mjs "$t/bad/web/node_modules/server.mjs"
+refused_web "a build of the web with a link that leaves it and comes back"
+rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
+mkfifo "$t/bad/web-next/.next/fifo"
+refused_web "a build of the web with something that is not a file, a folder or a link"
+web="${given_web:-$t/web}"
+
+LAB_RELEASE="$tag" RELEASE_ALLOWED_SIGNERS="$t/allowed_signers" RESET_TOOL="$t/macvdmtool" BENCH_PROGRAMS="$t/bench" LAB_WEB="$web" "$repo/release/build.sh" "$t/dist" >/dev/null
 for f in "${RELEASE_FILES[@]}"; do
   [[ -s $t/dist/$f ]] || fail "the build left no $f"
 done
@@ -242,7 +346,44 @@ bundle_check() { # bundle_check DIR: the unpacked bundle under DIR
     [[ -z "$(find "$s" -name "$p*")" ]] || fail "the bundle ships $p"
   done
   [[ -z "$(find "$s" -name '__pycache__' -o -name '*.pyc' -o -name '.DS_Store')" ]] || fail "the bundle holds build leftovers"
+  # The web: the pinned Node's own program and licence, and the two builds
+  # it was given, file for file and link for link, which pass what a build
+  # must, readable by all and written by the owner alone.
+  [[ -x $s/node/bin/node && "$(platform "$s/node/bin/node")" == "darwin arm64" ]] || fail "the bundle has no executable node for macOS on arm64"
+  cmp -s "$t/node-given/bin/node" "$s/node/bin/node" || fail "the bundle's node is not the pinned Node's"
+  cmp -s "$t/node-given/LICENSE" "$s/node/LICENSE" || fail "the bundle's node/LICENSE is not the pinned Node's"
+  for p in "${RELEASE_WEB_BUILDS[@]}"; do
+    why="$(web_refused "$s/$p" "$p")"
+    [[ -z $why ]] || fail "the bundle's $why"
+    [[ "$(tree_of "$s/$p")" == "$(tree_of "$web/$p")" ]] || fail "the bundle's $p is not the build it was given"
+  done
+  [[ -z "$(find "$s/node" "$s/web" "$s/web-next" ! -type l \( ! -perm -0444 -o -perm -0020 -o -perm -0002 \))" ]] || fail "the bundle's web has a file others cannot read or may write"
+  [[ "$(find "$s/web-next" -type f -links 1 | wc -l)" -lt "$(find "$s/web-next" -type f | wc -l)" ]] || fail "the bundle carries the files its two builds share twice"
 }
+
+# tree_of DIR: each file, folder and link under DIR, with its content or target.
+tree_of() {
+  python3 - "$1" <<'PY'
+import hashlib, os, stat, sys
+top = sys.argv[1]
+for folder, dirs, files in os.walk(top):
+    dirs.sort()
+    for name in sorted(dirs + files):
+        p = os.path.join(folder, name)
+        st = os.lstat(p)
+        if stat.S_ISLNK(st.st_mode):
+            what = "link " + os.readlink(p)
+        elif stat.S_ISREG(st.st_mode):
+            what = "file " + hashlib.sha256(open(p, "rb").read()).hexdigest() + (" x" if st.st_mode & 0o111 else "")
+        else:
+            what = "folder"
+        print(os.path.relpath(p, top), what)
+PY
+}
+
+# The pinned Node's program and licence, as the bundle should carry them.
+mkdir "$t/node-given"
+tar -xzf "$web/$node_file" -C "$t/node-given" --strip-components=1 "${node_file%.tar.gz}/bin/node" "${node_file%.tar.gz}/LICENSE"
 
 # The server bundle as built: everything but the agent's signature.
 mkdir "$t/unsigned"
@@ -300,7 +441,7 @@ done < <(cat "$repo"/release/notes/*.txt 2>/dev/null)
 cmp -s "$t/unsigned/lab-server/NOTES" <(cat "$repo/release/notes/7.8.9.txt" 2>/dev/null) || fail "the bundle's NOTES are not release/notes/7.8.9.txt"
 
 # Signed: the same bytes when signed again, and every file verifies.
-cp -R "$t/dist" "$t/again"
+cp -a "$t/dist" "$t/again"
 "$repo/release/sign.sh" "$t/dist" "$t/key" >/dev/null
 "$repo/release/sign.sh" "$t/again" "$t/key" >/dev/null
 for f in "${RELEASE_FILES[@]}"; do
@@ -313,6 +454,14 @@ mkdir "$t/signed"
 tar -xzf "$t/dist/$RELEASE_BUNDLE" -C "$t/signed"
 bundle_check "$t/signed"
 verified "$t/allowed_signers" "$t/signed/$RELEASE_AGENT" || fail "lab-agent's own signature doesn't verify"
+
+# The shipped web starts: each build, on the bundle's own Node, from where the
+# bundle unpacks, on a Unix socket: only a web release/web.sh built can.
+started="the web stood in for (LAB_WEB names none) and was not started"
+if [[ -n $given_web ]]; then
+  web_answers "$t/signed/lab-server/node/bin/node" "$t/signed/lab-server" || fail "the shipped web does not start and answer on a Unix socket"
+  started="the shipped web started and answered on a Unix socket"
+fi
 
 # The macOS runner's install.sh installs nothing that its pinned key does not
 # verify: here, with the pin swapped for this check's key.
@@ -384,4 +533,4 @@ LAB_RELEASE_WITHOUT="$partial" "$repo/release/sign.sh" "$t/partial" "$t/key" >/d
 LAB_RELEASE_WITHOUT="$partial" "$repo/release/verify.sh" "$t/partial" "$t/allowed_signers" "$tag" >/dev/null || fail "a release that leaves out $partial doesn't verify under LAB_RELEASE_WITHOUT"
 refused "a release without $partial, as a whole one" "$t/partial"
 
-echo "release ok: $tag; the test tool ($(ls "$pkg"/*.py | wc -l | tr -d ' ') modules, catalogue, Asahi kernel config and $vendored vendored, test card and GPU source/data files), lab for three machines, the server bundle ($bundled builder, deploy and mini files), ${#RELEASE_BENCH[@]} benchmark programs; ${#RELEASE_FILES[@]} files signed, verified and refused when changed"
+echo "release ok: $tag; the test tool ($(ls "$pkg"/*.py | wc -l | tr -d ' ') modules, catalogue, Asahi kernel config and $vendored vendored, test card and GPU source/data files), lab for three machines, the server bundle ($bundled builder, deploy and mini files), ${#RELEASE_BENCH[@]} benchmark programs; ${#RELEASE_FILES[@]} files signed, verified and refused when changed; the pinned Node and both builds of the web in the bundle, $started"

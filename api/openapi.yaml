@@ -2296,6 +2296,8 @@ components:
           type: number
         why:
           type: string
+        without_lease:
+          type: boolean
       required:
         - time
         - mac
@@ -2520,6 +2522,8 @@ components:
         account_id:
           type: integer
         under_lease:
+          type: boolean
+        without_lease:
           type: boolean
         device_id:
           type: string

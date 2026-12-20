@@ -76,8 +76,9 @@ func (h *hub) unsubscribe(s *sub) {
 // goes to who. A caller gets only the events of the Macs they see (see
 // sees), and the fleet's own (builds) only as a Maintainer. Serial lines
 // carry the console, so only Maintainers get them, as with the stored
-// serial log. A Mac's kernel events and new screens are its live views: an
-// M team member gets them only where they may watch, under their own Lease.
+// serial log. A Mac's kernel events and new screens are its live views: a
+// person of the M team gets them only where they may watch, under their own
+// Lease, and Admin also on a free Mac, which the Lab group is told of.
 func (s *Server) streamsTo(who actor, kind, device string) bool {
 	c := who.as
 	switch {
@@ -86,7 +87,13 @@ func (s *Server) streamsTo(who actor, kind, device string) bool {
 	case kind == "serial":
 		return c.maintainer != ""
 	case kind == "kevent" || kind == "screen":
-		return s.may(who, s.dev(device), toStreamLive) == nil
+		unleased := false
+		if s.may(who, s.dev(device), toStreamLive.noting(&unleased)) != nil {
+			return false
+		}
+		if unleased {
+			s.watchedWithoutALease(who, device)
+		}
 	}
 	return true
 }
@@ -247,12 +254,19 @@ func (s *Server) hScreenshot(w http.ResponseWriter, r *http.Request) {
 	if v == nil {
 		return
 	}
-	if err := s.may(actorOf(r), v, toWatch); err != nil {
+	who, unleased := actorOf(r), false
+	if err := s.may(who, v, toCapture.noting(&unleased)); err != nil {
 		httpErr(w, 409, "%v", err)
 		return
 	}
 	v.shotMu.Lock()
 	defer v.shotMu.Unlock()
+	// Asked again once the capture is this request's: the Mac may have
+	// been taken meanwhile.
+	if err := s.may(who, v, toCapture); err != nil {
+		httpErr(w, 409, "%v", err)
+		return
+	}
 	v.mu.Lock()
 	fresh := s.since(v.screenAt) < 1500*time.Millisecond
 	alive := v.aliveLocked()
@@ -263,15 +277,25 @@ func (s *Server) hScreenshot(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 409, "%s is not responding", v.d.Name)
 			return
 		}
-		if err := v.call(r.Context(), api.CmdScreen, "", api.ScreenArgs{WaitSec: 5}, 40*time.Second, &res); err != nil {
+		// Asked again as the capture is queued and as the Mac is handed it,
+		// and once it is back: the Mac may be taken while it waits.
+		if err := v.callIf(r.Context(), api.CmdScreen, "", api.ScreenArgs{WaitSec: 5}, 40*time.Second, &res, s.stillMay(who, v, toCapture)); err != nil {
 			httpErr(w, statusOf(err), "%v", err)
 			return
 		}
 		s.hub.publish("screen", v.d.Name, map[string]any{"device": v.d.Name, "name": res.Name, "time": res.Time, "width": res.Width, "height": res.Height})
+		if err := s.may(who, v, toCapture); err != nil {
+			httpErr(w, 409, "%v", err)
+			return
+		}
 	}
 	v.mu.Lock()
 	res.Name, res.Time = v.screenName, v.screenAt
+	name := v.d.Name
 	v.mu.Unlock()
+	if unleased {
+		s.watchedWithoutALease(who, name)
+	}
 	writeJSON(w, res)
 }
 
@@ -319,13 +343,25 @@ func (s *Server) teamMayWatch(w http.ResponseWriter, r *http.Request, v *dev) bo
 	return true
 }
 
+// stillMay is who's act a, asked again under v.mu as a live command is
+// queued and as the Mac is handed it (sendIf).
+func (s *Server) stillMay(who actor, v *dev, a act) func() error {
+	return func() error {
+		if err := s.mayLocked(who, v, a); err != nil {
+			return refuse(409, "%v", err)
+		}
+		return nil
+	}
+}
+
 // hLogs reads the journal or kernel log live from the Mac.
 func (s *Server) hLogs(w http.ResponseWriter, r *http.Request) {
 	v := s.devOr404(w, r)
 	if v == nil {
 		return
 	}
-	if err := s.may(actorOf(r), v, toWatch); err != nil {
+	who, unleased := actorOf(r), false
+	if err := s.may(who, v, toWatch.noting(&unleased)); err != nil {
 		httpErr(w, 409, "%v", err)
 		return
 	}
@@ -340,15 +376,22 @@ func (s *Server) hLogs(w http.ResponseWriter, r *http.Request) {
 	lines, _ := strconv.Atoi(q.Get("lines"))
 	args := api.LogsArgs{Source: q.Get("source"), Lines: lines, Unit: q.Get("unit")}
 	var out string
-	if err := v.call(r.Context(), api.CmdLogs, "", args, 45*time.Second, &out); err != nil {
+	if err := v.callIf(r.Context(), api.CmdLogs, "", args, 45*time.Second, &out, s.stillMay(who, v, toWatch)); err != nil {
 		httpErr(w, statusOf(err), "%v", err)
 		return
 	}
 	// The Mac may take up to 45 s to answer: a person a Maintainer unlinked
-	// meanwhile doesn't get its journal.
+	// meanwhile doesn't get its journal, nor one the Mac was taken from.
 	if !s.sees(callerOf(r), r.PathValue("name")) {
 		httpErr(w, 404, "no device %q", r.PathValue("name"))
 		return
+	}
+	if err := s.may(who, v, toWatch); err != nil {
+		httpErr(w, 409, "%v", err)
+		return
+	}
+	if unleased {
+		s.watchedWithoutALease(who, v.snapshot().Name)
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	io.WriteString(w, out)

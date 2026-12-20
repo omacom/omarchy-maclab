@@ -229,6 +229,7 @@ func (n *noticeLab) macTopic() string {
 // as lost and end the job before it hangs.
 func (n *noticeLab) hang() string {
 	n.t.Helper()
+	n.leased()
 	id := n.submitJob(api.JobSpec{Kernel: n.artifact("krel=7.2-hang behavior=hang")})
 	n.waitJob(id, func(j *api.Job) bool {
 		for _, e := range j.Events {
@@ -393,6 +394,7 @@ func TestMacTopicCarriesOnlyNeedsHandsNotJobResultsOrBackOrAsleepNotices(t *test
 	topic := n.macTopic()
 	// a passing job, a failing test, a lost-contact job, a hang with its
 	// "back" notice: routine traffic for Maintainers, none for the Volunteer
+	n.leased()
 	n.expect(n.jobAPI(n.submitJob(api.JobSpec{Kernel: n.artifact("krel=7.2-ok behavior=ok")}), 60*time.Second), api.OutcomePass)
 	n.waitDevice(func(d api.Device) bool { return d.State == api.StateReady })
 	n.expect(n.jobAPI(n.submitJob(api.JobSpec{Kernel: n.artifact("krel=7.2-nn behavior=no-network")}), 60*time.Second), api.OutcomeLostContact)
@@ -456,6 +458,7 @@ func TestNotifyTopicRefusesABadURLAndKeepsTheMacsTopic(t *testing.T) {
 func TestNotifyCmdIsRunForMaintainersNoticesOnAVolunteerMacButNotNeedsHands(t *testing.T) {
 	n := newNoticeLab(t, labConfig{volunteer: true})
 	topic := n.macTopic()
+	n.leased()
 	n.expect(n.jobAPI(n.submitJob(api.JobSpec{Kernel: n.artifact("krel=7.2-ok behavior=ok")}), 60*time.Second), api.OutcomePass)
 	n.needsHandsAfter(topic)
 	n.finish()
@@ -485,6 +488,7 @@ func TestNotifyCmdIsRunForMaintainersNoticesOnAVolunteerMacButNotNeedsHands(t *t
 func TestMaintainersNoticesAboutAVolunteerMacStayOnTheMiniAndNeverReachTheNoticeServer(t *testing.T) {
 	n := newNoticeLab(t, labConfig{volunteer: true})
 	topic := n.macTopic()
+	n.leased()
 	id := n.submitJob(api.JobSpec{Kernel: n.artifact("krel=7.2-nn behavior=no-network")})
 	n.lostBoot("7.2-nn")
 	n.clock.Advance(2 * 4 * time.Second)
@@ -678,6 +682,7 @@ func TestANoticeCarriesNeverAHandleALabelALogLineAKernelOrASource(t *testing.T) 
 	}
 	n.waitDevice(func(d api.Device) bool { return d.JobNotices })
 	src := "https://github.com/labtest/linux-aurora"
+	n.leased()
 	id := n.submitJob(api.JobSpec{Kernel: n.artifact("krel=7.2-ok behavior=ok")})
 	n.expect(n.jobAPI(id, 60*time.Second), api.OutcomePass)
 	n.waitDevice(func(d api.Device) bool { return d.State == api.StateReady })

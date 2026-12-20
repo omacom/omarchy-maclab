@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -15,9 +16,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -245,26 +250,65 @@ func TestASignedDeliveryForMainPublishesThatCommitsPages(t *testing.T) {
 		t.Errorf("the docs folder holds %v", got)
 	}
 
-	var reads, misses atomic.Int64
-	var missed atomic.Value
-	stop := make(chan struct{})
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
+	// Two readers of current while sets are swapped in. One reads as the
+	// web does (web/lib/docs/folder.ts readDocs): it follows the link once
+	// and reads the files of the set it found. The other opens each file
+	// through the link. On macOS a lookup that meets the link as it is
+	// renamed over can fail with EINVAL (seen once in 3,021 reads on CI's
+	// macOS runners); there, and only a few times, a reader may try again.
+	// Nothing else may fail.
+	mayRetry := func(err error) bool { return runtime.GOOS == "darwin" && errors.Is(err, syscall.EINVAL) }
+	const retriesAllowed = 10
+	type reader struct {
+		reads, misses, retries atomic.Int64
+		missed                 atomic.Value
+	}
+	whole := regexp.MustCompile(`^<h1>version [1-4]</h1>$`)
+	read := func(r *reader, followOnce bool, stop <-chan struct{}) {
 		for {
 			select {
 			case <-stop:
 				return
 			default:
 			}
-			b, err := os.ReadFile(filepath.Join(l.dir, "current", "index.html"))
-			if err != nil || !strings.HasPrefix(string(b), "<h1>version ") {
-				misses.Add(1)
-				missed.CompareAndSwap(nil, fmt.Sprintf("%q %v", b, err))
+			from := filepath.Join(l.dir, "current")
+			if followOnce {
+				set, err := filepath.EvalSymlinks(from)
+				if mayRetry(err) {
+					r.retries.Add(1)
+					continue
+				}
+				if err != nil {
+					r.reads.Add(1)
+					r.misses.Add(1)
+					r.missed.CompareAndSwap(nil, err.Error())
+					continue
+				}
+				from = set
 			}
-			reads.Add(1)
+			b, err := os.ReadFile(filepath.Join(from, "index.html"))
+			if !followOnce && mayRetry(err) {
+				r.retries.Add(1)
+				continue
+			}
+			if err != nil || !whole.Match(b) {
+				r.misses.Add(1)
+				r.missed.CompareAndSwap(nil, fmt.Sprintf("%q %v", b, err))
+			}
+			r.reads.Add(1)
 		}
-	}()
+	}
+	var asTheWeb, throughTheLink reader
+	stop := make(chan struct{})
+	var readers sync.WaitGroup
+	for _, r := range []struct {
+		*reader
+		followOnce bool
+	}{{&asTheWeb, true}, {&throughTheLink, false}} {
+		readers.Go(func() { read(r.reader, r.followOnce, stop) })
+	}
+	stopReaders := sync.OnceFunc(func() { close(stop); readers.Wait() })
+	defer stopReaders()
 	prev := a
 	for i := range 3 {
 		next := l.commit(prev)
@@ -272,10 +316,15 @@ func TestASignedDeliveryForMainPublishesThatCommitsPages(t *testing.T) {
 		l.published(next)
 		prev = next
 	}
-	close(stop)
-	<-done
-	if misses.Load() != 0 || reads.Load() == 0 {
-		t.Errorf("a reader of current missed %d times in %d reads, first: %v", misses.Load(), reads.Load(), missed.Load())
+	stopReaders()
+	for _, r := range []struct {
+		*reader
+		how string
+	}{{&asTheWeb, "following current once"}, {&throughTheLink, "through current"}} {
+		if r.misses.Load() != 0 || r.reads.Load() == 0 || r.retries.Load() > retriesAllowed {
+			t.Errorf("a reader %s missed %d times and tried again %d in %d reads, first miss: %v", r.how, r.misses.Load(), r.retries.Load(), r.reads.Load(), r.missed.Load())
+		}
+		t.Logf("a reader %s: %d reads, %d tried again on EINVAL", r.how, r.reads.Load(), r.retries.Load())
 	}
 	if b, _ := os.ReadFile(filepath.Join(l.dir, "current", "index.html")); string(b) != "<h1>version 4</h1>" {
 		t.Errorf("current serves %q", b)

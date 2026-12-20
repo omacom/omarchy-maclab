@@ -65,9 +65,10 @@ type bootData struct {
 	// Flash is a refusal, said above the form.
 	Flash string
 	// Maintainer is whom the form's words are for; MaySource adds the
-	// build from source and MayCrash the Crash test.
-	Maintainer, MaySource, MayCrash bool
-	Macs                            []bootMac
+	// build from source and MayCrash the Crash test. Admin is offered a
+	// free Mac too.
+	Maintainer, Admin, MaySource, MayCrash bool
+	Macs                                   []bootMac
 	// NotOffered is why the Mac asked for is not among them, and Unchosen
 	// that no other is chosen in its place.
 	NotOffered string
@@ -116,7 +117,7 @@ func (s *Server) noJobsOn(v *dev, who actor) error {
 func (s *Server) renderBoot(w http.ResponseWriter, r *http.Request, form bootForm, refused error) {
 	p := leaser(r)
 	who := actorFor(p)
-	data := bootData{bootForm: form, Maintainer: p.isMaintainer(), MaySource: s.may(who, nil, toBeOfferedSource) == nil, MayCrash: s.may(who, nil, toCrash) == nil,
+	data := bootData{bootForm: form, Maintainer: p.isMaintainer(), Admin: p.Admin && !p.Blocked, MaySource: s.may(who, nil, toBeOfferedSource) == nil, MayCrash: s.may(who, nil, toCrash) == nil,
 		BuildsClosed: teamBuildsClosed, CrashSentence: crashSentence}
 	page := web.Page{Title: "Boot a kernel", Nav: "jobs"}
 	if refused != nil {

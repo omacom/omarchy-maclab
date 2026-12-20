@@ -184,7 +184,9 @@ test("finds no private data where there is none", () => {
   }
 });
 
-test("refuses more files or bytes than labd publishes", async () => {
+// It writes 2,001 pages and then 20 MB, which takes longer than vitest's
+// default five seconds on a busy runner.
+test("refuses more files or bytes than labd publishes", { timeout: 30_000 }, async () => {
   write({ ...good, ...Object.fromEntries(Array.from({ length: 2001 }, (_, n) => [`docs/site/lab/page-${n}.html`, "<p>x</p>"])) });
   expect((await check()).filter((problem) => problem.startsWith("docs/site:"))).toEqual(["docs/site: 2006 files: labd publishes at most 2000"]);
   rmSync(join(site, "lab"), { recursive: true });

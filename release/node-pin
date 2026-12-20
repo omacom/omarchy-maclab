@@ -1,0 +1,11 @@
+# What the lab's web is built with and runs on in a Lab release (release/web.sh,
+# release/build.sh): each file as release/web.sh fetches it, with its SHA-256.
+#
+# Node, for the mini (macOS on arm64), from nodejs.org: the line of the
+# version's SHASUMS256.txt, whose signature by a Node releaser (keys in
+# nodejs/release-keys) is checked when the pin changes. Its version is
+# web/.node-version's, the Node the web is tested on: an Active LTS.
+61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515  node-v26.15.1-darwin-arm64.tar.gz
+# Corepack, from the npm registry, which fetches the pnpm package.json pins:
+# the one the tests workflow installs.
+6d6d915f2ff791d251248003ba839842735be525adec278f7058755c51f5ef60  corepack-0.37.0.tgz

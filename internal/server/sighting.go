@@ -812,8 +812,10 @@ func (v *dev) leavingLab() bool {
 // prove is a Proving reset: a Maintainer names the port of a Mac that
 // shows no name, the lab resets that port, and the Mac is placed there only
 // if it returns on a new boot and every other Lab-owned Mac keeps its boot
-// id.
-func (s *Server) prove(v *dev, rid int, by string) (*api.Proving, error) {
+// id. still, when not nil, is asked again just before the reset is sent:
+// the person may still send it. out, when not nil, is called once the reset
+// has gone out.
+func (s *Server) prove(v *dev, rid int, by string, still func() error, out func()) (*api.Proving, error) {
 	d := v.snapshot()
 	name, port := d.Name, "the "+s.oob.PortName(rid)+" port"
 	switch {
@@ -894,17 +896,36 @@ func (s *Server) prove(v *dev, rid int, by string) (*api.Proving, error) {
 		s.log.Printf("%s: Proving reset of %s by %s did not count: %s", name, port, by, why)
 		return nil, refuse(http.StatusConflict, "the Proving reset of %s did not count: %s. %s is not placed", port, why, name)
 	}
+	if still != nil {
+		if err := still(); err != nil {
+			return nil, err
+		}
+	}
 	sent := s.now()
 	s.log.Printf("%s: Proving reset of %s by %s", name, port, by)
-	err = v.provingResetOOB(ctx, rid, &start)
+	rctx, cancel := context.WithCancel(ctx)
+	if still != nil {
+		go s.fenceWhileWaiting(rctx, cancel, v, still)
+	}
+	err = v.provingResetOOB(rctx, rid, &start)
+	cancel()
 	var moved *oob.Changed
+	var fenced error
+	if err != nil && still != nil {
+		fenced = still()
+	}
 	switch {
 	case err != nil && v.leavingLab():
 		return nil, refuse(http.StatusConflict, "no Proving reset was sent: %s left the lab while it waited at the controller", name)
+	case fenced != nil:
+		return nil, fenced
 	case errors.As(err, &moved):
 		return nil, refuse(http.StatusConflict, "no Proving reset was sent: %s", moved.Reason)
 	case err != nil:
 		return nil, refuse(http.StatusServiceUnavailable, "no Proving reset reached %s: %v", port, err)
+	}
+	if out != nil {
+		out()
 	}
 	restarted := func() []string {
 		var out []string

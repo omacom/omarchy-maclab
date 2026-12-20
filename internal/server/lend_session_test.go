@@ -396,8 +396,8 @@ func TestLabLendCrashReconciliationAndWithdrawnRequest(t *testing.T) {
 func TestLabLendMigration19To20Upgrade(t *testing.T) {
 	// Verify v19 (original 11-col), v19 (14-col), AND v20 (a2147ddc without
 	// lend_enrolled) all upgrade cleanly to the latest without duplicate-column
-	// or missing-table errors. Each has the people table every labd.db has,
-	// which a later migration adds to.
+	// or missing-table errors. Each has the people table and the Exec record
+	// a real one has, which later migrations change.
 	const people = `CREATE TABLE people (account_id INTEGER PRIMARY KEY, handle TEXT NOT NULL); `
 	schemas := map[string]string{
 		"v19-orig-11col": people + `CREATE TABLE lend_grants (
@@ -427,6 +427,10 @@ func TestLabLendMigration19To20Upgrade(t *testing.T) {
 			machine_id TEXT NOT NULL, account_id INTEGER NOT NULL
 		); PRAGMA user_version = 20;`,
 	}
+	execRecord, err := labdMigrations.ReadFile("migrations/0009_exec_record.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, ddl := range schemas {
 		t.Run(name, func(t *testing.T) {
 			dbPath := filepath.Join(t.TempDir(), "labd.db")
@@ -434,7 +438,7 @@ func TestLabLendMigration19To20Upgrade(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := db.Exec(ddl); err != nil {
+			if _, err := db.Exec(string(execRecord) + ddl); err != nil {
 				db.Close()
 				t.Fatal(err)
 			}

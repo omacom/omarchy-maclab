@@ -113,7 +113,7 @@ func TestAVolunteersMacTakesTheLabsAgentOnlyOncePromotedAndInsideItsWindow(t *te
 	if now, _ := os.ReadFile(sl.installed); !bytes.Equal(now, was) {
 		t.Fatal("a Volunteer's Mac took a lab-agent on trial")
 	}
-	resp, body := sl.post("/api/devices/"+sl.name+"/agent-update", nil)
+	resp, body := sl.agentUpdate()
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "on trial") {
 		t.Errorf("lab agent-update of a Volunteer's Mac during the trial: %d %s", resp.StatusCode, body)
 	}
