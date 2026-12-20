@@ -475,7 +475,9 @@ func TestACaptureIsNotTakenOnceItsLeaseEnded(t *testing.T) {
 			t.Errorf("ada releasing: %s %s", r.Status, body)
 		}
 	}}
-	l = newLabWith(t, labConfig{wrap: held.wrap(&l)})
+	c := labConfig{wrap: held.wrap(&l)}
+	c.steadyHeartbeat() // labd hears nothing from the Mac while its check-ins are held
+	l = newLabWith(t, c)
 	l.baseline()
 	l.leaseAs(harnessAda, 0)
 	var r *http.Response
@@ -547,7 +549,9 @@ func TestAProvingResetWaitingAtTheControllerIsNotSentOnceTheMacIsLeased(t *testi
 func TestAPromotionHoldsTheMacAndIsNotSentOnceItsLeaseEnded(t *testing.T) {
 	var l *lab
 	held := &heldCheckins{}
-	l, msha, _ := installedLabWith(t, labConfig{wrap: held.wrap(&l)}, nil)
+	c := labConfig{wrap: held.wrap(&l)}
+	c.steadyHeartbeat() // labd hears nothing from the Mac while its check-ins are held
+	l, msha, _ := installedLabWith(t, c, nil)
 	j := l.runHeld(api.JobSpec{InstalledManifest: msha, Holder: "tester"})
 	l.expect(j, api.OutcomePass)
 	v := l.s.dev("sim-mac")
