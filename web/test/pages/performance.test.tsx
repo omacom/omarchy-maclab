@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import ConfigurationPage from "@/app/(lab)/performance/[board]/[cores]/page";
 import PerformanceLoading from "@/app/(lab)/performance/loading";
 import PerformancePage from "@/app/(lab)/performance/page";
-import { configKey, figure } from "@/lib/performance/shape";
+import { MatchedTable } from "@/components/performance/matched-table";
+import { configKey, figure, value } from "@/lib/performance/shape";
 import type { MacPerf, PerfExport } from "@/lib/performance/types";
 import { answers } from "@/test/fixtures/performance";
 import macs from "@/test/fixtures/performance/macs.json";
@@ -254,6 +255,33 @@ describe("a Configuration's page", () => {
     expect(storage.length).toBeGreaterThan(0);
     const options = [...root.querySelectorAll<HTMLOptionElement>("select[name=metric] option")].map((o) => o.value);
     expect(options.filter((v) => v.endsWith("@2000")).length).toBe(storage.length);
+  });
+
+  test("joins labd's lines to their rows by key, two SSD capacities apart", async () => {
+    const head = structuredClone(exportOf("6.18.3-aurora4").configurations!.find((c) => configKey(c) === "j414c/12c-38g")!.headline!);
+    const seq = head.metrics!.find((m) => m.category === "Storage")!;
+    const small = { ...seq, capacity: 512, omarchy: 1234.5 };
+    head.metrics = [...head.metrics!.filter((m) => m !== seq), small, seq];
+    const lines = [
+      { Key: `${seq.metric}@2000`, Group: "SSD 2 TB", Name: "Read, 2 TB", Unit: seq.unit, API: "" },
+      { Key: `${seq.metric}@512`, Group: "SSD 512 GB", Name: "Read, 512 GB", Unit: seq.unit, API: "" },
+    ];
+    const root = await render(<MatchedTable headline={head} release="6.18.3-aurora4" sections={[{ ID: "storage", Name: "Storage", Lines: lines }]} />);
+    const row = (name: string) => byText(root, "tbody th", new RegExp(name))!.closest("tr")!.querySelector("td")!.textContent;
+    expect(row("Read, 512 GB")).toBe("1,234.5");
+    expect(row("Read, 2 TB")).toBe(value(seq.omarchy));
+  });
+
+  test("the benchmark across Releases says where its APIs differ", async () => {
+    as("signed-out");
+    const root = await configuration("j414c", "12c-38g", { metric: "llama-prompt-gpu" });
+    expect(byText(root, "section", /^A benchmark across Releases/)!.textContent).toContain("API differs: Vulkan, Metal");
+  });
+
+  test("its performance.json link keeps Volunteers hidden", async () => {
+    as("signed-out");
+    const root = await configuration("j314s", "10c-16g", { volunteers: "false" });
+    expect(byText(root, "a", "performance.json")!.getAttribute("href")).toContain("volunteers=false");
   });
 
   test("a benchmark's change is from its Base, and none where it is not like with like", async () => {

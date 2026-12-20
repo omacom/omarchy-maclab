@@ -186,6 +186,24 @@ describe("a job's page", () => {
     expect(second).not.toBe(first);
   });
 
+  test("a retry of a retry has its page too, and a job reads the same on each refresh", async () => {
+    as("maintainer");
+    const root = await page("1045");
+    await click(byText(root, "button", "Retry"));
+    const first = /Job (\d+)/.exec(root.querySelector("[role=status] p")!.textContent!)![1];
+    const queued = await page(first);
+    const asked = queued.textContent;
+    await click(byText(queued, "button", "Cancel"));
+    await click(byText(queued, "button", `Cancel job ${first}`));
+    const canceled = await page(first);
+    expect((await page(first)).textContent).toBe(canceled.textContent);
+    await click(byText(canceled, "button", "Retry"));
+    const second = /Job (\d+)/.exec(canceled.querySelector("[role=status] p")!.textContent!)![1];
+    expect((await page(second)).querySelector("h1")!.textContent).toBe(`Job ${second}`);
+    expect(rows(await list()).slice(0, 2)).toEqual([second, first]);
+    expect(asked).toContain(`Job ${first}`);
+  });
+
   test("Undo goes after five seconds, but not while it is hovered or focused", async () => {
     as("m-team");
     const root = await page("1042");
@@ -197,7 +215,14 @@ describe("a job's page", () => {
       await act(async () => vi.advanceTimersByTime(10_000));
       expect(byText(root, "button", "Undo")).toBeDefined();
       await act(async () => toast.dispatchEvent(new MouseEvent("mouseout", { bubbles: true })));
-      await act(async () => vi.advanceTimersByTime(5_000));
+      // The hover held the time it had left, and did not give it more.
+      await act(async () => vi.advanceTimersByTime(4_900));
+      expect(byText(root, "button", "Undo")).toBeDefined();
+      await act(async () => byText(root, "button", "Undo")!.focus());
+      await act(async () => vi.advanceTimersByTime(10_000));
+      expect(byText(root, "button", "Undo")).toBeDefined();
+      await act(async () => (document.activeElement as HTMLElement).blur());
+      await act(async () => vi.advanceTimersByTime(200));
       expect(byText(root, "button", "Undo")).toBeUndefined();
       expect(toast.querySelector("a")).not.toBeNull();
     } finally {

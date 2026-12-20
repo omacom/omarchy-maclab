@@ -6,7 +6,7 @@ import type { PerfExportComparison, PerfSectionView } from "@/lib/performance/ty
 // Omarchy measured, what macOS did on the same Macs, the percent of macOS,
 // or why a row has no figure; and the Volunteer Macs' percent where they
 // show. labd's lines (sections) name each row and say where its two systems
-// use different APIs; a section's lines are its rows, in their order.
+// use different APIs, joined to the rows by their key.
 export function MatchedTable({
   headline,
   volunteers,
@@ -34,7 +34,7 @@ export function MatchedTable({
       </div>
       {categories.map((cat) => {
         const rows = metrics.filter((m) => m.category === cat.name);
-        const lines = sections.find((s) => s.Name === cat.name)?.Lines ?? [];
+        const lines = new Map((sections.find((s) => s.Name === cat.name)?.Lines ?? []).map((l) => [l.Key, l]));
         return (
           <details key={cat.name} open={["CPU", "GPU", "AI"].includes(cat.name)} className="grid gap-2">
             <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-3 py-1">
@@ -67,9 +67,9 @@ export function MatchedTable({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((m, at) => {
+                {rows.map((m) => {
                   const v = volunteers?.metrics?.find((x) => rowKey(x) === rowKey(m));
-                  const line = lines[at];
+                  const line = lines.get(rowKey(m));
                   return (
                     <TableRow key={rowKey(m)} className="border-rule-grid hover:bg-transparent">
                       <TableHead scope="row" className="font-normal whitespace-normal">

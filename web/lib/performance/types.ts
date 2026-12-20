@@ -109,8 +109,10 @@ export type PerfPage = {
 export type PerfCohortView = { Version: string; Build: string; Measured: string; Macs: string; Note: string };
 
 // A line of a category's section on a Configuration's page: what labd calls
-// the row, its unit, its SSD group, and its "API differs" words.
-export type PerfLineView = { Group: string; Name: string; Unit: string; API: string };
+// the row, its unit, its SSD group, and its "API differs" words. Key, the
+// row's metric@capacity (rowKey), is not in #174's view model: the web needs
+// it to join a line to its row, so labd's line should carry it.
+export type PerfLineView = { Key: string; Group: string; Name: string; Unit: string; API: string };
 
 export type PerfSectionView = { ID: string; Name: string; Lines: PerfLineView[] | null };
 

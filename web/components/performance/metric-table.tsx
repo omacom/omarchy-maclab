@@ -21,6 +21,7 @@ export function MetricTable({
   metric,
   ask,
   path,
+  api,
 }: {
   exports: PerfExport[];
   configKey: string;
@@ -28,6 +29,8 @@ export function MetricTable({
   metric: string;
   ask: PerfAsk;
   path: string;
+  // labd's "API differs" words for the row shown, or nothing.
+  api: string;
 }) {
   const router = useRouter();
   const { unit, higher, rows } = metricAcross(exports, configKey, metric);
@@ -63,6 +66,7 @@ export function MetricTable({
             ))}
           </select>
         </label>
+        {api ? <p className="mt-1 text-caption text-result-partial">{api}</p> : null}
         <noscript>
           <button type="submit" className="mt-2 h-8 rounded-md border border-input px-3 text-ui">
             Show

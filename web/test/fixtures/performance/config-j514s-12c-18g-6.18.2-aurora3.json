@@ -208,18 +208,21 @@
       "Name": "CPU",
       "Lines": [
         {
+          "Key": "coremark-single",
           "Group": "",
           "Name": "CoreMark, one core",
           "Unit": "iterations/s",
           "API": ""
         },
         {
+          "Key": "coremark-all",
           "Group": "",
           "Name": "CoreMark, all cores",
           "Unit": "iterations/s",
           "API": ""
         },
         {
+          "Key": "7zip",
           "Group": "",
           "Name": "7-Zip",
           "Unit": "MIPS",
@@ -232,18 +235,21 @@
       "Name": "GPU",
       "Lines": [
         {
+          "Key": "motionmark",
           "Group": "",
           "Name": "MotionMark",
           "Unit": "score",
           "API": ""
         },
         {
+          "Key": "clpeak-global-bandwidth",
           "Group": "",
           "Name": "clpeak global memory bandwidth",
           "Unit": "GB/s",
           "API": ""
         },
         {
+          "Key": "clpeak-fp32",
           "Group": "",
           "Name": "clpeak fp32 compute",
           "Unit": "GFLOPS",
@@ -256,24 +262,28 @@
       "Name": "Storage",
       "Lines": [
         {
+          "Key": "fio-seq-read@1000",
           "Group": "SSD 1 TB",
           "Name": "Sequential read",
           "Unit": "MB/s",
           "API": ""
         },
         {
+          "Key": "fio-seq-write@1000",
           "Group": "SSD 1 TB",
           "Name": "Sequential write",
           "Unit": "MB/s",
           "API": ""
         },
         {
+          "Key": "fio-rand-read-4k@1000",
           "Group": "SSD 1 TB",
           "Name": "Random 4K read",
           "Unit": "kIOPS",
           "API": ""
         },
         {
+          "Key": "fio-rand-write-4k@1000",
           "Group": "SSD 1 TB",
           "Name": "Random 4K write",
           "Unit": "kIOPS",
@@ -286,12 +296,14 @@
       "Name": "Memory",
       "Lines": [
         {
+          "Key": "stream-triad",
           "Group": "",
           "Name": "STREAM triad",
           "Unit": "GB/s",
           "API": ""
         },
         {
+          "Key": "stream-copy",
           "Group": "",
           "Name": "STREAM copy",
           "Unit": "GB/s",
@@ -304,12 +316,14 @@
       "Name": "Web",
       "Lines": [
         {
+          "Key": "speedometer",
           "Group": "",
           "Name": "Speedometer",
           "Unit": "score",
           "API": ""
         },
         {
+          "Key": "jetstream",
           "Group": "",
           "Name": "JetStream",
           "Unit": "score",
@@ -322,12 +336,14 @@
       "Name": "Video",
       "Lines": [
         {
+          "Key": "decode-h264-1080p",
           "Group": "",
           "Name": "H.264 1080p hardware decode",
           "Unit": "frames/s",
           "API": "API differs: VA-API (V4L2 request), VideoToolbox"
         },
         {
+          "Key": "decode-hevc-4k",
           "Group": "",
           "Name": "HEVC 4K hardware decode",
           "Unit": "frames/s",
@@ -340,30 +356,35 @@
       "Name": "AI",
       "Lines": [
         {
+          "Key": "neural-engine-mobilenet-v1",
           "Group": "",
           "Name": "Neural engine, MobileNet v1",
           "Unit": "inferences/s",
           "API": "API differs: libane, Core ML"
         },
         {
+          "Key": "llama-prompt-gpu",
           "Group": "",
           "Name": "llama.cpp prompt, GPU",
           "Unit": "tokens/s",
           "API": "API differs: Vulkan, Metal"
         },
         {
+          "Key": "llama-gen-gpu",
           "Group": "",
           "Name": "llama.cpp generation, GPU",
           "Unit": "tokens/s",
           "API": "API differs: Vulkan, Metal"
         },
         {
+          "Key": "llama-gen-cpu",
           "Group": "",
           "Name": "llama.cpp generation, CPU",
           "Unit": "tokens/s",
           "API": ""
         },
         {
+          "Key": "mlx-matmul-fp16",
           "Group": "",
           "Name": "MLX fp16 matmul",
           "Unit": "TFLOPS",
@@ -376,18 +397,21 @@
       "Name": "Power",
       "Lines": [
         {
+          "Key": "power-idle",
           "Group": "",
           "Name": "Idle, screen on",
           "Unit": "W",
           "API": ""
         },
         {
+          "Key": "power-playback-1080p",
           "Group": "",
           "Name": "1080p playback, energy",
           "Unit": "J",
           "API": ""
         },
         {
+          "Key": "power-all-core",
           "Group": "",
           "Name": "All-core CPU load, energy",
           "Unit": "J",

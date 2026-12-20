@@ -101,7 +101,15 @@ export default async function ConfigurationPage({ params, searchParams }: PagePr
           <Tiles headline={headline} exports={exports} configuration={key} />
           <div className="grid gap-4 lg:grid-cols-(--performance-top)">
             <ConfigChart exports={exports} configuration={key} categories={(headline.categories ?? []).map((c) => c.name)} />
-            <MetricTable exports={exports} configKey={key} metrics={metrics} metric={metric} ask={{ ...ask, metric }} path={path} />
+            <MetricTable
+              exports={exports}
+              configKey={key}
+              metrics={metrics}
+              metric={metric}
+              ask={{ ...ask, metric }}
+              path={path}
+              api={page.Sections?.flatMap((s) => s.Lines ?? []).find((l) => l.Key === metric)?.API ?? ""}
+            />
           </div>
           <div className="grid gap-4 lg:grid-cols-(--performance-bottom)">
             <Gaps

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { cancelJob, retryJob } from "@/app/(lab)/jobs/[id]/actions";
+import { cancelJob, retryJob, undoRetry } from "@/app/(lab)/jobs/[id]/actions";
 import { Button } from "@/components/ui/button";
 import type { Job, JobActs } from "@/lib/jobs/types";
 
@@ -21,8 +21,11 @@ export function JobActions({ job, acts, done }: { job: Job; acts: JobActs; done:
   const [asking, setAsking] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
   const [busy, start] = useTransition();
-  const [held, setHeld] = useState(false);
-  const [undoable, setUndoable] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  // The job whose Undo shows, and the time its Undo has left.
+  const [undoable, setUndoable] = useState<string | null>(null);
+  const left = useRef({ id: "", ms: undoFor });
   const sure = useRef<HTMLButtonElement>(null);
   const first = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
@@ -36,10 +39,14 @@ export function JobActions({ job, acts, done }: { job: Job; acts: JobActs; done:
   }, [asking]);
 
   useEffect(() => {
-    if (!undoable || held) return;
-    const t = setTimeout(() => setUndoable(false), undoFor);
-    return () => clearTimeout(t);
-  }, [undoable, held]);
+    if (!undoable || hovered || focused) return;
+    const started = Date.now();
+    const t = setTimeout(() => setUndoable(null), left.current.ms);
+    return () => {
+      clearTimeout(t);
+      if (left.current.id === undoable) left.current.ms -= Date.now() - started;
+    };
+  }, [undoable, hovered, focused]);
 
   const canCancel = acts.cancel && !done;
   const canRetry = acts.retry && done;
@@ -63,15 +70,16 @@ export function JobActions({ job, acts, done }: { job: Job; acts: JobActs; done:
     start(async () => {
       const r = await retryJob(job.id);
       setSaid(r.done ? { words: `Job ${r.id} is queued.`, again: r.id } : { words: r.sentence, refused: true });
-      setUndoable(r.done);
+      if (r.done) left.current = { id: r.id, ms: undoFor };
+      setUndoable(r.done ? r.id : null);
       router.refresh();
     });
   }
 
   function undo(again: string) {
     start(async () => {
-      const r = await cancelJob(again);
-      setUndoable(false);
+      const r = await undoRetry(again);
+      setUndoable(null);
       setSaid(r.done ? { words: `Job ${again} is canceled.`, undone: true } : { words: r.sentence, refused: true });
       router.refresh();
     });
@@ -123,10 +131,10 @@ export function JobActions({ job, acts, done }: { job: Job; acts: JobActs; done:
         {said ? (
           <p
             className={`flex flex-wrap items-center gap-3 rounded-md bg-panel-toast px-3 py-2 shadow-popover ${said.refused ? "text-result-failed" : "text-ink-body"}`}
-            onMouseEnter={() => setHeld(true)}
-            onMouseLeave={() => setHeld(false)}
-            onFocus={() => setHeld(true)}
-            onBlur={() => setHeld(false)}
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
           >
             <span>{said.words}</span>
             {said.again && !said.undone ? (
@@ -134,7 +142,7 @@ export function JobActions({ job, acts, done }: { job: Job; acts: JobActs; done:
                 <Link href={`/jobs/${said.again}`} className="text-link hover:text-link-hover">
                   Open job {said.again}
                 </Link>
-                {undoable ? (
+                {undoable === said.again ? (
                   <Button variant="ghost" onClick={() => undo(said.again!)} disabled={busy}>
                     Undo
                   </Button>

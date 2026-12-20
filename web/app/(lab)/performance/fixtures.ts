@@ -47,5 +47,6 @@ export function configOf(board: string, cores: string, ask: PerfAsk): PerfConfig
   // there, as labd has it.
   if (!page || (page.VolunteerHeadline && !ask.volunteers)) return null;
   page.Picker.Volunteers = ask.volunteers;
+  if (!ask.volunteers) page.DataHref += `${page.DataHref.includes("?") ? "&" : "?"}volunteers=false`;
   return page;
 }
