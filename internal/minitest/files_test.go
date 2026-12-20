@@ -268,6 +268,9 @@ func TestLabdsLaunchDaemon(t *testing.T) {
 		"--oobd":            "http://" + shell(t, "OOBD_LISTEN"),
 		"--oobd-token-file": "/var/lab/secrets/oobd.token",
 		"--machine-id-key":  "/var/lab/secrets/machine-id-key",
+		// The web's public keys, which its set-up puts there: until then
+		// labd takes no Web pass.
+		"--web-pass-keys": "/var/lab/secrets/web-pass.pub",
 	} {
 		if got, ok := flags[flag]; !ok || got != want {
 			t.Errorf("%s is %q, want %q", flag, got, want)

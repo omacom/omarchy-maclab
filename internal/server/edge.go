@@ -333,7 +333,12 @@ func (s *Server) edge(h http.Handler) http.Handler {
 			if !s.sameOriginOK(w, r, origin) {
 				return
 			}
-			r, ok := s.browserSession(w, r, origin)
+			var ok bool
+			if viaWeb(r) {
+				r, ok = s.passRequest(w, r)
+			} else {
+				r, ok = s.browserSession(w, r, origin)
+			}
 			if !ok {
 				return
 			}

@@ -51,6 +51,7 @@ func (s *Server) hLeave(w http.ResponseWriter, r *http.Request) {
 // is canceled, ending without a restore, and its queued jobs are canceled
 // before they start. It returns the canceled jobs.
 func (s *Server) leave(v *dev, why string) ([]string, error) {
+	lender := s.lenderOf(v)
 	v.mu.Lock()
 	if v.forgotten {
 		v.mu.Unlock()
@@ -64,6 +65,7 @@ func (s *Server) leave(v *dev, why string) ([]string, error) {
 	v.mu.Unlock()
 	s.log.Printf("%s is leaving the lab: %s", name, why)
 	s.publishPerf()
+	s.lenderAfter(lender)
 
 	open, err := s.store.jobs(name, 1000, true)
 	if err != nil {

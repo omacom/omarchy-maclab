@@ -50,10 +50,18 @@ type signedIn struct {
 	Person
 	hash string // of the session id, as stored
 	csrf string
+	// web is the web's session a Web pass named, nil for a browser's own
+	// session with labd (webpass.go).
+	web *webSession
 }
 
-// connKeys are the names a request of this session is open under.
+// connKeys are the names a request of this session is open under: the
+// person's and the session's. A pass's are the person's and the web's
+// session's.
 func (si *signedIn) connKeys() []string {
+	if si.web != nil {
+		return []string{accountConnKey(si.AccountID), webSessionConnKey(si.web.id)}
+	}
 	return []string{accountConnKey(si.AccountID), browsersConnKey(si.AccountID), sessionConnKey(si.hash)}
 }
 

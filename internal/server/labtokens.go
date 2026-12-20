@@ -149,11 +149,11 @@ func (s *Server) tokenCut(hash string, id int64, was Person) *bodyCut {
 	p, t, err := s.store.labTokenByHash(hash)
 	switch {
 	case err != nil || t.ID != id:
-		return &bodyCut{http.StatusUnauthorized, "refused: the Lab token that asked was revoked while its request was on the way, and what it sent was not done"}
+		return &bodyCut{http.StatusUnauthorized, "refused: the Lab token that asked was revoked while its request was on the way, and what it sent was not done", ""}
 	case p.Blocked:
-		return &bodyCut{http.StatusForbidden, blockedSentence}
+		return &bodyCut{http.StatusForbidden, blockedSentence, ""}
 	case t.expired(s.now()):
-		return &bodyCut{http.StatusUnauthorized, "refused: the Lab token that asked expired while its request was on the way, and what it sent was not done"}
+		return &bodyCut{http.StatusUnauthorized, "refused: the Lab token that asked expired while its request was on the way, and what it sent was not done", ""}
 	}
 	s.fillIn(&p)
 	if p.Role() != was.Role() {
@@ -164,7 +164,7 @@ func (s *Server) tokenCut(hash string, id int64, was Person) *bodyCut {
 
 // roleCut is why a body of p's was cut when p's role changed on its way.
 func roleCut(p Person) *bodyCut {
-	return &bodyCut{http.StatusForbidden, fmt.Sprintf("refused: @%s's role in the lab changed while the request was on the way, and what it sent was not done", p.Handle)}
+	return &bodyCut{http.StatusForbidden, fmt.Sprintf("refused: @%s's role in the lab changed while the request was on the way, and what it sent was not done", p.Handle), ""}
 }
 
 // tellOfServerMintedToken writes what a token made on a page has from the

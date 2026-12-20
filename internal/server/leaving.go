@@ -10,6 +10,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
+	"github.com/omacom/omarchy-maclab/internal/roles"
 )
 
 // endedHeader carries, on the 401 an ended Mac's old secret gets, who
@@ -72,6 +74,7 @@ func (l leaving) reason() string {
 // why.
 func (s *Server) endEnrollment(v *dev, l leaving) error {
 	reason := l.reason()
+	lender := s.lenderOf(v)
 	v.mu.Lock()
 	name, secretHash, e := v.d.Name, v.secretHash, v.d.Enrollment
 	// As lab forget does: nothing still holding v may write its row back.
@@ -126,6 +129,7 @@ func (s *Server) endEnrollment(v *dev, l leaving) error {
 	v.mu.Unlock()
 	s.log.Printf("%s: enrollment ended (%s)", name, l.how)
 	s.publishPerf()
+	s.lenderAfter(lender)
 
 	// The job holding the Mac ends incomplete (see runJob); the ones queued
 	// behind it, or waiting for the Mac or its window, have no Mac to run on.
@@ -379,4 +383,42 @@ func (st *store) endedBy(secretHash string) (string, error) {
 	var by string
 	err := st.db.QueryRow(`SELECT maintainer FROM ended WHERE secret_hash=?`, secretHash).Scan(&by)
 	return by, err
+}
+
+// lender is the person who lends a Mac, and their role while it is lent;
+// err when labd could not read it.
+type lender struct {
+	account int64
+	role    roles.Kind
+	err     error
+}
+
+// lenderOf is v's lender as v leaves, read before it does.
+func (s *Server) lenderOf(v *dev) lender { return s.lenderRole(v.snapshot().VolunteerID) }
+
+func (s *Server) lenderRole(account int64) lender {
+	if account == 0 {
+		return lender{}
+	}
+	p, err := s.person(account)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		s.log.Printf("the role of account %d, who lends a Mac that leaves: %v", account, err)
+	}
+	return lender{account, p.Role(), err}
+}
+
+// lenderAfter ends the lender's open requests unless their role is the
+// same as before the Mac left, as an External volunteer's is not with
+// their last Mac: their roles are read again on the next. When labd could
+// not read the role before or after, it ends them too: a person who may
+// have lost a role keeps no access on the strength of it, and one who did
+// not only asks again.
+func (s *Server) lenderAfter(was lender) {
+	if was.account == 0 {
+		return
+	}
+	if now := s.lenderRole(was.account); was.err == nil && now.err == nil && now.role == was.role {
+		return
+	}
+	s.conns.end(accountConnKey(was.account))
 }

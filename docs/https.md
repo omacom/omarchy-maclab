@@ -24,6 +24,7 @@ labd serves no TLS and listens on its own machine only.
 | `--listen 127.0.0.1:7770` | The loopback port, for callers on the mini: the Builder, break-glass, the mini's own scripts. An address beyond the machine is refused at start |
 | `--socket PATH` | The tunnel's Unix socket, which `cloudflared` dials. It is made for the account labd runs as alone, and it is the only place the edge's `CF-Connecting-IP` is believed. Needs `--public-url` |
 | `--web-socket PATH` | The web's Unix socket, which the lab's web dials once the mini is set up for it. It is made for the account labd runs as and for the group of its folder, the web's. A request there is one for the Lab address, and it is the only place the address the web names in `X-Lab-Client-IP` is believed. While its folder is not there labd opens none and serves without it. Needs `--public-url` |
+| `--web-pass-keys PATH` | The web's public keys (PEM, one, or two for a change of key), which sign the Web passes the web sends on its socket for a signed-in person. A plain file of the account labd runs as, which no other account may write; labd reads it at start and again whenever it changes. With no file there labd takes no pass |
 | `--public-url https://lab.omarchy-mac.org` | The Lab address. Every link labd builds names it |
 | `--alias maclab.omarchy.org` | The Alias, the one other name the tunnel carries |
 | `--preview` | The lab is in Preview: answering at the Lab address, closed, before it opens. Every answer tells crawlers not to index it |
