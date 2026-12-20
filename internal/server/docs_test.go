@@ -242,6 +242,7 @@ func TestASignedDeliveryForMainPublishesThatCommitsPages(t *testing.T) {
 	}
 
 	var reads, misses atomic.Int64
+	var missed atomic.Value
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
@@ -255,6 +256,7 @@ func TestASignedDeliveryForMainPublishesThatCommitsPages(t *testing.T) {
 			b, err := os.ReadFile(filepath.Join(l.dir, "current", "index.html"))
 			if err != nil || !strings.HasPrefix(string(b), "<h1>version ") {
 				misses.Add(1)
+				missed.CompareAndSwap(nil, fmt.Sprintf("%q %v", b, err))
 			}
 			reads.Add(1)
 		}
@@ -269,7 +271,7 @@ func TestASignedDeliveryForMainPublishesThatCommitsPages(t *testing.T) {
 	close(stop)
 	<-done
 	if misses.Load() != 0 || reads.Load() == 0 {
-		t.Errorf("a reader of current missed %d times in %d reads", misses.Load(), reads.Load())
+		t.Errorf("a reader of current missed %d times in %d reads, first: %v", misses.Load(), reads.Load(), missed.Load())
 	}
 	if b, _ := os.ReadFile(filepath.Join(l.dir, "current", "index.html")); string(b) != "<h1>version 4</h1>" {
 		t.Errorf("current serves %q", b)
