@@ -66,7 +66,7 @@ var pagesToday = []pageToday{
 	{route: "GET /sign-in", tickets: []int{144}, note: "Sign-in is the web's own."},
 	{route: "GET /auth/github/callback", tickets: []int{144}, note: "Sign-in is the web's own."},
 	{route: "POST /sign-out", tickets: []int{144}, note: "Sign-in is the web's own."},
-	browserOnly("GET /sign-in/mac/{id}", 132),
+	{route: "GET /sign-in/mac/{id}", calls: []string{"GET /api/sign-in/mac/{id}", "POST /api/sign-in/mac/{id}/approve"}, tickets: []int{162}, browserOnly: true},
 
 	// A person's own account. Who the person is to the lab (ticket 135) is
 	// for `lab` and MCP too; the rest is the person's alone.
