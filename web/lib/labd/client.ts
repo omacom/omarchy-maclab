@@ -6,7 +6,7 @@
 import { type IncomingMessage, request } from "node:http";
 import { isIP } from "node:net";
 import { type Route, type Routes, routes } from "./contract";
-import { mintPass, passHeader } from "./pass";
+import { mintOwnPass, mintPass, passHeader } from "./pass";
 import type { Viewer } from "./viewer";
 
 // Where labd makes the web's socket on the mini (the plan's "Sockets and users").
@@ -31,8 +31,14 @@ export function clientIP(from: Headers | undefined): string | undefined {
   return named && isIP(named) ? named : undefined;
 }
 
+// The web itself, for its own calls (/api/web/), which its own pass carries.
+export const webItself = { webItself: true } as const;
+
+// Who a call is made for: a viewer, or the web itself.
+export type Caller = Viewer | typeof webItself;
+
 export type Asked = {
-  viewer: Viewer;
+  viewer: Caller;
   // The headers of the browser's request to the web: the browser's address
   // is taken from them.
   from?: Headers;
@@ -57,9 +63,9 @@ export async function openLabd({ viewer, from, method, target, body, passOn, sig
   // A pass for this call alone, made as it is sent. Why none could be made
   // is said in the web's log: never the key, a pass or the target, which
   // may name a token.
-  if (viewer.signedIn) {
+  if ("webItself" in viewer || viewer.signedIn) {
     try {
-      headers[passHeader] = await mintPass(viewer, method, target);
+      headers[passHeader] = "webItself" in viewer ? await mintOwnPass(method, target) : await mintPass(viewer, method, target);
     } catch (err) {
       console.error(`web: no Web pass: ${(err as Error).message}`);
       throw err;
@@ -158,13 +164,17 @@ export function refusalOf(answer: Answer | undefined): Refusal {
 
 // A route of labd's, called for viewer, its answer read as the contract says.
 export async function callLabd<R extends Route>(
-  viewer: Viewer,
+  viewer: Caller,
   route: R,
   takes: Takes<R>,
   from?: Headers,
 ): Promise<Called<Routes[R]["answer"]>> {
-  const { media } = routes[route];
+  const { media, credential } = routes[route];
   if (media === "stream") throw new Error(`${route} is a stream: open it with openLabd`);
+  // The web's own pass goes to the web's own calls alone, and to nothing else.
+  if ((credential === "the web's own pass") !== ("webItself" in viewer)) {
+    throw new Error(`${route} is called with ${credential === "the web's own pass" ? "" : "no "}pass of the web's own`);
+  }
   const t = takes as { params?: Record<string, Value>; query?: Record<string, Value>; body?: unknown };
   const answer = await askLabd({
     viewer,

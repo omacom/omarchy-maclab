@@ -38,6 +38,10 @@ const restOfPath = "The rest of the path, its slashes with it.";
 
 const methods = ["get", "post", "put", "patch", "delete"];
 
+// Who may call a route, with what: the web calls with a person's pass, with
+// its own pass for its own calls (/api/web/), or with none.
+const credentials = ["none", "Lab token", "Web pass", "either", "the web's own pass"];
+
 // The parts of a schema the types are made from; the rest only describe.
 const read = new Set(["type", "properties", "required", "additionalProperties", "items", "anyOf", "$ref"]);
 const said = new Set(["description", "format"]);
@@ -192,7 +196,7 @@ for (const [path, item] of Object.entries(contract.paths ?? {})) {
 }
 routes.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 for (const r of routes) {
-  if (!["none", "Lab token", "Web pass", "either"].includes(r.credential)) fail(`${r.name}: credential ${r.credential}`);
+  if (!credentials.includes(r.credential)) fail(`${r.name}: credential ${r.credential}`);
   if (r.relay && !r.name.startsWith("GET ")) fail(`${r.name}: the read relay passes on GETs alone`);
 }
 
@@ -238,7 +242,7 @@ export type Route = keyof Routes;
 // answer that say more.
 export const routes: {
   readonly [R in Route]: {
-    readonly credential: "none" | "Lab token" | "Web pass" | "either";
+    readonly credential: ${credentials.map((c) => JSON.stringify(c)).join(" | ")};
     readonly media: "json" | "text" | "bytes" | "stream";
     readonly relay: boolean;
     readonly tells: readonly string[];

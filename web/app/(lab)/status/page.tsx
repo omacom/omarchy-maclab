@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Status · Omarchy Mac Lab" };
 // renders from labd. It says what labd's own /status says.
 export default async function StatusPage() {
   const viewer = await currentViewer();
-  const status = forPage(await callLabd(viewer, "GET /api/status", {}, await headers()), viewer, "/status");
+  const status = await forPage(await callLabd(viewer, "GET /api/status", {}, await headers()), viewer, "/status");
 
   return (
     <main className="mx-auto grid max-w-3xl gap-6 px-(--shell-gutter) pt-(--page-top) pb-16">

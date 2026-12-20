@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspect } from "node:util";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { forgetKey, mintPass } from "./pass";
+import { forgetKey, mintOwnPass, mintPass } from "./pass";
 
 let dir: string;
 let publicKey: KeyObject;
@@ -100,4 +100,15 @@ test("a pass names a person, a session and a path, or none is made", async () =>
   await expect(mintPass({ ...holder, session: "" }, "GET", "/api/x")).rejects.toThrow();
   await expect(mintPass({ ...holder, session: "s".repeat(129) }, "GET", "/api/x")).rejects.toThrow();
   await expect(mintPass(holder, "GET", "api/x")).rejects.toThrow();
+});
+
+test("the web's own pass names no person: its own type, sub web, and no session", async () => {
+  const now = Date.parse("2026-12-20T01:00:00Z");
+  const pass = await mintOwnPass("GET", "/api/web/cuts", now);
+  const [h, c, s] = pass.split(".");
+  expect(Buffer.from(h, "base64url").toString()).toBe('{"alg":"EdDSA","typ":"lab-web-own-pass+jwt"}');
+  const claims = part(pass, 1);
+  expect(Object.keys(claims).sort()).toEqual(["aud", "exp", "iat", "iss", "jti", "method", "path", "sub"]);
+  expect(claims).toMatchObject({ iss: "web", aud: "labd", sub: "web", iat: now / 1000, exp: now / 1000 + 30, method: "GET", path: "/api/web/cuts" });
+  expect(verify(null, Buffer.from(`${h}.${c}`), publicKey, Buffer.from(s, "base64url"))).toBe(true);
 });

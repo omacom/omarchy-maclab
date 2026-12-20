@@ -7,6 +7,7 @@ import { Readable } from "node:stream";
 import { type Route, routes } from "./contract";
 import { openLabd, passRefusedHeader, unreachable } from "./client";
 import { relayPrefix } from "./relay-prefix";
+import { sessionStore } from "./sessions";
 import type { Viewer } from "./viewer";
 
 export { relayPrefix };
@@ -95,9 +96,10 @@ export async function relay(
     if (typeof value === "string") headers[name] = value;
   }
   // A pass labd did not take says what the browser can do: sign in again
-  // when the session has ended.
+  // when the session has ended, which the web has deleted.
   const refused = res.headers[passRefusedHeader];
   if (typeof refused === "string") headers["X-Lab-Pass-Refused"] = refused;
+  if (refused === "session" && viewer.signedIn) await sessionStore().deleteSession(viewer.session);
   const status = res.statusCode ?? 503;
   return new Response(Readable.toWeb(res) as ReadableStream, { status, headers });
 }

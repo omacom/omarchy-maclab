@@ -9,6 +9,10 @@
 // with it), and is good for 30 s: labd takes it once, within a minute. None
 // is kept, so none is sent twice.
 //
+// The web's own pass, for its own calls (/api/web/: a sign-in, a session
+// ended, the cuts), names no person: its type is lab-web-own-pass+jwt, its
+// sub is "web", and it has no sid or auth_time.
+//
 // The key is read once, from a file only the web's user can read, and stays
 // in this process's memory as a key object: it is never exported, and
 // neither it nor a pass is ever logged.
@@ -27,7 +31,9 @@ const life = 30;
 // labd keeps and logs a pass's id and its session's whole, up to 128 bytes.
 const longestID = 128;
 
-const header = Buffer.from(JSON.stringify({ alg: "EdDSA", typ: "lab-web-pass+jwt" })).toString("base64url");
+const headerOf = (typ: string) => Buffer.from(JSON.stringify({ alg: "EdDSA", typ })).toString("base64url");
+const personHeader = headerOf("lab-web-pass+jwt");
+const ownHeader = headerOf("lab-web-own-pass+jwt");
 
 // The person a pass is for: their GitHub account id, and the web's session
 // they are in, with when it began.
@@ -70,12 +76,22 @@ async function readKey(path: string): Promise<KeyObject> {
 
 const seconds = (ms: number) => ms / 1000;
 
+function forTarget(target: string) {
+  if (!target.startsWith("/")) throw new Error("a pass is for a target that is a path");
+}
+
+async function signed(header: string, claims: object): Promise<string> {
+  const signed = `${header}.${Buffer.from(JSON.stringify(claims)).toString("base64url")}`;
+  const signature = sign(null, Buffer.from(signed), await signingKey());
+  return `${signed}.${signature.toString("base64url")}`;
+}
+
 // A new pass of holder's for one call: method and the target as it is sent.
 export async function mintPass(holder: PassHolder, method: string, target: string, now = Date.now()): Promise<string> {
   if (!Number.isSafeInteger(holder.account) || holder.account <= 0) throw new Error("a pass names a GitHub account id");
   if (!holder.session || Buffer.byteLength(holder.session) > longestID) throw new Error("a pass names a session of the web's");
-  if (!target.startsWith("/")) throw new Error("a pass is for a target that is a path");
-  const claims = {
+  forTarget(target);
+  return signed(personHeader, {
     iss: "web",
     aud: "labd",
     sub: String(holder.account),
@@ -86,10 +102,22 @@ export async function mintPass(holder: PassHolder, method: string, target: strin
     exp: seconds(now) + life,
     method,
     path: target,
-  };
-  const signed = `${header}.${Buffer.from(JSON.stringify(claims)).toString("base64url")}`;
-  const signature = sign(null, Buffer.from(signed), await signingKey());
-  return `${signed}.${signature.toString("base64url")}`;
+  });
+}
+
+// A new pass of the web's own, for one of its own calls.
+export async function mintOwnPass(method: string, target: string, now = Date.now()): Promise<string> {
+  forTarget(target);
+  return signed(ownHeader, {
+    iss: "web",
+    aud: "labd",
+    sub: "web",
+    jti: randomUUID(),
+    iat: seconds(now),
+    exp: seconds(now) + life,
+    method,
+    path: target,
+  });
 }
 
 // For the tests: forget the key read, so that the next pass reads it again.

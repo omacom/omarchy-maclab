@@ -13,6 +13,11 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { forPage, forWrite } = await import("./answer");
+const { setSessionStore } = await import("./sessions");
+
+// The sessions the web deleted.
+const deleted: string[] = [];
+setSessionStore({ applyCut: async () => {}, deleteSession: async (id) => void deleted.push(id) });
 
 const person: Viewer = { signedIn: true, account: 1, session: "s", sessionBegan: new Date() };
 const refused = (status: number, sentence = "why", passRefused = false): Refusal => ({
@@ -25,7 +30,7 @@ const no = (refusal: Refusal): Called<never> => ({ ok: false, refusal });
 
 // What a page and a write do with each of labd's answers, for each viewer.
 const cases: { says: string; refusal: Refusal; viewer: Viewer; page: string; write: string }[] = [
-  { says: "session ended", refusal: { kind: "session ended" }, viewer: person, page: "redirect /sign-in", write: "redirect /sign-in" },
+  { says: "session ended", refusal: { kind: "session ended" }, viewer: person, page: "redirect /sign-in?return=%2Fhere", write: "redirect /sign-in?return=%2Fhere" },
   { says: "Blocked", refusal: { kind: "blocked", sentence: "Blocked." }, viewer: person, page: "Blocked.", write: "Blocked." },
   { says: "pass not taken", refusal: refused(401, "not taken", true), viewer: person, page: "not taken", write: "not taken" },
   { says: "401 signed out", refusal: refused(401), viewer: signedOut, page: "redirect /sign-in?return=%2Fhere", write: "redirect /sign-in?return=%2Fhere" },
@@ -38,22 +43,25 @@ const cases: { says: string; refusal: Refusal; viewer: Viewer; page: string; wri
   { says: "nothing", refusal: { kind: "unreachable" }, viewer: person, page: "labd is not answering: try again in a moment.", write: "labd is not answering: try again in a moment." },
 ];
 
-const outcome = (fn: () => object) => {
+const outcome = async (fn: () => Promise<object>) => {
   try {
-    return (fn() as { sentence?: string }).sentence;
+    return ((await fn()) as { sentence?: string }).sentence;
   } catch (e) {
     return (e as Error).message;
   }
 };
 
 describe("labd's answers, mapped once", () => {
-  test.each(cases)("$says: a page and a write", ({ refusal, viewer, page, write }) => {
-    expect(outcome(() => forPage(no(refusal), viewer, "/here"))).toBe(page);
-    expect(outcome(() => forWrite(no(refusal), viewer, "/here"))).toBe(write);
+  test.each(cases)("$says: a page and a write", async ({ says, refusal, viewer, page, write }) => {
+    deleted.length = 0;
+    expect(await outcome(() => forPage(no(refusal), viewer, "/here"))).toBe(page);
+    expect(await outcome(() => forWrite(no(refusal), viewer, "/here"))).toBe(write);
+    // Only a session that ended is deleted: the browser is signed out.
+    expect(deleted).toEqual(says === "session ended" ? ["s", "s"] : []);
   });
 
-  test("labd's data passes through", () => {
-    expect(forPage({ ok: true, status: 200, data: 7 }, signedOut, "/")).toEqual({ data: 7 });
-    expect(forWrite({ ok: true, status: 200, data: 7 }, person, "/")).toEqual({ ok: true, data: 7 });
+  test("labd's data passes through", async () => {
+    expect(await forPage({ ok: true, status: 200, data: 7 }, signedOut, "/")).toEqual({ data: 7 });
+    expect(await forWrite({ ok: true, status: 200, data: 7 }, person, "/")).toEqual({ ok: true, data: 7 });
   });
 });

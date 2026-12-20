@@ -2,7 +2,7 @@
 // and every write:
 //
 //   labd says                                 a page                 a write (server action)
-//   X-Lab-Pass-Refused: session (401)         signs the browser out  signs the browser out
+//   X-Lab-Pass-Refused: session (401)         signs the browser out, then the sign-in page
 //   X-Lab-Pass-Refused: blocked (403)         labd's sentence        labd's sentence
 //   X-Lab-Pass-Refused: pass (401)            labd's sentence        labd's sentence
 //   401 or 403, to a signed-out viewer        the sign-in page       the sign-in page
@@ -17,12 +17,15 @@
 
 import { notFound, redirect } from "next/navigation";
 import { type Called, type Refusal, unreachable } from "./client";
+import { sessionStore } from "./sessions";
 import { signInPage, type Viewer } from "./viewer";
 
-// Where the browser goes when labd says its session has ended. Sign-in
-// through the web (ticket 144) deletes the session there before it asks the
-// person to sign in again; until then the web makes no session to delete.
-const sessionEnded = () => signInPage();
+// labd says the viewer's session has ended: the web deletes it, which signs
+// the browser out, and asks the person to sign in again.
+async function sessionEnded(viewer: Viewer, back: string): Promise<never> {
+  if (viewer.signedIn) await sessionStore().deleteSession(viewer.session);
+  redirect(signInPage(back));
+}
 
 export function sentenceOf(refusal: Refusal): string {
   switch (refusal.kind) {
@@ -38,10 +41,14 @@ export function sentenceOf(refusal: Refusal): string {
 
 // For a page: labd's data, or the sentence the page shows in its place. A
 // refusal that leads elsewhere (the sign-in page, not found) goes there.
-export function forPage<T>(called: Called<T>, viewer: Viewer, back: string): { data: T } | { sentence: string } {
+export async function forPage<T>(
+  called: Called<T>,
+  viewer: Viewer,
+  back: string,
+): Promise<{ data: T } | { sentence: string }> {
   if (called.ok) return { data: called.data };
   const r = called.refusal;
-  if (r.kind === "session ended") redirect(sessionEnded());
+  if (r.kind === "session ended") await sessionEnded(viewer, back);
   if (r.kind === "refused" && !r.passRefused) {
     if (r.status === 401 || r.status === 403) {
       if (!viewer.signedIn) redirect(signInPage(back));
@@ -53,10 +60,14 @@ export function forPage<T>(called: Called<T>, viewer: Viewer, back: string): { d
 }
 
 // For a write: labd's data, or the sentence that says why it was not done.
-export function forWrite<T>(called: Called<T>, viewer: Viewer, back: string): { ok: true; data: T } | { ok: false; sentence: string } {
+export async function forWrite<T>(
+  called: Called<T>,
+  viewer: Viewer,
+  back: string,
+): Promise<{ ok: true; data: T } | { ok: false; sentence: string }> {
   if (called.ok) return { ok: true, data: called.data };
   const r = called.refusal;
-  if (r.kind === "session ended") redirect(sessionEnded());
+  if (r.kind === "session ended") await sessionEnded(viewer, back);
   if (r.kind === "refused" && !r.passRefused && (r.status === 401 || r.status === 403) && !viewer.signedIn) {
     redirect(signInPage(back));
   }

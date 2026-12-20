@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { type FakeLabd, fakeLabd } from "../../test/fake-labd";
 import { routes } from "./contract";
 import { forgetKey } from "./pass";
+import { setSessionStore } from "./sessions";
 import { relay, relayedRoute } from "./relay";
 import { signedOut, type Viewer } from "./viewer";
 
@@ -123,6 +124,8 @@ test("labd's refusal reaches the browser with what it can do about it, and never
   process.env.LAB_WEB_PASS_KEY = `${dir}/k`;
   forgetKey();
   const person: Viewer = { signedIn: true, account: 5, session: "s5", sessionBegan: new Date() };
+  const deleted: string[] = [];
+  setSessionStore({ applyCut: async () => {}, deleteSession: async (id) => void deleted.push(id) });
   const res = await relay(person, "/relay/api/devices", "", new Headers());
   const body = await res.text();
   delete process.env.LAB_WEB_PASS_KEY;
@@ -130,6 +133,8 @@ test("labd's refusal reaches the browser with what it can do about it, and never
   rmSync(dir, { recursive: true, force: true });
   expect(res.status).toBe(401);
   expect(res.headers.get("X-Lab-Pass-Refused")).toBe("session");
+  // The session labd says has ended is deleted: the browser is signed out.
+  expect(deleted).toEqual(["s5"]);
   const pass = labd.seen[0].headers["x-lab-web-pass"] as string;
   expect(pass).toMatch(/\./);
   expect(body).not.toContain(pass);

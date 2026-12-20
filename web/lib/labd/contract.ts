@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "b2c1d13e06f8c4903a24b1aadb82e1584fc803c2338304c244f3c469a5fee233";
+export const contractSHA256 = "818581baf354399c85f6913cabe1116c098e7ea7d58ae20f077331d50b33fb6f";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -1423,6 +1423,27 @@ export type Schemas = {
     note: string;
     confirm?: boolean;
   };
+  WebCut: {
+    id: number;
+    account: number;
+    at: string;
+    erase: boolean;
+  };
+  WebCuts: {
+    cuts: Schemas["WebCut"][] | null;
+  };
+  WebSessionEnded: {
+    session: string;
+  };
+  WebSignIn: {
+    account: number;
+    handle: string;
+  };
+  WebSignedIn: {
+    account: number;
+    handle: string;
+    cuts: Schemas["WebCut"][] | null;
+  };
   WhyBody: {
     why?: string;
     confirm?: boolean;
@@ -1454,6 +1475,15 @@ export type Routes = {
       force?: string;
       why?: string;
     };
+    body: undefined;
+    answer: string;
+  };
+  /** Acknowledge a cut once it is applied: it leaves the list. A cut acknowledged before is no error. */
+  "DELETE /api/web/cuts/{id}": {
+    params: {
+      id: string;
+    };
+    query: Record<string, never>;
     body: undefined;
     answer: string;
   };
@@ -1783,6 +1813,13 @@ export type Routes = {
     };
     body: undefined;
     answer: Schemas["ReportsExport"];
+  };
+  /** The cuts not acknowledged yet, the oldest first: for each, delete the account's sessions begun before at, and with erase (a forgetting) the account itself if it was made before at. Asked when the web starts and twice a minute. */
+  "GET /api/web/cuts": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["WebCuts"];
   };
   /** Change what the lab keeps of a Mac, its Mac handle among it. */
   "PATCH /api/devices/{name}": {
@@ -2192,6 +2229,20 @@ export type Routes = {
     body: undefined;
     answer: Schemas["MacSignIn"];
   };
+  /** Tell labd that a person ended one of their sessions, before it is deleted: a Web pass that names it is refused from then on, and its streams end. The end is kept once the writes under the session let in before are done; when one is still under way after five seconds the answer is 503, the session refused meanwhile and kept as ended once that write is done. */
+  "POST /api/web/sessions/ended": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: Schemas["WebSessionEnded"];
+    answer: string;
+  };
+  /** Tell labd who signed in, before the session is made: labd makes the person or updates their handle and when they were last seen. A Blocked account is refused with the Blocked sentence (403). The answer carries the person's cuts not acknowledged yet, which are applied before the session is made. */
+  "POST /api/web/sign-in": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: Schemas["WebSignIn"];
+    answer: Schemas["WebSignedIn"];
+  };
 };
 
 export type Route = keyof Routes;
@@ -2201,13 +2252,14 @@ export type Route = keyof Routes;
 // answer that say more.
 export const routes: {
   readonly [R in Route]: {
-    readonly credential: "none" | "Lab token" | "Web pass" | "either";
+    readonly credential: "none" | "Lab token" | "Web pass" | "either" | "the web's own pass";
     readonly media: "json" | "text" | "bytes" | "stream";
     readonly relay: boolean;
     readonly tells: readonly string[];
   };
 } = {
   "DELETE /api/devices/{name}/lease": { credential: "either", media: "text", relay: false, tells: [] },
+  "DELETE /api/web/cuts/{id}": { credential: "the web's own pass", media: "text", relay: false, tells: [] },
   "GET /api/builds": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/builds/{id}": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/builds/{id}/files/{name}": { credential: "either", media: "bytes", relay: true, tells: [] },
@@ -2241,6 +2293,7 @@ export const routes: {
   "GET /api/v1/matrix.json": { credential: "none", media: "json", relay: false, tells: [] },
   "GET /api/v1/performance.json": { credential: "none", media: "json", relay: false, tells: [] },
   "GET /api/v1/reports.json": { credential: "none", media: "json", relay: false, tells: [] },
+  "GET /api/web/cuts": { credential: "the web's own pass", media: "json", relay: false, tells: [] },
   "PATCH /api/devices/{name}": { credential: "either", media: "json", relay: false, tells: [] },
   "POST /api/builds/{id}/cancel": { credential: "either", media: "text", relay: false, tells: [] },
   "POST /api/compares/{id}/done": { credential: "either", media: "json", relay: false, tells: [] },
@@ -2286,4 +2339,6 @@ export const routes: {
   "POST /api/reports/{id}/hide": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/reports/{id}/show": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/sign-in/mac/{id}/approve": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/web/sessions/ended": { credential: "the web's own pass", media: "text", relay: false, tells: [] },
+  "POST /api/web/sign-in": { credential: "the web's own pass", media: "json", relay: false, tells: [] },
 };
