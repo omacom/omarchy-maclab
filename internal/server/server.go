@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -1619,6 +1620,23 @@ func (s *Server) tokenValid(hash string) bool {
 // take, and logs it. A refused token is never posted to a group: anyone on
 // the internet can produce one. It counts with the other refused
 // credentials (refused.go): past the limit the answer is 429.
+// boundTo binds the token to the Mac whose activation key hashes to keyHash
+// and says whether it is that Mac's; if not, it has answered: a token gone
+// meanwhile as unknown, another Mac's as such, and the lab's own failure as
+// one.
+func (s *Server) boundTo(w http.ResponseWriter, r *http.Request, name, tokHash, keyHash string) bool {
+	mine, err := s.store.bindToken(tokHash, keyHash)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		s.refusedToken(w, r, 403, tokenRefused)
+	case err != nil:
+		s.refusedEnrollment(w, name, err)
+	case !mine:
+		s.refusedToken(w, r, 403, tokenOtherMacs)
+	}
+	return err == nil && mine
+}
+
 func (s *Server) refusedToken(w http.ResponseWriter, r *http.Request, code int, why string) {
 	s.log.Printf("refused an enrollment token on %s %s: %s", r.Method, r.URL.Path, why)
 	if s.tooManyRefused(w, r) {
@@ -1626,6 +1644,9 @@ func (s *Server) refusedToken(w http.ResponseWriter, r *http.Request, code int, 
 	}
 	httpErr(w, code, "%s", why)
 }
+
+// enrollFailed answers an enrollment the lab failed on its side.
+const enrollFailed = "The lab couldn't enroll %s: it failed on its side, not this Mac's. Try again; if it fails again, tell a Maintainer."
 
 const (
 	tokenRefused   = "enrollment token unknown, used or expired"
@@ -1686,8 +1707,7 @@ func (s *Server) hEnroll(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		keyHash = "none-" + randHex(16)
-	} else if mine, err := s.store.bindToken(tokHash, keyHash); err != nil || !mine {
-		s.refusedToken(w, r, 403, tokenOtherMacs)
+	} else if !s.boundTo(w, r, t.Name, tokHash, keyHash) {
 		return
 	}
 	// Hold forgetting.RLock -> handleChangeMu (never s.mu across SQLite or
@@ -1789,8 +1809,10 @@ func (s *Server) hEnroll(w http.ResponseWriter, r *http.Request) {
 func (s *Server) refusedEnrollment(w http.ResponseWriter, name string, err error) {
 	var no *refusal
 	if !errors.As(err, &no) {
+		// The lab's own failure: nothing the person does about it but try
+		// again.
 		s.log.Printf("enrolling %s: %v", name, err)
-		no = &refusal{http.StatusConflict, fmt.Sprintf("Name taken: a Mac called %s is in the lab already. Choose another name.", name)}
+		no = &refusal{http.StatusInternalServerError, fmt.Sprintf(enrollFailed, name)}
 	}
 	s.log.Printf("refused to enroll %s: %s", name, no.msg)
 	httpErr(w, no.code, "%s", no.msg)
@@ -1812,7 +1834,11 @@ func (s *Server) enrollAgain(w http.ResponseWriter, r *http.Request, t *api.Enro
 			return
 		}
 		grant, err := s.store.lendGrant(tokHash, s.now())
-		if err != nil || grant == nil {
+		if err != nil {
+			s.refusedEnrollment(w, t.Name, err)
+			return
+		}
+		if grant == nil {
 			s.refusedToken(w, r, 403, tokenRefused)
 			return
 		}

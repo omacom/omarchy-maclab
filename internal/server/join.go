@@ -119,8 +119,7 @@ func (s *Server) hJoinCheck(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if mine, err := s.store.bindToken(tokHash, keyHash); err != nil || !mine {
-		s.refusedToken(w, r, 403, tokenOtherMacs)
+	if !s.boundTo(w, r, t.Name, tokHash, keyHash) {
 		return
 	}
 	kind := api.KindLabOwned

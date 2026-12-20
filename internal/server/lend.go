@@ -354,11 +354,15 @@ func (st *store) addJoinCommand(hash string, req api.EnrollTokenRequest, madeBy 
 // request was let in either finds the command and sweeps it, or comes first
 // and the command is not stored (errAskerCut).
 func (st *store) addJoinCommandAsked(hash string, req api.EnrollTokenRequest, madeBy int64, by asker, now, exp time.Time) (cancelled *joinCommand, err error) {
-	cancelled, _, err = st.addJoinCommandAndGrant(hash, req, madeBy, by, func() time.Time { return now }, time.Time{}, exp, nil)
+	cancelled, _, err = st.addJoinCommandAndGrant(hash, req, madeBy, by, func() time.Time { return now }, time.Time{}, exp, nil, 0)
 	return cancelled, err
 }
 
-func (st *store) addJoinCommandAndGrant(hash string, req api.EnrollTokenRequest, madeBy int64, by asker, nowFn func() time.Time, deadline, exp time.Time, grant *lendGrant) (cancelled *joinCommand, finalExp time.Time, err error) {
+//
+// A Volunteer's command under a cap (macCap, 0 for none) is refused when the
+// Macs they lend reach it, counted in the same transaction as enrollment's
+// activateAndSave counts them, so a Mac enrolling meanwhile is counted.
+func (st *store) addJoinCommandAndGrant(hash string, req api.EnrollTokenRequest, madeBy int64, by asker, nowFn func() time.Time, deadline, exp time.Time, grant *lendGrant, macCap int) (cancelled *joinCommand, finalExp time.Time, err error) {
 	if beforeJoinCommandStored != nil {
 		beforeJoinCommandStored()
 	}
@@ -400,6 +404,17 @@ func (st *store) addJoinCommandAndGrant(hash string, req api.EnrollTokenRequest,
 		}
 		if _, err := tx.Exec(dropUnusedOf, req.VolunteerID); err != nil {
 			return nil, time.Time{}, err
+		}
+		if macCap != 0 {
+			var lent int
+			if err := tx.QueryRow(`SELECT count(*) FROM devices
+				WHERE json_extract(data, '$.volunteer_id') = ?
+				  AND COALESCE(json_extract(data, '$.state'), '') != ?`, req.VolunteerID, string(api.StateLeft)).Scan(&lent); err != nil {
+				return nil, time.Time{}, err
+			}
+			if lent >= macCap {
+				return nil, time.Time{}, refuse(http.StatusConflict, "You lend %d Macs, which is your cap. One has to Leave first, or a Maintainer raises your cap.", lent)
+			}
 		}
 	}
 	var held int
@@ -787,7 +802,7 @@ func (s *Server) makeLendToken(r *http.Request, model lendModel, rawName string,
 	}
 	token = "enr_" + randHex(16)
 	tokHash := hashSecret(token)
-	cancelled, exp, err := s.store.addJoinCommandAndGrant(tokHash, req, p.AccountID, s.askerOf(r), s.now, deadline, time.Time{}, grant)
+	cancelled, exp, err := s.store.addJoinCommandAndGrant(tokHash, req, p.AccountID, s.askerOf(r), s.now, deadline, time.Time{}, grant, l.Cap)
 	if errors.Is(err, errNameHeld) {
 		return "", "", "", time.Time{}, refuse(http.StatusConflict, "A Join command for a Mac called %s is waiting already: names are unique.", name)
 	} else if errors.Is(err, errMacNamed) {
@@ -907,6 +922,8 @@ func (s *Server) mayEnroll(t *tokenState) error {
 		}
 		p, err := s.person(t.VolunteerID)
 		switch {
+		case err != nil && !errors.Is(err, sql.ErrNoRows):
+			return err
 		case err != nil:
 			return refuse(http.StatusForbidden, "The person who made this Join command is not known to the lab any more.")
 		case p.Blocked:
@@ -922,7 +939,11 @@ func (s *Server) mayEnroll(t *tokenState) error {
 			return refuse(http.StatusConflict, "Cap reached: you lend %d Macs, which is your cap. One has to Leave first, or a Maintainer raises your cap.", len(l.Macs))
 		}
 	} else if t.MadeBy != 0 {
-		if p, err := s.person(t.MadeBy); err != nil || p.Blocked || !p.isMaintainer() {
+		p, err := s.person(t.MadeBy)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err != nil || p.Blocked || !p.isMaintainer() {
 			return refuse(http.StatusForbidden, "The person who made this Join command is no longer a Maintainer.")
 		}
 	}

@@ -510,7 +510,7 @@ func (v *dev) heartbeat(ci api.Checkin) (taken bool) {
 			if beforeMacOSNotTaken != nil {
 				beforeMacOSNotTaken()
 			}
-			v.s.macOSNotTaken(name)
+			v.s.macOSNotTakenBy(v, name)
 		}
 		v.s.decideTerms(v)
 		if retryFirstBaseline {

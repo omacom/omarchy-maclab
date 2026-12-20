@@ -1166,6 +1166,9 @@ func (s *Server) precheckLendSignIn(grant *lendGrant, machineID string) error {
 		return refuse(http.StatusConflict, "You asked to be forgotten: you cannot lend a Mac.")
 	}
 	p, err := s.person(grant.AccountID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	if err != nil || p.Blocked || !p.MayLend() {
 		if err == nil && p.Blocked {
 			return refuse(http.StatusForbidden, "%s", blockedSentence)
