@@ -458,7 +458,7 @@ WHERE c.mac=? AND c.enrollment=? AND c.set_name=? AND c.side=? AND c.target=?`, 
 // Release's list as its verdict has it, every metric of it, under p's
 // Lease, taken for them when they hold none. Its values replace the last
 // only when it succeeds (perf.go).
-func (s *Server) queuePerfRerun(p actor, req api.PerfRerunRequest) (*api.Job, error) {
+func (s *Server) queuePerfRerun(p actor, req api.PerfRerunRequest, asked *http.Request) (*api.Job, error) {
 	v := s.dev(req.Mac)
 	if v == nil {
 		return nil, refuse(404, "no Mac %q", req.Mac)
@@ -502,7 +502,7 @@ func (s *Server) queuePerfRerun(p actor, req api.PerfRerunRequest) (*api.Job, er
 	ps := perfSpec(rel, set, bench, list, metrics)
 	ps.Rerun = true
 	if !s.holdsLease(v, p.Person) {
-		if _, err := s.takeLease(v, p.Person, perfHolder, leaseDefault); err != nil {
+		if _, err := s.takeLease(v, p.Person, perfHolder, leaseDefault, asked); err != nil {
 			return nil, err
 		}
 		ps.LeaseTaken = true
@@ -523,7 +523,7 @@ func (s *Server) hPerfRerun(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, 1<<12, &req) {
 		return
 	}
-	j, err := s.queuePerfRerun(actorOf(r), req)
+	j, err := s.queuePerfRerun(actorOf(r), req, r)
 	if err != nil {
 		httpErr(w, statusOf(err), "%v", err)
 		return

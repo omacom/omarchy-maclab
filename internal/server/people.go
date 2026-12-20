@@ -56,11 +56,11 @@ type signedIn struct {
 }
 
 // connKeys are the names a request of this session is open under: the
-// person's and the session's. A pass's are the person's and the web's
-// session's.
+// person's, their browsers' and the session's. A pass's are the person's,
+// their browsers' and the web's session's.
 func (si *signedIn) connKeys() []string {
 	if si.web != nil {
-		return []string{accountConnKey(si.AccountID), webSessionConnKey(si.web.id)}
+		return []string{accountConnKey(si.AccountID), browsersConnKey(si.AccountID), si.web.connKey()}
 	}
 	return []string{accountConnKey(si.AccountID), browsersConnKey(si.AccountID), sessionConnKey(si.hash)}
 }
@@ -142,11 +142,10 @@ func withPerson(ctx context.Context, si *signedIn) context.Context {
 }
 
 // signedInAs records that GitHub named the account id with this handle:
-// a new Person, or the one labd has, under the handle it has now.
+// a new Person, or the one labd has, under the handle it has now
+// (signedInUpsert).
 func (st *store) signedInAs(id int64, handle string, now time.Time) error {
-	_, err := st.db.Exec(`INSERT INTO people (account_id, handle, added, last_seen) VALUES (?, ?, ?, ?)
-		ON CONFLICT (account_id) DO UPDATE SET handle = excluded.handle, last_seen = excluded.last_seen`,
-		id, handle, now.UnixMicro(), now.UnixMicro())
+	_, err := st.db.Exec(signedInUpsert, id, handle, now.UnixMicro(), now.UnixMicro(), wallMillis().UnixMicro())
 	return err
 }
 
