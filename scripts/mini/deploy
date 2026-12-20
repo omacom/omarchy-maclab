@@ -339,13 +339,16 @@ unload_web() {
 # out of it (0), or it fails. Nothing is written on a mini with no
 # /var/lab-web.
 web_record() {
-  local rest
+  local rest=""
   [[ -d $LAB_WEB && ! -L $LAB_WEB ]] || return 0
   if [[ -d $WEB_STARTED || -L $WEB_STARTED ]]; then
     say "$WEB_STARTED is not a file"
     return 1
   fi
-  rest="$(grep -vxF "$1" "$WEB_STARTED" 2>/dev/null || true)"
+  if [[ -e $WEB_STARTED ]]; then
+    # grep says 1 when no other line is left, 2 when it could not read.
+    rest="$(grep -vxF "$1" "$WEB_STARTED")" || [[ $? == 1 ]] || { say "could not read $WEB_STARTED"; return 1; }
+  fi
   if (( $2 )); then rest="${rest:+$rest$'\n'}$1"; fi
   if [[ -z $rest ]]; then
     rm -f "$WEB_STARTED"
