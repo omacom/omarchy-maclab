@@ -883,8 +883,15 @@ func (s *Server) renderConfirmForSession(w http.ResponseWriter, r *http.Request,
 		s.pageFailed(w, err)
 		return false
 	}
-	if l.Cap != 0 && len(l.Macs) >= l.Cap {
-		msg := fmt.Sprintf("You lend %d Macs, which is your cap. One has to Leave first, or a Maintainer raises your cap.", len(l.Macs))
+	// A Mac enrolling now is in the store before it is in the fleet.
+	lent, err := macsLentIn(s.store.db, p.AccountID)
+	if err != nil {
+		s.pageFailed(w, err)
+		return false
+	}
+	lent = max(lent, len(l.Macs))
+	if l.Cap != 0 && lent >= l.Cap {
+		msg := fmt.Sprintf("You lend %d Macs, which is your cap. One has to Leave first, or a Maintainer raises your cap.", lent)
 		resolved = s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRefused, Message: msg}, claimed)
 		page.Refused = msg
 		s.confirmAnswer(w, r, http.StatusConflict, page)
@@ -910,7 +917,10 @@ func (s *Server) renderConfirmForSession(w http.ResponseWriter, r *http.Request,
 	}
 	page.Name = strings.TrimSpace(typedName)
 	if page.Name == "" {
-		page.Name = s.suggestedNameFor(ls.model)
+		if page.Name, err = s.suggestedNameFor(ls.model); err != nil {
+			s.pageFailed(w, err)
+			return false
+		}
 	}
 	page.ShowConfirm = true
 	s.confirmAnswer(w, r, status, page)
@@ -1063,6 +1073,15 @@ func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, errAskerCut) {
 			w.Header().Set("Location", "/sign-in")
 			w.WriteHeader(http.StatusSeeOther)
+			return
+		}
+		var full capReached
+		if errors.As(err, &full) {
+			if s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRefused, Message: full.msg}, true) {
+				claimed = false
+			}
+			s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: full.code,
+				Data: lendConfirmPage{Terms: terms, Refused: full.msg, MyMacsHref: myMacsPath(*PersonOf(r))}})
 			return
 		}
 		var no *refusal
@@ -1247,6 +1266,9 @@ func (s *Server) precheckLendSignIn(grant *lendGrant, machineID string) error {
 		return refuse(http.StatusConflict, "You asked to be forgotten: you cannot lend a Mac.")
 	}
 	p, err := s.person(grant.AccountID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	if err != nil || p.Blocked || !p.MayLend() {
 		if err == nil && p.Blocked {
 			return refuse(http.StatusForbidden, "%s", blockedSentence)

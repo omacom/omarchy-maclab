@@ -26,8 +26,12 @@ func (s *Server) hLeave(w http.ResponseWriter, r *http.Request) {
 	}
 	v := agentDev(r)
 	if req.Undo {
-		if _, err := s.rejoin(v, why); err != nil {
-			httpErr(w, 404, "%v", err)
+		if _, err := s.rejoinCapped(v, why, true); err != nil {
+			code := statusOr500(err)
+			if errors.Is(err, errForgotten) {
+				code = http.StatusNotFound
+			}
+			httpErr(w, code, "%v", err)
 			return
 		}
 		writeJSON(w, api.LeaveResponse{Name: v.snapshot().Name, Back: true})
@@ -45,6 +49,10 @@ func (s *Server) hLeave(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, api.LeaveResponse{Name: v.snapshot().Name, Canceled: canceled})
 }
 
+// beforeLeaveCancels, when set, runs once leave has let go of its Mac and
+// before it reads the Mac's jobs; tests move the name to another Mac there.
+var beforeLeaveCancels func()
+
 // leave takes v out of the pool: it goes to StateLeft, which only lab remove,
 // an undo from uninstall or lab reset (rejoin) moves it out of, so no
 // automatic recovery resets it and no alert asks for hands. Its running job
@@ -57,7 +65,7 @@ func (s *Server) leave(v *dev, why string) ([]string, error) {
 		v.mu.Unlock()
 		return nil, errForgotten
 	}
-	name := v.d.Name
+	name, id := v.d.Name, v.d.ID
 	if v.d.State != api.StateLeft {
 		v.leftBy = why
 		v.setStateLocked(api.StateLeft, why+" ran at "+s.now().Format(time.DateTime)+"; `lab remove "+name+"` Retires it, `lab reset "+name+"` puts it back")
@@ -67,12 +75,18 @@ func (s *Server) leave(v *dev, why string) ([]string, error) {
 	s.publishPerf()
 	s.lenderAfter(lender)
 
+	if beforeLeaveCancels != nil {
+		beforeLeaveCancels()
+	}
 	open, err := s.store.jobs(name, 1000, true)
 	if err != nil {
 		return nil, err
 	}
 	var canceled []string
 	for _, j := range open {
+		if j.DeviceID != "" && j.DeviceID != id {
+			continue // the name is another Mac's now
+		}
 		canceled = append(canceled, j.ID)
 		s.mu.Lock()
 		cancel := s.cancels[j.ID]
@@ -101,6 +115,13 @@ func (s *Server) leave(v *dev, why string) ([]string, error) {
 // lab-agent uninstall stopping before it stopped the agent (LeaveRequest.Undo),
 // or an admin's lab reset. It says whether the Mac had left.
 func (s *Server) rejoin(v *dev, why string) (back bool, err error) {
+	return s.rejoinCapped(v, why, false)
+}
+
+// rejoinCapped is rejoin; capped, a Volunteer's Mac comes back only under
+// their cap, counted with its own row written in one transaction: a Mac
+// that took its place meanwhile keeps it.
+func (s *Server) rejoinCapped(v *dev, why string, capped bool) (back bool, err error) {
 	defer func() {
 		if back {
 			s.publishPerf()
@@ -115,9 +136,17 @@ func (s *Server) rejoin(v *dev, why string) (back bool, err error) {
 		return false, nil
 	}
 	// setStateLocked keeps a Mac that left where it is: this is the way out.
-	v.leftBy = ""
+	state, reason, action := v.d.State, v.d.StateReason, v.d.Action
 	v.d.State, v.d.StateReason, v.d.Action = v.idleStateLocked(), "", nil
-	v.saveLocked()
+	if capped && v.d.VolunteerID != 0 {
+		if err := s.store.saveDeviceUnderCap(&v.d, v.secretHash, s.cfg.Admins, s.now); err != nil {
+			v.d.State, v.d.StateReason, v.d.Action = state, reason, action
+			return false, err
+		}
+	} else {
+		v.saveLocked()
+	}
+	v.leftBy = ""
 	v.publishLocked()
 	v.bump()
 	s.log.Printf("%s is back in the lab: %s", v.d.Name, why)
