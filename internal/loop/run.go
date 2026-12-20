@@ -136,14 +136,18 @@ func (n *Night) waitReady(ctx context.Context) (*client.Device, error) {
 // done before the step that frees the Mac, which takes it out of Busy or
 // Recovering, so what the Mac came back as is known only then. The job is
 // no longer the Mac's active job by then already. Past ReadyTimeout it is
-// the Mac as it is, busy still. It errs only when ctx ends.
+// the Mac as last seen, busy still, or an error when labd never answered.
 func (n *Night) freed(ctx context.Context) (*client.Device, error) {
 	wait, cancel := context.WithTimeout(ctx, n.ReadyTimeout)
 	defer cancel()
 	var last *client.Device
+	var lastErr error
 	for {
 		d, err := n.Lab.Device(wait, n.Device)
-		if err == nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if lastErr = err; err == nil {
 			if last = d; d.State != api.StateBusy && d.State != api.StateRecovering {
 				return d, nil
 			}
@@ -152,6 +156,9 @@ func (n *Night) freed(ctx context.Context) (*client.Device, error) {
 		case <-wait.Done():
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
+			}
+			if last == nil {
+				return nil, fmt.Errorf("no answer about %s after the job in %s: %w", n.Device, n.ReadyTimeout, lastErr)
 			}
 			return last, nil
 		case <-time.After(n.Poll):
@@ -223,8 +230,11 @@ func (n *Night) boot(ctx context.Context, b Boot, d *client.Device) (e Entry, do
 	e.AsPredicted = slices.Contains(e.Predicted, e.Outcome)
 	var mac *client.Device
 	if done {
-		if mac, err = n.freed(ctx); err != nil {
-			return e, false, err
+		var lookErr error
+		if mac, lookErr = n.freed(ctx); ctx.Err() != nil {
+			return e, false, ctx.Err()
+		} else if lookErr != nil {
+			e.Error = lookErr.Error()
 		}
 	} else if d, err := n.Lab.Device(ctx, n.Device); err == nil {
 		mac = d // a job not done may still hold it
@@ -245,7 +255,9 @@ func (n *Night) boot(ctx context.Context, b Boot, d *client.Device) (e Entry, do
 			e.AgentError = err.Error()
 		} else {
 			e.Agent = v
-			e.Score = ScoreVerdict(v, b.Mode, e.NeedsHands)
+			if mac != nil { // whether it needs hands is not known otherwise
+				e.Score = ScoreVerdict(v, b.Mode, e.NeedsHands)
+			}
 		}
 		if cj, ok := n.Judge.(CommandJudge); ok {
 			for _, t := range cj.Tools {

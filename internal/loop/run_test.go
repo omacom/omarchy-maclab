@@ -170,3 +170,45 @@ func TestCancelingWhileTheMacIsFreedAppendsNothing(t *testing.T) {
 		}
 	}
 }
+
+// Canceled on the look that finds the Mac freed, the night still keeps no
+// entry for the boot.
+func TestCancelingOnTheLookThatFindsTheMacFreedAppendsNothing(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	lab := &fakeLab{outcome: asPredicted, busyAfter: 1}
+	after := 0
+	lab.looked = func() {
+		if len(lab.jobs) == 1 {
+			if after++; after == 2 {
+				cancel()
+			}
+		}
+	}
+	n, path := night(t, lab, map[Mode]int{None: 1})
+	if err := n.Run(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := os.Stat(path); err == nil {
+		if es := readLedger(t, path); len(es) != 0 {
+			t.Fatalf("entries %+v", es)
+		}
+	}
+}
+
+// With no answer about the Mac after the job, the entry says so and the
+// judge's verdict is not scored on whether hands were needed.
+func TestABootWithNoLookAtTheMacIsNotScoredOnHands(t *testing.T) {
+	lab := &fakeLab{outcome: asPredicted, unanswered: true}
+	n, path := night(t, lab, map[Mode]int{None: 1})
+	n.ReadyTimeout = 50 * time.Millisecond
+	j := &countJudge{}
+	n.Judge = j
+	if err := n.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	es := readLedger(t, path)
+	if len(es) != 1 || !strings.Contains(es[0].Error, "no answer about m1") || es[0].DeviceState != "" || es[0].Score != nil || es[0].Agent == nil || j.calls != 1 {
+		t.Fatalf("entries %+v, %d judge calls", es, j.calls)
+	}
+}
