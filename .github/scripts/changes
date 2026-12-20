@@ -13,10 +13,15 @@
 #            docs/design/ (the theme its stylesheet is held to), the root
 #            package.json, pnpm's lockfile and workspace file, or this
 #            workflow, for the lab's web
+#   docs     docs/site/, the docs pages, for their check (the web's job runs
+#            it too, for a change to the web whose reader it is)
+#   other    anything but docs/site/, for every job that ran for every change
+#            before the docs lane: a change to the docs pages alone needs
+#            only the docs check
 set -euo pipefail
 base="${1:-}"
 if [[ -z "$base" ]]; then
-  printf '%s=true\n' go scripts import cli web
+  printf '%s=true\n' go scripts import cli web docs other
   exit 0
 fi
 # A file that moved is named where it was as well as where it is, and each
@@ -30,3 +35,5 @@ echo "scripts=$(any '^(scripts/|deploy/|tools/|release/|cmd/|internal/(minitest|
 echo "import=$(any '^(internal/oldsite/|schema/golden/|go\.(mod|sum)$|\.github/)')"
 echo "cli=$(any '^cli/')"
 echo "web=$(any '^(web/|api/|docs/design/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/)')"
+echo "docs=$(any '^docs/site/')"
+echo "other=$(grep -Evq '^docs/site/' <<<"$files" && echo true || echo false)"
