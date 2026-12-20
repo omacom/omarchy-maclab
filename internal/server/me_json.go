@@ -89,26 +89,37 @@ var navSections = []struct {
 	{"Status", []string{"GET /status", "GET /terms"}},
 }
 
-// meActs are what /api/me asks may of each Mac the person sees, by the word
-// its answer says: each as the route that does it asks, behind that
-// route's reach.
+// meActs are what /api/me asks of each Mac the person sees, by the word its
+// answer says: each as the route that does it asks may, behind that
+// route's reach. volunteers is an act the Mac's page offers only on a
+// Volunteer's Mac.
 var meActs = []struct {
 	word, route string
-	act         func(p Person, l *api.Lease) act
+	volunteers  bool
+	asks        func(s *Server, who actor, v *dev, l *api.Lease) error
 }{
-	{"lease", "POST /api/devices/{name}/lease", func(p Person, _ *api.Lease) act { return toLease(p.Handle, nil) }},
-	{"release", "DELETE /api/devices/{name}/lease", func(Person, *api.Lease) act { return toRelease }},
-	{"end_lease", "DELETE /api/devices/{name}/lease", func(_ Person, l *api.Lease) act { return toEndLease(l, "", true, new(bool)) }},
-	{"job", "POST /api/jobs", func(Person, *api.Lease) act { return toTakeJob(&api.JobSpec{}) }},
-	{"exec", "POST /api/devices/{name}/exec", func(Person, *api.Lease) act { return toExec }},
-	{"reset", "POST /api/devices/{name}/reset", func(Person, *api.Lease) act { return toReset }},
-	{"watch", "GET /api/devices/{name}/logs", func(Person, *api.Lease) act { return toWatch }},
-	{"screenshot", "POST /api/devices/{name}/screenshot", func(Person, *api.Lease) act { return toCapture }},
-	{"screens", "GET /api/devices/{name}/screens", func(Person, *api.Lease) act { return toSeeScreens }},
-	{"promote", "POST /api/installed/{release}/promote", func(Person, *api.Lease) act { return toPromote }},
-	{"sign_in", "POST /api/devices/{name}/sign-in", func(Person, *api.Lease) act { return toSignIn }},
-	{"agent_update", "POST /api/devices/{name}/agent-update", func(Person, *api.Lease) act { return toUpdateAgent }},
-	{"own_mac", "POST /api/devices/{name}/window", func(Person, *api.Lease) act { return toControlOwnMac }},
+	{"lease", "POST /api/devices/{name}/lease", false, mayDo(func(who actor, _ *api.Lease) act { return toLease(who.Handle, nil) })},
+	{"renew", "POST /api/devices/{name}/lease", false, mayDo(func(_ actor, l *api.Lease) act { return toRenew(l) })},
+	{"release", "DELETE /api/devices/{name}/lease", false, mayDo(func(actor, *api.Lease) act { return toRelease })},
+	{"end_lease", "DELETE /api/devices/{name}/lease", false, mayDo(func(_ actor, l *api.Lease) act { return toEndLease(l, "", true, new(bool)) })},
+	{"job", "POST /api/jobs", false, mayDo(func(actor, *api.Lease) act { return toTakeJob(&api.JobSpec{}) })},
+	{"exec", "POST /api/devices/{name}/exec", false, mayDo(func(actor, *api.Lease) act { return toExec })},
+	// A Hard reset as Macs offers it: what the lab would take now.
+	{"reset", "POST /api/devices/{name}/reset", false, func(s *Server, who actor, v *dev, _ *api.Lease) error { return s.hardResetRefusal(v, who, nil) }},
+	{"watch", "GET /api/devices/{name}/logs", false, mayDo(func(actor, *api.Lease) act { return toWatch })},
+	{"screenshot", "POST /api/devices/{name}/screenshot", false, mayDo(func(actor, *api.Lease) act { return toCapture })},
+	{"screens", "GET /api/devices/{name}/screens", false, mayDo(func(actor, *api.Lease) act { return toSeeScreens })},
+	{"promote", "POST /api/installed/{release}/promote", false, mayDo(func(actor, *api.Lease) act { return toPromote })},
+	{"sign_in", "POST /api/devices/{name}/sign-in", false, mayDo(func(actor, *api.Lease) act { return toSignIn })},
+	{"agent_update", "POST /api/devices/{name}/agent-update", false, mayDo(func(actor, *api.Lease) act { return toUpdateAgent })},
+	{"counted", "POST /api/devices/{name}/counted", true, mayDo(func(actor, *api.Lease) act { return toMarkCounted })},
+	{"window_override", "POST /api/macs/{name}/window", true, mayDo(func(actor, *api.Lease) act { return toOverrideWindow })},
+	{"own_mac", "POST /api/my-macs/{name}/pause", false, mayDo(func(actor, *api.Lease) act { return toControlOwnMac })},
+}
+
+// mayDo asks may the act a gives for who and the Mac's Lease now.
+func mayDo(a func(who actor, l *api.Lease) act) func(*Server, actor, *dev, *api.Lease) error {
+	return func(s *Server, who actor, v *dev, l *api.Lease) error { return s.may(who, v, a(who, l)) }
 }
 
 func (s *Server) meRoutes() []route {
@@ -148,7 +159,7 @@ func (s *Server) whoIsAsking(p *Person) meAnswer {
 	for _, sec := range navSections {
 		var pages []string
 		for _, pattern := range sec.pages {
-			if pageOf(pattern).who.Allows(kind) {
+			if pageOf(pattern).who.Allows(kind) && (pattern != "GET /my-macs" || s.opensMyMacs(p)) {
 				pages = append(pages, strings.TrimSuffix(strings.TrimPrefix(pattern, "GET "), "{$}"))
 			}
 		}
@@ -158,13 +169,6 @@ func (s *Server) whoIsAsking(p *Person) meAnswer {
 	}
 	if p == nil {
 		return out
-	}
-	for _, name := range s.leasesOf(*p) {
-		if v := s.dev(name); v != nil {
-			if l := v.snapshot().Lease; l != nil {
-				out.Leases = append(out.Leases, meLease{Mac: name, Holder: l.Holder, Expires: l.Expires, Extended: l.Extended, Job: l.Job})
-			}
-		}
 	}
 	reaches := map[string]reach{}
 	for _, rt := range s.apiRoutes() {
@@ -179,10 +183,14 @@ func (s *Server) whoIsAsking(p *Person) meAnswer {
 		}
 		v.mu.Lock()
 		l := v.liveLeaseLocked()
+		if l != nil && leaseIsOf(l, *p) {
+			out.Leases = append(out.Leases, meLease{Mac: name, Holder: l.Holder, Expires: l.Expires, Extended: l.Extended, Job: l.Job})
+		}
+		volunteers := v.d.IsVolunteer()
 		v.mu.Unlock()
 		mac := meMac{Name: name, May: []string{}}
 		for _, a := range meActs {
-			if reachLets(reaches[a.route], p.access()) && s.may(who, v, a.act(*p, l)) == nil {
+			if (!a.volunteers || volunteers) && reachLets(reaches[a.route], p.access()) && a.asks(s, who, v, l) == nil {
 				mac.May = append(mac.May, a.word)
 			}
 		}
@@ -203,4 +211,14 @@ func reachLets(r reach, a access) bool {
 		return a == adminAccess || a == teamAccess || a == ownAccess
 	}
 	panic(fmt.Sprintf("/api/me asks of a route whose reach it does not know: %d", r))
+}
+
+// opensMyMacs is whether My Macs opens for p: as its page, for who lends a
+// Mac, lent one, or has a Join command on its way to one.
+func (s *Server) opensMyMacs(p *Person) bool {
+	if p == nil {
+		return false
+	}
+	mine, err := s.myMacsOf(*p)
+	return err == nil && !mine.empty()
 }

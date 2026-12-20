@@ -68,8 +68,6 @@ var noActOnAMac = map[string]string{
 		GET /jobs, GET /compares, GET /compares/{id}, GET /api/compares, GET /api/compares/{id}, GET /api/me`,
 	"it only reads: the Macs it lists, and what it offers of each, are asked of may Mac by Mac": `
 		GET /api/macs, GET /api/my-macs`,
-	"it only reads, as a page's JSON: the page's own handler asks may for what the page offers": `
-		GET /api/boot, GET /api/macs/{name}, GET /api/releases`,
 	"its reach is the whole decision: a Maintainer's to do on any Mac, with or without a Lease": `
 		PATCH /api/devices/{name}, DELETE /api/devices/{name}, POST /api/devices/{name}/end-enrollment, POST /people/{id}/enrollments/{mac}/end,
 		POST /api/devices/{name}/artifact-grants, POST /macs/{name}/handle, POST /api/macos/enroll-tokens,
@@ -150,7 +148,7 @@ var noActHolds = map[string]func(pattern string, reach any, gone bool) bool{
 var readsOfAMac = map[string]bool{
 	"GET /api/devices/{name}": true, "GET /api/devices/{name}/leases": true, "GET /api/devices/{name}/oob": true,
 	"GET /api/devices/{name}/audit": true, "GET /api/devices/{name}/execs": true, "GET /api/devices/{name}/macos": true,
-	"GET /api/devices/{name}/macos-runs": true, "GET /api/devices/{name}/sign-in/{id}": true, "GET /api/macs/{name}": true,
+	"GET /api/devices/{name}/macos-runs": true, "GET /api/devices/{name}/sign-in/{id}": true,
 }
 
 // recordsOfAMac are the routes of a Maintainer's that name a Mac or a job and
@@ -353,9 +351,9 @@ func (h *wmHeard) hear(l *signInLab) {
 		defer func() {
 			h.mu.Lock()
 			defer h.mu.Unlock()
-			// A page is drawn for whoever may open it; what acts on a Mac,
-			// or shows it live, is let through only by may.
-			page := r.Method == "GET" && !strings.HasPrefix(r.URL.Path, "/api/")
+			// A page, or its JSON, is drawn for whoever may open it; what
+			// acts on a Mac, or shows it live, is let through only by may.
+			page := r.Method == "GET" && (!strings.HasPrefix(r.URL.Path, "/api/") || slices.ContainsFunc(pagesAsJSON, func(p pageAsJSONRow) bool { return p.route == pattern }))
 			if kind, acts := macActs[pattern]; acts && !page && !h.now[kind] && letThrough(l.t, w) {
 				h.skipped = append(h.skipped, fmt.Sprintf("%s did what %s asked without asking may about %q", pattern, r.URL.Path, kind))
 			}
@@ -715,7 +713,7 @@ var readsWhoAsks = map[string]string{
 		pages.go pageHandler 2, pages.go viewerOf 1, form_json.go formAsJSON 1, pages.go render 2, page_reports.go issues 1, page_reports.go maintains 1,
 		page_json.go pageAsJSON 2`,
 	"who the person is and which pages they may open, told to them: what they may do on a Mac is may's own answer (/api/me)": `
-		me_json.go whoIsAsking 3`,
+		me_json.go whoIsAsking 4`,
 	"whose name goes with a command or a line of the log": `
 		agent_software.go updateAgent 1, builders.go askedBy 4, device.go sendIf 2`,
 	"a page's words, links and tabs for the role: what it offers of a Mac asks may": `

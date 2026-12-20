@@ -114,7 +114,7 @@ var pagesToday = []pageToday{
 	{route: "POST /macs/{name}/hard-reset", calls: []string{"POST /api/devices/{name}/reset"}},
 	{route: "POST /macs/{name}/handle", calls: []string{"PATCH /api/devices/{name}"}},
 	{route: "POST /macs/{name}/counted", calls: []string{"POST /api/devices/{name}/counted"}},
-	{route: "POST /macs/{name}/window", calls: []string{"POST /api/devices/{name}/window"}},
+	{route: "POST /macs/{name}/window", calls: []string{"POST /api/macs/{name}/window"}},
 	{route: "GET /boot", calls: []string{"GET /api/boot", "GET /api/devices"}},
 	{route: "POST /boot", calls: []string{"POST /api/jobs"}},
 

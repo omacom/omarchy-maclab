@@ -50,12 +50,14 @@ func writePageJSON(w http.ResponseWriter, status int, data any) {
 	json.NewEncoder(w).Encode(data)
 }
 
-// pagesAsJSON are the page routes the lab's web reads as JSON, each at its
-// address under /api: what no other JSON route gives of them.
-var pagesAsJSON = []struct {
+type pageAsJSONRow struct {
 	page, route string
 	reach       reach
-}{
+}
+
+// pagesAsJSON are the page routes the lab's web reads as JSON, each at its
+// address under /api: what no other JSON route gives of them.
+var pagesAsJSON = []pageAsJSONRow{
 	{"GET /{$}", "GET /api/home", anyone},
 	{"GET /matrix", "GET /api/matrix", anyone},
 	{"GET /gaps", "GET /api/gaps", anyone},
@@ -75,11 +77,13 @@ var pagesAsJSON = []struct {
 	{"GET /macs/{name}", "GET /api/macs/{name}", macNamed},
 }
 
-// pageJSONRoutes are the routes of pagesAsJSON.
+// pageJSONRoutes are the routes of pagesAsJSON, and the Admin's window
+// form of a Mac's page: lab's own window route changes it as a Volunteer
+// does, without the enrollment the page showed.
 func (s *Server) pageJSONRoutes() []route {
 	var out []route
 	for _, p := range pagesAsJSON {
 		out = append(out, route{p.route, p.reach, s.pageAsJSON(p.page)})
 	}
-	return out
+	return append(out, route{"POST /api/macs/{name}/window", macNamed, s.formAsJSON("POST /macs/{name}/window", macWindowBody{})})
 }

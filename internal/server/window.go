@@ -517,7 +517,7 @@ func (s *Server) hWindow(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, http.StatusUnprocessableEntity, "Resume a site Pause on its own, without add, remove or replace.")
 			return
 		}
-		if err := s.resumeMacOpts(v, *p, true, c.DeviceID); err != nil {
+		if err := s.resumeMacOpts(v, *p, true, ""); err != nil {
 			httpErr(w, statusOf(err), "%v", err)
 			return
 		}
@@ -542,7 +542,7 @@ func (s *Server) hWindow(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, statusOf(parseErr), "%v", parseErr)
 			return
 		}
-		if err := s.replaceWindowRules(v, *p, c.DeviceID, rules); err != nil {
+		if err := s.replaceWindowRules(v, *p, "", rules); err != nil {
 			httpErr(w, statusOf(err), "%v", err)
 			return
 		}
@@ -551,7 +551,7 @@ func (s *Server) hWindow(w http.ResponseWriter, r *http.Request) {
 	}
 	add, rule, err := windowChangeOf(c)
 	if err == nil {
-		err = s.changeWindowOpts(v, *p, add, c.ReplaceAlways, false, false, c.DeviceID, rule)
+		err = s.changeWindowOpts(v, *p, add, c.ReplaceAlways, false, false, "", rule)
 	}
 	if err != nil {
 		httpErr(w, statusOf(err), "%v", err)

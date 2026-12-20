@@ -650,10 +650,6 @@ type WindowChange struct {
 	ReplaceAlways bool     `json:"replace_always,omitempty"`
 	Replace       bool     `json:"replace,omitempty"`
 	Resume        bool     `json:"resume,omitempty"`
-	// DeviceID is the enrollment a page showed the Mac with: a change made
-	// for an enrollment that has ended since is refused, as the Mac's page
-	// refuses its form. "" changes the Mac whatever its enrollment.
-	DeviceID string `json:"device_id,omitempty"`
 }
 
 // Command kinds sent to the agent.

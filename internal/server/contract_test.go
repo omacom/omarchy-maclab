@@ -359,7 +359,7 @@ func (l labdSays) operation(m webRoute, r reach, shapes *contract.Shapes, w *wri
 		if err != nil {
 			return nil, err
 		}
-		op.Set("requestBody", contract.Map("required", true, "content", contract.Map("application/json", contract.Map("schema", shape))))
+		op.Set("requestBody", contract.Map("required", !m.mayOmit, "content", contract.Map("application/json", contract.Map("schema", shape))))
 	}
 	answer := contract.Map("description", "The answer.")
 	var shape *contract.Node
@@ -1055,6 +1055,7 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	p.lrMac("m1-pro", "j316s", nil)
 	p.pubMac("vera-macbook", true, true)
 	asked(owner, "POST", "/api/devices/vera-macbook/window", `{"replace":true,"rules":["mon-fri 19:00-07:00"]}`)
+	asked(owner, "POST", "/api/macs/vera-macbook/window", `{"device_id":"`+p.s.dev("vera-macbook").snapshot().ID+`","mode":"custom","day":["sat"],"from":"10:00","to":"12:00"}`)
 	asked(ravi, "POST", "/api/devices/vera-macbook/counted", `{"counted":true}`)
 	// labd's copy of the Mac's Audit log.
 	entry, _ := json.Marshal(api.AuditEntry{Time: now, Maintainer: "ravi", AccountID: maintainerID, Action: "exec: uname -a", End: 120})

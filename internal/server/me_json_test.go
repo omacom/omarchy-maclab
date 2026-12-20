@@ -98,8 +98,8 @@ func TestMeNamesEachKindAndTheSectionsItMayOpen(t *testing.T) {
 	const (
 		public    = "Results /matrix /models /features /gaps /aurora /reports /data; Performance /performance"
 		status    = "Status /status /terms"
-		signedIn  = "Home /; Fleet /my-macs; " + public + "; Builds & Releases /candidates; People & Access /me /lend; " + status
-		maintains = "Home /; Fleet /macs /my-macs /boot; Jobs /jobs; Results /matrix /models /features /gaps /aurora /reports /data /compares; Performance /performance; Builds & Releases /builds /builds/sets /candidates /releases; People & Access /people /me /lend; " + status
+		lends     = "Home /; Fleet /my-macs; " + public + "; Builds & Releases /candidates; People & Access /me /lend; " + status
+		maintains = "Home /; Fleet /macs /boot; Jobs /jobs; Results /matrix /models /features /gaps /aurora /reports /data /compares; Performance /performance; Builds & Releases /builds /builds/sets /candidates /releases; People & Access /people /me /lend; " + status
 	)
 	for _, c := range []struct {
 		kind     roles.Kind
@@ -107,9 +107,10 @@ func TestMeNamesEachKindAndTheSectionsItMayOpen(t *testing.T) {
 		sections string
 	}{
 		{roles.SignedOut, "Signed out", "Home /; " + public + "; Builds & Releases /candidates; People & Access /lend; " + status},
-		{roles.NoRole, "Signed in, no role", signedIn},
-		{roles.External, "External volunteer", signedIn},
-		{roles.MTeam, "M team member", "Home /; Fleet /macs /my-macs /boot; Jobs /jobs; " + public + "; Builds & Releases /candidates /releases; People & Access /me /lend; " + status},
+		// My Macs opens for who lends a Mac, or lent one: not for a person new to the lab.
+		{roles.NoRole, "Signed in, no role", "Home /; " + public + "; Builds & Releases /candidates; People & Access /me /lend; " + status},
+		{roles.External, "External volunteer", lends},
+		{roles.MTeam, "M team member", "Home /; Fleet /macs /boot; Jobs /jobs; " + public + "; Builds & Releases /candidates /releases; People & Access /me /lend; " + status},
 		{roles.Maintainer, "Maintainer", maintains},
 		{roles.Admin, "Admin", maintains},
 	} {
@@ -160,7 +161,7 @@ func TestMeTellsAdminFromMaintainer(t *testing.T) {
 		t.Fatalf("@%s is not told of %s: %+v", me.Person.Handle, mac, me.Macs)
 		return nil
 	}
-	for _, word := range []string{"job", "exec", "reset", "watch", "promote", "agent_update"} {
+	for _, word := range []string{"job", "exec", "watch", "promote", "agent_update"} {
 		if !slices.Contains(acts(admin, "lab-mac"), word) {
 			t.Errorf("Admin is not told they may %s: %v", word, acts(admin, "lab-mac"))
 		}
@@ -225,6 +226,7 @@ func TestMeIsNeverCachedAndTellsOfNoOneElse(t *testing.T) {
 // /api/me says they may, and refuses them where it does not.
 var meAgrees = []struct{ word, act string }{
 	{"lease", "a Lease"},
+	{"renew", "a longer Lease on the Macs page"},
 	{"release", "the end of a Lease on the Macs page"},
 	{"end_lease", "the end of a Lease, forced"},
 	{"job", "a job"},
@@ -236,16 +238,17 @@ var meAgrees = []struct{ word, act string }{
 	{"promote", "Promotion on the Releases page, from a passed run"},
 	{"sign_in", "lab sign-in"},
 	{"agent_update", "an agent update"},
+	{"counted", "whether the Mac's results count, on the Mac's page"},
+	{"window_override", "the Mac's Availability window on the Mac's page, as JSON"},
 	{"own_mac", "a Pause"},
 }
 
-// refusedForTheMac is whether a route's answer refuses for what the Mac is
-// or does now, after may let the person through: /api/me says what may
-// allows, and the route still finds the Mac offline, with no Out-of-band
-// controller, a Volunteer's Mac no Hard reset reaches, or without the job
-// asked of it.
+// refusedForTheMac is whether a route's answer refuses for what the Mac
+// does now, after may let the person through: /api/me says what may
+// allows, and the route still finds the Mac offline, without the job asked
+// of it, or with no Pause to resume.
 func refusedForTheMac(answer string) bool {
-	for _, state := range []string{" is offline", " is not responding", "no Out-of-band controller", "never sends a Volunteer's Mac a Hard reset", "is not an installed job"} {
+	for _, state := range []string{" is offline", " is not responding", "is not an installed job", "No Pause taken on the site holds this Mac"} {
 		if strings.Contains(answer, state) {
 			return true
 		}
@@ -339,7 +342,7 @@ func TestMeSaysWhatTheRoutesOfWhoMayActAllow(t *testing.T) {
 var formsAndRoutes = []struct{ route, form string }{
 	{"a change to the Mac's record", "the Mac's handle"},
 	{"whether the Mac's results count", "whether the Mac's results count, on the Mac's page"},
-	{"the Mac's Availability window", "the Mac's Availability window on the Mac's page"},
+	{"the Mac's Availability window on the Mac's page, as JSON", "the Mac's Availability window on the Mac's page"},
 	{"the report of another person's job, published", "the report of another person's job, published on its page"},
 	{"Promotion", "Promotion on the Releases page, from a passed run"},
 }
@@ -359,15 +362,14 @@ func answerKind(answer string) string {
 // Each act of a Mac's on a JSON route answers each kind of caller as its
 // form does: let through where the form lets them, refused or not found
 // where it does not. A page answers 404 where the role may not open it at
-// all; the JSON route says why, 403, as it has always told `lab`. The
-// Availability window of the Mac's Volunteer is My Macs', another ticket's.
+// all; the JSON route says why, 403, as it has always told `lab`.
 func TestEachActOfAMacAnswersAsItsFormDoes(t *testing.T) {
 	table := whoMayActTable(t)
 	compared := 0
 	for _, pair := range formsAndRoutes {
 		for key, form := range table {
 			act, rest, _ := strings.Cut(key, " | ")
-			if act != pair.form || form == "-" || pair.route == "the Mac's Availability window" && strings.Contains(rest, "the Mac's Volunteer") {
+			if act != pair.form || form == "-" {
 				continue
 			}
 			route, ok := table[pair.route+" | "+rest]

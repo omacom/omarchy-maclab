@@ -39,14 +39,15 @@ type seen struct {
 
 // webRoute is what api/openapi.yaml says of one route the lab's web calls.
 type webRoute struct {
-	route string // as it is registered
-	area  area
-	says  string   // what it does, in one line
-	query []string // the query it reads
-	takes any      // the body it reads, as its Go type
-	gives any      // its answer: a Go value, oneOf them, a media, or seen
-	tells []string // the headers of its answer that say more
-	relay bool     // a GET the web's read relay passes on for a browser
+	route   string // as it is registered
+	area    area
+	says    string   // what it does, in one line
+	query   []string // the query it reads
+	takes   any      // the body it reads, as its Go type
+	mayOmit bool     // the body may be left out
+	gives   any      // its answer: a Go value, oneOf them, a media, or seen
+	tells   []string // the headers of its answer that say more
+	relay   bool     // a GET the web's read relay passes on for a browser
 	// refuses is a kind of viewer the route's reach lets in and its handler
 	// never does.
 	refuses string

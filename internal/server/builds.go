@@ -705,6 +705,11 @@ func (s *Server) hCancelBuild(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, formAsked{Confirm: buildCancelSentence(b)})
 			return
 		}
+		// The builder may have taken it while the body was read.
+		if b, err = s.getBuild(b.ID); err != nil {
+			httpErr(w, 404, "%v", err)
+			return
+		}
 	}
 	s.cancelBuild(b)
 	writeJSON(w, formDone{Done: true})

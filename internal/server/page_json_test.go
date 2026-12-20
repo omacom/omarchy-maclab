@@ -51,7 +51,7 @@ func TestEachPagesJSONAnswersWhomItsPageDoes(t *testing.T) {
 			switch {
 			case c.opens[kind] && (code != http.StatusOK || page != http.StatusOK):
 				t.Errorf("%s: %s is answered %d and its page %d", c.target, kind, code, page)
-			case !c.opens[kind] && code == http.StatusOK:
+			case !c.opens[kind] && code != http.StatusUnauthorized && code != http.StatusForbidden && code != http.StatusNotFound:
 				t.Errorf("%s answers %s, whom %s keeps out (%d)", c.target, kind, c.page, page)
 			}
 		}
@@ -129,16 +129,22 @@ func TestABuildsCancelAsksTwiceAsItsPageDoes(t *testing.T) {
 	}
 }
 
-// The Admin's change of a Mac's window over JSON names the enrollment the
-// page showed, as the Mac's page form does: a Mac enrolled again since is
-// not changed.
+// The Admin's change of a Mac's window over JSON is the Mac's page form:
+// it names the enrollment the page showed, and a change without it, or for
+// an enrollment that has ended, is refused as the form refuses it.
 func TestAWindowChangeForAnEndedEnrollmentIsRefused(t *testing.T) {
 	l := newMeLab(t)
-	w := l.withPass(l.key, ownerID, "POST", "/api/devices/lent-mac/window", `{"add":"mon 09:00-17:00","device_id":"d-before"}`)
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "This Mac's enrollment changed; reload the page and try again.") {
-		t.Errorf("a change for an ended enrollment: %d %s", w.Code, w.Body)
+	for _, body := range []string{`{"mode":"always"}`, `{"mode":"always","device_id":"d-before"}`} {
+		w := l.withPass(l.key, ownerID, "POST", "/api/macs/lent-mac/window", body)
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "This Mac's enrollment changed; reload the page and try again.") {
+			t.Errorf("%s: %d %s", body, w.Code, w.Body)
+		}
 	}
-	if w := l.withPass(l.key, ownerID, "POST", "/api/devices/lent-mac/window", `{"resume":true,"device_id":"d-lent-mac"}`); w.Code == http.StatusConflict && strings.Contains(w.Body.String(), "enrollment changed") {
+	w := l.withPass(l.key, ownerID, "POST", "/api/macs/lent-mac/window", `{"mode":"always","device_id":"d-lent-mac"}`)
+	if w.Code != http.StatusOK || w.Body.String() != "{\"done\":true}\n" {
 		t.Errorf("a change for the Mac's own enrollment: %d %s", w.Code, w.Body)
+	}
+	if w := l.withPass(l.key, maintainerID, "POST", "/api/macs/lent-mac/window", `{"mode":"always","device_id":"d-lent-mac"}`); w.Code != http.StatusForbidden {
+		t.Errorf("a Maintainer's change: %d %s", w.Code, w.Body)
 	}
 }

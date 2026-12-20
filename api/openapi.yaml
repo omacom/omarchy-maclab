@@ -566,6 +566,33 @@ paths:
                 $ref: "#/components/schemas/FormDone"
         default:
           $ref: "#/components/responses/Refusal"
+  /api/macs/{name}/window:
+    post:
+      tags: [fleet]
+      summary: "An Admin's change of a Volunteer's Mac's Availability window, as the Mac's page makes it: device_id is the enrollment the page showed, and a Mac enrolled again since is not changed."
+      x-lab-viewers: ["External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MacWindowBody"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
   /api/my-macs/{name}/window:
     post:
       tags: [fleet]
@@ -1537,7 +1564,7 @@ paths:
   /api/compares/{id}:
     get:
       tags: [performance]
-      summary: "A Compare, once published, or to a Maintainer."
+      summary: "A published Compare, as its public page shows it; one not published is not found."
       x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
       x-lab-credential: none
       x-lab-relay: true
@@ -2173,7 +2200,7 @@ paths:
           schema:
             type: string
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -3522,6 +3549,20 @@ components:
         - fail
         - skip
       additionalProperties: false
+    ComparePackage:
+      type: object
+      properties:
+        Name:
+          type: string
+        Version:
+          type: string
+        SHA256:
+          type: string
+      required:
+        - Name
+        - Version
+        - SHA256
+      additionalProperties: false
     ComparePage:
       type: object
       properties:
@@ -3737,7 +3778,7 @@ components:
         Packages:
           type: [array, "null"]
           items:
-            $ref: "#/components/schemas/CandidatePackage"
+            $ref: "#/components/schemas/ComparePackage"
       required:
         - Side
         - Set
@@ -6030,6 +6071,36 @@ components:
         - picture
         - menu
         - handle
+      additionalProperties: false
+    MacWindowBody:
+      type: object
+      properties:
+        device_id:
+          type: string
+        resume:
+          type: boolean
+        mode:
+          type: string
+        day:
+          type: array
+          items:
+            type: string
+        days:
+          type: string
+        from:
+          type: string
+        to:
+          type: string
+        always:
+          type: boolean
+        remove:
+          type: string
+        replace_always:
+          type: boolean
+        replace:
+          type: boolean
+      required:
+        - device_id
       additionalProperties: false
     MacsRow:
       type: object
@@ -9212,8 +9283,6 @@ components:
           type: boolean
         resume:
           type: boolean
-        device_id:
-          type: string
       additionalProperties: false
     WindowWanted:
       type: object
@@ -9580,7 +9649,7 @@ x-lab-pages:
   - route: "POST /macs/{name}/window"
     access: Admins
     json:
-      - "POST /api/devices/{name}/window"
+      - "POST /api/macs/{name}/window"
     page: ""
   - route: "GET /boot"
     access: MTeamUp

@@ -500,6 +500,15 @@ var wmActs = []wmAct{
 	{name: "the end of another person's Lease on People, as JSON", ask: func(c *wmCell) string {
 		return c.said(c.json("POST", fmt.Sprintf("/api/people/%d/leases/{mac}/end", c.other.id), whyBody{Why: "the Mac is needed", Confirm: true}))
 	}},
+	{name: "the Mac's Availability window on the Mac's page, as JSON", ask: func(c *wmCell) string {
+		return c.said(c.json("POST", "/api/macs/{mac}/window", macWindowBody{DeviceID: c.v.snapshot().ID, Resume: true}))
+	}},
+	{name: "the Mac's page, as JSON", ask: func(c *wmCell) string { return c.jsonLists("/api/macs/{mac}?tab=live", `"Fence":null`) }},
+	{name: "the boot flow's form, as JSON", ask: func(c *wmCell) string { return c.jsonLists("/api/boot?mac={mac}", `"NotOffered":""`) }},
+	{name: "the Releases page, as JSON", ask: func(c *wmCell) string {
+		c.released()
+		return c.jsonLists("/api/releases?open="+c.release(), "/macs/{mac}/promote")
+	}},
 
 	// What is read.
 	{name: "the fleet", ask: func(c *wmCell) string { return c.lists("/api/devices", `"name":"`+c.mac+`"`) }},

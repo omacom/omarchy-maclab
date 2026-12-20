@@ -38,8 +38,12 @@ type compareSideView struct {
 	Side, Set, Boot, Kernel, BootIn            string
 	GPUFirmware, SIO, Thunderbolt, FailedUnits string
 	OMT, Error, Journal                        string
-	Packages                                   []api.CandidatePackage
+	Packages                                   []comparePackage
 }
+
+// comparePackage is a package a side installed, as the page shows it: not
+// where it was fetched from.
+type comparePackage struct{ Name, Version, SHA256 string }
 
 type compareRowView struct {
 	Name, Unit, A, B, Delta, Verdict, Class, Tolerance, Note string
@@ -71,7 +75,10 @@ func compareViewOf(j *api.Job) *compareView {
 	for _, s := range res.Sides {
 		sv := compareSideView{Side: s.Side, Set: s.Set, Boot: s.Boot, Kernel: s.Kernel, GPUFirmware: orStr(s.GPUFirmware, "-"),
 			SIO: orStr(s.SIO, "-"), Thunderbolt: orStr(s.Thunderbolt, "-"), FailedUnits: orStr(strings.Join(s.FailedUnits, " "), "none"),
-			Error: s.Error, Packages: s.Packages}
+			Error: s.Error}
+		for _, p := range s.Packages {
+			sv.Packages = append(sv.Packages, comparePackage{Name: p.Name, Version: p.Version, SHA256: p.SHA256})
+		}
 		if s.BootSeconds > 0 {
 			sv.BootIn = fmt.Sprintf("%.0f s", s.BootSeconds)
 		}
