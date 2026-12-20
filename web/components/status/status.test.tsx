@@ -1,10 +1,14 @@
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { load, type StatusView } from "@/app/(lab)/status/data";
 import { StatusShown } from "@/components/status/status";
 import { axeViolations, render } from "@/test/render";
 import notLooked from "@/test/fixtures/status/not-looked.json";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+
+beforeEach(() => {
+  vi.stubEnv("LAB_WEB_FIXTURES", "1");
+});
 
 // /status, for anyone: what labd's own /status shows (page_status.go,
 // status.html), the same for every kind of viewer.
@@ -13,7 +17,7 @@ const page = (view: StatusView) => render(<StatusShown view={view} />);
 
 describe("Status", () => {
   test("shows each of the lab's parts with its state, and when the lab looked", async () => {
-    const { document, text } = page(await load());
+    const { document, text } = page((await load())!);
     expect(document.querySelector("h1")?.textContent).toBe("Status");
     const rows = [...document.querySelectorAll("dt")].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
     expect(rows).toEqual([
@@ -29,7 +33,7 @@ describe("Status", () => {
   });
 
   test("marks a part that is bad, and one that is not watched, beside its words", async () => {
-    const { document } = page(await load());
+    const { document } = page((await load())!);
     const state = (name: string) =>
       [...document.querySelectorAll("dt")].find((dt) => dt.textContent === name)?.nextElementSibling?.getAttribute("data-state");
     expect(state("Out-of-band controller")).toBe("bad");
@@ -54,7 +58,7 @@ describe("Status", () => {
   });
 
   test("passes axe in every state", async () => {
-    for (const view of [await load(), { kind: "status", status: notLooked }, { kind: "refused", sentence: "No." }, { kind: "dark" }] as StatusView[]) {
+    for (const view of [(await load())!, { kind: "status", status: notLooked }, { kind: "refused", sentence: "No." }, { kind: "dark" }] as StatusView[]) {
       expect(await axeViolations(page(view).window), view.kind).toEqual([]);
     }
   });

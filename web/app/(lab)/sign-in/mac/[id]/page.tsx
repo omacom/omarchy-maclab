@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { SignInPage } from "@/components/sign-in/sign-in-page";
 import { approveSignIn } from "./actions";
 import { load } from "./data";
@@ -9,9 +10,11 @@ export const metadata: Metadata = { title: "Lab sign-in · Omarchy Mac Lab", ref
 
 export default async function LabSignInPage({ params }: PageProps<"/sign-in/mac/[id]">) {
   const { id } = await params;
+  const view = await load(id);
+  if (!view) notFound();
   return (
     <main className="mx-auto grid max-w-3xl gap-6 px-(--shell-gutter) pt-(--page-top) pb-16">
-      <SignInPage view={await load(id)} approve={approveSignIn.bind(null, id)} back={`/sign-in/mac/${id}`} />
+      <SignInPage view={view} approve={approveSignIn.bind(null, id)} back={`/sign-in/mac/${id}`} />
     </main>
   );
 }

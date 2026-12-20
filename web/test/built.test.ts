@@ -45,6 +45,8 @@ function environment(extra: Record<string, string> = {}) {
   delete env.NODE_ENV;
   delete env.LAB_WEB_BASE_PATH;
   delete env.NODE_PATH;
+  // No fixture is read in a build of the web (lib/fixtures.ts).
+  delete env.LAB_WEB_FIXTURES;
   return { ...env, ...extra } as NodeJS.ProcessEnv;
 }
 
@@ -325,8 +327,11 @@ describe("a build made to be served under /next", { timeout: minute }, () => {
   });
 });
 
-// The Lab address's pages a signed-out viewer may open.
-const labPages = ["/", "/status", "/terms", "/sign-in/mac/0123456789abcdef"];
+// The Lab address's pages a signed-out viewer may open, and those that show
+// labd's answers from fixtures until the web calls labd: built without
+// LAB_WEB_FIXTURES=1 they are not found.
+const labPages = ["/"];
+const fixturePages = ["/status", "/terms", "/sign-in/mac/signed-out", "/sign-in/mac/maintainer", "/sign-in/mac/0123456789abcdef"];
 
 describe("the web, built and served on a Unix socket", { timeout: minute }, () => {
   let dir: string;
@@ -459,7 +464,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
 
   test("sets no cookie for a signed-out viewer", async () => {
     const { all } = await fetched(socket, page);
-    for (const path of [...labPages, "/theme", "/no-such-page", ...all]) {
+    for (const path of [...labPages, ...fixturePages, "/theme", "/no-such-page", ...all]) {
       const answer = await get(socket, path);
       expect(answer.headers["set-cookie"], path).toBeUndefined();
     }
@@ -468,16 +473,31 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
   test("serves the Lab address's pages to a signed-out viewer, each with the terms in its footer", async () => {
     for (const path of [...labPages, "/no-such-page"]) {
       const answer = await get(socket, path);
-      expect(answer.status, path).toBe(path === "/no-such-page" ? 404 : 200);
+      expect(answer.status, path).toBe(labPages.includes(path) ? 200 : 404);
       expectEveryScriptToCarryTheNonce(answer);
       const { document } = new JSDOM(answer.text).window;
       const terms = [...document.querySelectorAll("footer a")].find((a) => a.textContent === "Terms");
       expect(terms?.getAttribute("href"), path).toBe("/terms");
     }
-    // A signed-out viewer is asked to sign in before any lab sign-in is shown.
-    const signIn = await get(socket, "/sign-in/mac/0123456789abcdef");
-    expect(signIn.text).toContain("Sign in with GitHub");
-    expect(signIn.text).toContain('<meta name="referrer" content="no-referrer"/>');
+  });
+
+  test("reads no fixture and carries none: a page that would show one is not found", async () => {
+    // What only the fixtures say: a Status part, a lab sign-in's refusal, the terms' digest.
+    const told = ["release v1.4.2", "needs their own Lease on m2-max", "95acc62011fc090b81380fb1fc68c514b888ac3558e97b37d652f5b1481c71b7"];
+    const files = readdirSync(join(web, ".next"), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name));
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const text = readFileSync(file, "latin1");
+      for (const word of told) expect(text.includes(word), `${file} holds "${word}"`).toBe(false);
+    }
+    for (const path of fixturePages) {
+      const answer = await get(socket, path);
+      expect(answer.status, path).toBe(404);
+      expectEveryScriptToCarryTheNonce(answer);
+      for (const word of told) expect(answer.text, path).not.toContain(word);
+    }
   });
 
   test("passes axe on the Lab address's pages", async () => {

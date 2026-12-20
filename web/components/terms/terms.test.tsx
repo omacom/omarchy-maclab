@@ -1,13 +1,17 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { load, type TermsView } from "@/app/(lab)/terms/data";
 import { TermsShown } from "@/components/terms/terms";
 import { axeViolations, render } from "@/test/render";
 
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+
+beforeEach(() => {
+  vi.stubEnv("LAB_WEB_FIXTURES", "1");
+});
 // The terms, for anyone: labd's text, byte for byte, with its date
 // (internal/terms).
 
@@ -20,8 +24,7 @@ const page = (view: TermsView) => render(<TermsShown view={view} />);
 describe("the terms", () => {
   test("are labd's text, byte for byte, with its date and sha256", async () => {
     const view = await load();
-    expect(view.kind).toBe("terms");
-    if (view.kind !== "terms") return;
+    if (view?.kind !== "terms") throw new Error(`the terms' data: ${JSON.stringify(view)}`);
     expect(view.terms.body).toBe(shipped);
     expect(view.terms.date).toBe(dated);
     expect(view.terms.sha256).toBe(createHash("sha256").update(shipped).digest("hex"));
@@ -41,7 +44,7 @@ describe("the terms", () => {
   });
 
   test("pass axe", async () => {
-    for (const view of [await load(), { kind: "dark" }] as TermsView[]) {
+    for (const view of [(await load())!, { kind: "dark" }] as TermsView[]) {
       expect(await axeViolations(page(view).window), view.kind).toEqual([]);
     }
   });

@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { approve, load } from "@/app/(lab)/sign-in/mac/[id]/data";
 import { ApprovalEnded } from "@/components/sign-in/approval";
 import { SignInPage } from "@/components/sign-in/sign-in-page";
@@ -6,6 +6,10 @@ import { axeViolations, render } from "@/test/render";
 
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+
+beforeEach(() => {
+  vi.stubEnv("LAB_WEB_FIXTURES", "1");
+});
 // The browser step of `lab sign-in <mac>`, in each state labd can leave it.
 
 const never = async () => {
@@ -13,7 +17,7 @@ const never = async () => {
 };
 
 async function page(id: string) {
-  return render(<SignInPage view={await load(id)} approve={never} back={`/sign-in/mac/${id}`} />);
+  return render(<SignInPage view={(await load(id))!} approve={never} back={`/sign-in/mac/${id}`} />);
 }
 
 describe("the lab sign-in page", () => {
@@ -93,10 +97,15 @@ describe("the lab sign-in page", () => {
       const { window } = render(
         <>
           <h1>Lab sign-in</h1>
-          <ApprovalEnded mac="m2-max" ended={await approve(id)} back="/sign-in/mac/x" />
+          <ApprovalEnded mac="m2-max" ended={(await approve(id))!} back="/sign-in/mac/x" />
         </>,
       );
       expect(await axeViolations(window), id).toEqual([]);
     }
   });
+});
+
+test("the page names its address to no other host", async () => {
+  const { metadata } = await import("@/app/(lab)/sign-in/mac/[id]/page");
+  expect(metadata.referrer).toBe("no-referrer");
 });

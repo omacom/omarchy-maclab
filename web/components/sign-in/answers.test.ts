@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { approve, load, readApproval, readPending } from "@/app/(lab)/sign-in/mac/[id]/data";
 
 // labd's answers to the two calls of the page, as lab_signin.go gives them,
@@ -108,14 +108,29 @@ describe("approving a lab sign-in", () => {
 });
 
 describe("the page's data, from fixtures until the web calls labd", () => {
-  test("is signed out for an address it has no fixture for", async () => {
-    expect(await load("0123456789abcdef")).toEqual({ kind: "signed out" });
-    expect(await load("__proto__")).toEqual({ kind: "signed out" });
-    expect(await load("../terms/terms")).toEqual({ kind: "signed out" });
+  beforeEach(() => {
+    vi.stubEnv("LAB_WEB_FIXTURES", "1");
   });
 
-  test("approves nothing it has no fixture for", async () => {
-    expect(await approve("0123456789abcdef")).toEqual({ kind: "stale", sentence: stale });
+  test("is not found, and approves nothing, at an address it has no fixture for", async () => {
+    for (const id of ["0123456789abcdef", "__proto__", "../terms/terms", "..", ""]) {
+      expect(await load(id), id).toBeUndefined();
+      expect(await approve(id), id).toBeUndefined();
+    }
+  });
+
+  test("reads nothing, plays no viewer and approves nothing without LAB_WEB_FIXTURES=1", async () => {
+    for (const value of ["", "0", "true"]) {
+      vi.stubEnv("LAB_WEB_FIXTURES", value);
+      expect(await load("maintainer")).toBeUndefined();
+      expect(await load("signed-out")).toBeUndefined();
+      expect(await approve("maintainer")).toBeUndefined();
+    }
+  });
+
+  test("plays a signed-out viewer only where a fixture says so", async () => {
+    expect(await load("signed-out")).toEqual({ kind: "signed out" });
+    expect(await approve("signed-out")).toEqual({ kind: "stale", sentence: stale });
   });
 
   test("reads a fixture's answers", async () => {

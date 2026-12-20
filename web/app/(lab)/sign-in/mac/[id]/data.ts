@@ -1,28 +1,14 @@
 import { z } from "zod";
-import approveUnreachableAnswers from "@/test/fixtures/sign-in/approve-unreachable.json";
-import blockedAnswers from "@/test/fixtures/sign-in/blocked.json";
-import darkAnswers from "@/test/fixtures/sign-in/dark.json";
-import maintainerAnswers from "@/test/fixtures/sign-in/maintainer.json";
-import noLeaseAnswers from "@/test/fixtures/sign-in/no-lease.json";
-import otherAccountAnswers from "@/test/fixtures/sign-in/other-account.json";
-import replaceNeededAnswers from "@/test/fixtures/sign-in/replace-needed.json";
-import revokedAnswers from "@/test/fixtures/sign-in/revoked.json";
-import roleChangedAnswers from "@/test/fixtures/sign-in/role-changed.json";
-import secondApprovalAnswers from "@/test/fixtures/sign-in/second-approval.json";
-import sessionCutAnswers from "@/test/fixtures/sign-in/session-cut.json";
-import sessionEndedAnswers from "@/test/fixtures/sign-in/session-ended.json";
-import signedOutAnswers from "@/test/fixtures/sign-in/signed-out.json";
-import silentMacAnswers from "@/test/fixtures/sign-in/silent-mac.json";
-import staleAnswers from "@/test/fixtures/sign-in/stale.json";
-import volunteerAnswers from "@/test/fixtures/sign-in/volunteer.json";
+import { readFixture } from "@/lib/fixtures";
 
 // The browser step of `lab sign-in <mac>`: GET /api/sign-in/mac/{id}, which
 // Mac and which account the person approves for, and POST
 // /api/sign-in/mac/{id}/approve, the approval, once (api/openapi.yaml;
 // internal/server/lab_signin.go). labd makes every check: the page shows
 // what it says. Until the web calls labd (ticket 143) the answers are read
-// from fixtures, one per address; an address with none is a signed-out
-// viewer's, as every viewer is until sign-in through the web (ticket 144).
+// from fixtures (lib/fixtures.ts), one per address, each naming its viewer's
+// answers; an address with none, or fixtures off, is "not found", and
+// nothing is approved.
 
 // labd's answer to one call, as the web reads it: its status, its body, and
 // X-Lab-Pass-Refused when labd did not take the Web pass. "unreachable" is
@@ -93,28 +79,9 @@ export function readApproval(answer: LabdAnswer): ApprovalView {
   return { kind: "refused", sentence: said || unread, signIn: false };
 }
 
-type Fixture = { viewer?: string; read?: unknown; approve?: unknown };
+type Fixture = { read?: unknown; approve?: unknown };
 
-const fixtures: Record<string, Fixture> = {
-  "approve-unreachable": approveUnreachableAnswers,
-  "blocked": blockedAnswers,
-  "dark": darkAnswers,
-  "maintainer": maintainerAnswers,
-  "no-lease": noLeaseAnswers,
-  "other-account": otherAccountAnswers,
-  "replace-needed": replaceNeededAnswers,
-  "revoked": revokedAnswers,
-  "role-changed": roleChangedAnswers,
-  "second-approval": secondApprovalAnswers,
-  "session-cut": sessionCutAnswers,
-  "session-ended": sessionEndedAnswers,
-  "signed-out": signedOutAnswers,
-  "silent-mac": silentMacAnswers,
-  "stale": staleAnswers,
-  "volunteer": volunteerAnswers,
-};
-
-const fixture = (id: string) => (Object.hasOwn(fixtures, id) ? fixtures[id] : undefined);
+const fixture = async (id: string) => (await readFixture("sign-in", id)) as Fixture | undefined;
 
 function answerOf(raw: unknown): LabdAnswer {
   if (raw && typeof raw === "object" && "status" in raw && typeof raw.status === "number") {
@@ -124,13 +91,17 @@ function answerOf(raw: unknown): LabdAnswer {
   return "unreachable";
 }
 
-export async function load(id: string): Promise<PendingView> {
-  const f = fixture(id);
-  if (!f?.read || f.viewer === "signed out") return { kind: "signed out" };
-  return readPending(answerOf(f.read));
+// What the page shows at that address, or undefined for "not found".
+export async function load(id: string): Promise<PendingView | undefined> {
+  const f = await fixture(id);
+  if (!f) return undefined;
+  return f.read === undefined ? { kind: "signed out" } : readPending(answerOf(f.read));
 }
 
-export async function approve(id: string): Promise<ApprovalView> {
-  const f = fixture(id);
-  return readApproval(f?.approve ? answerOf(f.approve) : { status: 404, body: stale });
+// How the approval at that address ended, or undefined for "not found":
+// nothing is approved.
+export async function approve(id: string): Promise<ApprovalView | undefined> {
+  const f = await fixture(id);
+  if (!f) return undefined;
+  return readApproval(f.approve === undefined ? { status: 404, body: stale } : answerOf(f.approve));
 }
