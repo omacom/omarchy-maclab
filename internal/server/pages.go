@@ -63,6 +63,10 @@ func (s *Server) viewerOf(r *http.Request) web.Viewer {
 
 // render writes the page whose template is name.
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, p web.Page) {
+	if asPageJSON(r) {
+		writePageJSON(w, p.Status, p.Data)
+		return
+	}
 	if asJSONForm(r) {
 		// A form asked as JSON answers in its own words, never with a page.
 		s.log.Printf("%s %s asked as JSON drew the page %s", r.Method, r.URL.Path, name)
@@ -88,6 +92,10 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, p w
 }
 
 func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
+	if asPageJSON(r) {
+		httpErr(w, http.StatusNotFound, "Not found.")
+		return
+	}
 	if formRefused(w, r, http.StatusNotFound, "Not found.") {
 		return
 	}

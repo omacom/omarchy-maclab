@@ -1,0 +1,85 @@
+{
+  "Name": "MacBook Pro (13-inch, M1, 2020)",
+  "Board": "j293",
+  "Cores": "8-core CPU · 8-core GPU",
+  "Chip": "M1",
+  "BackHref": "/performance?release=6.18.1-aurora2",
+  "ModelHref": "/models/j293",
+  "Picker": {
+    "Action": "/performance/j293/8c-8g",
+    "Sets": [
+      {
+        "Value": "bench-4",
+        "Label": "bench-4 (current)",
+        "Selected": true
+      },
+      {
+        "Value": "bench-3",
+        "Label": "bench-3",
+        "Selected": false
+      },
+      {
+        "Value": "bench-2",
+        "Label": "bench-2",
+        "Selected": false
+      },
+      {
+        "Value": "bench-1",
+        "Label": "bench-1",
+        "Selected": false
+      }
+    ],
+    "Releases": [
+      {
+        "Value": "6.18.4-aurora7",
+        "Label": "6.18.4-aurora7 · no verdict yet",
+        "Selected": false
+      },
+      {
+        "Value": "6.18.3-aurora4",
+        "Label": "6.18.3-aurora4 · newest qualified",
+        "Selected": false
+      },
+      {
+        "Value": "6.18.2-aurora3",
+        "Label": "6.18.2-aurora3 · qualified",
+        "Selected": false
+      },
+      {
+        "Value": "6.18.1-aurora2",
+        "Label": "6.18.1-aurora2 · qualified",
+        "Selected": true
+      }
+    ],
+    "Volunteers": true,
+    "Older": false
+  },
+  "Kinds": "1 Lab-owned",
+  "SSD": "512 GB",
+  "VolunteerHeadline": false,
+  "VolunteersHidden": false,
+  "Comparison": null,
+  "Older": [],
+  "Release": {
+    "key": "6.18.1-aurora2",
+    "kernel": "6.18.1-aurora2",
+    "verdict": "qualified",
+    "position": 3
+  },
+  "MacOS": "",
+  "Measured": false,
+  "Overall": {
+    "Has": false,
+    "Text": "–",
+    "Colour": "none",
+    "Width": "0",
+    "Trend": ""
+  },
+  "Gaps": [],
+  "MoreGaps": 0,
+  "Sections": null,
+  "Packages": null,
+  "Stacks": null,
+  "OmarchyOnly": null,
+  "DataHref": "/api/v1/performance.json?release=6.18.1-aurora2"
+}

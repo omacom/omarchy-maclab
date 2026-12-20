@@ -94,6 +94,18 @@ func (f *FakeClock) Next() (time.Time, bool) {
 	return next, !next.IsZero()
 }
 
+// Waits is whether a timer or ticker waits on the clock for at.
+func (f *FakeClock) Waits(at time.Time) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, w := range f.waiters {
+		if w.at.Equal(at) {
+			return true
+		}
+	}
+	return false
+}
+
 // Advance moves the clock on and fires every timer and ticker that falls due.
 // Like a real ticker, a fake one drops ticks nobody has read.
 func (f *FakeClock) Advance(d time.Duration) {
