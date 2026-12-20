@@ -1041,6 +1041,10 @@ func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 			s.answerPassCut(w, r, asked, passSessionEnded)
 			return
 		}
+		if asked := signedInOf(r); errors.Is(err, errAskerCut) && asked != nil && asked.web != nil {
+			s.answerPassCut(w, r, asked, passSessionEnded)
+			return
+		}
 		if errors.Is(err, errAskerCut) {
 			w.Header().Set("Location", "/sign-in")
 			w.WriteHeader(http.StatusSeeOther)
