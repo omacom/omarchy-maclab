@@ -307,6 +307,11 @@ func (a *Agent) Run(ctx context.Context) error {
 		pollCancel = cancel
 		pollRebooted = false
 		pollMu.Unlock()
+		if !a.sys.Alive() {
+			// It went down before a reboot could cancel this poll.
+			cancel()
+			continue
+		}
 		err := a.poll(pctx)
 		pollMu.Lock()
 		rebooted := pollRebooted

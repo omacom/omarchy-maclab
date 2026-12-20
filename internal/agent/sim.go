@@ -64,6 +64,7 @@ type Sim struct {
 	sleepFn    func(bool)
 	bootID     string
 	prevBootID string
+	boots      []string // every boot's ID, first to last (see BootOrder)
 	kernel     string
 	cmdline    string
 	noAppleWDT bool // the running kernel was built without apple_wdt
@@ -212,6 +213,7 @@ const SimKnownGood = "7.1.12-good"
 func NewSim(workDir string) *Sim {
 	s := &Sim{Clock: WallClock, RebootDelay: 100 * time.Millisecond, staged: map[string]simEntry{}, WorkDir: workDir}
 	s.bootID = newID()
+	s.boots = []string{s.bootID}
 	s.kernel = SimKnownGood
 	s.cmdline = "root=UUID=sim rw"
 	s.alive = true
@@ -673,6 +675,7 @@ func (s *Sim) bootLocked(last string) {
 			s.armed = "" // GRUB clears the one-shot before booting
 		}
 		s.prevBootID, s.bootID = s.bootID, newID()
+		s.boots = append(s.boots, s.bootID)
 		s.Boots++
 		s.mu.Unlock()
 		s.say("m1n1: booting")
@@ -1167,6 +1170,17 @@ func (s *Sim) setEarlyUnit(f func(ctx context.Context)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.earlyUnit = f
+}
+
+// BootOrder is where boot comes among the Sim's boots, the first being 1,
+// and 0 for an ID that was never one of them.
+func (s *Sim) BootOrder(boot string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := slices.Index(s.boots, boot); i >= 0 && boot != "" {
+		return i + 1
+	}
+	return 0
 }
 
 // PreviousBoot is the boot before this one: the Sim's journal keeps every boot.

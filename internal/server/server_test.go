@@ -58,6 +58,14 @@ type lab struct {
 	// fromMac counts those labd is handling.
 	offNet  atomic.Bool
 	fromMac atomic.Int64
+	// link keeps the simulated Mac's check-ins in the order of its boots
+	// (inBootOrder).
+	link struct {
+		sync.Mutex
+		changed  *sync.Cond
+		spoke    int         // the latest boot labd was handed a check-in of
+		handling map[int]int // the check-ins labd is handling, by boot
+	}
 }
 
 // offNetwork takes the simulated Mac off the network for good: nothing its
@@ -90,9 +98,65 @@ func (l *lab) network(h http.Handler) http.Handler {
 				http.Error(w, "the Mac is off the network", http.StatusBadGateway)
 				return
 			}
+			if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/api/agent/checkin") {
+				done, ok := l.inBootOrder(r)
+				if !ok {
+					http.Error(w, "the boot that sent this check-in has ended", http.StatusBadGateway)
+					return
+				}
+				defer done()
+			}
 		}
 		h.ServeHTTP(w, r)
 	})
+}
+
+// inBootOrder keeps the order a reboot gives the simulated Mac's check-ins.
+// A reboot cancels the long poll of the boot it ends, but labd may not have
+// got to that check-in yet; a real Mac is down for tens of seconds, so labd
+// has, but the Sim's boot comes up in milliseconds. So a check-in of a later
+// boot waits until labd is done with those of earlier ones, and one of an
+// earlier boot than labd was already handed never reaches it: its sender is
+// gone. A check-in of no boot of the Sim's is a test's own and passes as it is.
+func (l *lab) inBootOrder(r *http.Request) (done func(), ok bool) {
+	b, err := io.ReadAll(r.Body)
+	r.Body.Close()
+	r.Body = io.NopCloser(bytes.NewReader(b))
+	var ci api.Checkin
+	if err != nil || json.Unmarshal(b, &ci) != nil {
+		return func() {}, true
+	}
+	n := l.sim.BootOrder(ci.BootID)
+	if n == 0 {
+		return func() {}, true
+	}
+	k := &l.link
+	k.Lock()
+	defer k.Unlock()
+	if k.changed == nil {
+		k.changed, k.handling = sync.NewCond(&k.Mutex), map[int]int{}
+	}
+	for {
+		if n < k.spoke {
+			return nil, false
+		}
+		earlier := false
+		for boot, c := range k.handling {
+			earlier = earlier || (boot < n && c > 0)
+		}
+		if !earlier {
+			break
+		}
+		k.changed.Wait()
+	}
+	k.spoke = n
+	k.handling[n]++
+	return func() {
+		k.Lock()
+		k.handling[n]--
+		k.changed.Broadcast()
+		k.Unlock()
+	}, true
 }
 
 func (l *lab) reportChange(body map[string]any) {
