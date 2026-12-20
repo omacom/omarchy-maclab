@@ -90,3 +90,19 @@ export function find(nav: Nav, section: string, page: string) {
     next: nav.pages[at + 1],
   };
 }
+
+// What a docs address names, from the path's segments after the docs' base:
+// the front page, a section (whose first page it opens), a page, or nothing,
+// which is not found. The proxy asks it before the page renders, so that a
+// page the docs do not have is answered as not found from the start.
+export type DocsAt = { kind: "front" } | { kind: "section"; section: NavSection } | { kind: "page"; found: NonNullable<ReturnType<typeof find>> };
+
+export function docsAt(nav: Nav, slug: string[]): DocsAt | undefined {
+  if (slug.length === 0) return { kind: "front" };
+  if (slug.length === 1) {
+    const section = nav.sections.find((entry) => entry.folder === slug[0]);
+    return section ? { kind: "section", section } : undefined;
+  }
+  const found = slug.length === 2 ? find(nav, slug[0], slug[1]) : undefined;
+  return found ? { kind: "page", found } : undefined;
+}

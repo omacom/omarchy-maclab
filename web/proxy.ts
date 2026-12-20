@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { contentSecurityPolicy } from "@/lib/csp";
 import { docsPath, onDocsAddress } from "@/lib/docs/address";
 import { relayPrefix } from "@/lib/labd/relay-prefix";
+import { notFoundAhead, notFoundOf } from "@/lib/not-found";
 import { originAllows, refusedWrite } from "@/lib/origin";
 
 // Next makes one document ahead of any request: its own page for a failure of
@@ -21,7 +22,7 @@ const builtAhead = "/_global-error";
 // There is no matcher: one written as a pattern over every path, /(.*), misses
 // the page at the base path itself, and a path it missed would skip the
 // origin's check.
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   if (!originAllows(request.method, request.headers)) {
     return new NextResponse(`${refusedWrite}\n`, {
       status: 403,
@@ -40,14 +41,18 @@ export function proxy(request: NextRequest) {
 
   const headers = new Headers(request.headers);
   headers.set("Content-Security-Policy", policy);
+  headers.delete(notFoundOf);
   // The Docs address shows the docs pages at its root, and nothing else.
   const docs = onDocsAddress(request.headers.get("host")) ? docsPath(request.nextUrl.pathname) : undefined;
-  const response =
-    request.nextUrl.pathname === builtAhead
-      ? NextResponse.rewrite(noPage(request), { request: { headers } })
-      : docs
-        ? NextResponse.rewrite(to(request, docs), { request: { headers } })
-        : NextResponse.next({ request: { headers } });
+  // A page known to be not found is answered by the not-found page from the
+  // start (lib/not-found.ts).
+  const missing = request.nextUrl.pathname === builtAhead ? (docs ? "docs" : "lab") : await notFoundAhead(docs ?? request.nextUrl.pathname);
+  if (missing) headers.set(notFoundOf, missing);
+  const response = missing
+    ? NextResponse.rewrite(noPage(request), { request: { headers } })
+    : docs
+      ? NextResponse.rewrite(to(request, docs), { request: { headers } })
+      : NextResponse.next({ request: { headers } });
   response.headers.set("Content-Security-Policy", policy);
   return response;
 }
