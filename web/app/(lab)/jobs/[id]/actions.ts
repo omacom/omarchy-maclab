@@ -10,15 +10,15 @@ import { cancel, retry, undo } from "../fixtures";
 export type Done = { done: true; id: string } | { done: false; sentence: string };
 
 export async function cancelJob(id: string): Promise<Done> {
-  return cancel(id) ? { done: true, id } : { done: false, sentence: `You may not cancel job ${id}.` };
+  return (await cancel(id)) ? { done: true, id } : { done: false, sentence: `You may not cancel job ${id}.` };
 }
 
 // undoRetry cancels the job a Retry queued, only while it waits.
 export async function undoRetry(id: string): Promise<Done> {
-  return undo(id) ? { done: true, id } : { done: false, sentence: `Job ${id} has started: cancel it from its page.` };
+  return (await undo(id)) ? { done: true, id } : { done: false, sentence: `Job ${id} has started: cancel it from its page.` };
 }
 
 export async function retryJob(id: string): Promise<Done> {
-  const again = retry(id);
+  const again = await retry(id);
   return again ? { done: true, id: again } : { done: false, sentence: `You may not retry job ${id}.` };
 }

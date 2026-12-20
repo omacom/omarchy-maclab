@@ -1,10 +1,8 @@
 import { type Answer, answerOf } from "@/lib/answer";
-import { fixtureState, fixtureViewer } from "@/lib/fixtures";
+import { fixtureState } from "@/lib/fixtures";
 import type { PerfAsk } from "@/lib/performance/ask";
 import type { MacPerf, PerfExport, PerfPage } from "@/lib/performance/types";
-import answers from "@/test/fixtures/performance/answers.json";
-import macs from "@/test/fixtures/performance/macs.json";
-import { exportOf, pageOf } from "./fixtures";
+import { exportOf, macsOf, pageOf } from "./fixtures";
 
 export type PerformanceData = {
   // The page's view model (GET /api/performance, ticket 174).
@@ -21,12 +19,9 @@ export type PerformanceData = {
 export async function load(ask: PerfAsk): Promise<Answer<PerformanceData>> {
   const state = await fixtureState();
   if (state === "error") return answerOf(503, () => null as never);
-  const page = pageOf(ask, state === "empty");
+  const page = await pageOf(ask, state === "empty");
   if (!page) return answerOf(404, () => null as never);
-  const exports = (page.Picker.Releases ?? []).map((r) => exportOf(r.Value, ask.volunteers));
-  return answerOf(200, () => ({
-    page,
-    exports,
-    macs: answerOf(answers.macs[fixtureViewer()], () => macs.macs as MacPerf[]),
-  }));
+  const exports = await Promise.all((page.Picker.Releases ?? []).map((r) => exportOf(r.Value, ask.volunteers)));
+  const macs = await macsOf();
+  return answerOf(200, () => ({ page, exports: exports.filter((e) => e !== null), macs }));
 }

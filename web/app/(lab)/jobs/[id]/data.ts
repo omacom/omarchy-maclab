@@ -10,6 +10,6 @@ export type JobPage = { job: Job; acts: JobActs };
 // (ticket 143) answers it; what they may do has no route yet (see JobActs).
 export async function load(id: string): Promise<Answer<JobPage>> {
   if ((await fixtureState()) === "error") return answerOf(503, () => null as never);
-  const r = jobOf(id);
+  const r = await jobOf(id);
   return answerOf(r.status, () => ({ job: r.job!, acts: r.acts }));
 }

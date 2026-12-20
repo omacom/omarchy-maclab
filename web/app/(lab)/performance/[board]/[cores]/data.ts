@@ -16,10 +16,8 @@ export type ConfigurationData = {
 // labd client (ticket 143) asks labd.
 export async function load(board: string, cores: string, ask: PerfAsk): Promise<Answer<ConfigurationData>> {
   if ((await fixtureState()) === "error") return answerOf(503, () => null as never);
-  const page = configOf(board, cores, ask);
+  const page = await configOf(board, cores, ask);
   if (!page) return answerOf(404, () => null as never);
-  return answerOf(200, () => ({
-    page,
-    exports: (page.Picker.Releases ?? []).map((r) => exportOf(r.Value, ask.volunteers)),
-  }));
+  const exports = await Promise.all((page.Picker.Releases ?? []).map((r) => exportOf(r.Value, ask.volunteers)));
+  return answerOf(200, () => ({ page, exports: exports.filter((e) => e !== null) }));
 }

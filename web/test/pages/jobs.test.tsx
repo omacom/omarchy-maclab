@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import JobPage from "@/app/(lab)/jobs/[id]/page";
 import JobLoading from "@/app/(lab)/jobs/[id]/loading";
 import JobsLoading from "@/app/(lab)/jobs/loading";
+import { cancelJob, retryJob } from "@/app/(lab)/jobs/[id]/actions";
 import { forget } from "@/app/(lab)/jobs/fixtures";
 import JobsPage from "@/app/(lab)/jobs/page";
 import { JobView } from "@/components/jobs/job-view";
@@ -17,6 +18,7 @@ vi.mock("next/navigation", async () => (await import("./mocks")).navigation);
 vi.mock("next/link", async () => ({ default: (await import("./mocks")).Link }));
 
 function as(viewer: string, state = "") {
+  vi.stubEnv("LAB_WEB_FIXTURES", "1");
   vi.stubEnv("LAB_WEB_FIXTURE_VIEWER", viewer);
   vi.stubEnv("LAB_WEB_FIXTURE_STATE", state);
 }
@@ -284,6 +286,20 @@ describe("a job's page", () => {
     const root = await page("1045");
     const file = root.querySelector<HTMLAnchorElement>('a[href$="/files/omt/report.json"]')!;
     expect(file.getAttribute("href")).toBe(`${process.env.LAB_WEB_BASE_PATH ?? ""}/relay/api/jobs/1045/files/omt/report.json`);
+  });
+});
+
+describe("without fixtures", () => {
+  // A build of the web reads no fixture and plays nobody: until labd answers
+  // through its client, these pages are not there, and Cancel and Retry do
+  // nothing.
+  test.each(["", "0", "true"])("LAB_WEB_FIXTURES=%j: the Jobs list and a job's page are not found, whoever is named", async (on) => {
+    vi.stubEnv("LAB_WEB_FIXTURES", on);
+    vi.stubEnv("LAB_WEB_FIXTURE_VIEWER", "admin");
+    await expect(list()).rejects.toBeInstanceOf(NotFound);
+    await expect(page("1047")).rejects.toBeInstanceOf(NotFound);
+    expect(await cancelJob("1047")).toMatchObject({ done: false });
+    expect(await retryJob("1045")).toMatchObject({ done: false });
   });
 });
 

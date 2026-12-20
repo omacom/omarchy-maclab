@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import ConfigurationPage from "@/app/(lab)/performance/[board]/[cores]/page";
@@ -8,7 +10,6 @@ import PerformancePage from "@/app/(lab)/performance/page";
 import { MatchedTable } from "@/components/performance/matched-table";
 import { configKey, figure, value } from "@/lib/performance/shape";
 import type { MacPerf, PerfExport } from "@/lib/performance/types";
-import { answers } from "@/test/fixtures/performance";
 import macs from "@/test/fixtures/performance/macs.json";
 import { axeViolations, byText, click, render } from "../render";
 import { NotFound, router } from "./mocks";
@@ -17,6 +18,7 @@ vi.mock("next/navigation", async () => (await import("./mocks")).navigation);
 vi.mock("next/link", async () => ({ default: (await import("./mocks")).Link }));
 
 function as(viewer: string, state = "") {
+  vi.stubEnv("LAB_WEB_FIXTURES", "1");
   vi.stubEnv("LAB_WEB_FIXTURE_VIEWER", viewer);
   vi.stubEnv("LAB_WEB_FIXTURE_STATE", state);
 }
@@ -30,7 +32,8 @@ const configuration = async (board: string, cores: string, params: Record<string
   render(await ConfigurationPage({ params: Promise.resolve({ board, cores }), searchParams: Promise.resolve(params) } as never));
 
 const releases = ["6.18.1-aurora2", "6.18.2-aurora3", "6.18.3-aurora4", "6.18.4-aurora7"];
-const exportOf = (release: string, volunteers = true) => answers[`export-${release}${volunteers ? "" : ".no-volunteers"}`] as PerfExport;
+const exportOf = (release: string, volunteers = true): PerfExport =>
+  JSON.parse(readFileSync(join(import.meta.dirname, "..", "fixtures", "performance", `export-${release}${volunteers ? "" : ".no-volunteers"}.json`), "utf8"));
 const macNames = [...new Set((macs.macs as MacPerf[]).map((m) => m.name))];
 
 // The table a panel shows once its Table is pressed: each row's header and
@@ -193,6 +196,17 @@ describe("Performance, for anyone", () => {
 
   test("loading: says what it waits for", async () => {
     expect((await render(<PerformanceLoading />)).querySelector("[role=status]")!.textContent).toContain("Asking the lab");
+  });
+});
+
+describe("without fixtures", () => {
+  // A build of the web reads no fixture and plays nobody: until labd answers
+  // through its client, these pages are not there.
+  test.each(["", "0", "true"])("LAB_WEB_FIXTURES=%j: both pages are not found, whoever is named", async (on) => {
+    vi.stubEnv("LAB_WEB_FIXTURES", on);
+    vi.stubEnv("LAB_WEB_FIXTURE_VIEWER", "maintainer");
+    await expect(overview()).rejects.toBeInstanceOf(NotFound);
+    await expect(configuration("j314s", "10c-16g")).rejects.toBeInstanceOf(NotFound);
   });
 });
 
