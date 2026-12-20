@@ -113,12 +113,22 @@ if [[ $MODE == local ]]; then
   # hold PART SECONDS FILE: this machine's stand-in for scripts/mini/hold,
   # whose three lines go to FILE. There is no tunnel here: labd is what stops.
   hold() {
+    local stopped n
     kill "$LABD_PID" 2>/dev/null || true
     wait "$LABD_PID" 2>/dev/null || true
-    echo "stopped $(date +%s)" > "$3"
+    stopped="$(date +%s)"
+    echo "stopped $stopped" > "$3"
     sleep "$2"
-    start_labd "${BASE#http://}"
+    # A stop nobody asked in says nothing: on a slow machine this one lasts
+    # until each page was asked once wholly inside it.
+    for n in $(seq 150); do
+      awk -v a="$stopped" -v now="$(date +%s)" '$1 > a && $2 < now { got[$3] = 1 } END { exit !(got["cached"] && got["uncached"]) }' "$WORK/samples.$1" && break
+      sleep 0.2
+    done
+    # "started" is said first: start_labd returns once labd listens, and an
+    # ask may have been answered by then.
     echo "started $(date +%s)" >> "$3"
+    start_labd "${BASE#http://}"
     echo "back $(date +%s)" >> "$3"
   }
 else
@@ -181,23 +191,25 @@ warm() {
 }
 
 # sample FILE: one line for each of the two pages every few seconds, until
-# $WORK/stop is there: time, which page, status, cf-cache-status, age, and
-# for an answer that is not a 200 what it says of itself.
+# $WORK/stop is there: when the ask began and when it ended, which page,
+# status, cf-cache-status, age, and for an answer that is not a 200 what it
+# says of itself.
 sample() {
-  local t which path cache age note
+  local began ended which path cache age note
   ASK_SECONDS=15
   while [[ ! -e $WORK/stop ]]; do
-    t="$(date +%s)"
     for which in cached uncached; do
       path="$page"
       [[ $which == cached ]] || path="$UNCACHED"
+      began="$(date +%s)"
       ask "$BASE$path"
+      ended="$(date +%s)"
       cache="$(header cf-cache-status | tr -cd 'A-Za-z')"
       age="$(header age | tr -cd '0-9')"
       note="-"
       [[ $STATUS == 200 ]] || note="$(error_of)"
       [[ $STATUS != 000 ]] || note="nothing answered"
-      echo "$t $which $STATUS ${cache:--} ${age:--} $note"
+      echo "$began $ended $which $STATUS ${cache:--} ${age:--} $note"
     done >> "$1"
     sleep "$every"
   done
@@ -207,11 +219,11 @@ sample() {
 # kind, each kind in one phrase.
 seen() {
   awk -v which="$2" -v a="$3" -v b="$4" '
-    $2 == which && $1 >= a && $1 < b {
+    $3 == which && $1 >= a && $1 < b {
       total++
-      k = $3 " " $4
-      age = ($5 == "-" ? "" : $5)
-      if (!(k in n)) { order[++kinds] = k; first[k] = $1 - a; lo[k] = hi[k] = ""; $1 = $2 = $3 = $4 = $5 = ""; sub(/^ +/, ""); note[k] = $0 }
+      k = $4 " " $5
+      age = ($6 == "-" ? "" : $6)
+      if (!(k in n)) { order[++kinds] = k; first[k] = $1 - a; lo[k] = hi[k] = ""; $1 = $2 = $3 = $4 = $5 = $6 = ""; sub(/^ +/, ""); note[k] = $0 }
       n[k]++
       if (age != "" && (lo[k] == "" || age + 0 < lo[k] + 0)) lo[k] = age
       if (age != "" && (hi[k] == "" || age + 0 > hi[k] + 0)) hi[k] = age
@@ -258,17 +270,22 @@ one() {
     failed=1
     return 0
   fi
+  # An answer counts for the time $part was stopped only when it was asked
+  # wholly inside it. The clocks say whole seconds: an ask that began in the
+  # second of the stop may have been answered before it, and one that ended
+  # in the second of the start, after it.
+  awk -v a="$stopped" -v b="$started" '$1 > a && $2 < b' "$samples" > "$samples.stopped"
   rec "$2, for $((started - stopped)) s ($(clock "$stopped") to $(clock "$started") Brisbane), asked every $every s:"
-  rec "  the cached page $page: $(seen "$samples" cached "$stopped" "$started")"
-  rec "  $UNCACHED, never cached: $(seen "$samples" uncached "$stopped" "$started")"
-  good="$(awk -v a="$stopped" -v b="$started" '$2 == "cached" && $1 >= a && $1 < b { t++; if ($3 == 200) g++ } END { print (t ? (g == t ? "all" : (g ? "some" : "none")) : "unsampled") }' "$samples")"
+  rec "  the cached page $page: $(seen "$samples.stopped" cached "$stopped" "$started")"
+  rec "  $UNCACHED, never cached: $(seen "$samples.stopped" uncached "$stopped" "$started")"
+  good="$(awk '$3 == "cached" { t++; if ($4 == 200) g++ } END { print (t ? (g == t ? "all" : (g ? "some" : "none")) : "unsampled") }' "$samples.stopped")"
   case "$good" in
     all) rec "  so: a signed-out visitor kept getting the public page for the whole $((started - stopped)) s" ;;
     some) rec "  so: a signed-out visitor got the public page for part of the time and an error for the rest" ;;
     none) rec "  so: a signed-out visitor got no page for the whole $((started - stopped)) s: only an error, or nothing" ;;
     *) rec "  so: nothing can be said, no answer was sampled while $part was stopped" ;;
   esac
-  first="$(awk -v b="$started" '$2 == "uncached" && $1 >= b && $3 == 200 { print $1 - b; exit }' "$samples")"
+  first="$(awk -v b="$started" '$3 == "uncached" && $1 >= b && $4 == 200 { print $1 - b; exit }' "$samples")"
   rec "  after: $UNCACHED answered 200 again ${first:-not within $tail_seconds} s after $part was started${back:+ (the mini saw it back after $((back - started)) s)}; the cached page since: $(seen "$samples" cached "$started" 9999999999)"
   if ! answers; then
     rec "the lab does not answer at $BASE after $part was started again: stopped here"

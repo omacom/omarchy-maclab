@@ -307,7 +307,8 @@ jobs:
 
   web:
     # The lab's web (web/): its types, its lint, its unit tests, and the app
-    # built and asked over a Unix socket, at the root and under /next.
+    # built and asked over a Unix socket, at the root and under /next; and
+    # the docs pages, read by the web as it is now.
     name: The lab's web
     needs: changes
     if: needs.changes.outputs.web == 'true'
@@ -329,6 +330,7 @@ jobs:
       - run: corepack pnpm --filter web lint
       - run: corepack pnpm --filter web test
       - run: corepack pnpm --filter web build
+      - run: corepack pnpm --filter web docs-check
 
   docs:
     # The docs pages (docs/site/), read as the web reads them: valid HTML,
