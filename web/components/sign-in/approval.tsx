@@ -1,0 +1,116 @@
+"use client";
+
+import { CircleCheck, TriangleAlert } from "lucide-react";
+import { useActionState } from "react";
+import type { ApprovalView, PendingView } from "@/app/(lab)/sign-in/mac/[id]/data";
+import { SignInLink } from "@/components/sign-in/sign-in-link";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+
+export type Pending = Extract<PendingView, { kind: "pending" }>;
+
+// When the sign-in stops waiting, in Brisbane's time as the lab gives times.
+const until = new Intl.DateTimeFormat("en-AU", {
+  timeZone: "Australia/Brisbane",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+// What --replace changes, said before the person approves.
+function handle({ mac, account, replace }: Pending) {
+  return replace
+    ? `--replace: if ${mac}'s handle is another account's, @${account} becomes its handle.`
+    : `Kept: if ${mac}'s handle is another account's, nothing is signed in. lab sign-in ${mac} --replace takes it.`;
+}
+
+// Which Mac, which account and whether --replace was asked, and the one
+// Approve. Pressed, it asks labd once and shows how the sign-in ended in its
+// place: the address is used either way.
+export function Approval({
+  pending,
+  approve,
+  back,
+}: {
+  pending: Pending;
+  approve: () => Promise<ApprovalView>;
+  // This address, for a sign-in again to come back to.
+  back: string;
+}) {
+  const [ended, approveOnce, approving] = useActionState<ApprovalView | null>(async (was) => {
+    if (was) return was;
+    try {
+      return await approve();
+    } catch {
+      return { kind: "unknown" };
+    }
+  }, null);
+
+  if (ended) return <ApprovalEnded mac={pending.mac} back={back} ended={ended} />;
+
+  const facts = [
+    ["Mac", pending.mac, "font-mono text-id"],
+    ["Account", `@${pending.account}`, "font-mono text-id"],
+    ["Handle", handle(pending), ""],
+  ];
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Sign {pending.mac} in as @{pending.account}</CardTitle>
+        <CardDescription>
+          The Mac signs the lab&apos;s challenge with the Machine key of its desktop user, and the lab signs that key in
+          as @{pending.account}. Waits until {until.format(new Date(pending.expires))} Brisbane time.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <dl className="grid grid-cols-[max-content_1fr] gap-x-6 text-ui">
+          {facts.map(([term, value, look]) => (
+            <div key={term} className="col-span-2 grid grid-cols-subgrid border-t border-rule-grid py-2">
+              <dt className="text-ink-secondary">{term}</dt>
+              <dd className={look || "text-ink-body"}>{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <form action={approveOnce} className="flex flex-wrap items-center gap-3">
+          <Button type="submit" disabled={approving}>
+            {approving ? "Approving…" : "Approve"}
+          </Button>
+          <p className="text-caption text-muted-foreground">
+            Not yours? Close this tab: nothing is signed in until you approve.
+          </p>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+// How the approval ended, in place of the button.
+export function ApprovalEnded({ mac, back, ended }: { mac: string; back: string; ended: ApprovalView }) {
+  if (ended.kind === "done") {
+    return (
+      <Alert variant="note" role="status">
+        <CircleCheck aria-hidden="true" />
+        <AlertTitle>Signed in</AlertTitle>
+        <AlertDescription>{ended.message}</AlertDescription>
+        <AlertDescription className="text-ink-secondary">You can close this tab: lab sign-in has the answer too.</AlertDescription>
+      </Alert>
+    );
+  }
+  return (
+    <Alert variant="warning" role="alert">
+      <TriangleAlert aria-hidden="true" />
+      <AlertTitle>{ended.kind === "unknown" ? "No answer from the lab" : `${mac} was not signed in`}</AlertTitle>
+      <AlertDescription>
+        {ended.kind === "unknown"
+          ? `The lab could not be reached, so this page cannot tell whether ${mac} was signed in. lab sign-in has the answer.`
+          : ended.sentence}
+      </AlertDescription>
+      {ended.kind === "refused" && ended.signIn && (
+        <AlertDescription className="mt-2">
+          <SignInLink back={back}>Sign in again</SignInLink>
+        </AlertDescription>
+      )}
+    </Alert>
+  );
+}

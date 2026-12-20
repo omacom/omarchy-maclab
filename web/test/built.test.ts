@@ -325,6 +325,9 @@ describe("a build made to be served under /next", { timeout: minute }, () => {
   });
 });
 
+// The Lab address's pages a signed-out viewer may open.
+const labPages = ["/", "/status", "/terms", "/sign-in/mac/0123456789abcdef"];
+
 describe("the web, built and served on a Unix socket", { timeout: minute }, () => {
   let dir: string;
   let socket: string;
@@ -337,7 +340,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     socket = join(dir, "web.sock");
     server = serve("--socket", socket);
     await server.listening;
-    page = await get(socket, "/");
+    page = await get(socket, "/theme");
   }, 10 * minute);
 
   afterAll(async () => {
@@ -433,7 +436,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     expect(policyOf(page)).not.toMatch(/unsafe/);
     expect(policyOf(page)).toMatch(/(^|;)\s*default-src 'none'(;|$)/);
 
-    const again = await get(socket, "/");
+    const again = await get(socket, "/theme");
     expectEveryScriptToCarryTheNonce(again);
     expect(nonceOf(again)).not.toBe(nonceOf(page));
   });
@@ -456,9 +459,36 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
 
   test("sets no cookie for a signed-out viewer", async () => {
     const { all } = await fetched(socket, page);
-    for (const path of ["/", "/no-such-page", ...all]) {
+    for (const path of [...labPages, "/theme", "/no-such-page", ...all]) {
       const answer = await get(socket, path);
       expect(answer.headers["set-cookie"], path).toBeUndefined();
+    }
+  });
+
+  test("serves the Lab address's pages to a signed-out viewer, each with the terms in its footer", async () => {
+    for (const path of [...labPages, "/no-such-page"]) {
+      const answer = await get(socket, path);
+      expect(answer.status, path).toBe(path === "/no-such-page" ? 404 : 200);
+      expectEveryScriptToCarryTheNonce(answer);
+      const { document } = new JSDOM(answer.text).window;
+      const terms = [...document.querySelectorAll("footer a")].find((a) => a.textContent === "Terms");
+      expect(terms?.getAttribute("href"), path).toBe("/terms");
+    }
+    // A signed-out viewer is asked to sign in before any lab sign-in is shown.
+    const signIn = await get(socket, "/sign-in/mac/0123456789abcdef");
+    expect(signIn.text).toContain("Sign in with GitHub");
+    expect(signIn.text).toContain('<meta name="referrer" content="no-referrer"/>');
+  });
+
+  test("passes axe on the Lab address's pages", async () => {
+    for (const path of [...labPages, "/no-such-page"]) {
+      const { window } = new JSDOM((await get(socket, path)).text, { runScripts: "outside-only", pretendToBeVisual: true });
+      window.eval(axe.source);
+      const result = await (window as unknown as { axe: typeof axe }).axe.run(window.document, {
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] },
+      });
+      const violations = result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" | ")}`);
+      expect(violations, path).toEqual([]);
     }
   });
 

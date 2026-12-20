@@ -1,0 +1,15 @@
+{
+  "read": {
+    "status": 200,
+    "body": {
+      "mac": "m2-max",
+      "account": "ravi",
+      "expires": "2026-12-20T08:14:00Z"
+    }
+  },
+  "approve": {
+    "status": 401,
+    "body": "the session has ended, and what it sent was not done Nothing was changed.\n",
+    "refused": "session"
+  }
+}
