@@ -52,12 +52,12 @@ test("a contract changed and not written again fails the check", () => {
 });
 
 test("a parameter's type and whether it is required are the contract's", () => {
-  for (const [name, want] of [
-    ["query-type.yaml", /offset\?: number;/],
-    ["query-required.yaml", /offset: string;/],
+  for (const [path, want] of [
+    [changed("type.yaml", "        - name: offset\n          in: query\n          schema:\n            type: string\n", "        - name: offset\n          in: query\n          schema:\n            type: integer\n"), /offset\?: number;/],
+    [changed("required.yaml", "        - name: offset\n          in: query\n", "        - name: offset\n          in: query\n          required: true\n"), /offset: string;/],
   ] as const) {
-    const out = join(dir, `${name}.ts`);
-    expect(script("--contract", join(dir, name), "--out", out).status).toBe(0);
+    const out = `${path}.ts`;
+    expect(script("--contract", path, "--out", out).status).toBe(0);
     expect(readFileSync(out, "utf8")).toMatch(want);
   }
 });
