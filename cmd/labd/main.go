@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -80,6 +81,7 @@ func main() {
 	opsSocket := flag.String("ops-socket", "", `the socket the mini's own scripts tell "Agents" a line through (scripts/mini/notify): made for the account labd runs as alone, which is its whole credential. A Deploy and a Maintenance run drain jobs through it as well`)
 	opsMarks := flag.String("ops-marks", "", "the folder where the nightly backup and the Restore drill leave backup.ok and restore-drill.ok, for the alerts, the weekly digest and /status")
 	opsScripts := flag.String("ops-scripts", "", "the folder of the mini's scripts: labd runs parts every minute (the tunnel, Litestream, restarts) and pending-updates for the weekly digest. With none, labd watches only what it sees by itself")
+	stopWithin := flag.Duration("stop-within", 15*time.Second, "how long labd takes to stop on SIGTERM or SIGINT: two thirds of it for the requests under way, then what is left for its background work; whatever is still going then is dropped and named in the log. Under launchd's 20 s ExitTimeOut (deploy/org.omarchy-mac.lab.labd.plist)")
 	rebootWarning := flag.Duration("reboot-warning", 5*time.Minute, "how long before a Volunteer job's first reboot its Mac shows the Volunteer a notice, which the job then waits for; 0 shows none and waits for none")
 	flag.Parse()
 	if flag.NArg() != 0 {
@@ -197,27 +199,24 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	var ops *http.Server
 	if *opsSocket != "" {
 		ln, err := server.ListenOps(*opsSocket)
 		if err != nil {
 			log.Fatal(err)
 		}
-		ops := s.OpsServer()
+		ops = s.OpsServer()
 		go func() {
 			if err := ops.Serve(ln); err != http.ErrServerClosed {
 				log.Fatalf("the ops socket %s: %v", *opsSocket, err)
 			}
 		}()
-		go func() {
-			<-ctx.Done()
-			ops.Close()
-		}()
 	}
+	stopped := make(chan struct{})
 	go func() {
 		<-ctx.Done()
-		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		hs.Shutdown(sctx)
+		stopLabd(s, *stopWithin, hs, ops)
+		close(stopped)
 	}()
 	where := "http://" + lns[0].Addr().String()
 	if *socket != "" {
@@ -258,6 +257,42 @@ func main() {
 	if err := server.Serve(hs, lns...); err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
+	// The listeners close as the stop begins; labd exits once it is done.
+	<-stopped
+}
+
+// stopLabd stops labd as launchd asks it to (SIGTERM, SIGINT), within
+// within: it takes no new request and lets those under way end, for two
+// thirds of within at most, then cuts what is left of them; then it waits
+// for its background work (a session's end kept once its writes are done,
+// a job's report, a held request's work), which labd's stop has already
+// told to end, for the rest. What is still going then is named in the log
+// and dropped as labd exits.
+func stopLabd(s *server.Server, within time.Duration, servers ...*http.Server) {
+	began := time.Now()
+	log.Printf("stopping: requests under way may end within %s, then background work within %s in all", (within * 2 / 3).Round(time.Millisecond), within)
+	ctx, cancel := context.WithTimeout(context.Background(), within*2/3)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, hs := range servers {
+		if hs == nil {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := hs.Shutdown(ctx); err != nil {
+				log.Printf("stopping: requests still under way after %s were cut", (within * 2 / 3).Round(time.Millisecond))
+				hs.Close()
+			}
+		}()
+	}
+	wg.Wait()
+	if going := s.WaitWithin(within - time.Since(began)); len(going) > 0 {
+		log.Printf("stopping: background work still going after %s was dropped, started at %s", within, strings.Join(going, ", "))
+		return
+	}
+	log.Printf("labd stopped in %s", time.Since(began).Round(time.Millisecond))
 }
 
 // outOfBand is labd's side of the Out-of-band controller. A token file that

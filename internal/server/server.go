@@ -22,6 +22,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -334,6 +335,9 @@ type Server struct {
 	bgMu     sync.Mutex
 	bgClosed bool
 	bg       sync.WaitGroup
+	// bgGoing is where each background goroutine still going was started,
+	// for what labd says it dropped when it stops (WaitWithin).
+	bgGoing map[*bgStart]struct{}
 }
 
 func (s *Server) recordKnownGoodWait() time.Duration {
@@ -343,16 +347,35 @@ func (s *Server) recordKnownGoodWait() time.Duration {
 	return defaultRecordKnownGoodTimeout
 }
 
-func (s *Server) startBg(fn func()) bool {
+func (s *Server) startBg(fn func()) bool { return s.startBgFrom(2, fn) }
+
+// bgStart is where a background goroutine was started.
+type bgStart struct{ where string }
+
+// startBgFrom is startBg, its goroutine named by the caller skip frames up.
+func (s *Server) startBgFrom(skip int, fn func()) bool {
+	at := &bgStart{where: "?"}
+	if _, file, line, ok := runtime.Caller(skip); ok {
+		at.where = filepath.Base(file) + ":" + strconv.Itoa(line)
+	}
 	s.bgMu.Lock()
 	if s.bgClosed {
 		s.bgMu.Unlock()
 		return false
 	}
 	s.bg.Add(1)
+	if s.bgGoing == nil {
+		s.bgGoing = map[*bgStart]struct{}{}
+	}
+	s.bgGoing[at] = struct{}{}
 	s.bgMu.Unlock()
 	go func() {
-		defer s.bg.Done()
+		defer func() {
+			s.bgMu.Lock()
+			delete(s.bgGoing, at)
+			s.bgMu.Unlock()
+			s.bg.Done()
+		}()
 		fn()
 	}()
 	return true
@@ -366,7 +389,7 @@ func (s *Server) after(d time.Duration, fn func()) {
 	if s.ctx != nil {
 		done = s.ctx.Done()
 	}
-	s.startBg(func() {
+	s.startBgFrom(2, func() {
 		select {
 		case <-done:
 		case <-c:
@@ -387,6 +410,31 @@ func (s *Server) Wait() {
 		s.callers.closeLocked()
 		s.callers.mu.Unlock()
 	}
+}
+
+// WaitWithin is Wait for at most d, on s's clock. It is where the background
+// goroutines still going then were started, with how many from each, none
+// when all returned in time: labd stops without them.
+func (s *Server) WaitWithin(d time.Duration) []string {
+	done := make(chan struct{})
+	go func() { s.Wait(); close(done) }()
+	select {
+	case <-done:
+		return nil
+	case <-s.clock().After(d):
+	}
+	s.bgMu.Lock()
+	n := map[string]int{}
+	for at := range s.bgGoing {
+		n[at.where]++
+	}
+	s.bgMu.Unlock()
+	going := make([]string, 0, len(n))
+	for where, k := range n {
+		going = append(going, fmt.Sprintf("%s (%d)", where, k))
+	}
+	slices.Sort(going)
+	return going
 }
 
 func (s *Server) currentBenchSet() (*sets.Set, error) {
@@ -2776,6 +2824,11 @@ func (s *Server) hWait(w http.ResponseWriter, r *http.Request) {
 		}
 		select {
 		case <-r.Context().Done():
+			return
+		case <-s.ctx.Done():
+			// labd is stopping: the job as it stands, asked for again
+			// once labd is back, as at the end of the wait.
+			writeJSON(w, s.withReport(j))
 			return
 		case <-s.clock().After(min(500*time.Millisecond, left)):
 		}

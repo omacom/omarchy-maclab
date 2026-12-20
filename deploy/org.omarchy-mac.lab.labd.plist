@@ -15,7 +15,11 @@
      (scripts/cutover/front-door/settle): 4 only when measured at least 20%
      faster. 4 from the owner's home measurement of 2026-11-19 (Brisbane): a
      1 GiB lab upload through the Lab address took 137.2 Mbit/s with 1 part
-     and 170.5 Mbit/s with 4 at a time, 24% faster. -->
+     and 170.5 Mbit/s with 4 at a time, 24% faster. Stopped (SIGTERM), labd
+     lets the requests under way end and waits for its background work for
+     15 s at most (--stop-within, its default); launchd kills it at
+     ExitTimeOut, 20 s, which is also how long the mini's scripts wait for a
+     daemon to stop (lib.sh's stopped). -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -51,6 +55,7 @@
   <key>Umask</key><integer>63</integer>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>ExitTimeOut</key><integer>20</integer>
   <key>StandardOutPath</key><string>/var/lab/log/labd.log</string>
   <key>StandardErrorPath</key><string>/var/lab/log/labd.log</string>
 </dict>

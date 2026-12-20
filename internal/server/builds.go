@@ -392,11 +392,17 @@ func (s *Server) hBuilderPoll(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, a)
 			return
 		}
-		if s.now().After(deadline) {
+		if s.now().After(deadline) || s.stopping() {
+			// No build now: the Builder asks again, once labd is back if
+			// it is stopping.
 			w.WriteHeader(204)
 			return
 		}
-		s.builds.wait(r.Context(), deadline.Sub(s.now()))
+		ctx, cancel := context.WithCancel(r.Context())
+		stop := context.AfterFunc(s.ctx, cancel)
+		s.builds.wait(ctx, deadline.Sub(s.now()))
+		stop()
+		cancel()
 	}
 }
 

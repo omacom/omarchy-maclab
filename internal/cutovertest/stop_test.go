@@ -204,3 +204,40 @@ func TestASignOutLeftPastTheGraceIsKeptWhenLabdIsStopped(t *testing.T) {
 		t.Errorf("labd exited without keeping the end it said it would keep:\n%s", l.said())
 	}
 }
+
+// A write that does not end while labd stops is cut once two thirds of
+// --stop-within are gone; the end it held up is then kept, and labd exits
+// within --stop-within, saying it cut it.
+func TestLabdStopsWithinItsBoundCuttingAWriteThatDoesNotEnd(t *testing.T) {
+	l := newStoppedLabd(t, "--stop-within=3s")
+	const account = 7700501
+	if code, body := l.own("POST", "/api/web/sign-in", fmt.Sprintf(`{"account":%d,"handle":"petra"}`, account)); code != http.StatusOK {
+		t.Fatalf("the sign-in: %d %s", code, body)
+	}
+	time.Sleep(5 * time.Millisecond)
+	session := "a-session-of-petra"
+	write := l.slowWrite(account, session, time.Now())
+	defer write.Close()
+	time.Sleep(300 * time.Millisecond)
+	if code, body := l.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`); code != http.StatusServiceUnavailable {
+		t.Fatalf("the report, a write still under way past the grace: %d %s\n%s", code, body, l.said())
+	}
+	sent := time.Now()
+	if err := l.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-l.exited:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("labd did not exit within 30 s of SIGTERM:\n%s", l.said())
+	}
+	if took := time.Since(sent); took < 2*time.Second || took > 4*time.Second {
+		t.Errorf("labd exited %s after SIGTERM, with --stop-within=3s and a write that did not end:\n%s", took, l.said())
+	}
+	if !strings.Contains(l.said(), "requests still under way after 2s were cut") || !strings.Contains(l.said(), "labd stopped in") {
+		t.Errorf("labd did not say it cut the write, then stopped:\n%s", l.said())
+	}
+	if !endKept(t, l.data, session) {
+		t.Errorf("labd exited without keeping the end the cut write held up:\n%s", l.said())
+	}
+}
