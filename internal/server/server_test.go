@@ -549,7 +549,7 @@ func (l *lab) wait(id string, d time.Duration) *api.Job {
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {
 		j, err := l.s.store.job(id)
-		if err == nil && j.State == api.JobDone {
+		if err == nil && j.State == api.JobDone && l.s.freedOf(j) {
 			return j
 		}
 		time.Sleep(50 * time.Millisecond)

@@ -1,0 +1,50 @@
+{
+  "Mac": "",
+  "Kernel": "artifact",
+  "SHA": "",
+  "Source": "",
+  "Cmdline": "",
+  "Scripts": "",
+  "Timeout": "240",
+  "Tests": null,
+  "ScriptsGUI": false,
+  "Flash": "",
+  "Maintainer": true,
+  "Admin": true,
+  "MaySource": true,
+  "MayCrash": true,
+  "Macs": [
+    {
+      "Name": "m4-max",
+      "About": "MacBook Pro (16-inch, 2024) · M4 Max · Lab-owned",
+      "Chosen": true
+    },
+    {
+      "Name": "m3-max",
+      "About": "MacBook Pro (16-inch, Nov 2023) · M3 Max · Lab-owned",
+      "Chosen": false
+    }
+  ],
+  "NotOffered": "",
+  "Unchosen": false,
+  "GuideMac": "m4-max",
+  "Offered": [
+    {
+      "Name": "gui-smoke",
+      "About": "Hyprland answers, a monitor is up, screenshot",
+      "Checked": false
+    },
+    {
+      "Name": "gui-terminal",
+      "About": "open a terminal, type into it, screenshot",
+      "Checked": false
+    },
+    {
+      "Name": "suspend-devices",
+      "About": "suspend and resume the devices, network back",
+      "Checked": false
+    }
+  ],
+  "BuildsClosed": "M team builds are not open yet: only a Maintainer builds on the lab's Builder for now",
+  "CrashSentence": "Crash test: the Mac panics on its Known-good kernel and restarts; anyone using it loses their session"
+}
