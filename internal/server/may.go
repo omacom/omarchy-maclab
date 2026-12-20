@@ -587,8 +587,10 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 		// on a Mac still free.
 		switch l := v.liveLeaseLocked(); {
 		case a.mine && l != nil && leaseIsOf(l, who.Person):
-		case !a.mine && l == nil && who.Admin && !who.Blocked && s.openToAdminLocked(v):
-			note(a.unleased)
+		case !a.mine && l == nil && who.Admin && !who.Blocked:
+			if err := s.fenceLocked(v, who.Person, fenceExec, a.unleased); err != nil {
+				return err
+			}
 		default:
 			return errNoLease
 		}
@@ -597,7 +599,13 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 		case l != nil && leaseIsOf(l, who.Person) && l.Extended:
 			return refuse(409, "%s", extendedOnly(l, v.d.Name, fenceExec.what))
 		case l != nil && leaseIsOf(l, who.Person):
-		case !a.mine && l == nil && who.Admin && !who.Blocked && s.openToAdminLocked(v):
+		case !a.mine && l == nil && who.Admin && !who.Blocked:
+			if err := s.fenceLocked(v, who.Person, fenceExec, nil); err != nil {
+				return err
+			}
+			if err := s.mayDoLocked(who.as, v, actExec); err != nil {
+				return refuse(409, "%v", err)
+			}
 		case !a.mine && l != nil && who.Admin:
 			return refuse(409, "%s is leased by %s %s", v.d.Name, l.Who(), until(l))
 		default:
@@ -795,13 +803,6 @@ func (s *Server) watchedWithoutALease(who actor, mac string) {
 	if !seen || now.Sub(last) >= time.Hour {
 		s.withoutALease(who, mac, "is watching "+mac)
 	}
-}
-
-// openToAdminLocked is whether Admin acts on v without a Lease now as far as
-// its Volunteer has it: not while it waits for its changed terms, and on a
-// Volunteer's Mac only inside its Availability window. Caller holds v.mu.
-func (s *Server) openToAdminLocked(v *dev) bool {
-	return !v.termsWait && !(v.d.IsVolunteer() && v.openUntilLocked().IsZero())
 }
 
 // startsLocked is the rule of a job's start, the same as when it was

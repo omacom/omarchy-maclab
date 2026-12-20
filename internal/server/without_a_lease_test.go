@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -281,4 +282,91 @@ func TestAProvingResetOfAMacInNeedsHandsAsksTheLease(t *testing.T) {
 		t.Fatalf("a Maintainer's Proving reset of a Mac in Needs hands: %s %s", r.Status, body)
 	}
 	l.wantResets("no reset")
+}
+
+// Admin's exec without a Lease is asked again as it goes to the Mac: a
+// Limit its Volunteer set after it was taken holds it back, the answer says
+// why, and the Exec record has it refused.
+func TestAdminsExecIsHeldBackByALimitSetBeforeItReachesTheMac(t *testing.T) {
+	// The Mac's check-ins do not hold for a command. Once the gate is up,
+	// each waits for the command to be queued, and the Volunteer limits the
+	// Mac before labd hands it over.
+	var l *lab
+	var gate, limited atomic.Bool
+	c := labConfig{lender: veraID, wrap: func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/agent/checkin" {
+				next.ServeHTTP(w, r)
+				return
+			}
+			r.URL.RawQuery = ""
+			if gate.Load() {
+				v := l.s.dev(l.name)
+				queued := false
+				for end := time.Now().Add(5 * time.Second); !queued && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+					v.mu.Lock()
+					queued = len(v.still) > 0
+					v.mu.Unlock()
+				}
+				if queued && limited.CompareAndSwap(false, true) {
+					if err := l.s.limitMac(v, l.vera()); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}}
+	l, _ = windowEndLab(t, c)
+	l.mustVolunteer("access", "full")
+	l.waitDevice(func(d api.Device) bool { return d.AccessLevel == api.AccessFull })
+	var reached atomic.Int32
+	l.sim.OnExec = func(string) (string, bool) {
+		reached.Add(1)
+		return "", true
+	}
+	gate.Store(true)
+	time.Sleep(time.Second) // a check-in past the gate ends
+	r, body := l.execAs(l.admin(), "id")
+	gate.Store(false)
+	if !limited.Load() {
+		t.Fatalf("the Limit was not set while the command waited for the Mac: %s %s", r.Status, body)
+	}
+	if r.StatusCode != http.StatusConflict || !strings.Contains(body, "limited to Access level Qualification") || !strings.Contains(body, "was not sent") || strings.Contains(body, "Lease on") {
+		t.Fatalf("Admin's lab exec limited before it reached the Mac: %s %s", r.Status, body)
+	}
+	if n := reached.Load(); n != 0 {
+		t.Errorf("%d commands reached the Mac after its Limit", n)
+	}
+	got := execLines(t, l.s, l.name)
+	if len(got) != 1 || got[0].State != api.ExecRefused || !strings.Contains(got[0].Why, "limited to Access level Qualification") {
+		t.Fatalf("the Exec record of an exec limited before it reached the Mac: %+v", got)
+	}
+	l.wantUnleasedLines("an exec held back")
+}
+
+// A window that closes before Admin's exec without a Lease is queued says
+// so, not that a Lease ended, and the Exec record has it refused.
+func TestAdminsExecRefusedAsItIsQueuedSaysWhy(t *testing.T) {
+	l, clock, _ := windowLab(t, labConfig{})
+	w := weekly(clock.Now().Add(-time.Minute), 6*time.Hour)
+	l.addWindow(w)
+	l.mustVolunteer("access", "full")
+	l.waitDevice(func(d api.Device) bool { return d.AccessLevel == api.AccessFull })
+	v := l.s.dev(l.name)
+	l.s.execRecorded = func() {
+		v.mu.Lock()
+		v.termsWait = true
+		v.mu.Unlock()
+	}
+	r, body := l.execAs(l.admin(), "id")
+	l.s.execRecorded = nil
+	if r.StatusCode != http.StatusConflict || !strings.Contains(body, termsWaitingLine(l.name)) || strings.Contains(body, "Lease on") {
+		t.Fatalf("Admin's lab exec on a Mac that came to wait for the terms: %s %s", r.Status, body)
+	}
+	got := execLines(t, l.s, l.name)
+	if len(got) != 1 || got[0].State != api.ExecRefused || !strings.Contains(got[0].Why, termsWaitingLine(l.name)) {
+		t.Fatalf("the Exec record: %+v", got)
+	}
+	l.wantUnleasedLines("a refused exec")
 }
