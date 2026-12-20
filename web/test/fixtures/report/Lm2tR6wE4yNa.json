@@ -1,0 +1,170 @@
+{
+  "id": "Lm2tR6wE4yNa",
+  "url": "https://lab.example/reports/Lm2tR6wE4yNa",
+  "uploaded_at": "2026-12-12T16:40:00Z",
+  "build": {
+    "id": "b2c4e0",
+    "label": "b2c4e0",
+    "tool_version": "0.2.0",
+    "words": "converged 4.0.2 build b2c4e0",
+    "linux_aurora": "7.1.12.aurora2-10"
+  },
+  "by_lab": false,
+  "hidden": false,
+  "verified": true,
+  "mac_handle": "ada",
+  "mac_handle_state": "validated",
+  "report": {
+    "schema_version": 1,
+    "tool": {
+      "name": "omarchy-m-test",
+      "version": "0.2.0"
+    },
+    "catalogue_version": 19,
+    "machine": {
+      "model": "Apple MacBook Pro (14-inch, M1 Pro, 2021)",
+      "board": "j314s",
+      "soc": "t6000",
+      "chip": "M1 Pro",
+      "arch": "aarch64",
+      "kernel": "7.1.12-2-10-ARCH"
+    },
+    "system": {
+      "stack": "converged",
+      "omarchy_version": "4.0.2",
+      "distro": "archarm",
+      "boot_loader": "limine",
+      "encryption": "on",
+      "packages": [
+        {
+          "name": "linux-aurora",
+          "version": "7.1.12.aurora2-10"
+        },
+        {
+          "name": "omarchy",
+          "version": "4.0.2-1"
+        }
+      ]
+    },
+    "unattended": false,
+    "checks": [
+      {
+        "id": "system.identity",
+        "kind": "automatic",
+        "status": "pass",
+        "evidence": [
+          "model: MacBook Pro",
+          "chip: M1 Pro (t6000)"
+        ],
+        "classification": {
+          "outcome": "works",
+          "feature": "devicetree",
+          "layer": "asahi"
+        }
+      },
+      {
+        "id": "graphics.gpu",
+        "kind": "automatic",
+        "status": "pass",
+        "evidence": [
+          "PASS  gpu  apple,agx bound"
+        ],
+        "classification": {
+          "outcome": "works",
+          "feature": "gpu",
+          "layer": "asahi"
+        }
+      },
+      {
+        "id": "graphics.vrr",
+        "kind": "manual",
+        "status": "fail",
+        "evidence": [
+          "refresh rate stays at 60 Hz"
+        ],
+        "classification": {
+          "outcome": "not-in-aurora",
+          "feature": "vrr",
+          "layer": "aurora"
+        }
+      },
+      {
+        "id": "power.suspend",
+        "kind": "manual",
+        "status": "fail",
+        "answered_by_default": true,
+        "evidence": [],
+        "classification": {
+          "outcome": "fails",
+          "feature": "suspend-sleep",
+          "layer": "asahi"
+        }
+      },
+      {
+        "id": "bench.cpu",
+        "kind": "automatic",
+        "status": "pass",
+        "evidence": [],
+        "score": {
+          "value": 12104,
+          "unit": "points",
+          "tool": "geekbench",
+          "suite": "multi-core"
+        }
+      },
+      {
+        "id": "audio.speakers",
+        "kind": "manual",
+        "status": "skip",
+        "evidence": []
+      }
+    ],
+    "inventory": {
+      "nodes": [
+        {
+          "compatible": "apple,agx-t6000",
+          "status": "okay",
+          "driver": "bound",
+          "count": 1
+        },
+        {
+          "compatible": "apple,isp-t6000",
+          "status": "okay",
+          "driver": "unbound",
+          "count": 1
+        },
+        {
+          "compatible": "apple,pmgr",
+          "status": "okay",
+          "driver": "none",
+          "count": 3
+        },
+        {
+          "compatible": "apple,dart",
+          "status": "disabled",
+          "count": 2
+        }
+      ],
+      "unclaimed": [
+        {
+          "compatible": "apple,isp-t6000",
+          "count": 1,
+          "outcome": "unknown-hardware",
+          "feature": "",
+          "layer": ""
+        }
+      ],
+      "kernel_config": {
+        "reference": "linux-asahi 6.18",
+        "omitted": 0,
+        "differences": [
+          {
+            "option": "CONFIG_DRM_ASAHI",
+            "asahi": "m",
+            "kernel": "y"
+          }
+        ]
+      }
+    }
+  }
+}

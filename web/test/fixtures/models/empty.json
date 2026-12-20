@@ -1,0 +1,198 @@
+{
+  "Tested": 0,
+  "Boards": 5,
+  "TestedWords": "0 Macs",
+  "Untested": "Mac mini (M1, 2020), MacBook Pro (13-inch, M1, 2020)",
+  "Lineup": [
+    {
+      "Name": "MacBook Pro 14\" (2021)",
+      "Chip": "m1-pro-max-ultra",
+      "ChipName": "M1 Pro/Max/Ultra",
+      "Boards": "j314s",
+      "BoardNames": "j314s",
+      "Tested": true,
+      "Statuses": [
+        {
+          "Area": "gpu",
+          "State": "works",
+          "Source": "runs",
+          "Title": "1 machine, Verified",
+          "Badge": {
+            "State": "works",
+            "Label": "works"
+          },
+          "Unconfirmed": false,
+          "Note": "",
+          "Boards": null
+        },
+        {
+          "Area": "display",
+          "State": "works",
+          "Source": "runs",
+          "Title": "1 machine, Verified",
+          "Badge": {
+            "State": "works",
+            "Label": "works"
+          },
+          "Unconfirmed": false,
+          "Note": "",
+          "Boards": null
+        }
+      ],
+      "Testing": [
+        {
+          "Board": "j314s",
+          "Name": "MacBook Pro (14-inch, M1 Pro, 2021)",
+          "Href": "/models/j314s",
+          "Runs": "3 runs",
+          "Last": "2026-12-18",
+          "Tested": true,
+          "Verified": 3
+        }
+      ]
+    },
+    {
+      "Name": "MacBook Pro 16\" (2023)",
+      "Chip": "m2-pro-max-ultra",
+      "ChipName": "M2 Pro/Max/Ultra",
+      "Boards": "j416c",
+      "BoardNames": "j416c",
+      "Tested": true,
+      "Statuses": [
+        {
+          "Area": "gpu",
+          "State": "works",
+          "Source": "runs",
+          "Title": "1 machine, Verified",
+          "Badge": {
+            "State": "works",
+            "Label": "works"
+          },
+          "Unconfirmed": false,
+          "Note": "",
+          "Boards": null
+        },
+        {
+          "Area": "display",
+          "State": "partial",
+          "Source": "runs",
+          "Title": "machines disagree",
+          "Badge": {
+            "State": "partial",
+            "Label": "partial"
+          },
+          "Unconfirmed": false,
+          "Note": "",
+          "Boards": null
+        }
+      ],
+      "Testing": [
+        {
+          "Board": "j416c",
+          "Name": "MacBook Pro (16-inch, M2 Max, 2023)",
+          "Href": "/models/j416c",
+          "Runs": "3 runs",
+          "Last": "2026-12-17",
+          "Tested": true,
+          "Verified": 2
+        }
+      ]
+    },
+    {
+      "Name": "MacBook Air (2020)",
+      "Chip": "m1",
+      "ChipName": "M1",
+      "Boards": "j313",
+      "BoardNames": "j313",
+      "Tested": true,
+      "Statuses": [
+        {
+          "Area": "gpu",
+          "State": "works",
+          "Source": "runs",
+          "Title": "1 machine, unconfirmed",
+          "Badge": {
+            "State": "works",
+            "Label": "works"
+          },
+          "Unconfirmed": false,
+          "Note": "",
+          "Boards": null
+        },
+        {
+          "Area": "display",
+          "State": "works",
+          "Source": "runs",
+          "Title": "1 machine, unconfirmed",
+          "Badge": {
+            "State": "works",
+            "Label": "works"
+          },
+          "Unconfirmed": true,
+          "Note": "",
+          "Boards": null
+        }
+      ],
+      "Testing": [
+        {
+          "Board": "j313",
+          "Name": "MacBook Air (M1, 2020)",
+          "Href": "/models/j313",
+          "Runs": "1 run",
+          "Last": "2026-12-11",
+          "Tested": true,
+          "Verified": 0
+        }
+      ]
+    },
+    {
+      "Name": "Mac mini (2020)",
+      "Chip": "m1",
+      "ChipName": "M1",
+      "Boards": "j274",
+      "BoardNames": "j274",
+      "Tested": false,
+      "Statuses": [
+        {
+          "Area": "gpu",
+          "State": "missing",
+          "Source": "catalogue",
+          "Title": "linux-asahi",
+          "Badge": {
+            "State": "missing",
+            "Label": "expected"
+          },
+          "Unconfirmed": false,
+          "Note": "expected from Asahi and Aurora",
+          "Boards": null
+        },
+        {
+          "Area": "display",
+          "State": "missing",
+          "Source": "catalogue",
+          "Title": "linux-asahi",
+          "Badge": {
+            "State": "missing",
+            "Label": "expected"
+          },
+          "Unconfirmed": false,
+          "Note": "",
+          "Boards": null
+        }
+      ],
+      "Testing": [
+        {
+          "Board": "j274",
+          "Name": "Mac mini (M1, 2020)",
+          "Href": "",
+          "Runs": "",
+          "Last": "",
+          "Tested": false,
+          "Verified": 0
+        }
+      ]
+    }
+  ],
+  "Models": null,
+  "Agreement": 2
+}
