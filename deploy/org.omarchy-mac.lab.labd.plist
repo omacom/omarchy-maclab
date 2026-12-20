@@ -5,7 +5,10 @@
      here and opened only once its folder is there: scripts/mini/setup makes
      that folder when it is asked to set the mini up for the web, and no
      Deploy does. Until then labd says at its start that it serves without
-     one, and serves as before. scripts/mini/deploy installs
+     one, and serves as before. The docs pages go in the web's docs folder,
+     made by the same set-up: until then the docs hook fetches nothing. The
+     hook's secret is the file named, which only lab reads; until the owner
+     makes it, every delivery is refused. scripts/mini/deploy installs
      this file and starts it; nothing here is a secret: the Out-of-band
      controller's token is in the file named, which only lab reads. How many
      parts of an upload go at once is settle parts' to set
@@ -31,6 +34,8 @@
     <string>--data</string><string>/var/lab/data</string>
     <string>--parts-at-once</string><string>4</string>
     <string>--sign-in</string><string>/var/lab/secrets</string>
+    <string>--docs</string><string>/var/lab-web/docs</string>
+    <string>--docs-hook-secret-file</string><string>/var/lab/secrets/docs-hook-secret</string>
     <string>--oobd</string><string>http://127.0.0.1:7780</string>
     <string>--oobd-token-file</string><string>/var/lab/secrets/oobd.token</string>
     <string>--machine-id-key</string><string>/var/lab/secrets/machine-id-key</string>

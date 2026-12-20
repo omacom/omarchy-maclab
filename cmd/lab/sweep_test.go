@@ -81,6 +81,7 @@ var specTable = map[string]string{
 	"test":                      "added",
 	"lend":                      "added",
 	"autounlock":                "added",
+	"docs sync":                 "added",
 }
 
 // The table's retired rows.
@@ -101,8 +102,9 @@ var siteOnly = []string{"people", "person", "request", "requests", "invite", "in
 // and asks the lab nothing. `lend` signs a Volunteer in through their browser
 // and runs sudo lab-agent setup on the Mac itself. `autounlock` runs
 // scripts/lab-only-autounlock under sudo on the Mac itself and asks the lab
-// nothing.
-var noTool = []string{"login", "mcp", "pack", "boot-test", "bench", "controller", "sign-in", "test", "lend", "autounlock"}
+// nothing. `docs sync` is an Admin's by hand, for when the docs hook missed
+// a merge: the hook publishes the docs pages by itself.
+var noTool = []string{"login", "mcp", "pack", "boot-test", "bench", "controller", "sign-in", "test", "lend", "autounlock", "docs"}
 
 func tableCommands() (top []string, subs map[string][]string) {
 	subs = map[string][]string{}

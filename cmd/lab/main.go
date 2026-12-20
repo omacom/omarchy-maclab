@@ -160,6 +160,8 @@ const usage = `lab: run kernels and tests on the Macs of Omarchy Mac Lab
                                       A Maintainer, or the Mac's Lease holder
   lab bench mirror [--from <dir>]     every Benchmark set's pinned files, downloaded, checked against their sha256
                                       and put in the artifact store, where the Macs fetch them (Maintainers)
+  lab docs sync                       publish the docs pages of main now, as the docs hook does when a change
+                                      merges: labd fetches them from GitHub and swaps them in for the web (Admins)
   lab mcp                             MCP server on stdio, for AI agents
   lab version                         the Lab release this lab came from, and the one Omarchy Mac Lab runs
 `
@@ -175,7 +177,7 @@ var (
 		"builds", "build-log", "build-get", "exec", "run", "crashtest", "pack", "jobs", "job", "wait", "cancel",
 		"logs", "gate", "exclude", "retry", "publish", "lease", "release", "installed", "reset", "oob", "audit",
 		"upload", "agent-update", "macos", "controller", "mcp", "version", "set", "compare", "bench", "perf",
-		"sign-in", "test", "lend", "autounlock",
+		"sign-in", "test", "lend", "autounlock", "docs",
 	}
 	atHome = []string{"boot-test", "login", "pack", "mcp", "version", "test", "lend", "autounlock"}
 )
@@ -664,6 +666,9 @@ func dispatch(ctx context.Context, c *client.Client, cmd string, args []string) 
 
 	case "set":
 		return setCmd(ctx, c, args)
+
+	case "docs":
+		return docsCmd(ctx, c, args, os.Stdout)
 
 	case "compare":
 		return compareCmd(ctx, c, args)

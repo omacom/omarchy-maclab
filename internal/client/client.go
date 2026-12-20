@@ -215,6 +215,13 @@ func (c *Client) AgentUpdate(ctx context.Context, name string) (*api.AgentUpdate
 	return &out, c.do(ctx, "POST", "/api/devices/"+url.PathEscape(name)+"/agent-update", nil, &out)
 }
 
+// DocsSync has labd publish the docs pages of main now (an Admin's), and is
+// what labd said of it.
+func (c *Client) DocsSync(ctx context.Context) (string, error) {
+	var out string
+	return out, c.do(ctx, "POST", "/api/docs/sync", nil, &out)
+}
+
 // EndEnrollment ends a Mac's enrollment: labd forgets it and revokes its device secret at once.
 func (c *Client) EndEnrollment(ctx context.Context, name string) error {
 	return c.do(ctx, "POST", "/api/devices/"+url.PathEscape(name)+"/end-enrollment", nil, nil)

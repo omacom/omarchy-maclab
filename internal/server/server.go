@@ -171,6 +171,9 @@ type Config struct {
 	// Watch is what labd watches the lab's own parts with, for "Agents"
 	// and /status (see watch.go); nil watches nothing.
 	Watch *Watch
+	// Docs is where labd publishes the docs pages, and what the docs hook
+	// trusts a delivery by (docs.go).
+	Docs DocsConfig
 	// Clock is where labd reads time; nil is the wall clock.
 	Clock agent.Clock
 }
@@ -190,6 +193,10 @@ type Server struct {
 	// perfWake asks the Performance scheduler to look again now
 	// (perf_schedule.go).
 	perfWake chan struct{}
+	// docs is the docs hook's fetches, which docsLoop runs one at a time;
+	// docsSecretTold is whether labd said its secret is unfit (docs.go).
+	docs           chan docsJob
+	docsSecretTold atomic.Bool
 	// perfNoted is what the scheduler logged it measures nothing for.
 	perfNoted sync.Map
 	// addsWait is when a Mac last could not resolve a set of packages the
@@ -612,6 +619,9 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	if cfg.OfflineAfter == 0 {
 		cfg.OfflineAfter = time.Minute
 	}
+	if cfg.Docs.API == "" {
+		cfg.Docs.API = githubAPI
+	}
 	if cfg.Alias != "" {
 		if cfg.PublicURL == nil {
 			return nil, fmt.Errorf("--alias needs --public-url: the Alias only leads to the Lab address")
@@ -684,7 +694,7 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 		st.db.Close()
 		return nil, err
 	}
-	s := &Server{cfg: cfg, store: st, reports: rep, catalogue: features, installScript: installLine, installLabScript: installLabLine, installOpen: installOpen, installLabOpen: installLabOpen, log: logger, ctx: ctx, devs: map[string]*dev{}, cancels: map[string]context.CancelFunc{}, cancelWhy: map[string]string{}, callers: callers, perfWake: make(chan struct{}, 1)}
+	s := &Server{cfg: cfg, store: st, reports: rep, catalogue: features, installScript: installLine, installLabScript: installLabLine, installOpen: installOpen, installLabOpen: installLabOpen, log: logger, ctx: ctx, devs: map[string]*dev{}, cancels: map[string]context.CancelFunc{}, cancelWhy: map[string]string{}, callers: callers, perfWake: make(chan struct{}, 1), docs: make(chan docsJob, 8)}
 	s.start = s.now()
 	opened, err := st.liveAt()
 	if err != nil {
@@ -833,6 +843,7 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	s.startBg(func() { s.lines.run(ctx) })
 	s.startBg(s.summaryLoop)
 	s.startBg(s.joinCommandLoop)
+	s.startBg(s.docsLoop)
 	if cfg.Watch != nil {
 		s.startWatch()
 		if !cfg.Watch.ByHand {
@@ -1276,6 +1287,10 @@ func (s *Server) routes() []route {
 		{"GET /api/maintainers", maintainers, s.hMaintainersGone},
 		{"POST /api/maintainers", maintainers, s.hMaintainersGone},
 		{"DELETE /api/maintainers/{name}", maintainers, s.hMaintainersGone},
+		// The docs hook (docs.go): GitHub's delivery, trusted by its
+		// signature, and lab docs sync, an Admin's.
+		{"POST /api/docs/hook", anyone, s.hDocsHook},
+		{"POST /api/docs/sync", maintainers, s.hDocsSync},
 	}
 }
 
