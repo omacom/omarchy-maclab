@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -470,5 +471,43 @@ func TestReleasesAreMeasuredNewestFirstWhereTheyCanBe(t *testing.T) {
 	r, body = l.as(harnessToken, "POST", "/api/perf/rerun", api.PerfRerunRequest{Mac: l.name, Release: "7.1"})
 	if r.StatusCode != 409 || !strings.Contains(body, "not in the artifact store") {
 		t.Errorf("a rerun of a Release with a file missing: %s %s", r.Status, body)
+	}
+}
+
+// A Performance rerun let in before its asker's access ended takes no Lease
+// after it: the Lease it takes for its job asks again whether the
+// credential the rerun came with still stands.
+func TestARerunLetInBeforeEndAllAccessTakesNoLease(t *testing.T) {
+	l, _ := perfLab(t, labConfig{}, nil)
+	l.perfRelease("7.3", l.s.now(), []string{l.name})
+	l.expect(l.nthPerfJob(1), api.OutcomePass)
+	l.noMorePerf(1)
+	l.waitDevice(func(d api.Device) bool { return d.State == api.StateReady && d.Lease == nil })
+	m := l.addMaintainer("", "grace")
+	jobsBefore, _ := l.s.store.jobs(l.name, 100, false)
+	reached, release := pauseFirstOn(l.s, "lease")
+	defer release()
+	type answer struct {
+		status int
+		body   string
+	}
+	asked := make(chan answer, 1)
+	go func() {
+		r, body := l.as(m.Token, "POST", "/api/perf/rerun", api.PerfRerunRequest{Mac: l.name, Release: "7.3"})
+		asked <- answer{r.StatusCode, body}
+	}()
+	within(t, reached, "the rerun on its way to its Lease")
+	if err := l.s.store.endAllAccess(testAccount("grace")); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if a := within(t, asked, "the rerun"); a.status != http.StatusUnauthorized {
+		t.Errorf("a rerun let in before End all access: %d %s", a.status, a.body)
+	}
+	if d := l.s.dev(l.name).snapshot(); d.Lease != nil {
+		t.Errorf("a rerun took a Lease after End all access: %+v", d.Lease)
+	}
+	if jobs, _ := l.s.store.jobs(l.name, 100, false); len(jobs) != len(jobsBefore) {
+		t.Errorf("a rerun queued a job after End all access: %d jobs, were %d", len(jobs), len(jobsBefore))
 	}
 }

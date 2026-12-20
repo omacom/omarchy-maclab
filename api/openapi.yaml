@@ -9,6 +9,7 @@ x-lab-credentials:
   "Lab token": "A Lab token, and no Web pass."
   "Web pass": "A Web pass, which the lab's web makes for a signed-in person, and never a Lab token. What only a browser session reaches today is reached this way: making a Lab token, approving a request to lend, marking a person and the like. So is every route that joins this contract, but one that `lab` or MCP is to call too. It goes in the X-Lab-Web-Pass header, on the web's socket only. A pass labd does not take is answered with X-Lab-Pass-Refused: `pass` (401: that pass was not taken, and a new one may be), `session` (401: the session has ended) or `blocked` (403: the person is Blocked). A pass refused as `pass` or `session` counts as a refused credential from the browser's address: past the limit, labd answers such a pass 429 with no X-Lab-Pass-Refused until the limit lifts. A Blocked person's pass is answered 403 all the same."
   either: "A Lab token or a Web pass."
+  "the web's own pass": "The web's own pass, which names no person, for the web's own calls under /api/web/ alone: the Web pass's form with the type lab-web-own-pass+jwt, sub `web` and no sid or auth_time, in the same header, on the web's socket only. Its refusals are a Web pass's."
 tags:
   - name: fleet
     description: "The Macs: what the lab keeps of each, its Lease and what is done to it."
@@ -30,6 +31,8 @@ tags:
     description: "The lab's status."
   - name: live
     description: "What is read from a Mac as it happens: the stream, its screen and its logs."
+  - name: web
+    description: "The web's own calls, for no person: a sign-in, a session ended, and the cuts of its sessions."
 paths:
 
   # fleet
@@ -2567,6 +2570,86 @@ paths:
             type: string
         - name: unit
           in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            text/plain:
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/Refusal"
+
+  # web
+  /api/web/sign-in:
+    post:
+      tags: [web]
+      summary: "Tell labd who signed in, before the session is made: labd makes the person or updates their handle and when they were last seen. A Blocked account is refused with the Blocked sentence (403). The answer carries the person's cuts not acknowledged yet, which are applied before the session is made."
+      x-lab-viewers: ["the lab's web"]
+      x-lab-credential: "the web's own pass"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebSignIn"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebSignedIn"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/web/sessions/ended:
+    post:
+      tags: [web]
+      summary: "Tell labd that a person ended one of their sessions, before it is deleted: a Web pass that names it is refused from then on, and its streams end. The end is kept once the writes under the session let in before are done; when one is still under way after five seconds the answer is 503, the session refused meanwhile and kept as ended once that write is done."
+      x-lab-viewers: ["the lab's web"]
+      x-lab-credential: "the web's own pass"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebSessionEnded"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            text/plain:
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/web/cuts:
+    get:
+      tags: [web]
+      summary: "The cuts not acknowledged yet, the oldest first: for each, delete the account's sessions begun before at, and with erase (a forgetting) the account itself if it was made before at. Asked when the web starts and twice a minute."
+      x-lab-viewers: ["the lab's web"]
+      x-lab-credential: "the web's own pass"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebCuts"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/web/cuts/{id}:
+    delete:
+      tags: [web]
+      summary: "Acknowledge a cut once it is applied: it leaves the list. A cut acknowledged before is no error."
+      x-lab-viewers: ["the lab's web"]
+      x-lab-credential: "the web's own pass"
+      parameters:
+        - name: id
+          in: path
+          required: true
           schema:
             type: string
       responses:
@@ -9339,6 +9422,69 @@ components:
         - Label
         - Href
         - Current
+      additionalProperties: false
+    WebCut:
+      type: object
+      properties:
+        id:
+          type: integer
+        account:
+          type: integer
+        at:
+          type: string
+          format: date-time
+        erase:
+          type: boolean
+      required:
+        - id
+        - account
+        - at
+        - erase
+      additionalProperties: false
+    WebCuts:
+      type: object
+      properties:
+        cuts:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/WebCut"
+      required:
+        - cuts
+      additionalProperties: false
+    WebSessionEnded:
+      type: object
+      properties:
+        session:
+          type: string
+      required:
+        - session
+      additionalProperties: false
+    WebSignIn:
+      type: object
+      properties:
+        account:
+          type: integer
+        handle:
+          type: string
+      required:
+        - account
+        - handle
+      additionalProperties: false
+    WebSignedIn:
+      type: object
+      properties:
+        account:
+          type: integer
+        handle:
+          type: string
+        cuts:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/WebCut"
+      required:
+        - account
+        - handle
+        - cuts
       additionalProperties: false
     WhyBody:
       type: object

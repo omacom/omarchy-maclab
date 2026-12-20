@@ -86,10 +86,11 @@ var passIDs atomic.Int64
 func nextPassID() string { return "pass-" + strconv.FormatInt(passIDs.Add(1), 10) }
 
 // testPass is a good pass of account's for one request, signed with key,
-// in their session "session-of-<account>"; change makes it otherwise.
+// in their session "session-of-<account>", begun as the pass was made: after
+// the person's record; change makes it otherwise.
 func testPass(key ed25519.PrivateKey, account int64, method, target string, change ...func(*webpass.Pass)) string {
 	now := time.Now()
-	p := webpass.Pass{ID: nextPassID(), Account: account, Session: "session-of-" + strconv.FormatInt(account, 10), SessionBegan: now.Add(-time.Hour),
+	p := webpass.Pass{ID: nextPassID(), Account: account, Session: "session-of-" + strconv.FormatInt(account, 10), SessionBegan: now,
 		Method: method, Path: target, Made: now, Expires: now.Add(30 * time.Second)}
 	for _, c := range change {
 		c(&p)
@@ -350,7 +351,7 @@ func TestBothKeysWorkAndARemovedOneStops(t *testing.T) {
 	next := newKey(t)
 	signedBy := func(key ed25519.PrivateKey) int {
 		now := time.Now()
-		return pl.web("GET", "/api/devices", webpass.Mint(key, webpass.Pass{ID: nextPassID(), Account: maintainerID, Session: "s", SessionBegan: now.Add(-time.Hour), Method: "GET", Path: "/api/devices", Made: now, Expires: now.Add(30 * time.Second)}), "").status
+		return pl.web("GET", "/api/devices", webpass.Mint(key, webpass.Pass{ID: nextPassID(), Account: maintainerID, Session: "s", SessionBegan: now, Method: "GET", Path: "/api/devices", Made: now, Expires: now.Add(30 * time.Second)}), "").status
 	}
 	if got := signedBy(next); got != 401 {
 		t.Fatalf("a key not yet in the file: %d", got)
