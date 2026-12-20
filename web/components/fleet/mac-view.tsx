@@ -5,7 +5,7 @@ import type { MacActs, MacPageData, RecordShownLine } from "@/lib/fleet/types";
 import { macColour } from "@/lib/mac-colour";
 import { cn } from "@/lib/utils";
 import { LeaseControls } from "./lease";
-import { Fenced, HardReset, Journal, LiveScreen } from "./live-screen";
+import { FenceTake, Fenced, HardReset, Journal, LiveScreen } from "./live-screen";
 import { MacActions } from "./mac-actions";
 import { Marks } from "./marks";
 import { FleetState } from "./state";
@@ -211,19 +211,22 @@ export function MacView({ page, acts, tab, screen, journal }: { page: MacPageDat
       ) : null}
 
       {tab === "live" ? (
-        page.Fence ? (
-          <Fenced name={name} fence={page.Fence} />
-        ) : live ? (
-          <div className="grid gap-6 md:grid-cols-2">
-            <LiveScreen name={name} live={live} src={screen} level={2} />
-            <div className="grid content-start gap-6">
-              {journal !== undefined ? <Journal name={name} text={journal} level={2} /> : live.NotNow ? <p className="text-ink-secondary">{live.NotNow}</p> : null}
-              {live.Reset ? <HardReset name={name} sentence={live.Reset.Sentence} why={live.Reset.Why} /> : null}
+        <div className="grid gap-3">
+          {page.Fence ? (
+            <Fenced name={name} fence={page.Fence} />
+          ) : live ? (
+            <div className="grid gap-6 md:grid-cols-2">
+              <LiveScreen name={name} live={live} src={screen} level={2} />
+              <div className="grid content-start gap-6">
+                {journal !== undefined ? <Journal name={name} text={journal} level={2} /> : live.NotNow ? <p className="text-ink-secondary">{live.NotNow}</p> : null}
+                {live.Reset ? <HardReset name={name} sentence={live.Reset.Sentence} why={live.Reset.Why} /> : null}
+              </div>
             </div>
-          </div>
-        ) : (
-          <p className="text-muted-foreground">{name}&apos;s screen and journal are not shown to you.</p>
-        )
+          ) : (
+            <p className="text-muted-foreground">{name}&apos;s screen and journal are not shown to you.</p>
+          )}
+          <FenceTake name={name} fence={page.Fence} />
+        </div>
       ) : null}
 
       {tab === "records" ? (

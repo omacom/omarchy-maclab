@@ -9,7 +9,7 @@ import { Ask } from "./ask";
 
 // In place of the Mac's screen and journal for one who may watch it only
 // under their own Lease and holds none: how to take one, or why it takes
-// none now.
+// none now. Its button is FenceTake, set beside it.
 export function Fenced({ name, fence }: { name: string; fence: LiveFence }) {
   return (
     <div className="grid gap-3 rounded-md border border-rule-essential bg-panel-log p-4">
@@ -19,16 +19,29 @@ export function Fenced({ name, fence }: { name: string; fence: LiveFence }) {
           : `You need your own Lease on ${name} to watch its screen and journal.`}
       </p>
       {fence.Holder ? null : fence.CanLease ? (
-        <>
-          <p className="text-caption text-ink-secondary">
-            Take one here, or with <code className="font-mono text-id">lab lease {name}</code>.
-          </p>
-          <Ask label="Take a Lease" name={`Take a Lease on ${name}`} primary act={() => takeLease(name, 0)} undo={() => endLease(name)} />
-        </>
+        <p className="text-caption text-ink-secondary">
+          Take one below, or with <code className="font-mono text-id">lab lease {name}</code>.
+        </p>
       ) : fence.Why ? (
         <p className="text-caption text-ink-secondary">It takes no Lease now: {fence.Why}.</p>
       ) : null}
     </div>
+  );
+}
+
+// The fence's Take a Lease, kept apart from Fenced so that it outlives the
+// answer it brings: the screen takes the fence's place, and its Undo stays.
+// Set it where it stays put whatever the fence shows.
+export function FenceTake({ name, fence }: { name: string; fence: LiveFence | null | undefined }) {
+  return (
+    <Ask
+      gone={!fence || !!fence.Holder || !fence.CanLease}
+      label="Take a Lease"
+      name={`Take a Lease on ${name}`}
+      primary
+      act={() => takeLease(name, 0)}
+      undo={() => endLease(name)}
+    />
   );
 }
 

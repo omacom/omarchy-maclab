@@ -12,7 +12,7 @@ import { type LiveSource, LiveRefresh } from "@/components/live-refresh";
 import { isDone, jobState, jobWhat, later } from "@/lib/jobs/job";
 import { macColour } from "@/lib/mac-colour";
 import { cn } from "@/lib/utils";
-import { Fenced, HardReset, LiveScreen } from "./live-screen";
+import { FenceTake, Fenced, HardReset, LiveScreen } from "./live-screen";
 
 // The side panel: the job a Mac runs, or its latest, with its stages, its
 // live log and the Mac's screen, without leaving Fleet. It follows the job
@@ -70,6 +70,7 @@ export function Inspector({ inspected, close, source }: { inspected: Inspected; 
       ) : page?.Live ? (
         <LiveScreen name={name} live={page.Live} src={mac!.screen} />
       ) : null}
+      <FenceTake name={name} fence={page?.Fence} />
       <div className="grid gap-3 sm:grid-cols-2">
         {job && inspected.job ? <JobActions job={job} acts={inspected.job.acts} done={done} /> : null}
         {reset !== undefined ? <HardReset name={name} sentence={page?.Mac.menu.reset_sentence ?? ""} why={reset} /> : null}

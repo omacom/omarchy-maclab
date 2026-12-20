@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { hardReset, type JobAsked, provingReset, queueJob, takeLease, undoJob } from "@/app/(lab)/fleet/actions";
+import { endLease, hardReset, type JobAsked, provingReset, queueJob, takeLease, undoJob } from "@/app/(lab)/fleet/actions";
 import type { Done, MacActs, MacRow } from "@/lib/fleet/types";
 import { Ask } from "./ask";
 
@@ -17,13 +17,19 @@ function Labelled({ label, children }: { label: string; children: React.ReactNod
 }
 
 // Where labd refuses an act for want of the viewer's own Lease, its words
-// say the command; the button beside them takes one, where labd would give
-// one now. It offers no Undo: once the Lease is taken this button gives way
-// to the act it was refused, and the Lease panel beside it ends the Lease.
+// say the command; the button under them takes one, where labd would give
+// one now. It stays put as the act's form takes the refusal's place, so its
+// Undo outlives the answer.
 function TakeOne({ row, why }: { row: MacRow; why: string }) {
-  if (!row.can_lease || !/`lab lease /.test(why)) return null;
   return (
-    <Ask label="Take a Lease" name={`Take a Lease on ${row.name}`} act={() => takeLease(row.name, 0)} says="then come back to this." />
+    <Ask
+      gone={!why || !row.can_lease || !/`lab lease /.test(why)}
+      label="Take a Lease"
+      name={`Take a Lease on ${row.name}`}
+      act={() => takeLease(row.name, 0)}
+      undo={() => endLease(row.name)}
+      says="then come back to this."
+    />
   );
 }
 
@@ -50,16 +56,14 @@ function Act({
       </h3>
       <p className="text-caption text-ink-secondary">{about}</p>
       {why ? (
-        <div className="grid gap-2">
-          <p className="text-caption text-ink-body">
-            <span className="sr-only">Not now: </span>
-            {why}
-          </p>
-          <TakeOne row={row} why={why} />
-        </div>
+        <p className="text-caption text-ink-body">
+          <span className="sr-only">Not now: </span>
+          {why}
+        </p>
       ) : (
         children
       )}
+      <TakeOne row={row} why={why} />
     </section>
   );
 }

@@ -220,6 +220,24 @@ describe("the Lease, from the list", () => {
     expect(text(row().querySelectorAll("td")[4])).toBe("—");
   });
 
+  test.each([
+    ["the Live tab", "live", "main"],
+    ["an act it refused", "overview", "[aria-labelledby=run-title]"],
+  ])("Undo still ends a Lease taken from %s once the screen or form has taken the refusal's place", async (_, tab, where) => {
+    as("maintainer");
+    const { root, again } = await asked(() => MacPage({ params: Promise.resolve({ name: "m4-max" }), searchParams: Promise.resolve({ tab }) } as never));
+    const box = () => root.querySelector(where)!;
+    await click(enabled(box(), "Take a Lease on m4-max"));
+    await once(() => /You hold m4-max's Lease/.test(box().textContent ?? ""));
+    await again();
+    if (tab === "live") expect(root.querySelector("#screen-m4-max")).not.toBeNull();
+    else expect(enabled(box(), "Run on m4-max")).toBeDefined();
+    expect(enabled(box(), "Take a Lease on m4-max")).toBeUndefined();
+    await click(byText(box(), "button", "Undo"));
+    await once(() => /has ended/.test(box().textContent ?? ""));
+    expect(box().textContent).toContain("Your Lease on m4-max has ended.");
+  });
+
   test("a Lease taken with no length asked lasts labd's 4 hours", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {

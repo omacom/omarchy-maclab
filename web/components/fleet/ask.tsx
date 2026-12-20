@@ -34,12 +34,15 @@ type Props = {
   says?: ReactNode;
   // Asked of the form the button sits in, before it acts; "" lets it go.
   check?: () => string;
+  // gone hides the button but keeps what was said, Undo included: for a
+  // button the answer it brings takes away (a Take a Lease beside a fence).
+  gone?: boolean;
   className?: string;
 };
 
 // One action on a Mac. What labd answers is said in a polite live region,
 // with Undo where the action is safe to undo, and the page asks labd again.
-export function Ask({ label, name, sentence, go, askWhy, risky, primary, act, undo, why, says, check, className }: Props) {
+export function Ask({ label, name, sentence, go, askWhy, risky, primary, act, undo, why, says, check, gone, className }: Props) {
   const router = useRouter();
   const [asking, setAsking] = useState(false);
   // Undo keeps the undo it was given when the action was done: after the
@@ -112,7 +115,7 @@ export function Ask({ label, name, sentence, go, askWhy, risky, primary, act, un
 
   return (
     <div className={cn("grid gap-2", className)}>
-      {!asking ? (
+      {gone ? null : !asking ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Button
             ref={first}
