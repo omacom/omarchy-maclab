@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { PerfGapView } from "@/lib/performance/types";
-import { FigureBar, perfColour } from "./parts";
+import { perfColour } from "./colours";
+import { FigureBar } from "./parts";
 
 // The biggest gaps under macOS, worst first, as labd lists them; the rows
 // with no build after them.

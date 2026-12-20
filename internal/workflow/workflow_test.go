@@ -694,3 +694,54 @@ func TestWaitCompletionPreservesIdentityGateAndDefaultFailureStop(t *testing.T) 
 		}
 	}
 }
+
+// waitingBackend has labd's job wait: each wait answers the job as it
+// stands, running first, and done once labd is through with it.
+type waitingBackend struct {
+	fakeBackend
+	Seen  []int
+	Drift bool
+}
+
+func (f *waitingBackend) WaitPast(ctx context.Context, id string, seen int) (*api.Job, error) {
+	f.Seen = append(f.Seen, seen)
+	j := *f.Actual
+	j.Events = append(append([]api.JobEvent(nil), j.Events...), make([]api.JobEvent, len(f.Seen))...)
+	if len(f.Seen) == 1 {
+		j.State = api.JobTesting
+		if f.Drift {
+			j.Spec.Kernel = strings.Repeat("b", 64)
+		}
+	}
+	return &j, nil
+}
+
+// A wait phase reads its job through the backend's job wait when it has
+// one, through M1Backend too, so the next phase finds the Mac freed of the
+// job, not still being freed. Each answer is checked, one before the job
+// is done too.
+func TestAWaitPhaseReadsEachAnswerOfLabdsJobWait(t *testing.T) {
+	for _, m1 := range []bool{false, true} {
+		r := fixture(t, jobPhases()...)
+		f := &waitingBackend{}
+		r.Backend = f
+		if m1 {
+			r.Backend = &M1Backend{Backend: f}
+		}
+		if e := r.Run(context.Background(), authFor(t, r, time.Now().Add(time.Hour), "boot-test"), false); e != nil {
+			t.Fatal(m1, e)
+		}
+		if len(f.Seen) != 2 || f.Seen[0] != 0 || f.Seen[1] != 1 || f.Reads != 0 {
+			t.Fatalf("M1Backend %v: waits seeing %v events, %d reads", m1, f.Seen, f.Reads)
+		}
+		if s := readState(t, r); s.Records["wait"].State != "done" {
+			t.Fatalf("M1Backend %v: the wait phase %+v", m1, s.Records["wait"])
+		}
+	}
+
+	r := fixture(t, jobPhases()...)
+	r.Backend = &waitingBackend{Drift: true}
+	if e := r.Run(context.Background(), authFor(t, r, time.Now().Add(time.Hour), "boot-test"), false); e == nil || !strings.Contains(e.Error(), "drift") {
+		t.Fatalf("a job that drifted while it ran: %v", e)
+	}
+}

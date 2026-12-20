@@ -1,0 +1,66 @@
+<h1>What the lab is</h1>
+<p>Omarchy Mac Lab tests Omarchy on real Apple Silicon Macs and publishes what it finds. Hand it a kernel, and it boots that kernel exactly once on a real Mac, runs tests, collects the logs and puts the Mac back on its Known-good kernel. When a kernel crashes or hangs the Mac, the lab gets the Mac back itself; when it cannot, it tells a person exactly what to press.</p>
+
+<h2>The people</h2>
+<p>The lab knows each person by their GitHub account, whatever its handle is today.</p>
+<dl>
+  <dt>Volunteer</dt>
+  <dd>A person who lends their own Omarchy Mac, a Test machine, to the lab from wherever it lives. An M team volunteer belongs to the Omarchy M team; an External volunteer does not.</dd>
+  <dt>Omarchy M team</dt>
+  <dd>The people in the team's Signal group. A member sees the whole fleet, takes Leases and runs Qualification. Their runs are Verified runs.</dd>
+  <dt>Maintainer</dt>
+  <dd>A member of the Omarchy M team who administers the lab: its Macs, its jobs, its published results and its people.</dd>
+  <dt>Admin</dt>
+  <dd>A Maintainer who may also add and remove Maintainers. Admins are named in labd's configuration, on no screen.</dd>
+</dl>
+
+<h2>The Macs</h2>
+<dl>
+  <dt>Lab-owned Mac</dt>
+  <dd>A Mac the Maintainers keep for the lab, with no Volunteer. Cabled to the lab server, or to a Mac lab controller, it can be Hard reset from there.</dd>
+  <dt>Volunteer's Mac</dt>
+  <dd>A Test machine its Volunteer lends: a Mac with nothing on it, in Omarchy or in macOS, that they cannot afford to lose or to have read. The lab uses it only inside its Availability window and never Hard resets it.</dd>
+</dl>
+
+<h2>Who may do what</h2>
+<table>
+  <thead>
+    <tr><th scope="col"></th><th scope="col">External volunteer</th><th scope="col">M team member</th><th scope="col">Maintainer</th><th scope="col">Admin</th></tr>
+  </thead>
+  <tbody>
+    <tr><th scope="row">Lends own Macs</th><td>up to 5, once approved</td><td>up to 5</td><td>no cap</td><td>no cap</td></tr>
+    <tr><th scope="row">Sees</th><td>own Macs only</td><td>the whole fleet</td><td>the whole fleet</td><td>the whole fleet</td></tr>
+    <tr><th scope="row">Takes a Lease and uses the Mac</th><td>no</td><td>yes</td><td>yes</td><td>yes</td></tr>
+    <tr><th scope="row">Runs Qualification and records its first verdict</th><td>no</td><td>yes</td><td>yes</td><td>yes</td></tr>
+    <tr><th scope="row">Baselines, Promotion, changing or revoking a verdict, enrolling and removing Macs, builders, Hide and Show, People</th><td>no</td><td>no</td><td>yes</td><td>yes</td></tr>
+    <tr><th scope="row">Adds and removes Maintainers</th><td>no</td><td>no</td><td>no</td><td>yes</td></tr>
+  </tbody>
+</table>
+<p>An M team member may also ask the Builder for a build for a Mac they hold a Lease on, when the lab allows it.</p>
+<p>A person signed in with no role sees the public site and may send a Request to lend. The spec's section 3, <a href="https://github.com/omacom/omarchy-maclab/blob/main/docs/spec/spec.md">People and access</a>, has the whole table.</p>
+
+<h2>The pieces</h2>
+<table>
+  <thead>
+    <tr><th scope="col">Program</th><th scope="col">Runs on</th><th scope="col">What it does</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>labd</code></td><td>the lab server, a Mac mini</td><td>the controller: Macs, Leases, the job queue, the recovery ladder, Notices, and the store of artifacts and logs</td></tr>
+    <tr><td><code>lab-agent</code></td><td>each enrolled Mac, under Omarchy</td><td>checks in, stages kernels beside the Known-good one, arms the one-shot boot, runs tests and sends back the logs</td></tr>
+    <tr><td><code>oobd</code></td><td>the lab server</td><td>the Out-of-band controller: a Hard reset for a Lab-owned Mac cabled to one of the server's three rear USB-C ports (a Mac lab controller does the same for the Macs cabled to it)</td></tr>
+    <tr><td><code>lab-builder</code></td><td>the lab server</td><td>the Builder: turns source into a kernel or a package, one build at a time</td></tr>
+    <tr><td><code>lab</code></td><td>your own computer, or the Mac</td><td>the command for people and, through <code>lab mcp</code>, for their agents; on a Mac it also runs <code>lab test</code> and <code>lab lend</code></td></tr>
+  </tbody>
+</table>
+
+<h2>Where the lab answers</h2>
+<p>Everything crosses one address, <a href="https://lab.omarchy-mac.org">https://lab.omarchy-mac.org</a>, the Lab address: the public results, the site, <code>lab</code>, the Macs' agents, uploads and downloads. It reaches the lab server through one tunnel; no port is open at the house and nothing needs Tailscale. <a href="https://lab.omarchy-mac.org/status">/status</a> says how the lab is, to anyone.</p>
+<p>When the lab cannot be reached from the internet it is Dark: <code>lab</code> and <code>lab test</code> say "Omarchy Mac Lab cannot be reached right now." and no Hard reset is possible until it returns.</p>
+<p>These pages are read at the Docs address, <code>docs.omarchy-mac.org</code>, where nothing is signed in, enrolled or uploaded. It opens once the lab's new web runs beside labd (<a href="https://github.com/omacom/omarchy-maclab/blob/main/docs/plans/lab-web.md">the plan</a>, steps 2.2 and 2.3); until then the pages are read in the repository and previewed locally, as <a href="../reference/writing-docs.html">Writing a docs page</a> says.</p>
+
+<h2>Where to go next</h2>
+<ul>
+  <li>Volunteers: <a href="lend-a-mac.html">Lend a Mac</a>.</li>
+  <li>The Omarchy M team and Maintainers: <a href="the-lab-command.html">The lab command</a>, then <a href="leases.html">Leases and the Lease rule</a>.</li>
+  <li>Anyone with an Omarchy Mac: <a href="lab-test.html">Test a Mac with lab test</a>.</li>
+</ul>

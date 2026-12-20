@@ -1604,6 +1604,10 @@ func (s *Server) hRevokeEnrollTokens(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"name": name, "revoked": n})
 }
 
+// afterLendActivated, when set, runs once a lend's Join command is activated
+// and before its Mac is signed in; tests change the sign-in and cut there.
+var afterLendActivated func()
+
 // hVolunteerGone answers the two routes of the retired ./volunteer.
 func (s *Server) hVolunteerGone(w http.ResponseWriter, r *http.Request) {
 	httpErr(w, http.StatusGone, "./volunteer is retired: sign in at %s and open Lend a Mac", s.publicBase(r))
@@ -1796,11 +1800,16 @@ func (s *Server) hEnroll(w http.ResponseWriter, r *http.Request) {
 	var macHandle *reports.MacHandle
 	var replacedHandle string
 	if grant != nil {
+		if afterLendActivated != nil {
+			afterLendActivated()
+		}
 		var serr error
 		macHandle, replacedHandle, serr = s.commitLendSignIn(d.ID, deviceKey, grant, machineID)
 		if serr != nil {
-			if rbErr := s.store.rollbackActivation(tokHash, keyHash, d.ID); rbErr != nil {
+			if spent, rbErr := s.store.rollbackActivation(tokHash, keyHash, d.ID); rbErr != nil {
 				s.log.Printf("enrolling %s: rollback activation after sign-in error (%v): %v", d.Name, serr, rbErr)
+			} else if spent {
+				s.lendTokensGone([]string{tokHash})
 			}
 			s.refusedEnrollment(w, d.Name, serr)
 			return
@@ -1958,7 +1967,12 @@ func (s *Server) hCheckin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := agentDev(r)
-	v.heartbeat(ci)
+	if !v.heartbeat(ci) {
+		// Its enrollment is ending: the agent keeps what it sent and tries
+		// again, so nothing is lost if the ending fails.
+		httpErr(w, http.StatusServiceUnavailable, "this Mac's enrollment is ending; try again")
+		return
+	}
 	// Long poll: hold the check-in until there is a command for this boot.
 	hold, _ := strconv.Atoi(r.URL.Query().Get("wait_ms"))
 	wait := min(time.Duration(hold)*time.Millisecond, s.cfg.Interval)
@@ -2851,7 +2865,9 @@ func (s *Server) hJob(w http.ResponseWriter, r *http.Request) {
 // hWait holds until the job is done, the job has more events than the
 // caller says it has seen (?events=), or the time asked for passes (?timeout=,
 // in seconds): 50 s at most, so the caller asks again. A waiter that is cut
-// leaves its job as it is.
+// leaves its job as it is. A done job is answered once labd is through
+// with it, as the caller then leases or reads the Mac: the job is done
+// before the step that takes the Mac out of Busy or Recovering.
 func (s *Server) hWait(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	deadline := s.now().Add(waitFor(r, "timeout", maxWait))
@@ -2869,7 +2885,7 @@ func (s *Server) hWait(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		left := deadline.Sub(s.now())
-		if j.State == api.JobDone || (seen >= 0 && len(j.Events) > seen) || left <= 0 {
+		if done := j.State == api.JobDone; done && s.freedOf(j) || !done && seen >= 0 && len(j.Events) > seen || left <= 0 {
 			writeJSON(w, s.withReport(j))
 			return
 		}
@@ -2884,6 +2900,16 @@ func (s *Server) hWait(w http.ResponseWriter, r *http.Request) {
 		case <-s.clock().After(min(500*time.Millisecond, left)):
 		}
 	}
+}
+
+// freedOf is whether labd is through with done job j: its run, the step
+// that frees its Mac included, has ended. The device loop holds a job's
+// cancel from before it runs until then.
+func (s *Server) freedOf(j *api.Job) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, running := s.cancels[j.ID]
+	return !running
 }
 
 // publishedReport is where a job's report was published.

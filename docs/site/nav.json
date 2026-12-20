@@ -1,0 +1,61 @@
+{
+  "sections": [
+    {
+      "folder": "start",
+      "title": "Use the lab",
+      "icon": "laptop",
+      "pages": [
+        { "page": "what-the-lab-is", "title": "What the lab is" },
+        { "page": "lend-a-mac", "title": "Lend a Mac" },
+        { "page": "your-lent-mac", "title": "Your lent Mac" },
+        { "page": "lab-test", "title": "Test a Mac with lab test" },
+        { "page": "the-lab-command", "title": "The lab command" },
+        { "page": "leases", "title": "Leases and the Lease rule" }
+      ]
+    },
+    {
+      "folder": "kernels",
+      "title": "Kernels",
+      "icon": "layers",
+      "pages": [
+        { "page": "boot-a-kernel-once", "title": "Boot a kernel once" },
+        { "page": "where-a-kernel-comes-from", "title": "Where a kernel comes from" },
+        { "page": "lab-boots-come-back", "title": "Lab boots come back by themselves" },
+        { "page": "the-builder", "title": "The Builder" },
+        { "page": "release-gate", "title": "The release gate" }
+      ]
+    },
+    {
+      "folder": "releases",
+      "title": "Releases",
+      "icon": "package",
+      "pages": [
+        { "page": "qualification", "title": "Qualification and Promotion" },
+        { "page": "published-reports", "title": "Published reports" },
+        { "page": "deploy", "title": "Deploy and the Maintenance run" }
+      ]
+    },
+    {
+      "folder": "hardware",
+      "title": "Hardware",
+      "icon": "cpu",
+      "pages": [
+        { "page": "power-ladder", "title": "The power ladder" },
+        { "page": "new-install", "title": "After a fresh install" },
+        { "page": "hardware-validation", "title": "Hardware validation" },
+        { "page": "encrypted-macs", "title": "Encrypted Macs" }
+      ]
+    },
+    {
+      "folder": "reference",
+      "title": "Reference",
+      "icon": "book",
+      "pages": [
+        { "page": "glossary", "title": "Glossary" },
+        { "page": "agents", "title": "AI agents and MCP" },
+        { "page": "contributing", "title": "Contributing" },
+        { "page": "writing-docs", "title": "Writing a docs page" }
+      ]
+    }
+  ]
+}

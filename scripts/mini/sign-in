@@ -1,7 +1,7 @@
 #!/bin/bash
 # Give the lab its sign-in: the OAuth app and the Admins.
 #
-#   sudo scripts/mini/sign-in [--dry-run]
+#   sudo scripts/mini/sign-in [--dry-run] [--web]
 #
 # Asks for the OAuth app's client id and client secret and for the GitHub
 # account id of each Admin, and writes them where labd reads them
@@ -10,18 +10,27 @@
 # argument of a command, is not printed and reaches no log. An empty answer
 # keeps what is there. A running labd is then restarted to read them.
 #
+# On a mini set up for the lab's web (setup --web) the client id and secret
+# are then copied to the web, in /var/lab-web/secrets under the same names,
+# its account's alone: read as the lab account, written as the web's, and
+# never shown. A running job of the web is restarted when its copy changed.
+#
 #   --dry-run  say what would be asked and written, and change nothing
+#   --web      ask nothing and leave labd alone: only copy labd's client id
+#              and secret, as they are, to the web
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/mini/lib.sh
 . "$here/lib.sh"
 
-usage() { sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
+only_web=0
 while (( $# )); do
   case "$1" in
     --dry-run) DRY=1 ;;
+    --web) only_web=1 ;;
     *) usage ;;
   esac
   shift
@@ -32,10 +41,77 @@ dir="$LAB_HOME/secrets"
 no_planted_link
 [[ -d $dir ]] || fail "no $dir: run scripts/mini/setup first"
 
+ID_SHAPE='^[A-Za-z0-9._-]{8,80}$'
+SECRET_SHAPE='^[A-Za-z0-9_-]{20,200}$'
+
+have() { [[ -s $dir/$1 ]]; }
+
+# web_copy: labd's client id and secret, copied to the web on a mini set up
+# for it. Each value is read as the lab account and checked for its shape
+# before it is written as the web's account; a value is never an argument.
+web_copy() {
+  local why name value had shaped changed=0 label
+  if web_never; then
+    (( ! only_web )) || fail "the mini is not set up for the web: sudo $here/setup --web sets it up. Nothing was changed"
+    return 0
+  fi
+  why="$(web_unready)"
+  [[ -z $why ]] || fail "the mini was set up for the web, and $why: its copy of the GitHub values was not written. sudo $here/setup --web puts it back"
+  for name in $WEB_GITHUB; do
+    have "$name" || fail "labd has no $name yet: run sudo $here/sign-in first. Nothing was copied to the web"
+  done
+  if (( DRY )); then
+    say "would copy $dir/github-client-id and github-client-secret to $WEB_SECRETS, for $WEB_OWNER alone"
+    return 0
+  fi
+  for name in $WEB_GITHUB; do
+    # Read whole, as the file is (a final newline or none), so that the
+    # copy is the same bytes as labd's.
+    value="$(as_lab /bin/cat "$dir/$name" && printf x)" || fail "$LAB_OWNER could not read $dir/$name"
+    value="${value%x}"
+    # Its shape is judged as labd reads it: space around it is no matter.
+    shaped="${value#"${value%%[![:space:]]*}"}" shaped="${shaped%"${shaped##*[![:space:]]}"}"
+    if [[ $name == github-client-id ]]; then
+      [[ $shaped =~ $ID_SHAPE ]] || fail "$dir/$name holds no client id: run sudo $here/sign-in to give it one. Nothing more was copied"
+    else
+      [[ $shaped =~ $SECRET_SHAPE ]] || fail "$dir/$name holds no client secret: run sudo $here/sign-in to give it one. Nothing more was copied"
+    fi
+    had="$(web_read "$WEB_SECRETS/$name" 2>/dev/null && printf x || true)"
+    if [[ $had == "${value}x" ]] && web_secret_ok "$WEB_SECRETS/$name"; then
+      say "the web's $WEB_SECRETS/$name is labd's already"
+    else
+      printf '%s' "$value" | web_file "$WEB_SECRETS/$name"
+      say "copied $dir/$name to $WEB_SECRETS/$name"
+      changed=1
+    fi
+  done
+  value="" had="" shaped=""
+  (( changed )) || return 0
+  # Each running job is restarted, and any that was not is named at the
+  # end with the command that restarts it: a run again finds nothing to
+  # copy and restarts nothing.
+  for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
+    if loaded "$label"; then
+      change "restart $label to read them" restart_web "$label"
+    fi
+  done
+  [[ -z $unrestarted ]] || fail "not restarted, so running with the copy each read before:$unrestarted. sudo launchctl kickstart -k system/LABEL restarts each"
+}
+
+# restart_web LABEL: that job of the web, started again to read its copy.
+unrestarted=""
+restart_web() { launchctl kickstart -k "system/$1" || unrestarted+=" $1"; }
+
+if (( only_web )); then
+  web_copy
+  exit 0
+fi
+
 if (( DRY )); then
   say "would ask for the OAuth app's client id, its client secret and the Admins' GitHub account ids"
   say "would write $dir/github-client-id, $dir/github-client-secret and $dir/admins for $LAB_OWNER alone"
   say "would restart labd if it is running"
+  web_never || say "would copy the client id and secret to $WEB_SECRETS, for $WEB_OWNER alone"
   exit 0
 fi
 
@@ -54,8 +130,6 @@ ask() {
 # put NAME VALUE: the file NAME in the secrets folder, for the lab account alone.
 put() { printf '%s\n' "$2" | lab_file "$dir/$1"; }
 
-have() { [[ -s $dir/$1 ]]; }
-
 ask "The OAuth app's client id (github.com, Settings, Developer settings, OAuth Apps)"
 id="$answer"
 ask "Its client secret (not shown as you type)" hidden
@@ -64,12 +138,12 @@ ask "The Admins' GitHub account ids, separated by spaces (yours: gh api user --j
 admins="$answer"
 
 if [[ -n $id ]]; then
-  [[ $id =~ ^[A-Za-z0-9._-]{8,80}$ ]] || fail "that is not a client id: letters, digits, dots and dashes. Nothing was changed"
+  [[ $id =~ $ID_SHAPE ]] || fail "that is not a client id: letters, digits, dots and dashes. Nothing was changed"
 else
   have github-client-id || fail "no client id yet, and none given. Nothing was changed"
 fi
 if [[ -n $secret ]]; then
-  [[ $secret =~ ^[A-Za-z0-9_-]{20,200}$ ]] || fail "that is not a client secret: 20 or more letters and digits. Nothing was changed"
+  [[ $secret =~ $SECRET_SHAPE ]] || fail "that is not a client secret: 20 or more letters and digits. Nothing was changed"
 else
   have github-client-secret || fail "no client secret yet, and none given. Nothing was changed"
 fi
@@ -95,9 +169,12 @@ if [[ -n $lines ]]; then
   put admins "${lines%$'\n'}"
   say "wrote $dir/admins"
 fi
+secret=""
 
 if launchctl print "system/$LABD_LABEL" >/dev/null 2>&1; then
   change "restart labd to read them" launchctl kickstart -k "system/$LABD_LABEL"
 else
   say "labd is not running: the next Deploy starts it with these"
 fi
+
+web_copy
