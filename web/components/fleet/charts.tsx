@@ -1,27 +1,15 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts";
 import { ViewToggle } from "@/components/performance/view-toggle";
-import { ChartContainer } from "@/components/ui/chart";
+import { BrowserChart } from "@/components/browser-chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { clockOf, dayOf, dayTicks, latencySeries, type Span, spans, spread, stamp, stateWords } from "@/lib/fleet/charts";
 import type { BootLatency, FleetTimeline } from "@/lib/fleet/types";
 import { macColour } from "@/lib/mac-colour";
 import { dashes } from "@/lib/performance/shape";
 import { cn } from "@/lib/utils";
-
-// drawn is false while the server renders and the page hydrates, then true.
-// Recharts sizes its chart with style attributes, which the production
-// policy refuses in the served page (lib/csp.ts); drawn in the browser, its
-// styles are set through the DOM, which the policy lets through.
-const never = () => () => {};
-const useDrawn = () =>
-  useSyncExternalStore(
-    never,
-    () => true,
-    () => false,
-  );
 
 type Point = { payload?: { t: number; s: number; job: string }; name?: unknown };
 
@@ -45,7 +33,6 @@ function Tip({ active, payload }: { active?: boolean; payload?: Point[] }) {
 export function LatencyChart({ latency }: { latency: BootLatency }) {
   const [table, setTable] = useState(false);
   const [only, setOnly] = useState<string | null>(null);
-  const drawn = useDrawn();
   const series = latencySeries(latency);
   const from = Date.parse(latency.from);
   const to = Date.parse(latency.to);
@@ -108,11 +95,9 @@ export function LatencyChart({ latency }: { latency: BootLatency }) {
             )}
           </TableBody>
         </Table>
-      ) : !drawn ? (
-        <div className="h-64 w-full" role="figure" aria-label={`${title}, as a chart; its table has every boot`} />
       ) : (
         <>
-          <ChartContainer config={{}} className="aspect-auto h-64 w-full" role="figure" aria-label={`${title}, as a chart; its table has every boot`}>
+          <BrowserChart config={{}} className="aspect-auto h-64 w-full" role="figure" aria-label={`${title}, as a chart; its table has every boot`}>
             <LineChart margin={{ top: 8, right: 72, bottom: 0, left: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--rule-grid)" />
               <XAxis
@@ -170,7 +155,7 @@ export function LatencyChart({ latency }: { latency: BootLatency }) {
                 );
               })}
             </LineChart>
-          </ChartContainer>
+          </BrowserChart>
           <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label={`${title}: Macs`}>
             {series.map((s, at) => (
               <li key={s.name}>
