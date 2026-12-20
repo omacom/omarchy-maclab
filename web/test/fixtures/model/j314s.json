@@ -1,0 +1,659 @@
+{
+  "Name": "MacBook Pro (14-inch, M1 Pro, 2021)",
+  "Chip": "M1 Pro",
+  "Generation": "M1",
+  "SoC": "t6000",
+  "Board": "j314s",
+  "Configurations": [
+    {
+      "N": 1,
+      "Label": "converged 4.0.2"
+    },
+    {
+      "N": 2,
+      "Label": "converged 4.0.1"
+    }
+  ],
+  "Features": [
+    {
+      "ID": "gpu",
+      "Name": "GPU",
+      "Layer": "asahi",
+      "Href": "/features/gpu",
+      "Expected": [
+        {
+          "Class": "expected expected-yes",
+          "Words": "linux-asahi"
+        },
+        {
+          "Class": "expected expected-yes",
+          "Words": "supported 7.1.12"
+        },
+        {
+          "Class": "expected",
+          "Words": "–"
+        }
+      ],
+      "Cells": [
+        {
+          "Class": "cell cell-works cell-tester",
+          "Title": "1 works · verified · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+          "Feature": "gpu",
+          "State": "works",
+          "Verified": "tester",
+          "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+          "TestedAt": "2026-12-18T09:12:00Z",
+          "Link": "/reports/q4Xh2LmA9pRt",
+          "Glyph": "✓",
+          "Tip": {
+            "State": "works",
+            "Swatch": "cell-works cell-tester",
+            "Glyph": "✓",
+            "Meaning": "Works",
+            "Confidence": "Solid: Verified runs from 1 machine.",
+            "Heading": "GPU",
+            "Lines": [
+              "MacBook Pro (14-inch, M1 Pro, 2021) · converged 4.0.2",
+              "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+              "Macs: @ada (validated)"
+            ]
+          }
+        },
+        {
+          "Class": "cell cell-works cell-tester",
+          "Title": "1 works · verified · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+          "Feature": "gpu",
+          "State": "works",
+          "Verified": "tester",
+          "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+          "TestedAt": "2026-12-18T09:12:00Z",
+          "Link": "/reports/q4Xh2LmA9pRt",
+          "Glyph": "✓",
+          "Tip": {
+            "State": "works",
+            "Swatch": "cell-works cell-tester",
+            "Glyph": "✓",
+            "Meaning": "Works",
+            "Confidence": "Solid: Verified runs from 1 machine.",
+            "Heading": "GPU",
+            "Lines": [
+              "MacBook Pro (14-inch, M1 Pro, 2021) · converged 4.0.1",
+              "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+              "Macs: @ada (validated)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "ID": "dcp",
+      "Name": "Display coprocessor (DCP)",
+      "Layer": "asahi",
+      "Href": "/features/dcp",
+      "Expected": [
+        {
+          "Class": "expected expected-yes",
+          "Words": "linux-asahi"
+        },
+        {
+          "Class": "expected expected-yes",
+          "Words": "supported 7.1.12"
+        },
+        {
+          "Class": "expected",
+          "Words": "–"
+        }
+      ],
+      "Cells": [
+        {
+          "Class": "cell cell-works cell-tester",
+          "Title": "1 works · verified · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+          "Feature": "dcp",
+          "State": "works",
+          "Verified": "tester",
+          "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+          "TestedAt": "2026-12-18T09:12:00Z",
+          "Link": "/reports/q4Xh2LmA9pRt",
+          "Glyph": "✓",
+          "Tip": {
+            "State": "works",
+            "Swatch": "cell-works cell-tester",
+            "Glyph": "✓",
+            "Meaning": "Works",
+            "Confidence": "Solid: Verified runs from 1 machine.",
+            "Heading": "Display coprocessor (DCP)",
+            "Lines": [
+              "MacBook Pro (14-inch, M1 Pro, 2021) · converged 4.0.2",
+              "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+              "Macs: @ada (validated)"
+            ]
+          }
+        },
+        {
+          "Class": "cell cell-works cell-tester",
+          "Title": "1 works · verified · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+          "Feature": "dcp",
+          "State": "works",
+          "Verified": "tester",
+          "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+          "TestedAt": "2026-12-18T09:12:00Z",
+          "Link": "/reports/q4Xh2LmA9pRt",
+          "Glyph": "✓",
+          "Tip": {
+            "State": "works",
+            "Swatch": "cell-works cell-tester",
+            "Glyph": "✓",
+            "Meaning": "Works",
+            "Confidence": "Solid: Verified runs from 1 machine.",
+            "Heading": "Display coprocessor (DCP)",
+            "Lines": [
+              "MacBook Pro (14-inch, M1 Pro, 2021) · converged 4.0.1",
+              "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+              "Macs: @ada (validated)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "ID": "suspend-sleep",
+      "Name": "Suspend and sleep",
+      "Layer": "asahi",
+      "Href": "/features/suspend-sleep",
+      "Expected": [
+        {
+          "Class": "expected expected-yes",
+          "Words": "linux-asahi"
+        },
+        {
+          "Class": "expected expected-yes",
+          "Words": "supported 7.1.12"
+        },
+        {
+          "Class": "expected",
+          "Words": "–"
+        }
+      ],
+      "Cells": [
+        {
+          "Class": "cell cell-partial cell-tester",
+          "Title": "1 partial · verified · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+          "Feature": "suspend-sleep",
+          "State": "partial",
+          "Verified": "tester",
+          "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+          "TestedAt": "2026-12-18T09:12:00Z",
+          "Link": "/reports/q4Xh2LmA9pRt",
+          "Glyph": "~",
+          "Tip": {
+            "State": "partial",
+            "Swatch": "cell-partial cell-tester",
+            "Glyph": "~",
+            "Meaning": "Partly works: some checks pass and others don't, or machines disagree",
+            "Confidence": "Solid: Verified runs from 1 machine.",
+            "Heading": "Suspend and sleep",
+            "Lines": [
+              "MacBook Pro (14-inch, M1 Pro, 2021) · converged 4.0.2",
+              "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+              "Macs: @ada (validated)"
+            ]
+          }
+        },
+        {
+          "Class": "cell cell-partial cell-tester",
+          "Title": "1 partial · verified · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+          "Feature": "suspend-sleep",
+          "State": "partial",
+          "Verified": "tester",
+          "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+          "TestedAt": "2026-12-18T09:12:00Z",
+          "Link": "/reports/q4Xh2LmA9pRt",
+          "Glyph": "~",
+          "Tip": {
+            "State": "partial",
+            "Swatch": "cell-partial cell-tester",
+            "Glyph": "~",
+            "Meaning": "Partly works: some checks pass and others don't, or machines disagree",
+            "Confidence": "Solid: Verified runs from 1 machine.",
+            "Heading": "Suspend and sleep",
+            "Lines": [
+              "MacBook Pro (14-inch, M1 Pro, 2021) · converged 4.0.1",
+              "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+              "Macs: @ada (validated)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "ID": "usb4-displays",
+      "Name": "External displays over USB-C (DP alt mode and USB4)",
+      "Layer": "aurora",
+      "Href": "/features/usb4-displays",
+      "Expected": [
+        {
+          "Class": "expected expected-yes",
+          "Words": "–"
+        },
+        {
+          "Class": "expected expected-yes",
+          "Words": "supported 7.1.12"
+        },
+        {
+          "Class": "expected",
+          "Words": "–"
+        }
+      ],
+      "Cells": [
+        {
+          "Class": "cell cell-works cell-tester",
+          "Title": "1 works · verified · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+          "Feature": "usb4-displays",
+          "State": "works",
+          "Verified": "tester",
+          "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+          "TestedAt": "2026-12-18T09:12:00Z",
+          "Link": "/reports/q4Xh2LmA9pRt",
+          "Glyph": "✓",
+          "Tip": {
+            "State": "works",
+            "Swatch": "cell-works cell-tester",
+            "Glyph": "✓",
+            "Meaning": "Works",
+            "Confidence": "Solid: Verified runs from 1 machine.",
+            "Heading": "External displays over USB-C (DP alt mode and USB4)",
+            "Lines": [
+              "MacBook Pro (14-inch, M1 Pro, 2021) · converged 4.0.2",
+              "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+              "Macs: @ada (validated)"
+            ]
+          }
+        },
+        {
+          "Class": "cell cell-works cell-tester",
+          "Title": "1 works · verified · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+          "Feature": "usb4-displays",
+          "State": "works",
+          "Verified": "tester",
+          "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+          "TestedAt": "2026-12-18T09:12:00Z",
+          "Link": "/reports/q4Xh2LmA9pRt",
+          "Glyph": "✓",
+          "Tip": {
+            "State": "works",
+            "Swatch": "cell-works cell-tester",
+            "Glyph": "✓",
+            "Meaning": "Works",
+            "Confidence": "Solid: Verified runs from 1 machine.",
+            "Heading": "External displays over USB-C (DP alt mode and USB4)",
+            "Lines": [
+              "MacBook Pro (14-inch, M1 Pro, 2021) · converged 4.0.1",
+              "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+              "Macs: @ada (validated)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "ID": "vrr",
+      "Name": "Variable refresh rate (ProMotion)",
+      "Layer": "aurora",
+      "Href": "/features/vrr",
+      "Expected": [
+        {
+          "Class": "expected expected-yes",
+          "Words": "–"
+        },
+        {
+          "Class": "expected expected-yes",
+          "Words": "supported 7.1.12"
+        },
+        {
+          "Class": "expected",
+          "Words": "–"
+        }
+      ],
+      "Cells": [
+        {
+          "Class": "cell cell-missing cell-tester",
+          "Title": "1 expected missing · verified · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+          "Feature": "vrr",
+          "State": "missing",
+          "Verified": "tester",
+          "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+          "TestedAt": "2026-12-18T09:12:00Z",
+          "Link": "/reports/q4Xh2LmA9pRt",
+          "Glyph": "·",
+          "Tip": {
+            "State": "missing",
+            "Swatch": "cell-missing cell-tester",
+            "Glyph": "·",
+            "Meaning": "Expected missing: not supported yet by Aurora, Asahi or Omarchy",
+            "Confidence": "Solid: Verified runs from 1 machine.",
+            "Heading": "Variable refresh rate (ProMotion)",
+            "Lines": [
+              "MacBook Pro (14-inch, M1 Pro, 2021) · converged 4.0.2",
+              "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+              "Macs: @ada (validated)"
+            ]
+          }
+        },
+        {
+          "Class": "cell cell-missing cell-tester",
+          "Title": "1 expected missing · verified · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+          "Feature": "vrr",
+          "State": "missing",
+          "Verified": "tester",
+          "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+          "TestedAt": "2026-12-18T09:12:00Z",
+          "Link": "/reports/q4Xh2LmA9pRt",
+          "Glyph": "·",
+          "Tip": {
+            "State": "missing",
+            "Swatch": "cell-missing cell-tester",
+            "Glyph": "·",
+            "Meaning": "Expected missing: not supported yet by Aurora, Asahi or Omarchy",
+            "Confidence": "Solid: Verified runs from 1 machine.",
+            "Heading": "Variable refresh rate (ProMotion)",
+            "Lines": [
+              "MacBook Pro (14-inch, M1 Pro, 2021) · converged 4.0.1",
+              "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+              "Macs: @ada (validated)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "ID": "notch-bar",
+      "Name": "Bar clear of the notch",
+      "Layer": "omarchy",
+      "Href": "/features/notch-bar",
+      "Expected": [
+        {
+          "Class": "expected expected-yes",
+          "Words": "–"
+        },
+        {
+          "Class": "expected expected-yes",
+          "Words": "supported 7.1.12"
+        },
+        {
+          "Class": "expected",
+          "Words": "supported"
+        }
+      ],
+      "Cells": [
+        {
+          "Class": "cell cell-works cell-tester",
+          "Title": "1 works · verified · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+          "Feature": "notch-bar",
+          "State": "works",
+          "Verified": "tester",
+          "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+          "TestedAt": "2026-12-18T09:12:00Z",
+          "Link": "/reports/q4Xh2LmA9pRt",
+          "Glyph": "✓",
+          "Tip": {
+            "State": "works",
+            "Swatch": "cell-works cell-tester",
+            "Glyph": "✓",
+            "Meaning": "Works",
+            "Confidence": "Solid: Verified runs from 1 machine.",
+            "Heading": "Bar clear of the notch",
+            "Lines": [
+              "MacBook Pro (14-inch, M1 Pro, 2021) · converged 4.0.2",
+              "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+              "Macs: @ada (validated)"
+            ]
+          }
+        },
+        {
+          "Class": "cell cell-works cell-tester",
+          "Title": "1 works · verified · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+          "Feature": "notch-bar",
+          "State": "works",
+          "Verified": "tester",
+          "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+          "TestedAt": "2026-12-18T09:12:00Z",
+          "Link": "/reports/q4Xh2LmA9pRt",
+          "Glyph": "✓",
+          "Tip": {
+            "State": "works",
+            "Swatch": "cell-works cell-tester",
+            "Glyph": "✓",
+            "Meaning": "Works",
+            "Confidence": "Solid: Verified runs from 1 machine.",
+            "Heading": "Bar clear of the notch",
+            "Lines": [
+              "MacBook Pro (14-inch, M1 Pro, 2021) · converged 4.0.1",
+              "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+              "Macs: @ada (validated)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "ID": "disk-encryption",
+      "Name": "Disk encryption",
+      "Layer": "omarchy",
+      "Href": "/features/disk-encryption",
+      "Expected": [
+        {
+          "Class": "expected expected-yes",
+          "Words": "–"
+        },
+        {
+          "Class": "expected expected-yes",
+          "Words": "supported 7.1.12"
+        },
+        {
+          "Class": "expected",
+          "Words": "supported"
+        }
+      ],
+      "Cells": [
+        {
+          "Class": "cell cell-works cell-tester",
+          "Title": "1 works · verified · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+          "Feature": "disk-encryption",
+          "State": "works",
+          "Verified": "tester",
+          "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+          "TestedAt": "2026-12-18T09:12:00Z",
+          "Link": "/reports/q4Xh2LmA9pRt",
+          "Glyph": "✓",
+          "Tip": {
+            "State": "works",
+            "Swatch": "cell-works cell-tester",
+            "Glyph": "✓",
+            "Meaning": "Works",
+            "Confidence": "Solid: Verified runs from 1 machine.",
+            "Heading": "Disk encryption",
+            "Lines": [
+              "MacBook Pro (14-inch, M1 Pro, 2021) · converged 4.0.2",
+              "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+              "Macs: @ada (validated)"
+            ]
+          }
+        },
+        {
+          "Class": "cell cell-works cell-tester",
+          "Title": "1 works · verified · kernels: 7.1.12-2-10-ARCH · latest tested upload: 2026-12-18 09:12 UTC",
+          "Feature": "disk-encryption",
+          "State": "works",
+          "Verified": "tester",
+          "Kernels": "[\"7.1.12-2-10-ARCH\"]",
+          "TestedAt": "2026-12-18T09:12:00Z",
+          "Link": "/reports/q4Xh2LmA9pRt",
+          "Glyph": "✓",
+          "Tip": {
+            "State": "works",
+            "Swatch": "cell-works cell-tester",
+            "Glyph": "✓",
+            "Meaning": "Works",
+            "Confidence": "Solid: Verified runs from 1 machine.",
+            "Heading": "Disk encryption",
+            "Lines": [
+              "MacBook Pro (14-inch, M1 Pro, 2021) · converged 4.0.1",
+              "Last tested 2026-12-18 09:12 UTC · kernel 7.1.12-2-10-ARCH",
+              "Macs: @ada (validated)"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "Legend": {
+    "States": [
+      {
+        "State": "works",
+        "Glyph": "✓",
+        "Words": "works"
+      },
+      {
+        "State": "partial",
+        "Glyph": "~",
+        "Words": "partial"
+      },
+      {
+        "State": "regression",
+        "Glyph": "✗",
+        "Words": "regression"
+      },
+      {
+        "State": "fails",
+        "Glyph": "!",
+        "Words": "doesn't work"
+      },
+      {
+        "State": "missing",
+        "Glyph": "·",
+        "Words": "expected missing"
+      },
+      {
+        "State": "unknown",
+        "Glyph": "?",
+        "Words": "unknown hardware"
+      },
+      {
+        "State": "not-tested",
+        "Glyph": " ",
+        "Words": "not tested"
+      }
+    ],
+    "Works": "✓",
+    "Agreement": 2
+  },
+  "Scores": [
+    {
+      "Benchmark": "geekbench-cpu",
+      "BenchmarkName": "Geekbench CPU",
+      "Suite": "multi-core",
+      "Board": "j314s",
+      "Stack": "converged",
+      "Version": "4.0.2",
+      "BuildID": "b2c4e0",
+      "ModelHref": "/models/j314s",
+      "Model": "MacBook Pro (14-inch, M1 Pro, 2021)",
+      "Chip": "M1 Pro",
+      "Capacity": "",
+      "Label": "converged 4.0.2",
+      "Share": "86",
+      "Score": "12 104",
+      "ScoreHref": "/reports/q4Xh2LmA9pRt#check-bench.cpu",
+      "Range": "",
+      "Unit": "points",
+      "MacOS": "",
+      "MacOSConditions": "",
+      "MacOSGap": "",
+      "Machines": 1,
+      "Runs": "2 runs",
+      "Verified": true,
+      "Tools": "geekbench 6.4"
+    }
+  ],
+  "Performance": [
+    {
+      "Cores": "8 performance cores",
+      "Href": "/performance/j314s/8",
+      "Of": "of macOS",
+      "Overall": {
+        "Has": true,
+        "Text": "94%",
+        "Colour": "ok",
+        "Width": "94",
+        "Trend": ""
+      }
+    }
+  ],
+  "PerformanceHref": "/performance",
+  "Reports": [
+    {
+      "PublicID": "q4Xh2LmA9pRt",
+      "Uploaded": "2026-12-18 09:12 UTC",
+      "Href": "/reports/q4Xh2LmA9pRt",
+      "Model": "MacBook Pro (14-inch, M1 Pro, 2021)",
+      "Label": "converged 4.0.2",
+      "Kernel": "7.1.12-2-10-ARCH",
+      "BuildID": "b2c4e0",
+      "Build": {
+        "Label": "b2c4e0",
+        "Words": "converged 4.0.2 build b2c4e0",
+        "Href": "/reports?build=b2c4e0",
+        "MatchedSet": "",
+        "SetHref": "",
+        "SetPage": "",
+        "Runtime": "",
+        "Release": "4.0.2",
+        "Extras": null
+      },
+      "Counts": {
+        "Pass": 78,
+        "Fail": 2,
+        "Gap": 5,
+        "Skip": 4
+      },
+      "Verified": true,
+      "Mac": {
+        "handle": "ada",
+        "state": "validated",
+        "words": "validated"
+      }
+    },
+    {
+      "PublicID": "Lm2tR6wE4yNa",
+      "Uploaded": "2026-12-12 16:40 UTC",
+      "Href": "/reports/Lm2tR6wE4yNa",
+      "Model": "MacBook Pro (14-inch, M1 Pro, 2021)",
+      "Label": "converged 4.0.1",
+      "Kernel": "7.1.12-2-10-ARCH",
+      "BuildID": "b2c4e0",
+      "Build": {
+        "Label": "b2c4e0",
+        "Words": "converged 4.0.2 build b2c4e0",
+        "Href": "/reports?build=b2c4e0",
+        "MatchedSet": "",
+        "SetHref": "",
+        "SetPage": "",
+        "Runtime": "",
+        "Release": "4.0.2",
+        "Extras": null
+      },
+      "Counts": {
+        "Pass": 77,
+        "Fail": 3,
+        "Gap": 5,
+        "Skip": 4
+      },
+      "Verified": true,
+      "Mac": {
+        "handle": "ada",
+        "state": "validated",
+        "words": "validated"
+      }
+    }
+  ]
+}
