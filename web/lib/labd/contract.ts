@@ -1,6 +1,10 @@
 // Written by scripts/contract.mjs from api/openapi.yaml: never by hand. After
 // a change to labd's contract, run `pnpm --filter web contract`.
 
+// The contract this was written from: any change to it, a word included,
+// asks for this file to be written again.
+export const contractSHA256 = "b2c1d13e06f8c4903a24b1aadb82e1584fc803c2338304c244f3c469a5fee233";
+
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
   AgentOutcome: {

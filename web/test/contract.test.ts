@@ -41,10 +41,24 @@ test("a contract changed and not written again fails the check", () => {
     changed("member.yaml", "        looked:\n          type: string\n", "        looked:\n          type: integer\n"),
     changed("route.yaml", "  /api/status:\n", "  /api/status-now:\n"),
     changed("relay.yaml", "      x-lab-credential: either\n      x-lab-relay: true\n", "      x-lab-credential: either\n"),
+    changed("query-type.yaml", "        - name: offset\n          in: query\n          schema:\n            type: string\n", "        - name: offset\n          in: query\n          schema:\n            type: integer\n"),
+    changed("query-required.yaml", "        - name: offset\n          in: query\n", "        - name: offset\n          in: query\n          required: true\n"),
+    changed("words.yaml", "The lab's parts as labd last saw them", "The lab's parts as labd saw them last"),
   ]) {
     const ran = script("--check", "--contract", path);
     expect(ran.status, path).toBe(1);
     expect(ran.stderr).toMatch(/run `pnpm --filter web contract`/);
+  }
+});
+
+test("a parameter's type and whether it is required are the contract's", () => {
+  for (const [name, want] of [
+    ["query-type.yaml", /offset\?: number;/],
+    ["query-required.yaml", /offset: string;/],
+  ] as const) {
+    const out = join(dir, `${name}.ts`);
+    expect(script("--contract", join(dir, name), "--out", out).status).toBe(0);
+    expect(readFileSync(out, "utf8")).toMatch(want);
   }
 });
 

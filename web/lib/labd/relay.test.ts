@@ -81,6 +81,35 @@ test("a relayed read is the viewer's alone: private, no-store, and nothing of la
   expect(res.headers.get("Set-Cookie")).toBeNull();
 });
 
+test("a download resumes through the relay: its range goes to labd and labd's partial answer comes back", async () => {
+  labd.answer((seen, res) => {
+    if (seen.headers.range !== "bytes=4-" || seen.headers["if-range"] !== '"v1"') {
+      res.end("all of it");
+      return;
+    }
+    res.statusCode = 206;
+    res.setHeader("Content-Type", "application/octet-stream");
+    res.setHeader("Accept-Ranges", "bytes");
+    res.setHeader("Content-Range", "bytes 4-8/9");
+    res.setHeader("Content-Disposition", 'attachment; filename="dmesg.txt"');
+    res.setHeader("ETag", '"v1"');
+    res.end("of it");
+  });
+  const res = await relay(
+    signedOut,
+    "/relay/api/jobs/7/files/logs/dmesg.txt",
+    "",
+    new Headers({ Range: "bytes=4-", "If-Range": '"v1"', Cookie: "web=secret" }),
+  );
+  expect(res.status).toBe(206);
+  expect(await res.text()).toBe("of it");
+  expect(res.headers.get("Content-Range")).toBe("bytes 4-8/9");
+  expect(res.headers.get("Accept-Ranges")).toBe("bytes");
+  expect(res.headers.get("Content-Disposition")).toBe('attachment; filename="dmesg.txt"');
+  expect(res.headers.get("ETag")).toBe('"v1"');
+  expect(labd.seen[0].headers.cookie).toBeUndefined();
+});
+
 test("labd's refusal reaches the browser with what it can do about it, and never the pass", async () => {
   labd.answer((_, res) => {
     res.statusCode = 401;
@@ -111,7 +140,7 @@ test("labd not there is said, not thrown", async () => {
   process.env.LAB_WEB_LABD_SOCKET = "/tmp/no-such-labd.sock";
   const res = await relay(signedOut, "/relay/api/devices", "", new Headers());
   process.env.LAB_WEB_LABD_SOCKET = labd.socket;
-  expect(res.status).toBe(502);
+  expect(res.status).toBe(503);
   expect(await res.text()).toMatch(/labd is not answering/);
 });
 

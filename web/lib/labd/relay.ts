@@ -37,6 +37,11 @@ function oneSegment(raw: string): boolean {
   return s !== "" && s !== "." && s !== ".." && !s.includes("/") && !s.includes("\\");
 }
 
+// What the browser asks of a file that labd sees too, so that a download
+// resumes, and what labd answers of it that the browser sees.
+const askedOfAFile = ["range", "if-range"];
+const toldOfAFile = ["Accept-Ranges", "Content-Range", "Content-Disposition", "ETag", "Last-Modified"];
+
 // The route of labd's a path asks for, if the relay passes it on.
 export function relayedRoute(path: string): Route | undefined {
   const asked = path.split("/");
@@ -70,16 +75,22 @@ export async function relay(
   const path = pathname.startsWith(`${relayPrefix}/`) ? pathname.slice(relayPrefix.length) : "";
   const route = relayedRoute(path);
   if (!route) return said(404, "The relay passes on no such route.");
+  const passOn: Record<string, string> = {};
+  for (const name of askedOfAFile) {
+    const value = from.get(name);
+    if (value !== null) passOn[name] = value;
+  }
   let res;
   try {
-    res = await openLabd({ viewer, from, method: "GET", target: path + search, signal });
+    res = await openLabd({ viewer, from, method: "GET", target: path + search, passOn, signal });
   } catch {
-    return said(502, unreachable);
+    // Not 502: the edge puts its own page in place of a 502 or a 504.
+    return said(503, unreachable);
   }
   const headers: Record<string, string> = { ...always };
   const type = res.headers["content-type"];
   if (type) headers["Content-Type"] = type;
-  for (const name of routes[route].tells) {
+  for (const name of [...routes[route].tells, ...toldOfAFile]) {
     const value = res.headers[name.toLowerCase()];
     if (typeof value === "string") headers[name] = value;
   }
@@ -87,6 +98,6 @@ export async function relay(
   // when the session has ended.
   const refused = res.headers[passRefusedHeader];
   if (typeof refused === "string") headers["X-Lab-Pass-Refused"] = refused;
-  const status = res.statusCode ?? 502;
+  const status = res.statusCode ?? 503;
   return new Response(Readable.toWeb(res) as ReadableStream, { status, headers });
 }

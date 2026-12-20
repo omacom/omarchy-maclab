@@ -50,7 +50,7 @@ var pagesToday = []pageToday{
 	{route: "GET /performance/{board}/{cores}", calls: []string{"GET /api/v1/performance.json"}, tickets: []int{174}},
 	{route: "GET /benchmarks", note: "It moved to /performance: the web sends its visitors on."},
 	{route: "GET /data", tickets: []int{174}},
-	{route: "GET /status", calls: []string{"GET /api/status"}},
+	{route: "GET /status", calls: []string{"GET /api/status"}, page: "/status"},
 
 	// Reports.
 	{route: "GET /reports", calls: []string{"GET /api/v1/reports.json", "GET /api/reports"}},

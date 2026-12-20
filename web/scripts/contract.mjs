@@ -15,6 +15,7 @@
 // Anything else in a schema is refused here, so that a new part of the
 // contract is never read as something it is not.
 
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -128,13 +129,25 @@ function bodyOf(op, where) {
   return op.requestBody.required ? type : `${type} | undefined`;
 }
 
+// A parameter is a string, a number or a boolean, as its schema says: each
+// is written into the path or the query as text.
+const parameterParts = new Set(["name", "in", "required", "schema", "description"]);
+
 function paramsOf(op, where, place) {
   const ps = (op.parameters ?? []).filter((p) => p.in === place);
   for (const p of op.parameters ?? []) {
     if (p.in !== "path" && p.in !== "query") fail(`${where}: a parameter in ${p.in}`);
+    for (const part of Object.keys(p)) {
+      if (!parameterParts.has(part)) fail(`${where}: ${p.name}: "${part}" is no part of a parameter this script reads`);
+    }
+    if (p.in === "path" && p.required !== true) fail(`${where}: {${p.name}} is in the path and not required`);
+    const type = typeOf(p.schema, `${where}.${p.name}`);
+    if (!/^(string|number|boolean)( \| (string|number|boolean))*$/.test(type)) fail(`${where}: ${p.name} is a ${type}`);
   }
   if (!ps.length) return "Record<string, never>";
-  const fields = ps.map((p) => `      ${key(p.name)}${place === "path" ? "" : "?"}: string;\n`).join("");
+  const fields = ps
+    .map((p) => `      ${key(p.name)}${p.required ? "" : "?"}: ${typeOf(p.schema, `${where}.${p.name}`)};\n`)
+    .join("");
   return `{\n${fields}    }`;
 }
 
@@ -150,7 +163,8 @@ function templateOf(path, op) {
   return template;
 }
 
-const contract = parse(readFileSync(values.contract, "utf8"));
+const text = readFileSync(values.contract, "utf8");
+const contract = parse(text);
 if (contract?.openapi !== "3.1.0") fail(`${values.contract} is no OpenAPI 3.1 document`);
 
 const schemas = Object.entries(contract.components?.schemas ?? {})
@@ -203,6 +217,10 @@ const routeFacts = routes
 
 const out = `// Written by scripts/contract.mjs from api/openapi.yaml: never by hand. After
 // a change to labd's contract, run \`pnpm --filter web contract\`.
+
+// The contract this was written from: any change to it, a word included,
+// asks for this file to be written again.
+export const contractSHA256 = "${createHash("sha256").update(text).digest("hex")}";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {

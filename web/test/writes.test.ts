@@ -29,20 +29,20 @@ function pathOf(file: string): string {
   return `/${path}`;
 }
 
-// Every place of the web that takes a write: each route's writing methods,
-// and each page, whose server actions are posted to its own path.
-function writingPlaces(): { method: string; path: string; action: boolean }[] {
+// Every place of the web that takes a write: each method a route's module
+// exports other than GET, HEAD and OPTIONS, however it exports it, and each
+// page, and each module of server actions, whose actions are posted to a
+// page's own path.
+async function writingPlaces(): Promise<{ method: string; path: string; action: boolean }[]> {
   const places = [];
   for (const file of files(join(web, "app"))) {
-    const source = readFileSync(file, "utf8");
     if (/\/route\.(ts|js|mjs)$/.test(file)) {
-      for (const method of writes) {
-        if (new RegExp(`export\\s+(async\\s+)?(function|const)\\s+${method}\\b`).test(source)) {
-          places.push({ method, path: pathOf(file), action: false });
-        }
+      const exported = Object.keys(await import(file));
+      for (const method of exported.filter((name) => /^[A-Z]+$/.test(name) && !["GET", "HEAD", "OPTIONS"].includes(name))) {
+        places.push({ method, path: pathOf(file), action: false });
       }
     }
-    if (/\/page\.tsx?$/.test(file) || /^["']use server["']/m.test(source)) {
+    if (/\/page\.tsx?$/.test(file) || /^["']use server["']/m.test(readFileSync(file, "utf8"))) {
       places.push({ method: "POST", path: pathOf(file), action: true });
     }
   }
@@ -83,8 +83,8 @@ describe("the check of a write's origin", () => {
     expect("config" in proxyModule).toBe(false);
   });
 
-  test("refuses a cross-site write to every server action and writing route of the web", () => {
-    const places = writingPlaces();
+  test("refuses a cross-site write to every server action and writing route of the web", async () => {
+    const places = await writingPlaces();
     expect(places.some((p) => p.path === "/status" && p.action)).toBe(true);
     for (const { method, path, action } of places) {
       const crossSite: Record<string, string>[] = [{ origin: "https://evil.example" }, { "sec-fetch-site": "cross-site" }, {}];

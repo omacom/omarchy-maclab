@@ -17,9 +17,10 @@ const labdSocket = () => process.env.LAB_WEB_LABD_SOCKET || "/var/lab-web/run/la
 const clientIPHeader = "X-Lab-Client-IP";
 const tunnelIPHeader = "cf-connecting-ip";
 
-// A call answered from labd's buffer gives up after this long; the relay's
+// A call read whole gives up after this long, well past the longest labd
+// holds an answer of its own (a screen captured now: 40 s); the relay's
 // calls last as long as the browser's.
-const patience = 20_000;
+const patience = 60_000;
 
 // What is said when labd cannot be asked.
 export const unreachable = "labd is not answering: try again in a moment.";
@@ -38,13 +39,15 @@ export type Asked = {
   method: string;
   target: string;
   body?: string;
+  // Headers of the browser's that labd is to see too, as a file's range.
+  passOn?: Record<string, string>;
   signal?: AbortSignal;
 };
 
 // labd's answer as it comes, to be read by the caller. It rejects only when
 // labd cannot be asked.
-export async function openLabd({ viewer, from, method, target, body, signal }: Asked): Promise<IncomingMessage> {
-  const headers: Record<string, string> = { "User-Agent": "lab-web", Accept: "*/*" };
+export async function openLabd({ viewer, from, method, target, body, passOn, signal }: Asked): Promise<IncomingMessage> {
+  const headers: Record<string, string> = { ...passOn, "User-Agent": "lab-web", Accept: "*/*" };
   const ip = clientIP(from);
   if (ip) headers[clientIPHeader] = ip;
   if (body !== undefined) {
@@ -82,30 +85,39 @@ export async function askLabd(asked: Asked): Promise<Answer | undefined> {
     const res = await openLabd({ ...asked, signal });
     const chunks: Buffer[] = [];
     for await (const chunk of res) chunks.push(chunk as Buffer);
-    return { status: res.statusCode ?? 502, headers: res.headers, body: Buffer.concat(chunks) };
+    return { status: res.statusCode ?? 503, headers: res.headers, body: Buffer.concat(chunks) };
   } catch {
     return undefined;
   }
 }
 
-// What a call of a route takes: its path's parameters, its query and its body.
+// What a call of a route takes: its path's parameters, its query (asked for
+// when one of its parameters is required) and its body.
 type Takes<R extends Route> = (Routes[R]["params"] extends Record<string, never>
   ? { params?: undefined }
-  : { params: Routes[R]["params"] }) & { query?: Routes[R]["query"] } & (undefined extends Routes[R]["body"]
-    ? { body?: Routes[R]["body"] }
-    : { body: Routes[R]["body"] });
+  : { params: Routes[R]["params"] }) &
+  (Record<string, never> extends Routes[R]["query"] ? { query?: Routes[R]["query"] } : { query: Routes[R]["query"] }) &
+  (undefined extends Routes[R]["body"] ? { body?: Routes[R]["body"] } : { body: Routes[R]["body"] });
+
+type Value = string | number | boolean;
 
 // The target of a route with these parameters and query: each parameter
 // escaped as one segment of the path, or, for {name...}, as segments.
-export function targetOf(route: Route, params: Record<string, string> = {}, query: Record<string, string> = {}): string {
+export function targetOf(
+  route: Route,
+  params: Record<string, Value> = {},
+  query: Record<string, Value | undefined> = {},
+): string {
   const path = route
     .slice(route.indexOf(" ") + 1)
     .replace(/\{([A-Za-z]+)(\.\.\.)?\}/g, (_, name: string, rest?: string) => {
-      const value = params[name];
-      if (value === undefined || value === "") throw new Error(`${route}: no ${name}`);
+      const value = params[name] === undefined ? "" : String(params[name]);
+      if (value === "") throw new Error(`${route}: no ${name}`);
       return rest ? value.split("/").map(encodeURIComponent).join("/") : encodeURIComponent(value);
     });
-  const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined)).toString();
+  const q = new URLSearchParams(
+    Object.entries(query).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])),
+  ).toString();
   return q ? `${path}?${q}` : path;
 }
 
@@ -153,7 +165,7 @@ export async function callLabd<R extends Route>(
 ): Promise<Called<Routes[R]["answer"]>> {
   const { media } = routes[route];
   if (media === "stream") throw new Error(`${route} is a stream: open it with openLabd`);
-  const t = takes as { params?: Record<string, string>; query?: Record<string, string>; body?: unknown };
+  const t = takes as { params?: Record<string, Value>; query?: Record<string, Value>; body?: unknown };
   const answer = await askLabd({
     viewer,
     from,

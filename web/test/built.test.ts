@@ -322,7 +322,7 @@ describe("a build made to be served under /next", { timeout: minute }, () => {
     // No labd here: a route the relay passes on is asked of it, and one it
     // does not pass on never is.
     const relayed = await get(socket, "/next/relay/api/devices");
-    expect(relayed.status).toBe(502);
+    expect(relayed.status).toBe(503);
     expect(relayed.text).toMatch(/labd is not answering/);
     expect((await get(socket, "/next/relay/api/people")).status).toBe(404);
   });
