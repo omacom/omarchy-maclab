@@ -24,7 +24,10 @@ const none: JobActs = { cancel: false, retry: false };
 // A canceled job's id, and when.
 const canceled = new Map<string, string>();
 // A retried job's id, the job it was retried from, and when.
-const retried = new Map<string, { from: string; at: string }>();
+// The proxy and page bundles must see the same newly created job ids.
+type Retries = Map<string, { from: string; at: string }>;
+const preview = globalThis as typeof globalThis & { labFixtureRetries?: Retries };
+const retried: Retries = (preview.labFixtureRetries ??= new Map());
 let next = 1048;
 
 // forget undoes every Cancel and Retry, for the tests.

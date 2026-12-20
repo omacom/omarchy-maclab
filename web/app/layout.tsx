@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   title: "Omarchy Mac Lab",
 };
 
-export default async function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // No page is made ahead of its request: each carries its request's nonce.
   await connection();
 
