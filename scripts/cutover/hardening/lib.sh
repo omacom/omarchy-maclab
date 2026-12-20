@@ -564,14 +564,14 @@ post() {
     form "$name" --session "$session" --page "$page" "$path" "$@"
   fi
 }
-# posted NAME: the form was done: a page's form sends the browser on (303),
-# its JSON says done.
+# posted NAME: the form was done: locally its JSON answered 200 and done,
+# through the Lab address the page's form sent the browser on (303).
 posted() {
-  case "$(status_of "$1")" in
-    303) return 0 ;;
-    200) grep -q '"done":true' "$WORK/$1.body" 2>/dev/null ;;
-    *) return 1 ;;
-  esac
+  if playing; then
+    [[ "$(status_of "$1")" == 200 ]] && grep -q '"done":true' "$WORK/$1.body" 2>/dev/null
+  else
+    [[ "$(status_of "$1")" == 303 ]]
+  fi
 }
 # found NAME: the first found= the probe said.
 found_of() { sed -n 's/^found=//p' "$WORK/$1.out" | head -n 1; }

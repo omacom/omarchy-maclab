@@ -82,6 +82,14 @@ ended() { grep -q '^ended=' "$WORK/$1.out"; }
 closed() {
   grep -qx 'ended=closed' "$WORK/$1.out" || give_up "$2 stream $(grep '^ended=' "$WORK/$1.out" | head -n 1), not closed by labd"
 }
+# open_now NAME...: each of those streams is still open, right before a
+# cut: one that ended by itself is not counted as ended by the cut.
+open_now() {
+  local name
+  for name in "$@"; do
+    ! ended "$name" || give_up "a stream ended by itself, before the cut: $(tr '\n' ' ' < "$WORK/$name.out")"
+  done
+}
 # cut WHAT PATH [JSON]: the cut, as a browser on the lab's own page sends
 # it, or locally as the lab's web does.
 cut() {
@@ -123,12 +131,14 @@ rec "with it the event stream is open and GET /api/devices answers 200"
 if playing; then
   id="$(token_id "$who_id" "$tag-one")"
   [[ -n $id ]] || give_up "People shows no Lab token $tag-one of @$who"
+  open_now one
   cut "revoking @$who's token" "/people/$who_id/tokens/$id/revoke"
   rec "a Maintainer revoked @$who's token $tag-one on People"
 else
   "$PROBE" page --session "$OWNER_SESSION" --find "/me/tokens/([0-9]+)/revoke\"[^<]*<input[^>]*>[^<]*<button[^>]*data-sentence=\"[^\"]*$tag-one" /me > "$WORK/tid.out" 2>&1
   id="$(sed -n 's/^found=//p' "$WORK/tid.out" | head -n 1)"
   [[ -n $id ]] || give_up "$ADDRESS/me shows no Lab token $tag-one"
+  open_now one
   cut "revoking the token" "/me/tokens/$id/revoke"
   disarm token
   rec "the owner revoked the token $tag-one on their own page"
@@ -165,9 +175,11 @@ else
   grep -qx 'status=200' "$WORK/me-before.out" || give_up "@$who's browser does not open their page before the cut"
 fi
 if playing; then
+  open_now two web
   cut "\"End all access\" on @$who" "/people/$who_id/end-all-access"
   rec "a Maintainer used \"End all access\" on @$who, on People"
 else
+  open_now two
   cut "\"End all access\"" /me/end-all-access
   disarm lease
   rec "the owner used \"End all access\" on their own page"
@@ -208,6 +220,7 @@ if playing; then
   signed_in_at_web me-unblocked
   [[ "$(status_of me-unblocked)" == 200 ]] || give_up "@$who's new session at the lab's web is refused before the Block: $(status_of me-unblocked) $(said_of me-unblocked)"
   rec "@$who signed in at the lab's web again and made the Lab token $tag-three, a stream open with each"
+  open_now blocked-web blocked-token
   cut "the Block of @$who" "/people/$who_id/block" '{"reason":"Hardening test 7","confirm":true}'
   rec "a Maintainer Blocked @$who, on People"
   signed_in_at_web me-blocked

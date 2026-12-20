@@ -67,7 +67,6 @@ if ! playing; then
   passed
 fi
 
-if ! playing; then WEB_CHECK="Reports and a report's page"; fi
 owner_session
 python3 - "$REPO/cli" "$REPO/schema/golden/signed/m2-max-image2.json" "$WORK/signed.json" "$WORK/with-lab-job.json" 2> "$WORK/sign.err" <<'PY' || give_up "a report could not be signed here: $(plain "$WORK/sign.err")"
 import json, sys
