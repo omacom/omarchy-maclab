@@ -5,11 +5,14 @@ name: Release
 # lab and labd.
 #
 # "macos" builds, on the one macOS runner with a pinned Xcode, the mini's
-# reset tool from the source deploy/pins names and the macOS benchmark
-# programs from release/bench-pins and tools/bench-macos/, and nothing else.
+# reset tool from the source deploy/pins names, the macOS benchmark
+# programs from release/bench-pins and tools/bench-macos/, and the lab's
+# web on the Node release/node-pin pins (release/web.sh), and nothing else.
 # "build", on the one arm64 Linux runner, builds Omarchy's benchmark
 # programs the same way, then tests and builds every file with no secret
-# and packs what both built. "publish" runs in the
+# and packs what both built, the web into the mini's bundle. "web" starts
+# the shipped web on macOS, from the bundle as Deploy unpacks it, on the
+# bundle's own Node, and asks it over a Unix socket. "publish" runs in the
 # environment "release" (the owner as required reviewer, v* tags only), so it
 # waits for the owner's approval: only then is the release key read, lab-agent
 # and every file signed, and the GitHub Release made. A Release candidate is a
@@ -39,7 +42,7 @@ permissions:
 
 jobs:
   macos:
-    name: Build the reset tool and the macOS benchmark programs
+    name: Build the reset tool, the macOS benchmark programs and the web
     runs-on: macos-15
     timeout-minutes: 90
     env:
@@ -53,6 +56,10 @@ jobs:
         run: release/bench.sh darwin "$RUNNER_TEMP/bench/darwin-arm64"
       - name: One file, so the modes survive
         run: tar -cf "$RUNNER_TEMP/bench-darwin.tar" -C "$RUNNER_TEMP/bench" darwin-arm64
+      - name: Build the web's two builds on the pinned Node, with their production dependencies alone
+        run: release/web.sh "$RUNNER_TEMP/web"
+      - name: One file, so the modes and links survive, without the metadata macOS keeps
+        run: tar --no-xattrs --no-mac-metadata -cf "$RUNNER_TEMP/web.tar" -C "$RUNNER_TEMP" web
       - uses: actions/upload-artifact@v4
         with:
           name: reset-tool
@@ -62,6 +69,11 @@ jobs:
         with:
           name: bench-darwin
           path: ${{ runner.temp }}/bench-darwin.tar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: ${{ runner.temp }}/web.tar
           if-no-files-found: error
 
   build:
@@ -130,8 +142,14 @@ jobs:
           path: ${{ runner.temp }}
       - name: Unpack the macOS benchmark programs
         run: tar -xf "$RUNNER_TEMP/bench-darwin.tar" -C "$RUNNER_TEMP/bench"
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: ${{ runner.temp }}
+      - name: Unpack the web
+        run: tar -xf "$RUNNER_TEMP/web.tar" -C "$RUNNER_TEMP"
       - name: Build
-        run: LAB_RELEASE="${{ steps.tag.outputs.tag }}" RESET_TOOL="$RUNNER_TEMP/reset-tool/macvdmtool" BENCH_PROGRAMS="$RUNNER_TEMP/bench" release/build.sh dist
+        run: LAB_RELEASE="${{ steps.tag.outputs.tag }}" RESET_TOOL="$RUNNER_TEMP/reset-tool/macvdmtool" BENCH_PROGRAMS="$RUNNER_TEMP/bench" LAB_WEB="$RUNNER_TEMP/web" release/build.sh dist
       - name: The bundle and the controller carry the reset tool
         run: |
           tar -tzf dist/lab-server-darwin-arm64.tar.gz | grep -qx lab-server/bin/macvdmtool
@@ -143,6 +161,12 @@ jobs:
             p="${a#bench-}"
             p="${p%-*-arm64.tar.gz}"
             tar -tzf "dist/$a" | grep -qx "bench-$p/bin/$p"
+          done
+      - name: The bundle carries the Node and both builds of the web
+        run: |
+          tar -tzf dist/lab-server-darwin-arm64.tar.gz > "$RUNNER_TEMP/bundle-files"
+          for f in node/bin/node web/server.mjs web/.next/BUILD_ID web-next/server.mjs web-next/.next/BUILD_ID; do
+            grep -qx "lab-server/$f" "$RUNNER_TEMP/bundle-files"
           done
       - name: The macOS runner carries its install script and LaunchDaemon
         run: |
@@ -158,9 +182,30 @@ jobs:
           path: lab-release.tar
           if-no-files-found: error
 
+  web:
+    name: Start the shipped web on macOS
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: lab-release
+          path: ${{ runner.temp }}
+      - name: Unpack the release and its bundle, as Deploy unpacks it
+        run: |
+          mkdir "$RUNNER_TEMP/dist" "$RUNNER_TEMP/unpacked"
+          tar -xf "$RUNNER_TEMP/lab-release.tar" -C "$RUNNER_TEMP/dist"
+          tar -xpzf "$RUNNER_TEMP/dist/lab-server-darwin-arm64.tar.gz" -C "$RUNNER_TEMP/unpacked" --no-same-owner
+      - name: Each build starts on the bundle's Node and answers on a Unix socket
+        run: |
+          . release/lib.sh
+          web_answers "$RUNNER_TEMP/unpacked/lab-server/node/bin/node" "$RUNNER_TEMP/unpacked/lab-server"
+
   publish:
     name: Sign and publish
-    needs: build
+    needs: [build, web]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     environment: release

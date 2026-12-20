@@ -460,6 +460,10 @@ func TestEveryJobRunsOnlyForWhatTheChangeNeeds(t *testing.T) {
 		t.Errorf("with no base the workflow runs %q, want every job: %q", got, want)
 	}
 
+	// A change to the web also starts the shipped web on macOS, in the
+	// workflow's order of jobs.
+	withReleaseWeb := func(jobs string) string { return strings.Replace(jobs, "installer", "installer release-web", 1) }
+
 	// What a change of anything but the docs pages ran before the docs lane,
 	// whatever its files: these jobs asked nothing of changes.
 	const always = "tools spec cli gpu-native installer catalogue schema"
@@ -474,11 +478,11 @@ func TestEveryJobRunsOnlyForWhatTheChangeNeeds(t *testing.T) {
 		{[]string{"docs/site/nav.json", "docs/site/index.html", "docs/site/kernels/boot-twice.html"}, "docs"},
 		{[]string{"docs/spec/spec.md"}, always},
 		{[]string{"README.md"}, always},
-		{[]string{"docs/design/DESIGN.md"}, always + " web"},
+		{[]string{"docs/design/DESIGN.md"}, withReleaseWeb(always) + " web"},
 		{[]string{"cli/omarchy_m_test/network.py"}, "lab-wire " + always},
 		{[]string{"internal/server/server.go"}, "go-linux go-macos lab-wire " + always},
 		{[]string{"docs/site/kernels/boot-once.html", "internal/server/server.go"}, "go-linux go-macos lab-wire " + always + " docs"},
-		{[]string{"web/lib/docs/check.ts"}, "go-linux go-macos lab-wire " + always + " web"},
+		{[]string{"web/lib/docs/check.ts"}, "go-linux go-macos lab-wire " + withReleaseWeb(always) + " web"},
 	} {
 		base := git(t, repo, "rev-parse", "HEAD")
 		for _, file := range c.files {
