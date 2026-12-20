@@ -23,9 +23,11 @@ func (s *Server) pAskToBeForgotten(w http.ResponseWriter, r *http.Request) {
 		s.pageFailed(w, err)
 		return
 	} else if !asked.IsZero() {
-		s.renderMe(w, r, http.StatusConflict, func(page *mePage) {
-			page.ForgetRefused = "You asked already, on " + asked.UTC().Format(pageDate) + "."
-		})
+		refused := "You asked already, on " + asked.UTC().Format(pageDate) + "."
+		if formRefused(w, r, http.StatusConflict, refused) {
+			return
+		}
+		s.renderMe(w, r, http.StatusConflict, func(page *mePage) { page.ForgetRefused = refused })
 		return
 	}
 	if !s.sure(w, r, askToBeForgotten, "/me") {

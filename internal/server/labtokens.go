@@ -307,16 +307,35 @@ func (st *store) useLabToken(t labToken, now time.Time, address string) error {
 	return err
 }
 
+// beforeLabTokenRenewed, when set, runs as a Lab token is about to be
+// renewed; tests cut its asker there.
+var beforeLabTokenRenewed func()
+
 // renewLabToken makes an expired token of the person's work again, for its
-// period from now; it reports whether there was one to renew.
-func (st *store) renewLabToken(t labToken, now time.Time) (bool, error) {
-	res, err := st.db.Exec(`UPDATE lab_tokens SET expires = ? WHERE id = ? AND account_id = ? AND expires IS NOT NULL AND expires <= ?`,
+// period from now; it reports whether there was one to renew. by is the
+// credential that asks: the token is renewed only while it still stands, in
+// the one transaction, as one is made (makeLabToken).
+func (st *store) renewLabToken(t labToken, now time.Time, by asker) (bool, error) {
+	if beforeLabTokenRenewed != nil {
+		beforeLabTokenRenewed()
+	}
+	tx, err := st.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	if stands, err := by.standsIn(tx, t.AccountID); err != nil {
+		return false, err
+	} else if !stands {
+		return false, errSessionEnded
+	}
+	res, err := tx.Exec(`UPDATE lab_tokens SET expires = ? WHERE id = ? AND account_id = ? AND expires IS NOT NULL AND expires <= ?`,
 		expiry(t.Period, now).UnixMicro(), t.ID, t.AccountID, now.UnixMicro())
 	if err != nil {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
-	return n > 0, nil
+	return n > 0, tx.Commit()
 }
 
 func (st *store) markLabTokenTold(id int64) (first bool, err error) {
