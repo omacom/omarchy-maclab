@@ -87,6 +87,13 @@ func (s *Server) AddUser(id int64, login string) {
 	s.users[id] = login
 }
 
+// Login is the account's login, "" for none.
+func (s *Server) Login(id int64) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.users[id]
+}
+
 // SignInAs makes every visit to the authorize page from now on approve at
 // once as the account id, the way GitHub does for someone already signed in
 // who approved the app before, and approves every device code asked for

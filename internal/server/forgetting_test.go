@@ -534,7 +534,7 @@ func TestARequestToBeForgottenAndWhoCarriesItOut(t *testing.T) {
 
 	// The first click states what goes; the second does it.
 	w = ravi.post(personPath(edithID, "forget"))
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Forget @edith now: everything the lab keeps of them goes, 1 browser signed out. It cannot be undone") {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Forget @edith now: everything the lab keeps of them goes, every browser session signed out. It cannot be undone") {
 		t.Errorf("the first click on Forget: %d\n%s", w.Code, w.Body)
 	}
 	if !l.known(edithID) {
