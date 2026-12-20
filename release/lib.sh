@@ -136,7 +136,8 @@ web_base() { if [[ $1 == web-next ]]; then echo /next; fi; }
 # web_refused DIR BUILD: why DIR may not ship as the web's BUILD, or nothing
 # when it may. It is built to be served where BUILD is (web_base), with
 # server.mjs beside its .next; holds every production dependency of
-# web/package.json and none of its development ones; holds files, folders
+# web/package.json and none of its development ones; holds none of the
+# web's tests, and so none of the fixtures its pages play; holds files, folders
 # and links to within itself alone; and is no larger than RELEASE_WEB_BOUND.
 web_refused() {
   python3 - "$1" "$2" "$(web_base "$2")" "$RELEASE_WEB_BOUND" "$RELEASE_DIR/../web/package.json" <<'PY'
@@ -158,6 +159,8 @@ except (ValueError, KeyError, TypeError, AttributeError) as e:
     no(f".next/required-server-files.json names no configuration: {e!r}")
 if made != base:
     no(f"it was built to be served under {made or '/'}, not {base or '/'}")
+if os.path.lexists(os.path.join(top, "test")):
+    no("it holds the web's tests, fixtures among them")
 wanted = json.load(open(package))
 modules = os.path.join(top, "node_modules")
 store = os.listdir(os.path.join(modules, ".pnpm")) if os.path.isdir(os.path.join(modules, ".pnpm")) else []

@@ -1,0 +1,53 @@
+{
+  "account_id": 1004,
+  "handle": "bob",
+  "kind": "External volunteer",
+  "you": false,
+  "twin": false,
+  "macs": [
+    "m2-air"
+  ],
+  "leases": [],
+  "signed_in": 1,
+  "counted": false,
+  "leave_no_mac": false,
+  "last_seen": "2026-12-18 03:02 UTC",
+  "lend": true,
+  "blocked_at": "",
+  "blocked_by": "",
+  "blocked_reason": "",
+  "may_block": true,
+  "block_sentence": "Block now: 1 browser signed out, 1 Lab token stopped, 1 Mac signed out, 1 Mac leaves the lab, leave to lend taken back",
+  "leaves_team": "",
+  "tokens": [
+    {
+      "id": 40,
+      "name": "m2-air",
+      "expired": false,
+      "expires": "2027-01-20",
+      "last_used": "",
+      "address": ""
+    }
+  ],
+  "macs_signed_in": [
+    {
+      "id": 9,
+      "model": "",
+      "since": "2026-12-18",
+      "reports": "no report yet"
+    }
+  ],
+  "end_all": "End all access: 1 browser and 1 Lab token stop now for @bob; they can sign in again",
+  "forget": "Forget now: 1 browser signed out, 1 Lab token stopped, 1 Mac signed out, 1 Mac leaves the lab, this account's records erased",
+  "forget_why": "",
+  "record": [
+    {
+      "when": "2026-12-18 09:03 UTC",
+      "line": "@ada approved the Request to lend of @bob"
+    }
+  ],
+  "lease_record": [],
+  "lends": 2,
+  "cap": 2,
+  "join_command": "m2-air-2"
+}

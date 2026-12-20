@@ -1,0 +1,52 @@
+[
+  {
+    "Name": "2026.12.1",
+    "Path": "/releases?open=2026.12.1",
+    "FrozenBy": "ada",
+    "FrozenAt": "2026-12-15 03:20 UTC",
+    "State": {
+      "Class": "state-qualified",
+      "Words": "qualified"
+    },
+    "StateDay": "2026-12-18",
+    "Coverage": "2 of 2 Configurations",
+    "Promoted": "1 Mac",
+    "Sets": [
+      {
+        "Name": "aurora-7.2-rc3",
+        "Path": "/candidates/aurora-7.2-rc3"
+      }
+    ],
+    "Open": null
+  },
+  {
+    "Name": "2026.12.0-rc2",
+    "Path": "/releases?open=2026.12.0-rc2",
+    "FrozenBy": "hedy",
+    "FrozenAt": "2026-12-08 22:05 UTC",
+    "State": {
+      "Class": "state-none",
+      "Words": "no verdict"
+    },
+    "StateDay": "",
+    "Coverage": "1 of 2 Configurations",
+    "Promoted": "0",
+    "Sets": [],
+    "Open": null
+  },
+  {
+    "Name": "2026.11.3",
+    "Path": "/releases?open=2026.11.3",
+    "FrozenBy": "",
+    "FrozenAt": "",
+    "State": {
+      "Class": "state-revoked",
+      "Words": "revoked"
+    },
+    "StateDay": "2026-12-02",
+    "Coverage": "2 of 2 Configurations",
+    "Promoted": "2 Macs",
+    "Sets": [],
+    "Open": null
+  }
+]

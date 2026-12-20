@@ -1,0 +1,35 @@
+{
+  "Kernel": "",
+  "Packages": [],
+  "ApprovedBy": [],
+  "Coverage": "2 of 2 Configurations have a passed run",
+  "Macs": [],
+  "Warnings": [
+    "the Qualification of Release 2026.11.3 was revoked"
+  ],
+  "History": [
+    {
+      "State": {
+        "Class": "state-revoked",
+        "Words": "revoked"
+      },
+      "By": "ada",
+      "When": "2026-12-02 01:00 UTC",
+      "Note": "Suspend regressed on M1 Pro after a firmware update."
+    },
+    {
+      "State": {
+        "Class": "state-qualified",
+        "Words": "qualified"
+      },
+      "By": "grace",
+      "When": "2026-11-25 09:00 UTC",
+      "Note": "Passed on both."
+    }
+  ],
+  "VerdictAction": "/releases/2026.11.3/verdict",
+  "Record": true,
+  "Change": false,
+  "Told": "",
+  "Asking": null
+}

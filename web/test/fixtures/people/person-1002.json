@@ -1,0 +1,51 @@
+{
+  "account_id": 1002,
+  "handle": "ada",
+  "kind": "Maintainer",
+  "you": true,
+  "twin": false,
+  "macs": [],
+  "leases": [
+    "m2-max"
+  ],
+  "signed_in": 0,
+  "counted": false,
+  "leave_no_mac": false,
+  "last_seen": "2026-12-20 08:55 UTC",
+  "lend": false,
+  "blocked_at": "",
+  "blocked_by": "",
+  "blocked_reason": "",
+  "may_block": false,
+  "block_sentence": "",
+  "leaves_team": "",
+  "tokens": [
+    {
+      "id": 12,
+      "name": "lab cli",
+      "expired": false,
+      "expires": "2027-02-14",
+      "last_used": "2026-12-20 08:50 UTC",
+      "address": ""
+    }
+  ],
+  "macs_signed_in": [],
+  "end_all": "End all access: 1 browser and 1 Lab token stop now for @ada; they can sign in again",
+  "forget": "",
+  "forget_why": "Only an Admin forgets a Maintainer.",
+  "record": [
+    {
+      "when": "2026-12-19 16:40 UTC",
+      "line": "@hedy made @ada a Maintainer"
+    }
+  ],
+  "lease_record": [
+    {
+      "when": "2026-12-20 08:00 UTC",
+      "line": "m2-max: taken until 14:00 UTC"
+    }
+  ],
+  "lends": 0,
+  "cap": 0,
+  "join_command": ""
+}
