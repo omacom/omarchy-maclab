@@ -2,8 +2,11 @@
 # A smoke test of the plain labd binary on an empty data directory, in
 # Preview, as it runs on the mini: at its Lab address through the tunnel's
 # Unix socket, where curl plays cloudflared, and at its loopback port, where
-# curl is a caller on the same machine. The Lab address may carry a prefix,
-# such as https://example.org/lab. Nothing leaves this machine.
+# curl is a caller on the same machine. It is told of the web's socket as on
+# the mini, first with no folder for it, as before the mini is set up for
+# the web, then with the folder, where curl plays the lab's web. The Lab
+# address may carry a prefix, such as https://example.org/lab. Nothing
+# leaves this machine.
 #
 #   .github/scripts/labd-smoke.sh <directory holding labd and lab-agent-linux-arm64> [Lab address]
 set -euo pipefail
@@ -21,6 +24,7 @@ LOG=${RUNNER_TEMP:-$WORK}/labd-smoke.log
 PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 ALIAS=alias.example
 SOCK=$WORK/labd.sock
+WEB=$WORK/lab-web/run/labd.sock     # the web's socket: the mini's set-up makes its folder
 ROOT=http://$HOST                   # labd as cloudflared asks for it, on the socket
 B=$ROOT$PREFIX
 LOOP=http://127.0.0.1:$PORT$PREFIX  # labd as a caller on this machine asks for it
@@ -38,9 +42,18 @@ trap cleanup EXIT
 # Account 1 is the Admin the configuration names; nobody signs in here.
 mkdir "$WORK/sign-in"
 echo 1 >"$WORK/sign-in/admins"
-"$BIN/labd" --listen="127.0.0.1:$PORT" --socket="$SOCK" --data="$WORK/data" --public-url="$PUB" \
-	--alias="$ALIAS" --preview --sign-in="$WORK/sign-in" >"$LOG" 2>&1 &
-PID=$!
+: >"$LOG"
+start_labd() {
+	"$BIN/labd" --listen="127.0.0.1:$PORT" --socket="$SOCK" --web-socket="$WEB" --data="$WORK/data" --public-url="$PUB" \
+		--alias="$ALIAS" --preview --sign-in="$WORK/sign-in" >>"$LOG" 2>&1 &
+	PID=$!
+	for _ in $(seq 60); do
+		[ "$(code "${FWD[@]}" "$B/healthz" 2>/dev/null || true)" = 200 ] && break
+		kill -0 "$PID" 2>/dev/null || { cat "$LOG" >&2; fail "labd stopped while starting"; }
+		sleep 1
+	done
+}
+mode() { python3 -c 'import os, stat, sys; print(oct(stat.S_IMODE(os.stat(sys.argv[1]).st_mode)))' "$1"; }
 
 c() { curl -sS --max-time 20 "$@"; }
 code() { c -o /dev/null -w '%{http_code}' "$@"; }
@@ -49,11 +62,7 @@ sha256() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 25
 field() { python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
 mask() { [ -z "${GITHUB_ACTIONS:-}" ] || echo "::add-mask::$1"; }
 
-for _ in $(seq 60); do
-	[ "$(code "${FWD[@]}" "$B/healthz" 2>/dev/null || true)" = 200 ] && break
-	kill -0 "$PID" 2>/dev/null || { cat "$LOG" >&2; fail "labd stopped while starting"; }
-	sleep 1
-done
+start_labd
 [ "$(c "${FWD[@]}" "$B/healthz")" = ok ] || fail "healthz"
 
 # No admin token on disk: the server's own command mints a Lab token.
@@ -63,9 +72,15 @@ mask "$TOK"
 AUTH=(-H "Authorization: Bearer $TOK")
 
 # labd listens on this machine only: a socket for its own account, and loopback.
-[ "$(python3 -c 'import os, stat, sys; print(oct(stat.S_IMODE(os.stat(sys.argv[1]).st_mode)))' "$SOCK")" = 0o600 ] || fail "the socket's mode"
+[ "$(mode "$SOCK")" = 0o600 ] || fail "the socket's mode"
 "$BIN/labd" --listen="0.0.0.0:$PORT" --data="$WORK/other" >/dev/null 2>&1 && fail "labd listened beyond this machine"
 [ "$(c "$LOOP/healthz")" = ok ] || fail "healthz at the loopback port"
+
+# Told of the web's socket before the mini is set up for the web, labd opens
+# none, makes nothing in its folder's place, and says so once.
+[ ! -e "$WORK/lab-web" ] || fail "labd made the web's folder itself"
+[ "$(grep -c "no web's socket" "$LOG")" = 1 ] || fail "labd does not say that it serves without the web's socket"
+grep -q "labd listening on .* and the web's socket" "$LOG" && fail "labd says it listens on a web's socket it did not open"
 
 # The interface, under the prefix: its pages, their files and headers.
 page=$(c -D - "${FWD[@]}" "$B/")
@@ -157,6 +172,32 @@ grep -qF '198.51.100.66' <<<"$CALLERS" && fail "a forged address at the loopback
 grep -qF '"who":"person:ci"' <<<"$CALLERS" || fail "the caller log names no person"
 grep -qF "$TOK" <<<"$CALLERS" && fail "the caller log holds the Lab token"
 grep -qF "$ENR" <<<"$CALLERS" && fail "the caller log holds the enrollment token"
+
+# Once the set-up has made the folder, the next start opens the web's
+# socket there: for labd's account and the folder's group, and nobody else.
+# A request on it is one for the Lab address by whatever name, and the one
+# place the web's X-Lab-Client-IP names the caller.
+kill "$PID"
+wait "$PID" 2>/dev/null || true
+mkdir -p "$WORK/lab-web/run"
+chmod 750 "$WORK/lab-web/run"
+start_labd
+[ "$(mode "$WEB")" = 0o660 ] || fail "the web's socket's mode"
+[ "$(mode "$SOCK")" = 0o600 ] || fail "the tunnel's socket's mode beside the web's"
+grep -qF "and the tunnel's socket $SOCK and the web's socket $WEB" "$LOG" || fail "labd does not say that it listens on the web's socket"
+ASWEB=(--unix-socket "$WEB")
+[ "$(c "${ASWEB[@]}" "http://labd$PREFIX/healthz")" = ok ] || fail "healthz through the web's socket"
+head_of "${ASWEB[@]}" "http://labd$PREFIX/healthz" | grep -qi '^strict-transport-security: max-age=' || fail "the web's socket is not taken for the Lab address over https"
+[ "$(c "${ASWEB[@]}" "${AUTH[@]}" "http://labd$PREFIX/api/devices")" = "[]" ] || fail "the API through the web's socket"
+c "${ASWEB[@]}" -H 'X-Lab-Client-IP: 192.0.2.33' -H 'CF-Connecting-IP: 198.51.100.77' -H 'CF-Ray: forgedweb' "http://labd$PREFIX/healthz" >/dev/null
+c "${FWD[@]}" -H 'X-Lab-Client-IP: 192.0.2.44' "$B/healthz" >/dev/null
+c -H 'X-Lab-Client-IP: 192.0.2.55' "$LOOP/healthz" >/dev/null
+CALLERS=$(cat "$WORK"/data/callers/*.log)
+grep -qF '"addr":"192.0.2.33","method"' <<<"$CALLERS" || fail "the caller's address on the web's socket"
+grep -qF '198.51.100.77' <<<"$CALLERS" && fail "the edge's address was believed on the web's socket"
+grep -qF 'forgedweb' <<<"$CALLERS" && fail "a ray id was believed on the web's socket"
+grep -qF '192.0.2.44' <<<"$CALLERS" && fail "the web's header was believed on the tunnel's socket"
+grep -qF '192.0.2.55' <<<"$CALLERS" && fail "the web's header was believed at the loopback port"
 
 # labd's log holds neither token.
 grep -qF "$TOK" "$LOG" && fail "labd logged the Lab token"

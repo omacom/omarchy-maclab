@@ -276,22 +276,39 @@ func noteCaller(r *http.Request, who string) {
 	}
 }
 
-// callerAddr is the address r's caller is at: what the edge names in
-// CF-Connecting-IP on the tunnel's socket, the only place that header is
-// believed, and the connection's own address anywhere else. It is "" when
-// the edge named none, or the caller dialled the socket from this machine.
+// webAddrHeader is the header the lab's web names its caller's address in,
+// which it takes from the tunnel's CF-Connecting-IP.
+const webAddrHeader = "X-Lab-Client-IP"
+
+// callerAddr is the address r's caller is at, as r's listener has it: what
+// the edge names in CF-Connecting-IP on the tunnel's socket, what the web
+// names in X-Lab-Client-IP on the web's socket, and the connection's own
+// address at the loopback port. Each header is believed on its own socket
+// and nowhere else. It is "" when a socket's header names none: the edge or
+// the web named no address, or the caller dialled the socket from this
+// machine. The web names one address in one header: given more, labd
+// believes none of them, since one may be what the browser sent.
 func callerAddr(r *http.Request) string {
 	if c, ok := r.Context().Value(callKey{}).(*call); ok {
 		return c.addr
 	}
-	if viaTunnel(r) {
-		if a, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))); err == nil {
-			return a.Unmap().WithZone("").String()
+	named := ""
+	switch arrivedOn(r) {
+	case tunnelSocket:
+		named = "CF-Connecting-IP"
+	case webSocket:
+		if len(r.Header.Values(webAddrHeader)) != 1 {
+			return ""
+		}
+		named = webAddrHeader
+	default:
+		if ap, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
+			return ap.Addr().Unmap().WithZone("").String()
 		}
 		return ""
 	}
-	if ap, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
-		return ap.Addr().Unmap().WithZone("").String()
+	if a, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get(named))); err == nil {
+		return a.Unmap().WithZone("").String()
 	}
 	return ""
 }

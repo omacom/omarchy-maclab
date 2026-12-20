@@ -8,10 +8,13 @@
 #   fd09-tunnel-restart --lab --mini USER@HOST [--mac NAME] [--records DIR]
 #   fd09-tunnel-restart --local [--records DIR]
 #
-#   1. The mini says where the tunnel leads: every name of its route file
-#      to labd's Unix socket, which only the lab account opens. A request
-#      made now is in labd's caller log with the edge's ray id, which labd
-#      keeps only for what came in on that socket.
+#   1. The mini says where the tunnel leads, and names labd's sockets:
+#      every name of its route file leads to labd's socket for the tunnel,
+#      which only the lab account opens. labd's socket for the web is not
+#      the tunnel's to reach: it is either not there, on a mini that is not
+#      set up for the web, or the lab account's and the web's group's
+#      alone. A request made now is in labd's caller log with the edge's ray
+#      id, which labd keeps only for what came in on the tunnel's socket.
 #   2. Under a Lease it takes on the Mac, two silent commands are held
 #      through the tunnel for 40 s: one by lab exec, one by the probe, which
 #      counts the Keepalives that crossed.
@@ -34,7 +37,7 @@ set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # shellcheck source=scripts/cutover/front-door/edge.sh
 . "$FD_HERE/edge.sh"
-usage() { sed -n '2,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 fd_options "$@"
 no_rest
@@ -44,7 +47,7 @@ if [[ $MODE == dry ]]; then
   cat <<PLAN
 $ME: dry run. Through $ADDRESS, under the saved login, it would:
   1. run: curl $ADDRESS/fd09-…, then ssh -t MINI sudo $MINI_SCRIPTS/edge-facts origin and callers /fd09-…
-     and want the tunnel's routes on labd's Unix socket, and the request logged with a ray id
+     and want the tunnel's routes on labd's socket for the tunnel, each of labd's sockets its own accounts' alone, and the request logged with a ray id
   2. run: lab lease $MAC, then hold lab exec $MAC 'sleep 240; echo fd09-…' and the same through the probe for 40 s
   3. run: ssh -t MINI sudo launchctl kickstart -k system/$TUNNEL_LABEL
   4. want lab exec to end within two minutes saying "$SENTENCE", and the probe's stream cut after its Keepalives
@@ -77,10 +80,13 @@ if [[ $MODE == local ]]; then
   rec "the stand-in for the tunnel dials the Unix socket of the labd started here"
 else
   mini_facts "$WORK/facts" origin "callers /$run"
-  if [[ "$(fact "$WORK/facts" tunnel_origin)" == socket && "$(fact "$WORK/facts" socket)" == ok ]]; then
-    rec "every name of the tunnel's route file leads to labd's Unix socket, which is the lab account's alone"
+  leads="$(fact "$WORK/facts" tunnel_origin)" tunnel="$(fact "$WORK/facts" tunnel_socket)" web="$(fact "$WORK/facts" web_socket)"
+  if [[ $leads == socket && $tunnel == ok && $web == none ]]; then
+    rec "every name of the tunnel's route file leads to labd's socket for the tunnel, which is the lab account's alone; labd has no socket for the web: the mini is not set up for it"
+  elif [[ $leads == socket && $tunnel == ok && $web == ok ]]; then
+    rec "every name of the tunnel's route file leads to labd's socket for the tunnel, which is the lab account's alone; labd's socket for the web is the lab account's and the web's group's, and nobody else's"
   else
-    rec "FAIL: the tunnel's route file leads to \"$(fact "$WORK/facts" tunnel_origin)\" and labd's socket is \"$(fact "$WORK/facts" socket)\""
+    rec "FAIL: the tunnel's route file leads to \"$leads\", labd's socket for the tunnel is \"$tunnel\" and its socket for the web is \"$web\""
     bad=1
   fi
 fi
