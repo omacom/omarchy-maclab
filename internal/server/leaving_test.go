@@ -169,6 +169,7 @@ func TestVolunteerLeavingPrintsWhatIsLeftToRemoveByHand(t *testing.T) {
 
 func TestVolunteerLeavingStopsAJobInProgressIncompleteAndReturnsToTheKnownGoodKernel(t *testing.T) {
 	n, _ := leavingLab(t, labConfig{})
+	n.leased()
 	id, _ := n.longJob("7.2-leaving")
 	labBoot, _, _ := n.sim.Identity()
 	n.mustVolunteer("leave", "--yes")
@@ -205,6 +206,7 @@ func TestVolunteerLeavingWorksAtOnceWithLabdDownAndTellsLabdAtTheNextChance(t *t
 func TestVolunteerLeavingMidJobWithLabdDownStillReturnsTheMacToItsOwnSystem(t *testing.T) {
 	var link leavingLink
 	n, _ := leavingLab(t, labConfig{wrap: link.wrap})
+	n.leased()
 	id, _ := n.longJob("7.2-leaving-dark")
 	labBoot, _, _ := n.sim.Identity()
 	link.down.Store(true)
@@ -352,6 +354,7 @@ func TestEnrollmentEndedNoticeIsOnlyForTheVolunteersMacTopicNotTheLabWideOne(t *
 
 func TestMaintainerEndingAnEnrollmentMidJobHasTheMacCleanUpAtItsNextCheckin(t *testing.T) {
 	n, grace := leavingLab(t, labConfig{})
+	n.leased()
 	id, _ := n.longJob("7.2-ended")
 	labBoot, _, _ := n.sim.Identity()
 	n.leavingMustEnd(grace, n.name)
@@ -749,6 +752,7 @@ func TestAMacEndedFromTheSiteFinishesLeavingWhenItNextReachesTheLab(t *testing.T
 	n.mustVolunteer("window", "add", "mon-fri", "19:00-07:00")
 	n.mustVolunteer("access", "full")
 	n.waitDevice(func(d api.Device) bool { return d.AccessLevel == api.AccessFull })
+	n.leased()
 	id, _ := n.longJob("7.2-site-leave")
 	labBoot, _, _ := n.sim.Identity()
 

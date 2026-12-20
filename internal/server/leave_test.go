@@ -189,7 +189,7 @@ func TestResetLeftMac(t *testing.T) {
 	l.waitDevice(func(d api.Device) bool { return l.s.since(d.LastSeen) > 2*aliveWindow })
 	boot := l.s.dev(l.name).snapshot().BootID
 
-	resp, body := l.get("POST", "/api/devices/"+l.name+"/reset?by=alice")
+	resp, body := l.as(l.admin().Token, "POST", "/api/devices/"+l.name+"/reset?by=alice", nil)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "had left the lab") || !strings.Contains(body, "Hard reset sent to "+l.name+" through the right port") {
 		t.Fatalf("reset: %d %s", resp.StatusCode, body)
 	}

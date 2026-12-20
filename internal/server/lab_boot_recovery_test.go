@@ -123,6 +123,7 @@ func lostContactLab(t *testing.T, c labConfig) (*lab, *agent.FakeClock) {
 // lost boot's journal attached.
 func TestLabBootThatLosesTheNetworkIsRebootedByItsDeadline(t *testing.T) {
 	l, clock := lostContactLab(t, labConfig{volunteer: true})
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-offline behavior=no-network")})
 	lost := l.lostBoot("7.2-offline")
 	clock.Advance(2 * 4 * time.Second) // past the no-contact deadline: 2x labd's 4s boot timeout
@@ -138,6 +139,7 @@ func TestLabBootThatLosesTheNetworkIsRebootedByItsDeadline(t *testing.T) {
 
 func TestLostContactIsAFailure(t *testing.T) {
 	l, clock := lostContactLab(t, labConfig{volunteer: true})
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-offline behavior=no-network")})
 	l.lostBoot("7.2-offline")
 	clock.Advance(2 * 4 * time.Second)
@@ -163,6 +165,7 @@ func TestLostContactIsAFailure(t *testing.T) {
 
 func TestLabOwnedMacComesBackThroughItsDeadlineBeforeAnOOBHardReset(t *testing.T) {
 	l, clock := lostContactLab(t, labConfig{oob: true})
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-offline behavior=no-network")})
 	l.lostBoot("7.2-offline")
 	clock.Advance(2 * 4 * time.Second)
@@ -179,6 +182,7 @@ func TestPanickedLabBootsJournalComesBackByBootID(t *testing.T) {
 	l.openForTheLab(time.Now())
 	l.baseline()
 	ids := l.bootIDs()
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-bad behavior=panic")})
 	j := l.jobAPI(id, 60*time.Second)
 	boots := ids()
@@ -198,6 +202,7 @@ func TestLabBootCmdlineCarriesPanicAndWatchdogTimeouts(t *testing.T) {
 	l := newLabWith(t, labConfig{volunteer: true})
 	l.openForTheLab(time.Now())
 	l.baseline()
+	l.leased()
 	j := l.jobAPI(l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok")}), 60*time.Second)
 	l.expect(j, api.OutcomePass)
 	fields := strings.Fields(j.Result.BootCmdline)
@@ -227,6 +232,7 @@ func TestJobFlagsATestKernelBuiltWithoutAppleWDT(t *testing.T) {
 		}
 		return false
 	}
+	l.leased()
 	with := l.jobAPI(l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-wdt behavior=ok")}), 60*time.Second)
 	if flagged(with) {
 		t.Fatalf("a kernel with apple_wdt was flagged: %s %v", with.Summary, with.Events)
@@ -318,10 +324,17 @@ func TestWithNoSightingTheLadderSkipsTheHardResetRung(t *testing.T) {
 func TestTheMacsOwnWatchdogGetsItsTimeWhereNoHardResetReaches(t *testing.T) {
 	l := sightLab(t, labConfig{})
 	l.baseline()
-	go l.sim.Quiet(time.Minute)
+	// labd waits for the watchdog only while it does not hear the Mac, and
+	// until an idle reset and a boot after the Mac's last sign. So the Mac
+	// is off the network, with no check-in left for labd to answer, and the
+	// boot takes an hour: every check below comes inside both, on a slow
+	// machine too.
+	const boot = time.Hour
+	l.offNet.Store(true)
+	l.waitDevice(func(api.Device) bool { return l.fromMac.Load() == 0 })
 	l.waitDevice(func(d api.Device) bool { return l.s.since(d.LastSeen) > 2*aliveWindow })
-	r := &jobRun{s: l.s, v: l.s.dev(l.name), boot: 4 * time.Second}
-	const watchdog = 2*time.Second + 4*time.Second // lab-agent's idle reset here, and a boot
+	r := &jobRun{s: l.s, v: l.s.dev(l.name), boot: boot}
+	const watchdog = 2*time.Second + boot // lab-agent's idle reset here, and a boot
 	check := func(when string, waits bool) {
 		t.Helper()
 		allowance, more := r.watchdogAllowance(), r.watchdogRecovery(time.Second)
@@ -496,6 +509,7 @@ func TestACheckInSavedSlowlyAcrossTheGraceIsNoSignTheMacStayedUp(t *testing.T) {
 	l.baseline()
 	v := l.s.dev(l.name)
 	d := v.snapshot()
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-hang behavior=hang")})
 	var armed time.Time
 	l.waitJob(id, func(j *api.Job) bool {
@@ -534,6 +548,7 @@ func TestOneCheckInOnTheSameBootThenSilenceIsAHangNotLostContact(t *testing.T) {
 	l := newLabWith(t, labConfig{oob: true, silent: true, config: func(c *Config) { c.TestGrace = 2 * time.Second }})
 	l.baseline()
 	l.sim.SuspendFor = 8 * time.Second
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok"), Tests: []api.TestSpec{{Name: "quiet-suspend-wifi", Builtin: "x", TimeoutSec: 10}}})
 	var lost time.Time
 	l.waitJob(id, func(j *api.Job) bool {
@@ -570,6 +585,7 @@ func TestACheckInQueuedOnTheMacsLockAcrossTheGraceIsNoSignTheMacStayedUp(t *test
 	l.baseline()
 	v := l.s.dev(l.name)
 	d := v.snapshot()
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-silent behavior=silent")})
 	var armed time.Time
 	l.waitJob(id, func(j *api.Job) bool {

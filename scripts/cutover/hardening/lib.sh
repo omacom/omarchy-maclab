@@ -64,6 +64,7 @@ MEMBER_ID=1002 # an M team member
 OTHER_ID=1003  # another M team member
 LENDER_ID=1004 # a Volunteer
 NOBODY_ID=1005 # signed in, with no role
+MAINT_ID=1006  # a Maintainer, no Admin
 
 say() { echo "$ME: $*"; }
 fail() { echo "$ME: $*" >&2; exit 1; }
@@ -380,8 +381,11 @@ local_lab() {
   LOCAL_DATA="$WORK/data"
   mkdir -p "$HOME" "$TMPDIR" "$WORK/sign-in"
   chmod 700 "$WORK/sign-in"
+  # The log is made before the stand-in starts: a background job opens its
+  # redirect only once it runs, and the first read below can come before.
+  : > "$WORK/github.log"
   clean "$BIN/fake-github" --listen 127.0.0.1:0 --files "$WORK/sign-in" --user owner:$OWNER_ID --user member:$MEMBER_ID \
-    --user other:$OTHER_ID --user lender:$LENDER_ID --user nobody:$NOBODY_ID > /dev/null 2> "$WORK/github.log" &
+    --user other:$OTHER_ID --user lender:$LENDER_ID --user nobody:$NOBODY_ID --user maint:$MAINT_ID > /dev/null 2>> "$WORK/github.log" &
   PIDS+=($!)
   gh=""
   for n in $(seq 100); do
@@ -521,6 +525,47 @@ people() {
   done
 }
 
+# kind_of NAME: the kind and the login /api/auth answered in WORK/NAME.body,
+# as "KIND LOGIN".
+kind_of() {
+  local k l
+  k="$(sed -n 's/.*"kind":"\([^"]*\)".*/\1/p' "$WORK/$1.body" 2>/dev/null | head -n 1)"
+  l="$(sed -n 's/.*"login":"\([^"]*\)".*/\1/p' "$WORK/$1.body" 2>/dev/null | head -n 1)"
+  echo "$k $l"
+}
+
+# admin_login: the saved login is an Admin's; their handle in ADMIN.
+ADMIN=""
+admin_login() {
+  local k
+  ask admin-auth GET /api/auth
+  read -r k ADMIN <<<"$(kind_of admin-auth)"
+  rm -f "$WORK/admin-auth.body"
+  [[ $k == Admin && -n $ADMIN ]] || stopped "the saved login is not an Admin's (its kind: ${k:-none}): run this test logged in as an Admin"
+}
+
+# maintainer: a Lab token of a Maintainer who is no Admin, in
+# WORK/maint.token; their handle in MAINT. Locally the owner makes @maint a
+# Maintainer and @maint makes the token; through the Lab address that
+# Maintainer gives one, typed once at a prompt that shows nothing.
+MAINT=""
+maintainer() {
+  local k
+  if playing; then
+    owner_session
+    sign_in maint "$MAINT_ID"
+    form make-maint --session "$OWNER_SESSION" --page /people "/people/$MAINT_ID/maintainer" sure=yes
+    [[ "$(status_of make-maint)" == 303 ]] || fail "the owner could not make maint a Maintainer: $(status_of make-maint) $(said_of make-maint)"
+    token_for maint h-maint
+  else
+    hidden "$WORK/maint.token" "a Lab token of a Maintainer who is not an Admin, made on their page at $ADDRESS/me (this test needs a second person)"
+  fi
+  ask maint-auth --token-file "$WORK/maint.token" GET /api/auth
+  read -r k MAINT <<<"$(kind_of maint-auth)"
+  rm -f "$WORK/maint-auth.body"
+  [[ $k == Maintainer && -n $MAINT ]] || stopped "that Lab token is not a Maintainer's who is no Admin (its kind: ${k:-none}): this test needs one"
+}
+
 # token_for NAME TOKEN-NAME: the person makes a Lab token on their own page;
 # it goes into WORK/NAME.token and is never printed.
 token_for() {
@@ -622,6 +667,21 @@ told_agents() {
   else
     confirm "Did \"Agents\" (Signal) get a line for $2, one with \"$1\"?" || give_up "\"Agents\" got no line for $2"
     rec "\"Agents\" got a line for $2 (the owner read it in Signal)"
+  fi
+}
+
+# told_lab_group TEXT WHAT: the Lab group got a line with TEXT, as
+# told_agents.
+lab_has() { [[ -n "$(sqlite3 "file:$LOCAL_DATA/labd.db?mode=ro" "SELECT 1 FROM lines WHERE channel = 'lab' AND instr(text, $(sql_text "$1")) > 0 LIMIT 1" 2>/dev/null)" ]]; }
+lab_lines() { sqlite3 "file:$LOCAL_DATA/labd.db?mode=ro" "SELECT text FROM lines WHERE channel = 'lab' AND instr(text, $(sql_text "$1")) > 0 ORDER BY id" 2>/dev/null; }
+told_lab_group() {
+  if playing; then
+    wait_until 20 lab_has "$1" || give_up "the Lab group got no line for $2 (one with \"$1\")"
+    [[ "$(lab_lines "$1" | wc -l | tr -d ' ')" == 1 ]] || give_up "the Lab group got more than one line for $2: $(lab_lines "$1" | tr '\n' ';')"
+    rec "the Lab group got one line for $2: $(lab_lines "$1")"
+  else
+    confirm "Did the Lab group (Signal) get one line for $2, \"$1\"?" || give_up "the Lab group got no line for $2"
+    rec "the Lab group got a line for $2 (the owner read it in Signal)"
   fi
 }
 

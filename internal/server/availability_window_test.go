@@ -129,7 +129,7 @@ func (l *lab) staysQueued(id string, d time.Duration, why string) {
 func TestJobWaitsForTheAvailabilityWindowThenStartsInsideIt(t *testing.T) {
 	l, clock, _ := windowLab(t, labConfig{})
 	l.addWindow(weekly(clock.Now().Add(2*time.Hour), 6*time.Hour))
-	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok")})
+	id := l.labJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok")})
 	l.staysQueued(id, 2*time.Second, "the window opens in two hours")
 	clock.Advance(2*time.Hour + time.Minute)
 	j := l.jobAPI(id, 60*time.Second)
@@ -142,7 +142,7 @@ func TestJobWaitsForTheAvailabilityWindowThenStartsInsideIt(t *testing.T) {
 func TestVolunteerMacWithNoWindowRunsNothing(t *testing.T) {
 	l, clock, parked := windowLab(t, labConfig{})
 	l.removeWindow(parked)
-	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok")})
+	id := l.labJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok")})
 	l.staysQueued(id, 2*time.Second, "the Mac has no window")
 	clock.Advance(24 * time.Hour)
 	l.staysQueued(id, 2*time.Second, "a day later the Mac still has no window")
@@ -153,7 +153,7 @@ func TestJobThatWouldNotFitInWhatIsLeftOfTheWindowWaitsForOneItFits(t *testing.T
 	now := clock.Now()
 	l.addWindow(weekly(now.Add(-time.Minute), 3*time.Minute)) // a minute or two left
 	l.addWindow(weekly(now.Add(time.Hour), 6*time.Hour))
-	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok"), BootTimeoutSec: 1800})
+	id := l.labJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok"), BootTimeoutSec: 1800})
 	l.staysQueued(id, 2*time.Second, "a job with a 30-minute boot timeout can't fit in the two minutes left of the window")
 	clock.Advance(time.Hour + time.Minute)
 	l.expect(l.jobAPI(id, 60*time.Second), api.OutcomePass)
@@ -164,6 +164,7 @@ func TestJobDoesNotStartOnBattery(t *testing.T) {
 	l.addWindow(weekly(clock.Now().Add(-time.Minute), 6*time.Hour))
 	l.sim.SetOnBattery(true)
 	time.Sleep(time.Second) // check-ins carry it to labd
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok")})
 	l.staysQueued(id, 2*time.Second, "the Mac is on battery")
 	l.sim.SetOnBattery(false)
@@ -177,7 +178,7 @@ func TestPauseEndsOnlyTheCurrentWindow(t *testing.T) {
 	l.addWindow(weekly(now.Add(8*time.Hour), 4*time.Hour))
 	l.mustVolunteer("pause")
 	time.Sleep(time.Second) // check-ins carry it to labd
-	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok")})
+	id := l.labJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok")})
 	l.staysQueued(id, 2*time.Second, "the Volunteer paused the window")
 	clock.Advance(8*time.Hour + time.Minute)
 	l.expect(l.jobAPI(id, 60*time.Second), api.OutcomePass)
@@ -189,7 +190,7 @@ func TestPauseUntilADateSkipsTheWindowsBeforeIt(t *testing.T) {
 	l.addWindow(daily(now.Add(time.Hour), 4*time.Hour))
 	l.mustVolunteer("pause", "--until", now.AddDate(0, 0, 3).Format("2006-01-02"))
 	time.Sleep(time.Second) // check-ins carry it to labd
-	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok")})
+	id := l.labJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok")})
 	l.staysQueued(id, 2*time.Second, "the Mac is paused for three days")
 	clock.Advance(25*time.Hour + time.Minute) // inside tomorrow's window
 	l.staysQueued(id, 2*time.Second, "tomorrow is before the Pause's date")
@@ -199,7 +200,7 @@ func TestPauseUntilADateSkipsTheWindowsBeforeIt(t *testing.T) {
 
 func TestOpenUntilLendsTheMacOutsideItsSchedule(t *testing.T) {
 	l, clock, _ := windowLab(t, labConfig{})
-	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok")})
+	id := l.labJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok")})
 	l.staysQueued(id, 2*time.Second, "the Mac's window opens in days")
 	l.mustVolunteer("open", "--until", clock.Now().Add(3*time.Hour).Format("15:04"))
 	l.expect(l.jobAPI(id, 60*time.Second), api.OutcomePass)
@@ -211,7 +212,7 @@ func TestOpenNowEndsAtItsUntilTime(t *testing.T) {
 	time.Sleep(time.Second) // check-ins carry it to labd
 	clock.Advance(31 * time.Minute)
 	time.Sleep(time.Second)
-	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok")})
+	id := l.labJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok")})
 	l.staysQueued(id, 2*time.Second, "the open-now window has ended")
 }
 
@@ -290,7 +291,7 @@ func TestLabdHasNoAPIToWriteTheWindows(t *testing.T) {
 	if out := l.mustVolunteer("window", "show"); strings.Contains(out, always) {
 		t.Fatalf("a Maintainer wrote a window on the Mac:\n%s", out)
 	}
-	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok")})
+	id := l.labJob(api.JobSpec{Kernel: l.artifact("krel=7.2-ok behavior=ok")})
 	l.staysQueued(id, 2*time.Second, "only the Volunteer can open the Mac")
 }
 
@@ -337,7 +338,7 @@ func TestLabAgentRefusesALabCommandOutsideTheWindowAndRecordsIt(t *testing.T) {
 	l, clock, _ := windowLab(t, labConfig{wrap: h.wrap})
 	l.addWindow(weekly(clock.Now().Add(-time.Minute), 6*time.Hour))
 	h.armed.Store(true)
-	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-refused behavior=ok")})
+	id := l.labJob(api.JobSpec{Kernel: l.artifact("krel=7.2-refused behavior=ok")})
 	select {
 	case <-h.held:
 	case <-time.After(20 * time.Second):
@@ -442,7 +443,10 @@ func (l *lab) openForTheLab(now time.Time) {
 func TestBaselineWaitsForAWindowOnAVolunteerMacWithNone(t *testing.T) {
 	l := newLabWith(t, labConfig{volunteer: true})
 	l.waitDevice(func(d api.Device) bool { return d.BootID != "" })
-	id := l.submitJob(api.JobSpec{Baseline: true})
+	if r, body := l.alSubmit(api.JobSpec{Baseline: true}); r.StatusCode != http.StatusForbidden || !strings.Contains(body, "the lab runs its first baseline") {
+		t.Fatalf("a Maintainer's first baseline of a Volunteer's Mac: %s %s", r.Status, body)
+	}
+	id := l.labJob(api.JobSpec{Baseline: true})
 	l.staysQueued(id, 2*time.Second, "the Volunteer has set no window")
 	l.mustVolunteer("open", "--until", time.Now().Add(12*time.Hour).Format("15:04"))
 	l.expect(l.jobAPI(id, 60*time.Second), api.OutcomePass)
@@ -556,7 +560,7 @@ func TestAWindowOpeningAndClosingOnScheduleIsNoEvent(t *testing.T) {
 func TestAPauseFromTheSiteStopsARunningJobAsAClosingWindowDoes(t *testing.T) {
 	l, _ := windowEndLab(t, labConfig{lender: veraID})
 	v := l.s.dev(l.name)
-	id, kernel := l.longJob("7.2-paused")
+	id, kernel := l.longLabJob("7.2-paused")
 	labBoot, _, _ := l.sim.Identity()
 	if err := l.s.pauseMac(v, l.vera(), time.Time{}); err != nil {
 		t.Fatal(err)

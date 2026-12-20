@@ -354,11 +354,12 @@ func (s *Server) hMacOSAtMac(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, run)
 }
 
-// pMacOSAtMac is "I am at the Mac", on the Mac's page and on My Macs.
+// pMacOSAtMac is "I am at the Mac", on the Mac's page and on My Macs. A
+// refusal is shown on the Mac's page to whoever sees the Mac.
 func (s *Server) pMacOSAtMac(w http.ResponseWriter, r *http.Request) {
 	v := s.dev(r.PathValue("name"))
 	p := leaser(r)
-	if v == nil || s.may(actorFor(p), v, toSayAtMac) != nil {
+	if v == nil || !s.sees(callerAs(p), r.PathValue("name")) {
 		s.notFound(w, r)
 		return
 	}

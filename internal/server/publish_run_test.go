@@ -152,6 +152,7 @@ func TestRunPublishPublishesAKnownGoodRunForWhoeverAsked(t *testing.T) {
 	if n := len(l.labReports()); n != 0 {
 		t.Fatalf("a lab that publishes nothing by itself published %d baselines", n)
 	}
+	l.leased()
 	submit := func(spec api.JobSpec) *api.Job {
 		t.Helper()
 		spec.Device = l.name
@@ -179,6 +180,7 @@ func TestRunPublishPublishesAKnownGoodRunForWhoeverAsked(t *testing.T) {
 	}
 
 	// Asked for on a job labd queued itself, it is nobody's asking.
+	l.giveBack()
 	own := l.run(api.JobSpec{Publish: true})
 	if o := own.Result.OMT; l.byLab(own.ID) != nil || !strings.Contains(o.PublishNote, "publishes no report by itself") {
 		t.Fatalf("a job of labd's own asking to be published: %+v", o)

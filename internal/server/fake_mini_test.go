@@ -404,6 +404,13 @@ func (l *lab) resetAs(token, name, prove string) (*http.Response, string) {
 	return l.as(token, "POST", path, nil)
 }
 
+// adminReset is resetAs by the lab's Admin, who resets a free Lab-owned Mac
+// without a Lease, one with no baseline too, which takes no Lease.
+func (l *lab) adminReset(name, prove string) (*http.Response, string) {
+	l.t.Helper()
+	return l.resetAs(l.admin().Token, name, prove)
+}
+
 // wantResets fails unless the reset tool sent resets to exactly these RIDs.
 func (l *lab) wantResets(why string, rids ...int) {
 	l.t.Helper()

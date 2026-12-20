@@ -7,7 +7,7 @@ x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M tea
 x-lab-credentials:
   none: "No credential: anyone may call."
   "Lab token": "A Lab token, and no Web pass."
-  "Web pass": "A Web pass, which the lab's web makes for a signed-in person, and never a Lab token. What only a browser session reaches today is reached this way: making a Lab token, approving a request to lend, marking a person and the like. So is every route that joins this contract, but one that `lab` or MCP is to call too. It goes in the X-Lab-Web-Pass header, on the web's socket only. A pass labd does not take is answered with X-Lab-Pass-Refused: `pass` (401: that pass was not taken, and a new one may be), `session` (401: the session has ended) or `blocked` (403: the person is Blocked). A refused pass counts as a refused credential from the browser's address: past the limit, labd answers 429 with no X-Lab-Pass-Refused, whatever the pass, until the limit lifts."
+  "Web pass": "A Web pass, which the lab's web makes for a signed-in person, and never a Lab token. What only a browser session reaches today is reached this way: making a Lab token, approving a request to lend, marking a person and the like. So is every route that joins this contract, but one that `lab` or MCP is to call too. It goes in the X-Lab-Web-Pass header, on the web's socket only. A pass labd does not take is answered with X-Lab-Pass-Refused: `pass` (401: that pass was not taken, and a new one may be), `session` (401: the session has ended) or `blocked` (403: the person is Blocked). A pass refused as `pass` or `session` counts as a refused credential from the browser's address: past the limit, labd answers such a pass 429 with no X-Lab-Pass-Refused until the limit lifts. A Blocked person's pass is answered 403 all the same."
   either: "A Lab token or a Web pass."
 tags:
   - name: fleet
@@ -3196,6 +3196,8 @@ components:
           type: number
         why:
           type: string
+        without_lease:
+          type: boolean
       required:
         - time
         - mac
@@ -3473,6 +3475,8 @@ components:
         account_id:
           type: integer
         under_lease:
+          type: boolean
+        without_lease:
           type: boolean
         device_id:
           type: string

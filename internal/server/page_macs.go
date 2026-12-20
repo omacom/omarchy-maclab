@@ -215,7 +215,7 @@ func (s *Server) macsOf(p Person, show string, data *macsData) {
 			continue
 		}
 		row := s.macRow(v, d, p, mine)
-		row.Menu = s.macMenuOf(v, d, p, mine)
+		row.Menu = s.macMenuOf(v, d, p)
 		data.Macs = append(data.Macs, row)
 		if d.State == api.StateNeedsHands {
 			data.NeedsHands = append(data.NeedsHands, handsRow{d.Name, d.StateReason})
@@ -332,12 +332,12 @@ func (s *Server) macsByChip(macs []macRow, empty bool) (rows []macsRow, pictures
 }
 
 // macMenuOf is what v's card's ⋯ menu offers p beyond the Lease's buttons.
-func (s *Server) macMenuOf(v *dev, d DeviceView, p Person, mine bool) macMenu {
+func (s *Server) macMenuOf(v *dev, d DeviceView, p Person) macMenu {
 	who := actorFor(p)
 	m := macMenu{Live: s.may(who, v, toWatch) == nil}
-	if d.Cable != nil && !d.IsVolunteer() && s.may(who, v, toBeOfferedReset(mine)) == nil {
+	if d.Cable != nil && !d.IsVolunteer() && s.may(who, v, toReset) == nil {
 		m.Reset, m.ResetSentence = true, hardResetSentence(d.Name)
-		if err := s.hardResetRefusal(v, who); err != nil {
+		if err := s.hardResetRefusal(v, who, nil); err != nil {
 			m.ResetWhy = strings.TrimPrefix(err.Error(), "no Hard reset was sent: ")
 		}
 	}

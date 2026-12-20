@@ -15,11 +15,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
+	"github.com/omacom/omarchy-maclab/internal/roles"
 	"github.com/omacom/omarchy-maclab/internal/webpass"
 )
 
@@ -591,4 +593,123 @@ func TestRefusedPassesAreCountedUnderTheBrowsersAddress(t *testing.T) {
 	if refused != 11 {
 		t.Errorf("%d lines marked refused, want 11", refused)
 	}
+}
+
+// A lender's open requests end when their role goes with the Mac, and only
+// then: a Maintainer's Lab-token stream stays open as their own Mac
+// leaves. When labd cannot read their role before or after, it ends them:
+// a person who may have lost a role keeps no access on the strength of it.
+func TestALendersRequestsEndOnlyWithTheirRole(t *testing.T) {
+	pl := newPassLab(t)
+	ada := testAccount(harnessMaintainer)
+	open := func() <-chan error {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(t.Context(), "GET", "http://lab/api/stream", nil)
+		req.Host = labHost
+		req.Header.Set("User-Agent", "lab-web/0 (test)")
+		req.Header.Set("X-Forwarded-Proto", "https")
+		req.Header.Set("Authorization", "Bearer lab_adm_secret")
+		resp, err := pl.on.tunnel.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != 200 {
+			t.Fatalf("ada's stream: %d", resp.StatusCode)
+		}
+		done := make(chan error, 1)
+		go func() {
+			defer resp.Body.Close()
+			_, err := io.Copy(io.Discard, resp.Body)
+			done <- err
+		}()
+		return done
+	}
+	ended := func(ch <-chan error) bool {
+		select {
+		case <-ch:
+			return true
+		case <-time.After(time.Second):
+			return false
+		}
+	}
+	lent := func(name string) *dev {
+		return pl.lrMac(name, "j314s", func(d *api.Device) {
+			lrVolunteers(api.AccessFull, time.Time{})(d)
+			d.VolunteerID = ada
+		})
+	}
+	unreadable := func(do func()) {
+		t.Helper()
+		if _, err := pl.s.store.db.Exec(`ALTER TABLE people RENAME TO people_away`); err != nil {
+			t.Fatal(err)
+		}
+		do()
+		if _, err := pl.s.store.db.Exec(`ALTER TABLE people_away RENAME TO people`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second, third := lent("adas-1"), lent("adas-2"), lent("adas-3")
+	if was := pl.s.lenderOf(first); was.err != nil || was.role != roles.Maintainer {
+		t.Fatalf("ada lends as %+v", was)
+	}
+
+	stream := open()
+	if err := pl.s.endEnrollment(first, leaving{how: leftByMaintainer, by: Person{AccountID: ada, Handle: harnessMaintainer, Maintainer: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if ended(stream) {
+		t.Error("a Maintainer's Lab-token stream ended as a Mac she lends left, and her role stayed")
+	}
+
+	stream = open()
+	was := pl.s.lenderOf(second)
+	unreadable(func() { pl.s.lenderAfter(was) })
+	if !ended(stream) {
+		t.Error("her stream stayed open when labd could not read her role after the Mac left")
+	}
+
+	stream = open()
+	unreadable(func() { was = pl.s.lenderOf(third) })
+	pl.s.lenderAfter(was)
+	if !ended(stream) {
+		t.Error("her stream stayed open when labd could not read her role before the Mac left")
+	}
+}
+
+// A person a pass names meets the Lease rule as their browser session does:
+// may is asked of them, they act on a Mac under their own Lease, and Admin
+// alone acts on a free one, never under another person's Lease.
+func TestAPassMeetsTheLeaseRuleAsABrowserDoes(t *testing.T) {
+	pl := newPassLab(t)
+	pl.lrMac("m1-pro", "j316s", nil)
+	ravi, owner := pl.signedIn(maintainerID), pl.signedIn(ownerID)
+	var asked sync.Map
+	hear := func(who actor, _ *dev, _ act) { asked.Store(who.AccountID, true) }
+	pl.s.asked.Store(&hear)
+	job := func(holder string) string {
+		b, _ := json.Marshal(api.JobSpec{Device: "m1-pro", Holder: holder, Baseline: true})
+		return string(b)
+	}
+	both := func(what string, b *browser, account int64, want int) {
+		t.Helper()
+		if w := pl.withPass(pl.key, account, "POST", "/api/jobs", job("web")); w.Code != want {
+			t.Errorf("%s, with a pass: %d %s, want %d", what, w.Code, w.Body, want)
+		}
+		if w := b.write("POST", "/api/jobs", job("web"), "Content-Type", "application/json"); w.Code != want {
+			t.Errorf("%s, with a browser session: %d %s, want %d", what, w.Code, w.Body, want)
+		}
+	}
+	both("a Maintainer's job on a free Mac", ravi, maintainerID, http.StatusForbidden)
+	both("Admin's job on a free Mac", owner, ownerID, http.StatusOK)
+	for _, id := range []int64{maintainerID, ownerID} {
+		if _, ok := asked.Load(id); !ok {
+			t.Errorf("may was not asked of account %d", id)
+		}
+	}
+	lease, _ := json.Marshal(api.LeaseRequest{Holder: "ravi@web"})
+	if w := pl.withPass(pl.key, maintainerID, "POST", "/api/devices/m1-pro/lease", string(lease)); w.Code != http.StatusOK {
+		t.Fatalf("a Maintainer's Lease, with a pass: %d %s", w.Code, w.Body)
+	}
+	both("the Lease holder's job", ravi, maintainerID, http.StatusOK)
+	both("Admin's job under another person's Lease", owner, ownerID, http.StatusConflict)
 }

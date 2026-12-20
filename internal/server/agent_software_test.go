@@ -126,6 +126,13 @@ func (sl *softwareLab) restart(t *testing.T, k *sshsigtest.Key) error {
 	return nil
 }
 
+// agentUpdate is `lab agent-update` of the Mac by the lab's Admin, whose
+// alone it is.
+func (sl *softwareLab) agentUpdate() (*http.Response, string) {
+	sl.t.Helper()
+	return sl.as(sl.admin().Token, "POST", "/api/devices/"+sl.name+"/agent-update", nil)
+}
+
 func (sl *softwareLab) view() DeviceView {
 	sl.t.Helper()
 	resp, body := sl.get("GET", "/api/devices/"+sl.name)
@@ -162,11 +169,12 @@ func (sl *softwareLab) updateNotices() []Notification {
 
 const payloadSpecMinAgent = payloadMinAgent
 
-// needsNewerAgent submits a job that needs lab-agent 0.9.0 or later.
+// needsNewerAgent submits a job that needs lab-agent 0.9.0 or later, as
+// Admin: the Mac has no baseline yet, so it takes no Lease.
 func (sl *softwareLab) needsNewerAgent() (int, string) {
 	spec := api.JobSpec{Device: sl.name, Tests: []api.TestSpec{{Name: "probe", Script: sl.artifact("#!/bin/bash\ntrue\n"),
 		Payload: []api.PayloadFile{{Name: "probe.bin", SHA256: sl.artifact("payload")}}}}}
-	resp, body := sl.post("/api/jobs", spec)
+	resp, body := sl.as(sl.admin().Token, "POST", "/api/jobs", spec)
 	return resp.StatusCode, body
 }
 
@@ -205,9 +213,9 @@ func TestAVolunteersMacTooOldForTheRolloutGetsANewAgentWhenItsVolunteerRunsTheLi
 		}
 	}
 
-	// The lab cannot do it for them: a Maintainer's lab agent-update is
-	// refused by labd, and no command reaches the Mac.
-	resp, body := sl.post("/api/devices/"+sl.name+"/agent-update", nil)
+	// The lab cannot do it for them: Admin's lab agent-update is refused by
+	// labd, and no command reaches the Mac.
+	resp, body := sl.agentUpdate()
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "takes the lab's from "+rolloutMinAgent) || !strings.Contains(body, "sudo lab-agent update") {
 		t.Errorf("lab agent-update on a Volunteer's Mac: %d %s", resp.StatusCode, body)
 	}
@@ -272,9 +280,9 @@ func TestTheNoticeAboutAnUpdateGoesOncePerAgentOfTheLab(t *testing.T) {
 	}
 }
 
-// lab agent-update is a Maintainer's, for a Lab-owned Mac, only while it is
-// idle; the Mac checks the new agent itself.
-func TestAMaintainerUpdatesALabOwnedMacsAgentWhileItIsIdle(t *testing.T) {
+// lab agent-update is Admin's alone, for a Lab-owned Mac, only while it is
+// idle and nobody holds a Lease on it; the Mac checks the new agent itself.
+func TestAdminUpdatesALabOwnedMacsAgentWhileItIsIdle(t *testing.T) {
 	k := sshsigtest.NewKey(t)
 	handed := signedAgent(t, k, "0.11.0")
 	sl := newSoftwareLab(t, k, false, agentUpdateMinAgent, func(c *Config) { c.AgentBinary, c.LabAgent = handed, "0.11.0" })
@@ -287,10 +295,13 @@ func TestAMaintainerUpdatesALabOwnedMacsAgentWhileItIsIdle(t *testing.T) {
 	}
 	path := "/api/devices/" + sl.name + "/agent-update"
 
-	// Maintainers only.
+	// Admin only.
 	grace := sl.member("grace")
 	if resp, body := sl.as(grace.Token, "POST", path, nil); resp.StatusCode != http.StatusForbidden {
 		t.Errorf("an M team member's agent-update: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := sl.post(path, nil); resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "only an Admin runs lab agent-update") {
+		t.Errorf("a Maintainer's agent-update: %d %s", resp.StatusCode, body)
 	}
 	if resp, _ := sl.as("", "POST", path, nil); resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("agent-update with no token: %d", resp.StatusCode)
@@ -300,7 +311,7 @@ func TestAMaintainerUpdatesALabOwnedMacsAgentWhileItIsIdle(t *testing.T) {
 	if resp, body := sl.post("/api/devices/"+sl.name+"/lease", api.LeaseRequest{Holder: "t"}); resp.StatusCode != 200 {
 		t.Fatalf("lease: %d %s", resp.StatusCode, body)
 	}
-	if resp, body := sl.post(path, nil); resp.StatusCode != http.StatusConflict || !strings.Contains(body, "not idle") || !strings.Contains(body, "Lease") {
+	if resp, body := sl.agentUpdate(); resp.StatusCode != http.StatusConflict || !strings.Contains(body, "not idle") || !strings.Contains(body, "Lease") {
 		t.Errorf("agent-update under a Lease: %d %s", resp.StatusCode, body)
 	}
 	if resp, body := sl.as(harnessToken, "DELETE", "/api/devices/"+sl.name+"/lease", nil); resp.StatusCode != 200 {
@@ -314,7 +325,7 @@ func TestAMaintainerUpdatesALabOwnedMacsAgentWhileItIsIdle(t *testing.T) {
 		t.Fatal(err)
 	}
 	sl.waitDevice(func(d api.Device) bool { return d.ActiveJob == j.ID })
-	if resp, body := sl.post(path, nil); resp.StatusCode != http.StatusConflict || !strings.Contains(body, "not idle") || !strings.Contains(body, j.ID) {
+	if resp, body := sl.agentUpdate(); resp.StatusCode != http.StatusConflict || !strings.Contains(body, "not idle") || !strings.Contains(body, j.ID) {
 		t.Errorf("agent-update during a job: %d %s", resp.StatusCode, body)
 	}
 	sl.wait(j.ID, 60*time.Second)
@@ -325,7 +336,7 @@ func TestAMaintainerUpdatesALabOwnedMacsAgentWhileItIsIdle(t *testing.T) {
 
 	// Idle: it updates, and says from what to what.
 	sl.waitAgent(agentUpdateMinAgent)
-	resp, body := sl.post(path, nil)
+	resp, body := sl.agentUpdate()
 	var res api.AgentUpdate
 	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &res) != nil || res.ToSHA256 != sl.s.agentSHA256() {
 		t.Fatalf("agent-update: %d %s", resp.StatusCode, body)
@@ -340,11 +351,11 @@ func TestAMaintainerUpdatesALabOwnedMacsAgentWhileItIsIdle(t *testing.T) {
 		t.Errorf("restarts: %d", sl.restarts)
 	}
 	// Again: nothing to do.
-	resp, body = sl.post(path, nil)
+	resp, body = sl.agentUpdate()
 	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &res) != nil || res.Changed || res.To != "0.11.0" {
 		t.Errorf("agent-update of an up-to-date Mac: %d %s", resp.StatusCode, body)
 	}
-	if resp, _ := sl.post("/api/devices/nope/agent-update", nil); resp.StatusCode != http.StatusNotFound {
+	if resp, _ := sl.as(sl.admin().Token, "POST", "/api/devices/nope/agent-update", nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("agent-update of no Mac: %d", resp.StatusCode)
 	}
 }
@@ -378,7 +389,7 @@ func TestAgentUpdateReservesTheMacUntilTheNewAgentIsBack(t *testing.T) {
 	}
 	updated := make(chan answer, 1)
 	go func() {
-		resp, body := sl.post("/api/devices/"+sl.name+"/agent-update", nil)
+		resp, body := sl.agentUpdate()
 		updated <- answer{resp.StatusCode, body}
 	}()
 	select {
@@ -450,7 +461,7 @@ func TestASameVersionUpdateHoldsTheMacUntilTheRestartedAgentChecksIn(t *testing.
 	sl.waitAgent(agentUpdateMinAgent)
 	leasePath := "/api/devices/" + sl.name + "/lease"
 
-	resp, body := sl.post("/api/devices/"+sl.name+"/agent-update", nil)
+	resp, body := sl.agentUpdate()
 	var res api.AgentUpdate
 	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &res) != nil || !res.Changed || res.To != agentUpdateMinAgent {
 		t.Fatalf("agent-update: %d %s", resp.StatusCode, body)
@@ -505,7 +516,7 @@ func TestADisconnectedUpdateHoldsTheMacAndRestartsNothing(t *testing.T) {
 
 	ctx, cut := context.WithCancel(context.Background())
 	req, _ := http.NewRequestWithContext(ctx, "POST", sl.url+"/api/devices/"+sl.name+"/agent-update", nil)
-	req.Header.Set("Authorization", "Bearer "+harnessToken)
+	req.Header.Set("Authorization", "Bearer "+sl.admin().Token)
 	go func() {
 		if resp, err := sl.client().Do(req); err == nil {
 			resp.Body.Close()
@@ -579,7 +590,7 @@ func TestAnIdleCleanUpIsNotSentWhileTheAgentIsUpdated(t *testing.T) {
 	v := sl.s.dev(sl.name)
 	updated := make(chan struct{})
 	go func() {
-		sl.post("/api/devices/"+sl.name+"/agent-update", nil)
+		sl.agentUpdate()
 		close(updated)
 	}()
 	select {
@@ -615,7 +626,7 @@ func TestAgentUpdateRefusesWhatItCannotDo(t *testing.T) {
 	sl.passedBaseline()
 	sl.waitAgent(agentUpdateMinAgent)
 	was, _ := os.ReadFile(sl.installed)
-	resp, body := sl.post("/api/devices/"+sl.name+"/agent-update", nil)
+	resp, body := sl.agentUpdate()
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "not signed by the release key") || !strings.Contains(body, "Nothing was changed") {
 		t.Errorf("an agent signed by another key: %d %s", resp.StatusCode, body)
 	}
@@ -633,7 +644,7 @@ func TestAgentUpdateRefusesWhatItCannotDo(t *testing.T) {
 	if d := sl.waitAgent("0.12.0"); d.LabAgent != "" {
 		t.Errorf("a Mac ahead of the lab is said to be behind: %q", d.LabAgent)
 	}
-	resp, body = sl.post("/api/devices/"+sl.name+"/agent-update", nil)
+	resp, body = sl.agentUpdate()
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "older than the 0.12.0 installed") {
 		t.Errorf("an older agent: %d %s", resp.StatusCode, body)
 	}
@@ -642,7 +653,7 @@ func TestAgentUpdateRefusesWhatItCannotDo(t *testing.T) {
 	sl = newSoftwareLab(t, k, false, "0.9.0", func(c *Config) { c.AgentBinary = signedAgent(t, k, agent.Version) })
 	sl.passedBaseline()
 	sl.waitAgent("0.9.0")
-	resp, body = sl.post("/api/devices/"+sl.name+"/agent-update", nil)
+	resp, body = sl.agentUpdate()
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "runs lab-agent 0.9.0") || !strings.Contains(body, agentUpdateMinAgent+" or later") {
 		t.Errorf("an agent older than %s: %d %s", agentUpdateMinAgent, resp.StatusCode, body)
 	}
@@ -651,7 +662,7 @@ func TestAgentUpdateRefusesWhatItCannotDo(t *testing.T) {
 	sl = newSoftwareLab(t, k, false, agentUpdateMinAgent, func(c *Config) { c.AgentBinary, c.LabAgent = signedAgent(t, nil, "0.11.0"), "0.11.0" })
 	sl.passedBaseline()
 	sl.waitAgent(agentUpdateMinAgent)
-	resp, body = sl.post("/api/devices/"+sl.name+"/agent-update", nil)
+	resp, body = sl.agentUpdate()
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "no signed lab-agent") {
 		t.Errorf("a lab with no signed agent: %d %s", resp.StatusCode, body)
 	}
@@ -684,8 +695,8 @@ func TestTheLabHandsItsAgentToAnEnrolledMacOnly(t *testing.T) {
 }
 
 // Macs and a Mac's page show an agent older than the lab's with its
-// version. The one line is its Volunteer's, on their own Mac; a Maintainer
-// is given the command for a Lab-owned Mac.
+// version. The one line is its Volunteer's, on their own Mac; Admin, whose
+// alone lab agent-update is, is given the command for a Lab-owned Mac.
 func TestMacsShowsAnAgentOlderThanTheLabsAndWhoUpdatesIt(t *testing.T) {
 	l := leaseLab(t)
 	l.lrMac("m1-pro", "j316s", func(d *api.Device) { d.Facts.AgentVersion = "0.2.0" })
@@ -695,7 +706,7 @@ func TestMacsShowsAnAgentOlderThanTheLabsAndWhoUpdatesIt(t *testing.T) {
 		d.Facts.AgentVersion = "0.2.0"
 	})
 	l.lrLend("vol-air", lrLinus)
-	grace, ravi, linus := l.lrMember(lrGrace), l.lrMaintainer(), l.signedIn(lrLinus)
+	grace, ravi, linus, owner := l.lrMember(lrGrace), l.lrMaintainer(), l.signedIn(lrLinus), l.signedIn(ownerID)
 
 	rows, _ := macRows(ravi.macsPage(""))
 	behind := "lab-agent 0.2.0, older than the lab's " + agent.Version
@@ -711,7 +722,10 @@ func TestMacsShowsAnAgentOlderThanTheLabsAndWhoUpdatesIt(t *testing.T) {
 	facts := func(b *browser, mac string) string {
 		return rowText(part(t, b.macPage(mac, ""), `id="mac-facts"`, "</section>"))
 	}
-	if got := facts(ravi, "m1-pro"); !strings.Contains(got, "lab-agent 0.2.0 older than the lab's "+agent.Version) || !strings.Contains(got, "lab agent-update m1-pro") {
+	if got := facts(owner, "m1-pro"); !strings.Contains(got, "lab-agent 0.2.0 older than the lab's "+agent.Version) || !strings.Contains(got, "lab agent-update m1-pro") {
+		t.Errorf("Admin's page of a Lab-owned Mac: %s", got)
+	}
+	if got := facts(ravi, "m1-pro"); !strings.Contains(got, "older than the lab's") || strings.Contains(got, "agent-update") {
 		t.Errorf("a Maintainer's page of a Lab-owned Mac: %s", got)
 	}
 	if got := facts(grace, "m1-pro"); !strings.Contains(got, "older than the lab's") || strings.Contains(got, "agent-update") {
@@ -725,7 +739,7 @@ func TestMacsShowsAnAgentOlderThanTheLabsAndWhoUpdatesIt(t *testing.T) {
 		t.Errorf("the Volunteer's own page does not give the one line: %s", rowText(own))
 	}
 	offersToCopy(t, own, "the update command", "sudo lab-agent update")
-	offersToCopy(t, part(t, ravi.macPage("m1-pro", ""), `id="mac-facts"`, "</section>"), "the update command", "lab agent-update m1-pro")
+	offersToCopy(t, part(t, owner.macPage("m1-pro", ""), `id="mac-facts"`, "</section>"), "the update command", "lab agent-update m1-pro")
 	if got := facts(ravi, "m2-air"); strings.Contains(got, "older than") || strings.Contains(got, "agent-update") {
 		t.Errorf("a Mac on the lab's agent: %s", got)
 	}
@@ -1472,7 +1486,7 @@ func TestAnUpdateWhoseAnswerComesPastTheHoldSwitchesNothing(t *testing.T) {
 	v.updateHold = 3 * time.Second
 	v.mu.Unlock()
 	slowOnce.Do(func() { close(slow) })
-	resp, body := sl.post("/api/devices/"+sl.name+"/agent-update", nil)
+	resp, body := sl.agentUpdate()
 	var res api.AgentUpdate
 	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &res) != nil || !res.Changed {
 		t.Fatalf("agent-update: %d %s", resp.StatusCode, body)

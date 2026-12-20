@@ -87,7 +87,7 @@ func TestResetIsRefusedForAMacTheLabCannotPlaceAndProvesAPort(t *testing.T) {
 	if _, err := printed(t, c, "reset", "m2-max", "--prove", "front"); err == nil || !strings.Contains(err.Error(), "left, middle and right") || len(asked) != len(want) {
 		t.Fatalf("a port the lab server has not: %v, asked %q", err, asked[len(want):])
 	}
-	for _, piece := range []string{"lab reset <device> --prove left|middle|right", "Refused for a Mac the lab cannot place", "a Proving reset (Maintainers)", "sighted, not sighted or no cable"} {
+	for _, piece := range []string{"lab reset <device> --prove left|middle|right", "Refused for a Mac the lab cannot place", "a Proving reset (Maintainers, under their own Lease, and Admin on a free Mac)", "sighted, not sighted or no cable"} {
 		if !strings.Contains(usage, piece) {
 			t.Errorf("lab help lacks %q", piece)
 		}

@@ -78,14 +78,17 @@ func TestMacsShowsEachLabOwnedMacAsSightedNotSightedOrNoCable(t *testing.T) {
 }
 
 // Live has Hard reset for a Lab-owned Mac, asking twice, for who may send
-// one: a Maintainer, and the holder of a Lease on the Mac.
+// one: the holder of a Lease on the Mac, and Admin on a free Mac.
 func TestLiveHasHardResetForALabOwnedMacAskingTwice(t *testing.T) {
 	l, mini := resetLab(t)
-	grace, ravi, linus := l.lrMember(lrGrace), l.lrMaintainer(), l.signedIn(lrLinus)
+	grace, ravi, linus, owner := l.lrMember(lrGrace), l.lrMaintainer(), l.signedIn(lrLinus), l.signedIn(ownerID)
 	const sentence = "Hard reset: m1-pro is forced to restart now, whatever it is doing"
 	sent := func() int { n, _ := mini.resetsSent(); return n }
 
-	live := ravi.macPage("m1-pro", "live")
+	if page := ravi.macPage("m1-pro", "live"); strings.Contains(page, "live-reset") {
+		t.Fatal("a Maintainer with no Lease sees the Hard reset")
+	}
+	live := owner.macPage("m1-pro", "live")
 	if got := cards(live); got != "live-screen live-logs live-reset" {
 		t.Fatalf("a Lab-owned Mac's Live: %q", got)
 	}
@@ -95,19 +98,19 @@ func TestLiveHasHardResetForALabOwnedMacAskingTwice(t *testing.T) {
 		t.Fatalf("the Hard reset button: %s", card)
 	}
 	// A Volunteer's Mac has none, for a Maintainer and for its Volunteer.
-	for who, b := range map[string]*browser{"a Maintainer": ravi, "its Volunteer": linus} {
+	for who, b := range map[string]*browser{"Admin": owner, "its Volunteer": linus} {
 		if page := b.macPage("vol-air", "live"); strings.Contains(page, "live-reset") || strings.Contains(page, "Hard reset") {
 			t.Errorf("%s sees a Hard reset on a Volunteer's Mac's Live", who)
 		}
 	}
 	// A Mac the lab cannot place has the reason in place of the button.
-	card = part(t, ravi.macPage("m2-max", "live"), `<section class="card" id="live-reset">`, `</section>`)
+	card = part(t, owner.macPage("m2-max", "live"), `<section class="card" id="live-reset">`, `</section>`)
 	if buttons(card) != "" || !strings.Contains(rowText(card), "No Hard reset from here now: the lab has no Sighting of m2-max") {
 		t.Fatalf("Live of a Mac that is not sighted: %s", card)
 	}
 
-	// An M team member reaches it under their own Lease; a Maintainer under
-	// that Lease is told who holds the Mac.
+	// An M team member reaches it under their own Lease; under that Lease
+	// neither a Maintainer nor Admin has it.
 	if page := grace.macPage("m1-pro", "live"); strings.Contains(page, "live-reset") {
 		t.Fatal("an M team member with no Lease sees the Hard reset")
 	}
@@ -115,9 +118,11 @@ func TestLiveHasHardResetForALabOwnedMacAskingTwice(t *testing.T) {
 	if card := part(t, grace.macPage("m1-pro", "live"), `<section class="card" id="live-reset">`, `</section>`); buttons(card) != "Hard reset" {
 		t.Fatalf("the Lease holder's Live: %s", card)
 	}
-	card = part(t, ravi.macPage("m1-pro", "live"), `<section class="card" id="live-reset">`, `</section>`)
-	if buttons(card) != "" || !strings.Contains(rowText(card), "m1-pro is leased by") {
-		t.Fatalf("a Maintainer's Live under another person's Lease: %s", card)
+	if page := ravi.macPage("m1-pro", "live"); strings.Contains(page, "live-reset") {
+		t.Fatal("a Maintainer under another person's Lease sees the Hard reset")
+	}
+	if page := owner.macPage("m1-pro", "live"); strings.Contains(page, "live-reset") {
+		t.Fatal("Admin under another person's Lease sees the Hard reset")
 	}
 
 	// The first press asks; nothing is sent.
@@ -146,10 +151,10 @@ func TestLiveHasHardResetForALabOwnedMacAskingTwice(t *testing.T) {
 
 	// Refusals are said on the page: a Mac the lab cannot place, and a
 	// Volunteer's Mac, which never gets one.
-	if w := ravi.form("/macs/m2-max/hard-reset", "back", "live", "sure", "yes"); w.Code != http.StatusConflict || !strings.Contains(refusalIn(w.Body.String()), "no Hard reset was sent: the lab has no Sighting of m2-max") {
+	if w := owner.form("/macs/m2-max/hard-reset", "back", "live", "sure", "yes"); w.Code != http.StatusConflict || !strings.Contains(refusalIn(w.Body.String()), "no Hard reset was sent: the lab has no Sighting of m2-max") {
 		t.Fatalf("a Mac that is not sighted: %d %q", w.Code, refusalIn(w.Body.String()))
 	}
-	if w := ravi.form("/macs/vol-air/hard-reset", "back", "live", "sure", "yes"); w.Code != http.StatusForbidden || !strings.Contains(refusalIn(w.Body.String()), "the lab never sends a Volunteer's Mac a Hard reset") {
+	if w := owner.form("/macs/vol-air/hard-reset", "back", "live", "sure", "yes"); w.Code != http.StatusForbidden || !strings.Contains(refusalIn(w.Body.String()), "the lab never sends a Volunteer's Mac a Hard reset") {
 		t.Fatalf("a Volunteer's Mac: %d %q", w.Code, refusalIn(w.Body.String()))
 	}
 	if sent() != 1 {
@@ -157,13 +162,13 @@ func TestLiveHasHardResetForALabOwnedMacAskingTwice(t *testing.T) {
 	}
 }
 
-// A card's menu offers a Hard reset of a Lab-owned Mac to a Maintainer and
-// to the Lease holder, only as the lab would send it: greyed, with why,
+// A card's menu offers a Hard reset of a Lab-owned Mac to the Lease holder
+// and to Admin on a free Mac, only as the lab would send it: greyed, with why,
 // where it would not, and never on a Volunteer's Mac.
 func TestAMacsMenuOffersHardResetAsTheLabWouldSendIt(t *testing.T) {
 	l, mini := resetLab(t)
 	defer mini.stop(true)
-	ravi, grace := l.lrMaintainer(), l.lrMember(lrGrace)
+	ravi, grace, owner := l.lrMaintainer(), l.lrMember(lrGrace), l.signedIn(ownerID)
 	reset := func(b *browser, mac string) string {
 		t.Helper()
 		rows, _ := macRows(b.macsPage(""))
@@ -176,13 +181,16 @@ func TestAMacsMenuOffersHardResetAsTheLabWouldSendIt(t *testing.T) {
 		}
 		return "none"
 	}
-	if got := reset(ravi, "m1-pro"); got != "offered" {
-		t.Errorf("a Maintainer, a sighted Mac: %s", got)
+	if got := reset(owner, "m1-pro"); got != "offered" {
+		t.Errorf("Admin, a sighted Mac: %s", got)
 	}
-	if got := reset(ravi, "m2-max"); !strings.HasPrefix(got, "greyed: the lab has no Sighting of m2-max") {
-		t.Errorf("a Maintainer, a Mac not sighted: %s", got)
+	if got := reset(ravi, "m1-pro"); got != "none" {
+		t.Errorf("a Maintainer without its Lease: %s", got)
 	}
-	if got := reset(ravi, "vol-air"); got != "none" {
+	if got := reset(owner, "m2-max"); !strings.HasPrefix(got, "greyed: the lab has no Sighting of m2-max") {
+		t.Errorf("Admin, a Mac not sighted: %s", got)
+	}
+	if got := reset(owner, "vol-air"); got != "none" {
 		t.Errorf("a Volunteer's Mac: %s", got)
 	}
 	if got := reset(grace, "m1-pro"); got != "none" {

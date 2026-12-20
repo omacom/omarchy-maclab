@@ -1108,7 +1108,8 @@ func (s *Server) hPromote(w http.ResponseWriter, r *http.Request) {
 // which says so when the Release is not qualified or its Qualification was
 // revoked. A Volunteer's Mac is never promoted.
 func (s *Server) promotion(ctx context.Context, by Person, release string, req promoteReq) (any, error) {
-	if err := s.may(actorFor(by), s.dev(req.Device), toPromote); err != nil {
+	unleased := false
+	if err := s.may(actorFor(by), s.dev(req.Device), toPromote.noting(&unleased)); err != nil {
 		return nil, err
 	}
 	j, err := s.store.job(req.Job)
@@ -1207,9 +1208,26 @@ func (s *Server) promotion(ctx context.Context, by Person, release string, req p
 		}
 		return promotionAsked{Confirm: sentence, Warnings: warnings}, nil
 	}
-	line, err := s.promote(ctx, v, release, j, by.Handle, ledger, map[string][]byte{s.omtBaselinePath(req.Device): ob, s.baselinePath(req.Device): dm})
+	// The Lease is asked again as the Promotion is made: the evidence took
+	// time to read. From then the Mac is the Promotion's until it ends: no
+	// Lease is taken on it and no job given it.
+	who := actorFor(by)
+	if err := s.may(who, v, toPromote); err != nil {
+		return nil, err
+	}
+	still, done, err := s.holdForPromotion(who, v)
 	if err != nil {
+		return nil, err
+	}
+	defer done()
+	line, err := s.promote(ctx, v, release, j, by.Handle, ledger, map[string][]byte{s.omtBaselinePath(req.Device): ob, s.baselinePath(req.Device): dm}, still)
+	if errors.As(err, new(errNotSent)) {
+		return nil, refuse(409, "%v", err)
+	} else if err != nil {
 		return nil, refuse(500, "%v", err)
+	}
+	if unleased {
+		s.withoutALease(actorFor(by), d.Name, "promoted "+d.Name+" from Release "+release)
 	}
 	p := api.ReleasePromotion{Time: s.now(), Mac: d.Name, Job: j.ID, Kernel: j.Result.BootKernel, AccountID: by.AccountID, Handle: by.Handle}
 	if err := s.store.addPromotion(release, d.ID, p); err != nil {
@@ -1274,7 +1292,7 @@ func (s *Server) promotionInputs(j *api.Job, report []byte, status map[string]st
 // the old references are kept as <file>.before-<job>, the agent records the
 // kernel as its own known-good last, and any failure puts the old ones back
 // and says so in the ledger.
-func (s *Server) promote(ctx context.Context, v *dev, release string, j *api.Job, by, ledger string, refs map[string][]byte) (string, error) {
+func (s *Server) promote(ctx context.Context, v *dev, release string, j *api.Job, by, ledger string, refs map[string][]byte, still func() error) (string, error) {
 	var paths []string
 	for p := range refs {
 		paths = append(paths, p)
@@ -1339,6 +1357,9 @@ func (s *Server) promote(ctx context.Context, v *dev, release string, j *api.Job
 		if lerr != nil {
 			msg += fmt.Sprintf("; the ledger could not record the failure: %v", lerr)
 		}
+		if errors.As(why, new(errNotSent)) {
+			return errNotSent{errors.New(msg)}
+		}
 		return errors.New(msg)
 	}
 	var applied []string
@@ -1371,9 +1392,12 @@ func (s *Server) promote(ctx context.Context, v *dev, release string, j *api.Job
 	if err != nil {
 		return "", failed(applied, fmt.Errorf("saving the known-good kernel: %v", err))
 	}
-	if err := v.call(ctx, api.CmdRecordKnownGood, "", api.RecordKnownGoodArgs{Kernel: j.Result.BootKernel}, s.recordKnownGoodWait(), nil); err != nil {
+	if err := v.callIf(ctx, api.CmdRecordKnownGood, "", api.RecordKnownGoodArgs{Kernel: j.Result.BootKernel}, s.recordKnownGoodWait(), nil, still); err != nil {
 		why := fmt.Errorf("the agent did not record %s as its known-good: %v", j.Result.BootKernel, err)
-		if !errors.Is(err, errAgentRefused) {
+		switch {
+		case errors.As(err, new(errNotSent)):
+			why = errNotSent{why}
+		case !errors.Is(err, errAgentRefused):
 			why = fmt.Errorf("%v (it may have; its previous record is known-good.json.prev on the Mac)", why)
 		}
 		v.mu.Lock()
@@ -1381,7 +1405,7 @@ func (s *Server) promote(ctx context.Context, v *dev, release string, j *api.Job
 		serr := v.storeLocked()
 		v.mu.Unlock()
 		if serr != nil {
-			why = fmt.Errorf("%v; and putting back labd's known-good %s failed: %v", why, prev, serr)
+			why = fmt.Errorf("%w; and putting back labd's known-good %s failed: %v", why, prev, serr)
 		}
 		return "", failed(applied, why)
 	}

@@ -2,9 +2,10 @@ package server
 
 // The Exec record: every lab exec on every Mac, and every refused attempt:
 // the person and the handle they had then, the Mac, when, the command's
-// text, its exit code and how long it ran. Never its output. A line is
-// deleted when it is 12 months old. It is shown to Maintainers, to the
-// Mac's Volunteer, and to each person for the commands they ran.
+// text, its exit code and how long it ran, and whether Admin ran it without
+// a Lease. Never its output. A line is deleted when it is 12 months old. It
+// is shown to Maintainers, to the Mac's Volunteer, and to each person for
+// the commands they ran.
 
 import (
 	"database/sql"
@@ -17,8 +18,8 @@ import (
 )
 
 func (st *store) addExec(deviceID string, e api.ExecEvent) (int64, error) {
-	res, err := st.db.Exec(`INSERT INTO exec_record (at, mac, device_id, account_id, handle, command, state, seconds, why) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		e.Time.UnixMicro(), e.Mac, deviceID, e.AccountID, e.Handle, e.Command, e.State, e.Seconds, e.Why)
+	res, err := st.db.Exec(`INSERT INTO exec_record (at, mac, device_id, account_id, handle, command, state, seconds, why, without_lease) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		e.Time.UnixMicro(), e.Mac, deviceID, e.AccountID, e.Handle, e.Command, e.State, e.Seconds, e.Why, e.WithoutLease)
 	if err != nil {
 		return 0, err
 	}
@@ -39,7 +40,7 @@ func (st *store) endExec(id int64, state string, exit int, seconds float64, why 
 // execRecord is the newest lines of the Exec record of one enrollment of a
 // Mac, newest first: all of them, or with only set, those that account ran.
 func (st *store) execRecord(deviceID string, only int64, limit int) ([]api.ExecEvent, error) {
-	rows, err := st.db.Query(`SELECT at, mac, account_id, handle, command, state, exit_code, seconds, why FROM exec_record
+	rows, err := st.db.Query(`SELECT at, mac, account_id, handle, command, state, exit_code, seconds, why, without_lease FROM exec_record
 		WHERE device_id = ? AND (? = 0 OR account_id = ?) ORDER BY id DESC LIMIT ?`, deviceID, only, only, limit)
 	if err != nil {
 		return nil, err
@@ -50,7 +51,7 @@ func (st *store) execRecord(deviceID string, only int64, limit int) ([]api.ExecE
 		var e api.ExecEvent
 		var at int64
 		var exit sql.NullInt64
-		if err := rows.Scan(&at, &e.Mac, &e.AccountID, &e.Handle, &e.Command, &e.State, &exit, &e.Seconds, &e.Why); err != nil {
+		if err := rows.Scan(&at, &e.Mac, &e.AccountID, &e.Handle, &e.Command, &e.State, &exit, &e.Seconds, &e.Why, &e.WithoutLease); err != nil {
 			return nil, err
 		}
 		e.Time = time.UnixMicro(at)
@@ -111,12 +112,12 @@ type errNotSent struct{ error }
 
 func (e errNotSent) Unwrap() error { return e.error }
 
-// execSent records p's command as it goes to v, and returns what records
-// how it ended. A command whose line cannot be written is not sent: no
-// lab exec runs outside the record.
-func (s *Server) execSent(v *dev, p Person, command string) (ended func(*api.ExecResult, error), err error) {
+// execSent records p's command as it goes to v, marked when Admin sends it
+// without a Lease, and returns what records how it ended. A command whose
+// line cannot be written is not sent: no lab exec runs outside the record.
+func (s *Server) execSent(v *dev, p Person, command string, unleased bool) (ended func(*api.ExecResult, error), err error) {
 	d := v.snapshot()
-	e := api.ExecEvent{Time: s.now(), Mac: d.Name, AccountID: p.AccountID, Handle: p.Handle, Command: command, State: api.ExecRunning}
+	e := api.ExecEvent{Time: s.now(), Mac: d.Name, AccountID: p.AccountID, Handle: p.Handle, Command: command, State: api.ExecRunning, WithoutLease: unleased}
 	id, err := s.store.addExec(d.ID, e)
 	if err != nil {
 		s.log.Printf("the Exec record, %s: %v", e.Line(), err)

@@ -88,6 +88,7 @@ func TestAMacHeardOnItsOldBootAfterTheGraceNeverLeftThoughSilentAtTheDeadline(t 
 	l.sim.FailReboots(1)
 	boots := l.bootIDs()
 	old := l.s.dev(l.name).snapshot().BootID
+	l.leased()
 	id := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-panics behavior=panic")})
 	var armed time.Time
 	l.waitJob(id, func(j *api.Job) bool {

@@ -161,8 +161,8 @@ type agentUpdating struct {
 
 const agentBeingUpdated = "lab-agent is being updated"
 
-// hAgentUpdate is `lab agent-update <mac>`: a Maintainer has a Mac that is
-// idle take the lab's lab-agent now.
+// hAgentUpdate is `lab agent-update <mac>`: Admin has a Mac that is idle,
+// with no Lease on it, take the lab's lab-agent now.
 func (s *Server) hAgentUpdate(w http.ResponseWriter, r *http.Request) {
 	v := s.devOr404(w, r)
 	if v == nil {
@@ -184,6 +184,12 @@ func (s *Server) updateAgent(ctx context.Context, v *dev, who actor) (api.AgentU
 	v.mu.Lock()
 	d := v.d
 	hold := cmp.Or(v.updateHold, agentUpdateWait)
+	// A person who is not Admin is told so first.
+	unleased := false
+	if err := s.mayLocked(who, v, toUpdateAgent.noting(&unleased)); err != nil && statusOf(err) == http.StatusForbidden {
+		v.mu.Unlock()
+		return api.AgentUpdate{}, statusOf(err), err
+	}
 	why := v.notUpdatableBy(who, signed)
 	if why == "" {
 		why = s.rolloutRefusalLocked(v)
@@ -195,6 +201,9 @@ func (s *Server) updateAgent(ctx context.Context, v *dev, who actor) (api.AgentU
 	v.mu.Unlock()
 	if why != "" {
 		return api.AgentUpdate{}, 409, errors.New(why)
+	}
+	if unleased {
+		s.withoutALease(who, d.Name, "ran lab agent-update on "+d.Name)
 	}
 	var res api.AgentUpdate
 	// The agent switches within two thirds of the hold from sending its

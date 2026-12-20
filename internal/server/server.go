@@ -175,6 +175,9 @@ type Config struct {
 	// Watch is what labd watches the lab's own parts with, for "Agents"
 	// and /status (see watch.go); nil watches nothing.
 	Watch *Watch
+	// Docs is where labd publishes the docs pages, and what the docs hook
+	// trusts a delivery by (docs.go).
+	Docs DocsConfig
 	// Clock is where labd reads time; nil is the wall clock.
 	Clock agent.Clock
 }
@@ -194,6 +197,10 @@ type Server struct {
 	// perfWake asks the Performance scheduler to look again now
 	// (perf_schedule.go).
 	perfWake chan struct{}
+	// docs is the docs hook's fetches, which docsLoop runs one at a time;
+	// docsSecretTold is whether labd said its secret is unfit (docs.go).
+	docs           chan docsJob
+	docsSecretTold atomic.Bool
 	// perfNoted is what the scheduler logged it measures nothing for.
 	perfNoted sync.Map
 	// addsWait is when a Mac last could not resolve a set of packages the
@@ -249,6 +256,8 @@ type Server struct {
 	lines    *groupLines
 	labGroup labGroupLines
 	agents   agentsLines
+	// watched is when each Admin last watched a Mac without a Lease (may.go).
+	watched watchedMacs
 
 	// watch is what labd saw of the lab's own parts (watch.go).
 	watch watcher
@@ -616,6 +625,9 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	if cfg.OfflineAfter == 0 {
 		cfg.OfflineAfter = time.Minute
 	}
+	if cfg.Docs.API == "" {
+		cfg.Docs.API = githubAPI
+	}
 	if cfg.Alias != "" {
 		if cfg.PublicURL == nil {
 			return nil, fmt.Errorf("--alias needs --public-url: the Alias only leads to the Lab address")
@@ -688,7 +700,7 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 		st.db.Close()
 		return nil, err
 	}
-	s := &Server{cfg: cfg, store: st, reports: rep, catalogue: features, installScript: installLine, installLabScript: installLabLine, installOpen: installOpen, installLabOpen: installLabOpen, log: logger, ctx: ctx, devs: map[string]*dev{}, cancels: map[string]context.CancelFunc{}, cancelWhy: map[string]string{}, callers: callers, perfWake: make(chan struct{}, 1)}
+	s := &Server{cfg: cfg, store: st, reports: rep, catalogue: features, installScript: installLine, installLabScript: installLabLine, installOpen: installOpen, installLabOpen: installLabOpen, log: logger, ctx: ctx, devs: map[string]*dev{}, cancels: map[string]context.CancelFunc{}, cancelWhy: map[string]string{}, callers: callers, perfWake: make(chan struct{}, 1), docs: make(chan docsJob, 8)}
 	s.start = s.now()
 	s.passes = newWebPasses(cfg.WebPassKeys, logger, time.Now())
 	opened, err := st.liveAt()
@@ -838,6 +850,7 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	s.startBg(func() { s.lines.run(ctx) })
 	s.startBg(s.summaryLoop)
 	s.startBg(s.joinCommandLoop)
+	s.startBg(s.docsLoop)
 	if cfg.Watch != nil {
 		s.startWatch()
 		if !cfg.Watch.ByHand {
@@ -1323,6 +1336,10 @@ func (s *Server) routes() []route {
 		{"GET /api/maintainers", maintainers, s.hMaintainersGone},
 		{"POST /api/maintainers", maintainers, s.hMaintainersGone},
 		{"DELETE /api/maintainers/{name}", maintainers, s.hMaintainersGone},
+		// The docs hook (docs.go): GitHub's delivery, trusted by its
+		// signature, and lab docs sync, an Admin's.
+		{"POST /api/docs/hook", anyone, s.hDocsHook},
+		{"POST /api/docs/sync", maintainers, s.hDocsSync},
 	}
 }
 
@@ -2150,10 +2167,11 @@ func (s *Server) hReset(w http.ResponseWriter, r *http.Request) {
 
 // hardResetRefusal is why who may send no Hard reset to v's Mac now, or nil:
 // what hardResetBy refuses, asked without sending one, so that Macs offers
-// only a Hard reset the lab would take.
-func (s *Server) hardResetRefusal(v *dev, who actor) error {
+// only a Hard reset the lab would take. unleased, when not nil, is where it
+// says that Admin would send it without a Lease.
+func (s *Server) hardResetRefusal(v *dev, who actor, unleased *bool) error {
 	// A reset restarts the Mac, so a Lease fences it like a job.
-	if err := s.may(who, v, toReset); err != nil {
+	if err := s.may(who, v, toReset.noting(unleased)); err != nil {
 		return err
 	}
 	v.mu.Lock()
@@ -2187,11 +2205,13 @@ func (v *dev) resetBlockedLocked() error {
 	return nil
 }
 
-// hardResetBy is who's Hard reset of v's Mac: allowed to a Maintainer and to
-// the holder of a Lease on it, never on a Volunteer's Mac, and only where
-// the lab can place the Mac. It returns what to tell them once it is sent.
+// hardResetBy is who's Hard reset of v's Mac: allowed under their own Lease
+// on it, to Admin also on a free Mac, and to a Maintainer on a Mac in Needs
+// hands that nobody holds; never on a Volunteer's Mac, and only where the
+// lab can place the Mac. It returns what to tell them once it is sent.
 func (s *Server) hardResetBy(ctx context.Context, v *dev, who actor) (said string, err error) {
-	if err := s.hardResetRefusal(v, who); err != nil {
+	unleased := false
+	if err := s.hardResetRefusal(v, who, &unleased); err != nil {
 		return "", err
 	}
 	name := v.snapshot().Name
@@ -2209,7 +2229,7 @@ func (s *Server) hardResetBy(ctx context.Context, v *dev, who actor) (said strin
 	v.resetting = true
 	v.mu.Unlock()
 	rctx, cancel := s.withTimeout(ctx, s.cfg.ResetWait)
-	go s.fenceWhileWaiting(rctx, cancel, v, who)
+	go s.fenceWhileWaiting(rctx, cancel, v, func() error { return s.may(who, v, toReset) })
 	// The Mac as it is when the controller sends the reset: one that
 	// restarted by itself while the reset waited is not taken as back.
 	sent := sentReset{prev: prev}
@@ -2239,6 +2259,9 @@ func (s *Server) hardResetBy(ctx context.Context, v *dev, who actor) (said strin
 			steps, ok := v.climb(s.ctx, why, s.cfg.BootTimeout, false, &sent)
 			s.log.Printf("%s: %s: ok=%v steps=%v", name, why, ok, steps)
 		})
+		if unleased {
+			s.withoutALease(who, name, "sent "+name+" a Hard reset")
+		}
 	}
 	if err != nil {
 		if ferr := s.may(who, v, toReset); ferr != nil {
@@ -2255,14 +2278,15 @@ func (s *Server) hardResetBy(ctx context.Context, v *dev, who actor) (said strin
 	return said + "Hard reset sent to " + name + " through the " + sent.port + " port; watch `lab status " + name + "`", nil
 }
 
-// fenceWhileWaiting calls off who's reset of v, through cancel, as soon as
-// the Lease would refuse it, for as long as it waits its turn at the
-// controller (ctx). Once the controller is sending it, cancel stops nothing.
-func (s *Server) fenceWhileWaiting(ctx context.Context, cancel context.CancelFunc, v *dev, who actor) {
+// fenceWhileWaiting calls off a reset of v, through cancel, as soon as
+// still refuses it (the Lease's rule for a Hard or a Proving reset), for as
+// long as it waits its turn at the controller (ctx). Once the controller is
+// sending it, cancel stops nothing.
+func (s *Server) fenceWhileWaiting(ctx context.Context, cancel context.CancelFunc, v *dev, still func() error) {
 	tick := s.clock().NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		if s.may(who, v, toReset) != nil {
+		if still() != nil {
 			cancel()
 			return
 		}
@@ -2279,7 +2303,7 @@ func (s *Server) fenceWhileWaiting(ctx context.Context, cancel context.CancelFun
 }
 
 // hProve is a Proving reset, which is aimed at a port and not at a Mac:
-// Maintainers only.
+// Maintainers only, under the reset's rule.
 func (s *Server) hProve(w http.ResponseWriter, r *http.Request, v *dev, who actor, port string) {
 	if err := s.may(who, v, toProve); err != nil {
 		httpErr(w, statusOf(err), "%v", err)
@@ -2294,11 +2318,19 @@ func (s *Server) hProve(w http.ResponseWriter, r *http.Request, v *dev, who acto
 		httpErr(w, http.StatusBadRequest, "no port %q: the lab server's ports are left, middle and right, facing its back", port)
 		return
 	}
-	if err := s.may(who, v, toReset); err != nil {
+	unleased := false
+	if err := s.may(who, v, toProvingReset.noting(&unleased)); err != nil {
 		httpErr(w, statusOf(err), "%v", err)
 		return
 	}
-	s.held(w, r, func() (any, error) { return s.prove(v, rid, who.Handle) })
+	sent := func() {
+		if unleased {
+			name := v.snapshot().Name
+			s.withoutALease(who, name, "sent "+name+" a Proving reset")
+		}
+	}
+	still := func() error { return s.may(who, v, toProvingReset) }
+	s.held(w, r, func() (any, error) { return s.prove(v, rid, who.Handle, still, sent) })
 }
 
 func (s *Server) hSubmit(w http.ResponseWriter, r *http.Request) {
@@ -2604,7 +2636,8 @@ func (s *Server) submitLocked(v *dev, by actor, spec api.JobSpec, retryOf string
 		}
 	}
 	owner := jobOwner{account: by.AccountID, holder: spec.Holder, maintainer: maintainer}
-	if err := s.may(by, v, toRunJob); err != nil {
+	unleased := false
+	if err := s.may(by, v, toTakeJob(&spec).noting(&unleased)); err != nil {
 		return nil, statusOf(err), err
 	}
 	if err := s.may(by, v, toTakeTurn(owner)); err != nil {
@@ -2616,7 +2649,7 @@ func (s *Server) submitLocked(v *dev, by actor, spec api.JobSpec, retryOf string
 		msg = "queued: a retry of job " + retryOf
 	}
 	j := &api.Job{ID: "j" + now.Format("0102-150405") + "-" + randHex(2), Spec: spec, Maintainer: maintainer, AccountID: by.AccountID, DeviceID: d.ID, State: api.JobQueued, Created: now, Updated: now,
-		Events: []api.JobEvent{{Time: now, Msg: msg}}, RetryOf: retryOf,
+		Events: []api.JobEvent{{Time: now, Msg: msg}}, RetryOf: retryOf, WithoutLease: unleased,
 		DeviceAtSubmit: &api.DeviceSnapshot{Family: family(d.Facts), Volunteer: d.Volunteer, OMT: s.omtWanted(d.Device, api.JobSpec{})}}
 	for _, n := range notes {
 		j.Events = append(j.Events, api.JobEvent{Time: now, Msg: n})
@@ -2641,6 +2674,9 @@ func (s *Server) submitLocked(v *dev, by actor, spec api.JobSpec, retryOf string
 		return nil, 404, fmt.Errorf("no device %q", spec.Device)
 	}
 	v.queue <- j.ID
+	if unleased {
+		s.withoutALease(by, d.Name, "queued job "+j.ID+" on "+d.Name)
+	}
 	return j, 200, nil
 }
 

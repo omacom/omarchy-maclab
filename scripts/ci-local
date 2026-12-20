@@ -4,10 +4,11 @@
 #   scripts/ci-local [--race] [--serial] [step ...]
 #
 # Steps: go scripts tools cli installer catalogue schema spec gpu import web
-# (default: all). go is the Linux lane's packages; scripts is the script
-# suites, which a pull request runs only when scripts/, deploy/, tools/,
-# release/, cmd/ or the suites change; web is the lab's web (web/), on the
-# Node this machine has.
+# release-web (default: all). go is the Linux lane's packages; scripts is the
+# script suites, which a pull request runs only when scripts/, deploy/,
+# tools/, release/, cmd/ or the suites change; web is the lab's web (web/), on
+# the Node this machine has; release-web, after every other step, the web as
+# a Lab release ships it, started (macOS on arm64).
 # A step this machine cannot run is skipped with its reason; the workflow
 # still runs it. Exit status 1 when anything failed.
 #
@@ -16,7 +17,7 @@
 set -uo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
-ALL=(go scripts tools cli installer catalogue schema spec gpu import web)
+ALL=(go scripts tools cli installer catalogue schema spec gpu import web release-web)
 RACE=""
 SERIAL=0
 STEPS=()
@@ -24,7 +25,7 @@ for arg in "$@"; do
   case "$arg" in
     --race) RACE="-race" ;;
     --serial) SERIAL=1 ;;
-    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option: $arg" >&2; exit 2 ;;
     *) [[ " ${ALL[*]} " == *" $arg "* ]] || { echo "unknown step: $arg (steps: ${ALL[*]})" >&2; exit 2; }
        STEPS+=("$arg") ;;
@@ -68,6 +69,9 @@ away() {
     XDG_DATA_HOME="$AWAY/.local/share" XDG_CACHE_HOME="$AWAY/.cache" "$@"
 }
 have() { command -v "$1" >/dev/null 2>&1; }
+# GNU install and tar for the release scripts: Homebrew keeps them out of PATH.
+GNU_FOR_RELEASE="/opt/homebrew/opt/coreutils/libexec/gnubin:/opt/homebrew/opt/gnu-tar/libexec/gnubin:"
+[[ -d /opt/homebrew/opt/coreutils/libexec/gnubin && -d /opt/homebrew/opt/gnu-tar/libexec/gnubin ]] || GNU_FOR_RELEASE=""
 linux() { [[ "$OS" == Linux ]]; }
 
 step_go() {
@@ -199,17 +203,43 @@ step_web() {
   run "web lint" corepack pnpm --filter web lint
   run "web tests, the built app on a Unix socket among them" corepack pnpm --filter web test
   run "web build" corepack pnpm --filter web build
+  run "the docs pages, docs/site" corepack pnpm --filter web docs-check
+}
+
+# The workflow's release-web job. It runs after every other step, never beside
+# one: it builds in web/.next as the web step does, and builds a Lab release
+# as the installer step does. Only macOS on arm64 builds and starts the
+# shipped web; release/web.sh fetches its own Node and Corepack.
+step_release-web() {
+  if [[ "$OS-$(uname -m)" != Darwin-arm64 ]]; then
+    skip "the Lab release's web, started" "needs macOS on arm64"
+  elif [[ -z $GNU_FOR_RELEASE ]]; then
+    skip "the Lab release's web, started" "needs GNU coreutils and gnu-tar (brew install coreutils gnu-tar)"
+  else
+    run "the web, built for a Lab release" release/web.sh "$LOGS/web"
+    run "Lab release files, the shipped web started" env PATH="$GNU_FOR_RELEASE$PATH" LAB_WEB="$LOGS/web" release/check.sh
+  fi
 }
 
 start=$SECONDS
+LATE=()
 for STEP in "${STEPS[@]}"; do
-  if (( SERIAL )); then
+  if [[ $STEP == release-web ]]; then
+    LATE+=("$STEP")
+  elif (( SERIAL )); then
     "step_$STEP" 2>&1 | tee "$LOGS/$STEP.status"
   else
     "step_$STEP" >"$LOGS/$STEP.status" 2>&1 &
   fi
 done
 wait
+for STEP in ${LATE[@]+"${LATE[@]}"}; do
+  if (( SERIAL )); then
+    "step_$STEP" 2>&1 | tee "$LOGS/$STEP.status"
+  else
+    "step_$STEP" >"$LOGS/$STEP.status" 2>&1
+  fi
+done
 if (( ! SERIAL )); then
   for STEP in "${STEPS[@]}"; do cat "$LOGS/$STEP.status"; done
 fi

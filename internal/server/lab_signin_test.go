@@ -192,6 +192,7 @@ func TestAMaintainerSignsALabOwnedMacInFromTheLab(t *testing.T) {
 	ravi := l.lrMaintainer()
 	l.signedIn(ownerID)
 	v := l.lrMac("m2-max", "j416c", nil)
+	ravi.mustLease("m2-max", "ravi@desk", 0)
 	mac := l.answersSignIn(v, "m2-max")
 	ravi.labToken()
 	agents := l.toldAgents()
@@ -268,6 +269,7 @@ func TestALabSignInAddressSignsInOnlyItsOwnPerson(t *testing.T) {
 	ravi := l.lrMaintainer()
 	l.signedIn(ownerID)
 	v := l.lrMac("m2-max", "j416c", nil)
+	ravi.mustLease("m2-max", "ravi@desk", 0)
 	mac := l.answersSignIn(v, "m2-max")
 	l.s.seedMacHandles()
 	ticket := ravi.mustStartSignIn("m2-max", true)
@@ -336,11 +338,13 @@ func TestAMacThatDoesNotAnswerIsNotSignedIn(t *testing.T) {
 	ravi := l.lrMaintainer()
 	l.signedIn(ownerID)
 	l.lrMac("m1-pro", "j316s", func(d *api.Device) { d.LastSeen = l.s.now().Add(-time.Hour) })
+	ravi.mustLease("m1-pro", "ravi@desk", 0)
 	if code, _, body := ravi.startSignIn("m1-pro", true); code != http.StatusConflict || !strings.Contains(body, "m1-pro is offline, so it can't be signed in. Nothing was changed.") {
 		t.Errorf("an offline Mac: %d %s", code, body)
 	}
 
 	v := l.lrMac("m2-max", "j416c", nil)
+	ravi.mustLease("m2-max", "ravi@desk", 0)
 	mac := l.answersSignIn(v, "m2-max")
 	mac.mu.Lock()
 	mac.quiet = true
@@ -397,6 +401,7 @@ func TestALabSignInLivesOnlyWithItsLabToken(t *testing.T) {
 	l := publishLab(t, nil)
 	ravi := l.lrMaintainer()
 	v := l.lrMac("m2-max", "j416c", nil)
+	ravi.mustLease("m2-max", "ravi@desk", 0)
 	mac := l.answersSignIn(v, "m2-max")
 	body, _ := json.Marshal(api.MacSignInRequest{Replace: true})
 	if w := ravi.write("POST", "/api/devices/m2-max/sign-in", string(body), "Content-Type", "application/json"); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "Lab token") {
@@ -450,6 +455,7 @@ func TestASignInFromTheMacMeanwhileIsNotOverwritten(t *testing.T) {
 	ravi := l.lrMaintainer()
 	l.signedIn(graceID)
 	v := l.lrMac("m2-max", "j416c", nil)
+	ravi.mustLease("m2-max", "ravi@desk", 0)
 	if _, err := l.s.omtPublish(l.ran("j-base", "m2-max", 0, nil, func(j *api.Job) { j.Spec.Baseline, j.DeviceID = true, "d-m2-max" }), Person{}); err != nil {
 		t.Fatal(err)
 	}
@@ -474,6 +480,7 @@ func TestALabSignInWithAnotherInstallsKeyIsOneChange(t *testing.T) {
 	l := publishLab(t, nil)
 	ravi := l.lrMaintainer()
 	v := l.lrMac("m2-max", "j416c", nil)
+	ravi.mustLease("m2-max", "ravi@desk", 0)
 	if _, err := l.s.omtPublish(l.ran("j-base", "m2-max", 0, nil, func(j *api.Job) { j.Spec.Baseline, j.DeviceID = true, "d-m2-max" }), Person{}); err != nil {
 		t.Fatal(err)
 	}
