@@ -32,6 +32,11 @@ export const playedRoutes = [
   "/terms",
 ];
 
+// The routes wired to labd's client (lib/labd) that still read a fixture in
+// its place where LAB_WEB_FIXTURES=1 says so: found either way, since without
+// fixtures they show what labd answers.
+export const wiredRoutes = ["/status"];
+
 const under = (path: string, route: string) => path === route || path.startsWith(`${route}/`);
 
 // Which address's not-found page answers a path of the app (after any base

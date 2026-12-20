@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { notFoundAhead, playedRoutes } from "./not-found";
+import { notFoundAhead, playedRoutes, wiredRoutes } from "./not-found";
 
 const web = join(import.meta.dirname, "..");
 
@@ -57,6 +57,16 @@ describe("what the proxy answers with the not-found page before any page renders
       .filter((entry) => entry.isDirectory() && reads(join(lab, entry.name)))
       .map((entry) => `/${entry.name}`);
     expect(played.length).toBeGreaterThan(0);
-    expect([...playedRoutes].sort()).toEqual(played.sort());
+    expect([...playedRoutes, ...wiredRoutes].sort()).toEqual(played.sort());
+  });
+
+  test("a wired route asks labd, and reads its fixture only where fixtures are on", () => {
+    const lab = join(web, "app", "(lab)");
+    for (const route of wiredRoutes) {
+      expect(playedRoutes, route).not.toContain(route);
+      const data = readFileSync(join(lab, route.slice(1), "data.ts"), "utf8");
+      expect(data, route).toMatch(/from "@\/lib\/labd\/client"/);
+      expect(data, route).toMatch(/if \(fixturesOn\(\)\) \{/);
+    }
   });
 });
