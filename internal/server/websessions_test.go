@@ -789,8 +789,7 @@ func TestASingleSignOutRefusesAtOnceAndKeepsTheEndOnlyAfterAWriteLetInBefore(t *
 	case <-time.After(100 * time.Millisecond):
 	}
 	// Past the grace the report hears that the end is not kept yet.
-	pl.clock.Advance(webWritesGrace)
-	if a := within(t, reported, "the report"); a.status != http.StatusServiceUnavailable {
+	if a := pastTheGrace(t, pl, reported); a.status != http.StatusServiceUnavailable {
 		t.Fatalf("the report, a write still going past the grace: %d %s", a.status, a.body)
 	}
 	if endedKept(t, pl.s, session) {
@@ -838,8 +837,7 @@ func TestASingleSignOutIsNeverKeptBetweenALeasesCheckAndItsSave(t *testing.T) {
 		t.Fatalf("the report did not wait for the Lease let in before it: %d", a.status)
 	case <-time.After(100 * time.Millisecond):
 	}
-	pl.clock.Advance(webWritesGrace)
-	if a := within(t, reported, "the report"); a.status != http.StatusServiceUnavailable {
+	if a := pastTheGrace(t, pl, reported); a.status != http.StatusServiceUnavailable {
 		t.Fatalf("the report, the Lease still going past the grace: %d %s", a.status, a.body)
 	}
 	if endedKept(t, pl.s, session) {
@@ -875,6 +873,9 @@ func TestAWritesWorkInTheBackgroundIsDoneBeforeASingleSignOutIsKept(t *testing.T
 		t.Fatal("the write was not let in")
 	}
 	working, finish := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	letFinish := func() { once.Do(func() { close(finish) }) }
+	defer letFinish()
 	saved := make(chan bool, 1)
 	answered := make(chan struct{})
 	go func() {
@@ -891,15 +892,80 @@ func TestAWritesWorkInTheBackgroundIsDoneBeforeASingleSignOutIsKept(t *testing.T
 	reported := make(chan passAnswer, 1)
 	go func() { reported <- pl.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`) }()
 	within(t, answered, "the write's request, cut by the sign-out")
-	pl.clock.Advance(webWritesGrace)
-	if a := within(t, reported, "the report"); a.status != http.StatusServiceUnavailable {
+	select {
+	case a := <-reported:
+		t.Fatalf("the report did not wait for the write's work in the background: %d", a.status)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if a := pastTheGrace(t, pl, reported); a.status != http.StatusServiceUnavailable {
 		t.Fatalf("the report, the write's work still going past the grace: %d %s", a.status, a.body)
 	}
-	close(finish)
+	letFinish()
 	if within(t, saved, "the work's save") {
 		t.Error("the end was kept before the write's work in the background saved")
 	}
 	waitEndedKept(t, pl.s, session)
+}
+
+// An end left to be kept past the grace is kept before labd has stopped:
+// labd stopping waits for it, and for the write's work it waits on.
+func TestASignOutLeftPastTheGraceIsKeptBeforeLabdStops(t *testing.T) {
+	pl := newPassLab(t)
+	fw := newFakeWeb(pl)
+	session, _ := fw.signIn(petraID, petraHandle)
+	target := "/api/devices/m1-pro/lease"
+	r := httptest.NewRequest("POST", target, strings.NewReader("{}"))
+	r.Header.Set(webpass.Header, fw.pass(session, "POST", target))
+	r.Header.Set("Accept", heldType)
+	r, done, ok := pl.s.passRequest(httptest.NewRecorder(), r)
+	if !ok {
+		t.Fatal("the write was not let in")
+	}
+	working := make(chan struct{})
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		defer done()
+		pl.s.held(httptest.NewRecorder(), r, func() (any, error) {
+			// Work in the background goes on until labd stops.
+			close(working)
+			<-pl.s.ctx.Done()
+			time.Sleep(50 * time.Millisecond)
+			return nil, nil
+		})
+	}()
+	within(t, working, "the work in the background")
+	reported := make(chan passAnswer, 1)
+	go func() { reported <- pl.own("POST", "/api/web/sessions/ended", `{"session":"`+session+`"}`) }()
+	within(t, answered, "the write's request, cut by the sign-out")
+	if a := pastTheGrace(t, pl, reported); a.status != http.StatusServiceUnavailable {
+		t.Fatalf("the report, the write's work still going past the grace: %d %s", a.status, a.body)
+	}
+	stopLabd(t, pl.s)
+	if !endedKept(t, pl.s, session) {
+		t.Error("labd stopped before it kept the end left past the grace")
+	}
+}
+
+// pastTheGrace moves labd's clock on by webWritesGrace, once the report's
+// timer is set, and is the report's answer.
+func pastTheGrace(t *testing.T, pl *passLab, reported <-chan passAnswer) passAnswer {
+	t.Helper()
+	due := pl.clock.Now().Add(webWritesGrace)
+	deadline := time.Now().Add(10 * time.Second)
+	for !pl.clock.Waits(due) {
+		select {
+		case a := <-reported:
+			t.Fatalf("the report answered before the grace: %d %s", a.status, a.body)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the report set no timer for the grace")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	pl.clock.Advance(webWritesGrace)
+	return within(t, reported, "the report")
 }
 
 // endedKept is whether labd keeps session as ended.

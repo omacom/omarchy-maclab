@@ -38,14 +38,18 @@ const minute = 60_000;
 const socketDir = () => mkdtempSync("/tmp/lab-web-");
 
 // What a child of the tests runs with: this environment, without the NODE_ENV
-// vitest sets, without a base path of whoever runs the tests, and without the
+// vitest sets, without a base path of whoever runs the tests, without the
 // NODE_PATH pnpm runs its commands with: under it a module is found that the
-// mini, which has none, would not find.
+// mini, which has none, would not find; and without LAB_WEB_FIXTURES, which
+// the mini never sets, nor the viewer and state fixtures play.
 function environment(extra: Record<string, string> = {}) {
   const env: Record<string, string | undefined> = { ...process.env, NEXT_TELEMETRY_DISABLED: "1" };
   delete env.NODE_ENV;
   delete env.LAB_WEB_BASE_PATH;
+  delete env.LAB_WEB_FIXTURE_VIEWER;
+  delete env.LAB_WEB_FIXTURE_STATE;
   delete env.NODE_PATH;
+  delete env.LAB_WEB_FIXTURES;
   return { ...env, ...extra } as NodeJS.ProcessEnv;
 }
 
@@ -407,6 +411,25 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     }
   });
 
+  test("has no page that reads fixtures, and carries none of them", async () => {
+    for (const path of ["/jobs", "/jobs/1047", "/performance", "/performance/j314s/10c-16g"]) {
+      expect((await get(socket, path)).status, path).toBe(404);
+    }
+    // What the build wrote, not Next's cache nor a development server's.
+    const fixtures = join(web, "test", "fixtures");
+    const names = new Set(["jobs", "performance"].flatMap((page) => readdirSync(join(fixtures, page))));
+    const marks = ["acquired m2-max under ada's Lease", "MacBook Pro (14-inch, M2 Max, 2023)"];
+    const built = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? (["cache", "dev"].includes(e.name) && dir === join(web, ".next") ? [] : built(join(dir, e.name))) : [join(dir, e.name)],
+      );
+    for (const file of built(join(web, ".next"))) {
+      expect(names.has(file.split("/").at(-1)!), file).toBe(false);
+      const body = readFileSync(file, "latin1");
+      for (const mark of marks) expect(body.includes(mark), `${file} holds "${mark}"`).toBe(false);
+    }
+  });
+
   test("serves Geist and Geist Mono itself", async () => {
     const served: Buffer[] = [];
     for (const href of (await fetched(socket, page)).fonts) {
@@ -453,6 +476,40 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     expect(missing.status).toBe(404);
     expectEveryScriptToCarryTheNonce(missing);
     expect(missing.text).toContain(">Omarchy Mac Lab<");
+  });
+
+  test("shows nobody a page that plays labd from fixtures, and carries none of them", async () => {
+    // My Macs, My account and lending read web/test/fixtures/ only where
+    // LAB_WEB_FIXTURES=1, until the web calls labd.
+    for (const path of [
+      "/my-macs",
+      "/my-macs?fixture=volunteer",
+      "/my-macs/study-air",
+      "/me",
+      "/me?fixture=maintainer",
+      "/lend",
+      "/lend?fixture=signed-out",
+      "/lend/confirm",
+    ]) {
+      expect((await get(socket, path)).status, path).toBe(404);
+    }
+    const built: string[] = [];
+    const walk = (at: string) => {
+      for (const entry of readdirSync(at, { withFileTypes: true })) {
+        const path = join(at, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (entry.isFile()) built.push(path);
+      }
+    };
+    walk(join(web, ".next"));
+    for (const path of built) {
+      expect(path).not.toMatch(/test[/\\]fixtures[/\\](my-macs|me|lend)[/\\]/);
+      if (statSync(path).size > 20_000_000) continue;
+      const bytes = readFileSync(path, "latin1");
+      for (const played of ["study-air", "lab_example_not_a_real_token_value", "We have enough of this model for now."]) {
+        expect(bytes.includes(played), `${played} in ${path}`).toBe(false);
+      }
+    }
   });
 
   test("gives nobody the error document Next builds ahead", async () => {

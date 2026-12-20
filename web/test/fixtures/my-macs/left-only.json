@@ -1,0 +1,15 @@
+{
+  "mine": {
+    "terms": null,
+    "leave": false,
+    "lends": 0,
+    "cap": 5,
+    "at_cap": false,
+    "cards": null,
+    "left": [
+      { "name": "old-mini", "when": "2026-11-30", "who": "its enrollment ended when you were Blocked" },
+      { "name": "garage-air", "when": "2026-10-02", "who": "a Maintainer ended its enrollment" }
+    ]
+  },
+  "hands": {}
+}

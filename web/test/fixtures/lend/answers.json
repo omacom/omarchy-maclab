@@ -1,0 +1,40 @@
+{
+  "withdraw": {
+    "confirm": "Withdraw: your Request to lend is taken back"
+  },
+  "codes": {
+    "ABCD-2345": {
+      "lend": {
+        "code": "ABCD-2345",
+        "model_id": "j413",
+        "model_name": "MacBook Air (M2, 2022)",
+        "name": "",
+        "replacing_handle": "",
+        "replacing_account_id": 0,
+        "replacing_signed_at": 0
+      }
+    },
+    "EFGH-2345": {
+      "lend": {
+        "code": "EFGH-2345",
+        "model_id": "j413",
+        "model_name": "MacBook Air (M2, 2022)",
+        "name": "desk-air",
+        "replacing_handle": "ravi",
+        "replacing_account_id": 41,
+        "replacing_signed_at": 1765000000000000
+      }
+    },
+    "NEED-2345": {
+      "request": {
+        "model_id": "j413",
+        "model_name": "MacBook Air (M2, 2022)",
+        "waiting": null,
+        "declined": null
+      }
+    }
+  },
+  "wrong-code": "No Mac waits with that code: check it in the terminal, or run lab lend again.",
+  "approved": "Confirmed for {name}. Return to your terminal to enter your sudo password and finish setup.",
+  "cancelled": "Cancelled. Nothing was changed on the Mac."
+}

@@ -1,0 +1,215 @@
+{
+  "_about": "Each Mac against macOS on each Release, for M team and up. No route of labd answers this yet: it is shaped as performance.json's comparison (PerfExportComparison), one per Mac and Release, with the Mac's name and kind.",
+  "macs": [
+    {
+      "release": "6.18.4-aurora7",
+      "name": "m1-pro",
+      "kind": "Lab-owned",
+      "board": "j314s",
+      "cpu_cores": 10,
+      "gpu_cores": 16,
+      "macos_version": "26.2",
+      "coverage": {
+        "measured": 23,
+        "rows": 24
+      },
+      "overall": 86.3
+    },
+    {
+      "release": "6.18.4-aurora7",
+      "name": "m2-max",
+      "kind": "Lab-owned",
+      "board": "j414c",
+      "cpu_cores": 12,
+      "gpu_cores": 38,
+      "macos_version": "26.2",
+      "coverage": {
+        "measured": 22,
+        "rows": 24
+      },
+      "overall": 77.7
+    },
+    {
+      "release": "6.18.4-aurora7",
+      "name": "m2-air",
+      "kind": "Volunteer",
+      "board": "j413",
+      "cpu_cores": 8,
+      "gpu_cores": 10,
+      "macos_version": "26.1",
+      "coverage": {
+        "measured": 23,
+        "rows": 24
+      },
+      "overall": 81.1
+    },
+    {
+      "release": "6.18.4-aurora7",
+      "name": "m3-pro",
+      "kind": "Lab-owned",
+      "board": "j514s",
+      "cpu_cores": 12,
+      "gpu_cores": 18,
+      "macos_version": "26.2",
+      "coverage": {
+        "measured": 22,
+        "rows": 24
+      },
+      "overall": 57.3
+    },
+    {
+      "release": "6.18.3-aurora4",
+      "name": "m1-pro",
+      "kind": "Lab-owned",
+      "board": "j314s",
+      "cpu_cores": 10,
+      "gpu_cores": 16,
+      "macos_version": "26.2",
+      "coverage": {
+        "measured": 23,
+        "rows": 24
+      },
+      "overall": 83.4
+    },
+    {
+      "release": "6.18.3-aurora4",
+      "name": "m2-max",
+      "kind": "Lab-owned",
+      "board": "j414c",
+      "cpu_cores": 12,
+      "gpu_cores": 38,
+      "macos_version": "26.2",
+      "coverage": {
+        "measured": 23,
+        "rows": 24
+      },
+      "overall": 76.4
+    },
+    {
+      "release": "6.18.3-aurora4",
+      "name": "m2-air",
+      "kind": "Volunteer",
+      "board": "j413",
+      "cpu_cores": 8,
+      "gpu_cores": 10,
+      "macos_version": "26.1",
+      "coverage": {
+        "measured": 23,
+        "rows": 24
+      },
+      "overall": 81.4
+    },
+    {
+      "release": "6.18.3-aurora4",
+      "name": "m3-pro",
+      "kind": "Lab-owned",
+      "board": "j514s",
+      "cpu_cores": 12,
+      "gpu_cores": 18,
+      "macos_version": "26.2",
+      "coverage": {
+        "measured": 22,
+        "rows": 24
+      },
+      "overall": 55.6
+    },
+    {
+      "release": "6.18.2-aurora3",
+      "name": "m1-pro",
+      "kind": "Lab-owned",
+      "board": "j314s",
+      "cpu_cores": 10,
+      "gpu_cores": 16,
+      "macos_version": "26.2",
+      "coverage": {
+        "measured": 23,
+        "rows": 24
+      },
+      "overall": 81.8
+    },
+    {
+      "release": "6.18.2-aurora3",
+      "name": "m2-max",
+      "kind": "Lab-owned",
+      "board": "j414c",
+      "cpu_cores": 12,
+      "gpu_cores": 38,
+      "macos_version": "26.2",
+      "coverage": {
+        "measured": 23,
+        "rows": 24
+      },
+      "overall": 75.6
+    },
+    {
+      "release": "6.18.2-aurora3",
+      "name": "m2-air",
+      "kind": "Volunteer",
+      "board": "j413",
+      "cpu_cores": 8,
+      "gpu_cores": 10,
+      "macos_version": "26.1",
+      "coverage": {
+        "measured": 23,
+        "rows": 24
+      },
+      "overall": 78.7
+    },
+    {
+      "release": "6.18.2-aurora3",
+      "name": "m3-pro",
+      "kind": "Lab-owned",
+      "board": "j514s",
+      "cpu_cores": 12,
+      "gpu_cores": 18,
+      "macos_version": "26.2",
+      "coverage": {
+        "measured": 22,
+        "rows": 24
+      },
+      "overall": 55.1
+    },
+    {
+      "release": "6.18.1-aurora2",
+      "name": "m1-pro",
+      "kind": "Lab-owned",
+      "board": "j314s",
+      "cpu_cores": 10,
+      "gpu_cores": 16,
+      "macos_version": "26.2",
+      "coverage": {
+        "measured": 23,
+        "rows": 24
+      },
+      "overall": 81.2
+    },
+    {
+      "release": "6.18.1-aurora2",
+      "name": "m2-max",
+      "kind": "Lab-owned",
+      "board": "j414c",
+      "cpu_cores": 12,
+      "gpu_cores": 38,
+      "macos_version": "26.2",
+      "coverage": {
+        "measured": 23,
+        "rows": 24
+      },
+      "overall": 73.1
+    },
+    {
+      "release": "6.18.1-aurora2",
+      "name": "m2-air",
+      "kind": "Volunteer",
+      "board": "j413",
+      "cpu_cores": 8,
+      "gpu_cores": 10,
+      "macos_version": "26.1",
+      "coverage": {
+        "measured": 23,
+        "rows": 24
+      },
+      "overall": 77
+    }
+  ]
+}
