@@ -182,6 +182,12 @@ type namedTest struct {
 // asPeople sign their people in through the lab's web, who ask under Web
 // passes.
 var asPeople = []namedTest{
+	{"TestABuildsCancelAsksTwiceAsItsPageDoes", TestABuildsCancelAsksTwiceAsItsPageDoes},
+	{"TestAMacsJSONIsWhatItsPageShowsThePerson", TestAMacsJSONIsWhatItsPageShowsThePerson},
+	{"TestAPublicCompareShowsNoJournalLine", TestAPublicCompareShowsNoJournalLine},
+	{"TestEachPagesJSONAnswersWhomItsPageDoes", TestEachPagesJSONAnswersWhomItsPageDoes},
+	{"TestMeIsOneAnswerForATokenASessionAndAWebPass", TestMeIsOneAnswerForATokenASessionAndAWebPass},
+	{"TestMeTellsAdminFromMaintainer", TestMeTellsAdminFromMaintainer},
 	{"TestAPersonMakesUpToTenLabTokensEachShownOnce", TestAPersonMakesUpToTenLabTokensEachShownOnce},
 	{"TestALabTokenExpiresUnusedAndRenewMakesTheSameSecretWorkAgain", TestALabTokenExpiresUnusedAndRenewMakesTheSameSecretWorkAgain},
 	{"TestTheLastUseAddressIsReplacedAtTheNextUseAndGoneAtRevoke", TestTheLastUseAddressIsReplacedAtTheNextUseAndGoneAtRevoke},
@@ -310,6 +316,7 @@ var asTokens = []namedTest{
 // no browser sign-in of labd's to turn off, or a lab with it off already
 // (tokens_web_test.go), or no lab at all.
 var asTheyAre = []string{
+	"TestAPersonsPromotionOfAMacGoneAnswersAsItsForm",
 	"TestAControllerWithNoTokenYetIsNotSetUpAndNotTold",
 	"TestACutBetweenThePassesRequestAndItsWriteMakesNothing",
 	"TestALabdThatStartsEndsTheLimitersTrouble",
