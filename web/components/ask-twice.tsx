@@ -106,14 +106,17 @@ export function Ask({
   label,
   send,
   sentence,
+  valued,
   danger,
   field,
 }: {
   label: string;
   send: (confirm: boolean, value: string) => Promise<Reply>;
   // Stated here before anything is sent, for a write labd does not ask
-  // twice about itself; it may name the field's value.
-  sentence?: string | ((value: string) => string);
+  // twice about itself; valued, once the field holds a value, names it
+  // where it says {value}.
+  sentence?: string;
+  valued?: string;
   danger?: boolean;
   field?: { label: string; placeholder?: string; maxLength?: number; numeric?: boolean; required?: boolean };
 }) {
@@ -127,7 +130,7 @@ export function Ask({
         onSubmit={(e) => {
           e.preventDefault();
           const said = value.trim();
-          void twice.ask((confirm) => send(confirm, said), typeof sentence === "function" ? sentence(said) : sentence);
+          void twice.ask((confirm) => send(confirm, said), said && valued ? valued.replaceAll("{value}", said) : sentence);
         }}
       >
         {field && (

@@ -139,12 +139,12 @@ export function BootForm({
       </Group>
 
       <Group legend="Tests">
-        <label className="flex items-center gap-2">
+        <label className="flex flex-wrap items-center gap-x-2">
           <input type="checkbox" checked disabled /> boot-health{" "}
           <span className={quiet}>always: systemd state, failed units, kernel errors, boot time</span>
         </label>
         {(data.Offered ?? []).map((t) => (
-          <label key={t.Name} className="flex items-center gap-2">
+          <label key={t.Name} className="flex flex-wrap items-center gap-x-2">
             <input
               type="checkbox"
               checked={form.tests.includes(t.Name)}
@@ -169,7 +169,7 @@ export function BootForm({
           One line each: a name, then the sha256 <code className={code}>lab upload</code> printed for the script. A script writes
           what it keeps to <code className={code}>$MACLAB_OUT</code>. On a Volunteer&apos;s Mac only at Access level Full.
         </p>
-        <label className="flex items-center gap-2">
+        <label className="flex flex-wrap items-center gap-x-2">
           <input type="checkbox" checked={form.scriptsGUI} onChange={(e) => set("scriptsGUI", e.target.checked)} /> Run them in the GUI
           session <span className={quiet}>as the Mac&apos;s GUI user, inside Hyprland</span>
         </label>
@@ -177,7 +177,7 @@ export function BootForm({
 
       <Group legend="Boot timeout">
         <p className="flex items-center gap-2">
-          <input aria-label="Boot timeout in seconds" inputMode="numeric" size={5} className={`${field} w-24`} {...text("timeout")} /> s
+          <input aria-label="Boot timeout in seconds" inputMode="numeric" size={5} className="h-8 w-24 rounded-md border border-input bg-surface-inset px-3 font-mono text-data" {...text("timeout")} /> s
         </p>
       </Group>
 

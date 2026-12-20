@@ -37,6 +37,20 @@ test("a sentence the page states is asked before anything is sent", async () => 
   expect(byText(container, "button", "Unblock")).toBeDefined();
 });
 
+test("the sentence names the field's value once it holds one", async () => {
+  const send = vi.fn(async (): Promise<Reply> => ({ ok: true, done: true }));
+  const { container } = await render(
+    <Ask label="Decline" sentence="Decline it" valued="Decline it: {value}" field={{ label: "Reason" }} send={send} />,
+  );
+  await press(byText(container, "button", "Decline"));
+  expect(byText(container, "button", "Decline it")).toBeDefined();
+  await press(byText(container, "button", "Leave it as it is"));
+  await type(byText(container, "input", "Reason"), "no room");
+  await press(byText(container, "button", "Decline"));
+  expect(byText(container, "button", "Decline it: no room")).toBeDefined();
+  expect(send).not.toHaveBeenCalled();
+});
+
 test("labd's refusal is said in its own words, on either press", async () => {
   const said = "ada holds no Lease on m2-max: take one with `lab lease m2-max`.";
   const { container } = await render(<Ask label="End Lease" send={async () => ({ ok: false, sentence: said })} />);

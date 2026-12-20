@@ -66,7 +66,7 @@ export function PeopleView({ view, kind, send }: { view: View; kind?: string; se
       subtitle={`Everyone the lab knows. ${admin ? "As Admin you also add and remove Maintainers." : "Only an Admin adds or removes a Maintainer."}`}
     >
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="grid gap-4">
+        <div className="grid min-w-0 grid-cols-1 gap-4">
           <Card>
             <CardHeader>
               <CardTitle>Requests{requests.length ? ` (${requests.length})` : ""}</CardTitle>
@@ -102,7 +102,8 @@ export function PeopleView({ view, kind, send }: { view: View; kind?: string; se
                     />
                     <Ask
                       label="Decline"
-                      sentence={(reason) => `Decline @${q.handle}'s Request to lend${reason ? `: ${reason}` : ""}`}
+                      sentence={`Decline @${q.handle}'s Request to lend`}
+                      valued={`Decline @${q.handle}'s Request to lend: {value}`}
                       field={{ label: "Reason (optional)", placeholder: "reason (optional, one line)", maxLength: 200 }}
                       send={send.bind(null, { kind: "decline", id: q.account_id, handle: q.handle })}
                     />
@@ -315,7 +316,7 @@ function Person({ person: p, admin, send }: { person: PersonOpened; admin: boole
             </p>
             <Ask
               label="Raise cap"
-              sentence={(macs) => `Raise @${p.handle}'s cap to ${macs} Macs`}
+              valued={`Raise @${p.handle}'s cap to {value} Macs`}
               field={{ label: "Cap, in Macs", placeholder: String(p.cap), maxLength: 2, numeric: true, required: true }}
               send={send.bind(null, { kind: "cap", ...me })}
             />

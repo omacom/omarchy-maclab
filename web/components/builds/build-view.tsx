@@ -57,7 +57,7 @@ export function BuildView({
   return (
     <LabPage
       crumbs={[{ label: "Builds", href: "/builds" }]}
-      title={<Copy text={b.id} what="the build id" />}
+      title={`Build ${b.id}`}
       subtitle={`${r.what}${r.source ? `, from ${r.source}` : ""}.`}
     >
       <Card>
