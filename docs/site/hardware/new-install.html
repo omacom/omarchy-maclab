@@ -15,17 +15,20 @@
     <lab-code prompt="$">lab remove m1air</lab-code></li>
   <li>Make a Join command for it. It is good for one hour, for one Mac:
     <lab-code prompt="$">lab enroll m1air --label "MacBook Air M1, left desk"</lab-code></li>
-  <li>On the Mac, run the Join command it printed, as yourself (it asks for <code>sudo</code> itself). Its pre-checks read the Mac and change nothing; then it shows the terms, which go on only when you type <code>yes</code>, and sets the Mac up. To have the desktop user logged in on boot, as the on-screen checks need, run setup by hand with the token instead:
-    <lab-code prompt="$">printf '%s\n' enr_... | sudo ./lab-agent setup --server https://lab.omarchy-mac.org --token-stdin --gui-user you --autologin</lab-code></li>
-  <li>Check its cable. If the Mac is not sighted once it has joined, prove its port:
-    <lab-code prompt="$">lab oob m1air
-lab reset m1air --prove left</lab-code></li>
+  <li>On the Mac, run the Join command it printed, as yourself (it asks for <code>sudo</code> itself). It downloads <code>lab-agent</code> and checks its signature; its pre-checks read the Mac and change nothing; then it shows the terms, which go on only when you type <code>yes</code>, and sets the Mac up.</li>
+  <li>Optionally, have the desktop user logged in on boot, as the on-screen checks need. On the Mac, once it has joined:
+    <lab-code prompt="$">sudo lab-agent setup --autologin</lab-code></li>
   <li>Run its first baseline, which restarts it twice and proves the one-shot boot selects and clears. A Mac with no baseline takes no Lease, so this is Admin's:
     <lab-code prompt="$">lab baseline m1air</lab-code>
-    <code>lab crashtest m1air</code> optionally panics it on purpose, to check it recovers by itself.</li>
+    A Maintainer may then run <code>lab crashtest m1air</code> under their own Lease, which panics it on purpose to check it recovers by itself.</li>
+  <li>Check its cable:
+    <lab-code prompt="$">lab oob m1air</lab-code>
+    If it says the Mac is not sighted, find, at the back of the lab server, the port its cable is in. Then a Proving reset of that port places it: the Mac restarts, and it counts only if that Mac returns and every other Mac keeps its boot. A Maintainer runs it under their own Lease, or Admin on a free Mac; name the port you saw, <code>left</code>, <code>middle</code> or <code>right</code>:
+    <lab-code prompt="$">lab reset m1air --prove PORT</lab-code></li>
   <li>Sign the Mac in again for Verified runs: its Machine key is new. A Maintainer does it under their own Lease, or Admin on a free Mac:
     <lab-code prompt="$">lab sign-in m1air</lab-code></li>
-  <li>Check that <code>lab status</code> lists the Mac as ready, with its Known-good kernel and its cable sighted.</li>
+  <li>Check that the Mac is ready, with its Known-good kernel and its cable sighted:
+    <lab-code prompt="$">lab status m1air</lab-code></li>
 </ol>
 
 <lab-callout kind="note"><p>A Join command holds its token, so keep it private. The line starts with a space, so a shell that skips such lines leaves it out of its history. If it expired before you ran it, <code>lab enroll m1air</code> makes a new one; <code>--revoke</code> withdraws one unused.</p></lab-callout>

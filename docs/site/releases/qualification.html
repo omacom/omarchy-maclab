@@ -30,7 +30,7 @@ lab installed verdict --release 12.0 --revoke --note "recorded against the wrong
 <p><code>lab installed list</code> shows every Release with its verdict; <code>lab installed status --release 12.0</code> adds its Macs, their Installed runs, the verdict history and the frozen files.</p>
 
 <h2>Promotion</h2>
-<p>Promotion makes an accepted Installed run a Mac's new Reference and Known-good kernel. It is a Maintainer's, under their own Lease, and needs that Mac's own passed Installed run of the Release:</p>
+<p>Promotion makes an accepted Installed run a Mac's new Reference and Known-good kernel. It is a Maintainer's, under their own Lease (or Admin's on a free Mac). It needs that Mac's own passed Installed run of the Release, from its current enrollment, and the Mac online, idle, running that installed kernel outside a Lab boot, with <code>lab-agent</code> 0.7.3 or later:</p>
 <lab-code prompt="$">lab installed promote m1air --release 12.0 --job &lt;id&gt;</lab-code>
 <p>It does not wait for the verdict, and says so when the Release is not qualified. Revoking undoes nothing: a Mac already promoted stays promoted, marked "promoted from a revoked Release". A Volunteer's Mac is never promoted.</p>
 <p>The verdict and Promotion first say what they are about to do, warnings included, and ask once; <code>--yes</code> answers.</p>

@@ -11,8 +11,8 @@ lab build-get &lt;build&gt; -o ./build</lab-code>
 <p>A config with <code>CONFIG_CC_IS_CLANG=y</code> is built with <code>LLVM=1</code>, any other with gcc, and the log's <code>toolchain:</code> line says which. After <code>olddefconfig</code> a <code>config:</code> warning lists every option the build dropped.</p>
 
 <h2>Build release packages</h2>
-<lab-code prompt="$">lab package ~/recipes/linux-aurora
-lab package ~/recipes/linux-aurora --pkgrel 11.14 -o ./rel</lab-code>
+<lab-code prompt="$">lab package ./linux-aurora
+lab package ./linux-aurora --pkgrel 11.14 -o ./rel</lab-code>
 <p>A package build runs the PKGBUILD with <code>makepkg</code> in an Arch Linux ARM image made like the release machine, and returns every package with the PKGBUILD as built. <code>lab</code> uploads only the recipe's own files; <code>makepkg</code> downloads the rest. <code>--commit</code> points the recipe's <code>_commit</code> at another commit of its repository, and <code>--pkgrel</code> sets pkgrel; either one refreshes the checksums.</p>
 
 <h2>Who builds, and from what</h2>
@@ -24,7 +24,7 @@ lab package ~/recipes/linux-aurora --pkgrel 11.14 -o ./rel</lab-code>
 
 <h2>Its limits</h2>
 <ul>
-  <li>A build gets 10 of the server's 18 cores and 16 of its 64 GB.</li>
+  <li>A build gets up to 10 of the server's 18 cores, or 8 or 6 once the Builder's gate test has missed with more, and 16 of its 64 GB.</li>
   <li>Each build runs in an Apple <code>container</code> micro-VM. The kernel cache volume is 40 GB and the package volume 120 GB.</li>
   <li>The artifact store is 20 GB. What its budget clears, and what it never clears, is in <a href="https://github.com/omacom/omarchy-maclab/blob/main/docs/builder.md">docs/builder.md</a>.</li>
   <li>A restart of labd fails a running build: ask for it again.</li>
@@ -33,7 +33,7 @@ lab package ~/recipes/linux-aurora --pkgrel 11.14 -o ./rel</lab-code>
 
 <h2>Builder hosts</h2>
 <p>A Maintainer adds a builder and gets a token of its own, once, into a new file; labd makes and accepts no shared builder token.</p>
-<lab-code prompt="$">lab builder add spare-builder --kinds kernel,package -o spare-builder.token
-lab builder list
-lab builder remove spare-builder</lab-code>
+<lab-code prompt="$">lab builder add spare-builder --kinds kernel,package -o spare-builder.token</lab-code>
+<lab-code prompt="$">lab builder list</lab-code>
+<p>Removing a builder fails any build it is running. <code>add</code> prints the builder's generation; <code>lab builder remove spare-builder --generation GENERATION</code> removes only that one, never a newer builder of the same name.</p>
 <p>On the lab server the token sits in a file only root reads, and <code>lab-builder</code> takes it from <code>--token-file</code> alone.</p>

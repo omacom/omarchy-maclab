@@ -18,7 +18,7 @@
   &lt;li&gt;Take a Lease on the Mac.&lt;/li&gt;
   &lt;li&gt;Run the job.&lt;/li&gt;
 &lt;/ol&gt;</code></pre>
-<p>The web keeps headings, paragraphs, links, lists (<code>ul</code>, <code>ol</code>, <code>dl</code>), <code>blockquote</code>, <code>pre</code> and <code>code</code>, <code>kbd</code>, inline emphasis, <code>abbr</code>, <code>hr</code>, tables, <code>details</code> and <code>summary</code>, and the lab's three elements below. Everything else is taken out: scripts, styles, iframes, forms, images, inline handlers, and every <code>id</code>, <code>class</code> and <code>style</code>. The docs check refuses a page that holds what the web would take out.</p>
+<p>The web keeps headings, paragraphs, links, lists (<code>ul</code>, <code>ol</code>, <code>dl</code>), <code>blockquote</code>, <code>pre</code> and <code>code</code>, <code>kbd</code>, inline emphasis, <code>abbr</code>, <code>hr</code>, tables, <code>details</code> and <code>summary</code>, and the lab's three elements below. Everything else is taken out: scripts, styles, iframes, forms, images, inline handlers, and every <code>id</code>, <code>class</code> and <code>style</code>. The docs check refuses an element the web would take out; an attribute the web takes out goes quietly, so read the preview.</p>
 
 <h2>Links</h2>
 <ul>
@@ -44,7 +44,7 @@
 <ul>
   <li>Use <a href="glossary.html">the glossary's</a> words and invent none, in plain language. Say what is true of the code and the spec today; for what a plan brings later, say so and name the step.</li>
   <li>Examples use made-up names: a Mac called <code>m1air</code>, a person called <code>your-handle</code>.</li>
-  <li>No page holds an IP address (the loopback address aside), a MAC address, an e-mail address, a hostname, a serial number, a username, a home path or anything that looks like a token. The docs check refuses each.</li>
+  <li>No page holds an IP address (the loopback address aside), a MAC address, an e-mail address, a hostname, a serial number, a username, a home path or anything that looks like a token. The docs check refuses IP, MAC and e-mail addresses, hostnames and token-like strings; it cannot know a serial number, a username or a home path, so read for those yourself.</li>
 </ul>
 
 <h2>Check and preview</h2>

@@ -1,12 +1,11 @@
 <h1>The release gate</h1>
-<p><code>lab gate</code> answers whether a kernel has passed on real hardware for every supported chip family, from the jobs already run. It covers the kernel only: Lab boots use each Mac's installed m1n1, U-Boot and device trees.</p>
+<p><code>lab gate</code> answers whether a kernel has passed on real hardware for every supported chip family, from the jobs already run. It covers the kernel only: the kernel runs it counts use each Mac's installed m1n1, U-Boot and device trees.</p>
 
 <h2>Ask the gate</h2>
 <lab-code prompt="$">lab gate &lt;build-id or kernel sha256 prefix&gt;</lab-code>
 <p>All six families must pass. <code>lab gate</code> exits 3 when the gate is shut, so a script can stop on it.</p>
-<lab-code prompt="$">lab gate b1015-120000-ab12 --families m1,m2 --evidence gate.json
-lab gate b1015-120000-ab12 --volunteers</lab-code>
-<p><code>--evidence</code> writes the report as one JSON record. <code>--volunteers</code> counts Volunteers' Macs too; otherwise the report lists them and their runs apart, as the lab never updates their agents from its side.</p>
+<lab-code prompt="$">lab gate b1015-120000-ab12 --families m1,m2 --evidence gate.json</lab-code>
+<p><code>--families</code> names the families that must pass. <code>--evidence</code> writes the report as one JSON record. <code>--volunteers</code> counts Volunteers' Macs too; otherwise the report lists them and their runs apart.</p>
 
 <h2>The families</h2>
 <table>
@@ -26,9 +25,9 @@ lab gate b1015-120000-ab12 --volunteers</lab-code>
 
 <h2>Which runs count</h2>
 <ul>
-  <li>Only plain runs: ones that boot the Mac's known-good command line (no <code>--cmdline</code>, <code>--cmdline-strip</code> or another <code>--cmdline-base</code>; <code>--verbose-boot</code> is fine), run at least the tests every job on that Mac runs, and have no <code>--omt-allow</code>.</li>
+  <li>Only plain runs: ones that boot the Mac's known-good command line (no <code>--cmdline</code>, <code>--cmdline-strip</code> or another <code>--cmdline-base</code>; <code>--verbose-boot</code> is fine), and run at least the tests every job on that Mac runs. A pass that ran fewer, or had <code>--omt-allow</code>, is not counted; a failure there still counts.</li>
   <li>Where labd runs the lab test suite, a pass counts only if its report was compared with the Mac's Known-good run of it. With nothing to compare with, it is listed as "no OMT reference": run <code>lab baseline</code>.</li>
-  <li>Cancelled, <code>infra_error</code> and <code>build_failed</code> jobs say nothing about the kernel and are skipped, and so are crash tests. Every other outcome but <code>pass</code> is a failure.</li>
+  <li>Cancelled, <code>infra_error</code> and <code>build_failed</code> jobs say nothing about the kernel and are skipped, and so are crash tests. <code>stage_failed</code> is counted apart, as below. So is a <code>tests_failed</code> job whose failed tests could not even open their scripts, with nothing fatal in the kernel's log. Every other outcome but <code>pass</code> is a failure.</li>
   <li>A Mac the lab no longer has does not count.</li>
 </ul>
 
@@ -45,8 +44,8 @@ lab gate b1015-120000-ab12 --volunteers</lab-code>
 <lab-callout kind="warning"><p>A script that looks for <code>"fail"</code> must treat <code>"flaky"</code> as not passing too.</p></lab-callout>
 
 <h2>A failure the lab caused</h2>
-<p>An access point that goes down during a test makes the Mac look lost, and that failure would keep its family flaky for good. Set such a job aside for one report, or for every report from now on (a Maintainer, with a reason):</p>
-<lab-code prompt="$">lab gate b1015-120000-ab12 --exclude j1015-093012-ab12
-lab exclude j1015-093012-ab12 --reason "the access point went down mid-test"
-lab exclude j1015-093012-ab12 --clear</lab-code>
-<p>Each excluded job is listed in the report with who set it aside, why and when. It is for a failure the lab caused, never for one of the kernel's that would keep a release back.</p>
+<p>An access point that goes down during a test makes the Mac look lost, and that failure would keep its family flaky for good. To see the report without it, for this one query only (nothing is changed or recorded):</p>
+<lab-code prompt="$">lab gate b1015-120000-ab12 --exclude j1015-093012-ab12</lab-code>
+<p>To set it aside for every report from now on, a Maintainer records it, with a reason. This changes the evidence everyone's reports read:</p>
+<lab-code prompt="$">lab exclude j1015-093012-ab12 --reason "the access point went down mid-test"</lab-code>
+<p><code>lab exclude j1015-093012-ab12 --clear</code> counts it again. A recorded exclusion is listed in the report with who set it aside, why and when; one for a single query is listed as excluded. It is for a failure the lab caused, never for one of the kernel's that would keep a release back.</p>

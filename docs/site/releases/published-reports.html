@@ -10,7 +10,7 @@
 
 <h2>What the lab publishes from its own runs</h2>
 <ul>
-  <li>Only a Known-good run on a packaged kernel. A test-kernel run and an Installed run are never published.</li>
+  <li>Only a Known-good run on a packaged kernel. A test-kernel run, an Installed run and a staged Mesa diagnostic are never published, nor a report from an earlier enrollment of the Mac or from a Mac that has left.</li>
   <li><strong>By itself</strong>, a run that became the Mac's Reference: each baseline, and the scheduled refresh once a week.</li>
   <li><strong>By hand</strong>, any other Known-good run: a Maintainer any job's, an M team member their own job's.
     <lab-code prompt="$">lab publish &lt;job&gt;</lab-code>
@@ -29,4 +29,4 @@
 </ul>
 
 <h2>Reference and regressions</h2>
-<p>A Mac's Reference is its latest accepted Known-good run. Every later run on that Mac is compared with it: a check that passed on the Known-good kernel and fails on a test kernel is a regression. A run that skipped checks its Reference passed names them, and that missing coverage keeps it from counting as a fully compared release-gate pass.</p>
+<p>A Mac's Reference is its latest accepted Known-good run: a baseline that passed, or a later passing Known-good run with nothing regressed and the Known-good command line. Every later run on that Mac is compared with it (an Installed run is compared with the report frozen before the install instead): a check that passed on the Known-good kernel and fails on a test kernel is a regression. A run that skipped checks its Reference passed names them, and that missing coverage keeps it from counting as a fully compared release-gate pass.</p>

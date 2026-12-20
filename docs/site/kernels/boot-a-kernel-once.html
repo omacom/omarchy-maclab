@@ -41,7 +41,7 @@
   <li><code>--verbose-boot</code> drops <code>quiet</code> and <code>splash</code> and adds <code>loglevel=7</code>.</li>
   <li><code>--boot-timeout 600</code> waits longer for the Mac to come back: 240 seconds unless you say.</li>
 </ul>
-<lab-callout kind="warning"><p>A run with a changed command line boots something a release does not, so <a href="release-gate.html">the release gate</a> counts it neither way.</p></lab-callout>
+<lab-callout kind="warning"><p>A run with a changed command line (a verbose boot aside) boots something a release does not, so <a href="release-gate.html">the release gate</a> counts it neither way.</p></lab-callout>
 
 <h2>How a job ends</h2>
 <table>
@@ -56,10 +56,10 @@
     <tr><td><code>hung</code></td><td>the Mac hung</td></tr>
     <tr><td><code>crashed_or_hung</code></td><td>the Mac restarted during a test with no kernel error captured; the summary says how long it was silent, which hints at a crash or a watchdog reset</td></tr>
     <tr><td><code>boot_failed</code></td><td>the Mac came back on its Known-good kernel, with no clear cause</td></tr>
-    <tr><td><code>lost_contact</code></td><td>the boot came back only through its deadline: the kernel broke networking</td></tr>
+    <tr><td><code>lost_contact</code></td><td>the Lab boot never reached labd and came back only through its deadline: the kernel or the Release broke networking, or the network itself went down</td></tr>
     <tr><td><code>stage_failed</code></td><td>the kernel could not be staged; the summary gives the reason and <code>lab retry &lt;job&gt;</code></td></tr>
-    <tr><td><code>incomplete</code></td><td>a Volunteer's window closed or they paused; the job runs again later</td></tr>
+    <tr><td><code>incomplete</code></td><td>a Volunteer's window closed or they paused; the lab queues it again for later, unless it ran under a Lease</td></tr>
     <tr><td><code>build_failed</code>, <code>infra_error</code>, <code>canceled</code></td><td>the build failed, the lab had trouble, or the job was cancelled: they say nothing about the kernel</td></tr>
   </tbody>
 </table>
-<p><code>lab retry &lt;job&gt;</code> runs any finished job again as a new job: the same Mac, kernel, tests and command line. A job built from source boots the kernel its first run built, or builds again from the exact commit and config it recorded.</p>
+<p><code>lab retry &lt;job&gt;</code> runs a finished job again as a new job (a Performance run takes <code>lab perf rerun</code> instead): the same Mac, kernel, tests and command line. A job built from source boots the kernel its first run built, or builds again from the exact commit and config it recorded.</p>

@@ -1,5 +1,5 @@
 <h1>Lab boots come back by themselves</h1>
-<p>Every Lab boot gets the Mac back to its Known-good kernel without help, on every Mac. The one-shot is spent by the time anything below fires, so each restart lands on the Mac's own entry.</p>
+<p>A Lab boot gets the Mac back to its Known-good kernel without help, on every Mac. (A Candidate boot that changes the boot loader is the one exception: see <a href="where-a-kernel-comes-from.html">Where a kernel comes from</a>.) The one-shot is spent by the time anything below fires, so each restart lands on the Mac's own entry.</p>
 
 <h2>What brings a Lab boot back</h2>
 <dl>
@@ -8,7 +8,7 @@
   <dt>An early hang</dt>
   <dd>U-Boot leaves the Mac's hardware watchdog running into Linux, and <code>apple_wdt</code> takes it over. With <code>watchdog.open_timeout=N</code> the kernel stops feeding it unless something opens it within N seconds, so a boot that hangs before then is reset within about 30 seconds more. N is half the job's boot timeout, and at least 120. A test kernel must be built with <code>apple_wdt</code>, or the watchdog resets it about 60 seconds into every boot; the job flags one without it.</dd>
   <dt>A later hang</dt>
-  <dd>On a test boot <code>lab-agent</code> holds the watchdog and feeds it only while systemd answers, while a test runs within its timeout, and while labd has been in touch in the last 10 minutes.</dd>
+  <dd>On a test boot <code>lab-agent</code> holds the watchdog and feeds it only while systemd answers it; during a test, only while the test runs within its own time limit and a short margin; and outside tests, only while labd has been in touch in the last 10 minutes. A Mac waiting at a U-Boot prompt or the Limine menu is not reset: U-Boot feeds the watchdog while it or Limine waits.</dd>
   <dt>No contact, or the job's end</dt>
   <dd>Before every Lab boot, <code>lab-agent</code> writes two deadlines: <strong>no contact</strong> (twice the job's boot timeout, at most 9 minutes) and a <strong>hard ceiling</strong> (the job's end). <code>maclab-lab-boot-deadlines.service</code>, an early unit with no network, restarts a Lab boot when either passes, and on a Volunteer's Mac as soon as its Availability window closes. A boot that came back only through its deadline fails as <code>lost_contact</code>.</dd>
 </dl>

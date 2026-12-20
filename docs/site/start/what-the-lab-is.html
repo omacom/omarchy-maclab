@@ -17,7 +17,7 @@
 <h2>The Macs</h2>
 <dl>
   <dt>Lab-owned Mac</dt>
-  <dd>A Mac the Maintainers keep for the lab, with no Volunteer. Cabled to the lab server, it can be Hard reset from there.</dd>
+  <dd>A Mac the Maintainers keep for the lab, with no Volunteer. Cabled to the lab server, or to a Mac lab controller, it can be Hard reset from there.</dd>
   <dt>Volunteer's Mac</dt>
   <dd>A Test machine its Volunteer lends: a Mac with nothing on it, in Omarchy or in macOS, that they cannot afford to lose or to have read. The lab uses it only inside its Availability window and never Hard resets it.</dd>
 </dl>
@@ -46,7 +46,7 @@
   <tbody>
     <tr><td><code>labd</code></td><td>the lab server, a Mac mini</td><td>the controller: Macs, Leases, the job queue, the recovery ladder, Notices, and the store of artifacts and logs</td></tr>
     <tr><td><code>lab-agent</code></td><td>each enrolled Mac, under Omarchy</td><td>checks in, stages kernels beside the Known-good one, arms the one-shot boot, runs tests and sends back the logs</td></tr>
-    <tr><td><code>oobd</code></td><td>the lab server</td><td>the Out-of-band controller: a Hard reset for a Lab-owned Mac cabled to one of the server's three rear USB-C ports</td></tr>
+    <tr><td><code>oobd</code></td><td>the lab server</td><td>the Out-of-band controller: a Hard reset for a Lab-owned Mac cabled to one of the server's three rear USB-C ports (a Mac lab controller does the same for the Macs cabled to it)</td></tr>
     <tr><td><code>lab-builder</code></td><td>the lab server</td><td>the Builder: turns source into a kernel or a package, one build at a time</td></tr>
     <tr><td><code>lab</code></td><td>your own computer, or the Mac</td><td>the command for people and, through <code>lab mcp</code>, for their agents; on a Mac it also runs <code>lab test</code> and <code>lab lend</code></td></tr>
   </tbody>

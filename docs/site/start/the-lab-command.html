@@ -3,7 +3,7 @@
 
 <h2>Install and log in</h2>
 <ol>
-  <li>Install <code>lab</code>. The line takes the latest Lab release's <code>lab</code> for the machine (macOS on Apple Silicon, Linux on arm64 or x86-64), checks it against the pinned release key and puts it in <code>~/.local/bin/lab</code>, with no root. Running it again updates <code>lab</code>.
+  <li>Install <code>lab</code>. The line takes the latest Lab release's <code>lab</code> for the machine (macOS on Apple Silicon, Linux on arm64 or x86-64; while the lab is in Preview, the Release candidate the lab server runs), checks it against the pinned release key and puts it in <code>.local/bin</code> in your home folder, with no root. Running it again updates <code>lab</code>.
     <lab-code prompt="$">curl -fsSL https://lab.omarchy-mac.org/install/lab | bash</lab-code></li>
   <li>Sign in on the Lab address with GitHub and make a Lab token on your own page.</li>
   <li>Log in. <code>lab</code> asks for the token; it is never an argument.
@@ -18,7 +18,7 @@ lab version</lab-code></li>
 <ul>
   <li>A person makes their own Lab tokens on their own page, up to 10. Each is shown once; labd keeps only its hash.</li>
   <li>A token expires after 30 days, 90 days or a year left unused, or never, as you choose, and you can renew it.</li>
-  <li>A token does what its person may do at that moment. There is no admin token and no Maintainer token: Maintainer is a mark on People.</li>
+  <li>A Lab token does what its person may do at that moment. Maintainer is a mark on People, not a kind of token.</li>
 </ul>
 <p><code>lab</code> keeps one login and sends every command to it. <code>MACLAB_URL</code> and <code>MACLAB_TOKEN</code> given together reach another address for one call; <code>MACLAB_URL</code> alone, naming another address, is refused, so a saved token only goes to the address it was saved for.</p>
 
@@ -32,7 +32,7 @@ lab version</lab-code></li>
     <tr><td><code>lab lease &lt;mac&gt;</code>, <code>lab release &lt;mac&gt;</code></td><td>take, renew or give back a Lease: <a href="leases.html">Leases and the Lease rule</a></td></tr>
     <tr><td><code>lab run &lt;mac&gt; [--kernel …]</code></td><td>a job: <a href="../kernels/boot-a-kernel-once.html">Boot a kernel once</a></td></tr>
     <tr><td><code>lab jobs [mac]</code>, <code>lab job &lt;id&gt;</code>, <code>lab wait &lt;id&gt;</code>, <code>lab logs &lt;id&gt;</code></td><td>jobs, one job, waiting for it, and what it collected</td></tr>
-    <tr><td><code>lab cancel &lt;id&gt;</code>, <code>lab retry &lt;id&gt;</code></td><td>cancel a job; run a finished one again as a new job</td></tr>
+    <tr><td><code>lab cancel &lt;id&gt;</code>, <code>lab retry &lt;id&gt;</code></td><td>cancel a job; run a finished one again as a new job (a Performance run is run again with <code>lab perf rerun</code>)</td></tr>
     <tr><td><code>lab exec &lt;mac&gt; &lt;command…&gt;</code></td><td>a command on the Mac as root, under your own Lease; kept in the Exec record</td></tr>
     <tr><td><code>lab build</code>, <code>lab package</code>, <code>lab builds</code></td><td>the Builder: <a href="../kernels/the-builder.html">The Builder</a></td></tr>
     <tr><td><code>lab gate &lt;kernel&gt;</code></td><td><a href="../kernels/release-gate.html">The release gate</a></td></tr>
@@ -41,7 +41,7 @@ lab version</lab-code></li>
     <tr><td><code>lab mcp</code></td><td>the same, for AI agents: <a href="../reference/agents.html">AI agents and MCP</a></td></tr>
   </tbody>
 </table>
-<p>Run <code>lab</code> with no arguments for every command and its options.</p>
+<p>Run <code>lab</code> with no arguments for a summary of its commands; each page here gives the options it needs.</p>
 
 <lab-callout kind="warning"><p>The text of a <code>lab exec</code> command is kept in the Exec record for 12 months and is visible on the Mac while it runs. Never put a secret in a command.</p></lab-callout>
 

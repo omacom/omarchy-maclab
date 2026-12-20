@@ -3,9 +3,9 @@
 
 <h2>Where a Lab release comes from</h2>
 <ul>
-  <li><code>.github/workflows/release.yml</code> makes it, from a tag on main (<code>vX.Y.Z</code>, or <code>vX.Y.Z-rc.N</code> for a Release candidate), and numbers the next release itself for a merge into main.</li>
+  <li><code>.github/workflows/release.yml</code> makes it, from a tag on main (<code>vX.Y.Z</code>, or <code>vX.Y.Z-rc.N</code> for a Release candidate), and numbers the next release itself for a merge into main. Either way it builds and tests, then waits for the owner's approval: only then is it signed and published.</li>
   <li>A merge that changes only the docs pages (<code>docs/site/</code>) makes no release.</li>
-  <li>A Release candidate is never "latest", so no install line offers it and the auto-deploy never takes it.</li>
+  <li>A Release candidate is never "latest", so the auto-deploy never takes it. While the lab is in Preview, both install lines serve the Release candidate the lab server runs; from the lab's opening, the latest Lab release.</li>
   <li><code>release/local.sh vX.Y.Z-rc.N</code> makes one on your own machine, signed with a throwaway key, and <code>release/check.sh</code> checks every file of one.</li>
 </ul>
 
@@ -23,7 +23,7 @@
   <li>checks labd on the server and through the Front door, and that the Builder and the controller answer;</li>
   <li>reports in "Agents".</li>
 </ol>
-<p>When the check fails it puts the previous build back by itself and holds the release that failed. A Deploy calls no Homebrew and touches no tool.</p>
+<p>When the check fails it puts the previous build back by itself and holds the release that failed. A first Deploy, with no build before it, has nothing to go back to: it leaves labd stopped and says so. A Deploy calls no Homebrew and touches no tool.</p>
 <lab-callout kind="warning"><p>A release whose notes say "No way back." cannot be left with its databases as they are: going back from it also restores the copy, and what arrived since is lost.</p></lab-callout>
 
 <h2>Going back</h2>
@@ -32,8 +32,10 @@
 
 <h2>Held versions</h2>
 <p>A held version is one the server does not take by itself: one whose Deploy failed its check, or one the owner went back from. A newer release than the held one is Deployed as usual.</p>
-<lab-code prompt="$">scripts/mini/deploy --holds
-sudo scripts/mini/deploy --clear-hold vX.Y.Z</lab-code>
+<p>To list them, with the command that clears each:</p>
+<lab-code prompt="$">scripts/mini/deploy --holds</lab-code>
+<p>To clear one, so the auto-deploy may take it again when it is the latest:</p>
+<lab-code prompt="$">sudo scripts/mini/deploy --clear-hold vX.Y.Z</lab-code>
 
 <h2>The Maintenance run</h2>
 <lab-code prompt="$">sudo /usr/local/lab/current/scripts/mini/maintenance</lab-code>
@@ -41,8 +43,8 @@ sudo scripts/mini/deploy --clear-hold vX.Y.Z</lab-code>
 <p>After the restart the second half runs by itself: it checks the services and each tool, switches a tool that fails after its upgrade back to its previous version, Deploys a newer Lab release if one exists and is not held, checks the reset ports with no reset, and reports in "Agents". <code>--dry-run</code> says what the first half would do.</p>
 
 <h2>The set-up and its check</h2>
-<lab-code prompt="$">sudo scripts/mini/setup --dry-run
-sudo scripts/mini/check</lab-code>
+<lab-code prompt="$">sudo scripts/mini/setup --dry-run</lab-code>
+<lab-code prompt="$">sudo scripts/mini/check</lab-code>
 <p><code>setup</code> sets the whole server up in one run and changes only what is not yet right, so a run that stopped is finished by the next. <code>check</code> reads the result and changes nothing, and exits 1 when anything is not as the set-up leaves it.</p>
 
 <h2>What the lab watches</h2>

@@ -19,9 +19,9 @@ lab oob m1air</lab-code>
   <li>Hard reset it, under your own Lease:
     <lab-code prompt="$">lab reset m1air</lab-code>
     labd looks at the port, and the controller compares it once more; a port that changed ends the Sighting and the reset is refused with the reason. If the Mac does not return the lab sends one more, then asks for hands.</li>
-  <li>If the lab has no Sighting of the Mac, a Proving reset places it, naming the port as you face the back of the lab server:
-    <lab-code prompt="$">lab reset m1air --prove left</lab-code>
-    It counts only if that Mac returns on a new boot and every other Lab-owned Mac keeps its boot id.</li>
+  <li>If the lab has no Sighting of the Mac, first find the port its cable is in, facing the back of the lab server. A Proving reset of that port then places it; name the port you saw, <code>left</code>, <code>middle</code> or <code>right</code> on the lab server, or <code>NAME:RID</code> on a Mac lab controller:
+    <lab-code prompt="$">lab reset m1air --prove PORT</lab-code>
+    The reset goes to whatever is on that port, so be sure of the cable first. It counts only if that Mac returns on a new boot and every other Lab-owned Mac keeps its boot id.</li>
   <li>Last, a person at the Mac: hold the power button for 10 seconds until the screen stays black, wait 5 seconds, and press it once.</li>
 </ol>
 
@@ -33,7 +33,7 @@ lab oob m1air</lab-code>
 </ul>
 
 <h2>The cables</h2>
-<p>The Out-of-band controller, <code>oobd</code>, runs on the lab server and sends a Hard reset through one of its three rear USB-C ports. Facing the back, RID 0 is the middle port, 1 the left and 2 the right. Any Lab-owned Mac goes on any port, with a Thunderbolt-capable cable, and nothing else goes on those ports. No port is written in a Mac's record: labd learns which Mac is on which port from the name the Mac shows there while its Linux is up, a Sighting, and keeps it across its own restarts while the port stays connected.</p>
+<p>The Out-of-band controller, <code>oobd</code>, runs on the lab server and sends a Hard reset through one of its three rear USB-C ports. Facing the back, RID 0 is the middle port, 1 the left and 2 the right. Any Lab-owned Mac goes on any port, with a Thunderbolt-capable cable, and nothing else goes on those ports. A Mac lab controller, a Mac with <code>lab-controller</code> installed that a Maintainer adds with <code>lab controller add</code>, resets the Macs cabled to its own ports the same way (its ports are named <code>NAME:RID</code>, such as <code>studio:1</code>), and a Lab-owned Mac with no cable to any controller gets no Hard reset. No port is written in a Mac's record: labd learns which Mac is on which port from the name the Mac shows there while its Linux is up, a Sighting, and keeps it across its own restarts while the port stays connected.</p>
 <lab-callout kind="note"><p>Go through <code>oobd</code>, never the reset tool alone: the controller runs one tool at a time and checks, under its lock, that the port still shows that Mac. To look at the three ports with no reset, run <code>sudo scripts/mini/ports</code> on the lab server, which asks the tool through the controller and gives it nothing but <code>nop</code>.</p></lab-callout>
 
 <h2>While the lab is Dark</h2>

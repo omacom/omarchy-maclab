@@ -20,16 +20,26 @@
 </table>
 
 <h2>Build and test</h2>
-<lab-code prompt="$">make
-make test
-scripts/ci-local</lab-code>
-<p><code>make</code> puts the binaries in <code>bin/</code>. <code>make test</code> runs the unit tests and the end-to-end scenarios against a simulated Mac. <code>scripts/ci-local</code> runs what the tests workflow runs; run it before a pull request. A step this machine cannot run is skipped with its reason, and CI still runs it.</p>
-<p>To run a lab of your own while developing:</p>
-<lab-code prompt="$">labd --sign-in ./lab-sign-in
-labd break-glass --account-id 1234 your-handle
-lab login http://127.0.0.1:7770
-lab enroll m1air --label "MacBook Air M1, left desk"</lab-code>
-<p><code>labd --sign-in</code> takes a folder whose <code>admins</code> file names the Admins by GitHub account id; <code>labd break-glass</code> prints a Lab token for the person you name, once. labd listens on its own machine only. <code>lab-agent sim --server … --token …</code> enrolls a simulated Mac against a real labd.</p>
+<lab-code prompt="$">make</lab-code>
+<lab-code prompt="$">make test</lab-code>
+<lab-code prompt="$">scripts/ci-local</lab-code>
+<p><code>make</code> puts the binaries in <code>bin/</code>, <code>lab-agent</code> built for Linux on arm64. <code>make test</code> runs the unit tests and the end-to-end scenarios against a simulated Mac. <code>scripts/ci-local</code> runs what the tests workflow runs; run it before a pull request. A step this machine cannot run is skipped with its reason, and CI still runs it.</p>
+
+<h3>A lab of your own</h3>
+<ol>
+  <li>Make a folder whose <code>admins</code> file names the Admins by GitHub account id, one a line (<code>gh api user --jq .id</code> prints yours; 1234 here is made up):
+    <lab-code prompt="$">mkdir lab-sign-in</lab-code>
+    <lab-code prompt="$">echo 1234 &gt; lab-sign-in/admins</lab-code></li>
+  <li>Start labd. It stays in the foreground, so leave this terminal to it:
+    <lab-code prompt="$">bin/labd --sign-in ./lab-sign-in</lab-code></li>
+  <li>In another terminal, make yourself a Lab token. It is printed once and carries the permissions that person has, here Admin's:
+    <lab-code prompt="$">bin/labd break-glass --account-id 1234 your-handle</lab-code></li>
+  <li>Log in; <code>lab</code> asks for that token:
+    <lab-code prompt="$">bin/lab login http://127.0.0.1:7770</lab-code></li>
+  <li>Make a Join command for a Lab-owned Mac:
+    <lab-code prompt="$">bin/lab enroll m1air --label "MacBook Air M1, left desk"</lab-code></li>
+</ol>
+<p>labd listens on its own machine only. <code>lab-agent sim --server … --token …</code> enrolls a simulated Mac against a real labd.</p>
 
 <h2>Rules</h2>
 <ul>
@@ -46,6 +56,6 @@ lab enroll m1air --label "MacBook Air M1, left desk"</lab-code>
 <h2>What a merge does</h2>
 <ul>
   <li>A pull request runs the tests workflow; the check that must pass is "CI result".</li>
-  <li>A merge into <code>main</code> makes the next Lab release, which the lab server's auto-deploy takes by itself (<a href="../releases/deploy.html">Deploy and the Maintenance run</a>). So a pull request must be safe to deploy alone.</li>
+  <li>A merge into <code>main</code> builds the next Lab release; once the owner approves it, it is published, and the lab server's auto-deploy takes it by itself (<a href="../releases/deploy.html">Deploy and the Maintenance run</a>). So a pull request must be safe to deploy alone.</li>
   <li>A change only under <code>docs/site/</code> runs only the docs check and makes no Lab release: <a href="writing-docs.html">Writing a docs page</a>.</li>
 </ul>

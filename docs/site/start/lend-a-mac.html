@@ -7,7 +7,7 @@
 <ul>
   <li>An Apple Silicon Mac running Omarchy, that is not already in this lab and is not running a lab kernel.</li>
   <li>A disk that does not wait for a passphrase at every start. An encrypted Mac has two ways out: <a href="../hardware/encrypted-macs.html">Encrypted Macs</a>.</li>
-  <li>A bootloader that can restart the Mac with nobody at it, the tools the lab needs, and 300 MB free for test kernels.</li>
+  <li>A bootloader that can restart the Mac with nobody at it, the tools the lab needs, and room for test kernels: 300 MB, or under Limine what a test kernel's boot image needs on the EFI partition.</li>
   <li>A GitHub account, to sign in with in any browser. No GitHub token and no Lab token ever touches the Mac.</li>
 </ul>
 <p>Two things only warn: a system that cannot be snapshotted gets no Installed runs, and a laptop on battery starts jobs only on AC power.</p>
@@ -23,7 +23,7 @@
   <li>On <code>/lend/confirm</code>, check the detected model, choose the Mac's name, read the terms and accept them.</li>
   <li>The waiting terminal downloads <code>lab-agent</code>, checks its signature, runs <code>sudo lab-agent setup</code> and signs the Mac in as you, all in one step.</li>
 </ol>
-<p><code>lab lend --and-test</code> runs <a href="lab-test.html"><code>lab test</code></a> right after, and the Mac first checks in once it has finished.</p>
+<p><code>lab lend --and-test</code> runs <a href="lab-test.html"><code>lab test</code></a> right after, and the Mac first checks in once it has finished. It runs <code>lab test</code> even when the Mac cannot be lent yet (a failed check, a Request to lend still waiting, or one refused), unless the Mac is already in this lab.</p>
 
 <h2>When it arrives</h2>
 <ul>
@@ -38,7 +38,7 @@
     <tr><th scope="col">Access level</th><th scope="col">The lab may</th></tr>
   </thead>
   <tbody>
-    <tr><th scope="row">Qualification (every Mac starts here)</th><td>Restart the Mac into test kernels and back, run its own tests, collect hardware facts, logs and test output, and show the screen and live journal while a job or a Lease holds the Mac. Who: Maintainers, and M team members holding a Lease.</td></tr>
+    <tr><th scope="row">Qualification (every Mac starts here)</th><td>Restart the Mac into test kernels and back, run its own tests, collect hardware facts, logs and test output, and show the screen and live journal. Who: M team members, each under their own Lease (Admin also on a free Mac).</td></tr>
     <tr><th scope="row">Full (you choose it, at the Mac)</th><td>Also a root shell (<code>lab exec</code>), their own scripts, and staged Mesa.</td></tr>
     <tr><th scope="row">Never</th><td>A Hard reset. Anything outside the Availability window or on battery. Publishing its reports unless you turn that on. Installing a Release, until Rollback exists.</td></tr>
   </tbody>
@@ -48,5 +48,5 @@
 <ul>
   <li>A Mac's name is lowercase letters, digits and dashes, up to 31, unique in the lab, such as <code>air-m2-spare</code>. It is never changed; a Mac that leaves frees its name.</li>
   <li>Maintainers, the Omarchy M team, the Lab group and the notice service see the name; the public site never does.</li>
-  <li>A person lends up to 5 Macs; Macs that left do not count. A Maintainer can raise one person's cap on People.</li>
+  <li>A person lends up to 5 Macs, counting a Join command not yet used; Macs that left do not count. A Maintainer can raise one person's cap on People, and has no cap of their own.</li>
 </ul>
