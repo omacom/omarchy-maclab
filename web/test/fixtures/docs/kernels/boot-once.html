@@ -1,0 +1,29 @@
+<h1>Boot a kernel once</h1>
+<p>Try a build for one boot without changing the default kernel.</p>
+
+<h2>Procedure</h2>
+<ol>
+  <li>Lease a Mac from <a href="https://lab.omarchy-mac.org/fleet">Fleet</a>.</li>
+  <li>In <a href="available-builds.html">Builds</a>, select a kernel and choose Boot once.</li>
+  <li>After the Mac restarts, verify the running kernel.</li>
+</ol>
+<lab-code prompt="$">uname -r</lab-code>
+<lab-callout kind="note">The next restart uses the default kernel.</lab-callout>
+<lab-callout kind="warning">Save your work before restarting the Mac.</lab-callout>
+<p>Why the lab keeps a Known-good kernel is in <a href="../../adr/0007-the-lab-web-in-nextjs.md">ADR 0007</a> and <a href="../../spec/spec.md">the spec</a>.</p>
+
+<h2>Boot times</h2>
+<table>
+  <thead><tr><th scope="col">Machine</th><th scope="col">Median</th></tr></thead>
+  <tbody>
+    <tr><td>m1-pro</td><td>14.2 s</td></tr>
+    <tr><td>m2-max</td><td>12.8 s</td></tr>
+    <tr><td>m4-max</td><td>10.6 s</td></tr>
+  </tbody>
+</table>
+<lab-chart>
+{"type": "line", "title": "m2-max", "unit": "s",
+ "series": [{"name": "m2-max", "colour": 2, "points": [
+   ["14:20", 14.8], ["14:22", 14.1], ["14:24", 14.4], ["14:26", 13.8], ["14:28", 13.5], ["14:30", 13.9],
+   ["14:32", 13.4], ["14:34", 12.8], ["14:36", 12.6], ["14:38", 12.2], ["14:40", 12.1]]}]}
+</lab-chart>

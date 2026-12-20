@@ -1,0 +1,13 @@
+<h1>Odd markup</h1>
+<p>Everything on this page that could run is taken out; the word zanzibar stays.</p>
+<script>document.title = "ran-a-script"</script>
+<p onclick="document.title = 'ran-a-handler'">A paragraph with a handler.</p>
+<iframe src="https://example.org/framed" srcdoc="<script>parent.ranAFrame = 1</script>"></iframe>
+<form action="https://example.org/collect"><input name="secret"><button>Send it</button></form>
+<style>body { display: none }</style>
+<p style="color: red">A paragraph with a style.</p>
+<p><a href="javascript:document.title='ran-a-link'">a javascript link</a>,
+  <a href="jav&#x61;script:document.title='ran-an-encoded-link'">an encoded one</a>,
+  <a href="data:text/html,ran-a-data-link">a data link</a>,
+  <a href="//example.org/elsewhere">a protocol-relative link</a>.</p>
+<svg><script>document.title = "ran-an-svg"</script></svg>
