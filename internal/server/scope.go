@@ -181,7 +181,25 @@ const (
 	macNamed                 // the Mac in {name}: whoever sees it
 	jobNamed                 // the job in {id}: whoever sees its Mac
 	scoped                   // a list or the stream: the handler keeps to what the caller sees
+	personal                 // a person signed in on the site, with a role or none: what is their own
 )
+
+// signedInOnly lets in a person signed in on the site, by a browser session
+// or the web's pass, whatever their role, as a page for the signed-in does.
+func (s *Server) signedInOnly(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch a, _ := s.access(r); {
+		case a == blockedAccess:
+			httpErr(w, 403, "%s", blockedSentence)
+		case signedInOf(r) != nil:
+			h(w, r)
+		case a == noAccess:
+			s.noCredential(w, r)
+		default:
+			httpErr(w, 403, "%s", personsOnly)
+		}
+	}
+}
 
 // letsPeopleIn reports whether a person without a Maintainer's token may
 // reach a route at all: the reaches from people on, in the order above.
@@ -216,6 +234,8 @@ func (s *Server) register(m *http.ServeMux, rt route) {
 		h = s.viewer(notSignedIn(h))
 	case scoped:
 		h = s.viewer(h)
+	case personal:
+		h = s.signedInOnly(h)
 	case macNamed:
 		h = s.viewer(s.macInScope(h))
 	case jobNamed:

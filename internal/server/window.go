@@ -274,9 +274,10 @@ func (s *Server) setWindowRules(v *dev, by Person, asAdmin bool, wantDeviceID st
 }
 
 type availabilityDay struct {
-	Value, Label string
-	Weekday      time.Weekday
-	Checked      bool
+	Value   string       `json:"value"`
+	Label   string       `json:"label"`
+	Weekday time.Weekday `json:"-"`
+	Checked bool         `json:"checked"`
 }
 
 var weekDays = []availabilityDay{
@@ -292,11 +293,17 @@ var weekDays = []availabilityDay{
 // availabilityEditor drives the shared Always / Custom / Closed availability
 // editor partial rendered on both My Macs (Volunteer) and a Mac's page (Admin).
 type availabilityEditor struct {
-	ID, Action, CSRF, DeviceID string
-	Mode, From, To, Zone       string
-	MixedHours                 bool
-	CurrentSchedule            string
-	Days                       []availabilityDay
+	ID              string            `json:"-"`
+	Action          string            `json:"-"`
+	CSRF            string            `json:"-"`
+	DeviceID        string            `json:"-"`
+	Mode            string            `json:"mode"`
+	From            string            `json:"from"`
+	To              string            `json:"to"`
+	Zone            string            `json:"zone"`
+	MixedHours      bool              `json:"mixed_hours"`
+	CurrentSchedule string            `json:"current_schedule"`
+	Days            []availabilityDay `json:"days"`
 }
 
 // WithCSRF returns a shallow copy carrying the request's CSRF token for rendering.

@@ -47,7 +47,7 @@ const (
 func (s *Server) compareRoutes() []route {
 	return []route{
 		{"POST /api/compares", maintainers, s.hCompare},
-		{"POST /api/compares/{id}/done", maintainers, s.hCompareDone},
+		{"POST /api/compares/{id}/done", scoped, s.hCompareDone},
 		{"POST /api/compares/{id}/publish", maintainers, s.hComparePublish},
 	}
 }
@@ -798,12 +798,35 @@ type compareHandsDone struct {
 	Job   string `json:"job"`
 }
 
+// hCompareDone is Done for whoever may press it: a Maintainer, or the
+// Volunteer who lends the Mac. To anyone else a Compare is not found, as
+// on its page; a Compare nothing waits for says so.
 func (s *Server) hCompareDone(w http.ResponseWriter, r *http.Request) {
-	if err := s.compareDone(r.PathValue("id"), leaser(r)); err != nil {
+	id, p := r.PathValue("id"), leaser(r)
+	j, err := s.store.job(id)
+	if err != nil {
+		j = &api.Job{ID: id}
+	}
+	// A job that is no Compare, or one its caller does not see but while it
+	// waits for the Mac's Volunteer, is not found, as on the page.
+	if s.may(actorFor(p), s.dev(j.Spec.Device), toPressDone(j)) != nil || err != nil || j.Spec.Compare == nil ||
+		!s.seesJobAs(p, j) && !s.waitsForHands(id) {
+		httpErr(w, http.StatusNotFound, "no job %s", id)
+		return
+	}
+	if err := s.compareDone(id, p); err != nil {
 		httpErr(w, statusOf(err), "%v", err)
 		return
 	}
 	writeJSON(w, compareHandsDone{Hands: "done", Job: r.PathValue("id")})
+}
+
+// waitsForHands is whether the job id waits for a person now.
+func (s *Server) waitsForHands(id string) bool {
+	h := s.hands()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.m[id] != nil
 }
 
 // handsWaiting is the Compare on v waiting for a person now, or "".

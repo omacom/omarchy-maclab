@@ -1079,7 +1079,7 @@ func (s *Server) Handler() http.Handler {
 
 // apiRoutes is labd's whole route table, the pages' own aside.
 func (s *Server) apiRoutes() []route {
-	return slices.Concat(s.routes(), s.exportRoutes(), s.macosRoutes(), s.compareRoutes(), s.perfRoutes(), s.perfPublishRoutes(), s.perfRunRoutes())
+	return slices.Concat(s.routes(), s.jsonRoutes(), s.exportRoutes(), s.macosRoutes(), s.compareRoutes(), s.perfRoutes(), s.perfPublishRoutes(), s.perfRunRoutes())
 }
 
 // webRoutes are the routes the lab's web calls, and what api/openapi.yaml
@@ -1149,6 +1149,48 @@ var webRoutes = []webRoute{
 	{route: "GET /api/devices/{name}/screens", area: inLive, says: "The Mac's kept screens, the latest first.", gives: []screenFile{}, relay: true},
 	{route: "GET /api/devices/{name}/screens/{file}", area: inLive, says: "One kept screen; latest is the newest, whose name is in X-Screen-Name.", gives: media("image/jpeg"), tells: []string{"X-Screen-Name"}, relay: true},
 	{route: "GET /api/devices/{name}/logs", area: inLive, says: "The Mac's journal or kernel log, read from the Mac now.", query: []string{"source", "lines", "unit"}, gives: plainText, relay: true},
+
+	// What a page's form does, as JSON (form_json.go): its fields in the
+	// body, and confirm for what asks twice. Without confirm nothing
+	// changes and the answer is the sentence to confirm; with it, done.
+	{route: "GET /api/macs", area: inFleet, says: "Macs by Chip: every Mac, or with show=leased those the viewer leases, as the Macs page groups them, and the Macs waiting for a person.", query: []string{"show"}, gives: macsShown{}},
+	{route: "GET /api/my-macs", area: inFleet, says: "My Macs: a card for each Mac the viewer lends, as its Volunteer sees it, its macOS side and the wait of its macOS run among it, and the Macs that left.", gives: &myMacs{}},
+	{route: "POST /api/my-macs/{name}/pause", area: inFleet, says: "Pause one's own Mac, until Resume or until a time. It asks twice.", takes: pauseBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "POST /api/my-macs/{name}/resume", area: inFleet, says: "End the Pause taken on the site.", gives: formDone{}},
+	{route: "POST /api/my-macs/{name}/limit", area: inFleet, says: "Limit one's own Mac to Qualification. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "POST /api/my-macs/{name}/remove-limit", area: inFleet, says: "End the Limit taken on the site.", gives: formDone{}},
+	{route: "POST /api/my-macs/{name}/window", area: inFleet, says: "Set one's own Mac's weekly Availability window: always, closed, or custom days and hours.", takes: availabilityBody{}, gives: formDone{}},
+	{route: "POST /api/my-macs/{name}/leave", area: inFleet, says: "One's own Mac leaves the lab. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "POST /api/my-macs/{name}/macos", area: inFleet, says: "Set up macOS on one's own Mac: the macOS runner's one-time line, shown once.", gives: macOSLine{}},
+	{route: "POST /api/my-macs/{name}/reports/{id}/delete", area: inFleet, says: "Delete for good a report the lab published from one's own Mac in its current enrollment. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+
+	{route: "GET /api/reports", area: inReports, says: "Every report, Hidden ones too, newest first, with how each arrived: a Maintainer's list.", gives: []reportListed{}},
+	{route: "GET /api/reports/{id}", area: inReports, says: "One report as its page has it. A Hidden report is a Maintainer's alone: to anyone else it is not found, as a report the lab never had.",
+		gives: seen{name: "ReportShown", byName: []string{"build.image"}, asCame: []string{"report"}}},
+	{route: "POST /api/reports/{id}/hide", area: inReports, says: "Hide a report from every public page and export.", gives: formDone{}},
+	{route: "POST /api/reports/{id}/show", area: inReports, says: "Show a Hidden report again.", gives: formDone{}},
+	{route: "POST /api/reports/{id}/delete", area: inReports, says: "Delete a report and its evidence for good. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+
+	{route: "GET /api/people", area: inPeople, says: "People: the requests waiting, everyone the lab knows with their kind, and the record of who did what.", gives: peopleShown{}},
+	{route: "GET /api/people/{id}", area: inPeople, says: "A person's row opened: what the lab keeps of them, and the sentence of each action that asks twice, empty where the viewer may not use it.", gives: personOpened{}},
+	{route: "POST /api/people/mark", area: inPeople, says: "Mark a GitHub handle as M team, or give it an Invite.", takes: markBody{}, gives: formDone{}},
+	{route: "POST /api/people/{id}/m-team", area: inPeople, says: "Mark a person as M team.", gives: formDone{}},
+	{route: "POST /api/people/{id}/m-team/remove", area: inPeople, says: "Remove a person from the M team, ending their Leases. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "POST /api/people/{id}/maintainer", area: inPeople, says: "Make a person a Maintainer: an Admin's to do.", gives: formDone{}, refuses: "Maintainer"},
+	{route: "POST /api/people/{id}/maintainer/remove", area: inPeople, says: "Remove a Maintainer, who stays on the M team: an Admin's to do. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}, refuses: "Maintainer"},
+	{route: "POST /api/people/{id}/request/approve", area: inPeople, says: "Approve a person's request to lend.", gives: formDone{}},
+	{route: "POST /api/people/{id}/request/decline", area: inPeople, says: "Decline a person's request to lend, with a reason they are shown.", takes: reasonBody{}, gives: formDone{}},
+	{route: "POST /api/people/{id}/cap", area: inPeople, says: "Raise a person's cap, in Macs.", takes: capBody{}, gives: formDone{}},
+	{route: "POST /api/people/{id}/block", area: inPeople, says: "Block a person, with a reason. Only an Admin blocks a Maintainer; nobody blocks an Admin or themselves. It asks twice.", takes: reasonBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "POST /api/people/{id}/unblock", area: inPeople, says: "Unblock a person.", gives: formDone{}},
+	{route: "POST /api/people/{id}/forget", area: inPeople, says: "Forget a person. Only an Admin forgets a Maintainer. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "POST /api/people/{account}/end-all-access", area: inPeople, says: "End all access of a person: their browsers and Lab tokens. Only an Admin ends a Maintainer's. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "POST /api/people/{account}/tokens/{token}/revoke", area: inPeople, says: "Revoke a person's Lab token. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "POST /api/people/{id}/macs/{signin}/sign-out", area: inPeople, says: "Sign a Mac signed in as the person out. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "POST /api/people/{id}/leases/{mac}/end", area: inPeople, says: "End the Lease the person holds on the Mac, saying why if one wishes. It asks twice.", takes: whyBody{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "POST /api/people/{id}/enrollments/{mac}/end", area: inPeople, says: "End the enrollment of a Mac the person lends. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
+
+	{route: "GET /api/status", area: inStatus, says: "The lab's parts as labd last saw them, and when it looked: empty until it has looked once.", gives: Status{}},
 
 	{route: "POST /api/web/sign-in", area: inWeb, says: "Tell labd who signed in, before the session is made: labd makes the person or updates their handle and when they were last seen. A Blocked account is refused with the Blocked sentence (403). The answer carries the person's cuts not acknowledged yet, which are applied before the session is made.", takes: webSignIn{}, gives: webSignedIn{}},
 	{route: "POST /api/web/sessions/ended", area: inWeb, says: "Tell labd that a person ended one of their sessions, before it is deleted: a Web pass that names it is refused from then on, and its streams end.", takes: webSessionEnded{}, gives: plainText},

@@ -63,6 +63,12 @@ func (s *Server) viewerOf(r *http.Request) web.Viewer {
 
 // render writes the page whose template is name.
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, p web.Page) {
+	if asJSONForm(r) {
+		// A form asked as JSON answers in its own words, never with a page.
+		s.log.Printf("%s %s asked as JSON drew the page %s", r.Method, r.URL.Path, name)
+		httpErr(w, http.StatusInternalServerError, "The lab couldn't answer this.")
+		return
+	}
 	if public, _ := r.Context().Value(publicPageKey{}).(bool); public {
 		p.Public = true
 	}
@@ -82,6 +88,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, p w
 }
 
 func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
+	if formRefused(w, r, http.StatusNotFound, "Not found.") {
+		return
+	}
 	s.render(w, r, "not_found", web.Page{Title: "Not found", Status: http.StatusNotFound})
 }
 
@@ -126,6 +135,10 @@ func (s *Server) pendingRequests() int {
 func (s *Server) sure(w http.ResponseWriter, r *http.Request, sentence, back string) bool {
 	if r.PostFormValue("sure") == "yes" {
 		return true
+	}
+	if asJSONForm(r) {
+		writeJSON(w, formAsked{Confirm: sentence})
+		return false
 	}
 	a := web.Asking{Action: s.basePath() + r.URL.EscapedPath(), Sentence: sentence, Back: s.basePath() + back}
 	names := make([]string, 0, len(r.PostForm))
