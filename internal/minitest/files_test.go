@@ -52,7 +52,7 @@ func TestNoLaunchDaemonNamesAPathUnderHomebrew(t *testing.T) {
 }
 
 // No LaunchDaemon file holds a secret, only the name of the file one is in;
-// none sets an environment; none is a service file of Homebrew's own or the
+// none sets an environment but the web's, the docs pages' folder; none is a service file of Homebrew's own or the
 // one tailscaled writes for itself; and there is one for each daemon the
 // scripts know, under the account the spec's table gives.
 func TestNoLaunchDaemonFileHoldsASecretOrIsHomebrewsOwn(t *testing.T) {
@@ -70,7 +70,9 @@ func TestNoLaunchDaemonFileHoldsASecretOrIsHomebrewsOwn(t *testing.T) {
 		if strings.HasPrefix(label, "homebrew.mxcl.") || label == "com.tailscale.tailscaled" || strings.Contains(text, "brew services") {
 			t.Errorf("%s is a service file of Homebrew's or of tailscaled's own", base)
 		}
-		if strings.Contains(text, "EnvironmentVariables") {
+		// The web's jobs alone are told where the docs pages are, a folder.
+		web := label == webLabel || label == webNextLabel
+		if strings.Contains(text, "EnvironmentVariables") && !(web && strings.Count(text, "EnvironmentVariables") == 1 && strings.Contains(text, "\n"+webEnvironment+"\n")) {
 			t.Errorf("%s sets an environment: a secret is in a file the daemon is told the name of", base)
 		}
 		args := arrays["ProgramArguments"]
@@ -95,7 +97,7 @@ func TestNoLaunchDaemonFileHoldsASecretOrIsHomebrewsOwn(t *testing.T) {
 		labels[label] = account
 	}
 	want := map[string]string{}
-	for _, pair := range strings.Fields(shell(t, "LAB_DAEMONS")) {
+	for _, pair := range strings.Fields(shell(t, "LAB_DAEMONS") + " " + shell(t, "WEB_DAEMONS")) {
 		name, account, _ := strings.Cut(pair, ":")
 		label := name
 		if strings.HasPrefix(name, "$") {
@@ -103,8 +105,8 @@ func TestNoLaunchDaemonFileHoldsASecretOrIsHomebrewsOwn(t *testing.T) {
 		}
 		want[label] = account
 	}
-	if len(want) != 12 {
-		t.Errorf("scripts/mini/lib.sh knows %d daemons, want twelve: %v", len(want), want)
+	if len(want) != 14 {
+		t.Errorf("scripts/mini/lib.sh knows %d daemons, want twelve and the web's two: %v", len(want), want)
 	}
 	for label, account := range want {
 		if labels[label] != account {
@@ -120,6 +122,7 @@ func TestNoLaunchDaemonFileHoldsASecretOrIsHomebrewsOwn(t *testing.T) {
 	for label, account := range map[string]string{
 		labdLabel: "lab", litestreamLabel: "lab", backupLabel: "lab", deadManLabel: "lab", cloudflaredLabel: "lab",
 		oobdLabel: "root", builderLabel: "root", tailscaledLabel: "root", containerLabel: "root", autoDeployLabel: "root",
+		webLabel: "_labweb", webNextLabel: "_labweb",
 	} {
 		if want[label] != account {
 			t.Errorf("scripts/mini/lib.sh has %s as %q; the spec's table says %s", label, want[label], account)

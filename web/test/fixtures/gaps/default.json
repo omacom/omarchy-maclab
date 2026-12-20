@@ -1,0 +1,111 @@
+{
+  "Issues": false,
+  "Regressions": [
+    {
+      "Feature": "usb4-displays",
+      "FeatureHref": "/features/usb4-displays",
+      "FeatureName": "External displays over USB-C (DP alt mode and USB4)",
+      "Layer": "aurora",
+      "Board": "j416c",
+      "BoardHref": "/models/j416c",
+      "Model": "MacBook Pro 16\" M2 Max",
+      "Stack": "converged",
+      "On": "converged 4.0.2",
+      "PassHref": "/reports/Hd5sP8gQ2uJx",
+      "PassWords": "converged 4.0.1, 2026-12-05",
+      "Runs": {
+        "Links": [
+          {
+            "Name": "Zb7nK3vY",
+            "Href": "/reports/Zb7nK3vY1cWe",
+            "Title": ""
+          }
+        ],
+        "More": 0
+      },
+      "Issue": null
+    }
+  ],
+  "Reported": [
+    {
+      "Outcome": "fails",
+      "Title": "Doesn't work, but should",
+      "Gaps": [
+        {
+          "Outcome": "fails",
+          "Feature": "suspend-sleep",
+          "FeatureHref": "/features/suspend-sleep",
+          "FeatureName": "Suspend and sleep",
+          "Chip": "M2 Pro/Max/Ultra",
+          "SoC": "t6021",
+          "Models": "MacBook Pro 16\" M2 Max",
+          "Runs": {
+            "Links": [
+              {
+                "Name": "Zb7nK3vY",
+                "Href": "/reports/Zb7nK3vY1cWe",
+                "Title": ""
+              }
+            ],
+            "More": 0
+          },
+          "Issue": null
+        }
+      ]
+    },
+    {
+      "Outcome": "not-in-aurora",
+      "Title": "Not yet supported by Aurora",
+      "Gaps": null
+    }
+  ],
+  "Unclaimed": [
+    {
+      "Compatible": "apple,isp-t6000",
+      "Outcome": "unknown-hardware",
+      "FeatureHref": "",
+      "FeatureName": "",
+      "What": "unknown hardware",
+      "Chips": "M1 Pro/Max/Ultra",
+      "Models": "MacBook Pro 14\" M1 Pro",
+      "Machines": 1,
+      "Runs": {
+        "Links": [
+          {
+            "Name": "q4Xh2LmA",
+            "Href": "/reports/q4Xh2LmA9pRt",
+            "Title": ""
+          }
+        ],
+        "More": 0
+      },
+      "Issue": null
+    }
+  ],
+  "Missing": {
+    "Issues": false,
+    "Gaps": [
+      {
+        "Feature": "isp-camera",
+        "Href": "/features/isp-camera",
+        "Name": "Camera image signal processor (ISP)",
+        "Layer": "aurora",
+        "Chips": "M1, M1 Pro/Max/Ultra",
+        "Issue": null
+      }
+    ]
+  },
+  "Unverified": {
+    "Issues": false,
+    "Gaps": [
+      {
+        "Feature": "vrr",
+        "Href": "/features/vrr",
+        "Name": "Variable refresh rate (ProMotion)",
+        "Layer": "aurora",
+        "Chips": "M2 Pro/Max/Ultra",
+        "Issue": null
+      }
+    ]
+  }
+}
