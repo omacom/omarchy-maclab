@@ -87,6 +87,7 @@ var noActOnAMac = map[string]string{
 	"it asks nothing of a Mac of the lab": `
 		GET /api/auth, GET /sign-in, GET /sign-in/mac/{id}, POST /sign-out, GET /healthz, GET /install, GET /install/lab, GET /join,
 		POST /api/volunteer, GET /api/volunteer/lab-agent, GET /api/maintainers, POST /api/maintainers, DELETE /api/maintainers/{name},
+		POST /api/docs/hook, POST /api/docs/sync,
 		POST /api/v1/reports, POST /api/v1/tester_bindings, POST /api/v1/tester_requests, GET /reports/{id}, GET /reports/{id}/deletion, POST /reports/{id}/deletion, POST /reports/{id},
 		GET /api/v1/reports, GET /api/v1/reports.json, GET /api/v1/reports.csv, GET /api/v1/checks, GET /api/v1/checks.csv,
 		GET /api/v1/matrix, GET /api/v1/matrix.json, GET /api/v1/benchmarks, GET /api/v1/benchmarks.json,
@@ -673,6 +674,8 @@ var readsWhoAsks = map[string]string{
 		page_me.go me 1, page_me.go pEndAccess 2, page_people.go openPerson 3, page_people.go showPeople 5, page_people.go kindID 1,
 		labtokens.go tokenCut 2, signin.go sessionCut 2, webpass.go passCut 2,
 		leaving.go lenderRole 1`,
+	"the docs pages, which only an Admin syncs by hand: of no Mac": `
+		docs.go hDocsSync 1`,
 }
 
 // Who a person is, and whether a Mac's Lease is theirs, is read by may: a

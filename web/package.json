@@ -7,7 +7,8 @@
     "start": "node server.mjs --port 3000",
     "typecheck": "NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit",
     "lint": "eslint --max-warnings 0",
-    "test": "vitest run"
+    "test": "vitest run",
+    "docs-check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/docs-check.mjs"
   },
   "dependencies": {
     "class-variance-authority": "0.7.1",

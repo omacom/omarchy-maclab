@@ -3,7 +3,9 @@ package repotest
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -14,8 +16,8 @@ func TestReleaseWorkflow(t *testing.T) {
 	top := root(t)
 	wf := read(t, top, ".github/workflows/release.yml")
 
-	if !strings.Contains(wf, "on:\n  push:\n    branches: [\"main\"]\n    tags: [\"v*\"]\n") {
-		t.Error("the trigger is not a push to main or a v* tag")
+	if !strings.Contains(wf, "on:\n  push:\n    branches: [\"main\"]\n    tags: [\"v*\"]\n    paths-ignore: [\"docs/site/**\"]\n\n") {
+		t.Error("the trigger is not a push to main, but for one of the docs pages alone, or a v* tag")
 	}
 	for _, other := range []string{"pull_request", "workflow_dispatch", "schedule:"} {
 		if strings.Contains(wf, other) {
@@ -202,6 +204,53 @@ func TestReleaseKeyPins(t *testing.T) {
 	for _, name := range []string{"release@omarchy-m-testing.org", "omarchy-m-test-release"} {
 		if !strings.Contains(lib, `"`+name+`"`) || !strings.Contains(agent, `"`+name+`"`) {
 			t.Errorf("release/lib.sh and internal/agent/release.go don't both sign as %s", name)
+		}
+	}
+}
+
+// A merge that changes only the docs pages makes no Lab release: the
+// release workflow ignores a push of them alone, and the pages go live
+// through the docs hook. What it ignores is what the changes script calls a
+// change to the docs pages alone, the one change that runs only the docs
+// check, so no other change merges without a release. A tag is a release
+// whatever it holds: GitHub reads no path filter for a tag.
+func TestADocsOnlyMergeMakesNoRelease(t *testing.T) {
+	for _, tool := range []string{"git", "bash"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("needs %s", tool)
+		}
+	}
+	wf := read(t, root(t), ".github/workflows/release.yml")
+	ignored := regexp.MustCompile(`(?m)^ +paths(?:-ignore)?:(.*)$`).FindAllStringSubmatch(wf, -1)
+	if len(ignored) != 1 || strings.TrimSpace(ignored[0][1]) != `["docs/site/**"]` {
+		t.Fatalf("the release workflow's path filters are %q, want paths-ignore: [\"docs/site/**\"] alone", ignored)
+	}
+	repo := t.TempDir()
+	git(t, repo, "init", "--quiet")
+	git(t, repo, "commit", "--quiet", "--allow-empty", "-m", "the base")
+	for _, file := range []string{
+		"docs/site/kernels/boot-once.html",
+		"docs/site/nav.json",
+		"docs/site/index.html",
+		"docs/sitemap.html",
+		"docs/spec/spec.md",
+		"web/lib/docs/check.ts",
+		"internal/server/server.go",
+	} {
+		base := git(t, repo, "rev-parse", "HEAD")
+		path := filepath.Join(repo, filepath.FromSlash(file))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("changed\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git(t, repo, "add", file)
+		git(t, repo, "commit", "--quiet", "-m", file)
+		needed, _ := changes(t, repo, base)
+		docsOnly := !slices.Contains(strings.Fields(needed), "other")
+		if released := !strings.HasPrefix(file, "docs/site/"); released == docsOnly {
+			t.Errorf("a merge of %s alone is released %v, and the changes script calls it a change to the docs pages alone %v", file, released, docsOnly)
 		}
 	}
 }

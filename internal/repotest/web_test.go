@@ -16,6 +16,7 @@ corepack pnpm --filter web typecheck
 corepack pnpm --filter web lint
 corepack pnpm --filter web test
 corepack pnpm --filter web build
+corepack pnpm --filter web docs-check
 `
 
 // The lab's web has one job in the tests workflow, run when the changes
@@ -154,5 +155,34 @@ func TestWhatBuildingTheWebLeavesIsNotOfferedForACommit(t *testing.T) {
 		if !strings.Contains(offered, "\n?? "+name+"\n") {
 			t.Errorf("%s is not offered for a commit:\n%s", name, offered)
 		}
+	}
+}
+
+// The docs pages' job runs the web's docs check as the web's job and the
+// local step do, on the same Node and pnpm, and nothing more: a change to
+// the pages alone needs no build of the web.
+func TestTheDocsJobRunsTheWebsDocsCheckAlone(t *testing.T) {
+	_, text := testsWorkflowJobs(t)
+	job := text["docs"]
+	for _, want := range []string{
+		"    needs: changes\n",
+		"    if: needs.changes.outputs.docs == 'true'\n",
+		"          node-version-file: web/.node-version\n",
+		`          npm install --global "$f"` + "\n",
+	} {
+		if !strings.Contains(job, want) {
+			t.Errorf("the docs pages' job lacks %q", want)
+		}
+	}
+	var runs []string
+	for _, m := range regexp.MustCompile(`(?m)^      - run: (corepack pnpm .*)$`).FindAllStringSubmatch(job, -1) {
+		runs = append(runs, m[1])
+	}
+	if want := "corepack pnpm install --frozen-lockfile\ncorepack pnpm --filter web docs-check"; strings.Join(runs, "\n") != want {
+		t.Errorf("the docs pages' job runs:\n%s\nwant:\n%s", strings.Join(runs, "\n"), want)
+	}
+	corepack := regexp.MustCompile(`(?m)^          echo "[0-9a-f]{64}  \$f" \| shasum -a 256 -c -$`)
+	if a, b := corepack.FindString(job), corepack.FindString(text["web"]); a == "" || a != b {
+		t.Error("the docs pages' job does not check the Corepack it installs against the web job's sum")
 	}
 }

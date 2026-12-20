@@ -199,6 +199,7 @@ step_web() {
   run "web lint" corepack pnpm --filter web lint
   run "web tests, the built app on a Unix socket among them" corepack pnpm --filter web test
   run "web build" corepack pnpm --filter web build
+  run "the docs pages, docs/site" corepack pnpm --filter web docs-check
 }
 
 start=$SECONDS
