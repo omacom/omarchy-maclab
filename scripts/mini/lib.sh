@@ -62,6 +62,7 @@ LAB_GROUP=lab
 WEB_OWNER=_labweb
 WEB_GROUP=_labweb
 AS_LAB=(sudo -n -u "$LAB_OWNER" --)
+AS_WEB=(sudo -n -u "$WEB_OWNER" --)
 
 # The tests stand a folder in for / (LAB_SYSROOT) and the account running
 # them in for root, lab and the web's account; another group of that account
@@ -72,6 +73,7 @@ if [[ -n $SYSROOT ]]; then
   ROOT_OWNER="$(id -un)" ROOT_GROUP="$(id -gn)" LAB_OWNER="$(id -un)" LAB_GROUP="$(id -gn)"
   WEB_OWNER="$(id -un)" WEB_GROUP="${LAB_WEB_GROUP:-$(id -gn)}"
   AS_LAB=("${LAB_AS_LAB:-env}")
+  AS_WEB=("${LAB_AS_WEB:-env}")
   LABD_LISTEN="${LAB_LOOPBACK:-$LABD_LISTEN}"
   OOBD_LISTEN="${LAB_OOBD_LOOPBACK:-$OOBD_LISTEN}"
   FRONT_DOOR="${LAB_FRONT_DOOR:-$FRONT_DOOR}"
@@ -123,6 +125,21 @@ WEB_NEXT_LABEL="org.omarchy-mac.lab.web-next"
 WEB_DATA="$LAB_WEB/data"
 WEB_SECRETS="$LAB_WEB/secrets"
 WEB_STORE="$WEB_DATA/auth.db"
+# The web's jobs a Deploy started, one a line, root's: a Deploy writes each
+# it installs and takes out each it unloads. The undo of the set-up, which
+# removes /var/lab-web, takes it with it.
+WEB_STARTED="$LAB_WEB/started"
+# What setup --web makes in the web's secrets, each the web's account's
+# alone: the Ed25519 key it signs its Web passes with (PKCS #8, PEM) and
+# the public half (SPKI, PEM), and its own secret, which signs its cookies.
+# The public half is also in labd's key file (labd --web-pass-keys), the
+# lab account's alone. scripts/mini/sign-in copies labd's GitHub values
+# beside them, under the same names.
+WEB_PASS_KEY="$WEB_SECRETS/pass.key"
+WEB_PASS_PUB="$WEB_SECRETS/pass.pub"
+WEB_AUTH_SECRET="$WEB_SECRETS/auth-secret"
+WEB_GITHUB="github-client-id github-client-secret"
+LABD_WEB_KEYS="$LAB_HOME/secrets/web-pass.pub"
 LABD_OOBD_TOKEN="$LAB_HOME/secrets/oobd.token"
 # The tunnel's credential, as cloudflared reads it with --token-file.
 TUNNEL_TOKEN="$LAB_HOME/secrets/cloudflared.token"
@@ -472,6 +489,91 @@ lab_file() {
   as_lab /bin/sh -c 'umask 077; set -C; rm -f "$1.new" && cat > "$1.new" && chmod "$2" "$1.new" && mv -f "$1.new" "$1"' lab-file "$1" "${2:-600}" ||
     fail "$LAB_OWNER could not write $1"
 }
+
+# The web's account owns its secrets folder, so root writes nothing there
+# with its own hand either: the web's account writes each file, as the lab
+# account writes below /var/lab, and a symbolic link there is refused.
+
+# as_web COMMAND...: run a program as the web's account.
+as_web() { (cd / && "${AS_WEB[@]}" "$@"); }
+
+# web_file PATH: standard input becomes the file PATH in the web's secrets,
+# the web's account's alone, written by that account as lab_file writes.
+web_file() {
+  local p
+  for p in "$1" "$1.new" "$WEB_SECRETS"; do
+    [[ ! -L $p ]] || fail "$p is a symbolic link (to $(readlink "$p")), and nothing the web keeps there is one: whoever has the $WEB_OWNER account's rights put it there. Nothing was written through it. Remove the link and run this again"
+  done
+  [[ ! -d $1 ]] || fail "$1 is a folder"
+  # shellcheck disable=SC2016
+  as_web /bin/sh -c 'umask 077; set -C; rm -f "$1.new" && cat > "$1.new" && chmod 600 "$1.new" && mv -f "$1.new" "$1"' web-file "$1" ||
+    fail "$WEB_OWNER could not write $1"
+}
+
+# web_read PATH: what a file in the web's secrets holds, read as the web's
+# account: never through a link.
+web_read() { [[ -f $1 && ! -L $1 ]] && as_web /bin/cat "$1"; }
+
+# web_lists_lab: may the web's account list /var/lab, asked as it: no (it
+# was refused for want of permission), yes, or unasked (the web's account
+# could not be asked at all, which proves nothing).
+web_lists_lab() {
+  local said
+  as_web /bin/ls / >/dev/null 2>&1 || { echo unasked; return 0; }
+  if said="$(as_web /bin/ls "$LAB_HOME" 2>&1 >/dev/null)"; then
+    echo yes
+  elif [[ $said == *"Permission denied"* ]]; then
+    echo no
+  else
+    echo unasked
+  fi
+}
+
+# web_secret_ok PATH: the file is there, plain, the web's account's, and no
+# other account may read or write it.
+web_secret_ok() {
+  [[ -s $1 && ! -L $1 ]] || return 1
+  case "$(looks "$1")" in
+    "-rw------- $WEB_OWNER:"* | "-r-------- $WEB_OWNER:"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# spki_keys PEM: the base64 of each Ed25519 public key PEM holds, a line
+# each, when PEM is what labd reads (internal/webpass): one or two blocks
+# "PUBLIC KEY" in the SPKI form, and nothing else, a line ending in LF or
+# CR LF; nothing otherwise.
+spki_keys() {
+  local line state=out keys="" n=0
+  while IFS= read -r line; do
+    line="${line%$'\r'}"
+    [[ -n ${line//[[:space:]]/} ]] || { [[ $state == out ]] && continue; keys=""; break; }
+    case "$state:$line" in
+      "out:-----BEGIN PUBLIC KEY-----") state=body ;;
+      # 302a300506032b6570032100 and 32 bytes: the SPKI of an Ed25519 key.
+      body:MCowBQYDK2VwAyEA*) [[ $line =~ ^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$ ]] || { keys=""; state=bad; break; }; keys+="$line"$'\n' state=end ;;
+      "end:-----END PUBLIC KEY-----") state=out n=$((n + 1)) ;;
+      *) keys="" state=bad; break ;;
+    esac
+  done < <(printf '%s\n' "$1")
+  [[ $state == out ]] && (( n >= 1 && n <= 2 )) && printf '%s' "$keys"
+  return 0
+}
+
+# pkcs8_key PEM: PEM is one Ed25519 private key in the form the web reads
+# (PKCS #8, "PRIVATE KEY"), and nothing else. Nothing of it is shown.
+pkcs8_key() {
+  local lines nl=$'\n' re
+  lines="$(printf '%s\n' "$1" | awk 'NF')"
+  # 302e020100300506032b657004220420 and the 32-byte seed: the last byte of
+  # the prefix, 0x20, leaves its low bits to the character after "I".
+  re="^-----BEGIN PRIVATE KEY-----${nl}MC4CAQAwBQYDK2VwBCIEI[A-P][A-Za-z0-9+/]{42}${nl}-----END PRIVATE KEY-----\$"
+  [[ $lines =~ $re ]]
+}
+
+# auth_secret_ok TEXT: the web's own secret as the set-up makes it: 32
+# bytes, in base64, on one line.
+auth_secret_ok() { [[ $1 =~ ^[A-Za-z0-9+/]{43}=$ ]]; }
 
 # The versions held, which the mini takes by itself no more: a file for each
 # in this folder, root's, named by the version, its one line saying since
@@ -982,6 +1084,20 @@ web_jobs() {
   local label
   for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
     [[ ! -f $1/deploy/$label.plist ]] || echo "$label"
+  done
+}
+
+# web_started BUILD: the web's jobs BUILD carries that a Deploy started:
+# those it wrote in WEB_STARTED, or whose LaunchDaemon file is installed (a
+# Deploy before the record installed it). A mini set up for the web after
+# the Deploy of its build has none until the Deploy of a newer one: till
+# then the Dead-man switch and a Deploy of the running build ask after
+# nothing of the web, as before the set-up. Once one is started, a
+# LaunchDaemon file removed by hand does not take it out of their watch.
+web_started() {
+  local label
+  for label in $(web_jobs "$1"); do
+    if [[ -f $LAUNCHD_DIR/$label.plist ]] || grep -qxF "$label" "$WEB_STARTED" 2>/dev/null; then echo "$label"; fi
   done
 }
 

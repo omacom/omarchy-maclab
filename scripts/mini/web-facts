@@ -1,0 +1,107 @@
+#!/bin/bash
+# What the record of the mini's set-up for the web asks the mini itself
+# (ticket 173). It changes nothing and prints words and numbers only: never
+# an address, never a secret, never a line of a log.
+#
+#   sudo scripts/mini/web-facts
+#
+#   set_up=yes|no|undone   the mini is set up for the web as setup --web
+#                          leaves it; never was; or was, and no longer is
+#   lab_listed_by_web=no|yes|unasked
+#                          the web's account, asked to list /var/lab (unasked:
+#                          it could not be asked)
+#   web_secrets=ok|missing|open|wrong
+#                          the web's key, its public half and its own secret
+#                          are there, each the web's account's alone and in
+#                          the form the web and labd read
+#   labd_key=web|other|missing
+#                          labd's key file, the lab account's alone, holds
+#                          the web's public half
+#   labd_keys_read=N|none  how many keys of the web's labd last said it
+#                          read from that file (its log), or none said
+#   github_copy=same|differs|none
+#                          the web's copy of labd's GitHub values
+#   job_web=runs|stopped|not_carried, job_web_next=...
+#                          each job of the web the Deployed build carries:
+#                          runs is loaded with a process of its own
+#   answers_web=yes|no, answers_web_next=yes|no
+#                          it answers its page, whole, on its socket
+#
+# Run it before and after the set-up and the Deploy; labd's own socket for
+# the web is in scripts/mini/edge-facts origin. Needs only what macOS has.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/mini/lib.sh
+. "$here/lib.sh"
+
+usage() { sed -n '2,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+(( $# == 0 )) || usage
+need_root
+
+if web_never; then
+  echo "set_up=no"
+  exit 0
+elif [[ -n "$(web_unready)" ]]; then
+  echo "set_up=undone"
+  exit 0
+fi
+echo "set_up=yes"
+
+echo "lab_listed_by_web=$(web_lists_lab)"
+
+state=ok
+for f in "$WEB_PASS_KEY" "$WEB_PASS_PUB" "$WEB_AUTH_SECRET"; do
+  if [[ ! -e $f && ! -L $f ]]; then
+    state=missing
+    break
+  fi
+  web_secret_ok "$f" || state=open
+done
+if [[ $state == ok ]]; then
+  pub="$(spki_keys "$(web_read "$WEB_PASS_PUB")")"
+  if ! pkcs8_key "$(web_read "$WEB_PASS_KEY")" || ! auth_secret_ok "$(web_read "$WEB_AUTH_SECRET")" || [[ -z $pub || $pub == *$'\n'* ]]; then
+    state=wrong
+  fi
+fi
+echo "web_secrets=$state"
+
+mine=""
+web_secret_ok "$WEB_PASS_PUB" && mine="$(spki_keys "$(web_read "$WEB_PASS_PUB")")"
+if [[ ! -f $LABD_WEB_KEYS || -L $LABD_WEB_KEYS || "$(looks "$LABD_WEB_KEYS")" != "-rw------- $LAB_OWNER:"* ]]; then
+  echo "labd_key=missing"
+elif [[ -n $mine && $mine != *$'\n'* && $'\n'"$(spki_keys "$(as_lab /bin/cat "$LABD_WEB_KEYS" 2>/dev/null || true)")"$'\n' == *$'\n'"$mine"$'\n'* ]]; then
+  echo "labd_key=web"
+else
+  echo "labd_key=other"
+fi
+
+said="$(as_lab /bin/cat "$LABD_LOG" 2>/dev/null | sed -n 's/.*Web passes: \([0-9]*\) key(s) of the web.s in .*/\1/p; s/.*Web passes: none is taken.*/0/p' | tail -n 1 || true)"
+echo "labd_keys_read=${said:-none}"
+
+copy=same
+for name in $WEB_GITHUB; do
+  if ! as_lab /bin/test -s "$LAB_HOME/secrets/$name" 2>/dev/null || [[ ! -e $WEB_SECRETS/$name ]]; then
+    copy=none
+    break
+  fi
+  if ! web_secret_ok "$WEB_SECRETS/$name" || ! cmp -s "$WEB_SECRETS/$name" "$LAB_HOME/secrets/$name"; then
+    copy=differs
+  fi
+done
+echo "github_copy=$copy"
+
+jobs="$(web_jobs "$LAB_CURRENT")"
+for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
+  name="$(web_build "$label" | tr - _)"
+  if ! grep -qx "$label" <<<"$jobs"; then
+    echo "job_$name=not_carried"
+    continue
+  fi
+  if out="$(launchctl print "system/$label" 2>/dev/null)" && [[ -n "$(awk '$1 == "pid" && $2 == "=" { print $3; exit }' <<<"$out")" ]]; then
+    echo "job_$name=runs"
+  else
+    echo "job_$name=stopped"
+  fi
+  if web_answers "$label"; then echo "answers_$name=yes"; else echo "answers_$name=no"; fi
+done

@@ -324,14 +324,42 @@ stop_web() {
 # unload_web LABEL WHY: that job of the web is stopped and its file removed.
 # One that does not stop keeps its file.
 unload_web() {
-  web_known "$1" || return 0
+  web_known "$1" || { web_record "$1" 0 || true; return 0; }
   if ! stopped "$1"; then
     say "$1 did not stop (20 s): it stays installed"
     web_stuck+=" $1"
     return 0
   fi
   rm -f "$LAUNCHD_DIR/$1.plist"
+  web_record "$1" 0 || true
   say "unloaded $1: $2"
+}
+
+# web_record LABEL STARTED: LABEL is written in WEB_STARTED (1), or taken
+# out of it (0), or it fails. Nothing is written on a mini with no
+# /var/lab-web.
+web_record() {
+  local rest=""
+  [[ -d $LAB_WEB && ! -L $LAB_WEB ]] || return 0
+  if [[ -d $WEB_STARTED || -L $WEB_STARTED ]]; then
+    say "$WEB_STARTED is not a file"
+    return 1
+  fi
+  if [[ -e $WEB_STARTED ]]; then
+    # grep says 1 when no other line is left, 2 when it could not read.
+    rest="$(grep -vxF "$1" "$WEB_STARTED")" || [[ $? == 1 ]] || { say "could not read $WEB_STARTED"; return 1; }
+  fi
+  if (( $2 )); then rest="${rest:+$rest$'\n'}$1"; fi
+  if [[ -z $rest ]]; then
+    rm -f "$WEB_STARTED"
+    return 0
+  fi
+  rm -f "$WEB_STARTED.new"
+  if ! { printf '%s\n' "$rest" > "$WEB_STARTED.new" && chown "$ROOT_OWNER:$ROOT_GROUP" "$WEB_STARTED.new" &&
+    chmod 0644 "$WEB_STARTED.new" && mv -f "$WEB_STARTED.new" "$WEB_STARTED"; }; then
+    say "could not write $WEB_STARTED"
+    return 1
+  fi
 }
 
 # web_follows TAG: the web's jobs are those the build of TAG carries, each
@@ -357,6 +385,10 @@ web_follows() {
       say "could not install $file"
       continue
     fi
+    if ! web_record "$label" 1; then
+      say "$label is not started: the Dead-man switch would not know a Deploy started it"
+      continue
+    fi
     launchctl enable "system/$label" || true
     if launchctl bootstrap system "$file" && loaded "$label"; then
       say "started $label from the build of $1"
@@ -379,10 +411,11 @@ web_runs() {
   echo " The web answers: $names."
 }
 
-# verify_web: each job of the web that did not stop at the switch is named,
-# and fails it; each job the Deployed build carries is loaded and answers its
-# page on its socket, and no other is loaded. True on a mini never set up
-# for the web.
+# verify_web [started]: each job of the web that did not stop at the switch
+# is named, and fails it; each job the Deployed build carries (with
+# started: each a Deploy started, for the build that already runs) is
+# loaded and answers its page on its socket, and no other is loaded. True
+# on a mini never set up for the web.
 verify_web() {
   local n label jobs wrong=""
   if [[ -n $web_stuck ]]; then
@@ -390,7 +423,7 @@ verify_web() {
     return 1
   fi
   [[ -z $web_why ]] || return 0
-  jobs="$(web_jobs "$LAB_CURRENT")"
+  if [[ ${1:-} == started ]]; then jobs="$(web_started "$LAB_CURRENT")"; else jobs="$(web_jobs "$LAB_CURRENT")"; fi
   for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
     if ! grep -qx "$label" <<<"$jobs" && loaded "$label"; then
       say "$label is loaded, and the build of $(running) does not carry it"
@@ -751,7 +784,7 @@ builds_kept() {
 decide
 if [[ $previous == "$tag" ]]; then
   if verify; then
-    verify_web || fail "$tag is already the running build, and labd answers; the web does not"
+    verify_web started || fail "$tag is already the running build, and labd answers; the web does not"
     say "$tag is already the running build, and labd answers"
     exit 0
   fi
