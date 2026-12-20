@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -674,4 +675,42 @@ func TestALendersRequestsEndOnlyWithTheirRole(t *testing.T) {
 	if !ended(stream) {
 		t.Error("her stream stayed open when labd could not read her role before the Mac left")
 	}
+}
+
+// A person a pass names meets the Lease rule as their browser session does:
+// may is asked of them, they act on a Mac under their own Lease, and Admin
+// alone acts on a free one, never under another person's Lease.
+func TestAPassMeetsTheLeaseRuleAsABrowserDoes(t *testing.T) {
+	pl := newPassLab(t)
+	pl.lrMac("m1-pro", "j316s", nil)
+	ravi, owner := pl.signedIn(maintainerID), pl.signedIn(ownerID)
+	var asked sync.Map
+	hear := func(who actor, _ *dev, _ act) { asked.Store(who.AccountID, true) }
+	pl.s.asked.Store(&hear)
+	job := func(holder string) string {
+		b, _ := json.Marshal(api.JobSpec{Device: "m1-pro", Holder: holder, Baseline: true})
+		return string(b)
+	}
+	both := func(what string, b *browser, account int64, want int) {
+		t.Helper()
+		if w := pl.withPass(pl.key, account, "POST", "/api/jobs", job("web")); w.Code != want {
+			t.Errorf("%s, with a pass: %d %s, want %d", what, w.Code, w.Body, want)
+		}
+		if w := b.write("POST", "/api/jobs", job("web"), "Content-Type", "application/json"); w.Code != want {
+			t.Errorf("%s, with a browser session: %d %s, want %d", what, w.Code, w.Body, want)
+		}
+	}
+	both("a Maintainer's job on a free Mac", ravi, maintainerID, http.StatusForbidden)
+	both("Admin's job on a free Mac", owner, ownerID, http.StatusOK)
+	for _, id := range []int64{maintainerID, ownerID} {
+		if _, ok := asked.Load(id); !ok {
+			t.Errorf("may was not asked of account %d", id)
+		}
+	}
+	lease, _ := json.Marshal(api.LeaseRequest{Holder: "ravi@web"})
+	if w := pl.withPass(pl.key, maintainerID, "POST", "/api/devices/m1-pro/lease", string(lease)); w.Code != http.StatusOK {
+		t.Fatalf("a Maintainer's Lease, with a pass: %d %s", w.Code, w.Body)
+	}
+	both("the Lease holder's job", ravi, maintainerID, http.StatusOK)
+	both("Admin's job under another person's Lease", owner, ownerID, http.StatusConflict)
 }
