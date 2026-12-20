@@ -59,5 +59,6 @@ describe("a served page", () => {
 
   test("refusedStyles finds a style attribute and a style element without the nonce", () => {
     expect(refusedStyles('<div style="width:100%"></div><style>a{}</style><style nonce="n">b{}</style>')).toEqual(['<div style="width:100%">', "<style>"]);
+    expect(refusedStyles('<style nonce="old">a{}</style><style nonce="n">b{}</style>', "n")).toEqual(['<style nonce="old">']);
   });
 });
