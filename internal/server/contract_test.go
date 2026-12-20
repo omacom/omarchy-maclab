@@ -28,7 +28,7 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/webpass"
 )
 
-var update = flag.Bool("update", false, "write api/openapi.yaml again from labd")
+var update = flag.Bool("update", false, "write api/openapi.yaml and testdata/who-may-act.txt again from labd")
 
 const (
 	contractFile  = "../../api/openapi.yaml"

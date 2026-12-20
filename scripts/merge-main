@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Merges origin/main into the branch checked out and commits the merge as the
+# owner. The two files labd's tests write, api/openapi.yaml and
+# internal/server/testdata/who-may-act.txt, are never merged by hand: a
+# conflict in either takes main's side, and after every merge the tests write
+# both again from the merged code.
+#
+#   scripts/merge-main             fetch, merge, write the files, commit
+#   scripts/merge-main --continue  the same, once the other conflicts it
+#                                  stopped at are settled and added
+#
+# It never stashes: with uncommitted changes it refuses.
+set -euo pipefail
+
+GENERATED=(api/openapi.yaml internal/server/testdata/who-may-act.txt)
+REGENERATE=(go test -count=1 ./internal/server -run '^(TestTheContract|TestWhoMayActOnAMac$)' -update)
+OWNER=(-c "user.name=Marcelo Alcantara" -c user.email=maralc@gmail.com)
+
+die() { echo "merge-main: $*" >&2; exit 1; }
+
+cont=0
+case "${1:-}" in
+  "") ;;
+  --continue) cont=1 ;;
+  -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) echo "usage: scripts/merge-main [--continue]" >&2; exit 2 ;;
+esac
+
+cd "$(git rev-parse --show-toplevel)"
+branch=$(git symbolic-ref --quiet --short HEAD) || die "HEAD is not on a branch"
+merging() { git rev-parse --quiet --verify MERGE_HEAD >/dev/null; }
+
+if (( cont )); then
+  merging || die "no merge is under way"
+else
+  merging && die "a merge is already under way: settle it and run scripts/merge-main --continue, or git merge --abort"
+  [[ -z $(git status --porcelain --untracked-files=no) ]] || die "uncommitted changes: commit them first"
+  git fetch --quiet origin main
+  if git merge-base --is-ancestor origin/main HEAD; then
+    echo "merge-main: $branch already holds origin/main"
+    exit 0
+  fi
+  # A conflict is settled below; any other failure leaves no merge under way.
+  git merge --quiet --no-ff --no-commit origin/main || merging || die "git merge origin/main failed"
+fi
+
+for f in "${GENERATED[@]}"; do
+  if [[ -n $(git ls-files --unmerged -- "$f") ]]; then
+    # Main's side, or nothing where main deleted it: written again below.
+    if git checkout --theirs -- "$f" 2>/dev/null; then git add -- "$f"; else git rm --quiet --cached -- "$f"; rm -f -- "$f"; fi
+  fi
+done
+
+others=$(git diff --name-only --diff-filter=U -- . "${GENERATED[@]/#/:!}")
+if [[ -n $others ]]; then
+  echo "merge-main: settle these by hand, git add them, then run scripts/merge-main --continue:" >&2
+  sed 's/^/  /' <<<"$others" >&2
+  exit 1
+fi
+
+echo "merge-main: writing ${GENERATED[*]} again"
+"${REGENERATE[@]}"
+git add -- "${GENERATED[@]}"
+git "${OWNER[@]}" commit --quiet -m "Merge origin/main into $branch"
+echo "merge-main: merged origin/main into $branch ($(git rev-parse --short HEAD))"

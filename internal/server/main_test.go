@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -24,7 +25,8 @@ import (
 // twenty minutes, most of it asleep. Run with no filter, the test binary
 // hands them to copies of itself and runs a share here.
 // LAB_TEST_SHARDS=1 turns that off; so does any -run, -skip, -list, -bench,
-// -fuzz, -shuffle, cover or profile flag.
+// -fuzz, -shuffle, cover or profile flag, but for a -run that only lists
+// tests by name, ^(TestA|TestB)$, as CI's shards of the package do.
 // named sends the tests' requests under a name of their own. Go's name is
 // what a lab built from maclab sends, and labd refuses it on a lab's routes
 // (see labcli.go).
@@ -154,7 +156,7 @@ func shards() int {
 		"test.coverprofile": "", "test.gocoverdir": "", "test.cpuprofile": "", "test.memprofile": "",
 		"test.blockprofile": "", "test.mutexprofile": "", "test.trace": "",
 	} {
-		if f := flag.Lookup(name); f != nil && f.Value.String() != off {
+		if f := flag.Lookup(name); f != nil && f.Value.String() != off && !(name == "test.run" && onlyNames.MatchString(f.Value.String())) {
 			return 1
 		}
 	}
@@ -165,8 +167,15 @@ func shards() int {
 	return min(12, 2*runtime.NumCPU())
 }
 
+// onlyNames is a -run that names its tests and does no more.
+var onlyNames = regexp.MustCompile(`^\^\(Test[A-Za-z0-9_]*(\|Test[A-Za-z0-9_]*)*\)\$$`)
+
 func testNames() ([]string, error) {
-	cmd := exec.Command(os.Args[0], "-test.list=^Test")
+	list := "^Test"
+	if run := flag.Lookup("test.run").Value.String(); run != "" {
+		list = run
+	}
+	cmd := exec.Command(os.Args[0], "-test.list="+list)
 	cmd.Env = append(os.Environ(), "LAB_TEST_SHARD=list")
 	out, err := cmd.Output()
 	if err != nil {

@@ -6,13 +6,25 @@
 #                        scripts run against a made-up machine
 #   go-packages mini     what runs on the mini (labd, oobd, lab-builder and
 #                        what they import) and the commands
+#
+# A draft pull request's run sets GO_AFFECTED to what .github/scripts/
+# go-affected printed: unit and mini then print only the packages it names,
+# perhaps none. Unset, empty or "all", every lane prints all its packages;
+# the script suites always do.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 module=$(go list -m)
 scripts='^'"$module"'/internal/(minitest|cutovertest(/.*)?|carrytest|cloudtest)$'
+narrow() {
+  if [[ -z ${GO_AFFECTED:-} || $GO_AFFECTED == all ]]; then
+    cat
+  else
+    grep -Fx -f <(tr ' ' '\n' <<<"$GO_AFFECTED") || [[ $? == 1 ]]
+  fi
+}
 case "${1:-}" in
-  unit) go list ./... | grep -Ev "$scripts" ;;
+  unit) go list ./... | grep -Ev "$scripts" | narrow ;;
   scripts) go list ./... | grep -E "$scripts" ;;
-  mini) { go list -deps ./cmd/labd ./cmd/oobd ./cmd/lab-builder | grep "^$module/"; go list ./cmd/...; } | sort -u ;;
+  mini) { go list -deps ./cmd/labd ./cmd/oobd ./cmd/lab-builder | grep "^$module/"; go list ./cmd/...; } | sort -u | narrow ;;
   *) echo "usage: go-packages unit|scripts|mini" >&2; exit 2 ;;
 esac

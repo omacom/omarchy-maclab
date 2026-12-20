@@ -42,7 +42,7 @@ func testsWorkflowJobs(t *testing.T) (ids []string, text map[string]string) {
 func TestCIResultWaitsForEveryOtherJob(t *testing.T) {
 	ids, text := testsWorkflowJobs(t)
 	result := text["result"]
-	if !strings.Contains(result, "    name: CI result\n") || !strings.Contains(result, "    if: always()\n") {
+	if !strings.Contains(result, "    name: "+ciResultName+"\n") || !strings.Contains(result, "    if: always()\n") {
 		t.Fatal("the tests workflow has no CI result job that runs whatever the others did")
 	}
 	needs := regexp.MustCompile(`(?m)^    needs: \[(.*)\]$`).FindStringSubmatch(result)
@@ -272,7 +272,11 @@ func TestTheWorkflowAsksChangesOnlyForWhatItAnswers(t *testing.T) {
 	workflow := read(t, root(t), testsWorkflow)
 	asked := map[string]bool{}
 	for _, m := range regexp.MustCompile(`needs\.changes\.outputs\.([a-z]+)`).FindAllStringSubmatch(workflow, -1) {
-		asked[m[1]] = true
+		// affected is go-affected's, not this script's: see
+		// TestOnlyARunThatTestsEveryPackageReportsCIResult.
+		if m[1] != "affected" {
+			asked[m[1]] = true
+		}
 	}
 	passedOn := map[string]bool{}
 	for _, m := range regexp.MustCompile(`(?m)^      ([a-z]+): \$\{\{ steps\.changes\.outputs\.([a-z]+) \}\}$`).FindAllStringSubmatch(workflow, -1) {
