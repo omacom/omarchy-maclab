@@ -105,26 +105,68 @@ func TestCancelingMidWaitAppendsNothing(t *testing.T) {
 	}
 }
 
-// labd has a job done before it frees the Mac: the boot is scored on the
-// Mac once it no longer holds the job, ready or needing hands, not on the
-// busy Mac of that moment.
+// labd has a job done before it frees the Mac, Busy or Recovering, with
+// no active job by then: the boot is scored on the Mac once it is freed,
+// ready or needing hands, not on the Mac of that moment.
 func TestABootIsScoredOnTheMacOnceTheJobFreesIt(t *testing.T) {
-	lab := &fakeLab{outcome: asPredicted, busyAfter: 3}
+	for _, c := range []struct {
+		name  string
+		lab   *fakeLab
+		hands bool
+	}{
+		{"busy, then ready", &fakeLab{outcome: asPredicted, busyAfter: 3}, false},
+		{"recovering, then ready", &fakeLab{outcome: asPredicted, busyAfter: 3, busyState: api.StateRecovering}, false},
+		{"busy, then needing hands", &fakeLab{outcome: asPredicted, busyAfter: 3, handsAfter: None}, true},
+		{"needing hands at once", &fakeLab{outcome: asPredicted, handsAfter: None}, true},
+	} {
+		n, path := night(t, c.lab, map[Mode]int{None: 1})
+		err := n.Run(context.Background())
+		if c.hands != (IsStop(err) && strings.Contains(err.Error(), "needs hands")) || !c.hands && err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		es := readLedger(t, path)
+		want := api.StateReady
+		if c.hands {
+			want = api.StateNeedsHands
+		}
+		if len(es) != 1 || es[0].DeviceState != string(want) || es[0].NeedsHands != c.hands || es[0].Lab == nil || es[0].Lab.NoHands == c.hands {
+			t.Errorf("%s: %+v", c.name, es)
+		}
+	}
+}
+
+// A Mac labd never frees is scored as it is once ReadyTimeout ends.
+func TestABootOnAMacNeverFreedIsScoredBusy(t *testing.T) {
+	lab := &fakeLab{outcome: asPredicted, busyAfter: 1 << 30}
 	n, path := night(t, lab, map[Mode]int{None: 1})
+	n.ReadyTimeout = 50 * time.Millisecond
 	if err := n.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	es := readLedger(t, path)
-	if len(es) != 1 || es[0].DeviceState != string(api.StateReady) || es[0].Lab == nil || !es[0].Lab.NoHands {
-		t.Fatalf("a Mac that came back ready once its job freed it: %+v", es)
+	if es := readLedger(t, path); len(es) != 1 || es[0].DeviceState != string(api.StateBusy) || es[0].Lab.NoHands {
+		t.Fatalf("entries %+v", es)
 	}
+}
 
-	lab = &fakeLab{outcome: asPredicted, busyAfter: 3, handsAfter: None}
-	n, path = night(t, lab, map[Mode]int{None: 1})
-	if err := n.Run(context.Background()); !IsStop(err) || !strings.Contains(err.Error(), "needs hands") {
-		t.Fatalf("a Mac that needs hands once its job freed it: %v", err)
+// Canceled while it waits for labd to free the Mac, the night keeps no
+// entry for the boot.
+func TestCancelingWhileTheMacIsFreedAppendsNothing(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	lab := &fakeLab{outcome: asPredicted, busyAfter: 1 << 30}
+	lab.looked = func() {
+		if lab.busy > 0 && lab.busy < 1<<30-2 {
+			cancel()
+		}
 	}
-	if es := readLedger(t, path); len(es) != 1 || !es[0].NeedsHands || es[0].Lab.NoHands {
-		t.Fatalf("a Mac that needs hands once its job freed it: %+v", es)
+	n, path := night(t, lab, map[Mode]int{None: 1})
+	n.ReadyTimeout = time.Minute
+	if err := n.Run(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := os.Stat(path); err == nil {
+		if es := readLedger(t, path); len(es) != 0 {
+			t.Fatalf("entries %+v", es)
+		}
 	}
 }

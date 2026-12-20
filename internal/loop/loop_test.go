@@ -2,6 +2,7 @@ package loop
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -122,10 +123,12 @@ type fakeLab struct {
 	leased     bool
 	released   bool
 	// busyAfter is how many looks at the Mac after a job is done still find
-	// it busy with that job, as labd shows it until it frees the Mac.
+	// it in busyState (Busy unless set), as labd shows it until it frees the
+	// Mac: the job is no longer its active job by then.
 	busyAfter int
+	busyState api.DeviceState
 	busy      int
-	active    string
+	looked    func() // runs at each look at the Mac, when set
 }
 
 func (f *fakeLab) Device(_ context.Context, name string) (*client.Device, error) {
@@ -137,7 +140,10 @@ func (f *fakeLab) Device(_ context.Context, name string) (*client.Device, error)
 	}
 	if f.busy > 0 {
 		f.busy--
-		d.State, d.ActiveJob = api.StateBusy, f.active
+		d.State = cmp.Or(f.busyState, api.StateBusy)
+	}
+	if f.looked != nil {
+		f.looked()
 	}
 	return d, nil
 }
@@ -161,7 +167,7 @@ func (f *fakeLab) Wait(_ context.Context, id string, _ time.Duration) (*api.Job,
 	if m == f.handsAfter {
 		f.state = api.StateNeedsHands
 	}
-	f.busy, f.active = f.busyAfter, id
+	f.busy = f.busyAfter
 	j := &api.Job{ID: id, Spec: spec, State: api.JobDone, Outcome: out,
 		Result: api.JobResult{Tests: []api.TestResult{{Name: "chaos-check", Passed: true}}, Logs: []string{"boot0/journal.txt"}}}
 	if Lost(j) {

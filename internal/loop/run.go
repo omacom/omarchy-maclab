@@ -132,20 +132,28 @@ func (n *Night) waitReady(ctx context.Context) (*client.Device, error) {
 	}
 }
 
-// freedOf is the Mac once it no longer holds job, a done job: labd has a
-// job done before the step that frees the Mac, and what the Mac came back
-// as is known only then. With job "", or after ReadyTimeout, it is the Mac
-// as it is.
-func (n *Night) freedOf(ctx context.Context, job string) (*client.Device, error) {
-	deadline := time.Now().Add(n.ReadyTimeout)
+// freed is the Mac once labd has freed it of a done job. labd has the job
+// done before the step that frees the Mac, which takes it out of Busy or
+// Recovering, so what the Mac came back as is known only then. The job is
+// no longer the Mac's active job by then already. Past ReadyTimeout it is
+// the Mac as it is, busy still. It errs only when ctx ends.
+func (n *Night) freed(ctx context.Context) (*client.Device, error) {
+	wait, cancel := context.WithTimeout(ctx, n.ReadyTimeout)
+	defer cancel()
+	var last *client.Device
 	for {
-		d, err := n.Lab.Device(ctx, n.Device)
-		if err == nil && (job == "" || d.ActiveJob != job) || time.Now().After(deadline) {
-			return d, err
+		d, err := n.Lab.Device(wait, n.Device)
+		if err == nil {
+			if last = d; d.State != api.StateBusy && d.State != api.StateRecovering {
+				return d, nil
+			}
 		}
 		select {
-		case <-ctx.Done():
-			return d, err
+		case <-wait.Done():
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return last, nil
 		case <-time.After(n.Poll):
 		}
 	}
@@ -213,11 +221,15 @@ func (n *Night) boot(ctx context.Context, b Boot, d *client.Device) (e Entry, do
 		}
 	}
 	e.AsPredicted = slices.Contains(e.Predicted, e.Outcome)
-	held := "" // a job not done still holds the Mac
+	var mac *client.Device
 	if done {
-		held = e.Job
+		if mac, err = n.freed(ctx); err != nil {
+			return e, false, err
+		}
+	} else if d, err := n.Lab.Device(ctx, n.Device); err == nil {
+		mac = d // a job not done may still hold it
 	}
-	if d, err := n.freedOf(ctx, held); err == nil {
+	if d := mac; d != nil {
 		e.DeviceState = string(d.State)
 		e.NeedsHands = d.State == api.StateNeedsHands
 		if v := d.Facts.AgentVersion; v != "" {
