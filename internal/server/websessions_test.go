@@ -785,7 +785,11 @@ func TestASingleSignOutRefusesAtOnceAndWaitsForAWriteOnlySoLong(t *testing.T) {
 	if a := within(t, reported, "the report"); a.status != http.StatusOK {
 		t.Fatalf("the report: %d %s", a.status, a.body)
 	}
-	if a := pl.web("POST", "/people/mark", fw.pass(session, "POST", "/people/mark"), "handle=edith&as=m-team", "Content-Type", "application/x-www-form-urlencoded"); a.status != http.StatusUnauthorized || a.refused != "session" {
+	again := make(chan passAnswer, 1)
+	go func() {
+		again <- pl.web("POST", "/people/mark", fw.pass(session, "POST", "/people/mark"), "handle=edith&as=m-team", "Content-Type", "application/x-www-form-urlencoded")
+	}()
+	if a := within(t, again, "a new write under the ended session"); a.status != http.StatusUnauthorized || a.refused != "session" {
 		t.Errorf("a new write under the ended session, the old one still going: %d %q", a.status, a.refused)
 	}
 	release()

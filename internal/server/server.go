@@ -2338,11 +2338,11 @@ func (s *Server) Submit(spec api.JobSpec) (*api.Job, int, error) {
 // recorded, never from wherever a branch points now or the Mac's config as
 // it is now.
 func (s *Server) Retry(id, holder string) (*api.Job, int, error) {
-	return s.retry(theLab(labJob), id, holder)
+	return s.retry(theLab(labJob), id, holder, nil)
 }
 
 // retry is Retry for who asked.
-func (s *Server) retry(by actor, id, holder string) (*api.Job, int, error) {
+func (s *Server) retry(by actor, id, holder string, asked *http.Request) (*api.Job, int, error) {
 	old, err := s.store.job(id)
 	if err != nil {
 		return nil, 404, fmt.Errorf("no job %s", id)
@@ -2354,7 +2354,7 @@ func (s *Server) retry(by actor, id, holder string) (*api.Job, int, error) {
 		return nil, 409, fmt.Errorf("a Performance run is run again with lab perf rerun %s %s", old.Spec.Device, p.Release)
 	}
 	if old.Spec.Compare != nil {
-		j, err := s.retryCompare(by, old)
+		j, err := s.retryCompare(by, old, asked)
 		if err != nil {
 			return nil, statusOf(err), err
 		}
@@ -2650,7 +2650,7 @@ func (s *Server) submitLocked(v *dev, by actor, spec api.JobSpec, retryOf string
 
 // hRetry submits a finished job again; ?holder= names who retries it.
 func (s *Server) hRetry(w http.ResponseWriter, r *http.Request) {
-	j, code, err := s.retry(actorOf(r), r.PathValue("id"), r.URL.Query().Get("holder"))
+	j, code, err := s.retry(actorOf(r), r.PathValue("id"), r.URL.Query().Get("holder"), r)
 	if err != nil {
 		httpErr(w, code, "%v", err)
 		return
