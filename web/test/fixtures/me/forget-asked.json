@@ -1,0 +1,93 @@
+{
+  "account": {
+    "handle": "grace",
+    "kind": "External volunteer",
+    "allows": "You lend your own Macs, up to 5, and see them and their jobs.",
+    "terms": null,
+    "tokens": [
+      {
+        "id": 11,
+        "name": "laptop",
+        "made": "2026-11-02",
+        "expires": "2027-03-02",
+        "period": "90 days unused",
+        "last_used": "2026-12-01 18:20 UTC",
+        "address": "",
+        "expired": false,
+        "never": false
+      },
+      {
+        "id": 12,
+        "name": "old agent",
+        "made": "2026-08-10",
+        "expires": "2026-09-09",
+        "period": "30 days unused",
+        "last_used": "",
+        "address": "",
+        "expired": true,
+        "never": false
+      },
+      {
+        "id": 13,
+        "name": "mcp",
+        "made": "2026-12-01",
+        "expires": "",
+        "period": "never",
+        "last_used": "",
+        "address": "",
+        "expired": false,
+        "never": true
+      }
+    ],
+    "count": 3,
+    "cap": 10,
+    "periods": [
+      {
+        "value": "30",
+        "label": "30 days unused",
+        "default": false
+      },
+      {
+        "value": "90",
+        "label": "90 days unused",
+        "default": true
+      },
+      {
+        "value": "365",
+        "label": "1 year unused",
+        "default": false
+      },
+      {
+        "value": "never",
+        "label": "never",
+        "default": false
+      }
+    ],
+    "end_all": "End all access: 2 browsers and 3 Lab tokens stop now",
+    "macs": [
+      {
+        "id": 7,
+        "model": "MacBook Air (M2, 2022)",
+        "since": "2026-11-20",
+        "reports": "4 reports"
+      }
+    ],
+    "counted": false,
+    "forget_asked": "2026-12-19",
+    "forget_by": "2027-01-18"
+  },
+  "sessions": [
+    {
+      "id": "s-here",
+      "began": "2026-12-18 09:12 UTC",
+      "last_used": "2026-12-20 08:40 UTC",
+      "here": true
+    },
+    {
+      "id": "s-phone",
+      "began": "2026-12-02 21:05 UTC",
+      "last_used": "2026-12-15 07:30 UTC",
+      "here": false
+    }
+  ]
+}
