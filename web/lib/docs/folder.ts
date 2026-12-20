@@ -58,13 +58,38 @@ export type Docs = { folder: string; nav: Nav; home: boolean };
 // to each published commit's pages: it is followed once, and everything a
 // request reads comes from the one set it found.
 export async function readDocs(): Promise<Docs> {
-  const folder = await realpath(docsFolder()).catch(() => docsFolder());
+  const folder = await followOnce(docsFolder());
   const [listing, file, home] = await Promise.all([
     list(folder),
     readJSON(join(folder, "nav.json")),
     regularFile(join(folder, "index.html")),
   ]);
   return { folder, nav: buildNav(file, listing), home };
+}
+
+// The set the folder's link points at now. On macOS, following a link as labd
+// renames a new one over it can fail with EINVAL: it is followed again then.
+// A folder that is no link (the local preview's docs/site), or none at all, is
+// read as it is. A link that cannot be followed fails the request, which
+// would otherwise read each file through the link, maybe from two sets.
+async function followOnce(path: string): Promise<string> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await realpath(path);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "EINVAL" && tries < 5) {
+        await new Promise((tick) => setImmediate(tick));
+        continue;
+      }
+      const link = await lstat(path).then(
+        (stat) => stat.isSymbolicLink(),
+        () => false,
+      );
+      if (!link) return path;
+      throw new Error(`the docs folder ${path} cannot be followed: ${code ?? err}`);
+    }
+  }
 }
 
 async function regularFile(path: string) {
