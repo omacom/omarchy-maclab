@@ -374,7 +374,7 @@ func (f *PerfFigures) configuration(x perfIndex, board string, cpu, gpu int, mac
 	}
 	c.Headline = f.group(x, headline, c.VolunteerHeadline)
 	c.Volunteers = f.group(x, others, true)
-	c.OmarchyOnly = f.omarchyOnly(x, headline)
+	c.OmarchyOnly = f.omarchyOnly(x, headline, c.Comparison())
 	c.Added = f.addedRows(x, headline)
 	return c
 }
@@ -797,7 +797,7 @@ func perfRows(m sets.Metric, macs []string, macOSColumn bool, values func(string
 	return out
 }
 
-func (f *PerfFigures) omarchyOnly(x perfIndex, macs []string) []*PerfOnlyColumn {
+func (f *PerfFigures) omarchyOnly(x perfIndex, macs []string, cohort *PerfCohort) []*PerfOnlyColumn {
 	var metrics []sets.Metric
 	for _, m := range f.Set.Metrics {
 		if m.Category == sets.OmarchyOnly {
@@ -837,10 +837,12 @@ func (f *PerfFigures) omarchyOnly(x perfIndex, macs []string) []*PerfOnlyColumn 
 			out = append(out, col)
 		}
 	}
-	// The chart's Base is the first measurement, even when Change
-	// compares two later Releases.
+	// Only Releases in the newest macOS group appear in the chart.
 	bases := make([]*PerfOnlyRow, len(metrics))
 	for i := len(out) - 1; i >= 0; i-- {
+		if cohort.Column(out[i].Release.Key) == nil {
+			continue
+		}
 		for j, row := range out[i].Rows {
 			if row.Value != nil {
 				if bases[j] == nil {

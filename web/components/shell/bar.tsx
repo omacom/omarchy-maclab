@@ -45,17 +45,15 @@ export function Shell({ data, signIn, children }: { data: ShellData; signIn: boo
             data={data}
             signIn={signIn}
           />
-          {terms && path !== "/me" && path !== "/my-macs" && (
-            <aside aria-label="Changed terms" className="mx-auto w-full max-w-5xl px-(--shell-gutter) pt-4">
-              <TermsChanged terms={terms} accept={acceptTerms} />
-            </aside>
-          )}
-          {children && (
-            <>
-              <div data-lab-content="" className="flex-1">{children}</div>
-              <LabFooter />
-            </>
-          )}
+          <div data-lab-content="" className="flex-1">
+            {terms && path !== "/me" && path !== "/my-macs" && (
+              <aside aria-label="Changed terms" className="mx-auto w-full max-w-5xl px-(--shell-gutter) pt-4">
+                <TermsChanged terms={terms} accept={acceptTerms} />
+              </aside>
+            )}
+            {children}
+          </div>
+          {children && <LabFooter />}
         </div>
       </CommandRegistry>
     </LiveProvider>
@@ -312,7 +310,7 @@ function Palette({ pages, signedIn, close, account }: {
     // Observe the content only, so typing in Search never reindexes a page.
     const update = () => setControls(pageControls());
     const changes = new MutationObserver(update);
-    for (const root of document.querySelectorAll("[data-lab-content], aside[aria-label='Changed terms']")) {
+    for (const root of document.querySelectorAll("[data-lab-content]")) {
       changes.observe(root, {
         childList: true, subtree: true, characterData: true,
         attributeFilter: ["hidden", "disabled", "aria-disabled", "aria-hidden", "aria-label", "open", "inert", "class"],

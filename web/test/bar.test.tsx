@@ -257,3 +257,31 @@ test("a page refresh removes a withdrawn action from open search", async () => {
     page.unmount();
   }
 });
+
+test("open Search follows the changed terms banner without rescanning on typing", async () => {
+  const terms = { date: "2026-12-01", sha256: "a".repeat(64) };
+  const view = (changed: boolean) => (
+    <Shell data={{ sections: [], terms: changed ? terms : undefined }} signIn={false}>
+      <main><button>Promote</button></main>
+    </Shell>
+  );
+  const page = await render(view(true));
+  const visible = vi.fn(() => true);
+  const choices = () => [...page.container.querySelectorAll("dialog [data-command]")].map(c => c.textContent);
+  try {
+    Object.assign(page.container.querySelector("main button")!, { checkVisibility: visible });
+    await press(page.container.querySelector('button[aria-label="Search ⌘ K"]'));
+    expect(choices()).toContain("Accept");
+    visible.mockClear();
+    await type(page.container.querySelector("input"), "accept");
+    expect(visible).not.toHaveBeenCalled();
+    await page.rerender(view(false));
+    expect(choices()).toEqual([]);
+    await page.rerender(view(true));
+    expect(choices()).toEqual(["Accept"]);
+    await press(page.container.querySelector("dialog [data-command]"));
+    expect(document.activeElement).toBe(page.container.querySelector("aside button"));
+  } finally {
+    page.unmount();
+  }
+});

@@ -7,6 +7,7 @@ import { FleetFilters } from "@/components/fleet/filters";
 import { FleetTable } from "@/components/fleet/fleet-table";
 import { Inspector } from "@/components/fleet/inspector";
 import { LiveRefresh } from "@/components/live-refresh";
+import { LoadFailed } from "@/components/load-failed";
 import { NotAnswered, SignInFirst } from "@/components/refused";
 import { type Listed, narrow, query, readView, stateChoices } from "@/lib/fleet/list";
 import { MyMacsView } from "@/components/my-macs/my-macs";
@@ -47,7 +48,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
       <main className="mx-auto grid max-w-5xl gap-6 px-(--shell-gutter) pt-(--page-top) pb-16">
         <LiveRefresh kinds={["device", "job"]} />
         <Link className="text-link underline" href="/fleet">Back to Fleet</Link>
-        {"failed" in mine ? <NotAnswered sentence={mine.failed} /> : (
+        {"failed" in mine ? <LoadFailed title="My Macs" said={mine.failed} /> : (
           <MyMacsView data={mine.data} actions={{ act: myMacAct, setUpMacOS, done: pressDone, acceptTerms }} />
         )}
       </main>

@@ -96,6 +96,13 @@ describe("Fleet", () => {
     expect(root.textContent).toContain("m1-mini needs hands: stopped answering");
   });
 
+  test("Mine keeps its heading when My Macs fails after Fleet loads", async () => {
+    as("maintainer");
+    const root = await fleet({ show: "mine", fixture: "error" });
+    expect(root.textContent).toContain("labd is not answering.");
+    expect(text(root.querySelector("h1"))).toBe("My Macs");
+  });
+
   test("Mine gives the Notice anchor to the Mac's row", async () => {
     as("volunteer");
     const root = await fleet({ show: "mine" });

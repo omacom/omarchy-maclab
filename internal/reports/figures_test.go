@@ -814,3 +814,33 @@ func TestChartsKeepTheQualifiedBasisAndBreakForDifferentMacs(t *testing.T) {
 		t.Fatal("the same Mac lost its trend or Base")
 	}
 }
+
+func TestBootTimeBaseIsTheFirstReleaseShown(t *testing.T) {
+	l := newPerfLab(t)
+	a := l.mac('a', PerfLabOwned, "j314s", 10, 16)
+	b := l.mac('b', PerfLabOwned, "j314s", 10, 16)
+	l.macOS(a, "27B74", 512)
+	l.macOS(b, "27C101", 512)
+	for i, seconds := range []float64{20, 18, 16} {
+		r := l.release(byte('1'+i), fmt.Sprint(i+1), PerfQualified)
+		l.value(a, "omarchy", r, "", "boot-time", seconds, "", 0)
+		if i > 0 {
+			l.ratio(b, r, "7zip", 90, 512)
+		}
+	}
+	charts := l.figures(true).Charts(perfAt)
+	if charts[2].Configurations[0].Headline != nil {
+		t.Fatal("the first Release unexpectedly appeared in the newest macOS group")
+	}
+	for i, want := range []float64{-11.1, 0} {
+		var change *float64
+		for _, m := range charts[i].Configurations[0].Headline.Metrics {
+			if m.Metric == "boot-time" {
+				change = m.BaseChange
+			}
+		}
+		if !near(change, want) {
+			t.Errorf("boot time from 18 s = %s, want %g%%", show(change), want)
+		}
+	}
+}
