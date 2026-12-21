@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "a21b816b7f4201ae7337e6c634ab83cfd1939603fd9e55619b6a3723191f91ad";
+export const contractSHA256 = "8a1b6bde5b16d86e399b053f35248babb4d122f48fcf82880d8d259288082a49";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {

@@ -2,6 +2,8 @@
 // api/openapi.yaml that is not written into lib/labd/contract.ts again stops
 // the web's build.
 
+import { parse } from "yaml";
+import { pages } from "./walk";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,4 +72,23 @@ test("a part of a schema the script does not read is refused, not guessed at", (
   const ran = script("--contract", path, "--out", join(dir, "out.ts"));
   expect(ran.status).toBe(1);
   expect(ran.stderr).toMatch(/"enum" is no part of a schema/);
+});
+
+test("each page labd served leads to a page in the walk, a control or the deletion confirmation", () => {
+  const rows: { route: string; page: string }[] = parse(readFileSync(contract, "utf8"))["x-lab-pages"];
+  const paths = pages.filter(([, access]) => access.includes("shown")).map(([path]) => path.split("?")[0]);
+  for (const { route, page } of rows) {
+    expect(page.trim(), route).not.toBe("");
+    if (page.startsWith("labd keeps")) {
+      expect(route).toMatch(/^(GET|POST) \/reports\/\{id\}(?:\/deletion)?$/);
+      continue;
+    }
+    if (route.startsWith("POST ")) {
+      expect(page, route).toContain(" · ");
+      continue;
+    }
+    const target = route === "GET /my-macs/{name}" ? "/my-macs" : page.split(",")[0];
+    const pattern = new RegExp("^" + target.replace(/\{[^}]+\}/g, "[^/]+") + "$");
+    expect(paths.some(path => pattern.test(path)), route + " → " + target).toBe(true);
+  }
 });

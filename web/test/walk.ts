@@ -57,6 +57,7 @@ export async function accessible(page: Page, where: string) {
 }
 
 export async function walk(page: Page, at: (path: string) => string, viewer: number, labd: Labd) {
+  const checked = new Set<string>();
   const manages = viewer === 1 || viewer === 2;
   const member = manages || viewer === 3;
   // Two tabs read the same session. Finish all reads before any writes.
@@ -88,7 +89,8 @@ export async function walk(page: Page, at: (path: string) => string, viewer: num
     if (viewer === 1 || answer !== answerFor(access, 1) || different?.includes(viewer)) await fits(page, where);
     if (path === "/results/compares/c-private") expect(await page.locator('[data-step="Publish"]').count()).toBe(Number(manages));
     if (answer !== "shown") return;
-    if (path === "/status") await checkPalette(page, viewer);
+    await keyboardTables(page, where);
+    await checkPalette(page, viewer, checked, where);
     if (["/fleet","/macs/vol-air","/macs/m1-pro","/jobs","/jobs/j-test"].includes(path))
       await main.getByText(path === "/macs/m1-pro" ? "m1-pro" : "vol-air").filter({ visible: true }).first().waitFor({ timeout: 5000 });
     if (path.startsWith("/performance") || path.startsWith("/builds") || path.startsWith("/candidates") || path.startsWith("/releases") || path === "/boot") {
@@ -118,4 +120,51 @@ export async function walk(page: Page, at: (path: string) => string, viewer: num
   }
   await Promise.all([read(page, (pages.length - 1) % 2), read(other, pages.length % 2)]);
   await other.close();
+}
+
+// Keep the traversal in the page. Ordinary links and controls must accept
+// focus and be in the tab order. Only the matrix uses one tab stop for many
+// cells, so reach every other cell through its existing keyboard handler.
+async function keyboardTables(page: Page, where: string) {
+  const faults = await page.evaluate(() => {
+    const problems: string[] = [];
+    const key = (name: string) => document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+    for (const table of document.querySelectorAll("main table")) {
+      const menus = [...table.querySelectorAll<HTMLDetailsElement>("details:not([open])")];
+      for (const menu of menus) menu.open = true;
+      const controls = table.querySelectorAll<HTMLElement>("a[href],button,input,select,textarea,summary,[role=button],[tabindex]");
+      for (const el of controls) {
+        if (el.hasAttribute("data-cell") || el.matches(":disabled") || !el.checkVisibility({ visibilityProperty: true })) continue;
+        el.focus({ preventScroll: true });
+        if (el.tabIndex < 0 || document.activeElement !== el)
+          problems.push(el.ariaLabel || el.textContent?.trim().slice(0, 80) || el.tagName);
+      }
+      for (const menu of menus) menu.open = false;
+      const cells = [...table.querySelectorAll<HTMLElement>("[data-cell]")];
+      if (cells.length) {
+        const stops = cells.filter(c => c.tabIndex === 0);
+        if (stops.length !== 1) problems.push("matrix tab stops: " + stops.length);
+        stops[0]?.focus({ preventScroll: true });
+        for (const [i, cell] of cells.entries()) {
+          if (i && cell.dataset.cell?.endsWith(":0")) {
+            key("Home");
+            key("ArrowDown");
+          } else if (i) key("ArrowRight");
+          if (document.activeElement !== cell) problems.push("matrix " + cell.dataset.cell);
+        }
+      }
+      const links = table.querySelectorAll<HTMLAnchorElement>('tbody tr td:first-child > a[href^="/fleet?"], tbody tr td:first-child > a[href^="/jobs/"]');
+      if (links.length > 1 && ["/fleet", "/jobs"].includes(location.pathname)) {
+        links[0].focus({ preventScroll: true });
+        key("ArrowDown");
+        if (document.activeElement !== links[1]) problems.push("ArrowDown");
+        key("ArrowUp");
+        if (document.activeElement !== links[0]) problems.push("ArrowUp");
+      }
+    }
+    (document.activeElement as HTMLElement)?.blur();
+    return problems;
+  });
+  expect.soft(faults, where).toEqual([]);
 }

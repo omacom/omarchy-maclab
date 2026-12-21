@@ -24,6 +24,7 @@ export type Labd = {
   keyFile: string;
   said: () => string;
   resets: () => number;
+  proofs: () => number;
   lendCode: () => Promise<{ code: string; state: () => Promise<string> }>;
   checkIn: () => Promise<void>;
   macSignIn: () => Promise<{ path: string; answer: () => Promise<void>; state: () => Promise<string> }>;
@@ -62,7 +63,7 @@ export function ask(
   });
 }
 
-export async function startLabd(seed?: (data: string, ready: boolean) => void, cable?: string, lending = false): Promise<Labd> {
+export async function startLabd(seed?: (data: string, ready: boolean) => void, cable?: string, lending = false, pages = false): Promise<Labd> {
   // A short path: a socket's path holds about a hundred bytes.
   const dir = mkdtempSync("/tmp/lab-labd-");
   const bin = join(dir, "labd");
@@ -105,9 +106,10 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
       cwd: repo, stdio: "pipe", env: { ...process.env, GOOS: "linux", GOARCH: "arm64", CGO_ENABLED: "0" },
     });
   }
-  // One simulated port. A reset only increments a counter.
+  // A named simulated port and, for lending, an unnamed one. A reset only increments a counter.
   const controller: string[] = [];
   let resets = 0;
+  let proofs = 0;
   const ports = httpServer((req, res) => {
     if (lending && req.url === "/users/edith") {
       res.setHeader("Content-Type", "application/json");
@@ -117,11 +119,14 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
     const status = req.url?.match(/^\/v1\/ports\/([012])\/status(?:\?|$)/);
     if (req.method === "GET" && status) {
       const rid = Number(status[1]);
-      res.end(JSON.stringify(rid === 1
-        ? { rid, name: cable, connected: true, product_id: 29448, plug_count: 1 }
+      res.end(JSON.stringify(rid === 1 || (lending && rid === 0)
+        ? { rid, name: rid === 1 ? cable : "", connected: true, product_id: 29448, plug_count: 1 }
         : { rid, connected: false }));
     } else if (req.method === "POST" && req.url === "/v1/ports/1/reset") {
       resets++;
+      res.end("{}");
+    } else if (lending && req.method === "POST" && req.url === "/v1/ports/0/reset") {
+      proofs++;
       res.end("{}");
     } else res.writeHead(404).end();
   });
@@ -155,7 +160,7 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
       "--public-url=https://lab.omarchy-mac.org",
       `--data=${data}`,
       `--sign-in=${join(dir, "sign-in")}`,
-      "--pages=false",
+      `--pages=${pages}`,
       "--agent-rollout=false",
       ...controller,
     ],
@@ -247,7 +252,7 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
     }
     return { path: "/sign-in/mac/" + id, answer, state: () => state(route + "/" + id + "?wait=0", token) };
   }
-  return { socket, keyFile, lendCode, checkIn, macSignIn, resets: () => resets, said: () => said, stop, queueBuild, crash: () => { child.kill("SIGKILL"); } };
+  return { socket, keyFile, lendCode, checkIn, macSignIn, resets: () => resets, proofs: () => proofs, said: () => said, stop, queueBuild, crash: () => { child.kill("SIGKILL"); } };
 }
 
 export function simulatedMac(dir: string) {

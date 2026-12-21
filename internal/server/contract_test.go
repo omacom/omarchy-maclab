@@ -298,7 +298,7 @@ func (l labdSays) write() (*written, error) {
 		"info", contract.Map(
 			"title", "labd, as the lab's web calls it",
 			"version", "1",
-			"description", "Every route of labd that the lab's web calls, with what it takes and what it answers. It is written from labd and held to it by a test: change labd, then write this file again with `"+writeItAgain+"`. Each route says which kinds of viewer may call it (x-lab-viewers), with which credential (x-lab-credential), and whether the web's read relay passes it on for a browser (x-lab-relay). The shapes are those of labd's Go types. Where labd writes JSON from no Go type, as it does the exports of the public results, the shape is the one its answers have in that test, which asks for each in every form it takes: a member every answer had is required, and the shape stays open to more. A body's shape is what labd reads: a required member is one that `lab` always sends, labd reads a missing one as empty, and it may still refuse a value the shape allows, saying why. x-lab-pages is every page route labd serves today, each with who may reach it (access), the routes of this contract that take its place (json), the tickets that bring what those do not give yet (tickets) and the page of the web that takes its place (page), empty until the web has it. What only a browser session reaches today says so (credential): what takes its place is called with a Web pass and never a Lab token, but for the routes it names under either.",
+			"description", "Every route of labd that the lab's web calls, with what it takes and what it answers. It is written from labd and held to it by a test: change labd, then write this file again with `"+writeItAgain+"`. Each route says which kinds of viewer may call it (x-lab-viewers), with which credential (x-lab-credential), and whether the web's read relay passes it on for a browser (x-lab-relay). The shapes are those of labd's Go types. Where labd writes JSON from no Go type, as it does the exports of the public results, the shape is the one its answers have in that test, which asks for each in every form it takes: a member every answer had is required, and the shape stays open to more. A body's shape is what labd reads: a required member is one that `lab` always sends, labd reads a missing one as empty, and it may still refuse a value the shape allows, saying why. x-lab-pages is every page route labd serves today, each with who may reach it (access), the routes of this contract that take its place (json), the tickets that bring what those do not give yet (tickets) and the web page or control that replaces it, or what labd keeps (page). What only a browser session reaches today says so (credential): what takes its place is called with a Web pass and never a Lab token, but for the routes it names under either.",
 		),
 		"x-lab-viewers", contract.Flow(kindsFrom(roles.SignedOut)...),
 		"x-lab-credentials", means,
@@ -495,6 +495,9 @@ func (l labdSays) pagesList(reaches map[string]reach, withOf map[string]credenti
 		}
 		if p.note != "" {
 			row.Set("note", p.note)
+		}
+		if strings.TrimSpace(p.page) == "" {
+			return nil, fmt.Errorf("%s has no web page, control or note that labd keeps it", p.route)
 		}
 		list.Add(row.Set("page", p.page))
 	}

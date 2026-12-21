@@ -1,9 +1,11 @@
+import { RunList } from "@/components/results/run-list";
+import { Result } from "@/components/results/square";
 import { webHref } from "@/lib/results/href";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { LabPage, Quiet, t, Tag } from "@/components/lab-page";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import type { BuildView, CandidatePage, CandidatesPage, FindingView, MatrixView, RunView } from "@/lib/shapes";
+import type { CandidatePage, CandidatesPage, FindingView, MatrixView } from "@/lib/shapes";
 import { cn } from "@/lib/utils";
 
 const link = "text-link underline underline-offset-2 hover:text-link-hover";
@@ -177,7 +179,7 @@ function Matrix({ m }: { m: MatrixView }) {
           </tr>
         </thead>
         <tbody>
-          {(m.Groups ?? []).map((g) => (
+          {(m.Groups ?? []).map((g, i) => (
             <tr key={`${g.Row.Board}-${g.Row.BuildID}`} className={t.row}>
               <th scope="row" className={cn(t.cell, "text-left font-normal")}>
                 <Link href={webHref(g.Row.Href)} className={link}>
@@ -193,7 +195,9 @@ function Matrix({ m }: { m: MatrixView }) {
                   data-state={c.State}
                   className={cn("border border-heat-gap px-3 py-2 text-center font-mono text-data", stateColour[c.State] ?? "text-muted-foreground")}
                 >
-                  {c.Link ? (
+                  {c.Tip ? (
+                    <Result cell={c} id={`candidate-${i}-${c.Feature}`} label={c.Title} />
+                  ) : c.Link ? (
                     <Link href={webHref(c.Link)} aria-label={c.Title}>
                       {c.Glyph}
                     </Link>
@@ -205,102 +209,6 @@ function Matrix({ m }: { m: MatrixView }) {
                   )}
                 </td>
               ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-// A run's build as labd's pages say it: the image release, the build, its
-// set page, runtime, the set matched by its omarchy package, and the rest.
-function BuildSummary({ b }: { b: BuildView | null }) {
-  if (!b) return <Quiet>–</Quiet>;
-  const parts: ReactNode[] = [];
-  if (b.Release) parts.push(<span title="The image release this Mac was installed from">image {b.Release}</span>);
-  parts.push(
-    <Link href={webHref(b.Href)} title={b.Words} className={link}>
-      {b.Label}
-    </Link>,
-  );
-  if (b.SetPage)
-    parts.push(
-      <Link href={webHref(b.SetPage)} className={link}>
-        set page
-      </Link>,
-    );
-  if (b.Runtime) parts.push(`runtime ${b.Runtime}`);
-  if (b.MatchedSet)
-    parts.push(
-      <span title="matched by its omarchy package">
-        set{" "}
-        {b.SetHref ? (
-          <Link href={webHref(b.SetHref)} className={link}>
-            {b.MatchedSet}
-          </Link>
-        ) : (
-          b.MatchedSet
-        )}
-      </span>,
-    );
-  for (const extra of b.Extras ?? []) parts.push(extra);
-  return (
-    <span>
-      {parts.map((part, i) => (
-        <span key={i}>
-          {i > 0 && " · "}
-          {part}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-function Runs({ runs }: { runs: RunView[] }) {
-  if (!runs.length) return <p className="text-muted-foreground">No run yet.</p>;
-  return (
-    <div tabIndex={0} className={t.scroll}>
-      <table className={t.table}>
-        <thead>
-          <tr>
-            {["Uploaded", "Mac", "Stack / version", "Build", "Kernel", "Results", "Run", "Mac handle"].map((h) => (
-              <th key={h} className={t.head}>
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {runs.map((r) => (
-            <tr key={r.PublicID} id={`report-${r.PublicID}`} className={t.row}>
-              <td className={cn(t.cell, "whitespace-nowrap font-mono text-id")}>{r.Uploaded}</td>
-              <td className={t.cell}>
-                <Link href={webHref(r.Href)} className={link}>
-                  {r.Model}
-                </Link>
-              </td>
-              <td className={t.cell}>{r.Label}</td>
-              <td className={t.cell}>
-                <BuildSummary b={r.Build} />
-              </td>
-              <td className={cn(t.cell, "font-mono text-id text-muted-foreground")}>{r.Kernel}</td>
-              <td className={cn(t.cell, "whitespace-nowrap")}>
-                <span className="text-result-passed">{r.Counts.Pass} pass</span>{" "}
-                <span className="text-result-failed">{r.Counts.Fail} fail</span>
-                {r.Counts.Gap > 0 && <Quiet> {r.Counts.Gap} gap</Quiet>} <Quiet>{r.Counts.Skip} skip</Quiet>
-              </td>
-              <td className={t.cell}>
-                <Tag className={r.Verified ? "text-chart-1" : "text-muted-foreground"}>{r.Verified ? "verified" : "community"}</Tag>
-              </td>
-              <td className={t.cell}>
-                {r.Mac && (
-                  <span>
-                    {r.Mac.handle && `@${r.Mac.handle} `}
-                    <Quiet>{r.Mac.words}</Quiet>
-                  </span>
-                )}
-              </td>
             </tr>
           ))}
         </tbody>
@@ -364,14 +272,14 @@ export function CandidateView({ page: p }: { page: CandidatePage }) {
         )}
       </Panel>
       <Panel title="Runs">
-        <Runs runs={p.Reports ?? []} />
+        <RunList label="Runs" runs={p.Reports ?? []} />
       </Panel>
       {p.Matched?.length ? (
         <Panel
           title="Runs matched by package"
           description="These runs' images don't name a set, but their omarchy package is this set's. They're listed, not counted for the set."
         >
-          <Runs runs={p.Matched} />
+          <RunList label="Runs matched by package" runs={p.Matched} />
         </Panel>
       ) : null}
     </LabPage>

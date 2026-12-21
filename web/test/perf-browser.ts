@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -10,11 +10,18 @@ export const volunteer = { account: 3004, handle: "vera" };
 
 // Seed only the disposable lab. The device is read at startup, the
 // published values after labd's startup reconciliation.
-export function seedPerformance(data: string, ready: boolean) {
+export function seedPerformance(data: string, ready: boolean, rerun = false) {
   const db = new DatabaseSync(join(data, ready ? "reports.db" : "labd.db"));
   const at = Date.now() * 1000;
   const mac = "a".repeat(32);
-  const release = createHash("sha256").update("performance release\x00" + "1".repeat(64)).digest("hex").slice(0, 32);
+  const bench = "e".repeat(32);
+  const artifact = "a package for the simulated Mac";
+  const sha = createHash("sha256").update(artifact).digest("hex");
+  const manifest = JSON.stringify({ release: "9.9", artifacts: [
+    { name: "linux-aurora", version: "6.18.1-1", file: "linux-aurora.pkg.tar.zst", sha256: sha },
+  ] });
+  const digest = rerun ? createHash("sha256").update(manifest).digest("hex") : "1".repeat(64);
+  const release = createHash("sha256").update("performance release\x00" + digest).digest("hex").slice(0, 32);
   try {
     if (!ready) {
       const add = db.prepare("INSERT INTO people(account_id,handle,added,m_team,maintainer) VALUES(?,?,?,?,?)");
@@ -29,7 +36,18 @@ export function seedPerformance(data: string, ready: boolean) {
       const set = JSON.parse(readFileSync(join(import.meta.dirname,"fixtures/builds/sets.json"),"utf8"))[0];
       db.prepare("INSERT INTO package_sets(name,created,data) VALUES(?,?,?)").run(set.name,at,JSON.stringify(set));
       db.prepare("INSERT INTO releases(name,frozen_at,manifest_sha256,kernel,packages,macs) VALUES(?,?,?,?,?,?)")
-        .run("9.9",at,"1".repeat(64),"6.18.1-1","[]","[]");
+        .run("9.9",at,digest,"6.18.1-1","[]",rerun ? JSON.stringify([{mac:"bench-pro"}]) : "[]");
+      if (rerun) {
+        const dir = join(data, "frozen", "9.9");
+        mkdirSync(join(dir, "expected"), { recursive: true });
+        mkdirSync(join(data, "artifacts"), { recursive: true });
+        writeFileSync(join(dir, "expected/manifest.json"), manifest);
+        writeFileSync(join(dir, "PINS.expected"), digest + "  expected/manifest.json\n");
+        writeFileSync(join(data, "artifacts", sha), artifact);
+        const mac = { id: "bench-pro", name: "bench-pro", kind: "lab-owned", perf_key: bench,
+          state: "ready", known_good: "stable", kernel: "stable", facts: { preflight_ok: true } };
+        db.prepare("INSERT INTO devices VALUES (?, ?, '', ?)").run(mac.id, mac.name, JSON.stringify(mac));
+      }
       return;
     }
     const report = JSON.parse(readFileSync(join(import.meta.dirname,"../../schema/golden/m2-max-image2.json"),"utf8"));
@@ -43,6 +61,12 @@ export function seedPerformance(data: string, ready: boolean) {
     const value = db.prepare("INSERT INTO perf_values(mac_key,set_name,side,release_key,macos_version,macos_build,metric,value,unit,api,measured_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)");
     value.run(mac,"bench-1","macos","","27.2.1","27C101","coremark-single",100,"iterations/s","",at);
     value.run(mac,"bench-1","omarchy",release,"","","coremark-single",90,"iterations/s","",at);
+    if (rerun) {
+      db.prepare("INSERT INTO perf_macs(mac_key,kind,board,cpu_cores,gpu_cores,created_at) VALUES(?,?,?,?,?,?)")
+        .run(bench,"lab_owned","j314s",10,16,at);
+      value.run(bench,"bench-1","macos","","27.2.1","27C101","coremark-single",100,"iterations/s","",at);
+      value.run(bench,"bench-1","omarchy",release,"","","coremark-single",90,"iterations/s","",at);
+    }
   } finally {
     db.close();
   }
