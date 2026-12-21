@@ -435,7 +435,7 @@ func (r *jobRun) candidateSide(ctx context.Context, label, name string, set *api
 	r.state(api.JobBooting)
 	oldBoot := v.snapshot().BootID
 	t0 := r.s.now()
-	r.armedBoot, r.armedAt = oldBoot, t0
+	r.armedBoot = ""
 	arm := api.BootOnceArgs{Entry: sr.Entry, BootTimeoutSec: int(r.boot / time.Second), JobSec: int(r.labBootJob() / time.Second), Tests: tests}
 	armTimeout := 2 * time.Minute
 	if w := r.rebootWarning(); w > 0 {
@@ -443,9 +443,6 @@ func (r *jobRun) candidateSide(ctx context.Context, label, name string, set *api
 		armTimeout += w
 	}
 	if err := v.call(ctx, api.CmdBootOnce, j.ID, arm, armTimeout, nil); err != nil {
-		if ctx.Err() == nil {
-			r.armedBoot = ""
-		}
 		cerr := cleanup()
 		if cerr != nil && sr.BootLoader {
 			r.bootLoaderRestoreFailed = true
@@ -461,6 +458,10 @@ func (r *jobRun) candidateSide(ctx context.Context, label, name string, set *api
 		}
 		return fail(api.OutcomeInfra, appendCleanup("arming the Candidate boot failed: "+err.Error(), cerr))
 	}
+	if arm.RebootWarningSec > 0 {
+		t0 = r.s.now()
+	}
+	r.armedBoot, r.armedAt = oldBoot, t0
 	r.ev("side %s: one-shot armed, rebooting into the candidate", label)
 	steps, ok, _, err := v.waitBack(ctx, oldBoot, t0, t0.Add(r.s.cfg.RebootGrace), r.boot, r.selfRecovery())
 	r.addRecovery(steps)

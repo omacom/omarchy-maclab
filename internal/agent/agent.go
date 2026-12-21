@@ -34,6 +34,8 @@ import (
 
 const Version = "0.13.0"
 
+var errForgottenByLabd = errors.New("labd gave up waiting for the command")
+
 type Config struct {
 	Server   string `json:"server"`
 	DeviceID string `json:"device_id"`
@@ -617,6 +619,14 @@ func (a *Agent) poll(ctx context.Context) error {
 	if resp.Window != nil && a.volunteer() {
 		a.takeWindow(*resp.Window)
 	}
+	for _, id := range resp.Forgotten {
+		a.mu.Lock()
+		r, ok := a.running[id]
+		a.mu.Unlock()
+		if ok && r.c.Kind == api.CmdBootOnce {
+			r.stop(errForgottenByLabd)
+		}
+	}
 	for _, c := range resp.Commands {
 		a.startOn(a.life, c, bootID) // labd sends a command only to the boot that checked in
 	}
@@ -1064,6 +1074,9 @@ func (a *Agent) exec(ctx context.Context, c api.Command) (any, *afterAck, error)
 		}
 		if err := a.armLabBoot(ctx, args); err != nil {
 			return nil, nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, nil, context.Cause(ctx)
 		}
 		if err := a.sys.BootOnce(args.Entry); err != nil {
 			// It may have failed after writing the one-shot: cancel it, as a
