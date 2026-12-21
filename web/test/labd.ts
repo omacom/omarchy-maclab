@@ -93,6 +93,7 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void): 
       "--public-url=https://lab.omarchy-mac.org",
       `--data=${data}`,
       `--sign-in=${join(dir, "sign-in")}`,
+      "--pages=false",
       "--agent-rollout=false",
     ],
     { stdio: ["ignore", "pipe", "pipe"] },

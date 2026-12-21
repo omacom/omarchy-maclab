@@ -1200,9 +1200,11 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     });
   });
 
-  signingIn("", (port, env) => run(["server.mjs", "--port", String(port)], env), "fleet");
-  signingIn("", (port, env) => run(["server.mjs", "--port", String(port)], env), "wire");
-  signingIn("", (port, env) => run(["server.mjs", "--port", String(port)], env));
+  const serveWeb = (port: number, env: Record<string, string>) => run(["server.mjs", "--port", String(port)], env);
+  signingIn("", serveWeb, "fleet");
+  signingIn("", serveWeb, "wire");
+  signingIn("", serveWeb);
+  signingIn("", serveWeb, "hardening");
 });
 
 // The built web against a real labd on this machine, through a stand-in for
