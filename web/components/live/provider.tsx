@@ -44,7 +44,7 @@ export function LiveProvider({ role, children }: { role?: string; children: Reac
         setState("reconnecting");
         const delay = ceiling * (1 + Math.random()) / 2;
         ceiling = Math.min(60_000, ceiling * 2);
-        retry = setTimeout(async () => {
+        retry = setTimeout(async function retryStream() {
           if (closed) {
             // EventSource hides the HTTP status. Check capacity without
             // opening another relay or disturbing a different tab.
@@ -54,6 +54,7 @@ export function LiveProvider({ role, children }: { role?: string; children: Reac
             if (stop.signal.aborted) return;
             if (check?.status === 429) {
               setState("refresh-only");
+              retry = setTimeout(retryStream, 50_000 + Math.random() * 10_000);
               return;
             }
             refresh();

@@ -24,11 +24,15 @@ export async function GET(request: Request) {
   if (!remove) return new Response(null, { status: 401, headers });
   // Three missed keepalives, including while opening or blocked on a write.
   const idle = setTimeout(() => stop.abort(), 45_000);
+  let released = false;
   const forget = () => {
+    if (released) return;
+    released = true;
     clearTimeout(idle);
     remove();
   };
   const signal = AbortSignal.any([request.signal, stop.signal]);
+  signal.addEventListener("abort", forget, { once: true });
   const answer = await openLabd({
     viewer,
     from: request.headers,
@@ -36,19 +40,25 @@ export async function GET(request: Request) {
     target: "/api/stream",
     signal,
   }).catch(() => undefined);
-  if (!answer || answer.destroyed) {
+  if (!answer) {
     forget();
     return new Response(null, { status: 503, headers });
   }
-  answer.once("close", forget);
-  signal.addEventListener("abort", () => answer.destroy(), { once: true });
   if (answer.statusCode !== 200) {
+    forget();
     answer.destroy();
     if (answer.headers[passRefusedHeader] === "session") await sessionStore().deleteSession(viewer.session);
     return new Response(null, { status: answer.statusCode ?? 503, headers });
   }
+  if (answer.destroyed || answer.closed || answer.readableEnded) {
+    forget();
+    return new Response(null, { status: 503, headers });
+  }
+  answer.once("close", forget);
+  answer.once("end", forget);
+  signal.addEventListener("abort", () => answer.destroy(), { once: true });
   const active = await sessionStore().active(viewer.session).catch(() => false);
-  if (!active || signal.aborted || answer.destroyed) {
+  if (!active || signal.aborted || released || answer.destroyed) {
     answer.destroy();
     forget();
     return new Response(null, { status: active && !signal.aborted ? 503 : 401, headers });

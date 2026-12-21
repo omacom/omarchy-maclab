@@ -130,16 +130,31 @@ test.each([0, Source.CLOSED])("retry with jitter, doubling until a minute and re
   page.unmount();
 });
 
-test("a full session keeps just the visible minute refresh", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status: 429 }));
+test("a full session keeps refreshing and retries with jitter until there is room", async () => {
+  const capacity = vi.fn().mockResolvedValue({ status: 429 });
+  vi.stubGlobal("fetch", capacity);
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
   const page = await render(<LiveProvider role="Admin"><Status /></LiveProvider>);
   opened[0].readyState = Source.CLOSED;
   opened[0].send("error");
-  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  await act(async () => vi.advanceTimersByTimeAsync(1500));
   expect(page.container.textContent).toBe("refresh-only");
   router.refresh.mockClear();
-  await vi.advanceTimersByTimeAsync(120_000);
+  await vi.advanceTimersByTimeAsync(54_999);
+  expect(capacity).toHaveBeenCalledOnce();
+  vi.mocked(Math.random).mockReturnValue(0);
+  await vi.advanceTimersByTimeAsync(65_001);
   expect(opened).toHaveLength(1);
   expect(router.refresh).toHaveBeenCalledTimes(2);
+  expect(capacity).toHaveBeenCalledTimes(3);
+  capacity.mockResolvedValue({ status: 204 });
+  await vi.advanceTimersByTimeAsync(34_999);
+  expect(opened).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(opened).toHaveLength(2);
+  opened[1].send("open");
+  await vi.advanceTimersByTimeAsync(150);
+  expect(page.container.textContent).toBe("connected");
+  expect(router.refresh).toHaveBeenCalledTimes(3);
   page.unmount();
 });

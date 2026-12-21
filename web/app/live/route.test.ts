@@ -8,7 +8,7 @@ import { GET } from "./route";
 
 vi.mock("@/lib/auth/auth", () => ({ auth: async () => ({}) }));
 vi.mock("@/lib/labd/viewer", () => ({ currentViewer: vi.fn() }));
-vi.mock("@/lib/labd/client", () => ({ webItself: {}, openLabd: vi.fn(), callLabd: vi.fn() }));
+vi.mock("@/lib/labd/client", () => ({ webItself: {}, passRefusedHeader: "x-lab-pass-refused", openLabd: vi.fn(), callLabd: vi.fn() }));
 const viewer = { signedIn: true, session: "one", account: 1, sessionBegan: new Date(0) } as const;
 const request = () => new Request("http://localhost/live");
 let present: boolean;
@@ -88,6 +88,24 @@ test("sign-out while the final store read is pending overrides its stale answer"
   const response = await pending;
   expect(response.status).toBe(401);
   expect(response.body).toBeNull();
+});
+
+test("more refusals than the session limit still leave room for a stream", async () => {
+  for (let i = 0; i < 25; i++) {
+    const refused = new IncomingMessage(new Socket());
+    refused.statusCode = 403;
+    vi.mocked(openLabd).mockResolvedValueOnce(refused);
+    expect((await GET(request())).status).toBe(403);
+  }
+  const answer = stream();
+  vi.mocked(openLabd).mockResolvedValueOnce(answer);
+  try {
+    const response = await GET(request());
+    expect(response.status).toBe(200);
+    expect(new TextDecoder().decode((await response.body!.getReader().read()).value)).toBe(": first\n\n");
+  } finally {
+    answer.destroy();
+  }
 });
 
 test("a closed answer leaves room for another opening, with 24 per session and 256 overall", async () => {
