@@ -47,11 +47,14 @@ export async function fixture<T>(page: string, name: string): Promise<T | undefi
 // What a played Maintainer has done to the fixtures since the server
 // started, so that a page shows it on its refetch as it would after labd
 // changed it: a report hidden, shown or deleted, a Compare published.
-export const playedActs = {
+// The proxy checks visibility in the same process as the page actions.
+const newActs = () => ({
   hidden: new Map<string, boolean>(),
   deleted: new Set<string>(),
   published: new Set<string>(),
-};
+});
+const preview = globalThis as typeof globalThis & { labFixtureResults?: ReturnType<typeof newActs> };
+export const playedActs = (preview.labFixtureResults ??= newActs());
 
 export type Acted = { asked: string } | { done: true } | { refused: string };
 

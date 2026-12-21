@@ -204,6 +204,7 @@ undo_job() {
   done
 }
 
+WEB_CHECK="a Volunteer's card on My Macs"
 owner_session
 notices > "$WORK/notices.before"
 [[ "$(wc -l < "$WORK/notices.before" | tr -d ' ')" == 2 ]] || give_up "$volunteers's card on My Macs does not show its topic and job Notices: the test could not see them put back"

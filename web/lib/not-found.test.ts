@@ -19,13 +19,66 @@ describe("what the proxy answers with the not-found page before any page renders
     }
   });
 
-  test("with LAB_WEB_FIXTURES=1, only a lab sign-in address no fixture plays", async () => {
+  test("with fixtures, a lab sign-in address no fixture plays", async () => {
     vi.stubEnv("LAB_WEB_FIXTURES", "1");
     for (const path of ["/status", "/terms", "/sign-in/mac/maintainer", "/sign-in/mac/signed-out", "/me"]) {
       expect(await notFoundAhead(path), path).toBeUndefined();
     }
     for (const path of ["/sign-in/mac/0123456789abcdef", "/sign-in/mac/..%2fstatus%2fparts", "/sign-in/mac/Maintainer"]) {
       expect(await notFoundAhead(path), path).toBe("lab");
+    }
+  });
+
+  test("decides missing records and fixture choices before the page loads", async () => {
+    vi.stubEnv("LAB_WEB_FIXTURES", "1");
+    vi.stubEnv("LAB_WEB_FIXTURE_VIEWER", "maintainer");
+    vi.stubEnv("LAB_WEB_FIXTURE_STATE", "slow");
+    for (const path of [
+      "/builds/missing", "/builds/sets/missing", "/candidates/missing", "/macs/missing", "/jobs/999999",
+      "/performance/missing/none", "/performance?set=missing", "/me?fixture=missing", "/my-macs?fixture=missing",
+      "/lend?fixture=missing", "/lend/confirm?fixture=missing", "/results/compares", "/results/compares/missing",
+      "/results/features/missing", "/results/models/missing", "/results/reports/missing",
+    ]) {
+      const [route, query] = path.split("?");
+      expect(await notFoundAhead(route, new URLSearchParams(query)), path).toBe("lab");
+    }
+    for (const path of ["/jobs/1039", "/results/models/j314s", "/results/features/gpu", "/performance", "/lend/confirm"]) {
+      expect(await notFoundAhead(path), path).toBeUndefined();
+    }
+    expect(await notFoundAhead("/results/compares", new URLSearchParams("as=maintainer"))).toBeUndefined();
+  });
+
+  test("hides pages refused to the viewer but preserves sign-in and errors", async () => {
+    vi.stubEnv("LAB_WEB_FIXTURES", "1");
+    vi.stubEnv("LAB_WEB_FIXTURE_STATE", "");
+    for (const route of ["/boot", "/builds", "/fleet", "/jobs", "/macs/missing", "/people", "/releases"]) {
+      vi.stubEnv("LAB_WEB_FIXTURE_VIEWER", "no-role");
+      expect(await notFoundAhead(route), route).toBe("lab");
+      vi.stubEnv("LAB_WEB_FIXTURE_VIEWER", "signed-out");
+      expect(await notFoundAhead(route), route).toBeUndefined();
+    }
+    vi.stubEnv("LAB_WEB_FIXTURE_STATE", "error");
+    expect(await notFoundAhead("/jobs/999999")).toBeUndefined();
+  });
+
+  test("sees changes made by the separately loaded page actions", async () => {
+    vi.stubEnv("LAB_WEB_FIXTURES", "1");
+    vi.stubEnv("LAB_WEB_FIXTURE_VIEWER", "admin");
+    vi.stubEnv("LAB_WEB_FIXTURE_STATE", "");
+    vi.resetModules();
+    const jobs = await import("@/app/(lab)/jobs/fixtures");
+    const { playedActs } = await import("./results/played");
+    try {
+      const id = await jobs.retry("1045");
+      expect(id).toBeTruthy();
+      expect(await notFoundAhead(`/jobs/${id}`)).toBeUndefined();
+      const report = "/results/reports/q4Xh2LmA9pRt";
+      expect(await notFoundAhead(report)).toBeUndefined();
+      playedActs.hidden.set("q4Xh2LmA9pRt", true);
+      expect(await notFoundAhead(report)).toBe("lab");
+    } finally {
+      jobs.forget();
+      playedActs.hidden.clear();
     }
   });
 

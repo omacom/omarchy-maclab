@@ -35,10 +35,11 @@ case "$2" in
   bootout) rm -f "$STUBS/oobd.loaded" ;;
   bootstrap) touch "$STUBS/oobd.loaded" ;;
 esac`,
-	"curl": `if [ -f "$STUBS/oobd.loaded" ]; then
-  echo '<dl><dt>Out-of-band controller</dt><dd>answering</dd></dl>'
+	"curl": `case "$*" in *" https://lab.example/api/status") ;; *) exit 9 ;; esac
+if [ -f "$STUBS/oobd.loaded" ]; then
+  echo '{"looked":"10:01","parts":[{"name":"Tunnel","state":"ok","text":"answering"},{"name":"Out-of-band controller","state":"ok","text":"answering"}]}'
 else
-  echo '<dl><dt>Out-of-band controller</dt><dd>not answering since 10:00</dd></dl>'
+  echo '{"looked":"10:01","parts":[{"name":"Out-of-band controller","state":"bad","text":"not answering since 10:00"},{"name":"Builder","state":"ok","text":"polling"}]}'
 fi`,
 }
 
@@ -241,5 +242,32 @@ func TestTwoModesAreRefused(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(calls); len(b) != 0 {
 		t.Errorf("a refused run ran something:\n%s", b)
+	}
+}
+
+// Status is read from labd's JSON by its members, not by their order or
+// spacing: the same Status with its keys reordered and spread over lines
+// says the same of the controller, and a part labd does not list says
+// nothing.
+func TestStatusIsReadWhateverTheShapeOfItsJSON(t *testing.T) {
+	dir, _ := stubs(t, map[string]string{"curl": `case "$*" in *" https://lab.example/api/status") ;; *) exit 9 ;; esac
+cat <<'JSON'
+{ "parts" : [
+    { "text" : "quiet \"since\" noon", "name" : "Builder", "state" : "ok" },
+    {
+      "state": "bad",
+      "text": "not answering since 10:00",
+      "name": "Out-of-band controller"
+    }
+  ],
+  "looked" : "10:01" }
+JSON`})
+	for part, want := range map[string]string{"Out-of-band controller": "not answering since 10:00", `Builder`: `quiet "since" noon`, "Tunnel": ""} {
+		cmd := exec.Command("bash", "-c", `. "$1" && ADDRESS=https://lab.example && status_part "$2"`, "status", script(t, "lib.sh"), part)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+		out, err := cmd.CombinedOutput()
+		if err != nil || string(out) != want+map[bool]string{true: "\n"}[want != ""] {
+			t.Errorf("Status of %s: %q, %v; want %q", part, out, err, want)
+		}
 	}
 }

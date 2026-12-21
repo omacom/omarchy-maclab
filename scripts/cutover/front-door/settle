@@ -145,7 +145,7 @@ case "$what" in
     done
     missed="${missed#, }"
     if [[ -n $chosen ]]; then
-      say "$chosen cores a build: labd's pages took $took ms at the 95th percentile while the Builder's gate test built, under 100${missed:+. Missed with more: $missed}"
+      say "$chosen cores a build: labd's answers to the pages' reads took $took ms at the 95th percentile while the Builder's gate test built, under 100${missed:+. Missed with more: $missed}"
       put "$deploy/builder-cpus" '^[0-9]+$' "$chosen"
       say "the mini's set-up gives the Builder its cores: run scripts/mini/setup there after the Deploy"
     elif [[ -n $next ]]; then

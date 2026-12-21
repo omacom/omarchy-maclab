@@ -429,14 +429,14 @@ func TestTheBuildersGateTestPassesAtTenCoresAndRecordsItsNumbers(t *testing.T) {
 		"the warm rebuild (build b1115-000002-abcd): done in ", "4m3s by labd's",
 		"the package build (build b1115-000003-abcd): done in ", "11m40s by labd's",
 		"with 10 cores and 16G; the VM's process held 9.0 GB at most, and the whole mini had 20.0 GB in use at most",
-		"labd's pages during the cold kernel build: 12 ms at the 95th percentile at the slowest of ",
+		"labd's answers to the pages' reads during the cold kernel build: 12 ms at the 95th percentile at the slowest of ",
 		"the slowest request 43 ms; with 65536 bytes going up at ",
-		"labd's pages during the warm rebuild: 12 ms", "(told, not judged)",
-		"labd's pages during the package build: 12 ms",
+		"labd's answers to the pages' reads during the warm rebuild: 12 ms", "(told, not judged)",
+		"labd's answers to the pages' reads during the package build: 12 ms",
 		"the volume maclab-cache holds 20.0 GB of its 40.0 GB",
 		"the volume maclab-pkgcache holds 35.0 GB of its 120.0 GB",
 		"the artifact store holds 3.0 GB; its budget is 20.0 GB",
-		"10 cores a build: labd's pages took 12 ms at the 95th percentile while the Builder's gate test built, under 100",
+		"10 cores a build: labd's answers to the pages' reads took 12 ms at the 95th percentile while the Builder's gate test built, under 100",
 	)
 	if !strings.HasSuffix(record, "\nResult: pass\n") {
 		t.Errorf("the record does not end in its result:\n%s", record)
@@ -493,10 +493,10 @@ func TestAMissedPageTargetDropsTheBuilderToEightCores(t *testing.T) {
 	}
 	record := g.record()
 	wants(t, "the record", record,
-		"At 10 cores a build:", "labd's pages during the cold kernel build: 140 ms",
+		"At 10 cores a build:", "labd's answers to the pages' reads during the cold kernel build: 140 ms",
 		"the Builder's gate test missed at 10 (140 ms). It runs again at 8 cores a build.",
-		"At 8 cores a build:", "with 8 cores and 16G", "labd's pages during the package build: 90 ms",
-		"8 cores a build: labd's pages took 90 ms", "Missed with more: 10 (140 ms)", "written in deploy/builder-cpus. Commit it", "Result: pass")
+		"At 8 cores a build:", "with 8 cores and 16G", "labd's answers to the pages' reads during the package build: 90 ms",
+		"8 cores a build: labd's answers to the pages' reads took 90 ms", "Missed with more: 10 (140 ms)", "written in deploy/builder-cpus. Commit it", "Result: pass")
 	if strings.Contains(record, filepath.Dir(g.deploy)) {
 		t.Errorf("the record names the folder of whoever ran it:\n%s", record)
 	}
@@ -586,7 +586,7 @@ func TestPagesThatDoNotAnswerMissTheTarget(t *testing.T) {
 	if code != 0 || g.cores() != "8" {
 		t.Fatalf("exit %d, deploy/builder-cpus %s\n%s", code, g.cores(), out)
 	}
-	wants(t, "the record", g.record(), "of those readings gave no time at all: labd did not answer its pages. That misses the target",
+	wants(t, "the record", g.record(), "of those readings gave no time at all: labd did not answer the pages' reads. That misses the target",
 		"missed at 10 (failed: see the record). It runs again at 8 cores a build.", "At 8 cores a build:", "Result: pass")
 }
 
@@ -600,7 +600,7 @@ func TestAFailingPageFailsTheGate(t *testing.T) {
 	if code != 0 || g.cores() != "8" {
 		t.Fatalf("exit %d, deploy/builder-cpus %s\n%s", code, g.cores(), out)
 	}
-	wants(t, "the record", g.record(), "labd did not answer its pages. That misses the target",
+	wants(t, "the record", g.record(), "labd did not answer the pages' reads. That misses the target",
 		"missed at 10 (failed: see the record). It runs again at 8 cores a build.", "At 8 cores a build:", "Result: pass")
 }
 

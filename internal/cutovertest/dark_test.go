@@ -19,8 +19,16 @@ import (
 
 const edgeRay = "8f00ba4dfeed1234-BNE"
 
-// darkEdge plays the edge in front of a real labd for the Dark recordings.
-// It keeps a copy of a public page as the edge does, and while the mini
+// deletionPath is a report's deletion link, and reportPath a report, whose
+// deletion the old page posted there: labd keeps serving both after the
+// switch, so the tunnel sends them to labd, not to the web.
+var deletionPath, reportPath = regexp.MustCompile(`^/reports/[^/]+/deletion$`), regexp.MustCompile(`^/reports/[^/]+$`)
+
+// darkEdge plays the edge in front of a real labd for the Dark recordings,
+// labd with its pages off as after the switch: the pages are the lab's
+// web's, played here, which states the cache policy labd stated for them
+// and answers nothing while labd is held. It keeps a copy of a public page
+// as the edge does, and while the mini
 // holds a daemon (a file the stand-in for ssh makes) it answers in one of
 // two ways, since which one Cloudflare takes is what the recording is for:
 // serving the copy it has, or its own error page.
@@ -41,9 +49,29 @@ type darkEdge struct {
 func newDarkEdge(t *testing.T, stale bool) *darkEdge {
 	t.Helper()
 	e := &darkEdge{t: t, state: t.TempDir(), copies: map[string][]byte{}, kept: map[string]time.Time{}, stale: stale}
-	labd := start(t, regexp.MustCompile(`labd listening on (http://127\.0\.0\.1:\d+)`), filepath.Join(bins(t), "labd"), "--listen=127.0.0.1:0", "--data="+filepath.Join(t.TempDir(), "data"), "--omt=false")
+	labd := start(t, regexp.MustCompile(`labd listening on (http://127\.0\.0\.1:\d+)`), filepath.Join(bins(t), "labd"), "--listen=127.0.0.1:0", "--data="+filepath.Join(t.TempDir(), "data"), "--omt=false", "--pages=false")
 	origin, _ := url.Parse(labd)
 	proxy := httputil.NewSingleHostReverseProxy(origin)
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/status" {
+			w.Header().Set("Cache-Control", "no-store")
+		} else {
+			w.Header().Set("Cache-Control", "public, max-age=0")
+			w.Header().Set("Cloudflare-CDN-Cache-Control", "max-age=60, stale-while-revalidate=86400, stale-if-error=86400")
+		}
+		io.WriteString(w, "<!doctype html><title>Omarchy Mac Lab</title>")
+	}))
+	t.Cleanup(web.Close)
+	webURL, _ := url.Parse(web.URL)
+	webProxy := httputil.NewSingleHostReverseProxy(webURL)
+	// aPage is a path the tunnel sends to the web after the switch.
+	aPage := func(r *http.Request) bool {
+		path := r.URL.Path
+		if deletionPath.MatchString(path) || (r.Method == http.MethodPost && reportPath.MatchString(path)) {
+			return false
+		}
+		return !strings.HasPrefix(path, "/api/") && path != "/install" && path != "/install/lab" && path != "/healthz" && path != "/join"
+	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -63,6 +91,7 @@ func newDarkEdge(t *testing.T, stale bool) *darkEdge {
 		}
 		return nil
 	}
+	webProxy.ModifyResponse = proxy.ModifyResponse
 	e.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		if name != labName {
@@ -104,6 +133,8 @@ func newDarkEdge(t *testing.T, stale bool) *darkEdge {
 			}
 			w.WriteHeader(code)
 			io.WriteString(w, "<!DOCTYPE html><html><body><h1>a whole page of Cloudflare's</h1><span>error code: "+number+"</span></body></html>")
+		case aPage(r):
+			webProxy.ServeHTTP(w, r)
 		default:
 			proxy.ServeHTTP(w, r)
 		}
@@ -158,6 +189,28 @@ func (e *darkEdge) record(ssh string, args ...string) (out string, code int, rec
 
 // The recordings write down what the edge did, whichever it was: here it
 // goes on serving the copy it has while the tunnel, then labd, is stopped.
+// The played edge sends a report's deletion link to labd, which keeps it
+// after the switch, and a report's page to the web. Each asks for another
+// report: the edge serves a copy it keeps whatever the method.
+func TestTheDarkEdgeSendsTheDeletionLinkToLabd(t *testing.T) {
+	e := newDarkEdge(t, false)
+	for _, c := range []struct {
+		method, path string
+		web          bool
+	}{{"GET", "/reports/one", true}, {"GET", "/reports/two/deletion", false}, {"POST", "/reports/three/deletion", false}, {"POST", "/reports/four", false}} {
+		req, _ := http.NewRequest(c.method, e.srv.URL+"/"+labName+c.path, nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if fromWeb := strings.Contains(string(b), "<title>Omarchy Mac Lab</title>"); fromWeb != c.web {
+			t.Errorf("%s %s: from the web %v, want %v: %d %.80s", c.method, c.path, fromWeb, c.web, resp.StatusCode, b)
+		}
+	}
+}
+
 func TestTheDarkRecordingsWriteDownAnEdgeThatServesItsCopy(t *testing.T) {
 	added := recordsAdded(t, "*dark-recordings*")
 	e := newDarkEdge(t, true)
@@ -296,8 +349,9 @@ func TestTheDarkRecordingsFailWhenTheMiniDoesNotHold(t *testing.T) {
 }
 
 // Against a labd on this machine the recordings run whole, and show labd's
-// own side: a signed-out page load sets no cookie. A stop of one second is
-// too short to be asked in: labd stays stopped until each page was.
+// own side, with its pages off: a signed-out load of its public reads sets
+// no cookie. A stop of one second is too short to be asked in: labd stays
+// stopped until each read was.
 func TestTheDarkRecordingsRunAgainstALocalLabd(t *testing.T) {
 	added := recordsAdded(t, "*dark-recordings*")
 	out, code := run(t, nil, "", cutover(t, "dark-recordings"), "--local", "--bin", bins(t), "--seconds", "1")
@@ -305,10 +359,10 @@ func TestTheDarkRecordingsRunAgainstALocalLabd(t *testing.T) {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
 	for _, want := range []string{
-		"cookies: a signed-out load of 7 public pages (/ /reports /matrix /terms /data /install /status) set no cookie. These are labd's own answers",
-		"There is no edge here, so nothing is cached: labd says Cache-Control \"public, max-age=0\" and Cloudflare-CDN-Cache-Control \"max-age=60, stale-while-revalidate=86400, stale-if-error=86400\"",
+		"cookies: a signed-out load of 6 public reads (/api/home /api/v1/reports.json /api/matrix /api/data /install /api/status) set no cookie. These are labd's own answers, with its pages off",
+		"the cached page: /api/v1/matrix.json answered 200. There is no edge here, so nothing is cached: labd says Cache-Control \"public, max-age=0\" and Cloudflare-CDN-Cache-Control \"max-age=60, stale-while-revalidate=86400, stale-if-error=86400\"",
 		"labd stopped (there is no tunnel and no edge here), for ", "answers: status 000 (nothing answered)",
-		"so: a signed-out visitor got no page for the whole ", "after: /status answered 200 again ", ": recorded",
+		"so: a signed-out visitor got no page for the whole ", "after: /api/status answered 200 again ", ": recorded",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the local recording does not say %q:\n%s", want, out)

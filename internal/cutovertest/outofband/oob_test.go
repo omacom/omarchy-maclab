@@ -52,8 +52,9 @@ func script(t *testing.T, name string) string {
 	return filepath.Join(repo(t), "scripts", "cutover", "out-of-band", name)
 }
 
-// bins builds labd, lab, the made-up mini and the lab-agent labd hands out
-// in a Join command, once.
+// bins builds labd, lab, the made-up mini, the probe that makes the test
+// key of the lab's web and the lab-agent labd hands out in a Join command,
+// once.
 func bins(t *testing.T) string {
 	t.Helper()
 	if testing.Short() {
@@ -65,7 +66,7 @@ func bins(t *testing.T) string {
 			return
 		}
 		for _, build := range [][]string{
-			{"", "-tags", "labtest", "-o", binDir + "/", "./cmd/labd", "./cmd/lab", "./tools/fake-mini"},
+			{"", "-tags", "labtest", "-o", binDir + "/", "./cmd/labd", "./cmd/lab", "./tools/fake-mini", "./tools/hardening-probe"},
 			{"GOOS=linux GOARCH=arm64", "-o", binDir + "/lab-agent-linux-arm64", "./cmd/lab-agent"},
 		} {
 			cmd := exec.Command("go", append([]string{"build"}, build[1:]...)...)
@@ -204,6 +205,7 @@ func TestTheEightRunAgainstAMadeUpMini(t *testing.T) {
 			"after a planned restart: the lab says the controller is healthy"},
 		"oob08-refusals": {"a Mac with no Sighting: refused, and m1-pro kept its boot id: lab: no Hard reset was sent: the lab has no Sighting of m1-pro",
 			"the port changed between the lab's look and the reset: refused by the controller under its lock", "The Sighting of m1-pro is dropped",
+			"loaner was lent by @owner, signed in through the lab's web: its code and its approval as labd's JSON under Web passes, no cookie",
 			"a Hard reset of a Volunteer's Mac: refused, and loaner kept its boot id", "a Proving reset aimed at a Volunteer's Mac: refused",
 			"a Hard reset with the controller stopped: refused, and m2-max kept its boot id: lab: no Hard reset was sent: the Out-of-band controller is not healthy",
 			"/status: Out-of-band controller: not answering since", `"Agents" was told: The Out-of-band controller on the mini is not healthy`, `"Agents" was told: The Out-of-band controller on the mini answers again.`},
@@ -214,7 +216,10 @@ func TestTheEightRunAgainstAMadeUpMini(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("exit %d\n%s", code, out)
 			}
-			for _, want := range append(wants, "It proves the script and the lab's rules, not the hardware.", "Result: pass") {
+			// labd ran as after the switch to the lab's web: no page of its
+			// own, and no browser sign-in of its own.
+			off := "labd serves no page of its own and no browser sign-in: / and /sign-in answer 404, no page"
+			for _, want := range append(wants, "It proves the script and the lab's rules, not the hardware.", off, "Result: pass") {
 				if !strings.Contains(record, want) {
 					t.Errorf("the record lacks %q:\n%s", want, record)
 				}
