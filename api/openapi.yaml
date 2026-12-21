@@ -11837,19 +11837,19 @@ x-lab-pages:
     json:
       - "POST /api/reports/{id}/hide"
     credential: "Web pass"
-    page: "Results · reports · hide"
+    page: "/results/reports · Hide"
   - route: "POST /reports/{id}/show"
     access: Maintainers
     json:
       - "POST /api/reports/{id}/show"
     credential: "Web pass"
-    page: "Results · reports · show"
+    page: "/results/reports · Show"
   - route: "POST /reports/{id}/delete"
     access: Maintainers
     json:
       - "POST /api/reports/{id}/delete"
     credential: "Web pass"
-    page: "Results · reports · delete"
+    page: "/results/reports · Delete"
   - route: "GET /sign-in"
     access: Anyone
     tickets: [144]
@@ -11886,43 +11886,43 @@ x-lab-pages:
     json:
       - "POST /api/me/tokens"
     credential: "Web pass"
-    page: "My account · Make a Lab token"
+    page: "/me · Make a Lab token"
   - route: "POST /me/tokens/{token}/renew"
     access: SignedIn
     json:
       - "POST /api/me/tokens/{token}/renew"
     credential: "Web pass"
-    page: "My account · tokens/renew"
+    page: "/me · Renew"
   - route: "POST /me/tokens/{token}/revoke"
     access: SignedIn
     json:
       - "POST /api/me/tokens/{token}/revoke"
     credential: "Web pass"
-    page: "My account · tokens/revoke"
+    page: "/me · Revoke"
   - route: "POST /me/macs/{signin}/sign-out"
     access: SignedIn
     json:
       - "POST /api/me/macs/{signin}/sign-out"
     credential: "Web pass"
-    page: "My account · macs/sign-out"
+    page: "/me · Sign out"
   - route: "POST /me/sign-out-everywhere"
     access: SignedIn
     json:
       - "POST /api/me/sign-out-everywhere"
     credential: "Web pass"
-    page: "My account · sign-out-everywhere"
+    page: "/me · Sign out everywhere"
   - route: "POST /me/end-all-access"
     access: SignedIn
     json:
       - "POST /api/me/end-all-access"
     credential: "Web pass"
-    page: "My account · end-all-access"
+    page: "/me · End all access"
   - route: "POST /me/forget"
     access: SignedIn
     json:
       - "POST /api/me/forget"
     credential: "Web pass"
-    page: "My account · Ask to be forgotten"
+    page: "/me · Ask to be forgotten"
   - route: "GET /terms"
     access: Anyone
     json:
@@ -11938,13 +11938,13 @@ x-lab-pages:
     json:
       - "POST /api/lend/request"
     credential: "Web pass"
-    page: "Lend a Mac · request"
+    page: "/lend · Send a Request to lend"
   - route: "POST /lend/request/withdraw"
     access: SignedIn
     json:
       - "POST /api/lend/request/withdraw"
     credential: "Web pass"
-    page: "Lend a Mac · request/withdraw"
+    page: "/lend · Withdraw"
   - route: "GET /lend/confirm"
     access: SignedIn
     json:
@@ -11956,25 +11956,25 @@ x-lab-pages:
     json:
       - "POST /api/lend/confirm"
     credential: "Web pass"
-    page: "Lend a Mac · confirm"
+    page: "/lend/confirm · Continue"
   - route: "POST /lend/confirm/approve"
     access: SignedIn
     json:
       - "POST /api/lend/confirm/approve"
     credential: "Web pass"
-    page: "Lend a Mac · confirm/approve"
+    page: "/lend/confirm · Accept terms and lend this Mac"
   - route: "POST /lend/confirm/cancel"
     access: SignedIn
     json:
       - "POST /api/lend/confirm/cancel"
     credential: "Web pass"
-    page: "Lend a Mac · confirm/cancel"
+    page: "/lend/confirm · Cancel"
   - route: "POST /my-macs/accept-terms"
     access: SignedIn
     json:
       - "POST /api/my-macs/accept-terms"
     credential: "Web pass"
-    page: "My Macs · accept-terms"
+    page: "/my-macs · Accept"
   - route: "GET /my-macs"
     access: SignedIn
     json:
@@ -11990,59 +11990,59 @@ x-lab-pages:
     json:
       - "POST /api/my-macs/{name}/window"
     credential: "Web pass"
-    page: "My Macs · window"
+    page: "/my-macs · Save"
   - route: "POST /my-macs/{name}/pause"
     access: SignedIn
     json:
       - "POST /api/my-macs/{name}/pause"
     credential: "Web pass"
-    page: "My Macs · pause"
+    page: "/my-macs · Pause"
   - route: "POST /my-macs/{name}/resume"
     access: SignedIn
     json:
       - "POST /api/my-macs/{name}/resume"
     credential: "Web pass"
-    page: "My Macs · resume"
+    page: "/my-macs · Resume"
   - route: "POST /my-macs/{name}/limit"
     access: SignedIn
     json:
       - "POST /api/my-macs/{name}/limit"
     credential: "Web pass"
-    page: "My Macs · limit"
+    page: "/my-macs · Limit to Qualification"
   - route: "POST /my-macs/{name}/remove-limit"
     access: SignedIn
     json:
       - "POST /api/my-macs/{name}/remove-limit"
     credential: "Web pass"
-    page: "My Macs · remove-limit"
+    page: "/my-macs · Remove limit"
   - route: "POST /my-macs/{name}/leave"
     access: SignedIn
     json:
       - "POST /api/my-macs/{name}/leave"
     credential: "Web pass"
-    page: "My Macs · leave"
+    page: "/my-macs · Leave"
   - route: "POST /my-macs/{name}/macos"
     access: SignedIn
     json:
       - "POST /api/my-macs/{name}/macos"
     credential: "Web pass"
-    page: "My Macs · macos"
+    page: "/my-macs · Set up macOS"
   - route: "POST /my-macs/{name}/reports/{id}/delete"
     access: SignedIn
     json:
       - "POST /api/my-macs/{name}/reports/{id}/delete"
     credential: "Web pass"
-    page: "My Macs · reports/delete"
+    page: "/my-macs · Delete"
   - route: "POST /macs/{name}/macos/at-mac"
     access: SignedIn
     json:
       - "POST /api/devices/{name}/macos/at-mac"
-    page: "Fleet or Mac · at-mac"
+    page: "/my-macs · I am at the Mac"
   - route: "POST /compares/{id}/done"
     access: SignedIn
     json:
       - "POST /api/compares/{id}/done"
-    page: "My Macs or job · Done"
+    page: "/my-macs · Done"
   - route: "GET /macs"
     access: MTeamUp
     json:
@@ -12071,38 +12071,38 @@ x-lab-pages:
     access: MTeamUp
     json:
       - "POST /api/devices/{name}/lease"
-    page: "Fleet or Mac · lease"
+    page: "/macs/{name} · Take a Lease"
   - route: "POST /macs/{name}/renew"
     access: MTeamUp
     json:
       - "POST /api/devices/{name}/lease"
-    page: "Fleet or Mac · renew"
+    page: "/macs/{name} · Renew"
   - route: "POST /macs/{name}/release"
     access: MTeamUp
     json:
       - "DELETE /api/devices/{name}/lease"
-    page: "Fleet or Mac · release"
+    page: "/macs/{name} · End the Lease"
   - route: "POST /macs/{name}/hard-reset"
     access: MTeamUp
     json:
       - "POST /api/macs/{name}/hard-reset"
     credential: "Web pass"
-    page: "Fleet or Mac · Hard reset"
+    page: "/macs/{name} · Hard reset"
   - route: "POST /macs/{name}/handle"
     access: Maintainers
     json:
       - "PATCH /api/devices/{name}"
-    page: "Fleet or Mac · handle"
+    page: "/macs/{name} · Mark {name}'s handle"
   - route: "POST /macs/{name}/counted"
     access: Maintainers
     json:
       - "POST /api/devices/{name}/counted"
-    page: "Fleet or Mac · counted"
+    page: "/macs/{name} · Mark {name} Counted"
   - route: "POST /macs/{name}/window"
     access: Admins
     json:
       - "POST /api/macs/{name}/window"
-    page: "Fleet or Mac · window"
+    page: "/macs/{name} · Save"
   - route: "GET /boot"
     access: MTeamUp
     json:
@@ -12113,7 +12113,7 @@ x-lab-pages:
     access: MTeamUp
     json:
       - "POST /api/jobs"
-    page: "Boot · submit job"
+    page: "/boot · Boot it"
   - route: "GET /jobs"
     access: MTeamUp
     json:
@@ -12132,17 +12132,17 @@ x-lab-pages:
     access: MTeamUp
     json:
       - "POST /api/jobs/{id}/cancel"
-    page: "Job · cancel"
+    page: "/jobs/{id} · Cancel"
   - route: "POST /jobs/{id}/retry"
     access: MTeamUp
     json:
       - "POST /api/jobs/{id}/retry"
-    page: "Job · retry"
+    page: "/jobs/{id} · Retry"
   - route: "POST /jobs/{id}/publish"
     access: MTeamUp
     json:
       - "POST /api/jobs/{id}/publish"
-    page: "Job · publish"
+    page: "/jobs/{id} · Publish"
   - route: "GET /compares"
     access: Maintainers
     json:
@@ -12159,7 +12159,7 @@ x-lab-pages:
     access: Maintainers
     json:
       - "POST /api/compares/{id}/publish"
-    page: "Results · compares · publish"
+    page: "/results/compares/{id} · Publish"
   - route: "GET /builds"
     access: Maintainers
     json:
@@ -12177,7 +12177,7 @@ x-lab-pages:
     access: Maintainers
     json:
       - "POST /api/builds/{id}/cancel"
-    page: "Build · Cancel"
+    page: "/builds/{id} · Cancel"
   - route: "GET /builds/sets"
     access: Maintainers
     json:
@@ -12198,12 +12198,12 @@ x-lab-pages:
     access: MTeamUp
     json:
       - "POST /api/installed/{release}/verdict"
-    page: "Releases · verdict"
+    page: "/releases · Record qualified"
   - route: "POST /releases/{release}/macs/{mac}/promote"
     access: Maintainers
     json:
       - "POST /api/installed/{release}/promote"
-    page: "Releases · promote"
+    page: "/releases · Promote"
   - route: "GET /people"
     access: Maintainers
     json:
@@ -12216,94 +12216,94 @@ x-lab-pages:
     json:
       - "POST /api/people/mark"
     credential: "Web pass"
-    page: "People · Mark as M team or Give an Invite"
+    page: "/people · Give an Invite"
   - route: "POST /people/{id}/m-team"
     access: Maintainers
     json:
       - "POST /api/people/{id}/m-team"
     credential: "Web pass"
-    page: "People · m-team"
+    page: "/people · Mark as M team"
   - route: "POST /people/{id}/m-team/remove"
     access: Maintainers
     json:
       - "POST /api/people/{id}/m-team/remove"
     credential: "Web pass"
-    page: "People · m-team/remove"
+    page: "/people · Remove from M team"
   - route: "POST /people/{id}/maintainer"
     access: Admins
     json:
       - "POST /api/people/{id}/maintainer"
     credential: "Web pass"
-    page: "People · maintainer"
+    page: "/people · Make Maintainer"
   - route: "POST /people/{id}/maintainer/remove"
     access: Admins
     json:
       - "POST /api/people/{id}/maintainer/remove"
     credential: "Web pass"
-    page: "People · maintainer/remove"
+    page: "/people · Remove Maintainer"
   - route: "POST /people/{id}/request/approve"
     access: Maintainers
     json:
       - "POST /api/people/{id}/request/approve"
     credential: "Web pass"
-    page: "People · request/approve"
+    page: "/people · Approve"
   - route: "POST /people/{id}/request/decline"
     access: Maintainers
     json:
       - "POST /api/people/{id}/request/decline"
     credential: "Web pass"
-    page: "People · request/decline"
+    page: "/people · Decline"
   - route: "POST /people/{id}/cap"
     access: Maintainers
     json:
       - "POST /api/people/{id}/cap"
     credential: "Web pass"
-    page: "People · cap"
+    page: "/people · Raise cap"
   - route: "POST /people/{id}/block"
     access: Maintainers
     json:
       - "POST /api/people/{id}/block"
     credential: "Web pass"
-    page: "People · block"
+    page: "/people · Block"
   - route: "POST /people/{id}/unblock"
     access: Maintainers
     json:
       - "POST /api/people/{id}/unblock"
     credential: "Web pass"
-    page: "People · unblock"
+    page: "/people · Unblock"
   - route: "POST /people/{id}/forget"
     access: Maintainers
     json:
       - "POST /api/people/{id}/forget"
     credential: "Web pass"
-    page: "People · forget"
+    page: "/people · Forget"
   - route: "POST /people/{account}/end-all-access"
     access: Maintainers
     json:
       - "POST /api/people/{account}/end-all-access"
     credential: "Web pass"
-    page: "People · end-all-access"
+    page: "/people · End all access"
   - route: "POST /people/{account}/tokens/{token}/revoke"
     access: Maintainers
     json:
       - "POST /api/people/{account}/tokens/{token}/revoke"
     credential: "Web pass"
-    page: "People · tokens/revoke"
+    page: "/people · Revoke"
   - route: "POST /people/{id}/macs/{signin}/sign-out"
     access: Maintainers
     json:
       - "POST /api/people/{id}/macs/{signin}/sign-out"
     credential: "Web pass"
-    page: "People · macs/sign-out"
+    page: "/people · Sign out"
   - route: "POST /people/{id}/leases/{mac}/end"
     access: Maintainers
     json:
       - "POST /api/people/{id}/leases/{mac}/end"
     credential: "Web pass"
-    page: "People · leases/end"
+    page: "/people · End Lease"
   - route: "POST /people/{id}/enrollments/{mac}/end"
     access: Maintainers
     json:
       - "POST /api/people/{id}/enrollments/{mac}/end"
     credential: "Web pass"
-    page: "People · enrollments/end"
+    page: "/people · End enrollment"
