@@ -5,6 +5,7 @@ import { contentSecurityPolicy } from "@/lib/csp";
 import { docsPath, onDocsAddress } from "@/lib/docs/address";
 import { relayPrefix } from "@/lib/labd/relay-prefix";
 import { notFoundAhead, notFoundOf } from "@/lib/not-found";
+import { gate } from "@/lib/shell/gate";
 import { originAllows, refusedWrite } from "@/lib/origin";
 
 // Next makes one document ahead of any request: its own page for a failure of
@@ -43,6 +44,8 @@ export async function proxy(request: NextRequest) {
       headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store" },
     });
   }
+  const access = await gate(request);
+  if (access instanceof NextResponse) return access;
   // The relay's answers carry a policy of their own (lib/labd/relay.ts). The
   // Docs address has no relay.
   const { pathname } = request.nextUrl;
@@ -62,12 +65,12 @@ export async function proxy(request: NextRequest) {
   // A page known to be not found is answered by the not-found page from the
   // start (lib/not-found.ts).
   const { searchParams } = request.nextUrl;
-  const missing = pathname === builtAhead ? (docs ? "docs" : "lab") : await notFoundAhead(docs ?? pathname, searchParams);
+  const missing = access === "missing" || pathname === builtAhead ? (docs ? "docs" : "lab") : await notFoundAhead(docs ?? pathname, searchParams);
   if (missing) headers.set(notFoundOf, missing);
   const response = missing
     ? NextResponse.rewrite(noPage(request), { request: { headers } })
-    : docs
-      ? NextResponse.rewrite(to(request, docs), { request: { headers } })
+    : docs || access === "sign-in"
+      ? NextResponse.rewrite(to(request, docs ?? "/sign-in"), { request: { headers } })
       : NextResponse.next({ request: { headers } });
   response.headers.set("Content-Security-Policy", policy);
   if (refreshes(request)) {

@@ -8,6 +8,7 @@ import { callLabd, webItself } from "../lib/labd/client";
 import { forgetKey, mintPass } from "../lib/labd/pass";
 import { type Cut, pollCuts, type SessionStore, signIn, signOut, setSessionStore } from "../lib/labd/sessions";
 import { signedOut, type Viewer } from "../lib/labd/viewer";
+import { recordsFor } from "../lib/shell/records";
 import { admin, ask, type Labd, startLabd } from "./labd";
 
 // Where a page is sent, in place of Next's own redirect.
@@ -75,6 +76,17 @@ describe("the web calls a real labd", { timeout: 3 * minute }, () => {
     delete process.env.LAB_WEB_LABD_SOCKET;
     delete process.env.LAB_WEB_PASS_KEY;
     await labd?.stop();
+  });
+
+  test("search lists labd's builds and people only for a viewer who can open them", async () => {
+    const build = await labd.queueBuild();
+    const first = await signIn(1004, "hedy", () => store.make(1004));
+    if (!first.ok) throw new Error("sign-in failed");
+    expect(await recordsFor(signedOut, new Headers())).toEqual([]);
+    expect(await recordsFor(first.session, new Headers())).toEqual([]);
+    const links = await recordsFor(ada, new Headers());
+    expect(links.map(item => item.href)).toContain("/builds/" + build);
+    expect(links).toContainEqual({ label: "Person · @hedy", href: "/people?open=1004" });
   });
 
   test("Status is read for a signed-out viewer", async () => {

@@ -1,0 +1,124 @@
+// @vitest-environment jsdom
+import axe from "axe-core";
+import { act } from "react";
+import { expect, test, vi } from "vitest";
+import { Shell } from "@/components/shell/bar";
+import { navigation } from "@/lib/shell/navigation";
+import { render, press, type } from "./dom";
+
+const router = { refresh: vi.fn() };
+vi.mock("next/navigation", () => ({
+  useRouter: () => router,
+  usePathname: () => "/status",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+// The document here lacks native modal methods. The built-web test
+// exercises actual focus trapping and restoration.
+Object.assign(HTMLDialogElement.prototype, {
+  showModal(this: HTMLDialogElement) {
+    this.open = true;
+  },
+  close(this: HTMLDialogElement) {
+    this.open = false;
+  },
+});
+
+test("a Volunteer sees the hold, account and only offered pages from the keyboard", async () => {
+  const sections = navigation([
+    { name: "Fleet", pages: ["/my-macs"] },
+    { name: "People & Access", pages: ["/me"] },
+  ]);
+  const data = {
+    sections,
+    handle: "grace",
+    role: "External volunteer",
+    terms: { date: "2026-12-01", sha256: "a".repeat(64) },
+  };
+  vi.stubGlobal(
+    "EventSource",
+    class extends EventTarget {
+      close() {}
+    },
+  );
+  const page = await render(
+    <Shell data={data} signIn>
+      <main>
+        <h1>Status</h1>
+      </main>
+    </Shell>,
+  );
+  const bar = page.container;
+  try {
+    expect(bar.textContent).toContain("2026-12-01");
+    expect(bar.textContent).toContain("until you accept");
+    expect(bar.querySelector('a[href="/terms"]')).toBeTruthy();
+    expect(bar.querySelector("aside button")?.textContent).toBe("Accept");
+    expect(bar.querySelector('a[href="/fleet"]')).toBeNull();
+    const check = async () => {
+      await act(async () => {
+        const result = await axe.run(bar, { rules: { "color-contrast": { enabled: false } } });
+        expect(result.violations.map((v) => v.id)).toEqual([]);
+      });
+    };
+    await check();
+    await press(bar.querySelector('button[aria-label^="Account"]'));
+    expect(bar.querySelector("dialog form")?.getAttribute("action")).toBe("/auth/sign-out");
+    await check();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
+    });
+    await type(bar.querySelector("input"), "mac");
+    expect(bar.querySelector("dialog a")?.textContent).toBe("My Macs");
+    await check();
+  } finally {
+    page.unmount();
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a section can register an offered action for its lifetime", async () => {
+  const { useCommand } = await import("@/components/shell/commands");
+  const run = vi.fn();
+  function Section() {
+    useCommand({ label: "Open table", run });
+    return <main>Table</main>;
+  }
+  const page = await render(
+    <Shell data={{ sections: [] }} signIn={false}>
+      <Section />
+    </Shell>,
+  );
+  try {
+    await press(page.container.querySelector('button[aria-label="Search"]'));
+    await type(page.container.querySelector("input"), "table");
+    await press(page.container.querySelector("dialog button[data-command]"));
+    expect(run).toHaveBeenCalledOnce();
+    expect(page.container.querySelector("dialog")).toBeNull();
+  } finally {
+    page.unmount();
+  }
+});
+
+test("Escape closes a search with text and returns focus to its trigger", async () => {
+  const page = await render(
+    <Shell data={{ sections: [] }} signIn={false}>
+      <main>Home</main>
+    </Shell>,
+  );
+  try {
+    const trigger = page.container.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!;
+    trigger.focus();
+    await press(trigger);
+    const input = page.container.querySelector("input")!;
+    expect(document.activeElement).toBe(input);
+    await type(input, "home");
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(page.container.querySelector("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  } finally {
+    page.unmount();
+  }
+});
