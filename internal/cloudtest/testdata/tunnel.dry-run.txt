@@ -10,3 +10,7 @@ the record of lab.omarchy-mac.org
   GET /zones/{zone}/dns_records?name=lab.omarchy-mac.org
   POST /zones/{zone}/dns_records {"type":"CNAME","name":"lab.omarchy-mac.org","content":"<tunnel id>.cfargotunnel.com","proxied":true,"ttl":1,"comment":"the lab's tunnel"}
   PUT /zones/{zone}/dns_records/{record} {"type":"CNAME","name":"lab.omarchy-mac.org","content":"<tunnel id>.cfargotunnel.com","proxied":true,"ttl":1,"comment":"the lab's tunnel"}
+the record of docs.omarchy-mac.org
+  GET /zones/{zone}/dns_records?name=docs.omarchy-mac.org
+  POST /zones/{zone}/dns_records {"type":"CNAME","name":"docs.omarchy-mac.org","content":"<tunnel id>.cfargotunnel.com","proxied":true,"ttl":1,"comment":"the lab's tunnel"}
+  PUT /zones/{zone}/dns_records/{record} {"type":"CNAME","name":"docs.omarchy-mac.org","content":"<tunnel id>.cfargotunnel.com","proxied":true,"ttl":1,"comment":"the lab's tunnel"}

@@ -102,12 +102,14 @@ func TestTunnelApplyMakesTheTunnelItsCredentialAndTheRecord(t *testing.T) {
 			t.Errorf("the output holds the tunnel's secret or its credential:\n%s", out)
 		}
 	}
-	if len(f.records) != 1 {
-		t.Fatalf("%d records, want the Lab address's", len(f.records))
+	if len(f.records) != 2 {
+		t.Fatalf("%d records, want the Lab and Docs addresses", len(f.records))
 	}
-	rec := f.records[0]
-	if rec["type"] != "CNAME" || rec["name"] != labHost || rec["content"] != tunnel+".cfargotunnel.com" || rec["proxied"] != true {
-		t.Errorf("the record: %v", rec)
+	for i, name := range []string{labHost, docsHost} {
+		rec := f.records[i]
+		if rec["type"] != "CNAME" || rec["name"] != name || rec["content"] != tunnel+".cfargotunnel.com" || rec["proxied"] != true {
+			t.Errorf("the record of %s: %v", name, rec)
+		}
 	}
 	f.sent()
 
@@ -132,9 +134,10 @@ func TestTunnelApplyMakesTheTunnelItsCredentialAndTheRecord(t *testing.T) {
 
 func TestTunnelRecordThatPointsElsewhereIsNamedAndPutRight(t *testing.T) {
 	f := asSpec(t)
-	f.tunnels = []map[string]any{{"id": "11111111-2222-4333-8444-555555555555", "name": tunnelName, "config_src": "local", "status": "healthy"}}
+	f.tunnels = []map[string]any{{"id": tunnelID, "name": tunnelName, "config_src": "local", "status": "healthy"}}
 	f.records = []map[string]any{{"id": "rec0", "type": "CNAME", "name": labHost, "content": "elsewhere.example.org", "proxied": false}}
 
+	f.records = append(f.records, map[string]any{"id": "rec1", "type": "CNAME", "name": docsHost, "content": tunnelID + ".cfargotunnel.com", "proxied": true})
 	out, code := f.run(tunnelScript, "--check")
 	if code != 1 || !strings.Contains(out, "drifted  the record of "+labHost) {
 		t.Errorf("exit %d\n%s", code, out)
@@ -209,5 +212,18 @@ func TestTunnelCredentialGoesOverSSH(t *testing.T) {
 	out, code = script(t, f2, env, tunnelScript, "--apply", "--credential-to", "someone@mini.example:x; rm -rf y", "--token-file", f2.tokenFile())
 	if code == 0 || len(writes(f2.sent())) != 0 {
 		t.Errorf("exit %d\n%s", code, out)
+	}
+}
+
+func TestTunnelDryRunNamesBothRecords(t *testing.T) {
+	f := asSpec(t)
+	out, code := script(t, f, nil, tunnelScript)
+	if code != 0 || len(f.sent()) != 0 {
+		t.Fatalf("dry run: exit %d or sent requests", code)
+	}
+	for _, name := range []string{labHost, docsHost} {
+		if !strings.Contains(out, `POST /zones/{zone}/dns_records {"type":"CNAME","name":"`+name+`","content":"<tunnel id>.cfargotunnel.com","proxied":true`) {
+			t.Errorf("missing record for %s", name)
+		}
 	}
 }

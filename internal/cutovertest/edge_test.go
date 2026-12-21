@@ -163,7 +163,7 @@ func TestADryRunOfAStreamOrEdgeTestSendsNothing(t *testing.T) {
 		"fd06-ten-clients":     {"six times over, lab status m1-pro", "the event stream", "lab logs JOB", "front-door-06.md"},
 		"fd07-clients-pass":    {"lab status", "Python CLI", "curl -fsSL https://lab.omarchy-mac.org/install", "curl -fsSL https://lab.omarchy-mac.org/join, with no token", "never runs", "front-door-07.md"},
 		"fd08-forged-address":  {"CF-Connecting-IP: 203.0.113.77", "edge-facts callers", "No address goes into the record", "front-door-08.md"},
-		"fd09-tunnel-restart":  {"launchctl kickstart -k system/org.omarchy-mac.lab.cloudflared", "connection lost; the command may still be running", "Exec record to hold lab's command once", "front-door-09.md"},
+		"fd09-tunnel-restart":  {"routes to labd and the web by socket name", "launchctl kickstart -k system/org.omarchy-mac.lab.cloudflared", "connection lost; the command may still be running", "Exec record to hold lab's command once", "front-door-09.md"},
 		"fd10-origin-closed":   {"edge-facts origin", "7770 7780 20241 80 443 8080", "UPnP", "--no-forwards", "front-door-10.md"},
 		"fd11-cut-job-wait":    {"lab run m1-pro --script wait-a-minute.sh --no-wait", "kill it after 3 s", "it was not canceled", "front-door-11.md"},
 		"fd12-limiter":         {"eleven times", "401 ten times, then 429", "15 minutes", "front-door-12.md"},
@@ -387,9 +387,9 @@ func TestFD09ReadsLabdsSocketsByName(t *testing.T) {
 		line        string
 	}{
 		{"a mini that is not set up for the web", "tunnel_origin=socket\ntunnel_socket=ok\nweb_socket=none",
-			"- every name of the tunnel's route file leads to labd's socket for the tunnel, which is the lab account's alone; labd has no socket for the web: the mini is not set up for it"},
+			"- all routes to labd use its socket for the tunnel, which is the lab account's alone; labd has no socket for the web: the mini is not set up for it"},
 		{"labd's socket for the web is there", "tunnel_origin=socket\ntunnel_socket=ok\nweb_socket=ok",
-			"- every name of the tunnel's route file leads to labd's socket for the tunnel, which is the lab account's alone; labd's socket for the web is the lab account's and the web's group's, and nobody else's"},
+			"- all routes to labd use its socket for the tunnel, which is the lab account's alone; labd's socket for the web is the lab account's and the web's group's, and nobody else's"},
 		{"set up for the web, and no socket for it", "tunnel_origin=socket\ntunnel_socket=ok\nweb_socket=missing",
 			`- FAIL: the tunnel's route file leads to "socket", labd's socket for the tunnel is "ok" and its socket for the web is "missing"`},
 		{"a socket for the web that others open", "tunnel_origin=socket\ntunnel_socket=ok\nweb_socket=open",
