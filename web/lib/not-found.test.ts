@@ -29,6 +29,16 @@ describe("what the proxy answers with the not-found page before any page renders
     }
   });
 
+  test("the web's own sign-in, wherever the process signs people in, fixtures or none", async () => {
+    for (const fixtures of ["", "1"]) {
+      vi.stubEnv("LAB_WEB_FIXTURES", fixtures);
+      vi.stubEnv("LAB_WEB_SIGN_IN", "on");
+      expect(await notFoundAhead("/sign-in"), fixtures).toBeUndefined();
+      vi.stubEnv("LAB_WEB_SIGN_IN", "off");
+      expect(await notFoundAhead("/sign-in"), fixtures).toBe("lab");
+    }
+  });
+
   test("decides missing records and fixture choices before the page loads", async () => {
     vi.stubEnv("LAB_WEB_FIXTURES", "1");
     vi.stubEnv("LAB_WEB_FIXTURE_VIEWER", "maintainer");

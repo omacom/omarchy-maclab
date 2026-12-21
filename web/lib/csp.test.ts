@@ -26,3 +26,11 @@ test("under next dev, Next's own tooling may also evaluate code and write styles
   ]);
   expect(dev).toHaveLength(built.length);
 });
+
+test("where the process signs people in, a form may also go on to GitHub", () => {
+  const directives = (policy: string) => policy.split("; ");
+  const built = directives(contentSecurityPolicy("bm9uY2U="));
+  const signingIn = directives(contentSecurityPolicy("bm9uY2U=", { signIn: "https://github.com" }));
+  expect(signingIn.filter((directive) => !built.includes(directive))).toEqual(["form-action 'self' https://github.com"]);
+  expect(signingIn).toHaveLength(built.length);
+});

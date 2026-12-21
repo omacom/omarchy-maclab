@@ -3,13 +3,16 @@
 // browser or, for a Mac, with the device flow (the code a Mac shows is
 // typed at /login/device):
 //
-//	go run ./tools/fake-github --files /tmp/lab/sign-in --user ada:1001 --user grace:1002
+//	go run ./tools/fake-github --files /tmp/lab/sign-in --user ada:1001 --user grace:1002:private
 //	labd --sign-in /tmp/lab/sign-in --github-url http://127.0.0.1:7791 ...
 //
 // --docs-site makes a commit of this repository on the stand-in's main whose
 // tarball holds the folder as docs/site/, for labd's docs hook and lab docs
 // sync to fetch: repeated, each commit follows the one before, and main is
 // at the last. Each commit's id is logged.
+//
+// An account given as handle:id:private keeps its e-mail address private, as
+// GitHub lets one: its profile names none.
 //
 // --files writes the two files labd's --sign-in reads for the OAuth app
 // (github-client-id, github-client-secret); the admins file beside them is
@@ -83,17 +86,23 @@ func docsCommit(g *githubtest.Server, n int, dir, parent string) (string, error)
 	return sha, nil
 }
 
-type users []githubtest.User
+type account struct {
+	githubtest.User
+	private bool
+}
+
+type users []account
 
 func (u *users) String() string { return fmt.Sprint(*u) }
 
 func (u *users) Set(v string) error {
 	login, raw, ok := strings.Cut(v, ":")
+	raw, mark, marked := strings.Cut(raw, ":")
 	id, err := strconv.ParseInt(raw, 10, 64)
-	if !ok || login == "" || err != nil || id <= 0 {
-		return fmt.Errorf("want handle:account-id, such as ada:1001")
+	if !ok || login == "" || err != nil || id <= 0 || marked && mark != "private" {
+		return fmt.Errorf("want handle:account-id, such as ada:1001, or handle:account-id:private")
 	}
-	*u = append(*u, githubtest.User{ID: id, Login: login})
+	*u = append(*u, account{githubtest.User{ID: id, Login: login}, marked})
 	return nil
 }
 
@@ -101,12 +110,12 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:7791", "the loopback address to serve on")
 	files := flag.String("files", "", "a folder to write github-client-id and github-client-secret into, for labd --sign-in")
 	var us users
-	flag.Var(&us, "user", "an account as handle:account-id; repeat for more (default ada:1001)")
+	flag.Var(&us, "user", "an account as handle:account-id, or handle:account-id:private for one whose e-mail address is private; repeat for more (default ada:1001)")
 	var sites folders
 	flag.Var(&sites, "docs-site", "a folder of docs pages, made a commit on main as docs/site/; repeat for more, each following the one before")
 	flag.Parse()
 	if len(us) == 0 {
-		us = users{{ID: 1001, Login: "ada"}}
+		us = users{{User: githubtest.User{ID: 1001, Login: "ada"}}}
 	}
 	ap, err := netip.ParseAddrPort(*listen)
 	if err != nil || !ap.Addr().IsLoopback() {
@@ -115,6 +124,9 @@ func main() {
 	g := githubtest.New("fake-client-id", "fake-client-secret")
 	for _, u := range us {
 		g.AddUser(u.ID, u.Login)
+		if u.private {
+			g.HideEmail(u.ID)
+		}
 	}
 	main := ""
 	for i, dir := range sites {

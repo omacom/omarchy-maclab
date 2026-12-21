@@ -5,9 +5,7 @@
 // address on this machine. Next's own check of server actions stays on
 // behind it, and Better Auth checks its own routes.
 
-import { labAddress } from "./docs/address";
-
-const labOrigin = new URL(labAddress).origin;
+import { labURL } from "./lab-url";
 
 const reads = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -23,7 +21,7 @@ export function originAllows(method: string, headers: Headers): boolean {
   if (reads.has(method.toUpperCase())) return true;
   const origin = headers.get("origin");
   if (origin !== null && origin !== "null") {
-    return origin === labOrigin || ownInDevelopment(origin, headers.get("host"));
+    return origin === labURL().origin || ownInDevelopment(origin, headers.get("host"));
   }
   return headers.get("sec-fetch-site") === "same-origin";
 }

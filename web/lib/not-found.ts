@@ -1,3 +1,4 @@
+import { signInOn } from "./auth/settings";
 import { readDocs } from "./docs/folder";
 import { docsAt } from "./docs/nav";
 import { missingFixturePage } from "./missing-fixture-page";
@@ -40,6 +41,9 @@ const under = (path: string, route: string) => path === route || path.startsWith
 // path, and after the Docs address's rewrite), or undefined to render it.
 export async function notFoundAhead(path: string, query = new URLSearchParams()): Promise<"lab" | "docs" | undefined> {
   if (under(path, "/docs")) return (await docsHave(path.slice("/docs".length))) ? undefined : "docs";
+  // The web's own sign-in (lib/auth) is real wherever the process signs
+  // people in, fixtures or none; only a Mac's sign-in below it is played.
+  if (path === "/sign-in") return signInOn() ? undefined : "lab";
   if (!playedRoutes.some((route) => under(path, route))) return undefined;
   if (!fixturesOn()) return "lab";
   return (await missingFixturePage(path, query)) ? "lab" : undefined;

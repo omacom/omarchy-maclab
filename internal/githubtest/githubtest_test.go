@@ -130,3 +130,32 @@ func TestSignInAsApprovesADeviceCodeAtOnce(t *testing.T) {
 		t.Fatalf("the first poll: %v", body)
 	}
 }
+
+// An account whose e-mail address is private has a profile that names none.
+func TestAPrivateEmailAddressIsNotInTheProfile(t *testing.T) {
+	g := New("id", "secret")
+	g.AddUser(1001, "ada")
+	g.AddUser(1002, "grace")
+	g.HideEmail(1002)
+	srv := httptest.NewServer(g)
+	defer srv.Close()
+	g.Issue("t-ada", 1001)
+	g.Issue("t-grace", 1002)
+	for token, want := range map[string]any{"t-ada": "ada@mail.example", "t-grace": nil} {
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/user", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var profile map[string]any
+		err = json.NewDecoder(res.Body).Decode(&profile)
+		res.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if email, ok := profile["email"]; !ok || email != want {
+			t.Errorf("%s: email %v, want %v", token, profile["email"], want)
+		}
+	}
+}
