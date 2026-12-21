@@ -55,4 +55,4 @@
 <p>It serves the pages of <code>docs/site/</code> at <code>http://127.0.0.1:3000/docs</code>. To preview another folder of pages, set <code>LAB_DOCS_DIR</code> to it.</p>
 
 <h2>Publishing</h2>
-<p>A merge into <code>main</code> that touches <code>docs/site/</code> publishes the pages at the Docs address, with no Lab release. GitHub's signed webhook tells labd of the merge; labd fetches that commit's <code>docs/site/</code> and swaps it in where the web reads it, only ever forward. An Admin starts the same by hand with <code>lab docs sync</code>.</p>
+<p>A merge into <code>main</code> that touches <code>docs/site/</code> publishes the pages at the Docs address, with no Lab release. GitHub's signed webhook tells labd of the merge; labd fetches that commit's <code>docs/site/</code> and swaps it in where the web reads it, only ever forward. The new pages are usually up within a minute. If they are not, an Admin runs <code>lab docs sync</code>: it publishes them, or says why it cannot.</p>
