@@ -296,12 +296,12 @@ function Person({ person: p, admin, send }: { person: PersonOpened; admin: boole
       </Block>
 
       <Block title="Their Macs">
-        {p.macs?.length ? (
+        {p.enrollments?.length ? (
           <ul className="grid gap-2">
-            {p.macs.map((mac) => (
-              <li key={mac} className="grid gap-1">
+            {p.enrollments.map(({ name: mac, device_id }) => (
+              <li key={device_id} className="grid gap-1">
                 <span className="font-mono text-id">{mac}</span>
-                <Ask label="End enrollment" danger send={send.bind(null, { kind: "end-enrollment", ...me, mac })} />
+                <Ask label="End enrollment" danger send={send.bind(null, { kind: "end-enrollment", ...me, mac, device_id })} />
               </li>
             ))}
           </ul>

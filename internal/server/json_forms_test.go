@@ -341,7 +341,7 @@ func TestAVolunteersOwnMacAnswersAsJSONAsItsCardDoes(t *testing.T) {
 
 	// Its last Mac gone, the Volunteer has no role, and My Macs is still
 	// theirs, as the page is: the Mac that left.
-	if got := as(linusID, "POST", "/api/my-macs/vol-air/leave", confirmBody{Confirm: true}); got != `200 {"done":true}` {
+	if got := as(linusID, "POST", "/api/my-macs/vol-air/leave", enrollmentBody{DeviceID: card(linusID).DeviceID, Confirm: true}); got != `200 {"done":true}` {
 		t.Fatalf("Leave: %s", got)
 	}
 	if role := l.who(linusID).Role().String(); role != "Signed in, no role" {

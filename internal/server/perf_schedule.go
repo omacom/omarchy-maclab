@@ -316,7 +316,7 @@ func (s *Server) claimForPerf(v *dev, spec api.JobSpec) *api.Job {
 // or its macOS run. what names it in the log.
 func (s *Server) submitScheduled(v *dev, spec api.JobSpec) (j *api.Job, what string, err error) {
 	if m := spec.MacOS; m != nil {
-		run := s.macOS().run(spec.Device)
+		run := s.macOS().run(v.snapshot().ID)
 		if run == nil || run.ID != m.Run || run.State != api.MacOSQueued {
 			return nil, "", fmt.Errorf("macOS run %s is not queued", m.Run)
 		}

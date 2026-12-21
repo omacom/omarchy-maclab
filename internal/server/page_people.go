@@ -57,14 +57,15 @@ type personRow struct {
 	You bool
 	// Twin marks a handle the lab keeps for more than one account, as it
 	// does after a rename until the account that left it signs in again.
-	Twin       bool
-	Badge      string
-	BadgeClass string
-	Macs       []string
-	Leases     []string
-	Seen       string
-	Path       string // opens the row, or shuts it when it is open
-	Open       *personOpen
+	Twin        bool
+	Badge       string
+	BadgeClass  string
+	Macs        []string
+	Enrollments []lentEnrollment
+	Leases      []string
+	Seen        string
+	Path        string // opens the row, or shuts it when it is open
+	Open        *personOpen
 
 	// SignedIn is how many Macs are signed in as the person, and Counted
 	// whether their runs are Verified runs: the person is on the M team.
@@ -207,12 +208,15 @@ func (s *Server) peopleOf(me *Person, kind, open string) (peopleData, error) {
 			continue
 		}
 		row := personRow{knownPerson: k, You: k.AccountID == me.AccountID, Twin: called[strings.ToLower(k.Handle)] > 1, Badge: web.Badge(k.Role()), BadgeClass: web.BadgeClass(k.Role()),
-			Macs: s.macsLentBy(k.AccountID), Leases: s.leasesOf(k.Person), SignedIn: signedIn[k.AccountID], Counted: k.OnMTeam(), Seen: "not signed in yet"}
+			Enrollments: s.enrollmentsOf(k.AccountID), Leases: s.leasesOf(k.Person), SignedIn: signedIn[k.AccountID], Counted: k.OnMTeam(), Seen: "not signed in yet"}
 		if k.Blocked {
 			row.Badge, row.BadgeClass = "Blocked", "kind-blocked"
 		}
 		if !k.LastSeen.IsZero() {
 			row.Seen = utcMinute(k.LastSeen)
+		}
+		for _, m := range row.Enrollments {
+			row.Macs = append(row.Macs, m.Name)
 		}
 		row.LeaveNoMac = k.MayLend() && !k.OnMTeam() && len(row.Macs) == 0
 		to := url.Values{}

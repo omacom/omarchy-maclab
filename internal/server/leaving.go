@@ -233,7 +233,7 @@ func (s *Server) afterRetiring(d *api.Device, l leaving) {
 	// Caller holds lockName(d.Name), so no replacement Mac with d.Name can
 	// enroll until all name-keyed state (macOS runner, screenshots, serial log,
 	// baselines) from the retiring Mac has been removed.
-	if _, err := s.macOS().revoke(d.Name); err != nil {
+	if _, err := s.macOS().revoke(d.Name, d.ID); err != nil {
 		s.log.Printf("retire %s: its macOS runner: %v", d.Name, err)
 	}
 	s.cancelDroppedMacOSRuns()

@@ -59,7 +59,7 @@ export function MyMacsView({ data, actions }: { data: MyMacsData; actions: MyMac
       {mine.terms ? <TermsChanged terms={mine.terms} accept={actions.acceptTerms} /> : null}
       <LendAnother mine={mine} />
       {mine.cards?.length ? (
-        mine.cards.map((card) => <MacCard key={card.name} card={card} compare={hands[card.name] ?? ""} actions={actions} />)
+        mine.cards.map((card) => <MacCard key={card.device_id} card={card} compare={hands[card.name] ?? ""} actions={actions} />)
       ) : (
         <p className="text-ui text-muted-foreground">You lend no Mac.</p>
       )}

@@ -563,7 +563,7 @@ func TestLeavingFromMyMacsRetiresTheRecordAtOnce(t *testing.T) {
 	if l.s.dev("shelf-mac") == nil || len(l.retiredNow(ravi)) != 0 {
 		t.Fatal("one press of Leave ended the enrollment")
 	}
-	if w := grace.post("/my-macs/shelf-mac/leave", "sure", "yes"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/my-macs" {
+	if w := grace.post("/my-macs/shelf-mac/leave", "device_id", v.snapshot().ID, "sure", "yes"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/my-macs" {
 		t.Fatalf("Leave, pressed twice: %d to %q", w.Code, w.Header().Get("Location"))
 	}
 
@@ -696,7 +696,7 @@ func TestAMaintainerAndABlockEndEnrollmentsTheSameWay(t *testing.T) {
 	if w := ravi.post(end); w.Code != http.StatusOK || l.s.dev("shelf-four") == nil {
 		t.Fatalf("End enrollment, pressed once: %d", w.Code)
 	}
-	ravi.did(end, "sure", "yes")
+	ravi.did(end, "device_id", four.snapshot().ID, "sure", "yes")
 	if l.s.dev("shelf-four") != nil {
 		t.Fatal("End enrollment on People left the Mac in the fleet")
 	}
@@ -836,7 +836,7 @@ func TestLeavingEndsAJobThatWaitedForAWindow(t *testing.T) {
 	l.checkin(secret, api.Checkin{AccessLevel: api.AccessQualification})
 	jobSaid(t, l.s, first, "no Availability window")
 
-	if w := grace.post("/my-macs/shelf-mac/leave", "sure", "yes"); w.Code != http.StatusSeeOther {
+	if w := grace.post("/my-macs/shelf-mac/leave", "device_id", v.snapshot().ID, "sure", "yes"); w.Code != http.StatusSeeOther {
 		t.Fatalf("Leave: %d %s", w.Code, w.Body)
 	}
 	waiting := func() bool {
@@ -870,7 +870,7 @@ func TestALeavingThatCannotBeWrittenChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if w := grace.post("/my-macs/shelf-mac/leave", "sure", "yes"); w.Code != http.StatusInternalServerError {
+	if w := grace.post("/my-macs/shelf-mac/leave", "device_id", v.snapshot().ID, "sure", "yes"); w.Code != http.StatusInternalServerError {
 		t.Fatalf("a leaving that could not be written answers %d", w.Code)
 	}
 	if l.s.dev("shelf-mac") != v {
@@ -893,7 +893,7 @@ func TestALeavingThatCannotBeWrittenChangesNothing(t *testing.T) {
 	if _, err := l.s.store.db.Exec(`DROP TRIGGER full_disk`); err != nil {
 		t.Fatal(err)
 	}
-	if w := grace.post("/my-macs/shelf-mac/leave", "sure", "yes"); w.Code != http.StatusSeeOther {
+	if w := grace.post("/my-macs/shelf-mac/leave", "device_id", v.snapshot().ID, "sure", "yes"); w.Code != http.StatusSeeOther {
 		t.Fatalf("leaving again: %d", w.Code)
 	}
 	if l.s.dev("shelf-mac") != nil {

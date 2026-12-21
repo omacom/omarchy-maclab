@@ -73,6 +73,7 @@ func (s *Server) changedTermsFor(p Person) *changedTerms {
 }
 
 type macCard struct {
+	DeviceID      string `json:"device_id"`
 	Name          string `json:"name"`
 	Page          string `json:"-"`
 	Configuration string `json:"configuration"`
@@ -281,7 +282,7 @@ func (s *Server) macCard(v *dev, p Person) macCard {
 	// The Mac as its Volunteer sees it: with what is their own.
 	d := s.view(v)
 	row := s.macRow(v, d, p, s.may(actorFor(p), v, toRelease) == nil)
-	c := macCard{Name: d.Name, Page: "/macs/" + url.PathEscape(d.Name), Configuration: row.Configuration, State: row.State, Reason: d.StateReason,
+	c := macCard{DeviceID: d.ID, Name: d.Name, Page: "/macs/" + url.PathEscape(d.Name), Configuration: row.Configuration, State: row.State, Reason: d.StateReason,
 		Limited: d.Limited, Publishing: d.Publish, Performance: d.Performance, Eligible: d.SnapshotEligible, Topic: s.macTopicURL(d.Enrollment), TopicRefused: d.NoticeTopicRefused, JobNotices: d.JobNotices,
 		Holder: row.Holder, HolderKind: row.HolderKind, HolderClass: row.HolderClass, Until: row.Until,
 		Agent: d.Facts.AgentVersion, LabAgent: d.LabAgent, UpdateLine: agentUpdateLine(d), AgentChange: agentChangeWords(d.Facts.AgentOutcome), Commands: onlyAtTheMac, LeaveSentence: leaveSentence(d.Name),
