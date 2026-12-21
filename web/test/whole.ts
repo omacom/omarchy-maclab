@@ -297,6 +297,7 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     await focused(prove);
     expect(writes).toEqual(["/api/perf/rerun"]);
     expect(labd.proofs()).toBe(0);
+    await labd.beforeReset();
     const answer = page.waitForResponse(r => r.request().method() === "POST" && r.url() === page.url());
     await prove.press("Enter");
     await expect.poll(labd.proofs).toBe(1);

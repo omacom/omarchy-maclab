@@ -1,9 +1,15 @@
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { callLabd, webItself } from "@/lib/labd/client";
+import { forgetKey } from "@/lib/labd/pass";
 import { admin, startLabd } from "./labd";
 import { seed as seedFleet } from "./fleet-seed";
 import { seedPerformance, maintainer, volunteer } from "./perf-browser";
 import { proved, records, rerunQueued } from "./recorded";
+
+afterEach(() => {
+  forgetKey();
+  vi.unstubAllEnvs();
+});
 
 test("Performance queues and the simulated Mac stages a job after Proving reset, idle clean-up and sign-in", async () => {
   const labd = await startLabd((dir, ready) => {
@@ -28,6 +34,7 @@ test("Performance queues and the simulated Mac stages a job after Proving reset,
     expect(await callLabd(owner, "GET /api/macs/{name}", { params })).toMatchObject({
       ok: true, data: { Mac: { acts: { prove: "" } } },
     });
+    await labd.beforeReset();
     const prove = callLabd(owner, "POST /api/devices/{name}/reset", { params, query: { prove: "middle" } });
     await expect.poll(labd.proofs).toBe(1);
     expect((await labd.afterReset(prove)).ok).toBe(true);
@@ -47,7 +54,40 @@ test("Performance queues and the simulated Mac stages a job after Proving reset,
     if (!job.ok) throw Error("labd refused the simulated Mac's job");
     await records(labd)("the simulated Mac started staging", "SELECT state='staging' FROM jobs WHERE id=?", job.data.id);
   } finally {
-    vi.unstubAllEnvs();
     await labd.stop();
   }
 }, 120_000);
+
+test("Proving reset leaves study-pro unplaced if it keeps its boot or another Mac restarts too", async () => {
+  const labd = await startLabd(seedFleet, "m1-pro", true, false, "1s");
+  try {
+    vi.stubEnv("LAB_WEB_LABD_SOCKET", labd.socket);
+    vi.stubEnv("LAB_WEB_PASS_KEY", labd.keyFile);
+    vi.stubEnv("LAB_WEB_SIGN_IN", "on");
+    expect((await callLabd(webItself, "POST /api/web/sign-in", { body: admin })).ok).toBe(true);
+    const owner = { signedIn: true as const, account: admin.account, session: "test", sessionBegan: new Date() };
+    const reset = () => callLabd(owner, "POST /api/devices/{name}/reset", {
+      params: { name: "study-pro" }, query: { prove: "middle" },
+    });
+    for (const [fault, reason] of [
+      ["same boot", "study-pro did not return on a new boot"],
+      ["peer restarted", "m1-pro restarted too"],
+    ] as const) {
+      const count = labd.proofs();
+      await labd.beforeReset(fault);
+      const answer = reset();
+      await expect.poll(labd.proofs).toBe(count + 1);
+      expect(await labd.afterReset(answer)).toMatchObject({
+        ok: false, refusal: { status: 409, sentence: expect.stringContaining(reason) },
+      });
+      await records(labd)("study-pro stayed unplaced", "NOT EXISTS(SELECT 1 FROM sightings WHERE mac='study-pro')");
+    }
+    await labd.beforeReset();
+    const answer = reset();
+    await expect.poll(labd.proofs).toBe(3);
+    expect((await labd.afterReset(answer)).ok).toBe(true);
+    await records(labd)("Proving reset", proved);
+  } finally {
+    await labd.stop();
+  }
+}, 30_000);
