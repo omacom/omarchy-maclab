@@ -68,7 +68,7 @@ export async function resultsInBrowser(
       await signIn(page, who);
       await page.locator("header").getByText(`@${who.handle}`, { exact: false }).first().waitFor();
       const roles = ["Signed in, no role", "External volunteer", "M team member", "Maintainer", "Admin"];
-      expect(await page.locator("header").innerText()).toContain(roles[[...resultReaders, admin].indexOf(who)]);
+      expect(await page.locator("header").getByRole("button", { name: /^Account for @/ }).getAttribute("aria-label")).toContain(roles[[...resultReaders, admin].indexOf(who)]);
     }
     const manages = who === maintainer || who === admin;
     const visit = async (path: string, status = 200) => {
