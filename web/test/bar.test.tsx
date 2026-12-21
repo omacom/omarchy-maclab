@@ -4,7 +4,7 @@ import { act } from "react";
 import { expect, test, vi } from "vitest";
 import { Shell } from "@/components/shell/bar";
 import { navigation } from "@/lib/shell/navigation";
-import { markup, render, press, type } from "./dom";
+import { render, press, type } from "./dom";
 
 const router = { refresh: vi.fn() };
 vi.mock("next/navigation", () => ({
@@ -212,30 +212,6 @@ test("search reaches offered controls without submitting a form or exposing a re
     await press(choices[0]);
     expect(document.activeElement).toBe(page.container.querySelector("main form button"));
     expect(submit).not.toHaveBeenCalled();
-  } finally {
-    page.unmount();
-  }
-});
-
-test("row shortcuts are ready only once the first links can move focus", async () => {
-  const { KeyRows } = await import("@/components/key-rows");
-  const rows = (
-    <KeyRows>
-      <table><tbody>
-        <tr><td><a href="/fleet?mac=m1-pro">m1-pro</a></td></tr>
-        <tr><td><a href="/fleet?mac=vol-air">vol-air</a></td></tr>
-      </tbody></table>
-    </KeyRows>
-  );
-  expect(markup(rows)).not.toContain("data-keys-ready");
-  const page = await render(rows);
-  try {
-    const [first, second] = page.container.querySelectorAll<HTMLAnchorElement>("[data-keys-ready] a");
-    first.focus();
-    first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-    expect(document.activeElement).toBe(second);
-    second.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
-    expect(document.activeElement).toBe(first);
   } finally {
     page.unmount();
   }

@@ -25,6 +25,7 @@ import { prepareResults, report, resultAccount, resultReaders, resultWrites, see
 import { maintainer, noRole, seedPerformance, team, volunteer } from "./perf-browser";
 import { seed } from "./fleet-seed";
 import { fits, phone } from "./phone";
+import { searchShortcut } from "./ready";
 import { finishLending, seedWrites, lendingDecisions, oneVisible, personalWrites } from "./whole";
 import { closed, held, records, publishedJob, requestState } from "./recorded";
 import { accessible, answerFor, pages, walk } from "./walk";
@@ -1008,7 +1009,7 @@ export function signingIn(
         await check();
         await page.keyboard.press("Escape");
         expect(await profile.evaluate((el) => el === document.activeElement)).toBe(true);
-        await page.keyboard.press("Meta+k");
+        await searchShortcut(page, "Meta+k", page.locator("dialog[open]"));
         await page.getByRole("searchbox").fill("People");
         await page.getByRole("dialog").getByRole("link", { name: "People", exact: true }).waitFor();
         await check();

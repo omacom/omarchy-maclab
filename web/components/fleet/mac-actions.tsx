@@ -194,7 +194,7 @@ export function MacActions({ row, acts, resetSentence }: { row: MacRow; acts: Ma
       >
         <div className="flex flex-wrap items-end gap-3">
           <Labelled label="Cable">
-            <select ref={el => { if (el) el.dataset.ready = ""; }} value={port} onChange={(e) => setPort(e.currentTarget.value)} className={field}>
+            <select value={port} onChange={(e) => setPort(e.currentTarget.value)} className={field}>
               <option value="left">Left</option>
               <option value="middle">Middle</option>
               <option value="right">Right</option>

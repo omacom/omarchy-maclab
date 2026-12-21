@@ -1,3 +1,4 @@
+import { hydrated, searchShortcut } from "./ready";
 import { closed, free, held, proved, publishedJob, records, requestState, rerunQueued } from "./recorded";
 import { fits } from "./phone";
 import type { Locator, Page } from "playwright-core";
@@ -28,14 +29,14 @@ export async function checkPalette(page: Page, viewer: number, checked: Set<stri
       !el.matches(":disabled") && !el.closest("[inert],[aria-disabled=true],[aria-hidden=true],[hidden]"))
       .map(el => (el.ariaLabel || el.textContent || "").trim().replace(/\s+/g, " "));
   });
-  await page.keyboard.press("Meta+k");
   if (new URL(page.url()).pathname.startsWith("/docs")) {
     // Docs has its own search, with no account or lab records.
-    await page.locator('header input[type="search"]:focus').waitFor({ timeout: 3000 });
+    await searchShortcut(page, "Meta+k", page.locator('header input[type="search"]:focus'));
     expect(await page.locator("dialog a").count(), where).toBe(0);
     await page.keyboard.press("Escape");
     return;
   }
+  await searchShortcut(page, "Meta+k", page.locator("dialog[open]"));
   const palette = await page.waitForFunction(() => {
     const dialog = document.querySelector("dialog[open]");
     if (!dialog?.querySelector("input[type=search]") || dialog.textContent?.includes("Looking up records…")) return;
@@ -114,8 +115,7 @@ export async function followAndReset(page: Page, at: Address, labd: Labd) {
   await focused(reset);
   await page.keyboard.press("Escape");
   await focused(menu);
-  await page.locator("html[data-search-ready]").waitFor({ state: "attached" });
-  await page.keyboard.press("Meta+k");
+  await searchShortcut(page, "Meta+k", page.locator("dialog[open]"));
   await page.getByRole("searchbox").fill("Hard reset m1-pro");
   await page.keyboard.press("Enter");
   await focused(confirm.getByRole("button", { name: "Hard reset m1-pro" }));
@@ -233,7 +233,8 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
   if (viewer === 2) {
     await page.goto(at("/performance?set=bench-1"));
     const first = button("Rerun Performance on bench-pro");
-    await first.and(page.locator("form[data-ready] button")).press("Enter");
+    await hydrated(first);
+    await first.press("Enter");
     const rerun = page.getByRole("button", { name: /^Run Performance again on bench-pro for Release 9\.9/ });
     await focused(rerun);
     expect(writes).toEqual([]);
@@ -288,7 +289,9 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     await administer(page, at, labd);
     await followAndReset(page, at, labd);
     await page.goto(at("/macs/study-pro"));
-    await page.getByRole("combobox", { name: "Cable", exact: true }).and(page.locator("[data-ready]")).selectOption("middle");
+    const cable = page.getByRole("combobox", { name: "Cable", exact: true });
+    await hydrated(cable);
+    await cable.selectOption("middle");
     await button("Proving reset for study-pro").press("Enter");
     const prove = button("Send the Proving reset");
     await focused(prove);

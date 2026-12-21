@@ -1,8 +1,9 @@
-import type { Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import { expect } from "vitest";
 import { ask, type Labd } from "./labd";
 import { fits, phone } from "./phone";
 import { hidden, journal, report } from "./results/browser";
+import { hydrated } from "./ready";
 import { checkPalette } from "./whole";
 
 // Columns are signed out, no role, Volunteer, M team, Maintainer, Admin.
@@ -89,8 +90,12 @@ export async function walk(page: Page, at: (path: string) => string, viewer: num
     if (viewer === 1 || answer !== answerFor(access, 1) || different?.includes(viewer)) await fits(page, where);
     if (path === "/results/compares/c-private") expect(await page.locator('[data-step="Publish"]').count()).toBe(Number(manages));
     if (answer !== "shown") return;
-    await page.locator("html[data-search-ready]").waitFor({ state: "attached", timeout: 5000 });
-    await keyboardTables(page, where, path.split("?")[0]);
+    const route = path.split("?")[0];
+    // My Macs can redirect to /fleet?show=mine, which has cards instead.
+    const rows = route === "/fleet" || route === "/jobs";
+    if (rows) await hydrated(main.locator("table tbody tr").first());
+    if (route === "/results") await hydrated(main.locator("table [data-cell]").first());
+    await keyboardTables(main, where, rows);
     await checkPalette(page, viewer, checked, where);
     if (["/fleet","/macs/vol-air","/macs/m1-pro","/jobs","/jobs/j-test"].includes(path))
       await main.getByText(path === "/macs/m1-pro" ? "m1-pro" : "vol-air").filter({ visible: true }).first().waitFor({ timeout: 5000 });
@@ -126,17 +131,8 @@ export async function walk(page: Page, at: (path: string) => string, viewer: num
 // Keep the traversal in the page. Ordinary links and controls must accept
 // focus and be in the tab order. Only the matrix uses one tab stop for many
 // cells, so reach every other cell through its existing keyboard handler.
-async function keyboardTables(page: Page, where: string, path: string) {
-  // The server sends focusable links before their keyboard handlers mount.
-  // Wait for the handler, then focus, press and inspect in one browser task.
-  const faults = await page.waitForFunction(path => {
-    const mains = document.querySelectorAll('main:not([aria-busy="true"]):not(:has([aria-busy="true"]))');
-    const main = [...mains].find(el => el.querySelector("h1")?.checkVisibility({ visibilityProperty: true }));
-    if (!main) return false;
-    // My Macs can redirect to /fleet?show=mine, which has cards instead.
-    const rows = path === "/fleet" || path === "/jobs";
-    if (rows && !main.querySelector("[data-keys-ready] table tbody tr")) return false;
-    if (path === "/results" && !main.querySelector("table[data-keys-ready] [data-cell]")) return false;
+async function keyboardTables(main: Locator, where: string, rows: boolean) {
+  const faults = await main.evaluate((main, rows) => {
     const problems: string[] = [];
     const key = (name: string) => document.activeElement?.dispatchEvent(
       new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
@@ -175,7 +171,6 @@ async function keyboardTables(page: Page, where: string, path: string) {
     }
     (document.activeElement as HTMLElement)?.blur();
     return problems;
-  }, path, { timeout: 5000 });
-  expect.soft(await faults.jsonValue(), where).toEqual([]);
-  await faults.dispose();
+  }, rows);
+  expect.soft(faults, where).toEqual([]);
 }
