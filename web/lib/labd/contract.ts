@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "5a1686fb1da8978f007a6069f169539c20232cd3c7dde5c9539b48293ffccd87";
+export const contractSHA256 = "e33d5114fa702163555094caa4bf62eeb2479b42d096b0fdd5dd59afcdb53ded";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -15,6 +15,13 @@ export type Schemas = {
     at: string;
     why?: string;
   };
+  ArrivedView: {
+    Job: string;
+    JobHref: string;
+    Asked: string;
+    Mac: string;
+    Queued: string;
+  };
   AuditEntry: {
     time: string;
     maintainer?: string;
@@ -24,6 +31,12 @@ export type Schemas = {
     action: string;
     refused?: string;
     end?: number;
+  };
+  AuroraChipView: {
+    Key: string;
+    Name: string;
+    Line: string;
+    Rows: Schemas["AuroraRowView"][] | null;
   };
   AuroraExport: {
     catalogue_version: number;
@@ -94,6 +107,32 @@ export type Schemas = {
     };
     untested_chips: string[];
     [member: string]: unknown;
+  };
+  AuroraPage: {
+    Empty: boolean;
+    Chips: Schemas["AuroraChipView"][] | null;
+    Untested: string;
+    Package: string;
+    SourceURL: string;
+    SourceTitle: string;
+    Note: string;
+    Version: number;
+  };
+  AuroraRowView: {
+    Chip: string;
+    Feature: string;
+    State: string;
+    FeatureHref: string;
+    FeatureName: string;
+    Layer: string;
+    Title: string;
+    Badge: Schemas["BadgeView"];
+    Tested: boolean;
+    Machines: string;
+    Aurora: Schemas["ExpectedView"];
+    Asahi: Schemas["ExpectedView"];
+    Runs: Schemas["RunLinksView"];
+    Versions: string;
   };
   AvailabilityBody: {
     mode: string;
@@ -504,6 +543,11 @@ export type Schemas = {
     Href: string;
     When: string;
   };
+  ConfigDifference: {
+    Option: string;
+    Asahi: string;
+    Kernel: string;
+  };
   Configuration: {
     board?: string;
     cpu?: number;
@@ -687,6 +731,10 @@ export type Schemas = {
   EnrollmentBody: {
     device_id?: string;
     confirm?: boolean;
+  };
+  EveryReport: {
+    Count: string;
+    Rows: Schemas["MaintainerRow"][] | null;
   };
   ExecEvent: {
     time: string;
@@ -923,6 +971,26 @@ export type Schemas = {
     evidence?: string[];
     frozen_copy?: string;
   };
+  InventoryEntry: {
+    Compatible: string;
+    Nodes: string;
+    Outcome: string;
+    OutcomeWords: string;
+    Feature: string;
+    Layer: string;
+  };
+  InventoryView: {
+    HasNodes: boolean;
+    Nodes: number;
+    Bound: number;
+    None: number;
+    Containers: number;
+    Disabled: number;
+    Unclaimed: number;
+    Unknown: Schemas["InventoryEntry"][] | null;
+    Known: Schemas["InventoryEntry"][] | null;
+    Config: Schemas["KernelConfigView"] | null;
+  };
   IssueView: {
     Repo: string;
     URL: string;
@@ -994,6 +1062,12 @@ export type Schemas = {
     macos?: Schemas["MacOSJobSpec"];
     compare?: Schemas["CompareSpec"];
     performance?: Schemas["PerformanceSpec"];
+  };
+  KernelConfigView: {
+    Options: string;
+    Reference: string;
+    Listed: string;
+    Differences: Schemas["ConfigDifference"][] | null;
   };
   KernelEvent: {
     time: string;
@@ -1395,6 +1469,22 @@ export type Schemas = {
     made: boolean;
     wide: boolean;
     macs: Schemas["MacRow"][] | null;
+  };
+  MaintainerRow: {
+    PublicID: string;
+    Uploaded: string;
+    Href: string;
+    Model: string;
+    Label: string;
+    Kernel: string;
+    BuildID: string;
+    Build: Schemas["BuildView"] | null;
+    Counts: Schemas["Counts"];
+    Verified: boolean;
+    Mac: Schemas["MacHandle"] | null;
+    Short: string;
+    Hidden: boolean;
+    Arrived: Schemas["ArrivedView"];
   };
   MarkBody: {
     handle: string;
@@ -2131,6 +2221,10 @@ export type Schemas = {
     Runs: Schemas["RunLinksView"];
     Issue: Schemas["IssueView"] | null;
   };
+  RegressionView: {
+    Href: string;
+    Title: string;
+  };
   Release: {
     name: string;
     frozen_by: string;
@@ -2248,6 +2342,23 @@ export type Schemas = {
     mac: string;
     queued: string;
   };
+  ReportCheck: {
+    ID: string;
+    StatusClass: string;
+    StatusLabel: string;
+    Classified: boolean;
+    Unconfirmed: boolean;
+    Outcome: string;
+    OutcomeWords: string;
+    State: string;
+    Feature: string;
+    FeatureHref: string;
+    Layer: string;
+    Regression: Schemas["RegressionView"] | null;
+    Issue: Schemas["IssueView"] | null;
+    Score: Schemas["ScoreView"] | null;
+    Evidence: string;
+  };
   ReportDeleted: {
     by: string;
     account_id?: number;
@@ -2263,6 +2374,46 @@ export type Schemas = {
     mac_handle: Schemas["MacHandle"] | null;
     hidden: boolean;
     arrived: Schemas["ReportArrived"] | null;
+  };
+  ReportPackage: {
+    Name: string;
+    Version: string;
+  };
+  ReportPage: {
+    Title: string;
+    PublicID: string;
+    Model: string;
+    Verified: boolean;
+    Chip: string;
+    SoC: string;
+    Board: string;
+    Storage: string;
+    Kernel: string;
+    Stack: string;
+    CandidateSet: string;
+    CandidateHref: string;
+    Build: Schemas["BuildView"] | null;
+    Image: string;
+    Distro: string;
+    BootLoader: string;
+    Encryption: string;
+    ToolName: string;
+    ToolVersion: string;
+    CatalogueVersion: string;
+    Uploaded: string;
+    Counts: Schemas["Counts"];
+    Unattended: boolean;
+    ByLab: boolean;
+    Packages: Schemas["ReportPackage"][] | null;
+    Sections: Schemas["ReportSection"][] | null;
+    Inventory: Schemas["InventoryView"] | null;
+    ModelHref: string;
+    Mac: Schemas["MacHandle"] | null;
+    Hidden: boolean;
+  };
+  ReportSection: {
+    Name: string;
+    Checks: Schemas["ReportCheck"][] | null;
   };
   ReportShown: {
     build?: {
@@ -2339,6 +2490,13 @@ export type Schemas = {
     })[];
     [member: string]: unknown;
   };
+  ReportsPage: {
+    Bar: Schemas["FilterBarView"];
+    Count: string;
+    Any: boolean;
+    Reports: Schemas["RunView"][] | null;
+    Every: Schemas["EveryReport"] | null;
+  };
   RunLink: {
     Name: string;
     Href: string;
@@ -2386,6 +2544,13 @@ export type Schemas = {
     Runs: string;
     Verified: boolean;
     Tools: string;
+  };
+  ScoreView: {
+    Value: string;
+    Unit: string;
+    Tool: string;
+    Suite: string;
+    Compare: string;
   };
   ScreenFile: {
     name: string;
@@ -2590,6 +2755,13 @@ export type Routes = {
     body: undefined;
     answer: string;
   };
+  /** Aurora support with the Verified runs behind each result. */
+  "GET /api/aurora": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["AuroraPage"];
+  };
   /** The boot form as it shows the viewer: the Macs they may boot a kernel on, and what it offers them. */
   "GET /api/boot": {
     params: Record<string, never>;
@@ -2662,7 +2834,7 @@ export type Routes = {
     body: undefined;
     answer: Schemas["ComparesPage"];
   };
-  /** A published Compare, as its public page shows it; one not published is not found. */
+  /** A Compare with its results. Only Maintainers see an unpublished Compare and may publish it. */
   "GET /api/compares/{id}": {
     params: {
       id: string;
@@ -3013,6 +3185,37 @@ export type Routes = {
     query: Record<string, never>;
     body: undefined;
     answer: Schemas["ReportShown"];
+  };
+  /** The filtered runs and, for Maintainers, every report. */
+  "GET /api/results/reports": {
+    params: Record<string, never>;
+    query: {
+      build?: string;
+      set?: string;
+      release?: string;
+      kernel?: string;
+      stack?: string;
+      model?: string;
+      gen?: string;
+      chip?: string;
+      soc?: string;
+      runs?: string;
+      tool?: string;
+      from?: string;
+      to?: string;
+      confirmed?: string;
+    };
+    body: undefined;
+    answer: Schemas["ReportsPage"];
+  };
+  /** A report with catalogue words and evidence. Only Maintainers see a Hidden report. */
+  "GET /api/results/reports/{id}": {
+    params: {
+      id: string;
+    };
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["ReportPage"];
   };
   /** The package sets. */
   "GET /api/sets": {
@@ -3679,6 +3882,7 @@ export const routes: {
 } = {
   "DELETE /api/devices/{name}/lease": { credential: "either", media: "text", relay: false, tells: [] },
   "DELETE /api/web/cuts/{id}": { credential: "the web's own pass", media: "text", relay: false, tells: [] },
+  "GET /api/aurora": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/boot": { credential: "Web pass", media: "json", relay: true, tells: [] },
   "GET /api/builds": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/builds/{id}": { credential: "either", media: "json", relay: true, tells: [] },
@@ -3724,6 +3928,8 @@ export const routes: {
   "GET /api/releases": { credential: "Web pass", media: "json", relay: true, tells: [] },
   "GET /api/reports": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/reports/{id}": { credential: "none", media: "json", relay: false, tells: [] },
+  "GET /api/results/reports": { credential: "none", media: "json", relay: true, tells: [] },
+  "GET /api/results/reports/{id}": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/sets": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/sets/{name}": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/sign-in/mac/{id}": { credential: "Web pass", media: "json", relay: false, tells: [] },

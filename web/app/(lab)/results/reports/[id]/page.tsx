@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Badge, LabLink, MacHandleView, PageHead, ResultCounts, RunBadge, Scroll, Section, table, td, th } from "@/components/results/bits";
-import { reportView } from "@/lib/results/report";
+import { Badge, BuildSummary, IssueLink, LabLink, MacHandleView, PageHead, ResultCounts, RunBadge, Scroll, Section, table, td, th } from "@/components/results/bits";
 import { stateWords } from "@/lib/results/states";
 import { cn } from "@/lib/utils";
 import { load } from "./data";
@@ -23,9 +22,8 @@ const statusTone: Record<string, string> = {
 // shown to nobody: labd's answer does not carry it.
 export default async function ReportPage({ params, searchParams }: PageProps<"/results/reports/[id]">) {
   const { id } = await params;
-  const shown = await load(id, await searchParams);
-  if (!shown) notFound();
-  const r = reportView(shown);
+  const r = await load(id, await searchParams);
+  if (!r) notFound();
   return (
     <>
       <PageHead title={r.model}>
@@ -48,6 +46,10 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
               <dd className="m-0">{m.href ? <LabLink href={m.href}>{m.value}</LabLink> : m.value}</dd>
             </div>
           ))}
+          {r.build ? <>
+            <dt className="text-caption text-ink-secondary">build</dt>
+            <dd className="m-0"><BuildSummary build={r.build} /></dd>
+          </> : null}
           <dt className="text-caption text-ink-secondary">Mac handle</dt>
           <dd className="m-0" id="mac-handle">
             <MacHandleView mac={r.mac} />
@@ -102,22 +104,24 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
                       <>
                         {c.outcome.unconfirmed ? (
                           <span title="Answered by pressing Enter (the default), not a typed y: not counted in the matrix">
-                            <Badge state="">{stateWords[c.outcome.state] ?? c.outcome.key} (unconfirmed)</Badge>
+                            <Badge state="">{c.outcome.words ?? stateWords[c.outcome.state] ?? c.outcome.key} (unconfirmed)</Badge>
                           </span>
                         ) : (
-                          <Badge state={c.outcome.state}>{stateWords[c.outcome.state] ?? c.outcome.key}</Badge>
+                          <Badge state={c.outcome.state}>{c.outcome.words ?? stateWords[c.outcome.state] ?? c.outcome.key}</Badge>
                         )}
                         {c.outcome.feature ? (
                           <span className="text-caption text-ink-secondary">
-                            <LabLink href={`/features/${c.outcome.feature}`}>{c.outcome.feature}</LabLink>, {c.outcome.layer} layer
+                            <LabLink href={c.outcome.href || `/features/${c.outcome.feature}`}>{c.outcome.feature}</LabLink>, {c.outcome.layer} layer
                           </span>
                         ) : null}
                       </>
                     ) : null}
+                    {c.regression ? <LabLink href={c.regression.Href} title={c.regression.Title}>regression</LabLink> : null}
+                    <IssueLink issue={c.issue ?? null} />
                     {c.score ? (
                       <span className="text-caption">
                         score <strong className="font-mono font-medium">{c.score.value}</strong> {c.score.unit} ({c.score.tool}, suite{" "}
-                        {c.score.suite}) · <LabLink href={`/models/${r.board}#benchmarks`}>compare</LabLink>
+                        {c.score.suite}) · <LabLink href={c.score.compare || `/models/${r.board}#benchmarks`}>compare</LabLink>
                       </span>
                     ) : null}
                   </span>

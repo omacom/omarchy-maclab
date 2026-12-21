@@ -19,46 +19,48 @@ export function FilterBar({ bar, keep = {} }: { bar: FilterBarView; keep?: Recor
     "h-8 rounded-md border border-input bg-surface-inset px-2 text-ui text-foreground hover:border-rule-essential";
   return (
     <div className="grid gap-3">
-      <Form action={webHref(bar.Action)} role="search" aria-label="Filter the runs" className="flex flex-wrap items-end gap-3">
-        {(bar.Hidden ?? []).map((field) => (
-          <input key={field.Name} type="hidden" name={field.Name} value={field.Value} />
-        ))}
-        {Object.entries(keep).map(([name, value]) => (
-          <input key={name} type="hidden" name={name} value={value} />
-        ))}
-        {(bar.Selects ?? []).map((select) => (
-          <label key={select.Key} className="grid gap-1 text-caption text-ink-secondary">
-            {select.Label}
-            <select
-              name={select.Key}
-              defaultValue={(select.Options ?? []).find((o) => o.Selected)?.Value ?? ""}
-              className={control}
-            >
-              <option value="">any</option>
-              {(select.Options ?? []).map((option) => (
-                <option key={option.Value} value={option.Value}>
-                  {option.Words}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
-        {(bar.Dates ?? []).map((date) => (
-          <label key={date.Name} className="grid gap-1 text-caption text-ink-secondary">
-            uploaded {date.Name}
-            <input type="date" name={date.Name} defaultValue={date.Value} className={control} />
-          </label>
-        ))}
-        {bar.HasCheck ? (
-          <label className="flex h-8 items-center gap-2 text-caption text-ink-secondary">
-            <input type="checkbox" name="confirmed" value="1" defaultChecked={bar.Confirmed} className="accent-brand" />
-            confirmed only
-          </label>
-        ) : null}
-        <Button type="submit" variant="outline">
-          Filter
-        </Button>
-      </Form>
+      {bar.Selects?.length || bar.Dates?.length || bar.HasCheck ? (
+        <Form action={webHref(bar.Action)} role="search" aria-label="Filter the runs" className="flex flex-wrap items-end gap-3">
+          {(bar.Hidden ?? []).map((field) => (
+            <input key={field.Name} type="hidden" name={field.Name} value={field.Value} />
+          ))}
+          {Object.entries(keep).map(([name, value]) => (
+            <input key={name} type="hidden" name={name} value={value} />
+          ))}
+          {(bar.Selects ?? []).map((select) => (
+            <label key={select.Key} className="grid gap-1 text-caption text-ink-secondary">
+              {select.Label}
+              <select
+                name={select.Key}
+                defaultValue={(select.Options ?? []).find((o) => o.Selected)?.Value ?? ""}
+                className={control}
+              >
+                <option value="">any</option>
+                {(select.Options ?? []).map((option) => (
+                  <option key={option.Value} value={option.Value}>
+                    {option.Words}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          {(bar.Dates ?? []).map((date) => (
+            <label key={date.Name} className="grid gap-1 text-caption text-ink-secondary">
+              uploaded {date.Name}
+              <input type="date" name={date.Name} defaultValue={date.Value} className={control} />
+            </label>
+          ))}
+          {bar.HasCheck ? (
+            <label className="flex h-8 items-center gap-2 text-caption text-ink-secondary">
+              <input type="checkbox" name="confirmed" value="1" defaultChecked={bar.Confirmed} className="accent-brand" />
+              confirmed only
+            </label>
+          ) : null}
+          <Button type="submit" variant="outline">
+            Filter
+          </Button>
+        </Form>
+      ) : null}
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption" aria-live="polite">
         <span>
           <strong className="font-medium text-foreground">{bar.CountWords}</strong> {bar.Verb}

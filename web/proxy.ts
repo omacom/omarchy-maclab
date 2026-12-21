@@ -59,6 +59,10 @@ export async function proxy(request: NextRequest) {
   headers.delete(notFoundOf);
   // The Docs address shows the docs pages at its root, and nothing else.
   const docs = onDocsAddress(request.headers.get("host")) ? docsPath(request.nextUrl.pathname) : undefined;
+  if (!docs && /^(?:GET|HEAD)$/.test(request.method) && /^\/(?:r\/[^/]+|compares(?:\/[^/]+)?)$/.test(pathname)) {
+    const target = pathname.replace(/^\/r\//, "/reports/");
+    return NextResponse.redirect(to(request, `/results${target}`), 308);
+  }
   // A page known to be not found is answered by the not-found page from the
   // start (lib/not-found.ts).
   const { searchParams } = request.nextUrl;

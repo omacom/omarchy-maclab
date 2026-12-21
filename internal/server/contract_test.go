@@ -1265,6 +1265,7 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	asked(linus, "POST", "/api/my-macs/linus-mac/window", `{"mode":"custom","day":["mon","tue"],"from":"19:00","to":"07:00"}`)
 	asked(linus, "POST", "/api/my-macs/linus-mac/macos", "")
 	asked(ravi, "GET", "/api/macs", "")
+	asked(ravi, "GET", "/api/results/reports", "")
 	asked(ravi, "GET", "/api/reports", "")
 	asked(ravi, "POST", "/api/reports/"+report+"/hide", "")
 	asked(ravi, "GET", "/api/reports/"+report, "")
@@ -1347,6 +1348,7 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	ids = append(ids, results.add(reference, "e"))
 	for _, id := range ids {
 		results.export("/api/reports/" + id)
+		results.export("/api/results/reports/" + id)
 	}
 	for _, export := range []string{
 		"reports.json", "reports.json?gen=m2&tool=0.2.0",
@@ -1373,7 +1375,7 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 
 	// The pages of the public results, as their pages show a visitor, and
 	// who a visitor is to the lab.
-	for _, page := range []string{"/api/home", "/api/matrix", "/api/matrix?group=build", "/api/gaps", "/api/data", "/api/me"} {
+	for _, page := range []string{"/api/aurora", "/api/results/reports", "/api/home", "/api/matrix", "/api/matrix?group=build", "/api/gaps", "/api/data", "/api/me"} {
 		results.export(page)
 	}
 	var features featuresPage

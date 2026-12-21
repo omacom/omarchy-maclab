@@ -100,7 +100,7 @@ var noActOnAMac = map[string]string{
 		POST /api/installed/{release}/verdict, POST /releases/{release}/verdict,
 		GET /{$}, GET /status, GET /terms, GET /data, GET /features, GET /features/{id}, GET /gaps, GET /aurora, GET /matrix,
 		GET /models, GET /models/{board}, GET /performance, GET /performance/{board}/{cores}, GET /benchmarks, GET /candidates, GET /candidates/{set},
-		GET /api/home, GET /api/matrix, GET /api/gaps, GET /api/features, GET /api/features/{id}, GET /api/models, GET /api/models/{board},
+		GET /api/aurora, GET /api/results/reports, GET /api/results/reports/{id}, GET /api/home, GET /api/matrix, GET /api/gaps, GET /api/features, GET /api/features/{id}, GET /api/models, GET /api/models/{board},
 		GET /api/candidates, GET /api/candidates/{set}, GET /api/performance, GET /api/performance/{board}/{cores}, GET /api/data,
 		GET /reports, POST /reports/{id}/hide, POST /reports/{id}/show, POST /reports/{id}/delete,
 		GET /builds, GET /builds/{id}, POST /builds/{id}/cancel, GET /builds/sets, GET /builds/sets/{name},

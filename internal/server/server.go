@@ -1232,6 +1232,9 @@ var webRoutes = []webRoute{
 	{route: "GET /api/v1/aurora.json", area: inReports, says: "The Aurora feature-support table per chip generation, from Verified runs.",
 		gives: seen{name: "AuroraExport", byName: []string{"chips.cells", "chips.cells.tester_machines"}}},
 	{route: "GET /api/home", area: inReports, says: "The home page: the install line, and each model's latest results with its builds under it.", gives: homePage{}, relay: true},
+	{route: "GET /api/aurora", area: inReports, says: "Aurora support with the Verified runs behind each result.", gives: auroraPage{}, relay: true},
+	{route: "GET /api/results/reports", area: inReports, says: "The filtered runs and, for Maintainers, every report.", query: reports.ListKeys, gives: reportsPage{}, relay: true},
+	{route: "GET /api/results/reports/{id}", area: inReports, says: "A report with catalogue words and evidence. Only Maintainers see a Hidden report.", gives: reportPage{}, relay: true},
 	{route: "GET /api/matrix", area: inReports, says: "The compatibility matrix as its page shows it, with its filters.", query: append([]string{"group"}, reports.FilterKeys...), gives: matrixPage{}, relay: true},
 	{route: "GET /api/gaps", area: inReports, says: "The kernel gaps: open regressions, reported gaps, unclaimed results and what the catalogue lacks.", gives: gapsPage{}, relay: true},
 	{route: "GET /api/features", area: inReports, says: "Every feature of the catalogue with its results.", query: reports.FeatureKeys, gives: featuresPage{}, relay: true},
@@ -1246,7 +1249,7 @@ var webRoutes = []webRoute{
 	{route: "GET /api/performance", area: inPerformance, says: "Performance as its page shows it: Omarchy against macOS per Configuration, for one Benchmark set and Release.", query: []string{"set", "release", "volunteers", "older"}, gives: perfPage{}, relay: true},
 	{route: "GET /api/performance/{board}/{cores}", area: inPerformance, says: "One Configuration's performance, as its page shows it.", query: []string{"set", "release", "volunteers", "older"}, gives: perfConfigPage{}, relay: true},
 	{route: "GET /api/compares", area: inPerformance, says: "The Compares, the newest first.", gives: comparesPage{}, relay: true},
-	{route: "GET /api/compares/{id}", area: inPerformance, says: "A published Compare, as its public page shows it; one not published is not found.", gives: comparePage{}, relay: true},
+	{route: "GET /api/compares/{id}", area: inPerformance, says: "A Compare with its results. Only Maintainers see an unpublished Compare and may publish it.", gives: comparePage{}, relay: true},
 
 	{route: "GET /api/builds", area: inReleases, says: "The latest builds.", query: []string{"limit"}, gives: []*api.Build{}, relay: true},
 	{route: "GET /api/builds/{id}", area: inReleases, says: "One build.", gives: &api.Build{}, relay: true},

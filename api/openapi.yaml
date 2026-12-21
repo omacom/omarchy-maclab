@@ -1123,6 +1123,117 @@ paths:
                 $ref: "#/components/schemas/HomePage"
         default:
           $ref: "#/components/responses/Refusal"
+  /api/aurora:
+    get:
+      tags: [reports]
+      summary: "Aurora support with the Verified runs behind each result."
+      x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: none
+      x-lab-relay: true
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuroraPage"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/results/reports:
+    get:
+      tags: [reports]
+      summary: "The filtered runs and, for Maintainers, every report."
+      x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: none
+      x-lab-relay: true
+      parameters:
+        - name: build
+          in: query
+          schema:
+            type: string
+        - name: set
+          in: query
+          schema:
+            type: string
+        - name: release
+          in: query
+          schema:
+            type: string
+        - name: kernel
+          in: query
+          schema:
+            type: string
+        - name: stack
+          in: query
+          schema:
+            type: string
+        - name: model
+          in: query
+          schema:
+            type: string
+        - name: gen
+          in: query
+          schema:
+            type: string
+        - name: chip
+          in: query
+          schema:
+            type: string
+        - name: soc
+          in: query
+          schema:
+            type: string
+        - name: runs
+          in: query
+          schema:
+            type: string
+        - name: tool
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+        - name: to
+          in: query
+          schema:
+            type: string
+        - name: confirmed
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportsPage"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/results/reports/{id}:
+    get:
+      tags: [reports]
+      summary: "A report with catalogue words and evidence. Only Maintainers see a Hidden report."
+      x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: none
+      x-lab-relay: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportPage"
+        default:
+          $ref: "#/components/responses/Refusal"
   /api/matrix:
     get:
       tags: [reports]
@@ -1609,7 +1720,7 @@ paths:
   /api/compares/{id}:
     get:
       tags: [performance]
-      summary: "A published Compare, as its public page shows it; one not published is not found."
+      summary: "A Compare with its results. Only Maintainers see an unpublished Compare and may publish it."
       x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
       x-lab-credential: none
       x-lab-relay: true
@@ -3052,6 +3163,26 @@ components:
         - outcome
         - at
       additionalProperties: false
+    ArrivedView:
+      type: object
+      properties:
+        Job:
+          type: string
+        JobHref:
+          type: string
+        Asked:
+          type: string
+        Mac:
+          type: string
+        Queued:
+          type: string
+      required:
+        - Job
+        - JobHref
+        - Asked
+        - Mac
+        - Queued
+      additionalProperties: false
     AuditEntry:
       type: object
       properties:
@@ -3075,6 +3206,25 @@ components:
       required:
         - time
         - action
+      additionalProperties: false
+    AuroraChipView:
+      type: object
+      properties:
+        Key:
+          type: string
+        Name:
+          type: string
+        Line:
+          type: string
+        Rows:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/AuroraRowView"
+      required:
+        - Key
+        - Name
+        - Line
+        - Rows
       additionalProperties: false
     AuroraExport:
       type: object
@@ -3245,6 +3395,84 @@ components:
         - method
         - sources
         - untested_chips
+    AuroraPage:
+      type: object
+      properties:
+        Empty:
+          type: boolean
+        Chips:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/AuroraChipView"
+        Untested:
+          type: string
+        Package:
+          type: string
+        SourceURL:
+          type: string
+        SourceTitle:
+          type: string
+        Note:
+          type: string
+        Version:
+          type: integer
+      required:
+        - Empty
+        - Chips
+        - Untested
+        - Package
+        - SourceURL
+        - SourceTitle
+        - Note
+        - Version
+      additionalProperties: false
+    AuroraRowView:
+      type: object
+      properties:
+        Chip:
+          type: string
+        Feature:
+          type: string
+        State:
+          type: string
+        FeatureHref:
+          type: string
+        FeatureName:
+          type: string
+        Layer:
+          type: string
+        Title:
+          type: string
+        Badge:
+          $ref: "#/components/schemas/BadgeView"
+        Tested:
+          type: boolean
+        Machines:
+          type: string
+        Aurora:
+          $ref: "#/components/schemas/ExpectedView"
+        Asahi:
+          $ref: "#/components/schemas/ExpectedView"
+        Runs:
+          $ref: "#/components/schemas/RunLinksView"
+        Versions:
+          type: string
+      required:
+        - Chip
+        - Feature
+        - State
+        - FeatureHref
+        - FeatureName
+        - Layer
+        - Title
+        - Badge
+        - Tested
+        - Machines
+        - Aurora
+        - Asahi
+        - Runs
+        - Versions
+      additionalProperties: false
     AvailabilityBody:
       type: object
       properties:
@@ -4420,6 +4648,20 @@ components:
         - Href
         - When
       additionalProperties: false
+    ConfigDifference:
+      type: object
+      properties:
+        Option:
+          type: string
+        Asahi:
+          type: string
+        Kernel:
+          type: string
+      required:
+        - Option
+        - Asahi
+        - Kernel
+      additionalProperties: false
     Configuration:
       type: object
       properties:
@@ -4853,6 +5095,19 @@ components:
           type: string
         confirm:
           type: boolean
+      additionalProperties: false
+    EveryReport:
+      type: object
+      properties:
+        Count:
+          type: string
+        Rows:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/MaintainerRow"
+      required:
+        - Count
+        - Rows
       additionalProperties: false
     ExecEvent:
       type: object
@@ -5543,6 +5798,70 @@ components:
         - installer_entry_sha256
         - verdicts
       additionalProperties: false
+    InventoryEntry:
+      type: object
+      properties:
+        Compatible:
+          type: string
+        Nodes:
+          type: string
+        Outcome:
+          type: string
+        OutcomeWords:
+          type: string
+        Feature:
+          type: string
+        Layer:
+          type: string
+      required:
+        - Compatible
+        - Nodes
+        - Outcome
+        - OutcomeWords
+        - Feature
+        - Layer
+      additionalProperties: false
+    InventoryView:
+      type: object
+      properties:
+        HasNodes:
+          type: boolean
+        Nodes:
+          type: integer
+        Bound:
+          type: integer
+        None:
+          type: integer
+        Containers:
+          type: integer
+        Disabled:
+          type: integer
+        Unclaimed:
+          type: integer
+        Unknown:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/InventoryEntry"
+        Known:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/InventoryEntry"
+        Config:
+          anyOf:
+            - $ref: "#/components/schemas/KernelConfigView"
+            - type: "null"
+      required:
+        - HasNodes
+        - Nodes
+        - Bound
+        - None
+        - Containers
+        - Disabled
+        - Unclaimed
+        - Unknown
+        - Known
+        - Config
+      additionalProperties: false
     IssueView:
       type: object
       properties:
@@ -5726,6 +6045,25 @@ components:
           $ref: "#/components/schemas/PerformanceSpec"
       required:
         - device
+      additionalProperties: false
+    KernelConfigView:
+      type: object
+      properties:
+        Options:
+          type: string
+        Reference:
+          type: string
+        Listed:
+          type: string
+        Differences:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ConfigDifference"
+      required:
+        - Options
+        - Reference
+        - Listed
+        - Differences
       additionalProperties: false
     KernelEvent:
       type: object
@@ -6917,6 +7255,57 @@ components:
         - made
         - wide
         - macs
+      additionalProperties: false
+    MaintainerRow:
+      type: object
+      properties:
+        PublicID:
+          type: string
+        Uploaded:
+          type: string
+        Href:
+          type: string
+        Model:
+          type: string
+        Label:
+          type: string
+        Kernel:
+          type: string
+        BuildID:
+          type: string
+        Build:
+          anyOf:
+            - $ref: "#/components/schemas/BuildView"
+            - type: "null"
+        Counts:
+          $ref: "#/components/schemas/Counts"
+        Verified:
+          type: boolean
+        Mac:
+          anyOf:
+            - $ref: "#/components/schemas/MacHandle"
+            - type: "null"
+        Short:
+          type: string
+        Hidden:
+          type: boolean
+        Arrived:
+          $ref: "#/components/schemas/ArrivedView"
+      required:
+        - PublicID
+        - Uploaded
+        - Href
+        - Model
+        - Label
+        - Kernel
+        - BuildID
+        - Build
+        - Counts
+        - Verified
+        - Mac
+        - Short
+        - Hidden
+        - Arrived
       additionalProperties: false
     MarkBody:
       type: object
@@ -9105,6 +9494,17 @@ components:
         - Runs
         - Issue
       additionalProperties: false
+    RegressionView:
+      type: object
+      properties:
+        Href:
+          type: string
+        Title:
+          type: string
+      required:
+        - Href
+        - Title
+      additionalProperties: false
     Release:
       type: object
       properties:
@@ -9462,6 +9862,62 @@ components:
         - mac
         - queued
       additionalProperties: false
+    ReportCheck:
+      type: object
+      properties:
+        ID:
+          type: string
+        StatusClass:
+          type: string
+        StatusLabel:
+          type: string
+        Classified:
+          type: boolean
+        Unconfirmed:
+          type: boolean
+        Outcome:
+          type: string
+        OutcomeWords:
+          type: string
+        State:
+          type: string
+        Feature:
+          type: string
+        FeatureHref:
+          type: string
+        Layer:
+          type: string
+        Regression:
+          anyOf:
+            - $ref: "#/components/schemas/RegressionView"
+            - type: "null"
+        Issue:
+          anyOf:
+            - $ref: "#/components/schemas/IssueView"
+            - type: "null"
+        Score:
+          anyOf:
+            - $ref: "#/components/schemas/ScoreView"
+            - type: "null"
+        Evidence:
+          type: string
+      required:
+        - ID
+        - StatusClass
+        - StatusLabel
+        - Classified
+        - Unconfirmed
+        - Outcome
+        - OutcomeWords
+        - State
+        - Feature
+        - FeatureHref
+        - Layer
+        - Regression
+        - Issue
+        - Score
+        - Evidence
+      additionalProperties: false
     ReportDeleted:
       type: object
       properties:
@@ -9511,6 +9967,135 @@ components:
         - mac_handle
         - hidden
         - arrived
+      additionalProperties: false
+    ReportPackage:
+      type: object
+      properties:
+        Name:
+          type: string
+        Version:
+          type: string
+      required:
+        - Name
+        - Version
+      additionalProperties: false
+    ReportPage:
+      type: object
+      properties:
+        Title:
+          type: string
+        PublicID:
+          type: string
+        Model:
+          type: string
+        Verified:
+          type: boolean
+        Chip:
+          type: string
+        SoC:
+          type: string
+        Board:
+          type: string
+        Storage:
+          type: string
+        Kernel:
+          type: string
+        Stack:
+          type: string
+        CandidateSet:
+          type: string
+        CandidateHref:
+          type: string
+        Build:
+          anyOf:
+            - $ref: "#/components/schemas/BuildView"
+            - type: "null"
+        Image:
+          type: string
+        Distro:
+          type: string
+        BootLoader:
+          type: string
+        Encryption:
+          type: string
+        ToolName:
+          type: string
+        ToolVersion:
+          type: string
+        CatalogueVersion:
+          type: string
+        Uploaded:
+          type: string
+        Counts:
+          $ref: "#/components/schemas/Counts"
+        Unattended:
+          type: boolean
+        ByLab:
+          type: boolean
+        Packages:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ReportPackage"
+        Sections:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ReportSection"
+        Inventory:
+          anyOf:
+            - $ref: "#/components/schemas/InventoryView"
+            - type: "null"
+        ModelHref:
+          type: string
+        Mac:
+          anyOf:
+            - $ref: "#/components/schemas/MacHandle"
+            - type: "null"
+        Hidden:
+          type: boolean
+      required:
+        - Title
+        - PublicID
+        - Model
+        - Verified
+        - Chip
+        - SoC
+        - Board
+        - Storage
+        - Kernel
+        - Stack
+        - CandidateSet
+        - CandidateHref
+        - Build
+        - Image
+        - Distro
+        - BootLoader
+        - Encryption
+        - ToolName
+        - ToolVersion
+        - CatalogueVersion
+        - Uploaded
+        - Counts
+        - Unattended
+        - ByLab
+        - Packages
+        - Sections
+        - Inventory
+        - ModelHref
+        - Mac
+        - Hidden
+      additionalProperties: false
+    ReportSection:
+      type: object
+      properties:
+        Name:
+          type: string
+        Checks:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ReportCheck"
+      required:
+        - Name
+        - Checks
       additionalProperties: false
     ReportShown:
       type: object
@@ -9673,6 +10258,30 @@ components:
         - generated_at
         - license
         - reports
+    ReportsPage:
+      type: object
+      properties:
+        Bar:
+          $ref: "#/components/schemas/FilterBarView"
+        Count:
+          type: string
+        Any:
+          type: boolean
+        Reports:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/RunView"
+        Every:
+          anyOf:
+            - $ref: "#/components/schemas/EveryReport"
+            - type: "null"
+      required:
+        - Bar
+        - Count
+        - Any
+        - Reports
+        - Every
+      additionalProperties: false
     RunLink:
       type: object
       properties:
@@ -9818,6 +10427,26 @@ components:
         - Runs
         - Verified
         - Tools
+      additionalProperties: false
+    ScoreView:
+      type: object
+      properties:
+        Value:
+          type: string
+        Unit:
+          type: string
+        Tool:
+          type: string
+        Suite:
+          type: string
+        Compare:
+          type: string
+      required:
+        - Value
+        - Unit
+        - Tool
+        - Suite
+        - Compare
       additionalProperties: false
     ScreenFile:
       type: object
@@ -10349,6 +10978,7 @@ x-lab-pages:
   - route: "GET /aurora"
     access: Anyone
     json:
+      - "GET /api/aurora"
       - "GET /api/v1/aurora.json"
     page: ""
   - route: "GET /candidates"
@@ -10390,12 +11020,14 @@ x-lab-pages:
   - route: "GET /reports"
     access: Anyone
     json:
+      - "GET /api/results/reports"
       - "GET /api/v1/reports.json"
       - "GET /api/reports"
     page: ""
   - route: "GET /reports/{id}"
     access: Anyone
     json:
+      - "GET /api/results/reports/{id}"
       - "GET /api/reports/{id}"
     page: ""
   - route: "GET /reports/{id}/deletion"

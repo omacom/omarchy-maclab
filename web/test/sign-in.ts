@@ -21,6 +21,7 @@ import { forgetKey, mintPass } from "../lib/labd/pass";
 import { signIn as signInToLabd } from "../lib/labd/sessions";
 import type { Viewer } from "../lib/labd/viewer";
 import { docsHost } from "../lib/docs/address";
+import { prepareResults, resultReaders, resultsInBrowser } from "./results/browser";
 import { admin, ask, type Labd, startLabd } from "./labd";
 
 const repo = join(import.meta.dirname, "..", "..");
@@ -50,7 +51,7 @@ function freePort(): Promise<number> {
 async function startGitHub(dir: string): Promise<{ url: string; stop: () => void }> {
   const bin = join(dir, "fake-github");
   execFileSync("go", ["build", "-o", bin, "./tools/fake-github"], { cwd: repo, stdio: "pipe" });
-  const users = [admin, grace, bob, linus].map((u) => `${u.handle}:${u.account}`).concat(`${hedy.handle}:${hedy.account}:private`);
+  const users = [admin, grace, bob, linus, ...resultReaders].map((u) => `${u.handle}:${u.account}`).concat(`${hedy.handle}:${hedy.account}:private`);
   const child: ChildProcess = spawn(bin, ["--listen", "127.0.0.1:0", "--files", dir, ...users.flatMap((u) => ["--user", u])], {
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -155,7 +156,7 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       if (!browser && !process.env.CI) return;
       if (!browser) throw new Error("no Chrome to drive: CI runs these in one");
       dir = mkdtempSync("/tmp/lab-sign-in-");
-      labd = await startLabd();
+      labd = await startLabd(base ? undefined : prepareResults);
       github = await startGitHub(dir);
       secret = randomBytes(32).toString("base64");
       writeFileSync(join(dir, "auth-secret"), `${secret}\n`);
@@ -260,6 +261,11 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       const answer = await ask(labd.socket, "/api/me", { "X-Lab-Web-Pass": await mintPass(holder, "GET", "/api/me") });
       return answer.status === 200 && JSON.parse(answer.body).signed_in === true;
     }
+
+    if (!base) test("Results as every viewer, including report actions and Publish", async (t) => {
+      if (!browser) t.skip();
+      await resultsInBrowser(labd, at, newBrowser, signIn);
+    });
 
     test("a first sign-in returns to the page it came from, with no role; signing out ends the session", async (t) => {
       if (!browser) t.skip();

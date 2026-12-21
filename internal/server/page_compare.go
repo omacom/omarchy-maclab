@@ -132,12 +132,14 @@ type comparesPage struct{ Compares []comparesRow }
 
 func (s *Server) pCompare(w http.ResponseWriter, r *http.Request) {
 	j, err := s.store.job(r.PathValue("id"))
-	if err != nil || j.Spec.Compare == nil || comparePrivate(j) {
+	maintains := roles.Maintainers.Allows(s.viewerOf(r).Kind)
+	if err != nil || j.Spec.Compare == nil || j.Result.Compare == nil || (comparePrivate(j) && !(asPageJSON(r) && maintains)) {
 		s.notFound(w, r)
 		return
 	}
 	cv := compareViewOf(j)
-	if !roles.Maintainers.Allows(s.viewerOf(r).Kind) {
+	cv.CanPublish = maintains && j.State == api.JobDone && comparePrivate(j)
+	if !maintains {
 		// A candidate's journal is raw: it can name the Mac's host, its
 		// addresses and home folders. It stays with who sees the Compare
 		// unpublished.

@@ -49,6 +49,8 @@ func TestEachPagesJSONAnswersWhomItsPageDoes(t *testing.T) {
 		{"/api/candidates", "/candidates", everyone},
 		{"/api/home", "/", everyone},
 		{"/api/matrix", "/matrix", everyone},
+		{"/api/aurora", "/aurora", everyone},
+		{"/api/results/reports", "/reports", everyone},
 		{"/api/performance", "/performance", everyone},
 	} {
 		for _, kind := range roles.Kinds {
@@ -224,5 +226,28 @@ func TestAPersonsPromotionOfAMacGoneAnswersAsItsForm(t *testing.T) {
 	}
 	if resp, said := l.as(harnessToken, "POST", "/api/installed/9.9/promote", promoteReq{Device: "sim-mac", Job: j.ID, Confirm: true}); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("a Lab token's Promotion of a Mac gone: %s %s", resp.Status, said)
+	}
+}
+
+func TestPrivateCompareForPublication(t *testing.T) {
+	l := newMeLab(t)
+	l.lrMac("m1-pro", "j316s", nil)
+	l.pcCompare("c-ready", l.s.now().Add(-time.Hour), api.CompareSpec{Before: "7.2", After: "edge-1"}, nil)
+	const path = "/api/compares/c-ready"
+	if w := l.withPass(l.key, lrGrace, "GET", path, ""); w.Code != 404 {
+		t.Fatalf("M team: %d", w.Code)
+	}
+	if w := l.withPass(l.key, maintainerID, "GET", path, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"CanPublish":true`) {
+		t.Fatalf("Maintainer: %d, want a Compare with Publish", w.Code)
+	}
+}
+
+func TestResultsUseThePagesCatalogue(t *testing.T) {
+	l := newPublicLab(t, nil)
+	id := l.add(goldenDoc(t, "m2-max-converged"), "verified:a")
+	for path, words := range map[string]string{"/api/results/reports": `"Verified":true`, "/api/results/reports/" + id: `"OutcomeWords":`, "/api/aurora": "/reports/" + id} {
+		if body := l.export(path); !strings.Contains(body, words) {
+			t.Errorf("%s lacks %s", path, words)
+		}
 	}
 }

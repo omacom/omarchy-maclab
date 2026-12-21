@@ -12,7 +12,7 @@ import { mintOwnPass, mintPass, passHeader } from "./pass";
 import type { Viewer } from "./viewer";
 
 // Where labd makes the web's socket on the mini (the plan's "Sockets and users").
-const labdSocket = () => process.env.LAB_WEB_LABD_SOCKET || "/var/lab-web/run/labd.sock";
+export const labdSocket = () => process.env.LAB_WEB_LABD_SOCKET || "/var/lab-web/run/labd.sock";
 
 // A standalone build with neither sign-in nor a labd socket serves no personal pages.
 export const hasLabd = () => signInOn() || !!process.env.LAB_WEB_LABD_SOCKET || existsSync(labdSocket());

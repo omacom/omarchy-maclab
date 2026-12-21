@@ -4,6 +4,7 @@ import { signInOn } from "./auth/settings";
 import { readDocs } from "./docs/folder";
 import { docsAt } from "./docs/nav";
 import { missingFixturePage } from "./missing-fixture-page";
+import { missingResult } from "./results/read";
 import { fixturesOn } from "./fixtures";
 
 // Decide before a loading boundary sends the status. A missing page goes
@@ -26,7 +27,6 @@ export const playedRoutes = [
   "/people",
   "/performance",
   "/releases",
-  "/results",
   "/sign-in",
   "/terms",
 ];
@@ -34,7 +34,7 @@ export const playedRoutes = [
 // The routes wired to labd's client (lib/labd) that still read a fixture in
 // its place where LAB_WEB_FIXTURES=1 says so: found either way, since without
 // fixtures they show what labd answers.
-export const wiredRoutes = ["/status"];
+export const wiredRoutes = ["/status", "/results"];
 
 const under = (path: string, route: string) => path === route || path.startsWith(`${route}/`);
 
@@ -45,6 +45,10 @@ export async function notFoundAhead(path: string, query = new URLSearchParams(),
   // The web's own sign-in (lib/auth) is real wherever the process signs
   // people in, fixtures or none; a Mac's approval below it uses labd.
   if (path === "/sign-in") return signInOn() ? undefined : "lab";
+  if (under(path, "/results")) {
+    const missing = fixturesOn() ? await missingFixturePage(path, query) : await missingResult(path, from);
+    return missing ? "lab" : undefined;
+  }
   if (!playedRoutes.some((route) => under(path, route))) return undefined;
   if (!fixturesOn()) {
     if (!personalPages.some(route => under(path, route)) || !hasLabd()) return "lab";

@@ -43,7 +43,7 @@ var pagesToday = []pageToday{
 	{route: "GET /features/{id}", calls: []string{"GET /api/features/{id}"}},
 	{route: "GET /models", calls: []string{"GET /api/models"}},
 	{route: "GET /models/{board}", calls: []string{"GET /api/models/{board}"}},
-	{route: "GET /aurora", calls: []string{"GET /api/v1/aurora.json"}},
+	{route: "GET /aurora", calls: []string{"GET /api/aurora", "GET /api/v1/aurora.json"}},
 	{route: "GET /candidates", calls: []string{"GET /api/candidates"}},
 	{route: "GET /candidates/{set}", calls: []string{"GET /api/candidates/{set}"}},
 	{route: "GET /performance", calls: []string{"GET /api/performance", "GET /api/v1/performance.json"}},
@@ -53,8 +53,8 @@ var pagesToday = []pageToday{
 	{route: "GET /status", calls: []string{"GET /api/status"}, page: "/status"},
 
 	// Reports.
-	{route: "GET /reports", calls: []string{"GET /api/v1/reports.json", "GET /api/reports"}},
-	{route: "GET /reports/{id}", calls: []string{"GET /api/reports/{id}"}},
+	{route: "GET /reports", calls: []string{"GET /api/results/reports", "GET /api/v1/reports.json", "GET /api/reports"}},
+	{route: "GET /reports/{id}", calls: []string{"GET /api/results/reports/{id}", "GET /api/reports/{id}"}},
 	{route: "GET /reports/{id}/deletion", note: "labd keeps it: the one browser page it still serves."},
 	{route: "POST /reports/{id}/deletion", note: "labd keeps it: the deletion page's confirmation."},
 	{route: "POST /reports/{id}", note: "The confirmation as a deletion page opened before sent it: labd takes it for as long as the report's address is its own to answer."},

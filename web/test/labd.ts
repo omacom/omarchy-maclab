@@ -54,7 +54,7 @@ export function ask(
   });
 }
 
-export async function startLabd(): Promise<Labd> {
+export async function startLabd(prepare?: (data: string) => void): Promise<Labd> {
   // A short path: a socket's path holds about a hundred bytes.
   const dir = mkdtempSync("/tmp/lab-labd-");
   const bin = join(dir, "labd");
@@ -72,6 +72,10 @@ export async function startLabd(): Promise<Labd> {
   mkdirSync(join(dir, "sign-in"));
   writeFileSync(join(dir, "sign-in", "admins"), `${admin.account}\n`);
   const data = join(dir, "data");
+  if (prepare) {
+    mkdirSync(data, { mode: 0o700 });
+    prepare(data);
+  }
   const socket = join(dir, "web", "labd.sock");
   const port = await freePort();
 

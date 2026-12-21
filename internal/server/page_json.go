@@ -59,6 +59,8 @@ type pageAsJSONRow struct {
 // address under /api: what no other JSON route gives of them.
 var pagesAsJSON = []pageAsJSONRow{
 	{"GET /{$}", "GET /api/home", anyone},
+	{"GET /aurora", "GET /api/aurora", anyone},
+	{"GET /reports", "GET /api/results/reports", anyone},
 	{"GET /matrix", "GET /api/matrix", anyone},
 	{"GET /gaps", "GET /api/gaps", anyone},
 	{"GET /features", "GET /api/features", anyone},
@@ -89,5 +91,9 @@ func (s *Server) pageJSONRoutes() []route {
 	for _, p := range pagesAsJSON {
 		out = append(out, route{p.route, p.reach, s.pageAsJSON(p.page)})
 	}
+	// The report itself is served outside the page table, beside its deletion link.
+	out = append(out, route{"GET /api/results/reports/{id}", anyone, func(w http.ResponseWriter, r *http.Request) {
+		s.hReportPage(w, r.WithContext(context.WithValue(r.Context(), pageJSONKey{}, true)))
+	}})
 	return append(out, route{"POST /api/macs/{name}/window", maintainers, s.formAsJSON("POST /macs/{name}/window", macWindowBody{})})
 }
