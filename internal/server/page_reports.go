@@ -28,7 +28,7 @@ type reportsPage struct {
 	Reports []runView
 	// Every is every report, Hidden ones too, with how each arrived and the
 	// actions on it: a Maintainer's, nil for anyone else.
-	Every *everyReport
+	Every *everyReport `json:"Every,omitempty"`
 }
 
 type everyReport struct {

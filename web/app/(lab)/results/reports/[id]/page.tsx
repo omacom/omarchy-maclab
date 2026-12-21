@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Copy } from "@/components/copy";
 import { Badge, BuildSummary, IssueLink, LabLink, MacHandleView, PageHead, ResultCounts, RunBadge, Scroll, Section, table, td, th } from "@/components/results/bits";
 import { stateWords } from "@/lib/results/states";
 import { cn } from "@/lib/utils";
@@ -27,7 +28,7 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
   return (
     <>
       <PageHead title={r.model}>
-        {r.tool} report <span className="font-mono text-id">{r.id}</span>
+        {r.tool} report <Copy text={r.id} what="report id" />
       </PageHead>
       <p className="flex flex-wrap items-center gap-2">
         <RunBadge verified={r.verified} long />
@@ -126,7 +127,7 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
                     ) : null}
                   </span>
                   {c.evidence ? (
-                    <pre className="overflow-x-auto rounded-md bg-surface-inset px-3 py-2 font-mono text-data text-ink-secondary">
+                    <pre role="region" tabIndex={0} aria-label={`Evidence for ${c.id}`} className="overflow-x-auto rounded-md bg-surface-inset px-3 py-2 font-mono text-data text-ink-secondary">
                       {c.evidence}
                     </pre>
                   ) : null}
@@ -152,7 +153,7 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
                 <ul className="grid gap-1">
                   {r.inventory.unknown.map((u) => (
                     <li key={u.compatible}>
-                      <code className="font-mono text-id">{u.compatible}</code> ({u.nodes}): unknown hardware, no driver claimed it
+                      <code className="font-mono text-id">{u.compatible}</code> ({u.nodes}): {u.outcome}, no driver claimed it
                     </li>
                   ))}
                 </ul>

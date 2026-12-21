@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "e33d5114fa702163555094caa4bf62eeb2479b42d096b0fdd5dd59afcdb53ded";
+export const contractSHA256 = "1450cd282a58009ecc3ef002d2d48c0ee03e273547dcff7fda425d7bc071fbd6";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -2495,7 +2495,7 @@ export type Schemas = {
     Count: string;
     Any: boolean;
     Reports: Schemas["RunView"][] | null;
-    Every: Schemas["EveryReport"] | null;
+    Every?: Schemas["EveryReport"];
   };
   RunLink: {
     Name: string;

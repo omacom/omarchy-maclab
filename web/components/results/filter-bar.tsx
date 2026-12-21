@@ -91,7 +91,7 @@ export function Exports({ links }: { links: { Name: string; Href: string }[] }) 
       {links.map((link) => {
         const href = exportHref(link.Href);
         return href ? (
-          <a key={link.Name} href={href} className="mr-2 font-mono text-id text-link hover:text-link-hover">
+          <a key={link.Name} href={href} className="mr-2 font-mono text-id text-link underline underline-offset-2 hover:text-link-hover">
             {link.Name}
           </a>
         ) : null;

@@ -1,5 +1,5 @@
 import type { Schemas } from "@/lib/labd/contract";
-import { handleWords } from "./states";
+import { handleWords, stateWords } from "./states";
 import type { Counts, MacHandle, ReportCheckDocument, ReportDocument, ReportShown, ReportsExport } from "./types";
 
 // The older played uploads have no catalogue. Only the fixture path
@@ -99,7 +99,7 @@ export type ReportView = {
   sections: { name: string; checks: CheckView[] }[];
   inventory?: {
     nodes?: { total: number; bound: number; none: number; containers: number; disabled: number; unclaimed: number };
-    unknown: { compatible: string; nodes: string }[];
+    unknown: { compatible: string; nodes: string; outcome: string }[];
     known: { compatible: string; nodes: string; outcome: string; feature: string; layer: string }[];
     config?: { options: string; reference: string; listed: string; differences: { option: string; asahi: string; kernel: string }[] };
   };
@@ -200,7 +200,7 @@ function inventoryOf(doc: ReportDocument): ReportView["inventory"] {
     for (const entry of inv.unclaimed ?? []) {
       unclaimed += entry.count;
       const e = { compatible: entry.compatible, nodes: plural(entry.count, "node") };
-      if (entry.outcome === "unknown-hardware") out.unknown.push(e);
+      if (entry.outcome === "unknown-hardware") out.unknown.push({ ...e, outcome: stateWords.unknown });
       else out.known.push({ ...e, outcome: entry.outcome, feature: entry.feature ?? "", layer: entry.layer ?? "" });
     }
     out.nodes = {
@@ -301,7 +301,7 @@ export function catalogueReport(page: Schemas["ReportPage"]): ReportView {
         total: inv.Nodes, bound: inv.Bound, none: inv.None, containers: inv.Containers,
         disabled: inv.Disabled, unclaimed: inv.Unclaimed,
       } : undefined,
-      unknown: (inv.Unknown ?? []).map((u) => ({ compatible: u.Compatible, nodes: u.Nodes })),
+      unknown: (inv.Unknown ?? []).map((u) => ({ compatible: u.Compatible, nodes: u.Nodes, outcome: u.OutcomeWords })),
       known: (inv.Known ?? []).map((k) => ({
         compatible: k.Compatible, nodes: k.Nodes, outcome: k.OutcomeWords, feature: k.Feature, layer: k.Layer,
       })),

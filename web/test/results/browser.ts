@@ -7,6 +7,7 @@ import { expect } from "vitest";
 import { admin, ask, type Labd } from "../labd";
 
 const repo = join(import.meta.dirname, "../../..");
+export const journal = "candidate boot test line";
 export const report = "run000000000000000000001";
 export const hidden = "run000000000000000000002";
 const volunteer = { account: 1011, handle: "linus" };
@@ -43,9 +44,10 @@ export function seed(labd: Labd) {
         .run(id, body, now * 1000, now * 1000, id === hidden ? now * 1000 : null);
     }
     const compare = { before: "set-41", after: "set-42", tier: "quick" };
+    const sides = [{ side: "B", set: compare.after, journal }];
     for (const id of ["c-public", "c-private"]) {
       const published = id === "c-public" ? new Date().toISOString() : undefined;
-      const job = { id, spec: { device: "m2-max", compare }, state: "done", result: { compare: { ...compare, published } } };
+      const job = { id, spec: { device: "m2-max", compare }, state: "done", result: { compare: { ...compare, sides, published } } };
       db.prepare("INSERT INTO jobs VALUES (?, 'm2-max', ?, 'done', ?)").run(id, now, JSON.stringify(job));
     }
   } finally {
@@ -98,6 +100,7 @@ export async function resultsInBrowser(
       expect(new URL(page.url()).pathname).toBe(`/results/reports/${hidden}`);
     }
     await visit("/compares/c-public");
+    expect((await page.locator("main").textContent())?.includes(journal)).toBe(manages);
     expect(new URL(page.url()).pathname).toBe("/results/compares/c-public");
     if (who) await visit("/results/compares", manages ? 200 : 404);
     await visit("/results/compares/c-private", manages ? 200 : 404);
@@ -108,6 +111,8 @@ export async function resultsInBrowser(
       await page.getByRole("button", { name: go, exact: true }).click();
     };
     await confirm("Publish Compare c-private", "Publish it");
+    // The first press removes the button. Only the refreshed page has labd's publication time.
+    await page.locator("main").getByText(/^Published /).waitFor();
     await page.locator('[data-step="Publish"]').waitFor({ state: "detached" });
     expect((await guest.goto(at("/compares/c-private")))?.status()).toBe(200);
     await page.goto(at("/results/reports"));

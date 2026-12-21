@@ -159,3 +159,20 @@ test("the details follow the matrix as it is refetched, and go with a cell that 
   await mount(<Heatmap matrix={fewer} look="heatmap" />);
   expect(details()).toContain("Point at a cell");
 });
+
+test("Publish disappears while the question is open, but refresh waits for labd", async () => {
+  const actions = await import("@/app/(lab)/results/actions");
+  const { Publish } = await import("@/components/results/publish");
+  let finish!: (answer: Acted) => void;
+  const pending = new Promise<Acted>((resolve) => { finish = resolve; });
+  using publish = vi.spyOn(actions, "publishCompare").mockReturnValueOnce(pending);
+  await mount(<Publish id="c-private" />);
+  await click(button("Publish Compare c-private"));
+  expect(host.querySelector('[data-step="Publish"]')).toBeNull();
+  expect(publish).not.toHaveBeenCalled();
+  await click(button("Publish it"));
+  expect(publish).toHaveBeenCalledWith("c-private");
+  expect(nav.refresh).not.toHaveBeenCalled();
+  await act(async () => finish({ done: true }));
+  expect(nav.refresh).toHaveBeenCalledOnce();
+});

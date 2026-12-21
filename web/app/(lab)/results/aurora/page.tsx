@@ -12,7 +12,7 @@ export default async function AuroraPage({ searchParams }: PageProps<"/results/a
   return (
     <>
       <PageHead title="Aurora feature support">
-        What the Aurora kernel supports on each Apple Silicon chip generation, from Verified runs on it, next to what the
+        What the Aurora kernel (<a href={page.SourceURL} className="text-link underline underline-offset-2 hover:text-link-hover">omacom/linux</a>) supports on each Apple Silicon chip generation, from Verified runs on it, next to what the
         feature catalogue expects.
       </PageHead>
 
@@ -80,11 +80,11 @@ export default async function AuroraPage({ searchParams }: PageProps<"/results/a
           <li>
             On Aurora: Verified runs (from a Mac signed in as a member of the Omarchy M team) on the{" "}
             <code className="font-mono text-id">{page.Package}</code> kernel. Each machine counts once, with its latest run that
-            tested the feature; machines that disagree make it partial.
+            tested the feature; machines that disagree make it partial. Each row links the runs behind it and the Aurora versions they ran.
           </li>
           <li>
             Expected in Aurora:{" "}
-            <a href={page.SourceURL} className="text-link hover:text-link-hover">
+            <a href={page.SourceURL} className="text-link underline underline-offset-2 hover:text-link-hover">
               {page.SourceTitle}
             </a>
             , feature catalogue v{page.Version}. {page.Note}

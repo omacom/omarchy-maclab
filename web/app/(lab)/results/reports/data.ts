@@ -55,7 +55,7 @@ export async function load(search: Search): Promise<Schemas["ReportsPage"] | nul
       Clear: query ? "/reports" : "",
       Exports: ["reports.json", "reports.csv", "checks.csv"].map((Name) => ({ Name, Href: `/api/v1/${Name}${query ? "?" + query : ""}` })),
     },
-    Every: every && {
+    Every: every ? {
       Count: plural(every.length),
       Rows: every.map((r) => ({
         PublicID: r.id, Uploaded: r.uploaded, Model: r.model, Label: r.label, Href: `/reports/${r.id}`,
@@ -64,7 +64,7 @@ export async function load(search: Search): Promise<Schemas["ReportsPage"] | nul
         Arrived: { Job: r.arrived?.job ?? "", JobHref: r.arrived ? `/jobs/${r.arrived.job}` : "",
           Mac: r.arrived?.mac ?? "", Asked: r.arrived?.asked ?? "", Queued: r.arrived?.queued ?? "" },
       })),
-    },
+    } : undefined,
   };
 }
 

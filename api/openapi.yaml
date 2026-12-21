@@ -10272,15 +10272,12 @@ components:
           items:
             $ref: "#/components/schemas/RunView"
         Every:
-          anyOf:
-            - $ref: "#/components/schemas/EveryReport"
-            - type: "null"
+          $ref: "#/components/schemas/EveryReport"
       required:
         - Bar
         - Count
         - Any
         - Reports
-        - Every
       additionalProperties: false
     RunLink:
       type: object
