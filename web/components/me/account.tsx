@@ -53,7 +53,7 @@ function TokenShown({ made, putAway }: { made: TokenMade; putAway: () => void })
         “{made.name}” {made.expires}. This is the only time the lab shows it: copy it now.
       </p>
       <div className="flex items-center gap-2 rounded-md border bg-panel-code p-2">
-        <code className="min-w-0 flex-1 overflow-x-auto font-mono text-id whitespace-pre">{made.secret}</code>
+        <code className="min-w-0 flex-1 font-mono text-id wrap-anywhere whitespace-pre-wrap">{made.secret}</code>
         <CopyButton text={made.secret} />
       </div>
       <p className="text-caption text-ink-secondary">
