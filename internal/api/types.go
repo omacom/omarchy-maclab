@@ -631,6 +631,10 @@ type CheckinResponse struct {
 	// Window is the weekly schedule the Mac's Volunteer set on My Macs, for
 	// the Mac to take unless its own changed later; nil when none waits.
 	Window *WindowWanted `json:"window,omitempty"`
+	// Forgotten is command IDs lab-agent reported as running that labd has
+	// given up waiting for, so lab-agent can stop an in-flight reboot warning
+	// whose job was canceled.
+	Forgotten []string `json:"forgotten,omitempty"`
 }
 
 // WindowWanted is a weekly schedule set on My Macs, at At by labd's clock,

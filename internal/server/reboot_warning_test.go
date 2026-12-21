@@ -457,3 +457,35 @@ func TestNoRebootWarningNorWaitWhenLabdsRebootWarningIsZero(t *testing.T) {
 		t.Fatalf("a notice was shown with RebootWarning zero: %q", ns)
 	}
 }
+
+func TestCancelDuringRebootWarningDoesNotWaitForReboot(t *testing.T) {
+	l, clock, base := rwLab(t, rwConfig(), true)
+	boot, _, _ := l.sim.Identity()
+	id := l.rwKernelJob("7.2-cancel-warning")
+	l.rwWaitNotices(base+1, 30*time.Second)
+
+	if r, body := l.get("POST", "/api/jobs/"+id+"/cancel"); r.StatusCode != 200 {
+		t.Fatalf("cancel: %s %s", r.Status, body)
+	}
+	j := l.jobAPI(id, 30*time.Second)
+	l.expect(j, api.OutcomeCanceled)
+	for _, ev := range j.Events {
+		if strings.Contains(ev.Msg, "finish rebooting before restoring") {
+			t.Fatalf("restore waited for a reboot after canceling during the warning: %v", j.Events)
+		}
+	}
+	if b, k, _ := l.sim.Identity(); b != boot || k != agent.SimKnownGood {
+		t.Fatalf("after cancel during warning the Mac is on boot %s kernel %s, want %s %s", b, k, boot, agent.SimKnownGood)
+	}
+	l.waitDevice(func(d api.Device) bool { return d.State == api.StateReady && d.Health.JobTag == "" })
+
+	// Stepping past the original 5-minute warning must not trigger a late reboot.
+	if _, rebooted := l.rwStepUntil(clock, 6*time.Minute, l.rwRebooted(boot)); rebooted {
+		t.Fatalf("the Mac rebooted after a job canceled during its reboot warning")
+	}
+
+	// A subsequent job still runs cleanly.
+	next := l.rwKernelJob("7.2-after-cancel")
+	l.rwWaitNotices(base+2, 30*time.Second)
+	l.expect(l.rwRunToTheEnd(clock, next), api.OutcomePass)
+}

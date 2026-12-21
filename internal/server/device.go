@@ -46,6 +46,7 @@ type dev struct {
 	fetchGrant    *fetchGrant             // a Maintainer's explicit grant (see hArtifactGrants)
 	results       map[string]api.CommandResult
 	gaveUp        map[string]time.Time // commands labd stopped waiting for, and when (see forget)
+	forgottenSent map[string]bool      // gaveUp command IDs already announced in CheckinResponse.Forgotten
 	taken         map[string]time.Time // results their waiter took, and when (see takeResultLocked)
 	changed       chan struct{}
 	events        []api.KernelEvent
@@ -145,7 +146,7 @@ type dev struct {
 
 func newDev(s *Server, d api.Device, secretHash string) *dev {
 	v := &dev{s: s, d: d, secretHash: secretHash, volunteeredBy: d.VolunteeredBy, inflight: map[string]time.Time{}, sent: map[string]api.Command{}, target: map[string]string{}, still: map[string]func() error{}, refused: map[string]error{},
-		results: map[string]api.CommandResult{}, gaveUp: map[string]time.Time{}, taken: map[string]time.Time{}, changed: make(chan struct{}), queue: make(chan string, 256), gone: make(chan struct{}), stop: make(chan struct{}), auditHave: -1}
+		results: map[string]api.CommandResult{}, gaveUp: map[string]time.Time{}, forgottenSent: map[string]bool{}, taken: map[string]time.Time{}, changed: make(chan struct{}), queue: make(chan string, 256), gone: make(chan struct{}), stop: make(chan struct{}), auditHave: -1}
 	return v
 }
 
@@ -1075,6 +1076,7 @@ func (v *dev) callWhile(ctx context.Context, boot, kind, job string, args any, t
 	)
 	tick := v.s.clock().NewTicker(time.Second)
 	defer tick.Stop()
+loop:
 	for {
 		v.mu.Lock()
 		done := func() bool {
@@ -1153,7 +1155,15 @@ func (v *dev) callWhile(ctx context.Context, boot, kind, job string, args any, t
 		}
 		select {
 		case <-ctx.Done():
-			v.forget(id)
+			v.mu.Lock()
+			if r, ok := v.takeResultLocked(id); ok {
+				res, refused = r, v.refused[id]
+				delete(v.refused, id)
+				v.mu.Unlock()
+				break loop
+			}
+			v.forgetLocked(id)
+			v.mu.Unlock()
 			return ctx.Err()
 		case <-ch:
 		case <-tick.C():
@@ -1214,9 +1224,15 @@ func (v *dev) forgetLocked(id string) {
 	for g, at := range v.gaveUp {
 		if now.Sub(at) > time.Hour {
 			delete(v.gaveUp, g)
+			if v.forgottenSent != nil {
+				delete(v.forgottenSent, g)
+			}
 		}
 	}
 	v.gaveUp[id] = now
+	if v.forgottenSent != nil {
+		delete(v.forgottenSent, id)
+	}
 	delete(v.taken, id)
 	delete(v.inflight, id)
 	delete(v.sent, id)
@@ -1230,6 +1246,39 @@ func (v *dev) forgetLocked(id string) {
 			break
 		}
 	}
+	if v.changed != nil {
+		v.bump()
+	}
+}
+
+// hasNewForgottenLocked is whether any running command ID is in gaveUp and
+// has not yet been announced in CheckinResponse.Forgotten. Caller holds mu.
+func (v *dev) hasNewForgottenLocked(running []string) bool {
+	for _, id := range running {
+		if _, ok := v.gaveUp[id]; ok && !v.forgottenSent[id] {
+			return true
+		}
+	}
+	return false
+}
+
+// forgottenRunning returns the subset of running command IDs that labd has
+// given up waiting for and marks them announced so older agents that ignore
+// CheckinResponse.Forgotten do not busy-loop on held check-ins.
+func (v *dev) forgottenRunning(running []string) []string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	var out []string
+	for _, id := range running {
+		if _, ok := v.gaveUp[id]; ok {
+			out = append(out, id)
+			if v.forgottenSent == nil {
+				v.forgottenSent = map[string]bool{}
+			}
+			v.forgottenSent[id] = true
+		}
+	}
+	return out
 }
 
 func short(s string) string {

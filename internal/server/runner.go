@@ -914,7 +914,6 @@ func (r *jobRun) execute(ctx context.Context) (string, string) {
 	r.state(api.JobBooting)
 	oldBoot := v.snapshot().BootID
 	t0 := r.s.now()
-	r.armedBoot, r.armedAt = oldBoot, t0
 	arm := api.BootOnceArgs{Entry: sr.Entry, BootTimeoutSec: int(r.boot / time.Second), JobSec: int(r.labBootJob() / time.Second)}
 	if j.Spec.Crash == "" {
 		arm.Tests = r.tests()
@@ -925,28 +924,23 @@ func (r *jobRun) execute(ctx context.Context) (string, string) {
 		armTimeout += w
 	}
 	if err := v.call(ctx, api.CmdBootOnce, j.ID, arm, armTimeout, nil); errors.Is(err, errWindowClosed) {
-		r.armedBoot = "" // nothing was armed: there is no reboot for restore to wait for
 		return windowCut("before the Lab boot (" + err.Error() + ")")
 	} else if errors.Is(err, errAccessLevel) {
-		r.armedBoot = ""
 		return accessCut("before the Lab boot (" + err.Error() + ")")
 	} else if err != nil {
-		// No reboot is coming for restore to wait for: lab-agent says the arm
-		// failed, and cancels the one-shot when it does; or labd gave up on it
-		// (a timeout, a lost Mac), and answers its result, if it comes, as
-		// forgotten, which has lab-agent cancel the one-shot instead of
-		// rebooting. A cancel can race the result labd took, so after one,
-		// restore still waits.
-		if ctx.Err() == nil {
-			r.armedBoot = ""
-		}
+		// v.call returns an error only when the agent refused/failed (canceling
+		// any one-shot) or labd atomically forgot the command before accepting
+		// a result (so any late report is answered Forgotten and lab-agent
+		// cancels instead of rebooting). If a cancel raced an already-accepted
+		// OK result, v.call returns nil, r.armedBoot is set below, waitBack
+		// returns canceled, and restore waits for the real reboot.
 		return api.OutcomeInfra, "arming the one-shot boot failed: " + err.Error()
 	}
 	if arm.RebootWarningSec > 0 {
 		// the boot's clocks start once armed, not when the Volunteer's warning did
 		t0 = r.s.now()
-		r.armedAt = t0
 	}
+	r.armedBoot, r.armedAt = oldBoot, t0
 	r.ev("one-shot armed, rebooting into %s", sr.Entry)
 	// A Mac that is going down stops talking within seconds. Only one still
 	// checking in well after the reboot request never went down at all.
@@ -1842,6 +1836,7 @@ func (r *jobRun) rebootToKnownGood(ctx context.Context) (api.Device, error) {
 				return api.Device{}, err
 			}
 		}
+		r.armedBoot = ""
 	}
 	d := v.snapshot()
 	if d.Health.JobTag != "" {
