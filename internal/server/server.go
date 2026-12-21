@@ -23,6 +23,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -346,6 +347,9 @@ type Server struct {
 	bgMu     sync.Mutex
 	bgClosed bool
 	bg       sync.WaitGroup
+	// bgGoing is where each background goroutine still going was started,
+	// for what labd says it dropped when it stops (WaitWithin).
+	bgGoing map[*bgStart]struct{}
 }
 
 func (s *Server) recordKnownGoodWait() time.Duration {
@@ -355,19 +359,49 @@ func (s *Server) recordKnownGoodWait() time.Duration {
 	return defaultRecordKnownGoodTimeout
 }
 
-func (s *Server) startBg(fn func()) bool {
+func (s *Server) startBg(fn func()) bool { return s.startBgFrom(2, fn) }
+
+// bgStart is where a background goroutine was started.
+type bgStart struct{ where string }
+
+// startBgFrom is startBg, its goroutine named by the caller skip frames up.
+func (s *Server) startBgFrom(skip int, fn func()) bool {
+	at := &bgStart{where: "?"}
+	if _, file, line, ok := runtime.Caller(skip); ok {
+		at.where = filepath.Base(file) + ":" + strconv.Itoa(line)
+	}
 	s.bgMu.Lock()
-	if s.bgClosed {
+	// Once Wait has begun, work is still started from work it waits for
+	// (a job that finishes in the stop sends its Notice); with nothing
+	// left going, none is.
+	if s.bgClosed && len(s.bgGoing) == 0 {
 		s.bgMu.Unlock()
 		return false
 	}
 	s.bg.Add(1)
+	if s.bgGoing == nil {
+		s.bgGoing = map[*bgStart]struct{}{}
+	}
+	s.bgGoing[at] = struct{}{}
 	s.bgMu.Unlock()
 	go func() {
-		defer s.bg.Done()
+		defer func() {
+			s.bgMu.Lock()
+			delete(s.bgGoing, at)
+			s.bgMu.Unlock()
+			s.bg.Done()
+		}()
 		fn()
 	}()
 	return true
+}
+
+// untilStop is ctx ending also once labd stops (s.ctx), for a long wait that
+// answers what it has then rather than hold the stop up; stop lets it go.
+func (s *Server) untilStop(ctx context.Context) (_ context.Context, stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	after := context.AfterFunc(s.ctx, cancel)
+	return ctx, func() { after(); cancel() }
 }
 
 // after runs fn after d on s's clock unless s.ctx is cancelled first.
@@ -378,7 +412,7 @@ func (s *Server) after(d time.Duration, fn func()) {
 	if s.ctx != nil {
 		done = s.ctx.Done()
 	}
-	s.startBg(func() {
+	s.startBgFrom(2, func() {
 		select {
 		case <-done:
 		case <-c:
@@ -399,6 +433,31 @@ func (s *Server) Wait() {
 		s.callers.closeLocked()
 		s.callers.mu.Unlock()
 	}
+}
+
+// WaitWithin is Wait for at most d, on s's clock. It is where the background
+// goroutines still going then were started, with how many from each, none
+// when all returned in time: labd stops without them.
+func (s *Server) WaitWithin(d time.Duration) []string {
+	done := make(chan struct{})
+	go func() { s.Wait(); close(done) }()
+	select {
+	case <-done:
+		return nil
+	case <-s.clock().After(d):
+	}
+	s.bgMu.Lock()
+	n := map[string]int{}
+	for at := range s.bgGoing {
+		n[at.where]++
+	}
+	s.bgMu.Unlock()
+	going := make([]string, 0, len(n))
+	for where, k := range n {
+		going = append(going, fmt.Sprintf("%s (%d)", where, k))
+	}
+	slices.Sort(going)
+	return going
 }
 
 func (s *Server) currentBenchSet() (*sets.Set, error) {
@@ -2017,7 +2076,9 @@ func (s *Server) hCheckin(w http.ResponseWriter, r *http.Request) {
 	hold, _ := strconv.Atoi(r.URL.Query().Get("wait_ms"))
 	wait := min(time.Duration(hold)*time.Millisecond, s.cfg.Interval)
 	if wait > 0 {
-		v.waitFor(r.Context(), wait, func() bool { return len(v.pending) > 0 || v.d.BootID != ci.BootID })
+		ctx, stop := s.untilStop(r.Context())
+		v.waitFor(ctx, wait, func() bool { return len(v.pending) > 0 || v.d.BootID != ci.BootID })
+		stop()
 	}
 	resp := v.deliver(ci.BootID)
 	resp.AuditHave = v.auditHaveNow()
@@ -2929,6 +2990,11 @@ func (s *Server) hWait(w http.ResponseWriter, r *http.Request) {
 		}
 		select {
 		case <-r.Context().Done():
+			return
+		case <-s.ctx.Done():
+			// labd is stopping: the job as it stands, asked for again
+			// once labd is back, as at the end of the wait.
+			writeJSON(w, s.withReport(j))
 			return
 		case <-s.clock().After(min(500*time.Millisecond, left)):
 		}
