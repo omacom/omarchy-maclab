@@ -290,6 +290,8 @@ try {
       carrying.set(connection, carrying.get(connection) - 1);
       settle(connection);
     });
+    // Even a small comment must reach the browser as soon as labd flushes it.
+    if (req.url?.split("?", 1)[0] === `${built.config.basePath}/live`) delete req.headers["accept-encoding"];
     handle(req, res);
   });
   server.on("connection", (connection) => {

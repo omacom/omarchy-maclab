@@ -17,6 +17,7 @@
 //     deleted, which signs the browser out.
 
 import { callLabd, type Called, webItself } from "./client";
+import type { PassHolder } from "./pass";
 import type { Schemas } from "./contract";
 
 // A cut as the web applies it.
@@ -39,12 +40,40 @@ const noSessions: SessionStore = {
 };
 
 // Kept where every part of the built app finds the same one.
-const slot = globalThis as { labWebSessionStore?: SessionStore };
+const slot = globalThis as {
+  labWebSessionStore?: SessionStore;
+  labWebStreams?: Map<AbortController, PassHolder>;
+};
+
+// The poll and the route can be in different bundles of the same process.
+const streams = (slot.labWebStreams ??= new Map<AbortController, PassHolder>());
+
+export function followSession(holder: PassHolder, stop: AbortController) {
+  streams.set(stop, holder);
+  return () => {
+    streams.delete(stop);
+  };
+}
+
+function endStreams(matches: (holder: PassHolder) => boolean) {
+  for (const [stop, holder] of streams) {
+    if (matches(holder)) stop.abort();
+  }
+}
 
 // The store the web's sessions are kept in: Better Auth's, which sign-in
 // sets when it starts (lib/auth/auth.ts).
 export function setSessionStore(s: SessionStore) {
-  slot.labWebSessionStore = s;
+  slot.labWebSessionStore = {
+    async applyCut(cut) {
+      await s.applyCut(cut);
+      endStreams((p) => p.account === cut.account && p.sessionBegan < cut.at);
+    },
+    async deleteSession(id) {
+      await s.deleteSession(id);
+      endStreams((p) => p.session === id);
+    },
+  };
 }
 
 export function sessionStore(): SessionStore {
@@ -91,6 +120,9 @@ export async function signIn<S>(
 // it. The answer is the caller's to read: when it is not ok, what labd still
 // holds open for the session was not ended.
 export async function signOut(session: string): Promise<Called<unknown>> {
+  // Close even while labd is unreachable. Deletion also catches any
+  // connection opened while the notification was on its way.
+  endStreams((p) => p.session === session);
   const called = await callLabd(webItself, "POST /api/web/sessions/ended", { body: { session } });
   await sessionStore().deleteSession(session);
   return called;

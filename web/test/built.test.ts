@@ -1204,6 +1204,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     });
   });
 
+  signingIn("", (port, env) => run(["server.mjs", "--port", String(port)], env), "wire");
   signingIn("", (port, env) => run(["server.mjs", "--port", String(port)], env));
 });
 

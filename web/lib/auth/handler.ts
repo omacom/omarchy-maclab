@@ -110,13 +110,18 @@ function clearedCookie() {
 
 async function signOutHere(request: Request): Promise<Response> {
   const viewer = await viewerOf(request.headers);
-  if (viewer.signedIn) await signOut(viewer.session);
+  const ended = viewer.signedIn ? await signOut(viewer.session) : undefined;
   // Better Auth clears the browser's cookies; the session is gone already.
   const answer = await toBetterAuth(request, "/sign-out", { method: "POST", type: "application/json", body: "{}" });
   if (answer.status === 503) {
     return plain(503, "Sign-out did not reach the lab's sign-in store: this browser's session is cleared.", {
       "Set-Cookie": clearedCookie(),
     });
+  }
+  if (ended && !ended.ok) {
+    const warning = plain(503, "You signed out of this browser. We could not reach the lab to confirm sign-out.");
+    for (const cookie of answer.headers.getSetCookie()) warning.headers.append("Set-Cookie", cookie);
+    return warning;
   }
   return onTo(page("/"), answer);
 }
