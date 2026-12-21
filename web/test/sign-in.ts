@@ -14,7 +14,7 @@ import { createServer as createHttpServer, request as httpRequest } from "node:h
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
+import { type Browser, type BrowserContext, chromium, request, type Page } from "playwright-core";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { callLabd } from "../lib/labd/client";
 import { forgetKey, mintPass } from "../lib/labd/pass";
@@ -25,7 +25,7 @@ import { prepareResults, resultAccount, resultReaders, resultsInBrowser, seed as
 import { checkPerformance, maintainer, noRole, seedPerformance, team, volunteer } from "./perf-browser";
 import { seed } from "./fleet-seed";
 import { fits, phone } from "./phone";
-import { checkShell, lendingDecisions, personalPages, personalWrites } from "./whole";
+import { checkShell, finishLending, seedWrites, lendingDecisions, personalPages, personalWrites } from "./whole";
 import { idleStreams } from "./live";
 import { admin, ask, type Labd, startLabd } from "./labd";
 
@@ -96,6 +96,8 @@ async function labdGate(labdSocket: string, at: string) {
   let waiting: (() => void)[] = [];
   // The polls labd has been asked and has not yet answered.
   let asking = 0;
+  let calls = 0;
+  let signOuts = 0;
   let streams = 0;
   let attempts = 0;
   let identities = 0;
@@ -122,10 +124,12 @@ async function labdGate(labdSocket: string, at: string) {
     if (failEnd && req.url === "/api/web/sessions/ended") return res.destroy();
     // The poll's ask, not a sign-in's acknowledging of a cut it brought.
     const poll = req.method === "GET" && (req.url ?? "").startsWith("/api/web/cuts");
+    if (!poll) calls++;
     if (poll && !open) await new Promise<void>((go) => waiting.push(go));
     if (poll) asking++;
     const on = httpRequest({ socketPath: labdSocket, method: req.method, path: req.url, headers: req.headers }, (answer) => {
       if (poll) asking--;
+      if (req.method === "POST" && req.url === "/api/web/sessions/ended" && answer.statusCode === 200) signOuts++;
       if (req.url === "/api/stream" && answer.statusCode === 200) {
         streams++;
         relays++;
@@ -156,6 +160,8 @@ async function labdGate(labdSocket: string, at: string) {
   server.listen(at);
   await new Promise((up) => server.once("listening", up));
   return {
+    calls: () => calls,
+    signOuts: () => signOuts,
     streams: () => streams,
     attempts: () => attempts,
     identities: () => identities,
@@ -218,10 +224,12 @@ const hidden = (account: number, path: string) =>
 export function signingIn(
   base: string,
   serve: (port: number, env: Record<string, string>) => Served,
-  mode: "browser" | "wire" = "browser",
+  mode: "browser" | "wire" | "hardening" = "browser",
 ) {
   const wire = mode === "wire";
-  describe(wire ? "live through the web" : `signing in with GitHub, in a browser, at ${base || "the root"}`, { timeout: 3 * minute }, () => {
+  const hardening = mode === "hardening";
+  const title = hardening ? "Hardening 10" : wire ? "live through the web" : `signing in with GitHub, in a browser, at ${base || "the root"}`;
+  describe(title, { timeout: 3 * minute }, () => {
     let dir: string;
     let labd: Labd;
     let github: { url: string; stop: () => void };
@@ -240,13 +248,16 @@ export function signingIn(
 
     let restart: () => Served;
     beforeAll(async () => {
-      if (!wire) {
+      if (mode === "browser") {
         browser = await (shared ??= chrome());
         if (!browser && !process.env.CI) return;
         if (!browser) throw new Error("no Chrome to drive: CI runs these in one");
       }
       dir = mkdtempSync("/tmp/lab-sign-in-");
-      labd = base ? await startLabd() : await startLabd(seedPages, "m1-pro");
+      labd = base && !wire ? await startLabd() : await startLabd((data, ready) => {
+        seedPages(data, ready);
+        if (mode === "browser") seedWrites(data, ready);
+      }, "m1-pro", mode === "browser");
       if (!base) seedResults(labd);
       github = await startGitHub(dir);
       secret = randomBytes(32).toString("base64");
@@ -255,7 +266,7 @@ export function signingIn(
       store = join(dir, "data", "auth.db");
       gate = await labdGate(labd.socket, join(dir, "labd-gate.sock"));
       const port = await freePort();
-      lab = `http://lab.localhost:${port}`;
+      lab = hardening ? `http://127.0.0.1:${port}` : `http://lab.localhost:${port}`;
       docs = `http://${docsHost}:${port}`;
       restart = () => serve(port, {
         LAB_WEB_URL: lab,
@@ -268,6 +279,7 @@ export function signingIn(
       });
       web = restart();
       await web.listening;
+      if (hardening) return;
       // This process asks labd as the web does: as its Admin.
       process.env.LAB_WEB_LABD_SOCKET = labd.socket;
       process.env.LAB_WEB_PASS_KEY = labd.keyFile;
@@ -301,6 +313,45 @@ export function signingIn(
     });
 
     const at = (path: string) => `${lab}${base}${path}`;
+
+    if (hardening) {
+      test("the web refuses a cross-site post before labd and keeps the return address at the lab", async (t) => {
+        const person = await request.newContext({ baseURL: lab, maxRedirects: 0 });
+        t.onTestFinished(() => person.dispose());
+        const elsewhere = "https://elsewhere.example";
+        const start = (back: string) =>
+          person.post("/auth/sign-in/social", { headers: { Origin: lab }, form: { return: back } });
+        for (const back of [elsewhere, "//elsewhere.example", "/x/..//elsewhere.example"]) {
+          expect((await start(back)).status()).toBe(400);
+        }
+
+        // Follow only the stand-in and the lab, checking each address before going on.
+        const first = await start("/status");
+        expect(first.status()).toBe(303);
+        const approve = new URL(first.headers().location);
+        expect(approve.origin).toBe(github.url);
+        approve.searchParams.set("as", String(grace.account));
+        const callback = new URL((await person.get(approve.href)).headers().location);
+        expect(callback.origin).toBe(lab);
+        const back = await person.get(callback.href);
+        expect(back.headers().location).toBe(at("/status"));
+        const hasSession = async () => (await person.storageState()).cookies.some((c) => c.name === "lab.session_token");
+        expect(await hasSession()).toBe(true);
+
+        // Both posts use the same cookie jar. Only the origin changes.
+        const post = (origin: string) => person.post("/auth/sign-out", { headers: { Origin: origin } });
+        const before = gate.calls();
+        const refused = await post(elsewhere);
+        expect(refused.status()).toBe(403);
+        expect(await refused.text()).toMatch(/only from a page of the Lab address/);
+        expect(gate.calls()).toBe(before);
+        const ended = gate.signOuts();
+        expect((await post(lab)).status()).toBe(303);
+        expect(gate.signOuts()).toBe(ended + 1);
+        expect(await hasSession()).toBe(false);
+      });
+      return;
+    }
 
     // A browser of its own, at an address of its own, as the tunnel names it.
     async function newBrowser(): Promise<Page> {
@@ -508,6 +559,44 @@ export function signingIn(
 
       }
 
+      test.each([
+        ["signed out", null, 307],
+        ["no role", linus, base ? 403 : 404],
+        ["Volunteer", volunteer, base ? 403 : 200],
+        ["M team", team, 303],
+        ["Maintainer", maintainer, 303],
+        ["Admin", admin, 303],
+      ] as const)("My Macs links for %s", async (_, person, status) => {
+        const cookie = person ? await cookieFor(person.handle) : "";
+        const url = await web.listening + base;
+        for (const suffix of ["", "/lent-mac"]) {
+          const path = "/my-macs" + suffix + "?sort=-name&show=leased&state=ready";
+          const page = await fetch(url + path, { headers: { cookie }, redirect: "manual" });
+          const notice = suffix && status === 200;
+          expect(page.status).toBe(notice ? 303 : status);
+          const location = page.headers.get("location");
+          if (status === 303) {
+            expect(location).toBe(lab + base + "/fleet?sort=-name&show=mine&state=ready" + (suffix ? "#mac-lent-mac" : ""));
+            expect(page.headers.get("cache-control")).toBe("private, no-store");
+          } else if (status === 307) {
+            const signIn = new URL(location!, lab);
+            expect(signIn.pathname).toBe(base + "/sign-in");
+            expect(signIn.searchParams.get("return")).toBe(path);
+          } else if (notice) {
+            expect(page.headers.get("cache-control")).toBe("private, no-store");
+            expect(new URL(location!, lab).hash).toBe("#mac-lent-mac");
+          } else if (status === 200) {
+            expect(await page.text()).toContain("lent-mac");
+          } else expect(location).toBeNull();
+          if (!page.bodyUsed) await page.body?.cancel();
+        }
+        if (status === 303) {
+          const bad = await fetch(url + "/my-macs/bad%2Fname", { headers: { cookie }, redirect: "manual" });
+          expect(bad.status).toBe(404);
+          await bad.body?.cancel();
+        }
+      });
+
       if (base) {
         test("every built route checks the preview before pages, prefetches and actions", async () => {
           const routes = Object.values(JSON.parse(readFileSync(join(repo, "web/.next/app-path-routes-manifest.json"), "utf8"))) as string[];
@@ -613,18 +702,6 @@ export function signingIn(
         expect(hidden.status).toBe(404);
         const home = await fetch(url, { headers: { cookie } });
         expect(await home.text()).toContain("Ask a Maintainer");
-      });
-
-      test("My Macs opens only when labd offers it", async () => {
-        const url = await web.listening + "/my-macs";
-        const guest = await fetch(url, { redirect: "manual" });
-        expect(guest.status).toBe(307);
-        for (const person of [linus, team, maintainer, admin, volunteer]) {
-          const cookie = await cookieFor(person.handle);
-          const page = await fetch(url, { headers: { cookie }, redirect: "manual" });
-          expect(page.status, person.handle).toBe(person === volunteer ? 200 : 404);
-          if (person === volunteer) expect(await page.text()).toContain("lent-mac");
-        }
       });
 
       test("Results names each signed-in viewer on the account button", async () => {
@@ -1224,12 +1301,14 @@ export function signingIn(
           continue;
         }
         await check("/people", role === "Maintainer" ? 200 : 404);
-        await check("/my-macs", 404);
+        await check("/my-macs", role === "no role" ? 404 : 200);
+        if (role !== "no role") expect(page.url()).toBe(at("/fleet?show=mine"));
         for (const path of ["/me", "/lend", "/lend/confirm", "/sign-in/mac/expired"]) await check(path);
       }
       const lender = await newBrowser();
       await signIn(lender, volunteer);
       await check("/my-macs", 200, lender);
+      await finishLending(lender, at, labd);
       await check("/people?open=424242", 404);
       await check("/me");
       await page.locator("#sessions li").filter({ hasText: "Another browser" }).getByRole("button").click();

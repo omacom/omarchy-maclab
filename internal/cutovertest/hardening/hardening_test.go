@@ -129,6 +129,29 @@ func local(t *testing.T, env []string, name string) (out string, code int, recor
 	slots <- struct{}{}
 	defer func() { <-slots }()
 	records := t.TempDir()
+	// The web suite runs the built web. Here a stand-in reports its result
+	// so the script suite also runs on a machine without the web installed.
+	if name == "h10-browser" {
+		dir := t.TempDir()
+		path := os.Getenv("PATH")
+		for _, setting := range env {
+			if value, ok := strings.CutPrefix(setting, "PATH="); ok {
+				path = value
+			}
+		}
+		const check = `#!/bin/sh
+case "$*" in
+  *"run test/built.test.ts -t Hardening 10 --reporter=json --outputFile "*) ;;
+  *) exit 1 ;;
+esac
+for report do :; done
+echo '{"numPassedTests":'${WEB_TESTS_PASSED:-1}'}' > "$report"
+`
+		if err := os.WriteFile(filepath.Join(dir, "node"), []byte(check), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		env = append(env, "PATH="+dir+":"+path)
+	}
 	out, code = run(t, env, script(t, name), "--local", "--bin", bin, "--records", records)
 	if files, _ := filepath.Glob(filepath.Join(records, "*-hardening-"+name[1:3]+".md")); len(files) == 1 {
 		record = read(t, files[0])
@@ -243,7 +266,8 @@ func TestTheFourteenRunLocally(t *testing.T) {
 			"owner used \"End all access\" on member.", "owner removed the M team mark from member.", "People's record shows @owner marked @member"},
 		"h10-browser": {"a signed-out browser's upload from a page at https://elsewhere.example: 403", "/api/themes/default/theme.css: 404",
 			"opening the deletion link: 200, no-store, no referrer, a confirmation form", "opening the link deleted nothing",
-			"WAITS for slice #144 (Sign in with GitHub through the web): a signed-in post to the lab's web from a page at https://elsewhere.example"},
+			"the web refused a cross-site post with the session cookie before it reached labd (403)",
+			"the same-origin post reached labd", "sign-in returned to the Lab address"},
 		"h11-exec-record-readers": {"@maint, a Maintainer, asked lab exec on m1-pro with no Lease: 409", "@owner, an Admin, ran lab exec on m1-pro with no Lease",
 			"the Lab group got one line for the Admin's lab exec without a Lease: owner ran lab exec on m1-pro without a Lease.", "Exec record: owner|echo h11-", "-admin|ran|true|",
 			"a Maintainer reading the Exec record of loaner: 200, sees: maintainer member", "the Mac's Volunteer (@lender) reading the Exec record of loaner: 200, sees: maintainer member",
@@ -262,21 +286,15 @@ func TestTheFourteenRunLocally(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			out, code, record, results := local(t, nil, name)
-			want, word := 0, "pass"
-			// The cross-site post to the lab's web is the web's sign-in's
-			// to refuse, which has not landed.
-			if name == "h10-browser" {
-				want, word = 4, "waits"
+			if code != 0 {
+				t.Fatalf("exit %d\n%s", code, out)
 			}
-			if code != want {
-				t.Fatalf("exit %d, want %d\n%s", code, want, out)
-			}
-			for _, w := range append(wants, "It proves the script and the lab's rules, not the mini.", pagesOff, "Result: "+word) {
+			for _, w := range append(wants, "It proves the script and the lab's rules, not the mini.", pagesOff, "Result: pass") {
 				if !strings.Contains(record, w) {
 					t.Errorf("the record lacks %q:\n%s", w, record)
 				}
 			}
-			if !strings.HasPrefix(results, name[1:3]+" "+word+" 20") || strings.Count(results, "\n") != 1 {
+			if !strings.HasPrefix(results, name[1:3]+" pass 20") || strings.Count(results, "\n") != 1 {
 				t.Errorf("the results file: %q", results)
 			}
 			if pass := regexp.MustCompile(`eyJ[A-Za-z0-9_-]{10,}|web-[0-9a-f]{24}`).FindString(out + record); pass != "" {
@@ -304,6 +322,14 @@ func TestTheFourteenRunLocally(t *testing.T) {
 // its own pages and browser sign-in off, as after the switch to the web.
 const pagesOff = "labd ran with its own pages and browser sign-in off, as after the switch to the lab's web (labd --pages=false): people signed in as the web signs them in, and asked with the Web passes the probe minted for them."
 
+func TestH10NeedsTheWebCheckToRun(t *testing.T) {
+	t.Parallel()
+	out, code, record, _ := local(t, []string{"WEB_TESTS_PASSED=0"}, "h10-browser")
+	if code != 1 || !strings.Contains(record, "the web's sign-in check did not run") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+}
+
 // The deletion link is a secret: it reaches curl on stdin, never in its
 // arguments, where the process list would show its token.
 func TestH10GivesCurlTheDeletionLinkOnStdin(t *testing.T) {
@@ -318,7 +344,7 @@ func TestH10GivesCurlTheDeletionLinkOnStdin(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, code, record, _ := local(t, []string{"PATH=" + dir + ":" + os.Getenv("PATH")}, "h10-browser")
-	if code != 4 || !strings.Contains(record, "opening the deletion link: 200") {
+	if code != 0 || !strings.Contains(record, "opening the deletion link: 200") {
 		t.Fatalf("exit %d\n%s\n%s", code, out, record)
 	}
 	args := read(t, log)

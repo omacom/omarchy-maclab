@@ -68,6 +68,15 @@ export async function gate(request: NextRequest, headers: Headers): Promise<Deci
     if (!previewAllowed(me.data)) return refuse();
     if (read) headers.set(shellHeader, Buffer.from(JSON.stringify(summary(me.data))).toString("base64url"));
   }
+  if (read && page === "/my-macs" && previewAllowed(me.data)) {
+    const mine = /^\/my-macs(?:\/([a-z0-9][a-z0-9-]{0,30}))?$/.exec(path);
+    if (!mine) return "missing";
+    const url = new URL(basePath + "/fleet", labURL());
+    url.search = search;
+    url.searchParams.set("show", "mine");
+    if (mine[1]) url.hash = `mac-${mine[1]}`;
+    return NextResponse.redirect(url, { status: 303, headers: { "Cache-Control": "private, no-store" } });
+  }
   // The Jobs list and Fleet have narrower reach than an individual job or Mac.
   if (mac) {
     if (me.data.macs?.some((m) => encodeURIComponent(m.name) === mac[1])) return;

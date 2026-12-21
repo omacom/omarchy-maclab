@@ -6,7 +6,18 @@ export const phone = { width: 390, height: 844 };
 export async function fits(page: Page, path: string) {
   const faults = await page.evaluate(() => {
     const problems: string[] = [];
-    if (document.documentElement.scrollWidth > innerWidth) problems.push("page wider than viewport");
+    if (document.documentElement.scrollWidth > innerWidth) {
+      problems.push(`page wider than viewport: ${document.documentElement.scrollWidth} > ${innerWidth}`);
+      const outside = Array.from(document.body.querySelectorAll("*")).flatMap(node => {
+        const { right, width } = node.getBoundingClientRect();
+        if (right <= innerWidth) return [];
+        for (let box = node.parentElement; box && box !== document.body; box = box.parentElement)
+          if (getComputedStyle(box).overflowX !== "visible") return [];
+        return [{ width, right, name: node.localName + (node.id ? "#" + node.id : "") + "." + [...node.classList].join(".") }];
+      });
+      for (const el of outside.sort((a, b) => b.width - a.width).slice(0, 5))
+        problems.push(`${el.name} width ${Math.round(el.width)}, right ${Math.round(el.right)}`);
+    }
     for (const table of document.querySelectorAll("main table")) {
       let box = table.parentElement;
       while (box && box !== document.body && !["auto", "scroll"].includes(getComputedStyle(box).overflowX))
@@ -18,7 +29,7 @@ export async function fits(page: Page, path: string) {
       const rect = node.getBoundingClientRect();
       const min = node.matches('button,summary,a[href^="/jobs/"]') ? 44 : 24;
       if (Math.round(rect.height) < min || Math.round(rect.width) < min)
-        problems.push(node.tagName + " " + (node.getAttribute("aria-label") || node.textContent?.trim().slice(0, 32)));
+        problems.push(`${Math.round(rect.width)}×${Math.round(rect.height)} ` + node.tagName + " " + (node.getAttribute("aria-label") || node.textContent?.trim().slice(0, 32)));
     }
     return problems;
   });

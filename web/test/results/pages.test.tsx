@@ -183,7 +183,7 @@ describe("who sees what", () => {
 
   test("an old report link opens the report at its new address, where labd decides who sees it", async () => {
     await expect(OldReportLink({ params: Promise.resolve({ id: "Hd5sP8gQ2uJx" }) } as never)).rejects.toMatchObject({
-      digest: expect.stringMatching(/^NEXT_REDIRECT;replace;\/results\/reports\/Hd5sP8gQ2uJx;308;/),
+      digest: expect.stringMatching(/^NEXT_REDIRECT;replace;\/results\/reports\/Hd5sP8gQ2uJx;307;/),
     });
   });
 

@@ -62,7 +62,7 @@ export function Scroll({ children, label }: { children: React.ReactNode; label?:
   return (
     // A region that scrolls is reachable from the keyboard. Its name is the
     // table's, apart from the section's around it.
-    <div className="overflow-x-auto" tabIndex={0} role={label ? "region" : undefined} aria-label={label ? `${label} table` : undefined}>
+    <div className="relative overflow-x-auto" tabIndex={0} role={label ? "region" : undefined} aria-label={label ? `${label} table` : undefined}>
       {children}
     </div>
   );

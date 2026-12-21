@@ -2,8 +2,11 @@ import { fits } from "./phone";
 import type axe from "axe-core";
 import type { Locator, Page } from "playwright-core";
 import { expect } from "vitest";
-import { noRole } from "./perf-browser";
-import type { Labd } from "./labd";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { noRole, team, volunteer } from "./perf-browser";
+import { simulatedMac, type Labd } from "./labd";
 
 type Address = (path: string) => string;
 
@@ -66,6 +69,8 @@ export async function followAndReset(page: Page, at: Address, labd: Labd) {
   await page.waitForURL(at("/jobs/j-test"));
   await page.getByLabel("Log lines").waitFor();
   await fits(page, "follow job");
+  await confirmFleet(page, "Publish report for job j-test", "Publish report");
+  await page.getByRole("link", { name: "the report", exact: true }).waitFor();
   await page.goto(at("/fleet"));
   const menu = page.locator('summary[aria-label="What to do with m1-pro"]');
   await menu.press("Enter");
@@ -92,7 +97,7 @@ export async function followAndReset(page: Page, at: Address, labd: Labd) {
 // The second question must receive the keyboard before the write.
 async function twice(first: Locator) {
   await first.press("Enter");
-  await first.waitFor({ state: "hidden" });
+  await first.page().getByRole("button", { name: "Leave it as it is", exact: true }).waitFor({ timeout: 5000 });
   const question = first.page().locator('button[data-variant="destructive"]:focus');
   await question.waitFor({ timeout: 5000 });
   await question.press("Enter");
@@ -154,6 +159,9 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     await button("End the Lease on m1-pro").first().press("Enter");
     await button("End my Lease").press("Enter");
     await button("Take a Lease on m1-pro").first().waitFor();
+    // A fresh Lease for the Admin to end from People.
+    await button("Take a Lease on m1-pro").first().click();
+    await button("Renew the Lease on m1-pro").first().waitFor();
   }
   if (viewer === 2) {
     await page.goto(at("/releases?open=9.9"));
@@ -167,6 +175,12 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
   }
   if (viewer === 1) {
     await page.goto(at("/me"));
+    await button("Renew spare").click();
+    await button("Renew spare").waitFor({ state: "detached" });
+    await button("Revoke spare").waitFor();
+    const signOut = page.locator("#macs").getByRole("button", { name: /^Sign out / });
+    await twice(signOut);
+    await page.locator("#macs tbody tr").waitFor({ state: "detached" });
     await page.locator('#tokens input[name="name"]').fill("desk");
     await button("Make a Lab token").press("Enter");
     await button("I have copied it").click();
@@ -186,7 +200,82 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
       await twice(action(start));
       await action(next).waitFor();
     }
+    await administer(page, at);
     await followAndReset(page, at, labd);
+  }
+}
+
+async function confirmFleet(page: Page, name: string, go: string) {
+  await page.getByRole("button", { name, exact: true }).press("Enter");
+  const group = page.getByRole("group", { name: "Confirm: " + name, exact: true });
+  const question = group.getByRole("button", { name: go, exact: true });
+  await expect.poll(() => question.evaluate(el => el === document.activeElement)).toBe(true);
+  await Promise.all([
+    page.waitForResponse(r => r.request().method() === "POST" && r.url() === page.url()),
+    question.press("Enter"),
+  ]);
+}
+
+async function administer(page: Page, at: Address) {
+  await page.locator("#mark-handle").fill("edith");
+  await twice(page.getByRole("button", { name: "Give an Invite" }));
+  await page.locator("#person-1010").getByText(/has leave to lend/).waitFor();
+
+  await page.goto(at("/people?open=" + team.account));
+  const holder = page.locator("#person-" + team.account + "-open");
+  await twice(holder.getByRole("button", { name: "End Lease" }));
+  await holder.getByText("Holds no Lease.").waitFor();
+
+  await page.goto(at("/macs/lent-mac"));
+  await confirmFleet(page, "I am at the Mac · lent-mac", "Boot macOS");
+  expect((await page.reload())?.status()).toBe(200);
+  await page.getByRole("heading", { level: 1, name: "lent-mac" }).waitFor();
+  expect(await page.getByRole("button", { name: "I am at the Mac · lent-mac" }).count()).toBe(0);
+  await page.goto(at("/people?open=" + volunteer.account));
+  const owner = page.locator("#person-" + volunteer.account + "-open");
+  await twice(owner.getByRole("button", { name: "Sign out", exact: true }));
+  await owner.getByText("No Mac signed in.").waitFor();
+  const enrollment = owner.locator("li").filter({ hasText: "lent-mac" });
+  await twice(enrollment.getByRole("button", { name: "End enrollment" }));
+  await enrollment.waitFor({ state: "detached" });
+
+  await page.goto(at("/macs/vol-air"));
+  const marks = page.getByRole("region", { name: "Marks" });
+  await marks.getByLabel("GitHub handle").fill("edith");
+  await marks.getByRole("button", { name: "Mark vol-air's handle" }).click();
+  await marks.getByText("Mac handle changed.").waitFor();
+  await marks.getByRole("button", { name: "Mark vol-air Counted" }).click();
+  await marks.getByRole("button", { name: "Take vol-air's Counted mark away" }).waitFor();
+  const always = marks.getByRole("radio", { name: "Always" });
+  expect(await marks.getByRole("radio", { name: "Closed" }).isChecked()).toBe(true);
+  await always.check();
+  await Promise.all([
+    page.waitForResponse(r => r.request().method() === "POST" && r.url() === page.url()),
+    marks.getByRole("button", { name: "Save" }).click(),
+  ]);
+  await page.reload();
+  expect(await always.isChecked()).toBe(true);
+}
+
+// The live Status checks still need vol-air. Only leave after those have run.
+export async function finishLending(page: Page, at: Address, labd: Labd) {
+  const card = page.locator("#mac-vol-air");
+  await twice(card.getByRole("button", { name: /^Delete report / }));
+  await card.getByText("The lab has published none from this Mac.").waitFor();
+  await twice(card.getByRole("button", { name: "Leave", exact: true }));
+  await page.locator("#left-the-lab").getByText("vol-air", { exact: true }).waitFor();
+
+  for (const approve of [false, true]) {
+    await page.goto(at("/lend/confirm"));
+    await page.locator('input[name="code"]').fill(await labd.lendCode());
+    await page.getByRole("button", { name: "Continue" }).press("Enter");
+    const form = page.locator("#confirm-lend");
+    if (approve) {
+      await form.locator('input[name="name"]').fill("study-air");
+      await form.getByRole("checkbox").check();
+      await form.getByRole("button", { name: "Accept terms and lend this Mac" }).press("Enter");
+    } else await form.getByRole("button", { name: "Cancel" }).press("Enter");
+    await page.locator("#lend-done").getByText(approve ? /Confirmed for study-air/ : /Cancelled/).waitFor();
   }
 }
 
@@ -235,4 +324,39 @@ export async function lendingDecisions(staff: Page, at: Address, applicant: () =
   await twice(forget.getByRole("button", { name: "Forget" }));
   await forget.waitFor({ state: "detached" });
   await returning.close();
+}
+
+export function seedWrites(data: string, ready: boolean) {
+  const db = new DatabaseSync(join(data, ready ? "reports.db" : "labd.db"));
+  const now = Date.now();
+  try {
+    if (ready) {
+      const add = db.prepare("INSERT INTO mac_sign_ins(machine_id,account_id,handle,created_at,updated_at) VALUES(?,?,?,?,?)");
+      for (const [id, handle] of [[1, "ada"], [volunteer.account, volunteer.handle]] as const)
+        add.run("sample-" + id, id, handle, now * 1000, now * 1000);
+      return;
+    }
+    db.prepare("INSERT INTO lab_tokens(hash,account_id,name,period,made,expires,told) VALUES('unused',1,'spare',30,?,?,1)")
+      .run((now - 31 * 86400000) * 1000, (now - 86400000) * 1000);
+    writeFileSync(join(data, "macos-runs.json"), JSON.stringify({
+      owners: { "lent-mac": "d-lent" },
+      runs: { "lent-mac": { id: "waiting", mac: "lent-mac", state: "queued", perf_run: 1, attended: true,
+        told: new Date(now), expires: new Date(now + 86400000) } },
+    }));
+    const report = readFileSync(join(import.meta.dirname, "../../schema/golden/m2-max-image2.json"), "utf8");
+    const document = JSON.parse(report);
+    const kernel = document.machine.kernel;
+    const dir = join(data, "jobs", "j-test");
+    mkdirSync(dir, { recursive: true });
+    const canonical = JSON.stringify(document, (_, value) =>
+      value && typeof value === "object" && !Array.isArray(value)
+        ? Object.fromEntries(Object.keys(value).sort().map(k => [k, value[k]])) : value);
+    document.signature = simulatedMac(data).sign("omarchy-m-test-report", canonical);
+    writeFileSync(join(dir, "report.json"), JSON.stringify(document));
+    db.prepare("UPDATE devices SET data=json_set(data,'$.publish',json('true'),'$.known_good',?) WHERE name='vol-air'").run(kernel);
+    db.prepare("UPDATE jobs SET data=json_set(data,'$.result.omt',json(?)) WHERE id='j-test'")
+      .run(JSON.stringify({ report: "report.json", kernel, known_good: true }));
+  } finally {
+    db.close();
+  }
 }

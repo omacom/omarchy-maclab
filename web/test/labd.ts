@@ -5,7 +5,7 @@
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as httpServer, request } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -22,6 +22,7 @@ export type Labd = {
   keyFile: string;
   said: () => string;
   resets: () => number;
+  lendCode: () => Promise<string>;
   queueBuild: () => Promise<string>;
   crash: () => void;
   stop: () => Promise<void>;
@@ -57,7 +58,7 @@ export function ask(
   });
 }
 
-export async function startLabd(seed?: (data: string, ready: boolean) => void, cable?: string): Promise<Labd> {
+export async function startLabd(seed?: (data: string, ready: boolean) => void, cable?: string, lending = false): Promise<Labd> {
   // A short path: a socket's path holds about a hundred bytes.
   const dir = mkdtempSync("/tmp/lab-labd-");
   const bin = join(dir, "labd");
@@ -84,10 +85,20 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
     execFileSync(bin, ["break-glass", `--data=${data}`, `--account-id=${admin.account}`, admin.handle], { stdio: "pipe" });
     seed(data, false);
   }
+  if (lending) {
+    execFileSync("go", ["build", "-o", join(dir, "lab-agent-linux-arm64"), "./cmd/lab-agent"], {
+      cwd: repo, stdio: "pipe", env: { ...process.env, GOOS: "linux", GOARCH: "arm64", CGO_ENABLED: "0" },
+    });
+  }
   // One simulated port. A reset only increments a counter.
   const controller: string[] = [];
   let resets = 0;
   const ports = httpServer((req, res) => {
+    if (lending && req.url === "/users/edith") {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ id: 1010, login: "edith" }));
+      return;
+    }
     const status = req.url?.match(/^\/v1\/ports\/([012])\/status(?:\?|$)/);
     if (req.method === "GET" && status) {
       const rid = Number(status[1]);
@@ -110,6 +121,15 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
     if (!address || typeof address === "string") throw Error("No controller port");
     controller.push(`--oobd=http://127.0.0.1:${address.port}`, `--oobd-token-file=${file}`);
   }
+  if (lending) {
+    const address = ports.address();
+    if (!address || typeof address === "string") throw Error("No local lookup service");
+    for (const name of ["github-client-id", "github-client-secret"])
+      writeFileSync(join(dir, "sign-in", name), randomBytes(16).toString("hex"), { mode: 0o600 });
+    const key = join(dir, "machine-key");
+    writeFileSync(key, randomBytes(64).toString("hex"), { mode: 0o600 });
+    controller.push(`--github-url=http://127.0.0.1:${address.port}`, `--machine-id-key=${key}`);
+  }
   let said = "";
   const child: ChildProcess = spawn(
     bin,
@@ -120,6 +140,7 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
       "--public-url=https://lab.omarchy-mac.org",
       `--data=${data}`,
       `--sign-in=${join(dir, "sign-in")}`,
+      "--pages=false",
       "--agent-rollout=false",
       ...controller,
     ],
@@ -160,5 +181,35 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
   if (seed) {
     try { seed(data, true); } catch (e) { await stop(); throw e; }
   }
-  return { socket, keyFile, resets: () => resets, said: () => said, stop, queueBuild, crash: () => { child.kill("SIGKILL"); } };
+  // Each code belongs to a fresh simulated Mac. Its proof stays on loopback.
+  async function lendCode() {
+    const mac = simulatedMac(dir);
+    const url = `http://127.0.0.1:${port}/api/lend/`;
+    const start = await fetch(url + "start", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ compatible: ["apple,j314s"], portable: true, machine_public_key: mac.publicKey }),
+    });
+    if (!start.ok) throw Error("Lend start refused: " + start.status);
+    const { challenge, id, code } = await start.json();
+    const proof = await fetch(url + "session/proof", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + id },
+      body: JSON.stringify(mac.sign("omarchy-mac-lab-sign-in", challenge)),
+    });
+    await proof.body?.cancel();
+    if (!proof.ok) throw Error("Lend proof refused: " + proof.status);
+    return code;
+  }
+  return { socket, keyFile, lendCode, resets: () => resets, said: () => said, stop, queueBuild, crash: () => { child.kill("SIGKILL"); } };
+}
+
+export function simulatedMac(dir: string) {
+  const key = join(mkdtempSync(join(dir, "machine-")), "machine");
+  execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "", "-f", key]);
+  const publicKey = readFileSync(key + ".pub", "utf8").trim();
+  function sign(namespace: string, input: string) {
+    const signature = execFileSync("ssh-keygen", ["-Y", "sign", "-q", "-f", key, "-n", namespace],
+      { input, encoding: "utf8" });
+    return { public_key: publicKey, signature: signature.trim() };
+  }
+  return { publicKey, sign };
 }
