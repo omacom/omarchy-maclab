@@ -24,6 +24,11 @@ import (
 func heldServer(t *testing.T) (*Server, *agent.FakeClock) {
 	t.Helper()
 	clock := agent.NewFakeClock(time.Now())
+	return heldServerWithClock(t, clock), clock
+}
+
+func heldServerWithClock(t *testing.T, clock agent.Clock) *Server {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	s, err := newWith("ada", "lab_adm_secret", ctx, Config{DataDir: t.TempDir(), Clock: clock}, log.New(io.Discard, "", 0))
 	if err != nil {
@@ -34,7 +39,7 @@ func heldServer(t *testing.T) (*Server, *agent.FakeClock) {
 		cancel()
 		waitServer(t, s)
 	})
-	return s, clock
+	return s
 }
 
 // throughTunnel serves h as labd's socket does: every request came in

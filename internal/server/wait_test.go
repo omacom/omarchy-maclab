@@ -28,35 +28,65 @@ func waiting(s *Server, target string) <-chan *httptest.ResponseRecorder {
 	return got
 }
 
-// advanceUntil moves the clock on in half seconds until an answer comes or
-// the clock has moved by limit, and says how far it moved.
-func advanceUntil(clock *agent.FakeClock, limit time.Duration, got <-chan *httptest.ResponseRecorder) (time.Duration, *httptest.ResponseRecorder) {
-	var moved time.Duration
-	for moved < limit {
-		clock.Advance(500 * time.Millisecond)
-		moved += 500 * time.Millisecond
+// On an idle server only the request sets one-shot timers. The background
+// tickers can fall due at the same instant, so watch After separately.
+type pollClock struct {
+	*agent.FakeClock
+	armed chan time.Duration
+}
+
+func (c *pollClock) After(d time.Duration) <-chan time.Time {
+	ch := c.FakeClock.After(d)
+	c.armed <- d
+	return ch
+}
+
+func pollingServer(t *testing.T) (*Server, *pollClock) {
+	t.Helper()
+	clock := &pollClock{agent.NewFakeClock(time.Now()), make(chan time.Duration, 1)}
+	return heldServerWithClock(t, clock), clock
+}
+
+// heldFor runs every poll through d and leaves the request waiting on
+// its next timer. It returns the time left until that poll.
+func heldFor(t *testing.T, clock *pollClock, d time.Duration, got <-chan *httptest.ResponseRecorder) time.Duration {
+	t.Helper()
+	timeout := time.After(10 * time.Second)
+	var elapsed time.Duration
+	for {
 		select {
 		case rec := <-got:
-			return moved, rec
-		case <-time.After(20 * time.Millisecond):
+			t.Fatalf("wait ended early after %s: %d %s", elapsed, rec.Code, rec.Body)
+		case <-timeout:
+			t.Fatalf("no poll or answer after %s", elapsed)
+		case step := <-clock.armed:
+			if step <= 0 || step > 5*time.Second {
+				t.Fatalf("after %s, next poll in %s, want within 5s", elapsed, step)
+			}
+			if step > d-elapsed {
+				clock.Advance(d - elapsed)
+				return step - (d - elapsed)
+			}
+			clock.Advance(step)
+			elapsed += step
 		}
 	}
-	return moved, nil
+}
+
+func answerAt(t *testing.T, clock *pollClock, d time.Duration, got <-chan *httptest.ResponseRecorder) *httptest.ResponseRecorder {
+	t.Helper()
+	heldFor(t, clock, d-time.Nanosecond, got)
+	clock.Advance(time.Nanosecond)
+	return within(t, got, "wait at "+d.String())
 }
 
 // One job wait lasts 50 s at most, whatever the caller asks for.
 func TestAJobWaitEndsBy50s(t *testing.T) {
-	s, clock := heldServer(t)
+	s, clock := pollingServer(t)
 	s.store.saveJob(&api.Job{ID: "j-slow", Spec: api.JobSpec{Device: "m1"}, State: api.JobTesting, Created: s.now()})
 	for _, timeout := range []string{"3600", "0", ""} {
 		got := waiting(s, "/api/jobs/j-slow/wait?timeout="+timeout)
-		if moved, rec := advanceUntil(clock, 49*time.Second, got); rec != nil {
-			t.Fatalf("timeout=%q: the wait ended after %s: %d %s", timeout, moved, rec.Code, rec.Body)
-		}
-		moved, rec := advanceUntil(clock, 30*time.Second, got)
-		if rec == nil {
-			t.Fatalf("timeout=%q: the wait was still held %s after 50 s", timeout, moved-time.Second)
-		}
+		rec := answerAt(t, clock, 50*time.Second, got)
 		var j api.Job
 		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &j) != nil || j.ID != "j-slow" || j.State != api.JobTesting {
 			t.Fatalf("timeout=%q: the wait answered %d %s", timeout, rec.Code, rec.Body)
@@ -65,18 +95,13 @@ func TestAJobWaitEndsBy50s(t *testing.T) {
 
 	// A shorter wait is kept.
 	got := waiting(s, "/api/jobs/j-slow/wait?timeout=5")
-	if moved, rec := advanceUntil(clock, 4*time.Second, got); rec != nil {
-		t.Fatalf("timeout=5: the wait ended after %s", moved)
-	}
-	if _, rec := advanceUntil(clock, 10*time.Second, got); rec == nil {
-		t.Fatal("timeout=5: the wait was still held at 14 s")
-	}
+	answerAt(t, clock, 5*time.Second, got)
 }
 
 // A wait that names how many events its caller has seen answers as soon as
 // the job has more, so lab wait shows them as they happen.
 func TestAJobWaitAnswersWhenTheJobSaysMore(t *testing.T) {
-	s, clock := heldServer(t)
+	s, clock := pollingServer(t)
 	j := &api.Job{ID: "j-chatty", Spec: api.JobSpec{Device: "m1"}, State: api.JobTesting, Created: s.now(), Events: []api.JobEvent{{Msg: "queued"}}}
 	s.store.saveJob(j)
 
@@ -90,12 +115,11 @@ func TestAJobWaitAnswersWhenTheJobSaysMore(t *testing.T) {
 	}
 
 	got := waiting(s, "/api/jobs/j-chatty/wait?events=1")
-	if moved, rec := advanceUntil(clock, 5*time.Second, got); rec != nil {
-		t.Fatalf("nothing new, yet the wait ended after %s: %s", moved, rec.Body)
-	}
+	next := heldFor(t, clock, 5*time.Second, got)
 	j.Events = append(j.Events, api.JobEvent{Msg: "booted"})
 	s.store.saveJob(j)
-	if _, rec := advanceUntil(clock, 5*time.Second, got); rec == nil || !strings.Contains(rec.Body.String(), "booted") {
+	clock.Advance(next)
+	if rec := within(t, got, "new event"); !strings.Contains(rec.Body.String(), "booted") {
 		t.Fatalf("the wait did not answer with the new event: %v", rec)
 	}
 }
@@ -150,7 +174,7 @@ func TestCuttingAWaiterLeavesItsJobUntouched(t *testing.T) {
 // can lease or read the Mac at once; at its end it answers anyway. A Mac
 // busy with something else holds no wait for a job that never ran on it.
 func TestAJobWaitAnswersADoneJobOnceItsRunHasEnded(t *testing.T) {
-	s, clock := heldServer(t)
+	s, clock := pollingServer(t)
 	s.mu.Lock()
 	s.devs["m1"] = newDev(s, api.Device{Name: "m1", ID: "d1", State: api.StateRecovering}, "h")
 	s.mu.Unlock()
@@ -168,11 +192,10 @@ func TestAJobWaitAnswersADoneJobOnceItsRunHasEnded(t *testing.T) {
 	for _, target := range []string{"/api/jobs/j-done/wait?timeout=50", "/api/jobs/j-done/wait?events=1"} {
 		running("j-done", true)
 		got := waiting(s, target)
-		if moved, rec := advanceUntil(clock, 5*time.Second, got); rec != nil {
-			t.Fatalf("%s: answered after %s, while the job's run was still freeing the Mac: %s", target, moved, rec.Body)
-		}
+		next := heldFor(t, clock, 5*time.Second, got)
 		running("j-done", false)
-		if _, rec := advanceUntil(clock, 5*time.Second, got); rec == nil || !strings.Contains(rec.Body.String(), `"state":"done"`) {
+		clock.Advance(next)
+		if rec := within(t, got, target); !strings.Contains(rec.Body.String(), `"state":"done"`) {
 			t.Fatalf("%s: no answer once the job's run ended: %v", target, rec)
 		}
 	}
@@ -189,10 +212,7 @@ func TestAJobWaitAnswersADoneJobOnceItsRunHasEnded(t *testing.T) {
 
 	running("j-done", true)
 	got := waiting(s, "/api/jobs/j-done/wait?timeout=10")
-	if moved, rec := advanceUntil(clock, 8*time.Second, got); rec != nil {
-		t.Fatalf("answered after %s with the job's run still going", moved)
-	}
-	if _, rec := advanceUntil(clock, 10*time.Second, got); rec == nil || !strings.Contains(rec.Body.String(), `"state":"done"`) {
+	if rec := answerAt(t, clock, 10*time.Second, got); !strings.Contains(rec.Body.String(), `"state":"done"`) {
 		t.Fatal("a wait whose time passed did not answer with the done job")
 	}
 	running("j-done", false)
