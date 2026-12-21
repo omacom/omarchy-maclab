@@ -297,6 +297,8 @@ web_keys() {
   web_secret_ok "$WEB_PASS_PUB" && mine="$(spki_keys "$(web_read "$WEB_PASS_PUB")")"
   if [[ -z $mine || $mine == *$'\n'* ]]; then
     [[ ! -s $WEB_PASS_PUB ]] || bad "$(shown "$WEB_PASS_PUB") holds no one public key labd reads"
+  elif web_secret_ok "$WEB_PASS_KEY" && ! pass_pair_ok "$(web_read "$WEB_PASS_KEY")" "$(web_read "$WEB_PASS_PUB")"; then
+    bad "$(shown "$WEB_PASS_KEY") and $(shown "$WEB_PASS_PUB") are not one pair"
   elif [[ ! -f $LABD_WEB_KEYS || -L $LABD_WEB_KEYS || "$(looks "$LABD_WEB_KEYS")" != "-rw------- $LAB_OWNER:"* ]]; then
     bad "$(shown "$LABD_WEB_KEYS") is $(looks "$LABD_WEB_KEYS" | sed 's/^$/not there/'), not a file of $LAB_OWNER's alone: labd takes no Web pass. sudo scripts/mini/setup --web gives it the web's key"
   else

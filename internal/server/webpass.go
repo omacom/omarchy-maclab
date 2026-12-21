@@ -70,7 +70,7 @@ type webPasses struct {
 	ending map[string]int
 
 	// hook, which only a test sets, hears a write under a pass before it
-	// waits for its session's lock ("waits") and once it is served, the
+	// waits for its session's lock ("before-lock") and once it is served, the
 	// lock still held ("served"), any request under a person's pass once
 	// its session was judged ("checked"), a Lease before it is judged
 	// ("lease") and once its credential was asked again ("rechecked").
@@ -296,7 +296,7 @@ func (s *Server) passRequest(w http.ResponseWriter, r *http.Request) (_ *http.Re
 		defer func() { (*hook)("checked") }()
 	}
 	if ws.writes && hook != nil {
-		(*hook)("waits")
+		(*hook)("before-lock")
 	}
 	if s.passes.isEnding(ws.id) {
 		s.refusePass(w, r, passSessionUp, fmt.Sprintf("account %d's session is ending", p.Account))

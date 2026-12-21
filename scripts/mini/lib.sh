@@ -560,6 +560,47 @@ spki_keys() {
   return 0
 }
 
+# hex_bytes HEX: the bytes HEX spells, with no program run on them.
+hex_bytes() {
+  local hex="$1" i esc=""
+  for (( i = 0; i < ${#hex}; i += 2 )); do esc+="\\x${hex:i:2}"; done
+  # shellcheck disable=SC2059
+  printf "$esc"
+}
+
+# pem_hex PEM: the bytes of PEM's one block, in hex.
+pem_hex() { printf '%s\n' "$1" | awk 'NF && !/^-----/' | tr -d '\r\n' | base64 -d 2>/dev/null | od -An -v -tx1 | tr -d ' \n'; }
+
+# pass_pair_ok KEY PUB: the web's key (PKCS #8) and its public half (SPKI)
+# are one pair. Neither form tells the other, and no program here does
+# Ed25519 but ssh-keygen: the two are put back into OpenSSH's own form, in a
+# folder only root reads, and a line signed with the key is checked against
+# the public half.
+pass_pair_ok() (
+  local d seed pub type none blob check=0000000000000000 ok=1
+  seed="$(pem_hex "$1")" pub="$(pem_hex "$2")"
+  seed="${seed:32:64}" pub="${pub:24:64}"
+  [[ ${#seed} == 64 && ${#pub} == 64 ]] || return 1
+  type=0000000b7373682d6564323535313900000020 none=000000046e6f6e65
+  blob="$type$pub"
+  umask 077
+  d="$(mktemp -d "${TMPDIR:-/tmp}/lab-pair.XXXXXX")" || return 1
+  trap 'rm -rf "$d"' EXIT
+  { echo "-----BEGIN OPENSSH PRIVATE KEY-----"
+    hex_bytes "6f70656e7373682d6b65792d763100${none}${none}000000000000000100000033${blob}00000088${check}${type}${pub}00000040${seed}${pub}000000000102030405" | base64 | tr -d '\n' | fold -w 70
+    echo
+    echo "-----END OPENSSH PRIVATE KEY-----"; } > "$d/key"
+  seed=""
+  chmod 600 "$d/key"
+  printf 'web pass\n' > "$d/line"
+  printf 'web namespaces="lab-web-pass" ssh-ed25519 %s\n' "$(hex_bytes "$blob" | base64 | tr -d '\n')" > "$d/signers"
+  if ssh-keygen -q -Y sign -f "$d/key" -n lab-web-pass "$d/line" </dev/null >/dev/null 2>&1 &&
+    ssh-keygen -q -Y verify -f "$d/signers" -I web -n lab-web-pass -s "$d/line.sig" < "$d/line" >/dev/null 2>&1; then
+    ok=0
+  fi
+  return $ok
+)
+
 # pkcs8_key PEM: PEM is one Ed25519 private key in the form the web reads
 # (PKCS #8, "PRIVATE KEY"), and nothing else. Nothing of it is shown.
 pkcs8_key() {

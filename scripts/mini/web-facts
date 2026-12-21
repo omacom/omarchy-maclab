@@ -60,7 +60,8 @@ for f in "$WEB_PASS_KEY" "$WEB_PASS_PUB" "$WEB_AUTH_SECRET"; do
 done
 if [[ $state == ok ]]; then
   pub="$(spki_keys "$(web_read "$WEB_PASS_PUB")")"
-  if ! pkcs8_key "$(web_read "$WEB_PASS_KEY")" || ! auth_secret_ok "$(web_read "$WEB_AUTH_SECRET")" || [[ -z $pub || $pub == *$'\n'* ]]; then
+  if ! pkcs8_key "$(web_read "$WEB_PASS_KEY")" || ! auth_secret_ok "$(web_read "$WEB_AUTH_SECRET")" || [[ -z $pub || $pub == *$'\n'* ]] ||
+    ! pass_pair_ok "$(web_read "$WEB_PASS_KEY")" "$(web_read "$WEB_PASS_PUB")"; then
     state=wrong
   fi
 fi

@@ -171,3 +171,20 @@ func TestALendEnrollmentUndoneAtStartupSpendsItsJoinCommand(t *testing.T) {
 		t.Errorf("the pending device is kept")
 	}
 }
+
+func TestCheckinRetriesAfterFailedRetirement(t *testing.T) {
+	l, grace, _, _, _ := lendingVolunteer(t)
+	mac, secret := grace.lent("shelf-mac")
+	check := func(ending bool, want int, boot string) {
+		t.Helper()
+		mac.mu.Lock()
+		mac.forgotten = ending
+		mac.mu.Unlock()
+		w := l.asMac("POST", "/api/agent/checkin", secret, `{"boot_id":"retry-boot"}`)
+		if w.Code != want || mac.snapshot().BootID != boot {
+			t.Errorf("check-in while ending=%t returned %d, boot %q, want %d, %q", ending, w.Code, mac.snapshot().BootID, want, boot)
+		}
+	}
+	check(true, http.StatusServiceUnavailable, "")
+	check(false, http.StatusOK, "retry-boot")
+}

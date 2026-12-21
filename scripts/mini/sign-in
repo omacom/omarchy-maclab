@@ -50,7 +50,7 @@ have() { [[ -s $dir/$1 ]]; }
 # for it. Each value is read as the lab account and checked for its shape
 # before it is written as the web's account; a value is never an argument.
 web_copy() {
-  local why name value had shaped changed=0 label
+  local why name value had shaped label pending
   if web_never; then
     (( ! only_web )) || fail "the mini is not set up for the web: sudo $here/setup --web sets it up. Nothing was changed"
     return 0
@@ -80,19 +80,22 @@ web_copy() {
     if [[ $had == "${value}x" ]] && web_secret_ok "$WEB_SECRETS/$name"; then
       say "the web's $WEB_SECRETS/$name is labd's already"
     else
+      # Record both jobs before the first write, even if the copy stops halfway.
+      for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
+        : > "$LAB_ROOT/restart-$label"
+      done
       printf '%s' "$value" | web_file "$WEB_SECRETS/$name"
       say "copied $dir/$name to $WEB_SECRETS/$name"
-      changed=1
     fi
   done
   value="" had="" shaped=""
-  (( changed )) || return 0
-  # Each running job is restarted, and any that was not is named at the
-  # end with the command that restarts it: a run again finds nothing to
-  # copy and restarts nothing.
   for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
+    pending="$LAB_ROOT/restart-$label"
+    [[ -f $pending ]] || continue
     if loaded "$label"; then
       change "restart $label to read them" restart_web "$label"
+    else
+      rm -f "$pending"
     fi
   done
   [[ -z $unrestarted ]] || fail "not restarted, so running with the copy each read before:$unrestarted. sudo launchctl kickstart -k system/LABEL restarts each"
@@ -100,7 +103,13 @@ web_copy() {
 
 # restart_web LABEL: that job of the web, started again to read its copy.
 unrestarted=""
-restart_web() { launchctl kickstart -k "system/$1" || unrestarted+=" $1"; }
+restart_web() {
+  if launchctl kickstart -k "system/$1"; then
+    rm -f "$LAB_ROOT/restart-$1"
+  else
+    unrestarted+=" $1"
+  fi
+}
 
 if (( only_web )); then
   web_copy

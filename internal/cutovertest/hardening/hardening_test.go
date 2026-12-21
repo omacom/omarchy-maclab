@@ -287,7 +287,7 @@ func TestTheFourteenRunLocally(t *testing.T) {
 			t.Parallel()
 			out, code, record, results := local(t, nil, name)
 			if code != 0 {
-				t.Fatalf("exit %d\n%s", code, out)
+				t.Fatalf("exit %d, want 0\n%s", code, out)
 			}
 			for _, w := range append(wants, "It proves the script and the lab's rules, not the mini.", pagesOff, "Result: pass") {
 				if !strings.Contains(record, w) {
@@ -321,6 +321,63 @@ func TestTheFourteenRunLocally(t *testing.T) {
 // pagesOff is what a local run's record says of the labd it ran against:
 // its own pages and browser sign-in off, as after the switch to the web.
 const pagesOff = "labd ran with its own pages and browser sign-in off, as after the switch to the lab's web (labd --pages=false): people signed in as the web signs them in, and asked with the Web passes the probe minted for them."
+
+// Play the first stream and the next read against a real local revocation.
+func TestH07TimesFromTheCut(t *testing.T) {
+	for _, c := range []struct {
+		name, stream, read, want string
+	}{
+		{"still accepted for three seconds", "4", "0", "the revoked token's next request: 200"},
+		{"late refusal", "1", "3", "refusal took"},
+		{"slow read", "17", "5", "15 s after"},
+		{"read outlasts the stream", "17", "19", "15 s after"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bin := bins(t)
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			dir := t.TempDir()
+			for _, name := range []string{"lab", "labd", "lab-agent", "fake-github"} {
+				if err := os.Symlink(filepath.Join(bin, name), filepath.Join(dir, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const probe = `#!/bin/sh
+case "$*" in
+  "hold "*"one.token /api/stream")
+    echo opened=200
+    until [ -f "$CUT" ]; do sleep 0.05; done
+    sleep "$STREAM_DELAY"
+    echo ended=closed
+    exit 0 ;;
+  "ask "*"/revoke")
+    "$REAL" "$@" || exit 1
+    date +%s > "$CUT"
+    exit 0 ;;
+  "ask "*"one.token GET /api/devices")
+    if [ -f "$CUT" ]; then
+      if [ "$READ_DELAY" = 0 ] && [ "$(date +%s)" -lt "$(( $(cat "$CUT") + 3 ))" ]; then
+        echo status=200
+        exit 0
+      fi
+      sleep "$READ_DELAY"
+    fi ;;
+esac
+exec "$REAL" "$@"
+`
+			if err := os.WriteFile(filepath.Join(dir, "hardening-probe"), []byte(probe), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			env := []string{"REAL=" + filepath.Join(bin, "hardening-probe"), "CUT=" + filepath.Join(dir, "cut"),
+				"STREAM_DELAY=" + c.stream, "READ_DELAY=" + c.read}
+			out, code := run(t, env, script(t, "h07-cuts"), "--local", "--bin", dir, "--records", t.TempDir())
+			if code != 1 || !strings.Contains(out, c.want) {
+				t.Fatalf("exit %d, want failure containing %q:\n%s", code, c.want, out)
+			}
+		})
+	}
+}
 
 func TestH10NeedsTheWebCheckToRun(t *testing.T) {
 	t.Parallel()
@@ -1116,7 +1173,7 @@ func TestH14TakesStep14asRun(t *testing.T) {
 }
 
 // run --results is what the Ready list reads: green only when all fourteen
-// say pass; a test that waits for a slice is not green.
+// say pass. An unknown result also keeps the gate closed.
 func TestTheResultsAreGreenOnlyWhenAllFourteenPassed(t *testing.T) {
 	records := t.TempDir()
 	write := func(lines ...string) {
@@ -1135,7 +1192,7 @@ func TestTheResultsAreGreenOnlyWhenAllFourteenPassed(t *testing.T) {
 	if out, code := run(t, nil, script(t, "run"), "--results", "--records", records); code != 0 || !strings.Contains(out, "Ready item 8 is green: all fourteen passed") || !strings.Contains(out, "H  9: pass    2026-11-20") {
 		t.Errorf("all fourteen passed: exit %d\n%s", code, out)
 	}
-	for what, change := range map[string]string{"waits": "09 waits 2026-11-21 x.md", "stopped": "09 stopped 2026-11-21 x.md", "fail": "09 fail 2026-11-21 x.md", "": ""} {
+	for what, change := range map[string]string{"unknown": "09 unknown 2026-11-21 x.md", "stopped": "09 stopped 2026-11-21 x.md", "fail": "09 fail 2026-11-21 x.md", "": ""} {
 		lines := append([]string{}, all[:8]...)
 		if change != "" {
 			lines = append(lines, change)

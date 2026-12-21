@@ -433,6 +433,13 @@ func TestTheSetUpForTheWebKeepsASecondKeyAndReadsKeysAsLabdDoes(t *testing.T) {
 		}
 	}
 
+	other, _, _ := ed25519.GenerateKey(nil)
+	both := publicPEM(t, next) + publicPEM(t, other)
+	write(t, labdFile, both, 0o600)
+	if _, code := m.run("setup", "--web"); code == 0 || read(t, labdFile) != both {
+		t.Error("setup replaced two keys in use")
+	}
+
 	// A file that holds anything else is never written over: labd may take
 	// a key in it (Go's PEM reads a key split over lines, and a BEGIN line
 	// with spaces after it).
@@ -522,6 +529,16 @@ func TestSignInCopiesTheBytesAsTheyAreAndSaysWhenTheWebDidNotRestart(t *testing.
 		t.Error("the copy is not the same bytes as labd's")
 	}
 	os.Remove(filepath.Join(filepath.Dir(m.root), "state", "kickstart.fails"))
+	os.Remove(m.log)
+	m.ok("sign-in", "--web")
+	if !strings.Contains(m.calls(), "launchctl kickstart -k system/"+webLabel) {
+		t.Error("retry skipped the failed restart")
+	}
+	os.Remove(m.log)
+	m.ok("sign-in", "--web")
+	if strings.Contains(m.calls(), "kickstart") {
+		t.Error("a completed restart was repeated")
+	}
 	if out := m.ok("web-facts"); !strings.Contains(out, "github_copy=same\n") {
 		t.Errorf("web-facts does not take the copy:\n%s", out)
 	}
@@ -540,6 +557,18 @@ func TestTheCheckAndTheWebFactsTellAnUnusableSecretAndAnUnaskedAccount(t *testin
 	w.runsWeb()
 	w.web()
 
+	pub := w.path("var/lab-web/secrets/pass.pub")
+	good := read(t, pub)
+	other, _, _ := ed25519.GenerateKey(nil)
+	write(t, pub, publicPEM(t, other), 0o600)
+	write(t, w.path("var/lab/secrets/web-pass.pub"), publicPEM(t, other), 0o600)
+	if out, code := w.run("check"); code == 0 || !strings.Contains(out, "not one pair") {
+		t.Error("check missed a mismatched pair")
+	}
+	if !strings.Contains(w.ok("web-facts"), "web_secrets=wrong") {
+		t.Error("web-facts missed a mismatched pair")
+	}
+	write(t, pub, good, 0o600)
 	write(t, w.path("var/lab-web/secrets/auth-secret"), "", 0o600)
 	write(t, w.path("var/lab/secrets/web-pass.pub"), read(t, w.path("var/lab-web/secrets/pass.pub"))+"junk\n", 0o600)
 	out := w.refused("check")

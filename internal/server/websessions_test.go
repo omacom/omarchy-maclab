@@ -567,11 +567,11 @@ func TestAWriteRacingASingleSignOut(t *testing.T) {
 			pl.signedIn(maintainerID)
 			pl.signedIn(linusID)
 			session, _ := fw.signIn(maintainerID, "ravi")
-			at := map[string]chan struct{}{"waits": make(chan struct{}), "served": make(chan struct{})}
+			at := map[string]chan struct{}{"before-lock": make(chan struct{}), "served": make(chan struct{})}
 			goOn := make(chan struct{})
 			// The report goes either before the write is let in, or once
 			// it is done, its request still open.
-			stop := "waits"
+			stop := "before-lock"
 			if first == "the write" {
 				stop = "served"
 			}
