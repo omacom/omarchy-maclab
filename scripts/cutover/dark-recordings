@@ -28,16 +28,20 @@
 # The lab is Dark, or labd is down, for that long, twice: run it while no
 # job runs. --local does the same against a labd on this machine's
 # loopback, stopping and starting it here: there is no edge, so it shows
-# labd's side (no cookie) and that the script reads what it sees.
+# labd's side (no cookie) and that the script reads what it sees. Its labd
+# serves no page of its own, as after the switch to the lab's web: in place
+# of the pages it loads the reads of labd's JSON they are made of, an export
+# the edge keeps in place of the cached page and /api/status in place of
+# /status.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/cutover/front-door/lib.sh
 . "$here/front-door/lib.sh"
 # shellcheck source=scripts/cutover/visitor.sh
 . "$here/visitor.sh"
-usage() { sed -n '2,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,35p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-page="/"
+page=""
 seconds=""
 every=10
 tail_seconds=60
@@ -62,7 +66,14 @@ while (( $# )); do
   esac
   shift
 done
-[[ $page =~ ^/[A-Za-z0-9._~/-]*$ && $page != /api/* ]] || fail "--page $page is not a public page's path"
+if [[ $MODE == local ]]; then
+  [[ -z $page ]] || fail "--page is for a run through the Lab address: the labd started here serves no page"
+  page=/api/v1/matrix.json
+  PUBLIC_PAGES="/api/home /api/v1/reports.json /api/matrix /api/data /install /api/status"
+  UNCACHED=/api/status
+fi
+[[ -n $page ]] || page=/
+[[ $MODE == local || ($page =~ ^/[A-Za-z0-9._~/-]*$ && $page != /api/*) ]] || fail "--page $page is not a public page's path"
 [[ -n $seconds ]] || { if [[ $MODE == local ]]; then seconds=3; else seconds=150; fi; }
 [[ $seconds =~ ^[1-9][0-9]{0,2}$ ]] || fail "--seconds $seconds is not a number of seconds"
 (( seconds <= 240 )) || fail "--seconds takes at most 240: past five minutes \"Agents\" is told the tunnel is gone"
@@ -81,7 +92,7 @@ $ME: dry run. Started with --lab by the owner, signed out, through $LAB_URL, it 
        curl $LAB_URL$page (cached) and $LAB_URL$UNCACHED (never cached): status, cf-cache-status, age; of an error page its number and ray id
   4. ssh -t MINI sudo $MINI_SCRIPTS/hold labd $seconds, and the same
   5. write docs/acceptance/$(TZ=Australia/Brisbane date +%Y-%m-%d)-dark-recordings.md: what a signed-out visitor got, as seen
-With --local it would do the same against a labd on this machine's loopback, stopped and started here.
+With --local it would do the same against a labd on this machine's loopback with its pages off, its JSON in place of the pages, stopped and started here.
 Nothing was sent.
 PLAN
   exit 0
@@ -98,7 +109,7 @@ if [[ $MODE == local ]]; then
   start_labd() {
     local n port=""
     : > "$WORK/labd.log"
-    "$BIN/labd" --listen="$1" --data="$WORK/data" --omt=false >> "$WORK/labd.log" 2>&1 &
+    "$BIN/labd" --listen="$1" --data="$WORK/data" --omt=false --pages=false >> "$WORK/labd.log" 2>&1 &
     LABD_PID=$!
     for n in $(seq 100); do
       port="$(sed -n 's/.*labd listening on http:\/\/127\.0\.0\.1:\([0-9]*\).*/\1/p' "$WORK/labd.log" | head -n 1)"
@@ -164,7 +175,7 @@ for path in $PUBLIC_PAGES; do
 done
 if [[ -z $set_any ]]; then
   if [[ $MODE == local ]]; then
-    rec "cookies: a signed-out load of $asked public pages ($PUBLIC_PAGES) set no cookie. These are labd's own answers: there is no edge here to add one"
+    rec "cookies: a signed-out load of $asked public reads ($PUBLIC_PAGES) set no cookie. These are labd's own answers, with its pages off: there is no edge here to add one"
   else
     rec "cookies: a signed-out load of $asked public pages ($PUBLIC_PAGES) set no cookie, the edge's own included"
   fi

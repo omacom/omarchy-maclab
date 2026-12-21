@@ -4,9 +4,11 @@
 # Every test runs three ways:
 #
 #   (no option), --dry-run   says what it would do; sends nothing, needs no login
-#   --local                  against a labd it starts on this machine's loopback,
-#                            with a simulated Mac, a login made for the run and
-#                            small files; nothing leaves this machine
+#   --local                  against a labd it starts on this machine's loopback
+#                            with its pages off (--pages=false), as after the
+#                            switch to the lab's web, with a simulated Mac, a
+#                            login made for the run and small files; nothing
+#                            leaves this machine
 #   --lab                    through the Lab address, under the saved login of
 #                            whoever runs it; its dated output goes to
 #                            docs/acceptance/
@@ -174,7 +176,7 @@ local_lab() {
   # The log is made before labd starts: a background job opens its redirect
   # only once it runs, and the first read below can come before.
   : > "$WORK/labd.log"
-  "$BIN/labd" --listen=127.0.0.1:0 --data="$LOCAL_DATA" --sign-in="$WORK/sign-in" --omt=false >> "$WORK/labd.log" 2>&1 &
+  "$BIN/labd" --listen=127.0.0.1:0 --data="$LOCAL_DATA" --sign-in="$WORK/sign-in" --omt=false --pages=false >> "$WORK/labd.log" 2>&1 &
   LABD_PID=$!
   port=""
   for n in $(seq 100); do
@@ -186,8 +188,19 @@ local_lab() {
   [[ -n $port ]] || fail "labd did not say where it listens"
   LOCAL_LISTEN="127.0.0.1:$port"
   ADDRESS="http://$LOCAL_LISTEN"
+  pages_off
   "$BIN/labd" break-glass --data="$LOCAL_DATA" --account-id=1 front-door 2>/dev/null | "$LAB_CMD" login "$ADDRESS" > /dev/null \
     || fail "no login at the labd started here"
+}
+
+# pages_off: the labd started here serves no page of its own, as after the
+# switch to the lab's web (--pages=false): / answers 404, and no page.
+pages_off() {
+  local code
+  code="$(curl -s -o "$WORK/pages-off.body" -w '%{http_code}' --max-time 10 "http://$LOCAL_LISTEN/" || true)"
+  if [[ $code != 404 ]] || grep -qiE '<!doctype|<html|<body' "$WORK/pages-off.body"; then
+    fail "the labd started here serves its own pages (/ answered $code): it was started with --pages=false"
+  fi
 }
 
 # local_mac: a simulated Mac under the name the test asks for, with its
@@ -347,7 +360,7 @@ record_start() {
     if [[ $MODE == lab ]]; then
       echo "Run $(TZ=Australia/Brisbane date '+%Y-%m-%d %H:%M') (Brisbane) by \`scripts/cutover/front-door/$ME --lab\`, through $ADDRESS."
     else
-      echo "Run $(TZ=Australia/Brisbane date '+%Y-%m-%d %H:%M') (Brisbane) by \`scripts/cutover/front-door/$ME --local\`, against a labd on this machine's loopback: no tunnel, no edge, small files. It proves the script, not the Front door."
+      echo "Run $(TZ=Australia/Brisbane date '+%Y-%m-%d %H:%M') (Brisbane) by \`scripts/cutover/front-door/$ME --local\`, against a labd on this machine's loopback with its pages off (it serves no page of its own: / answers 404), as after the switch to the lab's web: no tunnel, no edge, small files. It proves the script, not the Front door."
     fi
     echo
   } > "$RECORD"

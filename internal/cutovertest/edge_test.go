@@ -65,7 +65,7 @@ func passes(t *testing.T, name string, wants ...string) string {
 	if code != 0 || !strings.Contains(record, "\nResult: pass\n") {
 		t.Fatalf("%s --local: exit %d\n%s\nrecord:\n%s", name, code, out, record)
 	}
-	for _, want := range wants {
+	for _, want := range append(wants, pagesOff) {
 		if !strings.Contains(record, want) {
 			t.Errorf("%s's record lacks %q:\n%s", name, want, record)
 		}
@@ -73,6 +73,11 @@ func passes(t *testing.T, name string, wants ...string) string {
 	noAddress(t, name, record)
 	return record
 }
+
+// pagesOff is what a local run's record says of the labd it started: its
+// own pages off, as after the switch to the lab's web (--pages=false), and
+// seen to be.
+const pagesOff = "against a labd on this machine's loopback with its pages off (it serves no page of its own: / answers 404)"
 
 func fails(t *testing.T, fault, name string, want string, args ...string) string {
 	t.Helper()
@@ -358,7 +363,7 @@ func TestFD07sShellTextRunsNothing(t *testing.T) {
 
 func TestFD08AForgedAddressIsNotLogged(t *testing.T) {
 	t.Parallel()
-	passes(t, "fd08-forged-address", "in labd's caller log once, from this machine's own address", "carries the edge's ray id",
+	passes(t, "fd08-forged-address", "the plain request to a made-up path under /api/ (HTTP 404) is in labd's caller log once, from this machine's own address", "carries the edge's ray id",
 		"named 203.0.113.77 in three headers (HTTP 404) is logged from this machine's own address", "at labd's loopback port the same forged request is logged from 127.0.0.1")
 	fails(t, "pass-client-address", "fd08-forged-address", "FAIL: labd logged a request as coming from 203.0.113.77")
 }
@@ -546,8 +551,9 @@ func TestFD12TheEleventhBadCredential(t *testing.T) {
 
 func TestFD13TheCachePolicyOfEachKindOfAnswer(t *testing.T) {
 	t.Parallel()
-	passes(t, "fd13-cache", `each of the 11 signed-out public pages says "public, max-age=0" to the browser and "max-age=60, stale-while-revalidate=86400, stale-if-error=86400" to the edge`,
-		"the exports are kept the same way", `says "public, max-age=31536000, immutable"`, `/install says "public, max-age=300"`,
-		`a page asked with the session cookie says "private, no-store"`, "/api/devices under the saved login")
-	fails(t, "public-cache", "fd13-cache", `FAIL: / asked with the session cookie says Cache-Control: public, max-age=60, not "private, no-store"`)
+	passes(t, "fd13-cache", "labd serves no page of its own here: / /matrix /terms /status and a file under /assets/ answer 404 with no page",
+		`each of the 2 exports says "public, max-age=0" to the browser and "max-age=60, stale-while-revalidate=86400, stale-if-error=86400" to the edge`,
+		`/install says "public, max-age=300"`, `an export asked with the session cookie says "private, no-store"`, "/api/auth, /api/status and an API read say no-store",
+		"/api/devices under the saved login", "/api/v1/reports.json with a Lab token")
+	fails(t, "public-cache", "fd13-cache", `FAIL: /api/v1/reports.json asked with the session cookie says Cache-Control: public, max-age=60, not "private, no-store"`)
 }

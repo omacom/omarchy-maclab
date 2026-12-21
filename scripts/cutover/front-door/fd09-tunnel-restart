@@ -46,7 +46,7 @@ SENTENCE="connection lost; the command may still be running"
 if [[ $MODE == dry ]]; then
   cat <<PLAN
 $ME: dry run. Through $ADDRESS, under the saved login, it would:
-  1. run: curl $ADDRESS/fd09-…, then ssh -t MINI sudo $MINI_SCRIPTS/edge-facts origin and callers /fd09-…
+  1. run: curl $ADDRESS/api/fd09-…, then ssh -t MINI sudo $MINI_SCRIPTS/edge-facts origin and callers /api/fd09-…
      and want the tunnel's routes on labd's socket for the tunnel, each of labd's sockets its own accounts' alone, and the request logged with a ray id
   2. run: lab lease $MAC, then hold lab exec $MAC 'sleep 240; echo fd09-…' and the same through the probe for 40 s
   3. run: ssh -t MINI sudo launchctl kickstart -k system/$TUNNEL_LABEL
@@ -72,7 +72,7 @@ record_start 09 "the tunnel restarted mid-stream: a clean error, and the Macs co
 bad=0
 
 # 1. Where the tunnel leads.
-run="fd09-$(nonce)"
+run="api/fd09-$(nonce)"
 ask through "$ADDRESS/$run"
 sleep 1
 if [[ $MODE == local ]]; then
@@ -99,7 +99,7 @@ fi
 
 # 2. Two streams, held.
 own_lease
-mark="$run"
+mark="${run#api/}"
 "$LAB_CMD" exec --timeout 300 "$MAC" "sleep 240; echo $mark-lab" > "$WORK/exec.out" 2> "$WORK/exec.err" &
 lab_pid=$!
 "$PROBE" held --timeout 300 exec "$MAC" "sleep 240; echo $mark-probe" > "$WORK/held.out" 2> "$WORK/held.err" &

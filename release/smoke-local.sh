@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# release/smoke.sh against a labd started on this machine, open (Preview off):
+# release/smoke.sh against a labd started on this machine, open (Preview off),
+# with its own pages switched off (--pages=false) as at the switch to the
+# lab's web:
 # install from its /install, upload a golden report, see it, see the repeat
 # refused, delete it by its link. Then lab for this machine, installed from
 # its /install/lab.
@@ -60,7 +62,7 @@ start() { # start [labd flags]: labd on a new loopback port, with a new data dir
   port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
   site="http://127.0.0.1:$port"
   rm -rf "$t/data"
-  "$t/labd" --listen="127.0.0.1:$port" --data="$t/data" --machine-id-key="$t/machine-id-key" "$@" > "$t/labd.log" 2>&1 &
+  "$t/labd" --listen="127.0.0.1:$port" --data="$t/data" --machine-id-key="$t/machine-id-key" --pages=false "$@" > "$t/labd.log" 2>&1 &
   pid=$!
   local _
   for _ in $(seq 60); do
@@ -120,10 +122,10 @@ curl -sS -D - -o /dev/null "$site/healthz" | tr -d '\r' | grep -qix 'x-robots-ta
 [[ "$(ops -o /dev/null -w '%{http_code}' -X POST 'http://labd/open?m-team=1')" == 409 ]] || fail "labd opened with the wrong count of M team members"
 ops -X POST 'http://labd/open?m-team=0' | grep -q '^live 20' || fail "labd did not open"
 curl -sS -D - -o /dev/null "$site/healthz" | tr -d '\r' | grep -qi '^x-robots-tag:' && fail "an opened lab still says noindex"
-# Each page is saved, then read: under pipefail, curl | grep -q fails when
+# Each answer is saved, then read: under pipefail, curl | grep -q fails when
 # grep has its match and exits before curl's last write.
-curl -fsS -o "$t/home-open.html" "$site/"
-grep -qF 'omarchy-m-testing.org is now here' "$t/home-open.html" || fail "an opened lab's home page does not say the old site is now here"
+curl -fsS -o "$t/home-open.json" "$site/api/home"
+grep -qF '"MovedHere":true' "$t/home-open.json" || fail "an opened lab's home does not say the old site is now here"
 curl -fsS -o "$t/install-open.sh" "$site/install"
 grep -qF 'releases/latest/download' "$t/install-open.sh" || fail "an opened lab's /install does not take the latest Lab release"
 curl -fsS -o "$t/install-lab-open.sh" "$site/install/lab"

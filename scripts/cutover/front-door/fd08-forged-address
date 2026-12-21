@@ -7,7 +7,8 @@
 #   fd08-forged-address --lab --mini USER@HOST [--records DIR]
 #   fd08-forged-address --local [--records DIR]
 #
-# Two requests go to paths nobody else asks for, with curl: one plain, one
+# Two requests go to made-up paths under /api/, which labd answers whether
+# or not it serves its own pages, with curl: one plain, one
 # that names an address of its own choosing in CF-Connecting-IP,
 # X-Forwarded-For and True-Client-IP (203.0.113.77, an address kept for
 # documents). The mini is then asked what labd's caller log holds for the
@@ -40,8 +41,8 @@ if [[ $MODE == dry ]]; then
   cat <<PLAN
 $ME: dry run. Through $ADDRESS it would:
   1. run: curl $ADDRESS/cdn-cgi/trace, for this machine's address as the edge sees it (kept in memory, written nowhere)
-  2. run: curl $ADDRESS/fd08-…-plain
-  3. run: curl -H 'CF-Connecting-IP: $FORGED_ADDRESS' -H 'X-Forwarded-For: $FORGED_ADDRESS' -H 'True-Client-IP: $FORGED_ADDRESS' $ADDRESS/fd08-…-forged
+  2. run: curl $ADDRESS/api/fd08-…-plain
+  3. run: curl -H 'CF-Connecting-IP: $FORGED_ADDRESS' -H 'X-Forwarded-For: $FORGED_ADDRESS' -H 'True-Client-IP: $FORGED_ADDRESS' $ADDRESS/api/fd08-…-forged
   4. run: ssh -t MINI sudo $MINI_SCRIPTS/edge-facts callers PATH $FORGED_ADDRESS SHA256, for each path
   5. want the plain request logged from this machine's address with a ray id, and $FORGED_ADDRESS in no line
   6. write docs/acceptance/$(TZ=Australia/Brisbane date +%Y-%m-%d)-front-door-08.md
@@ -64,7 +65,7 @@ else
 fi
 record_start 08 "a forged CF-Connecting-IP does not change the logged address"
 
-run="fd08-$(nonce)"
+run="api/fd08-$(nonce)"
 forge=(-H "CF-Connecting-IP: $FORGED_ADDRESS" -H "X-Forwarded-For: $FORGED_ADDRESS" -H "True-Client-IP: $FORGED_ADDRESS")
 ask plain "$ADDRESS/$run-plain"
 plain_status="$STATUS"
@@ -92,7 +93,7 @@ bad=0
 
 p="$WORK/facts.1"
 if [[ "$(fact "$p" lines)" == 1 && "$(fact "$p" as_expected)" == 1 ]]; then
-  rec "the plain request (HTTP $plain_status) is in labd's caller log once, from this machine's own address"
+  rec "the plain request to a made-up path under /api/ (HTTP $plain_status) is in labd's caller log once, from this machine's own address"
 else
   rec "FAIL: the plain request is in the caller log $(fact "$p" lines) time(s), $(fact "$p" as_expected) of them from this machine's address: the log cannot be told from here"
   bad=1

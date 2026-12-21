@@ -89,11 +89,27 @@ id="${report_url##*/}"
 [[ -n $id ]] || give_up "the answer named no report"
 rec "a signed report uploaded with a lab job in the query, the headers and the User-Agent: 201, stored"
 grep -q '"tester": *false' "$WORK/stored.body" || give_up "the claimed upload was stored as a Verified run: $(plain "$WORK/stored.body")"
-curl -sS -o "$WORK/page.html" --max-time 30 "$report_url"
-! grep -q 'run-by-the-lab' "$WORK/page.html" || give_up "the report's page says it was run by the lab"
-rec "its page does not say \"run by the lab\""
-"$PROBE" page --session "$OWNER_SESSION" --out "$WORK/reports.html" /reports > /dev/null 2>&1
-python3 - "$WORK/reports.html" "$id" <<'PY' || give_up "Reports does not say the report arrived by the Mac's own tool"
+if playing; then
+  # labd serves no page of its own: the report as its JSON has it, and
+  # Reports as the lab's web reads it for a Maintainer.
+  curl -sS -o "$WORK/report.json" --max-time 30 "$ADDRESS/api/reports/$id"
+  grep -q '"by_lab":false' "$WORK/report.json" || give_up "the report, as labd's JSON has it, says it was run by the lab"
+  rec "its page does not say \"run by the lab\": labd's JSON of it says by_lab false"
+  ask reports --session "$OWNER_SESSION" --out "$WORK/reports.json" GET /api/reports
+  python3 - "$WORK/reports.json" "$id" <<'PY' || give_up "Reports does not say the report arrived by the Mac's own tool"
+import json, sys
+for row in json.load(open(sys.argv[1], encoding="utf-8")):
+    if row.get("id") == sys.argv[2]:
+        sys.exit(0 if row.get("arrived") is None else 1)
+sys.exit(1)
+PY
+  rec "Reports, for a Maintainer, says it arrived by the Mac's own tool: it names no job it came from"
+else
+  curl -sS -o "$WORK/page.html" --max-time 30 "$report_url"
+  ! grep -q 'run-by-the-lab' "$WORK/page.html" || give_up "the report's page says it was run by the lab"
+  rec "its page does not say \"run by the lab\""
+  "$PROBE" page --session "$OWNER_SESSION" --out "$WORK/reports.html" /reports > /dev/null 2>&1
+  python3 - "$WORK/reports.html" "$id" <<'PY' || give_up "Reports does not say the report arrived by the Mac's own tool"
 import re, sys
 page = open(sys.argv[1], encoding="utf-8").read()
 for row in re.findall(r"<tr[^>]*>.*?</tr>", page, re.S):
@@ -101,7 +117,8 @@ for row in re.findall(r"<tr[^>]*>.*?</tr>", page, re.S):
         sys.exit(0 if re.search(r'class="arrived"[^>]*>the Mac.s own tool<', row) else 1)
 sys.exit(1)
 PY
-rec "Reports, for a Maintainer, says it arrived by the Mac's own tool"
+  rec "Reports, for a Maintainer, says it arrived by the Mac's own tool"
+fi
 upload lab-job "$WORK/with-lab-job.json" claimed
 [[ "$(code lab-job)" == 4* ]] || give_up "a report carrying a lab_job key: $(code lab-job) $(plain "$WORK/lab-job.body")"
 rec "a report carrying a lab_job key: $(code lab-job), $(plain "$WORK/lab-job.body")"
