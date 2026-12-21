@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 // confirm, done, or labd's refusal in its own words.
 export type Reply =
   | { ok: true; confirm: string; warnings?: string[] | null }
-  | { ok: true; done: true; said?: string }
+  | { ok: true; done: true; said?: string; replace?: string }
   | { ok: false; sentence: string };
 
 // A write sent with confirm false, then with confirm true once the person has
@@ -37,7 +37,8 @@ export function useTwice() {
     else if ("confirm" in reply) setStep({ at: "armed", sentence: reply.confirm, warnings: reply.warnings ?? [], send });
     else {
       setStep({ at: "done", said: reply.said || "Done." });
-      router.refresh();
+      if (reply.replace) router.replace(reply.replace);
+      else router.refresh();
     }
   };
 

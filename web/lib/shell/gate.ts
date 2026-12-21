@@ -4,6 +4,7 @@ import { viewerOf } from "@/lib/auth/session";
 import { basePath } from "@/lib/base-path";
 import { onDocsAddress } from "@/lib/docs/address";
 import { labURL } from "@/lib/lab-url";
+import { missingRecord } from "@/lib/labd/ahead";
 import { callLabd } from "@/lib/labd/client";
 import { sessionStore } from "@/lib/labd/sessions";
 import { signedOut } from "@/lib/labd/viewer";
@@ -81,7 +82,13 @@ export async function gate(request: NextRequest, headers: Headers): Promise<Deci
   if (mac) {
     if (me.data.macs?.some((m) => encodeURIComponent(m.name) === mac[1])) return;
   } else if (job) {
-    if (viewer.signedIn && (await callLabd(viewer, "GET /api/jobs/{id}", { params: { id: job[1] } }, from)).ok) return;
+    if (!viewer.signedIn) return signIn();
+    const answer = await callLabd(viewer, "GET /api/jobs/{id}", { params: { id: job[1] } }, from);
+    if (!answer.ok && answer.refusal.kind === "session ended") {
+      await sessionStore().deleteSession(viewer.session);
+      return signIn();
+    }
+    return missingRecord(answer) ? "missing" : undefined;
   } else if (!page || offers(me.data, page) || (path === "/fleet" && offers(me.data, "/my-macs"))) return;
   return viewer.signedIn ? "missing" : signIn();
 }

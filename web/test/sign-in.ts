@@ -28,7 +28,7 @@ import { fits, phone } from "./phone";
 import { finishLending, seedWrites, lendingDecisions, personalWrites } from "./whole";
 import { closed, held, records, publishedJob, requestState } from "./recorded";
 import { accessible, answerFor, pages, walk } from "./walk";
-import { idleStreams } from "./live";
+import { frames, idleStreams } from "./live";
 import { admin, ask, type Labd, startLabd } from "./labd";
 
 const repo = join(import.meta.dirname, "..", "..");
@@ -805,15 +805,10 @@ export function signingIn(
           headers: { cookie }, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(5000)]),
         });
         try {
-          const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
-          expect((await reader.read()).value).toBe(": maclab stream\n\n");
+          const next = frames(response.body!);
+          expect(await next()).toBe(": maclab stream\n\n");
           const id = await labd.queueBuild();
-          let frame = "";
-          while (!frame.endsWith("\n\n")) {
-            const next = await reader.read();
-            expect(next.done).toBe(false);
-            frame += next.value;
-          }
+          const frame = await next();
           expect(frame).toMatch(/^event: build\ndata: /);
           expect(JSON.parse(frame.split("data: ")[1]).id).toBe(id);
         } finally {

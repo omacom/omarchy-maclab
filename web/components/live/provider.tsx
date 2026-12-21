@@ -22,11 +22,18 @@ export function LiveProvider({ role, children }: { role?: string; children: Reac
     let ceiling = 2000;
     let source: EventSource;
     let recovering = false;
-    const refresh = () => {
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const flush = () => {
       clearTimeout(pending);
-      pending = setTimeout(() => {
-        if (document.visibilityState === "visible") router.refresh();
-      }, 150);
+      clearTimeout(deadline);
+      deadline = undefined;
+      if (document.visibilityState === "visible") router.refresh();
+    };
+    const refresh = () => {
+      // Let a burst settle for 150 ms, but refresh at least once a second.
+      deadline ??= setTimeout(flush, 1000);
+      clearTimeout(pending);
+      pending = setTimeout(flush, 150);
     };
     function connect() {
       source = new EventSource(withBase("/live"));
@@ -76,6 +83,7 @@ export function LiveProvider({ role, children }: { role?: string; children: Reac
       source.close();
       clearTimeout(stable);
       clearTimeout(retry);
+      clearTimeout(deadline);
       clearTimeout(pending);
     };
   }, [enabled, interests, router]);

@@ -778,6 +778,8 @@ func TestChartsKeepTheQualifiedBasisAndBreakForDifferentMacs(t *testing.T) {
 	l.omarchy(a, first, 80, 512)
 	l.omarchy(a, middle, 85, 512)
 	l.omarchy(b, last, 90, 512)
+	l.value(a, "omarchy", middle, "", "boot-time", 18, "", 0)
+	l.value(b, "omarchy", last, "", "boot-time", 16, "", 0)
 	figures := l.figures(true)
 	for i := range figures.Releases {
 		public := string(figures.JSON(&figures.Releases[i], perfAt))
@@ -793,6 +795,21 @@ func TestChartsKeepTheQualifiedBasisAndBreakForDifferentMacs(t *testing.T) {
 		t.Fatal("equal counts joined different Macs")
 	}
 	previous := charts[1].Configurations[0].Headline
+	boot := func(c *perfExportComparison) perfExportMetric {
+		for _, m := range c.Metrics {
+			if m.Metric == "boot-time" {
+				return m
+			}
+		}
+		t.Fatal("missing boot time")
+		return perfExportMetric{}
+	}
+	if m := boot(previous); !near(m.BaseChange, -10) || m.Unlike {
+		t.Errorf("boot time change from Base = %s, want -10%%", show(m.BaseChange))
+	}
+	if m := boot(newest); !m.Unlike || m.BaseChange != nil {
+		t.Error("boot time joined different Macs")
+	}
 	if previous.TrendFrom != "first" || previous.OverallTrend == nil || previous.OverallWay != "better" || previous.Metrics[0].BaseChange == nil {
 		t.Fatal("the same Mac lost its trend or Base")
 	}

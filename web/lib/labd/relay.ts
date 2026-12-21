@@ -8,6 +8,7 @@ import { type Route, routes } from "./contract";
 import { labURL } from "@/lib/lab-url";
 import { callLabd, openLabd, passRefusedHeader, unreachable } from "./client";
 import { relayPrefix } from "./relay-prefix";
+import { followRead, unconfirmed } from "./reads";
 import { followSession, sessionStore } from "./sessions";
 import type { Viewer } from "./viewer";
 
@@ -90,7 +91,7 @@ export async function relay(viewer: Viewer, pathname: string, search: string, fr
     const origin = from.get("origin");
     if (from.get("sec-fetch-site") === "cross-site" || (origin && origin !== labURL().origin))
       return said(403, "This request must come from the lab.");
-    if (!viewer.signedIn) return said(401, "Sign in to watch a Mac.");
+    if (!viewer.signedIn || unconfirmed.has(viewer.session)) return said(401, "Sign in to watch a Mac.");
     const key = viewer.session;
     const count = watches.get(key) ?? 0;
     if (count >= maxWatching) return said(429, "Close another screen, journal or log and try again.");
@@ -111,6 +112,12 @@ export async function relay(viewer: Viewer, pathname: string, search: string, fr
       if (n === 1) watches.delete(key);
       else watches.set(key, n - 1);
     };
+  } else if (viewer.signedIn) {
+    forget = followRead(viewer, stop);
+    if (!forget) return said(401, "This view ended.");
+    signal = AbortSignal.any([stop.signal, ...(signal ? [signal] : [])]);
+  }
+  if (forget && signal) {
     signal.addEventListener("abort", forget, { once: true });
     if (signal.aborted) {
       forget();
@@ -145,7 +152,10 @@ export async function relay(viewer: Viewer, pathname: string, search: string, fr
   // when the session has ended, which the web has deleted.
   const refused = res.headers[passRefusedHeader];
   if (typeof refused === "string") headers["X-Lab-Pass-Refused"] = refused;
-  if (refused === "session" && viewer.signedIn) await sessionStore().deleteSession(viewer.session);
+  if (refused === "session" && viewer.signedIn) {
+    forget?.();
+    await sessionStore().deleteSession(viewer.session);
+  }
   const status = res.statusCode ?? 503;
   return new Response(Readable.toWeb(res, { strategy: { highWaterMark: 65536, size: (chunk: Buffer) => chunk.byteLength } }) as ReadableStream, {
     status,
