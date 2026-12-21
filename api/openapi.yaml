@@ -2634,7 +2634,7 @@ paths:
       x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
       x-lab-credential: "Web pass"
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema:
@@ -3204,6 +3204,8 @@ components:
       properties:
         accept_terms:
           type: string
+      required:
+        - accept_terms
       additionalProperties: false
     AgentOutcome:
       type: object

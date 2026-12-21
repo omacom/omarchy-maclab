@@ -29,8 +29,8 @@ function labd(): MyMacsActions & { calls: unknown[][] } {
       calls.push(["done", compare]);
       return { done: true };
     }),
-    acceptTerms: vi.fn(async () => {
-      calls.push(["accept-terms"]);
+    acceptTerms: vi.fn(async (sha256: string) => {
+      calls.push(["accept-terms", sha256]);
       return { done: true };
     }),
   };
@@ -219,7 +219,7 @@ describe("changed terms", () => {
     expect(text(banner)).toContain("Your Macs take nothing from the lab until you accept them: no job, no Lease");
     expect(banner.querySelector("a[href='/terms']")).not.toBeNull();
     await press(button("Accept", banner));
-    expect(lab.calls).toEqual([["accept-terms"]]);
+    expect(lab.calls).toEqual([["accept-terms", fixture("terms").mine.terms!.sha256]]);
     expect(refreshed).toHaveBeenCalled();
     await passesAxe();
   });

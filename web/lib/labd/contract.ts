@@ -3,12 +3,12 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "28cc3eca752abe4f37b85d9f91c7dc7ef8ac40e25556670154246d1a5d46a7b3";
+export const contractSHA256 = "7cd51650b87ae20e1d7bc00aeecee369db91bc6c21735dd7a7abbc88072b9cd1";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
   AcceptTermsBody: {
-    accept_terms?: string;
+    accept_terms: string;
   };
   AgentOutcome: {
     to: string;
@@ -3634,7 +3634,7 @@ export type Routes = {
   "POST /api/my-macs/accept-terms": {
     params: Record<string, never>;
     query: Record<string, never>;
-    body: Schemas["AcceptTermsBody"] | undefined;
+    body: Schemas["AcceptTermsBody"];
     answer: Schemas["FormDone"];
   };
   /** One's own Mac leaves the lab. Send the device_id shown with the Mac again with confirm. */

@@ -1324,7 +1324,7 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 		lrVolunteers(api.AccessFull, now.Add(24*time.Hour))(d)
 		d.VolunteerID, d.TermsSHA256 = petraID, strings.Repeat("0", 64)
 	})
-	asked(petra, "POST", "/api/my-macs/accept-terms", "")
+	asked(petra, "POST", "/api/my-macs/accept-terms", `{"accept_terms":"`+termsSum()+`"}`)
 
 	// A Lab token reaches none of what only a browser session reached.
 	token := p.signedIn(maintainerID).makeToken("contract", "90")

@@ -56,6 +56,12 @@ export function seed(labd: Labd) {
   }
 }
 
+export function resultAccount(who: typeof admin) {
+  const roles = ["Signed in, no role", "External volunteer", "M team member", "Maintainer", "Admin"];
+  const role = roles[[...resultReaders, admin].indexOf(who)];
+  return `Account for @${who.handle} · ${role} ·`;
+}
+
 export async function resultsInBrowser(
   labd: Labd, at: (path: string) => string, newBrowser: () => Promise<Page>,
   signIn: (page: Page, who: { handle: string }) => Promise<void>,
@@ -66,9 +72,7 @@ export async function resultsInBrowser(
     const page = who ? await newBrowser() : guest;
     if (who) {
       await signIn(page, who);
-      await page.locator("header").getByText(`@${who.handle}`, { exact: false }).first().waitFor();
-      const roles = ["Signed in, no role", "External volunteer", "M team member", "Maintainer", "Admin"];
-      expect(await page.locator("header").getByRole("button", { name: /^Account for @/ }).getAttribute("aria-label")).toContain(roles[[...resultReaders, admin].indexOf(who)]);
+      await page.locator("header").getByRole("button", { name: resultAccount(who) }).waitFor();
     }
     const manages = who === maintainer || who === admin;
     const visit = async (path: string, status = 200) => {

@@ -70,8 +70,10 @@ export async function checkPerformance(page: Page, at: (path: string) => string,
     }
     expect(response?.status(), where).toBe(visible ? 200 : 404);
     if (!visible) continue;
-    const main = page.locator('main:not([aria-busy="true"]):not(:has([aria-busy="true"]))');
-    await main.locator("h1").waitFor({ state: "visible", timeout: 5000 });
+    const main = page.locator('main:visible:not([aria-busy="true"]):not(:has([aria-busy="true"]))');
+    await main.getByRole("heading", { level: 1 }).waitFor({ state: "visible", timeout: 5000 });
+    expect(await page.locator("main h1:visible").count(), where).toBe(1);
+    expect(await page.getByRole("main").getByRole("heading", { level: 1 }).count(), where).toBe(1);
     const text = await main.innerText();
     expect(text,where).not.toContain("labd is not answering");
     if (path.startsWith("/performance?")) {

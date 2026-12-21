@@ -15,13 +15,13 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { callLabd } from "../lib/labd/client";
 import { forgetKey, mintPass } from "../lib/labd/pass";
 import { signIn as signInToLabd } from "../lib/labd/sessions";
 import type { Viewer } from "../lib/labd/viewer";
 import { docsHost } from "../lib/docs/address";
-import { prepareResults, resultReaders, resultsInBrowser, seed as seedResults } from "./results/browser";
+import { prepareResults, resultAccount, resultReaders, resultsInBrowser, seed as seedResults } from "./results/browser";
 import { checkPerformance, maintainer, noRole, seedPerformance, team, volunteer } from "./perf-browser";
 import { idleStreams } from "./live";
 import { admin, ask, type Labd, startLabd } from "./labd";
@@ -280,8 +280,14 @@ export function signingIn(
       adminViewer = signedIn.session;
     }, 5 * minute);
 
+    afterEach(async () => {
+      if (!contexts.length) return;
+      // Closing a context closes every page it owns, even after a failed check.
+      await Promise.all(contexts.splice(0).map(context => context.close()));
+      await expect.poll(() => [gate.streams(), gate.relays()], { timeout: 5000 }).toEqual([0, 0]);
+    });
+
     afterAll(async () => {
-      for (const c of contexts) await c.close().catch(() => {});
       await browser?.close();
       gate?.release();
       await web?.stop();
@@ -371,7 +377,6 @@ export function signingIn(
             expect(await accountButton(page).getAttribute("aria-label")).toContain(role);
           }
           await checkPerformance(page, at, role);
-          await page.context().close();
         });
       }
     }
@@ -506,6 +511,47 @@ export function signingIn(
         expect(hidden.status).toBe(404);
         const home = await fetch(url, { headers: { cookie } });
         expect(await home.text()).toContain("Ask a Maintainer");
+      });
+
+      test("My Macs opens only when labd offers it", async () => {
+        const url = await web.listening + "/my-macs";
+        const guest = await fetch(url, { redirect: "manual" });
+        expect(guest.status).toBe(307);
+        for (const person of [linus, team, maintainer, admin, volunteer]) {
+          const cookie = await cookieFor(person.handle);
+          const page = await fetch(url, { headers: { cookie }, redirect: "manual" });
+          expect(page.status, person.handle).toBe(person === volunteer ? 200 : 404);
+          if (person === volunteer) expect(await page.text()).toContain("lent-mac");
+        }
+      });
+
+      test("Results names each signed-in viewer on the account button", async () => {
+        const { JSDOM } = await import("jsdom");
+        seedResults(labd);
+        for (const person of [...resultReaders, admin]) {
+          const cookie = await cookieFor(person.handle);
+          const page = await fetch(await web.listening + "/results", { headers: { cookie }, redirect: "manual" });
+          expect(page.status).toBe(200);
+          const doc = JSDOM.fragment(await page.text());
+          const button = doc.querySelector('header button[aria-label^="Account for @"]');
+          expect(button?.getAttribute("aria-label")).toContain(resultAccount(person));
+        }
+      });
+
+      test("Performance streams one finished page per viewer", async () => {
+        const { JSDOM } = await import("jsdom");
+        for (const person of [volunteer, team, maintainer]) {
+          const cookie = await cookieFor(person.handle);
+          const page = await fetch(await web.listening + "/performance?set=bench-1", { headers: { cookie } });
+          expect(page.status).toBe(200);
+          // Before scripts swap the loading page out, the finished page is hidden.
+          const doc = JSDOM.fragment(await page.text());
+          const titles = [...doc.querySelectorAll("main h1")];
+          expect(titles.filter(h => !h.closest("[hidden]"))).toHaveLength(1);
+          const finished = titles.filter(h => !h.closest('[aria-busy="true"]'));
+          expect(finished.map(h => h.textContent)).toEqual(["Performance"]);
+          if (titles.length > 1) expect(finished[0].closest("[hidden]")).not.toBeNull();
+        }
       });
 
       async function follow(cookie: string) {
@@ -1014,12 +1060,12 @@ export function signingIn(
     test("People and personal pages follow labd through role changes and session ends", async (t) => {
       if (!browser) t.skip();
       const page = await newBrowser();
-      const check = async (path: string, status = 200) => {
-        const response = await page.goto(at(path));
+      const check = async (path: string, status = 200, viewer = page) => {
+        const response = await viewer.goto(at(path));
         expect(response?.status(), path).toBe(status);
-        await page.locator("main h1").first().waitFor();
-        await page.evaluate(axe.source);
-        const errors = await page.evaluate(async () => {
+        await viewer.locator("main h1").first().waitFor();
+        await viewer.evaluate(axe.source);
+        const errors = await viewer.evaluate(async () => {
           const result = await (window as unknown as { axe: typeof axe }).axe.run(document);
           return result.violations.map(v => [v.id, v.nodes.map(n => n.target)]);
         });
@@ -1044,8 +1090,12 @@ export function signingIn(
           continue;
         }
         await check("/people", role === "Maintainer" ? 200 : 404);
-        for (const path of ["/me", "/my-macs", "/lend", "/lend/confirm", "/sign-in/mac/expired"]) await check(path);
+        await check("/my-macs", 404);
+        for (const path of ["/me", "/lend", "/lend/confirm", "/sign-in/mac/expired"]) await check(path);
       }
+      const lender = await newBrowser();
+      await signIn(lender, volunteer);
+      await check("/my-macs", 200, lender);
       await check("/people?open=424242", 404);
       await check("/me");
       await page.locator("#sessions li").filter({ hasText: "Another browser" }).getByRole("button").click();

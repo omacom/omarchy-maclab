@@ -173,11 +173,6 @@ func TestTheCapOfFiveHoldsForLendingAsJSON(t *testing.T) {
 // sha256 of the text and the time, the Mac's Volunteer being the person,
 // and the same line of the Mac's record.
 func TestAcceptingChangedTermsAsJSONLiftsTheHoldAsTheFormDoes(t *testing.T) {
-	t.Run("the text shown", func(t *testing.T) { checkTermsAcceptance(t, true) })
-	t.Run("an older caller", func(t *testing.T) { checkTermsAcceptance(t, false) })
-}
-
-func checkTermsAcceptance(t *testing.T, sendsHash bool) {
 	key := newKey(t)
 	keyFile := filepath.Join(shortDir(t), "web-pass.pub")
 	writeKeys(t, keyFile, key)
@@ -209,9 +204,13 @@ func checkTermsAcceptance(t *testing.T, sendsHash bool) {
 		t.Fatalf("a Lease on a Mac waiting for the terms: %d %q", code, body)
 	}
 
-	accept := func(sum string) passAnswer {
-		w := l.withPass(key, linusID, "POST", "/api/my-macs/accept-terms", `{"accept_terms":"`+sum+`"}`)
+	send := func(body string) passAnswer {
+		w := l.withPass(key, linusID, "POST", "/api/my-macs/accept-terms", body)
 		return passAnswer{status: w.Code, header: w.Header(), body: w.Body.String()}
+	}
+	accept := func(sum string) passAnswer { return send(`{"accept_terms":"` + sum + `"}`) }
+	for _, body := range []string{"", "{}", "null", `{"accept_terms":null}`} {
+		wantSaid(t, "Accept without a sha256", send(body), "400 The body is not what this takes: accept_terms must name the sha256 shown")
 	}
 	wantSaid(t, "Accept an earlier text", accept(termsSum()), "409 The lab's terms changed again, so read the new terms before accepting.")
 	wantSaid(t, "Accept an empty sha256", accept(""), "400 The body is not what this takes: accept_terms must name the sha256 shown")
@@ -221,11 +220,7 @@ func checkTermsAcceptance(t *testing.T, sendsHash bool) {
 		}
 	}
 	before := l.s.now()
-	if sendsHash {
-		wantSaid(t, "Accept the text shown", accept(account.Terms.SHA256), `200 {"done":true}`)
-	} else {
-		wantSaid(t, "Accept as JSON", asLinus("POST", "/api/my-macs/accept-terms"), `200 {"done":true}`)
-	}
+	wantSaid(t, "Accept the text shown", accept(account.Terms.SHA256), `200 {"done":true}`)
 	if w := edith.post("/my-macs/accept-terms"); w.Code != http.StatusSeeOther {
 		t.Fatalf("Accept on My Macs: %d %s", w.Code, w.Body)
 	}
@@ -257,5 +252,5 @@ func checkTermsAcceptance(t *testing.T, sendsHash bool) {
 	if account := decoded[mePage](t, "Linus's account", asLinus("GET", "/api/me/account")); account.Terms != nil {
 		t.Errorf("the account's changed terms after Accept: %+v", account.Terms)
 	}
-	wantSaid(t, "Accept with none waiting", asLinus("POST", "/api/my-macs/accept-terms"), "409 None of your Macs is waiting for the lab's terms.")
+	wantSaid(t, "Accept with none waiting", accept(account.Terms.SHA256), "409 None of your Macs is waiting for the lab's terms.")
 }

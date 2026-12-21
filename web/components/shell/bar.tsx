@@ -46,14 +46,7 @@ export function Shell({ data, signIn, children }: { data: ShellData; signIn: boo
           />
           {terms && path !== "/me" && path !== "/my-macs" && (
             <aside aria-label="Changed terms" className="mx-auto w-full max-w-5xl px-(--shell-gutter) pt-4">
-              <TermsChanged
-                terms={terms}
-                accept={async () => {
-                  const answer = await acceptTerms(terms.sha256);
-                  if ("refused" in answer) router.refresh();
-                  return answer;
-                }}
-              />
+              <TermsChanged terms={terms} accept={acceptTerms} />
             </aside>
           )}
           {children && (

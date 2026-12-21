@@ -20,7 +20,7 @@ export type AccountActions = {
   signOutEverywhere: (confirm: boolean) => Promise<FormAnswer>;
   endAllAccess: (confirm: boolean) => Promise<FormAnswer>;
   forget: (confirm: boolean) => Promise<FormAnswer>;
-  acceptTerms: () => Promise<FormAnswer>;
+  acceptTerms: (sha256: string) => Promise<FormAnswer>;
 };
 
 const th = "pr-4 text-left font-normal";

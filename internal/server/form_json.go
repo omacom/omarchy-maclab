@@ -111,7 +111,7 @@ type (
 		Code string `json:"code"`
 	}
 	acceptTermsBody struct {
-		AcceptTerms shownTerms `json:"accept_terms,omitempty"`
+		AcceptTerms string `json:"accept_terms"`
 	}
 	// lendApproveBody approves lending the Mac a code opened, under a name:
 	// accept_terms is the sha256 of the terms accepted. A Mac signed in as
@@ -126,22 +126,6 @@ type (
 		ReplaceSignedAt  int    `json:"replace_signed_at,omitempty"`
 	}
 )
-
-// Older callers omit accept_terms. An explicit empty string or null must
-// not become an omitted field when jsonFormFields builds the form.
-type shownTerms string
-
-func (sum *shownTerms) UnmarshalJSON(raw []byte) error {
-	var value string
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return err
-	}
-	if value == "" {
-		return errors.New("accept_terms must name the sha256 shown")
-	}
-	*sum = shownTerms(value)
-	return nil
-}
 
 type formJSONKey struct{}
 
