@@ -65,10 +65,23 @@ func TestTheCheckWatchesTheWebOnAMiniSetUpForItOnly(t *testing.T) {
 	write(t, w.path("var/lab-web/secrets/a-secret"), "made up\n", 0o600)
 	write(t, w.path("var/lab-web/data/auth.db"), "made up\n", 0o600)
 
+	// Show the link's macOS mode even where links have no mode.
+	if err := os.Symlink("pages", w.path("var/lab-web/docs/current")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, w.bin+"/ls", `#!/bin/bash
+if [[ "$*" == "-ld $LAB_SYSROOT/var/lab-web/docs/current" ]]; then
+  echo "${LINK_MODE:-lrwxr-x---} 1 $(id -un) $(id -gn) 5 current -> pages"
+  exit 0
+fi
+exec /bin/ls "$@"
+`, 0o755)
+
 	out = w.ok("check")
 	for _, want := range []string{
 		"ok    the mini is set up for the web: the ",
 		"ok    /var/lab is ",
+		"ok    /var/lab-web/docs/current is lrwxr-x---",
 		"ok    /var/lab-web/secrets/a-secret is ",
 		"ok    /var/lab-web/data/auth.db is ",
 		"ok    " + webLabel + ": pid 450 as _labweb, /usr/local/lab/builds/v0.2.0-rc.1/node/bin/node, nothing of Homebrew's loaded",
@@ -86,10 +99,12 @@ func TestTheCheckWatchesTheWebOnAMiniSetUpForItOnly(t *testing.T) {
 		t.Errorf("the services check does not show the web:\n%s", out)
 	}
 
+	w.env = append(w.env, "LINK_MODE=lrwx------")
 	w.stopWeb()
 	os.Chmod(w.path("var/lab-web/secrets/a-secret"), 0o644)
 	out = w.refused("check")
 	for _, want := range []string{
+		"FAIL  /var/lab-web/docs/current is lrwx------",
 		"FAIL  " + webLabel + " is installed and not loaded",
 		"FAIL  " + webLabel + " does not answer / on /var/lab-web/web/web.sock: see /var/lab-web/data/web.log",
 		"FAIL  /var/lab-web/secrets/a-secret is -rw-r--r--, ",

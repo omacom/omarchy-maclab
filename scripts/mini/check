@@ -231,6 +231,15 @@ web() {
     return
   fi
   good "the mini is set up for the web: the $WEB_OWNER account, and $(shown "$LAB_WEB") and its folders as the set-up leaves them"
+  f="$LAB_WEB/docs/current"
+  if [[ -L $f || -e $f ]]; then
+    shape="$(looks "$f")"
+    if [[ $shape == "lrwxr-x--- $LAB_OWNER:$WEB_GROUP" ]]; then
+      good "$(shown "$f") is $shape"
+    else
+      bad "$(shown "$f") is $shape, expected lrwxr-x--- $LAB_OWNER:$WEB_GROUP for the web to read the docs pages"
+    fi
+  fi
   if [[ "$(looks "$LAB_HOME")" == "drwx------ $LAB_OWNER:$LAB_GROUP" ]]; then
     good "$(shown "$LAB_HOME") is $LAB_OWNER's alone: the web's account cannot list it"
   else
