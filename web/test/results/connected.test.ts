@@ -203,7 +203,7 @@ test("writes change what labd shows, and Delete first asks in labd's words", asy
   await as(resultReaders[0]);
   expect(await actOnReport(report, "hide", false)).toEqual({ refused: "@edith is signed in with no role in the lab; this needs a Maintainer" });
   await as(resultReaders[1]);
-  expect(await actOnReport(report, "hide", false)).toEqual({ refused: "@linus lends a Mac and sees their own Macs; this needs a Maintainer" });
+  expect(await actOnReport(report, "hide", false)).toEqual({ refused: "@selma lends a Mac and sees their own Macs; this needs a Maintainer" });
   await as(resultReaders[2]);
   expect(await actOnReport(report, "hide", false)).toEqual({ refused: "@margaret is an M team member; this needs a Maintainer" });
   await as(resultReaders[3]);
