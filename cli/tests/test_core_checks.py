@@ -494,6 +494,57 @@ class KeyboardAutoTest(unittest.TestCase):
         self.assertEqual(found["input.auto-keyboard-light"]["status"], "skip")
         self.assertTrue(any("timed out after 15s" in line for line in found["input.auto-keyboard-light"]["evidence"]))
 
+    def test_aurora_kbd_light_timeout_skips_auto_check_without_discarding_display_results(self):
+        rec = copy.deepcopy(M2_MAX)
+        als = [
+            "ok - the ambient light sensor reads lux",
+            "FAIL - ALS and keyboard LED are available",
+            "FAIL - the ALS keyboard loop runs",
+        ]
+        edit_lines(rec, self.DISPLAY_CHECK, lambda lines: [
+            new for l in lines if "the ALS keyboard loop runs" not in l
+            for new in (als if "ALS and keyboard LED" in l else [l])
+        ])
+        answer(rec, self.COMMAND, 1, "")
+        answer(rec, self.UNIT, 0, "not-found\n")
+        rec["commands"].append({
+            "argv": self.AURORA_UNIT,
+            "returncode": 124,
+            "stdout": "",
+            "stderr": "",
+            "timed_out": 15,
+        })
+
+        _, _, report = run(rec)
+        found = results(report)
+        self.assertEqual(found["display.backlight"]["status"], "pass")
+        self.assertEqual(found["input.ambient-light"]["status"], "pass")
+        self.assertEqual(found["input.auto-keyboard-light"]["status"], "skip")
+        self.assertTrue(any("timed out after 15s" in line for line in found["input.auto-keyboard-light"]["evidence"]))
+
+    def test_prefixed_kbd_led_aurora_timeout_skips_auto_check_without_discarding_display_results(self):
+        rec = copy.deepcopy(M2_MAX)
+        edit_lines(rec, self.DISPLAY_CHECK, lambda lines: [
+            "ok - the ambient light sensor reads lux" if "ALS and keyboard LED" in l else l
+            for l in lines if "the ALS keyboard loop runs" not in l])
+        rec["dirs"]["/sys/class/leds"] = ["apple::kbd_backlight"]
+        answer(rec, self.COMMAND, 1, "")
+        answer(rec, self.UNIT, 0, "not-found\n")
+        rec["commands"].append({
+            "argv": self.AURORA_UNIT,
+            "returncode": 124,
+            "stdout": "",
+            "stderr": "",
+            "timed_out": 15,
+        })
+
+        _, _, report = run(rec)
+        found = results(report)
+        self.assertEqual(found["display.backlight"]["status"], "pass")
+        self.assertEqual(found["input.ambient-light"]["status"], "pass")
+        self.assertEqual(found["input.auto-keyboard-light"]["status"], "skip")
+        self.assertTrue(any("timed out after 15s" in line for line in found["input.auto-keyboard-light"]["evidence"]))
+
     def test_prefixed_kbd_led_unreachable_user_bus_skips_instead_of_failing(self):
         rec = copy.deepcopy(M2_MAX)
         edit_lines(rec, self.DISPLAY_CHECK, lambda lines: [

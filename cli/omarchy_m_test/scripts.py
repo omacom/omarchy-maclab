@@ -274,11 +274,16 @@ def _run_keyboard_auto_check(host: Host, argv: list[str], program: str, label: s
     return "FAIL", f"FAIL - {label}"
 
 
-def _aurora_kbd_light_state(host: Host) -> str | None:
-    """aurora-kbd-light.service's ActiveState when loaded, or None when not loaded or unreadable."""
-    unit = host.run(AURORA_KBD_LIGHT_UNIT)
+def _aurora_kbd_light_state(host: Host) -> tuple[str | None, str | None]:
+    """aurora-kbd-light.service's ActiveState when loaded, 'timed_out' on timeout, or None when not loaded or unreadable."""
+    try:
+        unit = host.run(AURORA_KBD_LIGHT_UNIT)
+    except TimedOut as stopped:
+        return "timed_out", f"systemctl timed out after {stopped.seconds}s"
+    if unit.timed_out:
+        return "timed_out", f"systemctl timed out after {unit.timed_out}s"
     if unit.returncode != 0:
-        return None
+        return None, None
     props: dict[str, str] = {}
     for line in unit.stdout.splitlines():
         if "=" not in line:
@@ -286,8 +291,8 @@ def _aurora_kbd_light_state(host: Host) -> str | None:
         key, value = line.split("=", 1)
         props[key.strip()] = value.strip()
     if props.get("LoadState") != "loaded":
-        return None
-    return props.get("ActiveState") or None
+        return None, None
+    return props.get("ActiveState") or None, None
 
 
 def _keyboard_auto(host: Host, found: dict[str, list[tuple[str, str]]]) -> dict[str, list[tuple[str, str]]]:
@@ -314,8 +319,10 @@ def _keyboard_auto(host: Host, found: dict[str, list[tuple[str, str]]]) -> dict[
             adjusted[KEYBOARD_AUTO_LOOP] = [("SKIP", f"skip: {why}")]
             return adjusted
         if state == "missing":
-            aurora_state = _aurora_kbd_light_state(host)
-            if aurora_state == "active":
+            aurora_state, aurora_why = _aurora_kbd_light_state(host)
+            if aurora_state == "timed_out":
+                adjusted[KEYBOARD_AUTO_LOOP] = [(TIMED_OUT, f"skip: {aurora_why} (FAIL - {KEYBOARD_AUTO_LOOP})")]
+            elif aurora_state == "active":
                 adjusted[KEYBOARD_AUTO_LOOP] = [("PASS", f"{AURORA_KBD_LIGHT} is active")]
             elif aurora_state is not None:
                 adjusted[KEYBOARD_AUTO_LOOP] = [("FAIL", f"FAIL - {KEYBOARD_AUTO_LOOP}"), ("INFO", f"{AURORA_KBD_LIGHT} is {aurora_state}")]
@@ -358,8 +365,13 @@ def _keyboard_auto(host: Host, found: dict[str, list[tuple[str, str]]]) -> dict[
     adjusted[KEYBOARD_AUTO_AVAILABLE] = [*(("SKIP", raw) if status == "FAIL" else (status, raw)
                                           for status, raw in found[KEYBOARD_AUTO_AVAILABLE]), ("SKIP", KEYBOARD_AUTO_MISSING)]
     if any(status == "FAIL" for status, _ in found.get(KEYBOARD_AUTO_LOOP, [])):
-        aurora_state = _aurora_kbd_light_state(host)
-        if aurora_state == "active":
+        aurora_state, aurora_why = _aurora_kbd_light_state(host)
+        if aurora_state == "timed_out":
+            adjusted[KEYBOARD_AUTO_LOOP] = [
+                (TIMED_OUT, f"skip: {aurora_why} ({raw})") if status == "FAIL" else (status, raw)
+                for status, raw in found[KEYBOARD_AUTO_LOOP]
+            ]
+        elif aurora_state == "active":
             adjusted[KEYBOARD_AUTO_LOOP] = [
                 *(("SKIP", raw) if status == "FAIL" else (status, raw) for status, raw in found[KEYBOARD_AUTO_LOOP]),
                 ("PASS", f"{AURORA_KBD_LIGHT} is active"),
