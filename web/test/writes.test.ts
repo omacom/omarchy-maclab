@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { NextRequest } from "next/server";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { originAllows } from "@/lib/origin";
 import * as proxyModule from "@/proxy";
 
@@ -57,7 +57,28 @@ const ask = (method: string, path: string, headers: Record<string, string>, acti
     }),
   );
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("the check of a write's origin", () => {
+  test("takes a write from its own address on this machine in development, and nowhere else", () => {
+    const own = [
+      { host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000" },
+      { host: "localhost:3000", origin: "http://localhost:3000" },
+    ];
+    const others = [
+      { host: "127.0.0.1:3000", origin: "https://evil.example" },
+      { host: "127.0.0.1:3000", origin: "http://127.0.0.1:4000" },
+      { host: "evil.example:3000", origin: "http://evil.example:3000" },
+      { host: "127.0.0.1:3000", origin: "null" },
+      { origin: "http://127.0.0.1:3000" },
+    ] as Record<string, string>[];
+    vi.stubEnv("NODE_ENV", "development");
+    for (const h of own) expect(originAllows("POST", new Headers(h)), h.host).toBe(true);
+    for (const h of others) expect(originAllows("POST", new Headers(h)), JSON.stringify(h)).toBe(false);
+    vi.stubEnv("NODE_ENV", "production");
+    for (const h of [...own, ...others]) expect(originAllows("POST", new Headers(h)), JSON.stringify(h)).toBe(false);
+  });
+
   test("takes a write only from a page of the Lab address", () => {
     const h = (o: Record<string, string>) => new Headers(o);
     expect(originAllows("POST", h({ origin: "https://lab.omarchy-mac.org" }))).toBe(true);

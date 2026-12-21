@@ -57,7 +57,7 @@ func (st *store) openPerfRun(r perf.Run, now time.Time) (perf.Run, error) {
 	}
 	defer tx.Rollback()
 	var running int
-	if err := tx.QueryRow(`SELECT count(*) FROM perf_runs WHERE mac=? AND side=? AND state=?`, r.Mac, r.Side, perf.Running).Scan(&running); err != nil {
+	if err := tx.QueryRow(`SELECT count(*) FROM perf_runs WHERE enrollment=? AND side=? AND state=?`, r.Enrollment, r.Side, perf.Running).Scan(&running); err != nil {
 		return r, err
 	}
 	if running > 0 {
@@ -371,12 +371,12 @@ func (s *Server) hAgentPerfResults(w http.ResponseWriter, r *http.Request) {
 
 // hMacOSPerfResults takes the macOS runner's results of this Mac's macOS run.
 func (s *Server) hMacOSPerfResults(w http.ResponseWriter, r *http.Request) {
-	mac := r.Context().Value(macosRunnerKey{}).(string)
-	enrollment, _ := s.enrollmentOf(mac)
+	runner := r.Context().Value(macosRunnerKey{}).(macosRunner)
+	mac, enrollment := runner.Mac, runner.Enrollment
 	s.takePerfUpload(w, r, perf.SideMacOS, func(run perf.Run) bool { return run.Mac == mac && run.Enrollment == enrollment })
 	if id, err := strconv.ParseInt(r.PathValue("run"), 10, 64); err == nil {
-		if run, err := s.store.perfRun(id); err == nil && run.Mac == mac && perf.Ended(run.State) {
-			s.macOSPerfEnded(mac, id, run.State)
+		if run, err := s.store.perfRun(id); err == nil && run.Mac == mac && run.Enrollment == enrollment && perf.Ended(run.State) {
+			s.macOSPerfEnded(mac, enrollment, id, run.State)
 		}
 	}
 }

@@ -70,25 +70,25 @@ var pagesToday = []pageToday{
 
 	// A person's own account. Who the person is to the lab is for `lab` and
 	// MCP too; the rest is the person's alone.
-	{route: "GET /me", calls: []string{"GET /api/me"}, tickets: []int{137}, browserOnly: true, either: []string{"GET /api/me"}},
-	browserOnly("POST /me/tokens", 137),
-	browserOnly("POST /me/tokens/{token}/renew", 137),
-	browserOnly("POST /me/tokens/{token}/revoke", 137),
-	browserOnly("POST /me/macs/{signin}/sign-out", 137),
-	browserOnly("POST /me/sign-out-everywhere", 137),
-	browserOnly("POST /me/end-all-access", 137),
-	browserOnly("POST /me/forget", 137),
+	{route: "GET /me", calls: []string{"GET /api/me", "GET /api/me/account"}, browserOnly: true, either: []string{"GET /api/me"}},
+	formJSON("POST /me/tokens"),
+	formJSON("POST /me/tokens/{token}/renew"),
+	formJSON("POST /me/tokens/{token}/revoke"),
+	formJSON("POST /me/macs/{signin}/sign-out"),
+	formJSON("POST /me/sign-out-everywhere"),
+	formJSON("POST /me/end-all-access"),
+	formJSON("POST /me/forget"),
 
 	// Lending a Mac, and the terms.
-	{route: "GET /terms", tickets: []int{138}},
-	{route: "GET /lend", tickets: []int{138}},
-	browserOnly("POST /lend/request", 138),
-	browserOnly("POST /lend/request/withdraw", 138),
-	browserOnly("GET /lend/confirm", 138),
-	browserOnly("POST /lend/confirm", 138),
-	browserOnly("POST /lend/confirm/approve", 138),
-	browserOnly("POST /lend/confirm/cancel", 138),
-	browserOnly("POST /my-macs/accept-terms", 138),
+	{route: "GET /terms", calls: []string{"GET /api/terms"}},
+	{route: "GET /lend", calls: []string{"GET /api/lend"}},
+	formJSON("POST /lend/request"),
+	formJSON("POST /lend/request/withdraw"),
+	formJSON("GET /lend/confirm"),
+	formJSON("POST /lend/confirm"),
+	formJSON("POST /lend/confirm/approve"),
+	formJSON("POST /lend/confirm/cancel"),
+	formJSON("POST /my-macs/accept-terms"),
 
 	// A Volunteer's own Macs, a card each.
 	{route: "GET /my-macs", calls: []string{"GET /api/my-macs"}, browserOnly: true},

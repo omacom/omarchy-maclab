@@ -70,6 +70,7 @@
       "kind": "External volunteer",
       "you": false,
       "twin": false,
+      "enrollments": [{ "name": "m2-air", "device_id": "enr-air" }],
       "macs": [
         "m2-air"
       ],

@@ -28,7 +28,8 @@ func brisbaneDay(t time.Time) string {
 
 // opening is a mini whose labd runs in Preview with its ops socket, as on
 // the day: a machine-id key, an OAuth app, marked people of the M team and
-// the mark the day's import leaves.
+// the mark the day's import leaves. Its own pages are off, as after the
+// switch to the lab's web: the opening asks labd's ops socket alone.
 func opening(t *testing.T, marked int) (*mini, *server.Server) {
 	t.Helper()
 	m := newMini(t, oldlabtest.OnOmarchyGPU)
@@ -40,7 +41,7 @@ func openingOn(t *testing.T, m *mini, marked int) *server.Server {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	s, err := server.New(ctx, server.Config{DataDir: m.path("var/lab/data"), Preview: true, MachineIDKey: machineIDKey(), Release: "v0.2.0-rc.9",
+	s, err := server.New(ctx, server.Config{DataDir: m.path("var/lab/data"), Preview: true, MachineIDKey: machineIDKey(), Release: "v0.2.0-rc.9", PagesOff: true,
 		GitHub: &server.GitHubApp{ClientID: "id", ClientSecret: "secret", WebURL: "http://127.0.0.1:1", APIURL: "http://127.0.0.1:1"}}, log.New(io.Discard, "", 0))
 	if err != nil {
 		t.Fatal(err)

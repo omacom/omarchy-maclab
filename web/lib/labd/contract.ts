@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "acebf98abf1697ca9e601de56ffddee440fac43ab86e54f532136403b6ce632c";
+export const contractSHA256 = "b7687d8055fd1735fe44325cdbbdc021971baccd6580c414c19d945c3e573604";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -680,6 +680,14 @@ export type Schemas = {
     sign_in?: string;
     recent_events: Schemas["KernelEvent"][] | null;
   };
+  EnrollmentAsked: {
+    confirm: string;
+    device_id: string;
+  };
+  EnrollmentBody: {
+    device_id?: string;
+    confirm?: boolean;
+  };
   ExecEvent: {
     time: string;
     mac: string;
@@ -1030,6 +1038,81 @@ export type Schemas = {
     Works: string;
     Agreement: number;
   };
+  LendApproveBody: {
+    code: string;
+    name?: string;
+    accept_terms: string;
+    replace_signin?: string;
+    replace_account_id?: number;
+    replace_signed_at?: number;
+  };
+  LendAskFirst: {
+    request: Schemas["LendNeedsRequest"];
+  };
+  LendAsked: {
+    when: string;
+    model: string;
+    reason: string;
+  };
+  LendCode: {
+    code: string;
+    model_id: string;
+    model_name: string;
+    name: string;
+    replacing_handle: string;
+    replacing_account_id: number;
+    replacing_signed_at: number;
+  };
+  LendCodeBody: {
+    code: string;
+  };
+  LendConfirmDone: {
+    done: string;
+    my_macs: boolean;
+  };
+  LendConfirmOpened: {
+    terms: Schemas["TermsShown"];
+    handle: string;
+    address: string;
+    preview: boolean;
+  };
+  LendModel: {
+    id: string;
+    name: string;
+    portable: boolean;
+  };
+  LendNeedsRequest: {
+    model_id: string;
+    model_name: string;
+    waiting: Schemas["LendAsked"] | null;
+    declined: Schemas["LendAsked"] | null;
+  };
+  LendPage: {
+    terms: Schemas["TermsShown"];
+    address: string;
+    install_url: string;
+    signed_in: boolean;
+    leave: boolean;
+    waiting: Schemas["LendAsked"] | null;
+    declined: Schemas["LendAsked"] | null;
+    models: Schemas["LendModel"][] | null;
+    model: string;
+    lends: number;
+    cap: number;
+    at_cap: boolean;
+  };
+  LendRequestBody: {
+    model: string;
+    note?: string;
+    contact?: string;
+  };
+  LendToConfirm: {
+    lend: Schemas["LendCode"];
+  };
+  LentEnrollment: {
+    name: string;
+    device_id: string;
+  };
   LineupBoardView: {
     Board: string;
     Name: string;
@@ -1093,6 +1176,7 @@ export type Schemas = {
     Sentence: string;
   };
   MacCard: {
+    device_id: string;
     name: string;
     configuration: string;
     state: string;
@@ -1277,6 +1361,12 @@ export type Schemas = {
     handle?: string;
     verified?: boolean;
   };
+  MacSignedIn: {
+    id: number;
+    model: string;
+    since: string;
+    reports: string;
+  };
   MacWindowBody: {
     device_id: string;
     resume?: boolean;
@@ -1435,6 +1525,26 @@ export type Schemas = {
     leave_to_lend: boolean;
     volunteer: boolean;
   };
+  MePage: {
+    handle: string;
+    kind: string;
+    allows: string;
+    terms: Schemas["ChangedTerms"] | null;
+    tokens: Schemas["MeToken"][] | null;
+    count: number;
+    cap: number;
+    periods: Schemas["MePeriod"][] | null;
+    end_all: string;
+    macs: Schemas["MacSignedIn"][] | null;
+    counted: boolean;
+    forget_asked: string;
+    forget_by: string;
+  };
+  MePeriod: {
+    value: string;
+    label: string;
+    default: boolean;
+  };
   MePerson: {
     account_id: number;
     handle: string;
@@ -1442,6 +1552,17 @@ export type Schemas = {
   MeSection: {
     name: string;
     pages: string[] | null;
+  };
+  MeToken: {
+    id: number;
+    name: string;
+    made: string;
+    expires: string;
+    period: string;
+    last_used: string;
+    address: string;
+    expired: boolean;
+    never: boolean;
   };
   MesaOfficialResult: {
     status: string;
@@ -1910,6 +2031,7 @@ export type Schemas = {
     you: boolean;
     twin: boolean;
     macs: string[] | null;
+    enrollments: Schemas["LentEnrollment"][] | null;
     leases: string[] | null;
     signed_in: number;
     counted: boolean;
@@ -1940,6 +2062,7 @@ export type Schemas = {
     you: boolean;
     twin: boolean;
     macs: string[] | null;
+    enrollments: Schemas["LentEnrollment"][] | null;
     leases: string[] | null;
     signed_in: number;
     counted: boolean;
@@ -2318,6 +2441,12 @@ export type Schemas = {
     Glyph: string;
     Words: string;
   };
+  TermsShown: {
+    body: string;
+    line: string;
+    date: string;
+    sha256: string;
+  };
   TestResult: {
     mesa?: Schemas["MesaResult"];
     name: string;
@@ -2352,6 +2481,15 @@ export type Schemas = {
     Confidence: string;
     Heading: string;
     Lines: string[] | null;
+  };
+  TokenBody: {
+    name: string;
+    period?: string;
+  };
+  TokenMade: {
+    name: string;
+    secret: string;
+    expires: string;
   };
   UnclaimedRow: {
     Compatible: string;
@@ -2703,6 +2841,22 @@ export type Routes = {
     body: undefined;
     answer: Uint8Array;
   };
+  /** Lend a Mac as its page shows the viewer: the terms and the install line; signed in, leave to lend and the cap, or the Request to lend that waits or was declined, and the models to ask for. */
+  "GET /api/lend": {
+    params: Record<string, never>;
+    query: {
+      model?: string;
+    };
+    body: undefined;
+    answer: Schemas["LendPage"];
+  };
+  /** The confirmation of lending a Mac before a code is typed: the terms, and whether the lab is in Preview and lends no Mac. */
+  "GET /api/lend/confirm": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["LendConfirmOpened"];
+  };
   /** Macs by Chip: every Mac, or with show=leased those the viewer leases, as the Macs page groups them, and the Macs waiting for a person. */
   "GET /api/macs": {
     params: Record<string, never>;
@@ -2755,6 +2909,13 @@ export type Routes = {
     query: Record<string, never>;
     body: undefined;
     answer: Schemas["MeAnswer"];
+  };
+  /** The viewer's own account as their page shows it: their kind and what it lets them do, the changed terms their Macs wait for, their Lab tokens (never a secret), the periods a new one may have, the sentence of End all access, the Macs signed in as them and their request to be forgotten. Browser sessions are the web's own. */
+  "GET /api/me/account": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["MePage"];
   };
   /** Every model the lab has results of, and those it has none of. */
   "GET /api/models": {
@@ -2887,6 +3048,13 @@ export type Routes = {
     };
     body: undefined;
     answer: never;
+  };
+  /** The Volunteer's terms as shipped: their text, their one line, their date and the sha256 of the text. */
+  "GET /api/terms": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["TermsShown"];
   };
   /** The Aurora feature-support table per chip generation, from Verified runs. */
   "GET /api/v1/aurora.json": {
@@ -3113,6 +3281,41 @@ export type Routes = {
     body: undefined;
     answer: Schemas["Job"];
   };
+  /** Open the code `lab lend` shows: the Mac to confirm, with the name the lab suggests and the account it is signed in as now when that is another's; or, for a person without leave to lend, their Request to lend (the waiting `lab lend` is told so). Refused with why: at the cap, asked to be forgotten, the Mac's key another Mac's, or a code unknown (422; wrong codes are limited, 429). */
+  "POST /api/lend/confirm": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: Schemas["LendCodeBody"];
+    answer: Schemas["LendToConfirm"] | Schemas["LendAskFirst"];
+  };
+  /** Approve lending the Mac a code opened, under a name, accepting the terms by their sha256: its Join command goes to the waiting `lab lend`, stored only while the session that asks still counts. A Mac signed in as another person is replaced only when the approval names that same sign-in. */
+  "POST /api/lend/confirm/approve": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: Schemas["LendApproveBody"];
+    answer: Schemas["LendConfirmDone"];
+  };
+  /** Cancel lending the Mac a code opened: nothing changes, and the waiting `lab lend` is told. */
+  "POST /api/lend/confirm/cancel": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: Schemas["LendCodeBody"];
+    answer: Schemas["LendConfirmDone"];
+  };
+  /** Send a Request to lend, for a model of the list, with a note and a contact if one wishes. */
+  "POST /api/lend/request": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: Schemas["LendRequestBody"];
+    answer: Schemas["FormDone"];
+  };
+  /** Withdraw one's waiting Request to lend. It asks twice. */
+  "POST /api/lend/request/withdraw": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: Schemas["ConfirmBody"];
+    answer: Schemas["FormAsked"] | Schemas["FormDone"];
+  };
   /** An Admin's change of a Volunteer's Mac's Availability window, as the Mac's page makes it: device_id is the enrollment the page showed, and a Mac enrolled again since is not changed. */
   "POST /api/macs/{name}/window": {
     params: {
@@ -3122,14 +3325,76 @@ export type Routes = {
     body: Schemas["MacWindowBody"];
     answer: Schemas["FormDone"];
   };
-  /** One's own Mac leaves the lab. It asks twice. */
+  /** End all access for oneself: every session, Lab token, unused Join command and Lease of the person's ends, and the web is told of the cut. It asks twice. */
+  "POST /api/me/end-all-access": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: Schemas["ConfirmBody"];
+    answer: Schemas["FormAsked"] | Schemas["FormDone"];
+  };
+  /** Ask to be forgotten: a Maintainer erases what the lab keeps of the person within 30 days. Asked before, it is refused (409) with the day. It asks twice. */
+  "POST /api/me/forget": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: Schemas["ConfirmBody"];
+    answer: Schemas["FormAsked"] | Schemas["FormDone"];
+  };
+  /** Sign a Mac signed in as oneself out: its runs are Community runs from then on. It asks twice. */
+  "POST /api/me/macs/{signin}/sign-out": {
+    params: {
+      signin: string;
+    };
+    query: Record<string, never>;
+    body: Schemas["ConfirmBody"];
+    answer: Schemas["FormAsked"] | Schemas["FormDone"];
+  };
+  /** Sign out everywhere: every session of the person's, this one too, is cut, and the web is told of it in its cuts. Lab tokens go on working. It asks twice. */
+  "POST /api/me/sign-out-everywhere": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: Schemas["ConfirmBody"];
+    answer: Schemas["FormAsked"] | Schemas["FormDone"];
+  };
+  /** Make a Lab token: a name of one line up to 64 characters without a double quote, and a period of 30, 90 or 365 days unused, or never (90 for none); up to 10 a person. Its secret is in this answer and nowhere else. It is made only while the session that asks still counts and its person is not Blocked, in the one transaction: otherwise nothing is made and the answer is the Web pass's refusal. */
+  "POST /api/me/tokens": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: Schemas["TokenBody"];
+    answer: Schemas["TokenMade"];
+  };
+  /** Renew one's expired Lab token for its period from now: the same secret works again. One not expired stays as it is. It is renewed only while the session that asks still counts and its person is not Blocked, in the one transaction. */
+  "POST /api/me/tokens/{token}/renew": {
+    params: {
+      token: string;
+    };
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["FormDone"];
+  };
+  /** Revoke one's Lab token: it stops on its next request, and its open streams end. It asks twice. */
+  "POST /api/me/tokens/{token}/revoke": {
+    params: {
+      token: string;
+    };
+    query: Record<string, never>;
+    body: Schemas["ConfirmBody"];
+    answer: Schemas["FormAsked"] | Schemas["FormDone"];
+  };
+  /** Accept the lab's changed terms for all of one's Macs that wait for them: each one's row keeps the sha256 of the text and the time, its record says so, and each takes from the lab again. Refused (409) when none waits. */
+  "POST /api/my-macs/accept-terms": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["FormDone"];
+  };
+  /** One's own Mac leaves the lab. Send the device_id shown with the Mac again with confirm. */
   "POST /api/my-macs/{name}/leave": {
     params: {
       name: string;
     };
     query: Record<string, never>;
-    body: Schemas["ConfirmBody"];
-    answer: Schemas["FormAsked"] | Schemas["FormDone"];
+    body: Schemas["EnrollmentBody"];
+    answer: Schemas["EnrollmentAsked"] | Schemas["FormDone"];
   };
   /** Limit one's own Mac to Qualification. It asks twice. */
   "POST /api/my-macs/{name}/limit": {
@@ -3239,15 +3504,15 @@ export type Routes = {
     body: Schemas["CapBody"];
     answer: Schemas["FormDone"];
   };
-  /** End the enrollment of a Mac the person lends. It asks twice. */
+  /** End the enrollment of a Mac the person lends. Send the device_id shown with the Mac again with confirm. */
   "POST /api/people/{id}/enrollments/{mac}/end": {
     params: {
       id: string;
       mac: string;
     };
     query: Record<string, never>;
-    body: Schemas["ConfirmBody"];
-    answer: Schemas["FormAsked"] | Schemas["FormDone"];
+    body: Schemas["EnrollmentBody"];
+    answer: Schemas["EnrollmentAsked"] | Schemas["FormDone"];
   };
   /** Forget a person. Only an Admin forgets a Maintainer. It asks twice. */
   "POST /api/people/{id}/forget": {
@@ -3436,10 +3701,13 @@ export const routes: {
   "GET /api/jobs": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/jobs/{id}": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/jobs/{id}/files/{name...}": { credential: "either", media: "bytes", relay: true, tells: [] },
+  "GET /api/lend": { credential: "none", media: "json", relay: false, tells: [] },
+  "GET /api/lend/confirm": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/macs": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/macs/{name}": { credential: "Web pass", media: "json", relay: true, tells: [] },
   "GET /api/matrix": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/me": { credential: "none", media: "json", relay: false, tells: [] },
+  "GET /api/me/account": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/models": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/models/{board}": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/my-macs": { credential: "Web pass", media: "json", relay: false, tells: [] },
@@ -3455,6 +3723,7 @@ export const routes: {
   "GET /api/sign-in/mac/{id}": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/status": { credential: "none", media: "json", relay: false, tells: [] },
   "GET /api/stream": { credential: "either", media: "stream", relay: false, tells: [] },
+  "GET /api/terms": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/v1/aurora.json": { credential: "none", media: "json", relay: false, tells: [] },
   "GET /api/v1/matrix.json": { credential: "none", media: "json", relay: false, tells: [] },
   "GET /api/v1/performance.json": { credential: "none", media: "json", relay: false, tells: [] },
@@ -3477,7 +3746,20 @@ export const routes: {
   "POST /api/jobs/{id}/cancel": { credential: "either", media: "text", relay: false, tells: [] },
   "POST /api/jobs/{id}/publish": { credential: "either", media: "json", relay: false, tells: [] },
   "POST /api/jobs/{id}/retry": { credential: "either", media: "json", relay: false, tells: [] },
+  "POST /api/lend/confirm": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/lend/confirm/approve": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/lend/confirm/cancel": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/lend/request": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/lend/request/withdraw": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/macs/{name}/window": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/me/end-all-access": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/me/forget": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/me/macs/{signin}/sign-out": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/me/sign-out-everywhere": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/me/tokens": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/me/tokens/{token}/renew": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/me/tokens/{token}/revoke": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/my-macs/accept-terms": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/my-macs/{name}/leave": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/my-macs/{name}/limit": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/my-macs/{name}/macos": { credential: "Web pass", media: "json", relay: false, tells: [] },

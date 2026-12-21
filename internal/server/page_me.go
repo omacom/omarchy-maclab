@@ -39,41 +39,66 @@ var kindAllows = map[roles.Kind]string{
 	roles.Admin:      "You do everything a Maintainer does, and add and remove Maintainers.",
 }
 
-// mePage is what the own page's template reads.
+// mePage is what the own page's template reads, and its JSON for the
+// lab's web (GET /api/me/account). What one action adds to the page, a
+// token's secret above all, is never in the JSON: an action answers in its
+// own words.
 type mePage struct {
-	Handle, Kind, Allows string
-	Tokens               []meToken
-	Count, Cap           int
-	Periods              []mePeriod
-	Browsers             string
-	EndAll               string
+	Handle  string        `json:"handle"`
+	Kind    string        `json:"kind"`
+	Allows  string        `json:"allows"`
+	Terms   *changedTerms `json:"terms"` // the changed terms the person's Macs wait for, nil for none
+	Tokens  []meToken     `json:"tokens"`
+	Count   int           `json:"count"`
+	Cap     int           `json:"cap"`
+	Periods []mePeriod    `json:"periods"`
+	// Browsers counts labd's own browser sessions: none under a Web pass,
+	// whose sessions are the web's.
+	Browsers string `json:"-"`
+	EndAll   string `json:"end_all"`
 	// Macs are the Macs signed in as the person, and Counted whether their
 	// runs are Verified runs: the person is on the M team.
-	Macs    []macSignedIn
-	Counted bool
+	Macs    []macSignedIn `json:"macs"`
+	Counted bool          `json:"counted"`
 	// Shown is a token just made: its secret is on this one answer only.
-	Shown *meShown
+	Shown *meShown `json:"-"`
 	// Refused says why no token was made.
-	Refused string
+	Refused string `json:"-"`
 	// ForgetAsked is the day the person asked to be forgotten, "" if they
 	// did not, and ForgetBy the day it is carried out by. ForgetRefused
 	// says why asking again was refused.
-	ForgetAsked, ForgetBy, ForgetRefused string
+	ForgetAsked   string `json:"forget_asked"`
+	ForgetBy      string `json:"forget_by"`
+	ForgetRefused string `json:"-"`
 }
 
 type meToken struct {
-	ID                          int64
-	Name, Made, Expires, Period string
-	LastUsed, Address           string
-	Expired, Never              bool
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Made     string `json:"made"`
+	Expires  string `json:"expires"` // "" for a token that never expires
+	Period   string `json:"period"`
+	LastUsed string `json:"last_used"`
+	Address  string `json:"address"`
+	Expired  bool   `json:"expired"`
+	Never    bool   `json:"never"`
 }
 
 type mePeriod struct {
-	Value, Label string
-	Default      bool
+	Value   string `json:"value"`
+	Label   string `json:"label"`
+	Default bool   `json:"default"`
 }
 
 type meShown struct{ Name, Secret, Expires string }
+
+// tokenMade is a Lab token just made, as JSON: its secret is in this one
+// answer and nowhere else, and Expires says when it lapses unused.
+type tokenMade struct {
+	Name    string `json:"name"`
+	Secret  string `json:"secret"`
+	Expires string `json:"expires"`
+}
 
 const (
 	pageDate = "2006-01-02"
@@ -132,7 +157,7 @@ func (s *Server) me(r *http.Request) (*mePage, error) {
 		return nil, err
 	}
 	kind := s.viewerOf(r).Kind
-	page := &mePage{Macs: macs, Counted: p.OnMTeam(), Handle: p.Handle, Kind: kind.String(), Allows: kindAllows[kind], Tokens: tokenRows(tokens, now), Count: len(tokens), Cap: labTokenCap,
+	page := &mePage{Macs: macs, Counted: p.OnMTeam(), Handle: p.Handle, Kind: kind.String(), Allows: kindAllows[kind], Terms: s.changedTermsFor(*p), Tokens: tokenRows(tokens, now), Count: len(tokens), Cap: labTokenCap,
 		EndAll: endAllSentence(len(tokens))}
 	if signedInOf(r).web == nil {
 		page.Browsers = counted(browsers, "browser", "browsers")
@@ -190,6 +215,9 @@ func labTokenPeriod(value string) (days int, ok bool) {
 func (s *Server) pMakeToken(w http.ResponseWriter, r *http.Request) {
 	p := PersonOf(r)
 	refuse := func(status int, why string) {
+		if formRefused(w, r, status, why) {
+			return
+		}
 		s.renderMe(w, r, status, func(page *mePage) { page.Refused = why })
 	}
 	name, ok := labTokenName(r.PostFormValue("name"))
@@ -204,13 +232,8 @@ func (s *Server) pMakeToken(w http.ResponseWriter, r *http.Request) {
 	}
 	secret, t, err := s.store.makeLabToken(p.AccountID, name, period, s.now(), true, s.askerOf(r))
 	switch {
-	case errors.Is(err, errSessionEnded) && signedInOf(r).web != nil:
-		s.answerPassCut(w, r, signedInOf(r), passSessionEnded)
-		return
 	case errors.Is(err, errSessionEnded):
-		// The answer a signed-out browser gets on this route.
-		w.Header().Set("Location", "/sign-in")
-		w.WriteHeader(http.StatusSeeOther)
+		s.askerCut(w, r)
 		return
 	case errors.Is(err, errTooManyTokens):
 		refuse(http.StatusConflict, fmt.Sprintf("You have %d Lab tokens, which is the most a person has. Revoke one first.", labTokenCap))
@@ -223,12 +246,32 @@ func (s *Server) pMakeToken(w http.ResponseWriter, r *http.Request) {
 		s.log.Printf("the People record: %v", err)
 	}
 	s.agents.LabTokenMade(p.Handle, t.Name, t.Expires)
-	s.renderMe(w, r, 0, func(page *mePage) {
-		page.Shown = &meShown{Name: t.Name, Secret: secret, Expires: "never expires"}
-		if !t.Expires.IsZero() {
-			page.Shown.Expires = "expires on " + t.Expires.UTC().Format(pageDate) + " if it is not used"
-		}
-	})
+	shown := &meShown{Name: t.Name, Secret: secret, Expires: "never expires"}
+	if !t.Expires.IsZero() {
+		shown.Expires = "expires on " + t.Expires.UTC().Format(pageDate) + " if it is not used"
+	}
+	if asJSONForm(r) {
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, tokenMade{Name: shown.Name, Secret: shown.Secret, Expires: shown.Expires})
+		return
+	}
+	s.renderMe(w, r, 0, func(page *mePage) { page.Shown = shown })
+}
+
+// askerCut answers a write whose credential was cut, or whose person was
+// Blocked, while its request was on the way: nothing was done. A Web pass
+// is told in the form the web acts on; a browser of labd's own is sent to
+// sign in, as a signed-out browser is on this route.
+func (s *Server) askerCut(w http.ResponseWriter, r *http.Request) {
+	if si := signedInOf(r); si != nil && si.web != nil {
+		s.answerPassCut(w, r, si, passSessionEnded)
+		return
+	}
+	if formRefused(w, r, http.StatusUnauthorized, "refused: the session has ended, and what it sent was not done") {
+		return
+	}
+	w.Header().Set("Location", "/sign-in")
+	w.WriteHeader(http.StatusSeeOther)
 }
 
 // tokenNamed is the token of the person account that r's path names; it
@@ -271,8 +314,12 @@ func (s *Server) pRenewToken(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	renewed, err := s.store.renewLabToken(t, s.now())
-	if err != nil {
+	renewed, err := s.store.renewLabToken(t, s.now(), s.askerOf(r))
+	switch {
+	case errors.Is(err, errSessionEnded):
+		s.askerCut(w, r)
+		return
+	case err != nil:
 		s.pageFailed(w, err)
 		return
 	}
@@ -287,6 +334,11 @@ func (s *Server) pRenewToken(w http.ResponseWriter, r *http.Request) {
 // signedOutHere takes the session's cookie from r's browser and sends it to
 // the home page.
 func (s *Server) signedOutHere(w http.ResponseWriter, r *http.Request) {
+	if asJSONForm(r) {
+		// The lab's web ends its own sessions, as the cut it is told of.
+		writeJSON(w, formDone{Done: true})
+		return
+	}
 	origin, _ := s.externalOrigin(r)
 	secure := strings.HasPrefix(origin, "https://")
 	setCookie(w, sessionCookie(secure), "", secure, -1)

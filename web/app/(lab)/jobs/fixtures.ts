@@ -24,7 +24,10 @@ const none: JobActs = { cancel: false, retry: false };
 // A canceled job's id, and when.
 const canceled = new Map<string, string>();
 // A retried job's id, the job it was retried from, and when.
-const retried = new Map<string, { from: string; at: string }>();
+// The proxy and page bundles must see the same newly created job ids.
+type Retries = Map<string, { from: string; at: string }>;
+const preview = globalThis as typeof globalThis & { labFixtureRetries?: Retries };
+const retried: Retries = (preview.labFixtureRetries ??= new Map());
 let next = 1048;
 
 // forget undoes every Cancel and Retry, for the tests.
@@ -64,15 +67,17 @@ function root(id: string): string {
 }
 
 function replyOf(p: Played, id: string): Reply {
-  return p.replies[root(id)] ?? p.replies["*"];
+  const key = root(id);
+  return Object.hasOwn(p.replies, key) ? p.replies[key] : p.replies["*"];
 }
 
 type Answered = { status: number; job?: Job; acts: JobActs };
 
 function answer(p: Played, id: string): Answered {
-  const job = base(p, id);
   const reply = replyOf(p, id);
-  if (!job || reply.status !== 200) return { status: job ? reply.status : 404, acts: none };
+  if (reply.status !== 200) return { status: reply.status, acts: none };
+  const job = base(p, id);
+  if (!job) return { status: 404, acts: none };
   const now = canceled.get(id);
   if (now) {
     job.state = "done";

@@ -156,7 +156,7 @@ func TestTheRunnersBuildReportQueuesAMissingMacOSResult(t *testing.T) {
 	if side := l.s.macOSSide(l.name); side.Version != testMacOSVersion || side.Build != testMacOSBuild {
 		t.Fatalf("the build told at enrollment: %+v", side)
 	}
-	run := l.s.macOS().run(l.name)
+	run := l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	if run == nil || run.State != api.MacOSQueued || run.Set != set.Name || run.Build != testMacOSBuild || run.Tier != api.TierExtended || run.PerfRun == 0 || len(run.Artifacts) == 0 {
 		t.Fatalf("queued: %+v", run)
 	}
@@ -172,7 +172,7 @@ func TestTheRunnersBuildReportQueuesAMissingMacOSResult(t *testing.T) {
 	if side := l.s.macOSSide(l.name); side.Build != "25D10" || side.Version != "27.3" {
 		t.Errorf("the build of a person's boot: %+v", side)
 	}
-	if again := l.s.macOS().run(l.name); again.ID != run.ID {
+	if again := l.s.macOS().run(l.s.dev(l.name).snapshot().ID); again.ID != run.ID {
 		t.Errorf("a second run queued: %+v", again)
 	}
 	// What is not a version and a build is not kept.
@@ -191,7 +191,7 @@ func TestAStartedRunIsHandedOnlyToTheLabsOwnBoot(t *testing.T) {
 	macOSResultSet(t, l)
 	secret := enrollRunner(t, l)
 	reportBuild(t, l, secret, testMacOSVersion, testMacOSBuild)
-	run := l.s.macOS().run(l.name)
+	run := l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	if run == nil || run.PerfRun == 0 {
 		t.Fatalf("queued: %+v", run)
 	}
@@ -233,7 +233,7 @@ func TestAMacOSRunNoBootTookEndsWhenTheMacIsBackInOmarchy(t *testing.T) {
 	l.holdFromScheduler()
 	secret := enrollRunner(t, l)
 	reportBuild(t, l, secret, testMacOSVersion, testMacOSBuild)
-	run := l.s.macOS().run(l.name)
+	run := l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	resp, body := l.as(l.secret, "POST", "/api/agent/macos-started", nil)
 	if resp.StatusCode != 200 {
 		t.Fatalf("started: %d %s", resp.StatusCode, body)
@@ -243,11 +243,11 @@ func TestAMacOSRunNoBootTookEndsWhenTheMacIsBackInOmarchy(t *testing.T) {
 	v := l.s.dev(l.name)
 	d := v.snapshot()
 	v.heartbeat(api.Checkin{BootID: d.BootID, Kernel: d.Kernel, Cmdline: d.Cmdline})
-	if r := l.s.macOS().run(l.name); r.State != api.MacOSStarted {
+	if r := l.s.macOS().run(l.s.dev(l.name).snapshot().ID); r.State != api.MacOSStarted {
 		t.Fatalf("a check-in from the boot that started it: %+v", r)
 	}
 	v.heartbeat(api.Checkin{BootID: "the-next-boot", Kernel: d.Kernel, Cmdline: d.Cmdline})
-	if r := l.s.macOS().run(l.name); r.ID != run.ID || r.State != api.MacOSCancelled || r.Error == "" {
+	if r := l.s.macOS().run(l.s.dev(l.name).snapshot().ID); r.ID != run.ID || r.State != api.MacOSCancelled || r.Error == "" {
 		t.Fatalf("back in Omarchy: %+v", r)
 	}
 	if pr := l.perfRunOf(run.PerfRun); pr.State != perf.Cancelled {
@@ -270,17 +270,17 @@ func TestAFailedMacOSResultIsMeasuredOnceMore(t *testing.T) {
 	ended := func(run *api.MacOSRun, c perf.Checked) {
 		t.Helper()
 		take(t, l.s.store, run.PerfRun, c)
-		if _, err := l.s.macOS().change(l.name, func(m *api.MacOSRun) error { m.State = api.MacOSDone; return nil }); err != nil {
+		if _, err := l.s.macOS().change(l.s.dev(l.name).snapshot().ID, func(m *api.MacOSRun) error { m.State = api.MacOSDone; return nil }); err != nil {
 			t.Fatal(err)
 		}
 	}
-	first := l.s.macOS().run(l.name)
+	first := l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	if len(first.Metrics) != 0 {
 		t.Fatalf("the first run measures %v, want its whole list", first.Metrics)
 	}
 	ended(first, perfChecked(t, perf.SideMacOS, perf.Failed, perfEntry(t, "coremark-single", 30000, ""),
 		perfEntry(t, "stream-triad", 0, perf.NotIdle), perfEntry(t, "speedometer", 0, perf.FellBack)))
-	second, err := l.s.queueMacOSSide(l.name)
+	second, err := l.s.queueMacOSSide(l.name, l.s.dev(l.name).snapshot().ID)
 	if err != nil || second == nil || second.ID == first.ID || !slices.Equal(second.Metrics, []string{"stream-triad"}) {
 		t.Fatalf("the second run: %+v (%v)", second, err)
 	}
@@ -288,7 +288,7 @@ func TestAFailedMacOSResultIsMeasuredOnceMore(t *testing.T) {
 		t.Errorf("its attempt: %+v", pr)
 	}
 	ended(second, perfChecked(t, perf.SideMacOS, perf.Failed, perfEntry(t, "stream-triad", 0, perf.Error)))
-	if third, err := l.s.queueMacOSSide(l.name); err != nil || third != nil {
+	if third, err := l.s.queueMacOSSide(l.name, l.s.dev(l.name).snapshot().ID); err != nil || third != nil {
 		t.Fatalf("a third run: %+v (%v)", third, err)
 	}
 	got, _ := l.s.store.perfCurrentMacOS(l.name, enrollment, testSet, testMacOSBuild)
@@ -305,13 +305,13 @@ func TestARunOnceMoreOnAnUpdatedMacOSMeasuresItsWholeList(t *testing.T) {
 	l.holdFromScheduler()
 	secret := enrollRunner(t, l)
 	reportBuild(t, l, secret, testMacOSVersion, testMacOSBuild)
-	first := l.s.macOS().run(l.name)
+	first := l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	take(t, l.s.store, first.PerfRun, perfChecked(t, perf.SideMacOS, perf.Failed,
 		perfEntry(t, "coremark-single", 30000, ""), perfEntry(t, "stream-triad", 0, perf.NotIdle)))
-	if _, err := l.s.macOS().change(l.name, func(m *api.MacOSRun) error { m.State = api.MacOSDone; return nil }); err != nil {
+	if _, err := l.s.macOS().change(l.s.dev(l.name).snapshot().ID, func(m *api.MacOSRun) error { m.State = api.MacOSDone; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	again, err := l.s.queueMacOSSide(l.name)
+	again, err := l.s.queueMacOSSide(l.name, l.s.dev(l.name).snapshot().ID)
 	if err != nil || again == nil || len(again.Metrics) != 1 {
 		t.Fatalf("the run once more: %+v (%v)", again, err)
 	}
@@ -342,7 +342,7 @@ func TestAMacOSRunPastItsHourNeedsHandsAndItsLateResultsAreTaken(t *testing.T) {
 	macOSResultSet(t, l)
 	secret := enrollRunner(t, l)
 	reportBuild(t, l, secret, testMacOSVersion, testMacOSBuild)
-	run := l.s.macOS().run(l.name)
+	run := l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	resp, body := l.as(l.secret, "POST", "/api/agent/macos-started", nil)
 	if resp.StatusCode != 200 {
 		t.Fatalf("started: %d %s", resp.StatusCode, body)
@@ -353,7 +353,7 @@ func TestAMacOSRunPastItsHourNeedsHandsAndItsLateResultsAreTaken(t *testing.T) {
 	if !strings.Contains(d.StateReason, "macOS") {
 		t.Errorf("reason: %q", d.StateReason)
 	}
-	if r := l.s.macOS().run(l.name); r.State != api.MacOSNeedsHands {
+	if r := l.s.macOS().run(l.s.dev(l.name).snapshot().ID); r.State != api.MacOSNeedsHands {
 		t.Fatalf("run: %+v", r)
 	}
 	if pr := l.perfRunOf(run.PerfRun); pr.State != perf.NeedsHands {
@@ -372,7 +372,7 @@ func TestAMacOSRunPastItsHourNeedsHandsAndItsLateResultsAreTaken(t *testing.T) {
 	if pr := l.perfRunOf(run.PerfRun); pr.State != perf.Succeeded {
 		t.Errorf("its attempt after the late results: %+v", pr)
 	}
-	if r := l.s.macOS().run(l.name); r.State != api.MacOSDone {
+	if r := l.s.macOS().run(l.s.dev(l.name).snapshot().ID); r.State != api.MacOSDone {
 		t.Errorf("the run after its late results: %+v", r)
 	}
 	if kept, _ := l.s.store.perfCurrentMacOS(l.name, l.s.dev(l.name).snapshot().ID, testSet, testMacOSBuild); len(kept) != 1 || *kept[0].Value != 31000 {
@@ -394,7 +394,7 @@ func TestAnAttendedMacsRunBootsMacOSOnlyOnceAPersonIsAtTheMac(t *testing.T) {
 	if spec := l.s.macOSWanted(v); spec != nil {
 		t.Fatalf("an Attended Mac's run wanted with nobody at it: %+v", spec)
 	}
-	run := l.s.macOS().run(l.name)
+	run := l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	if !run.Attended || run.Told == nil || run.Expires == nil || run.Expires.Sub(*run.Told) != 24*time.Hour {
 		t.Fatalf("told: %+v", run)
 	}
@@ -438,16 +438,16 @@ func TestAnAttendedMacsRunBootsMacOSOnlyOnceAPersonIsAtTheMac(t *testing.T) {
 	if w := l.pageAs(ada, (*Server).pMacOSAtMac, "/macs/"+l.name+"/macos/at-mac", at); w.Code != http.StatusSeeOther {
 		t.Fatalf("at the Mac: %d %s", w.Code, w.Body)
 	}
-	run = l.s.macOS().run(l.name)
+	run = l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	if run.AtMac == nil || run.AtMacBy != harnessMaintainer {
 		t.Fatalf("after a person said so: %+v", run)
 	}
 	// The job is queued by the post, or by labd's Performance scheduler when
 	// its look claimed the Mac first, a moment after.
-	for deadline := time.Now().Add(10 * time.Second); l.s.macOS().run(l.name).Job == "" && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(10 * time.Second); l.s.macOS().run(l.s.dev(l.name).snapshot().ID).Job == "" && time.Now().Before(deadline); {
 		time.Sleep(20 * time.Millisecond)
 	}
-	if run = l.s.macOS().run(l.name); run.Job == "" {
+	if run = l.s.macOS().run(l.s.dev(l.name).snapshot().ID); run.Job == "" {
 		t.Fatalf("no job boots macOS after a person said so: %+v", run)
 	}
 	j := l.wait(run.Job, 60*time.Second)
@@ -455,7 +455,7 @@ func TestAnAttendedMacsRunBootsMacOSOnlyOnceAPersonIsAtTheMac(t *testing.T) {
 	if booted != 1 {
 		t.Errorf("macOS booted %d times", booted)
 	}
-	if r := l.s.macOS().run(l.name); r.State != api.MacOSDone {
+	if r := l.s.macOS().run(l.s.dev(l.name).snapshot().ID); r.State != api.MacOSDone {
 		t.Errorf("run: %+v", r)
 	}
 	if kept, _ := l.s.store.perfCurrentMacOS(l.name, l.s.dev(l.name).snapshot().ID, testSet, testMacOSBuild); len(kept) != 2 {
@@ -463,7 +463,7 @@ func TestAnAttendedMacsRunBootsMacOSOnlyOnceAPersonIsAtTheMac(t *testing.T) {
 	}
 	l.waitDevice(func(d api.Device) bool { return d.State == api.StateReady && d.Kernel == agent.SimKnownGood })
 	// It has its macOS result: nothing more is wanted of it.
-	if spec := l.s.macOSWanted(v); spec != nil || l.s.macOS().run(l.name).ID != run.ID {
+	if spec := l.s.macOSWanted(v); spec != nil || l.s.macOS().run(l.s.dev(l.name).snapshot().ID).ID != run.ID {
 		t.Errorf("wanted again after its macOS result: %+v", spec)
 	}
 	if resp, _ := l.as(harnessToken, "POST", "/api/devices/"+l.name+"/macos/at-mac", nil); resp.StatusCode != 409 {
@@ -499,20 +499,20 @@ func TestAnAttendedMacsRunIsDroppedWithNobodyInADay(t *testing.T) {
 	reportBuild(t, l, secret, testMacOSVersion, testMacOSBuild)
 	v := l.s.dev(l.name)
 	l.s.macOSWanted(v)
-	run := l.s.macOS().run(l.name)
+	run := l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	if run.Told == nil {
 		t.Fatalf("not told: %+v", run)
 	}
 	clock.Advance(23 * time.Hour)
 	time.Sleep(100 * time.Millisecond)
-	if r := l.s.macOS().run(l.name); r.State != api.MacOSQueued {
+	if r := l.s.macOS().run(l.s.dev(l.name).snapshot().ID); r.State != api.MacOSQueued {
 		t.Fatalf("dropped before a day: %+v", r)
 	}
 	clock.Advance(time.Hour + time.Second)
 	deadline := time.Now().Add(10 * time.Second)
-	for l.s.macOS().run(l.name).State != api.MacOSDropped {
+	for l.s.macOS().run(l.s.dev(l.name).snapshot().ID).State != api.MacOSDropped {
 		if time.Now().After(deadline) {
-			t.Fatalf("not dropped after a day: %+v", l.s.macOS().run(l.name))
+			t.Fatalf("not dropped after a day: %+v", l.s.macOS().run(l.s.dev(l.name).snapshot().ID))
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -526,8 +526,22 @@ func TestAnAttendedMacsRunIsDroppedWithNobodyInADay(t *testing.T) {
 	if resp, _ := l.as(harnessToken, "POST", "/api/devices/"+l.name+"/macos/at-mac", nil); resp.StatusCode != 409 {
 		t.Errorf("at the Mac after the drop: %d", resp.StatusCode)
 	}
-	if spec := l.s.macOSWanted(v); spec != nil || l.s.macOS().run(l.name).ID != run.ID {
-		t.Fatalf("queued again before an Omarchy side: %+v", l.s.macOS().run(l.name))
+	if spec := l.s.macOSWanted(v); spec != nil || l.s.macOS().run(l.s.dev(l.name).snapshot().ID).ID != run.ID {
+		t.Fatalf("queued again before an Omarchy side: %+v", l.s.macOS().run(l.s.dev(l.name).snapshot().ID))
+	}
+
+	// A late finish from the previous enrollment does not count.
+	previous, err := l.s.store.openPerfRun(perf.Run{Mac: l.name, Enrollment: "previous", Set: testSet, Side: perf.SideOmarchy, Release: "2026.11", List: sets.Quick}, l.s.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock.Advance(time.Second)
+	if err := l.s.store.endPerfRun(previous.ID, perf.Failed, l.s.now()); err != nil {
+		t.Fatal(err)
+	}
+	l.s.macOSWanted(v)
+	if l.s.macOS().run(v.snapshot().ID).ID != run.ID {
+		t.Fatal("queued after another enrollment's Omarchy side")
 	}
 
 	// The Mac's next Omarchy side ends: the macOS side is due again.
@@ -540,7 +554,7 @@ func TestAnAttendedMacsRunIsDroppedWithNobodyInADay(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.s.macOSWanted(v)
-	again := l.s.macOS().run(l.name)
+	again := l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	if again.ID == run.ID || again.State != api.MacOSQueued || again.Told == nil {
 		t.Errorf("after the Omarchy side: %+v", again)
 	}
@@ -596,13 +610,13 @@ func TestAFailedMacOSStartIsCancelled(t *testing.T) {
 	l.sim.InMacOS = func() { t.Error("booted macOS") }
 	reportBuild(t, l, secret, testMacOSVersion, testMacOSBuild)
 	v := l.s.dev(l.name)
-	run := l.s.macOS().run(l.name)
+	run := l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	j := l.nthMacOSJob(1)
 	l.expect(j, api.OutcomeInfra)
 	if !strings.Contains(j.Summary, "NVRAM write failed") {
 		t.Errorf("summary: %s", j.Summary)
 	}
-	if r := l.s.macOS().run(l.name); r.State != api.MacOSCancelled || r.Started != nil {
+	if r := l.s.macOS().run(l.s.dev(l.name).snapshot().ID); r.State != api.MacOSCancelled || r.Started != nil {
 		t.Errorf("run: %+v", r)
 	}
 	if pr := l.perfRunOf(run.PerfRun); pr.State != perf.Cancelled {
@@ -625,7 +639,7 @@ func TestCompareUsesAKeptMacOSResult(t *testing.T) {
 		t.Fatalf("attendance: %d %s", resp.StatusCode, body)
 	}
 	reportBuild(t, l, secret, testMacOSVersion, testMacOSBuild)
-	run := l.s.macOS().run(l.name)
+	run := l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	if run == nil || run.PerfRun == 0 {
 		t.Fatalf("queued: %+v", run)
 	}
@@ -634,7 +648,7 @@ func TestCompareUsesAKeptMacOSResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := l.s.now()
-	l.s.macOS().change(l.name, func(m *api.MacOSRun) error {
+	l.s.macOS().change(l.s.dev(l.name).snapshot().ID, func(m *api.MacOSRun) error {
 		m.State, m.Done = api.MacOSDone, &now
 		return nil
 	})
@@ -694,7 +708,7 @@ func TestACompareWithNoKeptMacOSResultMeasuresOneAndKeepsIt(t *testing.T) {
 		}
 	}
 	reportBuild(t, l, secret, testMacOSVersion, testMacOSBuild)
-	if r := l.s.macOS().run(l.name); r != nil {
+	if r := l.s.macOS().run(l.s.dev(l.name).snapshot().ID); r != nil {
 		t.Fatalf("a run queued after two failed attempts: %+v", r)
 	}
 	var booted atomic.Int32
@@ -724,7 +738,7 @@ func TestACompareWithNoKeptMacOSResultMeasuresOneAndKeepsIt(t *testing.T) {
 	if sp := rowOf(t, res, "speedometer"); !near(sp.MacOS, 30) || sp.MacOSVerdict != api.VerdictBetter {
 		t.Errorf("Speedometer in macOS: %+v", sp)
 	}
-	run := l.s.macOS().run(l.name)
+	run := l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	if pr := l.perfRunOf(run.PerfRun); pr.Side != perf.SideMacOS || pr.Set != testSet || pr.MacOSBuild != testMacOSBuild || pr.State != perf.Succeeded || pr.Attempt != macOSTriesMax+1 {
 		t.Errorf("its attempt: %+v", pr)
 	}

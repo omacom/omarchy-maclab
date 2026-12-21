@@ -129,7 +129,7 @@ func TestOnTheAliasLabdForwardsPagesAndRefusesTheAPI(t *testing.T) {
 		"the forward: pass. 4 page requests on " + rehearsal + ", one a POST, each got 308 to the same path and query at " + labURL,
 		"the API: pass. a read and a POST under /api/ on " + rehearsal + " were refused (421) with the line \"" + plainLine + "\"",
 		"cookies: pass. no answer on " + rehearsal + " carried a cookie",
-		"the Lab address: pass. " + labName + " is served (200)",
+		"the Lab address: pass. " + labName + " is served (/install: 200)", "and its pages off as after the switch to the lab's web",
 		"a third name: pass. " + third + " is refused by labd itself (421)",
 		": pass",
 	} {
@@ -240,7 +240,7 @@ func newPlayed(t *testing.T, bin string) *played {
 	t.Cleanup(func() { os.RemoveAll(sockets) })
 	socket := filepath.Join(sockets, "labd.sock")
 	start(t, regexp127, filepath.Join(bin, "labd"), "--listen=127.0.0.1:0", "--socket="+socket, "--data="+filepath.Join(t.TempDir(), "data"),
-		"--public-url="+labURL, "--alias="+rehearsal, "--omt=false")
+		"--public-url="+labURL, "--alias="+rehearsal, "--omt=false", "--pages=false")
 
 	// The edge and the tunnel: a name is asked at /NAME/...; the tunnel
 	// routes the Lab address and, once the mini was told, the rehearsal's

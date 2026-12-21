@@ -3,8 +3,10 @@
 #   1. install the latest release with the lab's one-line installer
 #   2. run it with --dry-run (on a machine that isn't an Apple Silicon Mac it
 #      must refuse, run nothing and exit 2; on a Mac it writes the report)
-#   3. upload a saved report with --upload, fetch its page, see the same
-#      report refused as already uploaded, then delete it via its deletion link
+#   3. upload a saved report with --upload, read it from labd's JSON
+#      (/api/reports/ID, which a lab serves with its own pages on or off), see
+#      the same report refused as already uploaded, then delete it via its
+#      deletion link, posting the confirmation to the deletion address
 # Needs curl, python3, ssh-keygen. Leaves no report on the lab, only the digest
 # it keeps of a deleted one.
 set -euo pipefail
@@ -13,6 +15,7 @@ site="${SITE:-https://lab.omarchy-mac.org}"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 t="$(mktemp -d)"
 report_url=""
+report_json=""
 deletion_url=""
 # confirm FILE: send the deletion page's form as a browser does: to the
 # link's own address, the link's secret in the body. The page sends no
@@ -79,7 +82,15 @@ report_url="$(sed -n 's/^Uploaded\. Your report: //p' "$t/upload.log")"
 deletion_url="$(sed -n 's/^Keep this link to delete it later: //p' "$t/upload.log")"
 [[ -n $report_url && -n $deletion_url ]] || { deletion_url=""; fail "upload: $(cat "$t/upload.log")"; }
 echo "report: $report_url"
-curl -fsS -o /dev/null "$report_url" || fail "report page not reachable"
+# The report as labd's JSON has it, at the report's address under /api.
+report_id="${report_url##*/reports/}"
+report_json="${report_url%/reports/*}/api/reports/$report_id"
+# is_the_report FILE: FILE is labd's JSON of the report this run uploaded.
+is_the_report() {
+  python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1], encoding="utf-8")).get("id") != sys.argv[2])' "$1" "$report_id" 2>/dev/null
+}
+curl -fsS -o "$t/report.json" "$report_json" || fail "the report is not in labd's JSON"
+is_the_report "$t/report.json" || fail "labd's JSON at $report_json is not the report uploaded"
 
 echo "== the same report again is already uploaded"
 again="$(HOME="$t/home" "$cli" --upload "$t/saved.json" --site "$site" 2>&1)" || fail "a repeat failed: $again"
@@ -87,11 +98,12 @@ again="$(HOME="$t/home" "$cli" --upload "$t/saved.json" --site "$site" 2>&1)" ||
 
 echo "== delete it via its deletion link"
 curl -fsS -o "$t/deletion.html" "$deletion_url"
-curl -fsS -o /dev/null "$report_url" || fail "opening the deletion link deleted the report"
+curl -fsS -o "$t/report.json" "$report_json" || fail "opening the deletion link deleted the report"
+is_the_report "$t/report.json" || fail "after the deletion link was opened, labd's JSON at $report_json is not the report uploaded"
 confirm "$t/deleted.html"
 grep -q "Report deleted" "$t/deleted.html" || fail "deletion didn't confirm"
 deletion_url=""
-code="$(curl -sS -o /dev/null -w '%{http_code}' "$report_url")"
+code="$(curl -sS -o /dev/null -w '%{http_code}' "$report_json")"
 [[ $code == 404 ]] || fail "deleted report still answers $code"
 
 echo "smoke ok: installed $("$cli" --version), dry run as expected, a saved report uploaded, refused the second time and deleted"

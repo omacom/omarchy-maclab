@@ -7,11 +7,15 @@
 #   (no option), --dry-run   says each step and what it expects; sends
 #                            nothing, needs no login
 #   --local                  against a labd it starts on this machine's
-#                            loopback, with a stand-in for GitHub
-#                            (tools/fake-github) that signs in the people a
-#                            test needs, and simulated Macs (lab-agent sim).
-#                            It proves the script and the lab's rules, not
-#                            the mini
+#                            loopback with its own pages and browser
+#                            sign-in off, as after the switch to the lab's
+#                            web (labd --pages=false), a stand-in for
+#                            GitHub (tools/fake-github), and simulated Macs
+#                            (lab-agent sim). The people a test needs sign
+#                            in as the lab's web signs them in, and each of
+#                            their requests goes as the web sends it, with
+#                            a Web pass the probe mints. It proves the
+#                            script and the lab's rules, not the mini
 #   --lab                    through the Lab address, under the saved login
 #                            of whoever runs it (the owner, a Maintainer).
 #                            Its dated output goes to docs/acceptance/
@@ -27,8 +31,13 @@
 # "NN RESULT DATE RECORD". The Ready list reads that file: `run --results`
 # is green when all fourteen say pass.
 #
-# A test never prints a token or a session. What the probe or curl answers
-# is printed as one plain line, an error page as its status alone.
+# A test never prints a token, a session or a pass. What the probe or curl
+# answers is printed as one plain line, an error page as its status alone.
+#
+# Through the Lab address a test acts as the owner's browser on labd's own
+# pages, with the session cookie the owner types, until the switch to the
+# lab's web; at that step it names the web's end-to-end check that takes
+# its place (WEB_CHECK).
 # shellcheck shell=bash disable=SC2034
 
 HD_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -57,6 +66,10 @@ LOCAL_DATA=""
 LOCAL_FLAGS=()
 LABD_ENV=()
 WEB_PASSES=""
+# WEB_CHECK: in a test that acts as the owner's browser through the Lab
+# address, what the web's end-to-end checks prove in its place once labd's
+# own browser sign-in is off.
+WEB_CHECK=""
 
 # The people of a local run: account ids at the stand-in for GitHub.
 OWNER_ID=1001  # the owner, an Admin
@@ -214,6 +227,8 @@ record_start() {
       echo "Run $(TZ=Australia/Brisbane date '+%Y-%m-%d %H:%M') (Brisbane) by \`scripts/cutover/hardening/$ME --lab\`, through $ADDRESS, under the saved login of whoever ran it."
     else
       echo "Run $(TZ=Australia/Brisbane date '+%Y-%m-%d %H:%M') (Brisbane) by \`scripts/cutover/hardening/$ME --local\`, against a labd on this machine's loopback with a stand-in for GitHub and simulated Macs. It proves the script and the lab's rules, not the mini."
+      echo
+      echo "labd ran with its own pages and browser sign-in off, as after the switch to the lab's web (labd --pages=false): people signed in as the web signs them in, and asked with the Web passes the probe minted for them."
     fi
     echo
   } > "$RECORD"
@@ -252,12 +267,20 @@ record_done() {
   fi
 }
 
-passed() { record_done pass; exit 0; }
+passed() { no_browser_session; record_done pass; exit 0; }
 give_up() { rec "FAILED: $1"; record_done fail; exit 1; }
 # stopped WHY: the run ends for the owner; exit 3 is no failure of the script.
 stopped() { rec "STOPPED: $1"; record_done stopped; exit 3; }
 # waits_for SLICE WHY: what the test checks is another slice's, not landed.
-waits_for() { rec "WAITS for slice $1: $2"; record_done waits; exit 4; }
+waits_for() { no_browser_session; rec "WAITS for slice $1: $2"; record_done waits; exit 4; }
+# no_browser_session: locally, labd made no browser session of its own: its
+# browser sign-in was off for the whole run.
+no_browser_session() {
+  playing || return 0
+  local n
+  n="$(sqlite3 "file:$LOCAL_DATA/labd.db?mode=ro" "SELECT count(*) FROM browser_sessions" 2>/dev/null || echo unknown)"
+  [[ $n == 0 ]] || give_up "labd made browser sessions of its own ($n) with its browser sign-in off"
+}
 
 # hands TEXT: a step only the owner can do. Through the Lab address the run
 # waits for Enter; locally the test plays it right after.
@@ -354,6 +377,7 @@ owner_session() {
     sign_in owner "$OWNER_ID"
     return 0
   fi
+  [[ -z $WEB_CHECK ]] || rec "the browser's steps go to labd's own pages, under the session cookie the owner types, until the switch to the lab's web; from the switch the web's end-to-end check of $WEB_CHECK takes their place"
   hidden "$OWNER_SESSION" "the value of the __Host-lab_session cookie of your browser, signed in at $ADDRESS"
   { "$PROBE" page --session "$OWNER_SESSION" /me > "$WORK/me.out" 2>&1 && grep -qx 'status=200' "$WORK/me.out"; } \
     || stopped "that session does not open your page at $ADDRESS/me"
@@ -395,30 +419,31 @@ local_lab() {
   done
   [[ -n $gh && -s $WORK/sign-in/github-client-secret ]] || fail "the stand-in for GitHub did not start: $(plain "$WORK/github.log")"
   GITHUB="$gh"
+  # The Admin is the lab's configuration's, as on the mini: --sign-in's
+  # admins file names the owner's account id.
   echo "$OWNER_ID" > "$WORK/sign-in/admins"
-  if [[ -n $WEB_PASSES ]]; then
-    mkdir -m 700 "$WORK/web"
-    "$PROBE" pass-key --key "$WORK/web-pass.key" --public "$WORK/sign-in/web-pass.pub" > /dev/null \
-      || fail "the probe made no test key for Web passes"
-    export LAB_WEB_SOCKET="$WORK/web/labd.sock"
-  fi
+  mkdir -m 700 "$WORK/web"
+  "$PROBE" pass-key --key "$WORK/web-pass.key" --public "$WORK/sign-in/web-pass.pub" > /dev/null \
+    || fail "the probe made no test key for Web passes"
+  export LAB_WEB_SOCKET="$WORK/web/labd.sock" LAB_WEB_PASS_KEY="$WORK/web-pass.key"
+  WEB_PASSES=1
   ( umask 077; head -c 64 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$WORK/machine-id-key" )
   start_labd 0
+  pages_off
   "$BIN/labd" break-glass --data="$LOCAL_DATA" --account-id=$OWNER_ID owner 2>/dev/null | "$LAB_CMD" login "$ADDRESS" > /dev/null \
     || fail "no login at the labd started here"
 }
 
-# start_labd PORT: labd on loopback, on PORT (0: one picked here). The port
-# is picked below the range the system hands out for outgoing connections:
-# a simulated Mac's reconnect could otherwise take it while labd restarts.
+# start_labd PORT: labd on loopback, on PORT (0: one picked here), with its
+# own pages and browser sign-in off, and the web's socket. The port is
+# picked below the range the system hands out for outgoing connections: a
+# simulated Mac's reconnect could otherwise take it while labd restarts.
 start_labd() {
   local n port="" try want="$1" web=()
   for try in 1 2 3 4 5 6 7 8; do
     [[ $1 != 0 ]] || want=$(( 20000 + RANDOM % 9000 ))
     : > "$WORK/labd.log"
-    if [[ -n $WEB_PASSES ]]; then
-      web=(--public-url="http://127.0.0.1:$want" --web-socket="$LAB_WEB_SOCKET" --web-pass-keys="$WORK/sign-in/web-pass.pub")
-    fi
+    web=(--pages=false --public-url="http://127.0.0.1:$want" --web-socket="$LAB_WEB_SOCKET" --web-pass-keys="$WORK/sign-in/web-pass.pub")
     clean ${LABD_ENV[@]+"${LABD_ENV[@]}"} "${LABD_BIN:-$BIN/labd}" --listen="127.0.0.1:$want" --data="$LOCAL_DATA" --sign-in="$WORK/sign-in" --github-url="$GITHUB" \
       --machine-id-key="$WORK/machine-id-key" --oobd=http://127.0.0.1:1 --omt=false \
       ${web[@]+"${web[@]}"} ${LOCAL_FLAGS[@]+"${LOCAL_FLAGS[@]}"} >> "$WORK/labd.log" 2>&1 &
@@ -437,6 +462,19 @@ start_labd() {
   LOCAL_PORT="$port"
   ADDRESS="http://127.0.0.1:$port"
   export LAB_ADDRESS="$ADDRESS"
+}
+
+# pages_off: the labd started here serves no page of its own and signs no
+# browser in, as after the switch to the lab's web: / and /sign-in answer
+# 404, and no page.
+pages_off() {
+  local path code
+  for path in / /sign-in; do
+    code="$(curl -s -o "$WORK/pages-off.body" -w '%{http_code}' --max-time 10 "$ADDRESS$path" || true)"
+    if [[ $code != 404 ]] || grep -qiE '<!doctype|<html|<body' "$WORK/pages-off.body"; then
+      fail "the labd started here serves its own pages or signs browsers in ($path answered $code): it was started with --pages=false"
+    fi
+  done
 }
 
 # restart_labd: labd stopped and started again on the same data and port.
@@ -485,30 +523,58 @@ sim_dir() {
   return 1
 }
 
-# sign_in NAME ACCOUNT: a browser of that account, signed in; its session
-# in WORK/NAME.session.
+# sign_in HANDLE ACCOUNT: that account signed in at the lab's web, as the
+# web signs a person in (locally only: labd's own browser sign-in is off);
+# its session in WORK/HANDLE.session. With it the probe sends each request
+# as the web does for that session, with a Web pass of its own, on the
+# web's socket.
 sign_in() {
-  "$PROBE" sign-in --session "$WORK/$1.session" --as "$2" > "$WORK/signin-$1.out" 2>&1 \
+  "$PROBE" web-sign-in --session "$WORK/$1.session" --as "$2" --handle "$1" > "$WORK/signin-$1.out" 2>&1 \
     || fail "account $2 was not signed in: $(plain "$WORK/signin-$1.out")"
 }
 
-# web_passes: before local_lab, the local labd listens on the web's socket
-# too and takes Web passes signed with a test key the probe makes, standing
-# in for the web's (labd --web-pass-keys); its Lab address is its loopback
-# address. A test can then ask as the lab's web does for a signed-in person
-# (web_ask, or the probe's own --pass-key). Locally only: through the Lab
-# address the web holds its key, and no test does.
-web_passes() { WEB_PASSES=1; }
+# The local labd listens on the web's socket too and takes Web passes
+# signed with a test key the probe makes, standing in for the web's (labd
+# --web-pass-keys); its Lab address is its loopback address. A test can ask
+# as the lab's web does for a signed-in person (sign_in, web_ask, or the
+# probe's own --pass-key). Locally only: through the Lab address the web
+# holds its key, and no test does.
 
 # web_ask NAME ACCOUNT ARGS...: the probe's ask as the lab's web sends it
-# for the person with that account id, signed in: on the web's socket, with
-# a Web pass; its facts in WORK/NAME.out.
+# for the person with that account id, in a session begun with the request:
+# on the web's socket, with a Web pass; its facts in WORK/NAME.out.
 web_ask() {
   local name="$1" account="$2"
   shift 2
-  [[ -n $WEB_PASSES ]] || fail "web_ask needs web_passes before the local lab starts"
+  [[ -n $WEB_PASSES ]] || fail "web_ask needs the local lab"
   ask "$name" --pass-key "$WORK/web-pass.key" --as "$account" "$@"
 }
+
+# post NAME SESSION PAGE PATH JSON [NAME=VALUE...]: a form of one of labd's
+# pages, done by the person of SESSION. Through the Lab address it is posted
+# as the browser on PAGE posts it (form); locally, where labd serves no page,
+# it is the form's JSON at /api PATH (body JSON), as the lab's web sends it
+# for that session. Its facts in WORK/NAME.out; posted says whether it was done.
+post() {
+  local name="$1" session="$2" page="$3" path="$4" json="$5"
+  shift 5
+  if playing; then
+    ask "$name" --session "$session" --json "$json" POST "/api$path"
+  else
+    form "$name" --session "$session" --page "$page" "$path" "$@"
+  fi
+}
+# posted NAME: the form was done: locally its JSON answered 200 and done,
+# through the Lab address the page's form sent the browser on (303).
+posted() {
+  if playing; then
+    [[ "$(status_of "$1")" == 200 ]] && grep -q '"done":true' "$WORK/$1.body" 2>/dev/null
+  else
+    [[ "$(status_of "$1")" == 303 ]]
+  fi
+}
+# found NAME: the first found= the probe said.
+found_of() { sed -n 's/^found=//p' "$WORK/$1.out" | head -n 1; }
 
 # people: the four people of a local run beside the owner, signed in; the
 # member and the other marked M team by the owner.
@@ -520,8 +586,8 @@ people() {
   sign_in nobody "$NOBODY_ID"
   local who
   for who in member other; do
-    form "mark-$who" --session "$OWNER_SESSION" --page /people /people/mark "handle=$who" as=m-team
-    [[ "$(status_of "mark-$who")" == 303 ]] || fail "the owner could not mark $who as M team: $(status_of "mark-$who") $(said_of "mark-$who")"
+    post "mark-$who" "$OWNER_SESSION" /people /people/mark "{\"handle\":\"$who\",\"as\":\"m-team\"}" "handle=$who" as=m-team
+    posted "mark-$who" || fail "the owner could not mark $who as M team: $(status_of "mark-$who") $(said_of "mark-$who")"
   done
 }
 
@@ -554,8 +620,8 @@ maintainer() {
   if playing; then
     owner_session
     sign_in maint "$MAINT_ID"
-    form make-maint --session "$OWNER_SESSION" --page /people "/people/$MAINT_ID/maintainer" sure=yes
-    [[ "$(status_of make-maint)" == 303 ]] || fail "the owner could not make maint a Maintainer: $(status_of make-maint) $(said_of make-maint)"
+    post make-maint "$OWNER_SESSION" /people "/people/$MAINT_ID/maintainer" '{"confirm":true}' sure=yes
+    posted make-maint || fail "the owner could not make maint a Maintainer: $(status_of make-maint) $(said_of make-maint)"
     token_for maint h-maint
   else
     hidden "$WORK/maint.token" "a Lab token of a Maintainer who is not an Admin, made on their page at $ADDRESS/me (this test needs a second person)"
@@ -566,21 +632,40 @@ maintainer() {
   [[ $k == Maintainer && -n $MAINT ]] || stopped "that Lab token is not a Maintainer's who is no Admin (its kind: ${k:-none}): this test needs one"
 }
 
-# token_for NAME TOKEN-NAME: the person makes a Lab token on their own page;
-# it goes into WORK/NAME.token and is never printed.
+# token_for NAME TOKEN-NAME: the person makes a Lab token, as on their own
+# page; it goes into WORK/NAME.token and is never printed.
 token_for() {
-  form "token-$1" --session "$WORK/$1.session" /me/tokens "name=$2" period=30
+  post "token-$1" "$WORK/$1.session" /me /me/tokens "{\"name\":\"$2\",\"period\":\"30\"}" "name=$2" period=30
   [[ "$(status_of "token-$1")" == 200 ]] || fail "$1 could not make a Lab token: $(status_of "token-$1") $(said_of "token-$1")"
   ( umask 077; grep -oE 'lab_[0-9a-f]{40}' "$WORK/token-$1.body" | head -n 1 > "$WORK/$1.token" )
   rm -f "$WORK/token-$1.body"
-  [[ -s $WORK/$1.token ]] || fail "the page that made $1's Lab token did not show it"
+  [[ -s $WORK/$1.token ]] || fail "the answer that made $1's Lab token did not give it"
 }
 
 # token_id ACCOUNT TOKEN-NAME: the id of a person's Lab token, read from
 # their row on People, opened (the owner's session).
 token_id() {
+  if playing; then
+    ask tid --session "$OWNER_SESSION" --find "\"id\":([0-9]+),\"name\":\"$2\"" "GET" "/api/people/$1"
+    rm -f "$WORK/tid.body"
+    found_of tid
+    return 0
+  fi
   "$PROBE" page --session "$OWNER_SESSION" --out "$WORK/people.html" --find "/people/$1/tokens/([0-9]+)/revoke\"[^<]*<input[^>]*>[^<]*<button[^>]*data-sentence=\"[^\"]*$2" "/people?open=$1" > "$WORK/tid.out" 2>&1
   sed -n 's/^found=//p' "$WORK/tid.out" | head -n 1
+}
+
+# own_token_id TOKEN-NAME: the id of one of the owner's own Lab tokens, read
+# from their own page; it fails when the page did not open.
+own_token_id() {
+  if playing; then
+    ask tid --session "$OWNER_SESSION" --find "\"id\":([0-9]+),\"name\":\"$1\"" GET /api/me/account
+  else
+    "$PROBE" page --session "$OWNER_SESSION" --find "/me/tokens/([0-9]+)/revoke\"[^<]*<input[^>]*>[^<]*<button[^>]*data-sentence=\"[^\"]*$1" /me > "$WORK/tid.out" 2>&1 || true
+  fi
+  rm -f "$WORK/tid.body"
+  grep -qx 'status=200' "$WORK/tid.out" || return 1
+  found_of tid
 }
 
 # lend_sim_mac NAME: the lender confirms a `lab lend` session for a simulated
@@ -607,12 +692,14 @@ PY
   curl -fsS -X POST "$ADDRESS/api/lend/session/proof" -H "Content-Type: application/json" \
     -H "Authorization: Bearer $id" --data-binary "@$WORK/sim-signin-$name.json" >/dev/null \
     || fail "POST /api/lend/session/proof for $name failed"
-  form "lookup-$name" --session "$WORK/lender.session" --page /lend/confirm \
-    /lend/confirm "code=$code"
-  terms_sha="$(sed -n 's/.*name="accept_terms" value="\([0-9a-f]\{64\}\)".*/\1/p' "$WORK/lookup-$name.body" | head -n 1)"
-  [[ -n $terms_sha ]] || fail "confirm page for $name had no terms sha256: $(status_of "lookup-$name") $(said_of "lookup-$name")"
-  form "join-$name" --session "$WORK/lender.session" --page /lend/confirm \
-    /lend/confirm/approve "code=$code" "name=$name" "accept_terms=$terms_sha"
+  # The lender confirms it as the lab's web does for them: the terms, the
+  # code, then the approval under a name.
+  ask "terms-$name" --session "$WORK/lender.session" --find '"sha256":"([0-9a-f]{64})"' GET /api/lend/confirm
+  terms_sha="$(found_of "terms-$name")"
+  [[ -n $terms_sha ]] || fail "the lend confirmation for $name had no terms sha256: $(status_of "terms-$name") $(said_of "terms-$name")"
+  ask "lookup-$name" --session "$WORK/lender.session" --json "{\"code\":\"$code\"}" POST /api/lend/confirm
+  [[ "$(status_of "lookup-$name")" == 200 ]] || fail "the lend code for $name: $(status_of "lookup-$name") $(said_of "lookup-$name")"
+  ask "join-$name" --session "$WORK/lender.session" --json "{\"code\":\"$code\",\"name\":\"$name\",\"accept_terms\":\"$terms_sha\"}" POST /api/lend/confirm/approve
   token="$(curl -fsS -H "Authorization: Bearer $id" "$ADDRESS/api/lend/session?wait=1" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("token",""))')"
   rm -f "$WORK/join-$name.body" "$WORK/lookup-$name.body"
   [[ -n $token ]] || fail "lend session for $name returned no token: $(status_of "join-$name") $(said_of "join-$name")"
@@ -623,10 +710,10 @@ PY
 # simulated Mac joins through `lab lend`: a Volunteer's Mac.
 volunteer_mac() {
   [[ -e $BIN/lab-agent-linux-arm64 ]] || fail "no lab-agent-linux-arm64 in $BIN: labd makes no Volunteer enrollment without it; run make all"
-  form ask-lend --session "$WORK/lender.session" --page /lend /lend/request model=j314s
-  [[ "$(status_of ask-lend)" == 303 ]] || fail "the lender's Request to lend: $(status_of ask-lend) $(said_of ask-lend)"
-  form approve --session "$OWNER_SESSION" --page /people "/people/$LENDER_ID/request/approve"
-  [[ "$(status_of approve)" == 303 ]] || fail "the owner's approval: $(status_of approve) $(said_of approve)"
+  post ask-lend "$WORK/lender.session" /lend /lend/request '{"model":"j314s"}' model=j314s
+  posted ask-lend || fail "the lender's Request to lend: $(status_of ask-lend) $(said_of ask-lend)"
+  post approve "$OWNER_SESSION" /people "/people/$LENDER_ID/request/approve" '{"confirm":true}'
+  posted approve || fail "the owner's approval: $(status_of approve) $(said_of approve)"
   lend_sim_mac "$1"
 }
 

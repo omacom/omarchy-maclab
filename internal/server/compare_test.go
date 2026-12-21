@@ -567,7 +567,7 @@ func TestACompareOfAnotherSetSetsAsideAQueuedMacOSRun(t *testing.T) {
 	}
 	secret := enrollRunner(t, l)
 	reportBuild(t, l, secret, testMacOSVersion, testMacOSBuild)
-	queued := l.s.macOS().run(l.name)
+	queued := l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	if queued == nil || queued.State != api.MacOSQueued || queued.Set != testSet {
 		t.Fatalf("the scheduler's run of the current set: %+v", queued)
 	}
@@ -612,7 +612,7 @@ func TestACompareOfAnotherSetSetsAsideAQueuedMacOSRun(t *testing.T) {
 	l.s.perfWake <- struct{}{}
 	// The current set's run waits for the Mac's next Omarchy side: none
 	// is queued after the Compare, one is once an Omarchy side ends.
-	if run, err := l.s.queueMacOSSide(l.name); err != nil || run != nil {
+	if run, err := l.s.queueMacOSSide(l.name, l.s.dev(l.name).snapshot().ID); err != nil || run != nil {
 		t.Errorf("queued again before an Omarchy side: %+v %v", run, err)
 	}
 	side, err := l.s.store.openPerfRun(perf.Run{Mac: l.name, Enrollment: enrollment, Set: testSet, Side: perf.SideOmarchy, Release: "7.3", List: sets.Quick}, l.s.now())
@@ -622,7 +622,7 @@ func TestACompareOfAnotherSetSetsAsideAQueuedMacOSRun(t *testing.T) {
 	if err := l.s.store.endPerfRun(side.ID, perf.Failed, l.s.now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if run, err := l.s.queueMacOSSide(l.name); err != nil || run == nil || run.Set != testSet {
+	if run, err := l.s.queueMacOSSide(l.name, l.s.dev(l.name).snapshot().ID); err != nil || run == nil || run.Set != testSet {
 		t.Errorf("after an Omarchy side: %+v %v, want a run of %s", run, err, testSet)
 	}
 }

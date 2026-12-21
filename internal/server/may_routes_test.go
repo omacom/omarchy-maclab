@@ -115,7 +115,11 @@ var noActOnAMac = map[string]string{
 		POST /api/people/{id}/maintainer, POST /api/people/{id}/maintainer/remove, POST /api/people/{id}/block, POST /api/people/{id}/unblock,
 		POST /api/people/{id}/forget, POST /api/people/{id}/cap, POST /api/people/{id}/request/approve, POST /api/people/{id}/request/decline,
 		POST /api/people/{id}/macs/{signin}/sign-out, POST /api/people/{account}/tokens/{token}/revoke, POST /api/people/{account}/end-all-access,
-		GET /api/status, GET /api/reports, GET /api/reports/{id}, POST /api/reports/{id}/hide, POST /api/reports/{id}/show, POST /api/reports/{id}/delete`,
+		GET /api/status, GET /api/reports, GET /api/reports/{id}, POST /api/reports/{id}/hide, POST /api/reports/{id}/show, POST /api/reports/{id}/delete,
+		GET /api/me/account, POST /api/me/tokens, POST /api/me/tokens/{token}/renew, POST /api/me/tokens/{token}/revoke, POST /api/me/macs/{signin}/sign-out,
+		POST /api/me/sign-out-everywhere, POST /api/me/end-all-access, POST /api/me/forget,
+		GET /api/terms, GET /api/lend, POST /api/lend/request, POST /api/lend/request/withdraw, GET /api/lend/confirm, POST /api/lend/confirm,
+		POST /api/lend/confirm/approve, POST /api/lend/confirm/cancel, POST /api/my-macs/accept-terms`,
 	"the lab's web asks for itself, with its own pass, of no Mac": `
 		POST /api/web/sign-in, POST /api/web/sessions/ended, GET /api/web/cuts, DELETE /api/web/cuts/{id}`,
 }

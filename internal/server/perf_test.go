@@ -413,3 +413,15 @@ func mapWith(m map[string]any, k string, v any) map[string]any {
 	c[k] = v
 	return c
 }
+
+func TestRunningMacOSAttemptBelongsToOneEnrollment(t *testing.T) {
+	st := perfStore(t)
+	want := perf.Run{Mac: "m1", Enrollment: "previous", Set: testSet, Side: perf.SideMacOS, MacOSBuild: testMacOSBuild, List: sets.Quick}
+	if _, err := st.openPerfRun(want, perfNow); err != nil {
+		t.Fatal(err)
+	}
+	want.Enrollment = "replacement"
+	if _, err := st.openPerfRun(want, perfNow); err != nil {
+		t.Errorf("a previous enrollment blocked a new attempt: %v", err)
+	}
+}

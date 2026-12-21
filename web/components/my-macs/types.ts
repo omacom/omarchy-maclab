@@ -28,6 +28,7 @@ export type AvailabilityEditor = {
 };
 
 export type MacCard = {
+  device_id: string;
   name: string;
   configuration: string;
   state: string;
@@ -96,7 +97,7 @@ export type MyMacAct =
   | { act: "limit"; body: ConfirmBody }
   | { act: "remove-limit" }
   | { act: "window"; body: AvailabilityBody }
-  | { act: "leave"; body: ConfirmBody }
+  | { act: "leave"; body: { device_id: string; confirm?: boolean } }
   | { act: "delete-report"; report: string; body: ConfirmBody }
   | { act: "at-mac" };
 

@@ -131,7 +131,7 @@ $ME: dry run. Started with --lab by the owner, it would:
   5. once the name has been up $settle_minutes minutes, $CLOUD/rehearsal-record.sh --apply --remove: the name stops resolving; within $lapse_minutes minutes Cloudflare lets the hostname lapse; within $alert_minutes minutes "Agents" gets "The Alias is no longer active", which the owner confirms
   6. $CLOUD/alias.sh --apply --remove for both names, and ssh -t MINI sudo $MINI_SCRIPTS/rehearsal-alias deployed
   7. write docs/acceptance/$(TZ=Australia/Brisbane date +%Y-%m-%d)-alias-rehearsal.md
-With --local it would start labd on this machine with the Alias $NAME and ask it on its socket: the forward, the refusal, no cookie, a third name refused.
+With --local it would start labd on this machine with the Alias $NAME and its pages off, and ask it on its socket: the forward, the refusal, no cookie, a third name refused.
 Nothing was sent.
 PLAN
   exit 0
@@ -229,7 +229,7 @@ if [[ $MODE == local ]]; then
   trap 'rm -rf "$SOCKETS"; cleanup' EXIT
   export HOME="$WORK/home" TMPDIR="$WORK/tmp"
   mkdir -p "$HOME" "$TMPDIR"
-  "$BIN/labd" --listen=127.0.0.1:0 --socket="$SOCKETS/labd.sock" --data="$WORK/data" --public-url="$LAB_URL" --alias="$NAME" --omt=false > "$WORK/labd.log" 2>&1 &
+  "$BIN/labd" --listen=127.0.0.1:0 --socket="$SOCKETS/labd.sock" --data="$WORK/data" --public-url="$LAB_URL" --alias="$NAME" --omt=false --pages=false > "$WORK/labd.log" 2>&1 &
   LABD_PID=$!
   VIA=(--unix-socket "$SOCKETS/labd.sock" -H 'X-Forwarded-Proto: https')
   for _ in $(seq 100); do
@@ -240,13 +240,13 @@ if [[ $MODE == local ]]; then
   done
   [[ $STATUS == 200 ]] || fail "the labd started here does not answer on its socket"
   record_open alias-rehearsal "The Alias rehearsal"
-  rec "labd: started with --public-url $LAB_URL and --alias $NAME, asked on its socket by each name"
+  rec "labd: started with --public-url $LAB_URL and --alias $NAME, and its pages off as after the switch to the lab's web, asked on its socket by each name"
   check_forward
   check_api
   check_cookies
-  ask "$(at "$LAB_NAME")/"
+  ask "$(at "$LAB_NAME")/install"
   if [[ $STATUS == 200 ]]; then
-    step pass "the Lab address" "$LAB_NAME is served (200): the lab answers on one name and only forwards on the other"
+    step pass "the Lab address" "$LAB_NAME is served (/install: 200): the lab answers on one name and only forwards on the other"
   else
     step fail "the Lab address" "$LAB_NAME answered $STATUS"
   fi

@@ -4,9 +4,11 @@
 # Unix socket, where curl plays cloudflared, and at its loopback port, where
 # curl is a caller on the same machine. It is told of the web's socket as on
 # the mini, first with no folder for it, as before the mini is set up for
-# the web, then with the folder, where curl plays the lab's web. The Lab
-# address may carry a prefix, such as https://example.org/lab. Nothing
-# leaves this machine.
+# the web, then with the folder, where curl plays the lab's web. Its own
+# pages are switched off (--pages=false), as at the switch to the lab's web:
+# it serves its JSON, the Mac and install paths, the deletion link's pages
+# and the health check. The Lab address may carry a prefix, such as
+# https://example.org/lab. Nothing leaves this machine.
 #
 #   .github/scripts/labd-smoke.sh <directory holding labd and lab-agent-linux-arm64> [Lab address]
 set -euo pipefail
@@ -45,7 +47,7 @@ echo 1 >"$WORK/sign-in/admins"
 : >"$LOG"
 start_labd() {
 	"$BIN/labd" --listen="127.0.0.1:$PORT" --socket="$SOCK" --web-socket="$WEB" --data="$WORK/data" --public-url="$PUB" \
-		--alias="$ALIAS" --preview --sign-in="$WORK/sign-in" >>"$LOG" 2>&1 &
+		--alias="$ALIAS" --preview --sign-in="$WORK/sign-in" --pages=false >>"$LOG" 2>&1 &
 	PID=$!
 	for _ in $(seq 60); do
 		[ "$(code "${FWD[@]}" "$B/healthz" 2>/dev/null || true)" = 200 ] && break
@@ -82,23 +84,23 @@ AUTH=(-H "Authorization: Bearer $TOK")
 [ "$(grep -c "no web's socket" "$LOG")" = 1 ] || fail "labd does not say that it serves without the web's socket"
 grep -q "labd listening on .* and the web's socket" "$LOG" && fail "labd says it listens on a web's socket it did not open"
 
-# The interface, under the prefix: its pages, their files and headers.
-page=$(c -D - "${FWD[@]}" "$B/")
-grep -qF "<a href=\"$PREFIX/terms\">Terms</a>" <<<"$page" || fail "the footer's link to the terms"
-grep -qF 'omarchy-m-testing.org' <<<"$page" || fail "Preview's banner"
-grep -qi '^strict-transport-security: max-age=' <<<"$page" || fail "HSTS"
-grep -qi "^content-security-policy: .*frame-ancestors 'none'" <<<"$page" || fail "frame-ancestors"
-grep -qi '^x-content-type-options: nosniff' <<<"$page" || fail "nosniff"
-grep -qi '^set-cookie:' <<<"$page" && fail "a signed-out page set a cookie"
-css=$(grep -oE "$PREFIX/assets/app-[0-9a-f]{16}\.css" <<<"$page" | head -n 1)
-[ -n "$css" ] || fail "the page's stylesheet has no fingerprint"
-sheet=$(head_of "${FWD[@]}" -H 'Accept-Encoding: br' "$ROOT$css")
-grep -qi '^cache-control: public, max-age=31536000, immutable$' <<<"$sheet" || fail "the stylesheet is not kept a year"
-grep -qi '^content-encoding: br$' <<<"$sheet" || fail "the stylesheet is not sent as Brotli"
-[ "$(c "${FWD[@]}" "$B/terms" | grep -c 'This Mac is for testing: the lab may install anything on it')" = 1 ] || fail "/terms"
+# No page of labd's own, under the prefix: a plain 404, never an error page.
+for p in / /terms /status /macs /assets/app.css; do
+	[ "$(code "${FWD[@]}" "$B$p")" = 404 ] || fail "labd's page $p with its pages off"
+	c "${FWD[@]}" "$B$p" | grep -qiE '<!doctype|<html|<body' && fail "$p answered with a page"
+done
+# Its JSON, under the prefix, and its headers.
+home=$(c -D - "${FWD[@]}" "$B/api/home")
+grep -qF '"OldSite":"omarchy-m-testing.org"' <<<"$home" || fail "Preview's old site in the home JSON"
+grep -qF "\"InstallURL\":\"$PUB/install/lab\"" <<<"$home" || fail "the install line's address in the home JSON"
+grep -qi '^strict-transport-security: max-age=' <<<"$home" || fail "HSTS"
+grep -qi "^content-security-policy: .*frame-ancestors 'none'" <<<"$home" || fail "frame-ancestors"
+grep -qi '^x-content-type-options: nosniff' <<<"$home" || fail "nosniff"
+grep -qi '^set-cookie:' <<<"$home" && fail "a signed-out answer set a cookie"
+grep -qi '^x-robots-tag: noindex' <<<"$home" || fail "noindex in Preview"
+c "${FWD[@]}" "$B/api/v1/reports.json" | grep -qF '"reports":[]' || fail "the reports export"
 [ "$(code "${FWD[@]}" "$B/privacy")" = 404 ] || fail "/privacy is gone"
 [ "$(code "${FWD[@]}" "$B/api/themes")" = 404 ] || fail "the old interface's themes"
-grep -qi '^x-robots-tag: noindex' <<<"$page" || fail "noindex in Preview"
 head_of "${FWD[@]}" "$B/healthz" | grep -qi '^cache-control: no-store$' || fail "no-store by default"
 
 # The API: tokens only, under the prefix only.
@@ -124,9 +126,9 @@ grep -qi '^set-cookie' <<<"$fwd" && fail "the Alias set a cookie"
 [ "$(code "${FWD[@]}" "${AUTH[@]}" "http://$ALIAS$PREFIX/api/devices")" = 421 ] || fail "the API on the Alias"
 [ "$(c "${FWD[@]}" "${AUTH[@]}" "http://$ALIAS$PREFIX/api/devices")" = "Omarchy Mac Lab is at $PUB: use that address" ] || fail "the Alias's line"
 
-# Sign-in is off until the OAuth app's files are there, and a labd behind the
-# tunnel never takes a stand-in for GitHub.
-[ "$(code "${FWD[@]}" "$B/sign-in")" = 404 ] || fail "sign-in without an OAuth app"
+# labd's own sign-in is off with its pages, and a labd behind the tunnel
+# never takes a stand-in for GitHub.
+[ "$(code "${FWD[@]}" "$B/sign-in")" = 404 ] || fail "labd's own sign-in with its pages off"
 head_of "${FWD[@]}" "$B/sign-in" | grep -qi '^set-cookie' && fail "a signed-out answer set a cookie"
 "$BIN/labd" --listen="127.0.0.1:$PORT" --socket="$WORK/other.sock" --public-url="$PUB" --data="$WORK/other" \
 	--sign-in="$WORK" --github-url=http://127.0.0.1:1 >/dev/null 2>&1 && fail "labd took a stand-in for GitHub behind the tunnel"
@@ -135,7 +137,7 @@ head_of "${FWD[@]}" "$B/sign-in" | grep -qi '^set-cookie' && fail "a signed-out 
 up=$(c -w '\n%{http_code}' -X POST "${FWD[@]}" -H 'Content-Type: application/json' -d '{}' "$B/api/v1/reports")
 [ "${up##*$'\n'}" = 403 ] || fail "an upload in Preview was not refused"
 grep -qF 'omarchy-m-testing.org is the live site' <<<"$up" || fail "the refusal of an upload in Preview"
-[ "$(code "${FWD[@]}" "$B/reports/1111111111111111aaaaaaaa")" = 404 ] || fail "a report that is not there"
+[ "$(code "${FWD[@]}" "$B/reports/1111111111111111aaaaaaaa/deletion")" = 404 ] || fail "the deletion link of a report that is not there"
 
 # Early data can be replayed.
 [ "$(code "${FWD[@]}" "${AUTH[@]}" -H 'Early-Data: 1' "$B/api/devices")" = 425 ] || fail "early data under the API"
