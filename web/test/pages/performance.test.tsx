@@ -405,3 +405,26 @@ test("an unavailable team answer leaves the public figures and says why", async 
   expect(root.querySelector("[role=alert]")?.textContent).toContain("labd is not answering");
   expect(root.textContent).toContain("Matched macOS results");
 });
+
+test("each trend line has its own colour, dash and name at the last Release", async () => {
+  const { TrendChart } = await import("@/components/performance/trend-chart");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 256));
+  const patterns = ["", "6 3", "2 3", "8 3 2 3", "1 2", "10 4"];
+  const series = patterns.map((_, i) => ({
+    key: String(i), name: "Configuration " + i, label: "Line " + i, values: [20, 30 + i * 10], joined: [false, true],
+  }));
+  const root = await render(<TrendChart id="trend" title="Trend" description="" of="Configuration"
+    trend={{ releases: ["first", "last"], series }} />);
+  const lines = root.querySelectorAll("path.recharts-line-curve");
+  expect(lines).toHaveLength(series.length);
+  lines.forEach((line, i) => {
+    const colour = `var(--chart-${i + 1})`;
+    expect(line.getAttribute("stroke")).toBe(colour);
+    expect(line.getAttribute("stroke-dasharray") ?? "").toBe(patterns[i]);
+    const label = root.querySelector(`svg text[fill="${colour}"]`);
+    expect(label?.textContent).toBe(series[i].label);
+    const end = line.getAttribute("d")!.split("L").at(-1)!.split(",").map(Number);
+    expect(Number(label?.getAttribute("x"))).toBeCloseTo(end[0] + 8);
+    expect(Number(label?.getAttribute("y"))).toBeCloseTo(end[1]);
+  });
+});

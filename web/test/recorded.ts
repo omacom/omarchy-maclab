@@ -28,3 +28,5 @@ export const free = "SELECT json_extract(data,'$.lease') IS NULL FROM devices WH
 export const closed = "SELECT json_extract(data,'$.window_wanted.rules') = '[]' FROM devices WHERE name='vol-air'";
 export const publishedJob = "EXISTS(SELECT 1 FROM published.reports WHERE lab_job='j-test')";
 export const requestState = "SELECT state = ? FROM requests_to_lend WHERE account_id=3005 ORDER BY id DESC LIMIT 1";
+export const proved = "EXISTS(SELECT 1 FROM sightings WHERE mac='study-pro' AND rid=0 AND proved=1)";
+export const rerunQueued = "EXISTS(SELECT 1 FROM jobs WHERE device='bench-pro' AND json_extract(data,'$.spec.performance.rerun')=1 AND json_extract(data,'$.spec.performance.release')='9.9')";

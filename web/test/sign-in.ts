@@ -25,7 +25,8 @@ import { prepareResults, report, resultAccount, resultReaders, resultWrites, see
 import { maintainer, noRole, seedPerformance, team, volunteer } from "./perf-browser";
 import { seed } from "./fleet-seed";
 import { fits, phone } from "./phone";
-import { finishLending, seedWrites, lendingDecisions, personalWrites } from "./whole";
+import { searchShortcut } from "./ready";
+import { finishLending, seedWrites, lendingDecisions, oneVisible, personalWrites } from "./whole";
 import { closed, held, records, publishedJob, requestState } from "./recorded";
 import { accessible, answerFor, pages, walk } from "./walk";
 import { frames, idleStreams } from "./live";
@@ -50,9 +51,9 @@ test("each person signing in has a distinct account and handle", () => {
   expect(new Set(people.map(p => p.handle)).size).toBe(people.length);
 });
 
-function seedPages(data: string, ready: boolean) {
+function seedPages(data: string, ready: boolean, rerun: boolean) {
   prepareResults(data, ready);
-  seedPerformance(data, ready);
+  seedPerformance(data, ready, rerun);
   seed(data, ready, volunteer.account);
 }
 
@@ -105,6 +106,9 @@ async function labdGate(labdSocket: string, at: string) {
   let identities = 0;
   let refuseMe = false;
   let statuses = 0;
+  let fleetReads = 0;
+  let modelReads = 0;
+  const writes: string[] = [];
   let dark = false;
   const connected = new Set<() => void>();
   let failEnd = false;
@@ -118,6 +122,10 @@ async function labdGate(labdSocket: string, at: string) {
       if (refuseMe) return res.destroy();
     }
     if (req.url === "/api/stream") attempts++;
+    if (req.url === "/api/macs") fleetReads++;
+    if (req.url === "/api/models") modelReads++;
+    if (req.method === "POST" && (req.url === "/api/perf/rerun" || req.url?.startsWith("/api/devices/study-pro/reset")))
+      writes.push(req.url);
     if (req.url === "/api/status") {
       statuses++;
       await statusWait;
@@ -169,6 +177,9 @@ async function labdGate(labdSocket: string, at: string) {
     identities: () => identities,
     disconnectMe: (down: boolean) => { refuseMe = down; },
     statuses: () => statuses,
+    fleetReads: () => fleetReads,
+    modelReads: () => modelReads,
+    writes,
     delayStatus: (wait?: Promise<void>) => { statusWait = wait; },
     holdOpening: (hold: boolean) => { holdOpening = hold; },
     dark: (down: boolean) => { dark = down; },
@@ -253,7 +264,7 @@ export function signingIn(
       }
       dir = mkdtempSync("/tmp/lab-sign-in-");
       labd = base && !wire ? await startLabd() : await startLabd((data, ready) => {
-        seedPages(data, ready);
+        seedPages(data, ready, mode === "browser" && !base);
         if (mode === "browser") seedWrites(data, ready);
       }, "m1-pro", mode === "browser");
       if (!base) seedResults(labd);
@@ -433,6 +444,24 @@ export function signingIn(
           }
         });
 
+      for (const account of [0, 5]) test("Models refreshes without a stream for " + roles[account], async t => {
+        if (!browser) t.skip();
+        const page = await newBrowser();
+        if (account) {
+          await signIn(page, noRole);
+          await accountButton(page).waitFor();
+        }
+        await page.clock.install();
+        const attempts = gate.attempts();
+        await page.goto(at("/results/models"));
+        await page.getByRole("status", { name: "Updates every minute" }).waitFor();
+        await oneVisible(page.locator("#lineup"));
+        const before = gate.modelReads();
+        await page.clock.fastForward(minute);
+        await expect.poll(gate.modelReads).toBeGreaterThan(before);
+        expect(gate.attempts()).toBe(attempts);
+      });
+
       // Mutations follow all six reads. A verdict changes the next viewer's
       // buttons, and a Lease changes which Macs Boot offers.
       for (const account of [5, 4, 3, 2, 1])
@@ -448,7 +477,7 @@ export function signingIn(
           await page.setViewportSize(phone);
           await signIn(page, { handle: people[account] });
           await accountButton(page).waitFor();
-          await personalWrites(page, at, account, labd, gate.drop);
+          await personalWrites(page, at, account, labd, gate.drop, gate.writes);
           if (account === 1) await lendingDecisions(page, at, async () => {
             const applicant = await newBrowser();
             await signIn(applicant, noRole);
@@ -853,6 +882,41 @@ export function signingIn(
       return;
     }
 
+    if (!base) for (const person of [admin, maintainer, team, volunteer]) test("Fleet follows a Mac, reconnects and refreshes for " + person.handle, async t => {
+      if (!browser) t.skip();
+      const page = await newBrowser();
+      await signIn(page, person);
+      await accountButton(page).waitFor();
+      await page.clock.install();
+      await page.goto(at("/fleet"));
+      const live = page.getByRole("status", { name: "Live", exact: true });
+      await live.waitFor();
+      await oneVisible(page.locator("#mac-vol-air"));
+      const start = await page.evaluate(() => performance.timeOrigin);
+      const owner = await signInToLabd(volunteer.account, volunteer.handle, async () => ({
+        signedIn: true as const, account: volunteer.account, session: "fleet-owner", sessionBegan: new Date(),
+      }));
+      if (!owner.ok) throw Error("Volunteer refused");
+      const params = { name: "vol-air" };
+      const before = gate.fleetReads();
+      try {
+        expect((await callLabd(owner.session, "POST /api/my-macs/{name}/pause", { params, body: { confirm: true } })).ok).toBe(true);
+        await expect.poll(gate.fleetReads).toBeGreaterThan(before);
+        gate.drop();
+        await page.getByRole("status", { name: "Reconnecting" }).waitFor({ timeout: 5000 });
+      } finally {
+        expect((await callLabd(owner.session, "POST /api/my-macs/{name}/resume", { params })).ok).toBe(true);
+      }
+      const dropped = gate.fleetReads();
+      await page.clock.fastForward(2100);
+      await live.waitFor({ timeout: 5000 });
+      await expect.poll(gate.fleetReads).toBeGreaterThan(dropped);
+      const connected = gate.fleetReads();
+      await page.clock.fastForward(minute);
+      await expect.poll(gate.fleetReads).toBeGreaterThan(connected);
+      expect(await page.evaluate(() => performance.timeOrigin)).toBe(start);
+    });
+
     if (!base) for (const person of [volunteer, team, maintainer]) test("Status follows a device and reconnects for " + person.handle, async (t) => {
       if (!browser) t.skip();
       const page = await newBrowser();
@@ -945,7 +1009,7 @@ export function signingIn(
         await check();
         await page.keyboard.press("Escape");
         expect(await profile.evaluate((el) => el === document.activeElement)).toBe(true);
-        await page.keyboard.press("Meta+k");
+        await searchShortcut(page, "Meta+k", page.locator("dialog[open]"));
         await page.getByRole("searchbox").fill("People");
         await page.getByRole("dialog").getByRole("link", { name: "People", exact: true }).waitFor();
         await check();

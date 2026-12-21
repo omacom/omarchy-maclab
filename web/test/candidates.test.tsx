@@ -83,3 +83,11 @@ describe("Candidate sets, for anyone", () => {
     expect(c.querySelector("tbody th")?.textContent).toContain("4.0.2 · 2026-12-18");
   });
 });
+
+test("a candidate result without tooltip details still links to its run", async () => {
+  const set = await data(loadSet({ viewer: "signed-out", set: "aurora-7.2-rc3", state: "" }));
+  const cell = set.Matrix.Groups![0].Row.Cells![0];
+  cell.Link = "/reports/r7f3a2c";
+  const root = (await render(<CandidateView page={set} />)).container;
+  expect(root.querySelector("td[data-state] a")?.getAttribute("href")).toBe("/results/reports/r7f3a2c");
+});

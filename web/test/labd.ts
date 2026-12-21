@@ -17,6 +17,8 @@ const repo = join(import.meta.dirname, "..", "..");
 
 export const admin = { account: 1, handle: "ada" };
 
+type ResetFault = "same boot" | "peer restarted";
+
 export type Labd = {
   // The web's socket.
   socket: string;
@@ -24,8 +26,11 @@ export type Labd = {
   keyFile: string;
   said: () => string;
   resets: () => number;
+  proofs: () => number;
   lendCode: () => Promise<{ code: string; state: () => Promise<string> }>;
-  checkIn: () => Promise<void>;
+  checkIn: (wait?: boolean) => Promise<boolean>;
+  beforeReset: (fault?: ResetFault) => Promise<void>;
+  afterReset: <T>(answer: Promise<T>) => Promise<T>;
   macSignIn: () => Promise<{ path: string; answer: () => Promise<void>; state: () => Promise<string> }>;
   queueBuild: () => Promise<string>;
   crash: () => void;
@@ -62,7 +67,7 @@ export function ask(
   });
 }
 
-export async function startLabd(seed?: (data: string, ready: boolean) => void, cable?: string, lending = false): Promise<Labd> {
+export async function startLabd(seed?: (data: string, ready: boolean) => void, cable?: string, lending = false, pages = false, bootTimeout?: string): Promise<Labd> {
   // A short path: a socket's path holds about a hundred bytes.
   const dir = mkdtempSync("/tmp/lab-labd-");
   const bin = join(dir, "labd");
@@ -89,14 +94,27 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
     execFileSync(bin, ["break-glass", `--data=${data}`, `--account-id=${admin.account}`, admin.handle], { stdio: "pipe" });
     seed(data, false);
   }
+  const peers: { secret: string; boot_id: string; kernel: string }[] = [];
+  const heartbeat = { boot_id: randomBytes(16).toString("hex"), kernel: "stable", facts: { preflight_ok: true } };
   const agent = randomBytes(32).toString("hex");
   if (lending) {
     const db = new DatabaseSync(join(data, "labd.db"));
     try {
+      const seeded = db.prepare(`SELECT id, data FROM devices
+        WHERE json_extract(data, '$.kind')='lab-owned' AND json_extract(data, '$.last_seen') IS NOT NULL`);
+      for (const row of seeded.all()) {
+        const mac = JSON.parse(String(row.data));
+        const secret = randomBytes(32).toString("hex");
+        mac.boot_id ||= randomBytes(16).toString("hex");
+        peers.push({ secret, boot_id: mac.boot_id, kernel: mac.kernel });
+        db.prepare("UPDATE devices SET secret_hash=?, data=? WHERE id=?").run(
+          createHash("sha256").update(secret).digest("hex"), JSON.stringify(mac), row.id,
+        );
+      }
       db.prepare("INSERT INTO devices(id,name,secret_hash,data) VALUES('study-pro','study-pro',?,?)").run(
         createHash("sha256").update(agent).digest("hex"),
-        JSON.stringify({ id: "study-pro", name: "study-pro", kind: "lab-owned", state: "ready", kernel: "stable",
-          known_good: "stable", facts: { preflight_ok: true } }),
+        JSON.stringify({ id: "study-pro", name: "study-pro", kind: "lab-owned", state: "ready",
+          known_good: "stable", ...heartbeat }),
       );
     } finally {
       db.close();
@@ -105,9 +123,11 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
       cwd: repo, stdio: "pipe", env: { ...process.env, GOOS: "linux", GOARCH: "arm64", CGO_ENABLED: "0" },
     });
   }
-  // One simulated port. A reset only increments a counter.
+  // A named simulated port and, for lending, an unnamed one.
   const controller: string[] = [];
   let resets = 0;
+  let proofs = 0;
+  let resetFault: ResetFault | undefined;
   const ports = httpServer((req, res) => {
     if (lending && req.url === "/users/edith") {
       res.setHeader("Content-Type", "application/json");
@@ -117,11 +137,17 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
     const status = req.url?.match(/^\/v1\/ports\/([012])\/status(?:\?|$)/);
     if (req.method === "GET" && status) {
       const rid = Number(status[1]);
-      res.end(JSON.stringify(rid === 1
-        ? { rid, name: cable, connected: true, product_id: 29448, plug_count: 1 }
+      res.end(JSON.stringify(rid === 1 || (lending && rid === 0)
+        ? { rid, name: rid === 1 ? cable : "", connected: true, product_id: 29448, plug_count: 1 }
         : { rid, connected: false }));
     } else if (req.method === "POST" && req.url === "/v1/ports/1/reset") {
       resets++;
+      res.end("{}");
+    } else if (lending && req.method === "POST" && req.url === "/v1/ports/0/reset") {
+      if (resetFault !== "same boot") heartbeat.boot_id = randomBytes(16).toString("hex");
+      if (resetFault === "peer restarted") peers[0].boot_id = randomBytes(16).toString("hex");
+      resetFault = undefined;
+      proofs++;
       res.end("{}");
     } else res.writeHead(404).end();
   });
@@ -155,8 +181,9 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
       "--public-url=https://lab.omarchy-mac.org",
       `--data=${data}`,
       `--sign-in=${join(dir, "sign-in")}`,
-      "--pages=false",
+      `--pages=${pages}`,
       "--agent-rollout=false",
+      ...(bootTimeout ? [`--boot-timeout=${bootTimeout}`] : []),
       ...controller,
     ],
     { stdio: ["ignore", "pipe", "pipe"] },
@@ -225,9 +252,33 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
   async function state(path: string, bearer: string): Promise<string> {
     return (await local(path, bearer)).state;
   }
-  const heartbeat = { boot_id: "sample", kernel: "stable", facts: { preflight_ok: true } };
-  async function checkIn() {
-    await local("/api/agent/checkin", agent, heartbeat);
+  async function pollAgent(wait: number) {
+    const reply = await local("/api/agent/checkin?wait_ms=" + wait, agent, heartbeat);
+    // An unanswered idle clean-up holds the Mac's job loop.
+    const cleanup = reply.commands?.find((c: { kind: string }) => c.kind === "cleanup");
+    if (cleanup) await local("/api/agent/report", agent, { results: [{ id: cleanup.id, ok: true }] });
+    return { commands: reply.commands, cleaned: Boolean(cleanup) };
+  }
+  async function checkIn(wait = false) {
+    return (await pollAgent(wait ? 2000 : 0)).cleaned;
+  }
+  async function checkInPeers() {
+    for (const { secret, boot_id, kernel } of peers)
+      await local("/api/agent/checkin", secret, { boot_id, kernel });
+  }
+  async function beforeReset(fault?: ResetFault) {
+    await checkIn();
+    await checkInPeers();
+    resetFault = fault;
+  }
+  async function afterReset<T>(answer: Promise<T>): Promise<T> {
+    await checkIn();
+    // labd starts listening for the other Macs only once it sees study-pro return.
+    const done = answer.then(() => true);
+    do {
+      await checkInPeers();
+    } while (!(await Promise.race([done, after(100, false)])));
+    return answer;
   }
   async function macSignIn() {
     await checkIn();
@@ -236,7 +287,7 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
     const mac = simulatedMac(dir);
     async function answer() {
       for (let i = 0; i < 20; i++) {
-        const reply = await local("/api/agent/checkin?wait_ms=500", agent, heartbeat);
+        const reply = await pollAgent(500);
         const command = reply.commands?.find((c: { kind: string }) => c.kind === "sign_in");
         if (!command) continue;
         const output = mac.sign("omarchy-mac-lab-sign-in", command.args.challenge);
@@ -247,7 +298,7 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
     }
     return { path: "/sign-in/mac/" + id, answer, state: () => state(route + "/" + id + "?wait=0", token) };
   }
-  return { socket, keyFile, lendCode, checkIn, macSignIn, resets: () => resets, said: () => said, stop, queueBuild, crash: () => { child.kill("SIGKILL"); } };
+  return { socket, keyFile, lendCode, checkIn, beforeReset, afterReset, macSignIn, resets: () => resets, proofs: () => proofs, said: () => said, stop, queueBuild, crash: () => { child.kill("SIGKILL"); } };
 }
 
 export function simulatedMac(dir: string) {

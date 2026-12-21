@@ -1,7 +1,8 @@
-import { closed, free, held, publishedJob, records, requestState } from "./recorded";
+import { hydrated, searchShortcut } from "./ready";
+import { closed, free, held, proved, publishedJob, records, requestState, rerunQueued } from "./recorded";
 import { fits } from "./phone";
 import type { Locator, Page } from "playwright-core";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,20 +11,70 @@ import { simulatedMac, type Labd } from "./labd";
 
 type Address = (path: string) => string;
 
-export async function checkPalette(page: Page, viewer: number) {
+// A streamed part can briefly share an id with the content it replaces.
+export async function oneVisible(locator: Locator) {
+  await vi.waitFor(async () => {
+    expect(await locator.count()).toBe(1);
+    expect(await locator.isVisible()).toBe(true);
+  }, { timeout: 30_000 });
+  return locator;
+}
+
+export async function checkPalette(page: Page, viewer: number, checked: Set<string>, where: string) {
   const staff = viewer === 1 || viewer === 2;
   const team = staff || viewer === 3;
-  await page.keyboard.press("Meta+k");
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("searchbox").waitFor();
-  await dialog.getByText("Looking up records…").waitFor({ state: "hidden" });
-  const paths = await dialog.locator("a").evaluateAll(links => links.map(link => link.getAttribute("href")));
+  const actions = await page.evaluate(() => {
+    const controls = document.querySelectorAll<HTMLElement>("main button, main summary, aside[aria-label='Changed terms'] button");
+    return [...controls].filter(el => el.checkVisibility({ visibilityProperty: true }) &&
+      !el.matches(":disabled") && !el.closest("[inert],[aria-disabled=true],[aria-hidden=true],[hidden]"))
+      .map(el => (el.ariaLabel || el.textContent || "").trim().replace(/\s+/g, " "));
+  });
+  if (new URL(page.url()).pathname.startsWith("/docs")) {
+    // Docs has its own search, with no account or lab records.
+    await searchShortcut(page, "Meta+k", page.locator('header input[type="search"]:focus'));
+    expect(await page.locator("dialog a").count(), where).toBe(0);
+    await page.keyboard.press("Escape");
+    return;
+  }
+  await searchShortcut(page, "Meta+k", page.locator("dialog[open]"));
+  const palette = await page.waitForFunction(() => {
+    const dialog = document.querySelector("dialog[open]");
+    if (!dialog?.querySelector("input[type=search]") || dialog.textContent?.includes("Looking up records…")) return;
+    return {
+      paths: [...dialog.querySelectorAll("a")].map(a => a.getAttribute("href")!),
+      offered: [...dialog.querySelectorAll("[data-command]")].map(el => el.textContent!),
+    };
+  }, undefined, { timeout: 5000 });
+  const { paths, offered } = (await palette.jsonValue())!;
+  await palette.dispose();
+  for (const label of actions) {
+    expect(label, where).not.toBe("");
+    expect(offered.some(word => word === label || word.startsWith(label + " · ")), where + " needs " + label).toBe(true);
+  }
+  if (viewer) expect(offered, where).toContain("Sign out");
   const allowed = ["/", "/status", "/terms", "/lend", "/performance", "/candidates", "/results",
     ...["models","features","gaps","aurora","reports","data"].map(key => "/results/" + key),
     ...(viewer ? ["/me", "/lend/confirm"] : ["/sign-in"]),
     ...(team ? ["/jobs", "/fleet", "/releases", "/boot"] : []),
     ...(staff ? ["/builds", "/builds/sets", "/people", "/results/compares"] : [])];
-  expect(paths.filter(path => path && !/^\/(jobs|macs|builds)\/(?!sets$)|^\/people\?/.test(path) && path !== "/my-macs").sort()).toEqual(allowed.sort());
+  if (viewer === 4) allowed.push("/my-macs");
+  const record = /^\/(?:jobs|macs|builds)\/(?!sets$)[^/?#]+$|^\/people\?open=\d+$/;
+  expect(paths.filter(path => !record.test(path)).sort(), where).toEqual(allowed.sort());
+  // The two tabs share a viewer and the records do not change during the walk.
+  // Ask the web once per distinct record, even for links outside the page list.
+  const fresh = paths.filter(path => record.test(path) && !checked.has(path));
+  for (const path of fresh) checked.add(path);
+  if (fresh.length) {
+    const refused = await page.evaluate(async paths => {
+      const answers = await Promise.all(paths.map(async path => {
+        const response = await fetch(path, { redirect: "manual" });
+        await response.body?.cancel();
+        return response.status === 200 ? null : path;
+      }));
+      return answers.filter(Boolean);
+    }, fresh);
+    expect(refused, where).toEqual([]);
+  }
   expect(paths.includes("/macs/m1-pro")).toBe(team);
   expect(paths.includes("/jobs/j-test")).toBe(team || viewer === 4);
   expect(paths.some(path => path?.startsWith("/people?"))).toBe(staff);
@@ -64,7 +115,7 @@ export async function followAndReset(page: Page, at: Address, labd: Labd) {
   await focused(reset);
   await page.keyboard.press("Escape");
   await focused(menu);
-  await page.keyboard.press("Meta+k");
+  await searchShortcut(page, "Meta+k", page.locator("dialog[open]"));
   await page.getByRole("searchbox").fill("Hard reset m1-pro");
   await page.keyboard.press("Enter");
   await focused(confirm.getByRole("button", { name: "Hard reset m1-pro" }));
@@ -83,7 +134,7 @@ async function twice(first: Locator) {
   await question.press("Enter");
 }
 
-export async function personalWrites(page: Page, at: Address, viewer: number, labd: Labd, drop: () => void) {
+export async function personalWrites(page: Page, at: Address, viewer: number, labd: Labd, drop: () => void, writes: readonly string[]) {
   const recorded = records(labd);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   if (viewer === 5) {
@@ -135,7 +186,8 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     await fleet.goto(at("/fleet"));
     const live = fleet.getByRole("status", { name: "Live", exact: true });
     await live.waitFor();
-    const holder = fleet.locator("#mac-m1-pro").getByText("You", { exact: true });
+    const row = await oneVisible(fleet.locator("#mac-m1-pro"));
+    const holder = row.getByText("You", { exact: true });
     expect(await holder.count()).toBe(0);
     const documentStart = await fleet.evaluate(() => performance.timeOrigin);
     await page.goto(at("/macs/m1-pro"));
@@ -179,6 +231,16 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     await recorded("M team took a fresh Lease for Admin to end", held);
   }
   if (viewer === 2) {
+    await page.goto(at("/performance?set=bench-1"));
+    const first = button("Rerun Performance on bench-pro");
+    await hydrated(first);
+    await first.press("Enter");
+    const rerun = page.getByRole("button", { name: /^Run Performance again on bench-pro for Release 9\.9/ });
+    await focused(rerun);
+    expect(writes).toEqual([]);
+    await rerun.press("Enter");
+    await recorded("Performance rerun", rerunQueued);
+    expect(writes).toEqual(["/api/perf/rerun"]);
     await recorded("9.9 has no verdict before Record not qualified", "NOT EXISTS(SELECT 1 FROM release_verdicts WHERE release='9.9')");
     await page.goto(at("/releases?open=9.9"));
     await page.getByLabel("Note (required)").fill("needs work");
@@ -226,6 +288,22 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     }
     await administer(page, at, labd);
     await followAndReset(page, at, labd);
+    await page.goto(at("/macs/study-pro"));
+    const cable = page.getByRole("combobox", { name: "Cable", exact: true });
+    await hydrated(cable);
+    await cable.selectOption("middle");
+    await button("Proving reset for study-pro").press("Enter");
+    const prove = button("Send the Proving reset");
+    await focused(prove);
+    expect(writes).toEqual(["/api/perf/rerun"]);
+    expect(labd.proofs()).toBe(0);
+    await labd.beforeReset();
+    const answer = page.waitForResponse(r => r.request().method() === "POST" && r.url() === page.url());
+    await prove.press("Enter");
+    await expect.poll(labd.proofs).toBe(1);
+    expect((await labd.afterReset(answer)).ok()).toBe(true);
+    expect(writes).toEqual(["/api/perf/rerun", "/api/devices/study-pro/reset?prove=middle"]);
+    await recorded("Proving reset", proved);
   }
 }
 
@@ -295,7 +373,7 @@ async function administer(page: Page, at: Address, labd: Labd) {
 export async function finishLending(page: Page, at: Address, labd: Labd) {
   const recorded = records(labd);
   await recorded("Admin published j-test before the Volunteer deletes it", publishedJob);
-  const card = page.locator("#mac-vol-air");
+  const card = await oneVisible(page.locator("#mac-vol-air"));
   expect(await card.locator('[data-part="reports"] a').first().getAttribute("href")).toMatch(/^\/results\/reports\//);
   await twice(card.getByRole("button", { name: /^Delete report / }));
   await recorded("Delete report", "NOT " + publishedJob);
@@ -309,8 +387,7 @@ export async function finishLending(page: Page, at: Address, labd: Labd) {
     const session = await labd.lendCode();
     await page.locator('input[name="code"]').fill(session.code);
     await page.getByRole("button", { name: "Continue" }).press("Enter");
-    const form = page.locator("#confirm-lend");
-    await form.waitFor();
+    const form = await oneVisible(page.locator("#confirm-lend"));
     await recorded("the code still awaits a decision", async () => await session.state() === "waiting");
     if (approve) {
       await form.locator('input[name="name"]').fill("study-air");

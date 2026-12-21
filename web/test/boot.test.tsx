@@ -218,3 +218,13 @@ describe("the form", () => {
     });
   });
 });
+
+test("Boot keeps entered kernel arguments and script settings", async () => {
+  const data = { ...await shown("maintainer"), Source: "main", Cmdline: "debug", Scripts: "check " + sha, ScriptsGUI: true };
+  const root = (await render(<BootView data={data} {...sendAs("maintainer")} />)).container;
+  const value = (label: string) => root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)?.value;
+  expect(value("GitHub address")).toBe("main");
+  expect(value("Extra kernel arguments")).toBe("debug");
+  expect(value("Your own scripts")).toBe("check " + sha);
+  expect([...root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].at(-1)?.checked).toBe(true);
+});
