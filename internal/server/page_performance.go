@@ -995,13 +995,14 @@ func perfKeys(set *sets.Set, category string, macOS []*reports.PerfRow, shown []
 
 // Only the team answer joins the published figures to a Mac's name.
 type macPerf struct {
-	OlderBuild string   `json:"older_build,omitempty"`
-	Name       string   `json:"name"`
-	Kind       string   `json:"kind"`
-	Release    string   `json:"release"`
-	Overall    *float64 `json:"overall"`
-	TrendFrom  string   `json:"trend_from,omitempty"`
-	Rerun      string   `json:"rerun,omitempty"`
+	MacOSVersion string   `json:"macos_version,omitempty"`
+	OlderBuild   string   `json:"older_build,omitempty"`
+	Name         string   `json:"name"`
+	Kind         string   `json:"kind"`
+	Release      string   `json:"release"`
+	Overall      *float64 `json:"overall"`
+	TrendFrom    string   `json:"trend_from,omitempty"`
+	Rerun        string   `json:"rerun,omitempty"`
 }
 
 func (s *Server) hPerfMacs(w http.ResponseWriter, r *http.Request) {
@@ -1057,6 +1058,7 @@ func (s *Server) hPerfMacs(w http.ResponseWriter, r *http.Request) {
 			mac := macPerf{Name: name, Kind: map[string]string{reports.PerfVolunteer: "Volunteer", reports.PerfCounted: "Counted", reports.PerfLabOwned: "Lab-owned"}[m.Kind]}
 			if cohort.OlderThan(group.Comparison()) {
 				mac.OlderBuild = cohort.MacOSBuild
+				mac.MacOSVersion = cohort.MacOSVersion
 				if len(cohort.Columns) == 0 {
 					out = append(out, mac)
 				}

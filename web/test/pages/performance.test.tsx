@@ -228,6 +228,20 @@ describe("Performance, for M team and up", () => {
     expect(await axeViolations(root)).toEqual([]);
   });
 
+  test("shows an older Mac's Overall only against its own macOS version", async () => {
+    as("m-team");
+    const older = { ...macs.macs[0], older_build: "27B74", macos_version: "27.1" };
+    vi.spyOn(played, "macsOf").mockResolvedValue({ kind: "ok", data: [older, macs.macs[1]] });
+    const root = await overview();
+    const waiting = root.querySelector('[aria-label="Waiting for a macOS run"]');
+    expect(waiting?.textContent).toContain("macOS 27.1");
+    expect(waiting?.textContent).toContain("m1-pro");
+    expect(waiting?.textContent).toContain("6.18.4-aurora7");
+    expect(waiting?.textContent).toContain("86.3%");
+    const table = await tableOf(root, "Each Mac against macOS");
+    expect(table.map((row) => row[0])).toEqual([expect.stringContaining("m2-max")]);
+  });
+
   test("hides Volunteers' Macs when asked", async () => {
     as("maintainer");
     const table = await tableOf(await overview({ volunteers: "false" }), "Each Mac against macOS");

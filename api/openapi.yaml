@@ -7121,6 +7121,8 @@ components:
     MacPerf:
       type: object
       properties:
+        macos_version:
+          type: string
         older_build:
           type: string
         name:

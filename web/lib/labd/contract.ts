@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "a3d1f5fb7275ef41cb22fa386b5f8cdc96ad59748cba411e5476a53593b3446e";
+export const contractSHA256 = "6cd95a5cbba5667a2abe2d23613863ba3d39017075ddd28ed878c9b707d86246";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -1405,6 +1405,7 @@ export type Schemas = {
     ShowAudit: boolean;
   };
   MacPerf: {
+    macos_version?: string;
     older_build?: string;
     name: string;
     kind: string;

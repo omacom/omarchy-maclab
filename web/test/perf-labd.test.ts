@@ -36,6 +36,8 @@ vi.mock("@/lib/labd/viewer", async (original) => ({
 }));
 const buildID = "b1219-221030-9d8e";
 const initial = "prefix" + "x".repeat(100000) + "✓\n";
+const queuedID = "b1220-081500-1a2b";
+let queuedLog: string;
 let logFile: string;
 let labd: Labd;
 beforeAll(async () => {
@@ -59,6 +61,11 @@ beforeAll(async () => {
         logFile = join(data, "builds", buildID, "build.log");
         mkdirSync(join(data, "builds", buildID), { recursive: true });
         writeFileSync(logFile, initial);
+        const queued = { id: queuedID, key: "k2", state: "queued", kind: "kernel" };
+        db.prepare("INSERT INTO builds(id,key,created,state,data) VALUES(?,?,?,?,?)")
+          .run(queued.id, queued.key, Date.now() * 1000, queued.state, JSON.stringify(queued));
+        queuedLog = join(data, "builds", queuedID, "build.log");
+        mkdirSync(join(data, "builds", queuedID), { recursive: true });
         return;
       }
       const now = Date.now() * 1000;
@@ -123,6 +130,24 @@ test("opening a build reads a bounded tail and follows from its byte offset", as
   expect(shown.data.offset).toBe(Buffer.byteLength(initial));
   appendFileSync(logFile, "next\n");
   expect(await followLog(buildID, shown.data.offset)).toMatchObject({ok:true,text:"next\n",offset:shown.data.offset+5});
+});
+
+test("follow completes a character across reads and advances past an invalid byte", async () => {
+  viewer = {signedIn:true,account:admin.account,session:"session-1",sessionBegan:new Date()};
+  writeFileSync(queuedLog, Buffer.from([0x41, 0xe2]));
+  const shown = await readBuild("/builds/"+queuedID, queuedID);
+  if (!("data" in shown)) throw new Error(shown.sentence);
+  expect(shown.data.log).toEqual(["A"]);
+  appendFileSync(queuedLog, Buffer.from([0x9c]));
+  const more = await followLog(queuedID, shown.data.offset);
+  if (!more.ok) throw new Error(more.sentence);
+  expect(more.text).toBe("");
+  appendFileSync(queuedLog, Buffer.from([0x93, 0xff]));
+  const completed = await followLog(queuedID, more.offset);
+  if (!completed.ok) throw new Error(completed.sentence);
+  expect(completed).toMatchObject({text:"✓\ufffd",offset:5});
+  appendFileSync(queuedLog, "B");
+  expect(await followLog(queuedID, completed.offset)).toMatchObject({ok:true,text:"B",offset:6});
 });
 
 test("missing records are decided over the socket before streaming", async () => {
@@ -191,6 +216,7 @@ for (const [person,role,member,maintains] of [
         if (member) {
           const waiting = root.querySelector('[aria-label="Waiting for a macOS run"]');
           expect(waiting?.textContent).toContain("27B74");
+          expect(waiting?.textContent).toContain("macOS 27.1");
           expect(waiting?.textContent).toContain("older-mac");
           expect(waiting?.textContent).toContain("waiting-mac");
           expect(waiting?.textContent).not.toContain("lent-mac");

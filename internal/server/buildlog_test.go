@@ -101,3 +101,19 @@ func TestBuildTailFollowsFromTheSameByte(t *testing.T) {
 		t.Fatalf("follow %q", got)
 	}
 }
+
+func TestBuildTailStartsOnACharacter(t *testing.T) {
+	s, _ := heldServer(t)
+	b := &api.Build{ID: "b0001-000001-abcd", State: api.BuildRunning, Created: s.now()}
+	s.saveBuild(b)
+	os.MkdirAll(s.buildDir(b.ID), 0755)
+	want := strings.Repeat("x", 65534)
+	body := "prefix✓" + want
+	if err := os.WriteFile(filepath.Join(s.buildDir(b.ID), "build.log"), []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+	rec := <-waiting(s, "/api/builds/"+b.ID+"/log?tail=1")
+	if rec.Body.String() != want || rec.Header().Get("X-Log-Offset") != strconv.Itoa(len(body)) {
+		t.Fatalf("tail %d bytes, offset %q", rec.Body.Len(), rec.Header().Get("X-Log-Offset"))
+	}
+}

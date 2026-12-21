@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
 )
@@ -675,6 +676,16 @@ func (s *Server) hBuildLog(w http.ResponseWriter, r *http.Request) {
 			if size > from {
 				if f, err = os.Open(path); err != nil {
 					size = from
+				} else if tail && from > 0 {
+					// The cut can leave up to three bytes of a character.
+					var start [utf8.UTFMax - 1]byte
+					n, _ := f.ReadAt(start[:], from)
+					for _, b := range start[:n] {
+						if utf8.RuneStart(b) {
+							break
+						}
+						from++
+					}
 				}
 			}
 			w.Header().Set("X-Log-Offset", strconv.FormatInt(size, 10))

@@ -1,3 +1,4 @@
+import { open } from "@/components/builds/words";
 import { headers } from "next/headers";
 import { askLabd, type Called, refusalOf, targetOf } from "@/lib/labd/client";
 import type { Viewer } from "@/lib/labd/viewer";
@@ -14,5 +15,13 @@ export async function readLog(viewer: Viewer, id: string, offset?: number): Prom
   const end = Number(r.headers["x-log-offset"]);
   const state = r.headers["x-build-state"];
   if (!Number.isSafeInteger(end) || typeof state !== "string") return { ok: false, refusal: { kind: "unreachable" } };
-  return { ok: true, status: r.status, data: { text: r.body.toString("utf8"), offset: end, state } };
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  const text = decoder.decode(r.body, { stream: open(state) });
+  let next = r.body.length;
+  // Only an unfinished character remains at flush. Read it again on the
+  // next poll. Invalid bytes already decoded as replacements stay consumed.
+  if (decoder.decode()) {
+    do { next--; } while ((r.body[next] & 0xc0) === 0x80);
+  }
+  return { ok: true, status: r.status, data: { text, offset: end - (r.body.length - next), state } };
 }
