@@ -351,10 +351,21 @@ answered() { [[ "$(status_of "$1")" == "$2" ]] && { [[ -z ${3:-} ]] || grep -qF 
 # rows NAME: the probe's row= lines.
 rows() { sed -n 's/^row=//p' "$WORK/$1.out"; }
 
-# wait_until SECONDS COMMAND...: true once the command is.
+# wait_until SECONDS [--since START] COMMAND...: with a given start,
+# even the first observation must be inside the original deadline.
 wait_until() {
-  local end=$(( $(date +%s) + $1 ))
+  local seconds="$1" end
   shift
+  if [[ $1 == --since ]]; then
+    end=$(( $2 + seconds ))
+    shift 2
+    while (( $(date +%s) < end )); do
+      if "$@"; then (( $(date +%s) < end )); return; fi
+      sleep 0.3
+    done
+    return 1
+  fi
+  end=$(( $(date +%s) + seconds ))
   while ! "$@"; do
     (( $(date +%s) < end )) || return 1
     sleep "$(if playing; then echo 0.3; else echo 3; fi)"

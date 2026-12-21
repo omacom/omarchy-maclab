@@ -4,7 +4,7 @@
 <h2>Freeze the Release</h2>
 <p>Before installing the Release on any Mac, save each Mac's pre-install reports in <code>frozen/&lt;release&gt;/preinstall/&lt;mac&gt;/</code> on the lab server. Pin <code>omt-report.json</code>, <code>omt-status.json</code> and <code>dmesg-errors.txt</code> by hand in <code>frozen/&lt;release&gt;/PINS.preinstall</code>, one SHA-256 and path relative to the Release folder per line. Freezing the manifest leaves this step to you.</p>
 <p>A Release is listed from the moment its manifest is frozen, with its name, who froze it and when, its packages and its Macs:</p>
-<lab-code prompt="$">lab installed freeze-manifest --release 12.0 manifest.json payload.sha256</lab-code>
+<lab-code prompt="$">lab installed freeze-manifest --release 12.0 --for m1air manifest.json payload.sha256</lab-code>
 <p>An M team member holds a Lease on one of the Release's Macs and names it with <code>--for</code>.</p>
 
 <h2>Run it as installed</h2>

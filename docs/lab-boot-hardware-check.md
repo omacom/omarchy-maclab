@@ -28,7 +28,7 @@ Boot a test entry with the network units masked, so lab-agent can never
 reach labd:
 
 ```sh
-lab run <mac> --boot-timeout 3m \
+lab run <mac> --boot-timeout 180 \
   --cmdline 'systemd.mask=iwd.service systemd.mask=systemd-networkd.service systemd.mask=NetworkManager.service'
 ```
 
