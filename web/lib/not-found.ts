@@ -1,3 +1,5 @@
+import { hasLabd } from "./labd/client";
+import { missingPerson, personalPages } from "./people/ahead";
 import { signInOn } from "./auth/settings";
 import { readDocs } from "./docs/folder";
 import { docsAt } from "./docs/nav";
@@ -9,9 +11,8 @@ import { fixturesOn } from "./fixtures";
 // proxy sets this header, including for the Docs preview on the Lab address.
 export const notFoundOf = "x-lab-not-found";
 
-// The Lab address's routes that play labd from fixtures until each is wired
-// to labd's client (lib/labd; Status is). Each one's layout or data says so too; without
-// LAB_WEB_FIXTURES=1 nothing under them is found.
+// Routes hidden in a standalone build. The personal pages also run with
+// a configured labd or in the process that signs people in.
 export const playedRoutes = [
   "/boot",
   "/builds",
@@ -39,13 +40,16 @@ const under = (path: string, route: string) => path === route || path.startsWith
 
 // Which address's not-found page answers a path of the app (after any base
 // path, and after the Docs address's rewrite), or undefined to render it.
-export async function notFoundAhead(path: string, query = new URLSearchParams()): Promise<"lab" | "docs" | undefined> {
+export async function notFoundAhead(path: string, query = new URLSearchParams(), from = new Headers()): Promise<"lab" | "docs" | undefined> {
   if (under(path, "/docs")) return (await docsHave(path.slice("/docs".length))) ? undefined : "docs";
   // The web's own sign-in (lib/auth) is real wherever the process signs
-  // people in, fixtures or none; only a Mac's sign-in below it is played.
+  // people in, fixtures or none; a Mac's approval below it uses labd.
   if (path === "/sign-in") return signInOn() ? undefined : "lab";
   if (!playedRoutes.some((route) => under(path, route))) return undefined;
-  if (!fixturesOn()) return "lab";
+  if (!fixturesOn()) {
+    if (!personalPages.some(route => under(path, route)) || !hasLabd()) return "lab";
+    return path === "/people" && await missingPerson(query, from) ? "lab" : undefined;
+  }
   return (await missingFixturePage(path, query)) ? "lab" : undefined;
 }
 

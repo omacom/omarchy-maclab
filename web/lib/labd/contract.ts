@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "b7687d8055fd1735fe44325cdbbdc021971baccd6580c414c19d945c3e573604";
+export const contractSHA256 = "5a1686fb1da8978f007a6069f169539c20232cd3c7dde5c9539b48293ffccd87";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -1176,6 +1176,7 @@ export type Schemas = {
     Sentence: string;
   };
   MacCard: {
+    done_compare: string;
     device_id: string;
     name: string;
     configuration: string;
@@ -2025,6 +2026,11 @@ export type Schemas = {
     reports: string;
   };
   PersonOpened: {
+    may_make_maintainer: boolean;
+    may_remove_maintainer: boolean;
+    may_mark_team: boolean;
+    may_raise_cap: boolean;
+    may_unblock: boolean;
     account_id: number;
     handle: string;
     kind: string;

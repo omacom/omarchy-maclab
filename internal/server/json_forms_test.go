@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"html"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -114,6 +115,41 @@ func TestPeoplesActionsAnswerAsJSONAsTheirFormsDo(t *testing.T) {
 	_ = linus
 }
 
+func TestPeopleControlsMatchTheWrites(t *testing.T) {
+	for _, viewer := range []int64{maintainerID, ownerID} {
+		pl := newPassLab(t)
+		pl.signedIn(ownerID)
+		pl.signedIn(maintainerID)
+		pl.signedIn(edithID)
+		pl.signedIn(graceID)
+		wantSaid(t, "Block grace", pl.asJSON(ownerID, "POST", "/api"+personPath(graceID, "block"), reasonBody{Reason: "spam", Confirm: true}), `200 {"done":true}`)
+
+		for _, id := range []int64{maintainerID, edithID, graceID} {
+			path := "/api/people/" + strconv.FormatInt(id, 10)
+			row := pl.asJSON(viewer, "GET", path, nil)
+			var fields map[string]json.RawMessage
+			if row.status != http.StatusOK || json.Unmarshal([]byte(row.body), &fields) != nil {
+				t.Fatalf("viewer %d opening %d: status %d", viewer, id, row.status)
+			}
+			// Leave Unblock until last so the other writes see the Block.
+			for _, act := range []struct {
+				flag, route string
+				body        any
+			}{
+				{"may_remove_maintainer", "maintainer/remove", nil},
+				{"may_raise_cap", "cap", capBody{Macs: 6}},
+				{"may_mark_team", "m-team", nil},
+				{"may_unblock", "unblock", nil},
+			} {
+				write := pl.asJSON(viewer, "POST", path+"/"+act.route, act.body)
+				if got := string(fields[act.flag]); got != strconv.FormatBool(write.status == http.StatusOK) {
+					t.Errorf("viewer %d opening %d: %s = %q, POST %s: %s", viewer, id, act.flag, got, act.route, write.said())
+				}
+			}
+		}
+	}
+}
+
 // People as JSON is what the page shows a Maintainer: the requests, a row a
 // person, the record, and a person's row opened.
 func TestPeopleAsJSONIsWhatThePageShows(t *testing.T) {
@@ -150,6 +186,17 @@ func TestPeopleAsJSONIsWhatThePageShows(t *testing.T) {
 	got = pl.asJSON(maintainerID, "GET", "/api/people/"+strconv.Itoa(graceID), nil)
 	if err := json.Unmarshal([]byte(got.body), &opened); err != nil || opened.LeavesTeam == "" {
 		t.Errorf("grace's row opened has no Remove from M team: %s", got.body)
+	}
+
+	pl.signedIn(ownerID)
+	for _, tc := range []struct {
+		viewer int
+		want   string
+	}{{maintainerID, "false"}, {ownerID, "true"}} {
+		row := pl.asJSON(int64(tc.viewer), "GET", "/api/people/"+strconv.Itoa(graceID), nil)
+		if !strings.Contains(row.body, `"may_make_maintainer":`+tc.want) {
+			t.Errorf("missing role control for %d", tc.viewer)
+		}
 	}
 
 	// Of an expired token, the row says only when it expired; a Blocked
@@ -201,6 +248,15 @@ func TestTheLendingVolunteerPressesDoneThroughJSON(t *testing.T) {
 		return ch
 	}
 	ch := waits()
+	v.mu.Lock()
+	v.d.ActiveJob = "c-hands"
+	v.mu.Unlock()
+	if card := pl.asJSON(linusID, "GET", "/api/my-macs", nil); !strings.Contains(card.body, `"done_compare":"c-hands"`) {
+		t.Errorf("no Done on the lending Volunteer's card")
+	}
+	v.mu.Lock()
+	v.d.ActiveJob = ""
+	v.mu.Unlock()
 	wantSaid(t, "another person", pl.asJSON(edithID, "POST", "/api/compares/c-hands/done", nil), "403 @edith is signed in with no role in the lab, which shows the public site only")
 	wantSaid(t, "the lending Volunteer", pl.asJSON(linusID, "POST", "/api/compares/c-hands/done", nil), `200 {"hands":"done","job":"c-hands"}`)
 	if got := <-ch; got != "linus" {
@@ -243,6 +299,21 @@ func jsonLab(t *testing.T) (*signInLab, func(account int64, method, target strin
 		}
 		w := l.withPass(key, account, method, target, sent)
 		return strconv.Itoa(w.Code) + " " + strings.TrimSpace(w.Body.String())
+	}
+}
+
+func TestMacOSSetupLineIsNotStored(t *testing.T) {
+	l := myMacsLab(t)
+	l.signedIn(linusID)
+	l.lentMac("vol-air", linusID, api.AccessFull, l.s.now().Add(2*time.Hour))
+	r := httptest.NewRequest("POST", "/api/my-macs/vol-air/macos", nil)
+	r.SetPathValue("name", "vol-air")
+	r = r.WithContext(withPerson(r.Context(), &signedIn{Person: l.who(linusID)}))
+	w := httptest.NewRecorder()
+	// Check the form's own answer before the edge sets its default policy.
+	l.s.formAsJSON("POST /my-macs/{name}/macos", nil)(w, r)
+	if got := w.Result().Header.Get("Cache-Control"); w.Code != http.StatusOK || got != "no-store" {
+		t.Errorf("Set up macOS: status %d, Cache-Control %q", w.Code, got)
 	}
 }
 

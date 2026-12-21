@@ -1,96 +1,18 @@
-// The shapes of labd's answers that the pages of Builds & Releases and People
-// read, by the names of labd's Go types in api/openapi.yaml. The web's typed
-// labd client (ticket 143) brings these written from the contract itself;
-// until then they are written out here, and each fixture is held to them.
-//
-// People, builds, package sets, Releases (/api/installed), verdicts and
-// Promotion are on main's contract. /api/me, /api/candidates, /api/releases,
-// /api/boot and a build's cancel asking twice are ticket 174's (pull request
-// 206), not on main yet: their shapes are that pull request's, which are the
-// Go pages' own view models.
+import type { Schemas } from "@/lib/labd/contract";
 
 // A write labd asks twice about: the sentence to confirm, then done.
 export type FormAsked = { confirm: string };
 export type FormDone = { done: boolean };
 
-// People (GET /api/people, GET /api/people/{id}).
-export type RecordShownLine = { when: string; line: string };
-export type PeopleRequest = {
-  account_id: number;
-  handle: string;
-  model: string;
-  note: string;
-  contact: string;
-  asked: string;
-};
-export type ForgetRequest = {
-  account_id: number;
-  handle: string;
-  asked: string;
-  by: string;
-  maintainer: boolean;
-  sentence: string;
-  why: string;
-};
-export type PersonShown = {
-  account_id: number;
-  handle: string;
-  kind: string;
-  you: boolean;
-  twin: boolean;
-  macs: string[] | null;
-  enrollments: { name: string; device_id: string }[] | null;
-  leases: string[] | null;
-  signed_in: number;
-  counted: boolean;
-  leave_no_mac: boolean;
-  last_seen: string;
-};
-export type PeopleShown = {
-  requests: PeopleRequest[] | null;
-  forgets: ForgetRequest[] | null;
-  people: PersonShown[] | null;
-  record: RecordShownLine[] | null;
-};
-export type PersonToken = {
-  id: number;
-  name: string;
-  expired: boolean;
-  expires: string;
-  last_used: string;
-  address: string;
-};
-export type PersonMacSignIn = { id: number; model: string; since: string; reports: string };
-export type PersonOpened = PersonShown & {
-  lend: boolean;
-  blocked_at: string;
-  blocked_by: string;
-  blocked_reason: string;
-  may_block: boolean;
-  block_sentence: string;
-  leaves_team: string;
-  tokens: PersonToken[] | null;
-  macs_signed_in: PersonMacSignIn[] | null;
-  end_all: string;
-  forget: string;
-  forget_why: string;
-  record: RecordShownLine[] | null;
-  lease_record: RecordShownLine[] | null;
-  lends: number;
-  cap: number;
-  join_command: string;
-};
-
-// Who the viewer is (GET /api/me, pull request 206).
-export type MeAnswer = {
-  signed_in: boolean;
-  person: { account_id: number; handle: string } | null;
-  role: string;
-  marks: { m_team: boolean; leave_to_lend: boolean; volunteer: boolean };
-  sections: { name: string; pages: string[] | null }[] | null;
-  leases: { mac: string; holder: string; expires: string; extended: boolean; job?: string }[] | null;
-  macs: { name: string; may: string[] | null }[] | null;
-};
+export type RecordShownLine = Schemas["RecordShownLine"];
+export type PeopleRequest = Schemas["PeopleRequest"];
+export type ForgetRequest = Schemas["ForgetRequest"];
+export type PersonShown = Schemas["PersonShown"];
+export type PeopleShown = Schemas["PeopleShown"];
+export type PersonToken = Schemas["PersonToken"];
+export type PersonMacSignIn = Schemas["PersonMacSignIn"];
+export type PersonOpened = Schemas["PersonOpened"];
+export type MeAnswer = Schemas["MeAnswer"];
 
 // Builds and package sets (GET /api/builds*, GET /api/sets*).
 export type Source = { input: string; repo: string; ref?: string; sha: string };

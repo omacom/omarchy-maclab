@@ -1,14 +1,10 @@
+import { headers } from "next/headers";
+import { callLabd, type Called } from "@/lib/labd/client";
+import { currentViewer } from "@/lib/labd/viewer";
+import { forWrite, sentenceOf as refusalText } from "@/lib/labd/answer";
+import { connected } from "@/lib/people/labd";
 import { z } from "zod";
 import { readFixture } from "@/lib/fixtures";
-
-// The browser step of `lab sign-in <mac>`: GET /api/sign-in/mac/{id}, which
-// Mac and which account the person approves for, and POST
-// /api/sign-in/mac/{id}/approve, the approval, once (api/openapi.yaml;
-// internal/server/lab_signin.go). labd makes every check: the page shows
-// what it says. Until the web calls labd (ticket 143) the answers are read
-// from fixtures (lib/fixtures.ts), one per address, each naming its viewer's
-// answers; an address with none, or fixtures off, is "not found", and
-// nothing is approved.
 
 // labd's answer to one call, as the web reads it: its status, its body, and
 // X-Lab-Pass-Refused when labd did not take the Web pass. "unreachable" is
@@ -79,6 +75,21 @@ export function readApproval(answer: LabdAnswer): ApprovalView {
   return { kind: "refused", sentence: said || unread, signIn: false };
 }
 
+// This page explains a different GitHub account and a used address in labd's words.
+async function fromLabd(id: string, write: boolean): Promise<LabdAnswer> {
+  const viewer = await currentViewer();
+  const back = "/sign-in/mac/" + encodeURIComponent(id);
+  const from = await headers();
+  const result: Called<unknown> = write
+    ? await callLabd(viewer, "POST /api/sign-in/mac/{id}/approve", { params: { id } }, from)
+    : await callLabd(viewer, "GET /api/sign-in/mac/{id}", { params: { id } }, from);
+  if (result.ok) return { status: result.status, body: result.data };
+  const r = result.refusal;
+  if (r.kind === "unreachable") return "unreachable";
+  await forWrite(result, viewer, back);
+  return { status: r.kind === "refused" ? r.status : 403, body: refusalText(r) };
+}
+
 type Fixture = { read?: unknown; approve?: unknown };
 
 const fixture = async (id: string) => (await readFixture("sign-in", id)) as Fixture | undefined;
@@ -93,6 +104,7 @@ function answerOf(raw: unknown): LabdAnswer {
 
 // What the page shows at that address, or undefined for "not found".
 export async function load(id: string): Promise<PendingView | undefined> {
+  if (connected()) return readPending(await fromLabd(id, false));
   const f = await fixture(id);
   if (!f) return undefined;
   return f.read === undefined ? { kind: "signed out" } : readPending(answerOf(f.read));
@@ -101,6 +113,7 @@ export async function load(id: string): Promise<PendingView | undefined> {
 // How the approval at that address ended, or undefined for "not found":
 // nothing is approved.
 export async function approve(id: string): Promise<ApprovalView | undefined> {
+  if (connected()) return readApproval(await fromLabd(id, true));
   const f = await fixture(id);
   if (!f) return undefined;
   return readApproval(f.approve === undefined ? { status: 404, body: stale } : answerOf(f.approve));

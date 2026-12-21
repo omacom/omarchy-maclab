@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useOnce } from "@/lib/people/use-once";
 import { CopyButton } from "@/components/docs/copy-button";
 import { Button } from "@/components/ui/button";
 import { refused, type FormRefused } from "@/lib/forms";
@@ -10,7 +11,7 @@ import type { MacOSLine } from "./types";
 // shows once. It is held in this card alone, never fetched again: once the
 // card is left or the line put away, it is gone.
 export function MacOSSetUp({ mac, setUp }: { mac: string; setUp: () => Promise<MacOSLine | FormRefused> }) {
-  const [line, setLine] = useState<MacOSLine>();
+  const [line, setLine] = useOnce<MacOSLine>();
   const [refusal, setRefusal] = useState<string>();
   const [busy, setBusy] = useState(false);
 

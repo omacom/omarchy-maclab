@@ -175,6 +175,15 @@ describe("a Volunteer's own Macs", () => {
     expect(text(study)).not.toContain("the-one-time-line");
   });
 
+  test("a page saved for browser history leaves the macOS set-up line behind", async () => {
+    render(<MyMacsView data={fixture("volunteer")} actions={labd()} />);
+    await press(button("Set up macOS", card("study-air")));
+    expect(text()).toContain("the-one-time-line");
+    const { act } = await import("react");
+    await act(async () => { window.dispatchEvent(new Event("pagehide")); });
+    expect(text()).not.toContain("the-one-time-line");
+  });
+
   test("the at-the-Mac macOS run is started from the Mac whose run waits", async () => {
     const lab = labd();
     render(<MyMacsView data={fixture("volunteer")} actions={lab} />);

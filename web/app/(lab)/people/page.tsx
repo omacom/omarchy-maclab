@@ -2,9 +2,8 @@ import type { Metadata } from "next";
 import { LabPage, Unanswered } from "@/components/lab-page";
 import { PeopleView } from "@/components/people/people-view";
 import { Refresh } from "@/components/refresh";
-import { fixtureViewer, forPage } from "@/lib/fixture-labd";
 import { peopleAct } from "./actions";
-import { load } from "./data";
+import { showPeople } from "./data";
 
 export const metadata: Metadata = { title: "People · Omarchy Mac Lab" };
 
@@ -16,9 +15,8 @@ export default async function PeoplePage({ searchParams }: PageProps<"/people">)
   const q = await searchParams;
   const kind = one(q.kind);
   const open = one(q.open);
-  const viewer = fixtureViewer();
   const back = `/people${kind || open ? `?${new URLSearchParams({ ...(kind && { kind }), ...(open && { open }) })}` : ""}`;
-  const shown = forPage(await load({ viewer, open }), viewer, back);
+  const shown = await showPeople(back, open);
   if ("sentence" in shown) {
     return (
       <LabPage title="People">

@@ -1,9 +1,9 @@
-// What People is made of, from labd: who the viewer is (GET /api/me), everyone
-// the lab knows (GET /api/people) and the person opened (GET /api/people/{id}),
-// and the writes of the page. labd is played from web/test/fixtures/people/
-// until the labd client (ticket 143) asks the real one.
-
+import { targetOf, type callLabd } from "@/lib/labd/client";
+import type { Route } from "@/lib/labd/contract";
+import { fixturesOn } from "@/lib/fixtures";
+import { read, post } from "@/lib/people/labd";
 import {
+  forPage,
   answer,
   type Called,
   type FixtureState,
@@ -19,13 +19,30 @@ import type { MeAnswer, PeopleShown, PersonOpened } from "@/lib/shapes";
 
 export type PeopleView = { me: MeAnswer; people: PeopleShown; open: PersonOpened | null };
 
+export async function showPeople(back: string, open?: string): Promise<{ data: PeopleView } | { sentence: string }> {
+  if (fixturesOn()) {
+    const viewer = fixtureViewer();
+    return forPage(await load({ viewer, open }), viewer, back);
+  }
+  const list = await read(back, "GET /api/people", {});
+  if ("failed" in list) return { sentence: list.failed };
+  const self = await read(back, "GET /api/me", {});
+  if ("failed" in self) return { sentence: self.failed };
+  const person = open ? await read(back, "GET /api/people/{id}", { params: { id: open } }) : null;
+  if (person && "failed" in person) return { sentence: person.failed };
+  return { data: { people: list.data, me: self.data, open: person?.data ?? null } };
+}
+
 // Who labd answers People: the routes' x-lab-viewers.
 const maintainers: readonly ViewerKind[] = ["maintainer", "admin"];
 
 // The person opened, as labd shows them to an Admin where that differs.
 async function personOf(viewer: ViewerKind, id: string): Promise<PersonOpened | undefined> {
   if (!/^\d+$/.test(id)) return undefined;
-  return (viewer === "admin" ? await fixture<PersonOpened>("people", `person-${id}.admin`) : undefined) ?? fixture<PersonOpened>("people", `person-${id}`);
+  return (
+    (viewer === "admin" ? await fixture<PersonOpened>("people", `person-${id}.admin`) : undefined) ??
+    fixture<PersonOpened>("people", `person-${id}`)
+  );
 }
 
 export async function load({
@@ -36,7 +53,8 @@ export async function load({
   const list = await answer<PeopleShown>(
     viewer,
     maintainers,
-    () => held<PeopleShown>("people", state === "empty" ? "people.empty" : viewer === "admin" ? "people.admin" : "people"),
+    () =>
+      held<PeopleShown>("people", state === "empty" ? "people.empty" : viewer === "admin" ? "people.admin" : "people"),
     state,
   );
   if (!list.ok) return list;
@@ -79,47 +97,72 @@ export type Write = { route: string; target: string; body?: Record<string, unkno
 // The request a write sends labd: the route, its address, and its body, with
 // confirm where labd asks twice.
 export function writeOf(act: PeopleAct, value: string, confirm: boolean): Write {
-  const at = (route: string, params: Record<string, string | number>) => ({
-    route,
-    target: route.slice(5).replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(String(params[name]))),
-  });
+  const request = requestOf(act, value, confirm);
+  return request.write;
+}
+
+function requestOf(act: PeopleAct, value: string, confirm: boolean) {
+  function at<R extends Extract<Route, `POST /api/people/${string}`>>(
+    route: R,
+    takes: Parameters<typeof callLabd<R>>[2],
+  ) {
+    return {
+      write: { route, target: targetOf(route, takes.params), ...(takes.body && { body: takes.body }) },
+      send: () => post("/people", route, takes),
+    };
+  }
+  const params = { id: "id" in act ? String(act.id) : "" };
+  const body = { confirm };
   switch (act.kind) {
     case "mark":
-      return { ...at("POST /api/people/mark", {}), body: { handle: value, as: act.as } };
+      return at("POST /api/people/mark", { body: { handle: value, as: act.as } });
     case "m-team":
-      return at("POST /api/people/{id}/m-team", act);
+      return at("POST /api/people/{id}/m-team", { params });
     case "maintainer":
-      return at("POST /api/people/{id}/maintainer", act);
+      return at("POST /api/people/{id}/maintainer", { params });
     case "approve":
-      return at("POST /api/people/{id}/request/approve", act);
+      return at("POST /api/people/{id}/request/approve", { params });
     case "unblock":
-      return at("POST /api/people/{id}/unblock", act);
+      return at("POST /api/people/{id}/unblock", { params });
     case "decline":
-      return { ...at("POST /api/people/{id}/request/decline", act), body: { reason: value } };
+      return at("POST /api/people/{id}/request/decline", { params, body: { reason: value } });
     case "cap":
-      return { ...at("POST /api/people/{id}/cap", act), body: { macs: Number(value) } };
+      return at("POST /api/people/{id}/cap", { params, body: { macs: Number(value) } });
     case "m-team-remove":
-      return { ...at("POST /api/people/{id}/m-team/remove", act), body: { confirm } };
+      return at("POST /api/people/{id}/m-team/remove", { params, body });
     case "maintainer-remove":
-      return { ...at("POST /api/people/{id}/maintainer/remove", act), body: { confirm } };
+      return at("POST /api/people/{id}/maintainer/remove", { params, body });
     case "block":
-      return { ...at("POST /api/people/{id}/block", act), body: { reason: value, confirm } };
+      return at("POST /api/people/{id}/block", { params, body: { reason: value, confirm } });
     case "forget":
-      return { ...at("POST /api/people/{id}/forget", act), body: { confirm } };
+      return at("POST /api/people/{id}/forget", { params, body });
     case "end-all":
-      return { ...at("POST /api/people/{account}/end-all-access", { account: act.id }), body: { confirm } };
+      return at("POST /api/people/{account}/end-all-access", { params: { account: params.id }, body });
     case "revoke":
-      return {
-        ...at("POST /api/people/{account}/tokens/{token}/revoke", { account: act.id, token: act.token }),
-        body: { confirm },
-      };
+      return at("POST /api/people/{account}/tokens/{token}/revoke", {
+        params: { account: params.id, token: String(act.token) },
+        body,
+      });
     case "sign-out":
-      return { ...at("POST /api/people/{id}/macs/{signin}/sign-out", act), body: { confirm } };
+      return at("POST /api/people/{id}/macs/{signin}/sign-out", {
+        params: { ...params, signin: String(act.signin) },
+        body,
+      });
     case "end-lease":
-      return { ...at("POST /api/people/{id}/leases/{mac}/end", act), body: { why: value, confirm } };
+      return at("POST /api/people/{id}/leases/{mac}/end", {
+        params: { ...params, mac: act.mac },
+        body: { why: value, confirm },
+      });
     case "end-enrollment":
-      return { ...at("POST /api/people/{id}/enrollments/{mac}/end", act), body: { device_id: act.device_id, confirm } };
+      return at("POST /api/people/{id}/enrollments/{mac}/end", {
+        params: { ...params, mac: act.mac },
+        body: { device_id: act.device_id, confirm },
+      });
   }
+}
+
+export async function sendPeople(act: PeopleAct, value: string, confirm: boolean) {
+  return requestOf(act, value, confirm).send();
 }
 
 // What the stand-in for labd asks before a write it asks twice about: the

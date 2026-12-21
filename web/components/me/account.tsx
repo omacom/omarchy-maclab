@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Act } from "@/components/act";
+import { useOnce } from "@/lib/people/use-once";
 import { CopyButton } from "@/components/docs/copy-button";
 import { TermsChanged } from "@/components/my-macs/terms-changed";
 import { Button } from "@/components/ui/button";
@@ -83,9 +84,9 @@ export function AccountView({
   const router = useRouter();
   const home = goHome ?? (() => router.push("/"));
   const { account: a, sessions } = data;
-  const [made, setMade] = useState<TokenMade>();
+  const [made, setMade] = useOnce<TokenMade>();
   const [name, setName] = useState("");
-  const [period, setPeriod] = useState(a.periods.find((p) => p.default)?.value ?? "");
+  const [period, setPeriod] = useState(a.periods?.find((p) => p.default)?.value ?? "");
   const [making, setMaking] = useState(false);
   const [refusal, setRefusal] = useState<string>();
 
@@ -143,7 +144,7 @@ export function AccountView({
           and your agents act as you. Each use moves its date out; one left unused past its period stops working until
           you renew it.
         </p>
-        {a.tokens.length ? (
+        {a.tokens?.length ? (
           <div className="overflow-x-auto">
             <table className="w-full text-ui">
               <thead>
@@ -198,7 +199,7 @@ export function AccountView({
             <label className="grid gap-1 text-caption text-ink-secondary">
               Lasts
               <select name="period" value={period} onChange={(e) => setPeriod(e.target.value)} className={field}>
-                {a.periods.map((p) => (
+                {a.periods?.map((p) => (
                   <option key={p.value} value={p.value}>
                     {p.label}
                   </option>
@@ -266,7 +267,7 @@ export function AccountView({
             : "Its runs are published as Community runs: Verified runs come from Macs of the Omarchy M team."}{" "}
           Signing a Mac out changes no report it already sent.
         </p>
-        {a.macs.length ? (
+        {a.macs?.length ? (
           <div className="overflow-x-auto">
             <table className="w-full text-ui">
               <thead>

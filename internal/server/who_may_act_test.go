@@ -498,6 +498,21 @@ var wmActs = []wmAct{
 		return c.said(c.json("POST", "/api/my-macs/{mac}/leave", enrollmentBody{DeviceID: c.v.snapshot().ID, Confirm: true}))
 	}},
 	wmJSON("a report of the Mac's, deleted on My Macs, as JSON", "POST", "/api/my-macs/{mac}/reports/r1/delete", confirmBody{Confirm: true}),
+	{name: "the role controls on People, as JSON", ask: func(c *wmCell) string {
+		return c.jsonLists(fmt.Sprintf("/api/people/%d", lrGrace), `"may_make_maintainer":true`)
+	}},
+	{name: "Done on My Macs, as JSON", ask: func(c *wmCell) string {
+		id := c.job(c.other, false, func(j *api.Job) { j.Spec.Compare = &api.CompareSpec{} })
+		c.v.mu.Lock()
+		c.v.d.ActiveJob = id
+		c.v.mu.Unlock()
+		h := c.l.s.hands()
+		h.mu.Lock()
+		h.m[id] = make(chan string, 1)
+		h.mu.Unlock()
+		defer func() { h.mu.Lock(); delete(h.m, id); h.mu.Unlock() }()
+		return c.jsonLists("/api/my-macs", `"done_compare":"`+id+`"`)
+	}},
 	{name: "My Macs, as JSON", ask: func(c *wmCell) string { return c.jsonLists("/api/my-macs", `"name":"{mac}"`) }},
 	{name: "the Macs, as JSON", ask: func(c *wmCell) string { return c.jsonLists("/api/macs", `"name":"{mac}"`) }},
 	{name: "the end of another person's Lease on People, as JSON", ask: func(c *wmCell) string {

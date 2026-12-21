@@ -300,7 +300,7 @@ export function LendView({ data, actions }: { data: Lend; actions: LendActions }
               ? `Declined ${data.declined.when}${data.declined.reason ? `: ${data.declined.reason}` : ""}. You can ask again at once.`
               : "Lending needs leave, once per person. Send a Request to lend and a Maintainer answers on this page; the lab sends you nothing."}
           </p>
-          <RequestForm models={data.models} declined={data.declined} send={actions.requestToLend} />
+          <RequestForm models={data.models ?? undefined} declined={data.declined} send={actions.requestToLend} />
         </Panel>
       )}
     </div>
