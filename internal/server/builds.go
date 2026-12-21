@@ -373,8 +373,9 @@ func (s *Server) hBuilderPoll(w http.ResponseWriter, r *http.Request) {
 	where := kindsWhere(c, r.URL.Query().Get("kinds"))
 	deadline := s.now().Add(25 * time.Second)
 	for {
-		// A builder that has gone away takes nothing off the queue.
-		if r.Context().Err() != nil {
+		// A builder that has gone away takes nothing off the queue, nor
+		// one that asks while labd stops: it asks again once labd is back.
+		if r.Context().Err() != nil || s.stopping() {
 			w.WriteHeader(204)
 			return
 		}
@@ -396,7 +397,9 @@ func (s *Server) hBuilderPoll(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(204)
 			return
 		}
-		s.builds.wait(r.Context(), deadline.Sub(s.now()))
+		ctx, stop := s.untilStop(r.Context())
+		s.builds.wait(ctx, deadline.Sub(s.now()))
+		stop()
 	}
 }
 
@@ -679,7 +682,15 @@ func (s *Server) hBuildLog(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		s.builds.wait(r.Context(), min(2*time.Second, left))
+		if s.stopping() {
+			// labd is stopping: what the log has, asked for again once
+			// labd is back.
+			deadline = s.now()
+			continue
+		}
+		ctx, stop := s.untilStop(r.Context())
+		s.builds.wait(ctx, min(2*time.Second, left))
+		stop()
 		if r.Context().Err() != nil {
 			return
 		}
