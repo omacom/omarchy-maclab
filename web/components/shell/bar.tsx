@@ -78,8 +78,18 @@ function current(section: Section, path: string) {
   );
 }
 
+const liveSign = {
+  connected: { label: "Live", title: "This page updates as changes happen." },
+  reconnecting: { label: "Reconnecting", title: "Trying to restore live updates. This page may be out of date." },
+  "refresh-only": {
+    label: "Updates every minute",
+    title: "This page checks for changes every minute while you’re viewing it.",
+  },
+};
+
 function Bar({ path, data, signIn }: { path: string; data: ShellData; signIn: boolean }) {
   const live = useLiveState();
+  const sign = liveSign[live];
   const [panel, open] = useState<Panel>();
   const { handle, role, sections } = data;
   const initials = handle?.slice(0, 2).toUpperCase();
@@ -135,7 +145,7 @@ function Bar({ path, data, signIn }: { path: string; data: ShellData; signIn: bo
         >
           <Menu size={16} />
         </button>
-        <span role="status" title={live} className="ml-auto flex items-center gap-2 text-muted-foreground">
+        <span role="status" aria-label={sign.label} title={sign.title} className="ml-auto flex items-center gap-2 text-muted-foreground">
           <span
             className={
               "size-2 rounded-full " +
@@ -146,7 +156,7 @@ function Bar({ path, data, signIn }: { path: string; data: ShellData; signIn: bo
                   : "border border-current")
             }
           />
-          <span className="max-lg:sr-only">{live}</span>
+          <span className="max-lg:sr-only">{sign.label}</span>
         </span>
         <button
           className={control}

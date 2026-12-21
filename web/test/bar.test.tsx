@@ -24,6 +24,35 @@ Object.assign(HTMLDialogElement.prototype, {
   },
 });
 
+test("the live sign describes updates in the bar and to screen readers", async () => {
+  const streams: EventTarget[] = [];
+  vi.stubGlobal("EventSource", class extends EventTarget {
+    constructor() {
+      super();
+      streams.push(this);
+    }
+    close() {}
+  });
+  const page = await render(<Shell data={{ sections: [], role: "Admin" }} signIn={false}><main /></Shell>);
+  const check = (label: string, title: string) => {
+    const sign = page.container.querySelector('header [role="status"]');
+    expect(sign?.textContent).toBe(label);
+    expect(sign?.getAttribute("aria-label")).toBe(label);
+    expect(sign?.getAttribute("title")).toBe(title);
+  };
+  try {
+    act(() => { streams[0].dispatchEvent(new Event("open")); });
+    check("Live", "This page updates as changes happen.");
+    act(() => { streams[0].dispatchEvent(new Event("error")); });
+    check("Reconnecting", "Trying to restore live updates. This page may be out of date.");
+    await page.rerender(<Shell data={{ sections: [] }} signIn={false}><main /></Shell>);
+    check("Updates every minute", "This page checks for changes every minute while you’re viewing it.");
+  } finally {
+    page.unmount();
+    vi.unstubAllGlobals();
+  }
+});
+
 test("a Volunteer sees the hold, account and only offered pages from the keyboard", async () => {
   const sections = navigation([
     { name: "Fleet", pages: ["/my-macs"] },
