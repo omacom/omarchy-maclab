@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import { type ReactNode, useRef, useState } from "react";
 import { Act } from "@/components/act";
 import { CopyButton } from "@/components/docs/copy-button";

@@ -1,5 +1,5 @@
 import { Attendance } from "./attendance";
-import Link from "next/link";
+import Link from "@/components/link";
 import { LiveRefresh } from "@/components/live-refresh";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { MacActs, MacPageData, RecordShownLine } from "@/lib/fleet/types";

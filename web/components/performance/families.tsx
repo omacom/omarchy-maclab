@@ -1,5 +1,5 @@
 import { perfColour } from "./colours";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { configKey, figure, heatBand } from "@/lib/performance/shape";
 import type { PerfExport, PerfExportConfig, PerfFamilyView } from "@/lib/performance/types";

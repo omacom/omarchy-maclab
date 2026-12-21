@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type { ReactNode } from "react";
 import type { PeopleAct, PeopleView as View } from "@/app/(lab)/people/data";
 import { Ask, type Reply } from "@/components/ask-twice";

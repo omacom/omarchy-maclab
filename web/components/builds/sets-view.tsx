@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { LabPage, Quiet, t } from "@/components/lab-page";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import type { PackageSet } from "@/lib/shapes";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { SearchBox } from "./search-box";
 
 // The top bar of the Docs address: the wordmark, the Lab | Docs switch with

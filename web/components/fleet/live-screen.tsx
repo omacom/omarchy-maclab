@@ -2,7 +2,7 @@
 
 import { Expand, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useRefresh } from "@/lib/live";
 import { capture, endLease, hardReset, takeLease } from "@/app/(lab)/fleet/actions";
 import { useCommand } from "@/components/shell/commands";
 import { useLiveState } from "@/lib/live";
@@ -110,7 +110,7 @@ export function LiveScreen({ name, live, src, level = 3 }: { name: string; live:
 }
 
 function Capture({ name }: { name: string }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [auto, setAuto] = useState(0);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -122,7 +122,7 @@ function Capture({ name }: { name: string }) {
     try {
       const result = await capture(name);
       setNote(result.said);
-      if (result.done) router.refresh();
+      if (result.done) refresh();
       else setAuto(0);
     } catch {
       setNote("The lab did not answer.");
@@ -131,7 +131,7 @@ function Capture({ name }: { name: string }) {
       active.current = false;
       setBusy(false);
     }
-  }, [router, name]);
+  }, [refresh, name]);
   useCommand(busy ? undefined : { label: `Capture the screen of ${name}`, run: take });
   useEffect(() => {
     if (!auto) return;

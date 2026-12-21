@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import { type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import { webHref } from "@/lib/results/href";
 import { squareOf, squareWords, tone } from "@/lib/results/states";

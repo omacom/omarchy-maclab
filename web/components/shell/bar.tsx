@@ -2,15 +2,15 @@
 
 import { flushSync } from "react-dom";
 import { Menu, Search, X } from "lucide-react";
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import Link from "@/components/link";
+import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LabFooter } from "@/components/lab-footer";
 import { LiveProvider } from "@/components/live/provider";
 import { HeaderSignInLink } from "@/components/sign-in/header-sign-in-link";
 import { withBase } from "@/lib/base-path";
 import { docsHost } from "@/lib/docs/address";
-import { useLiveState } from "@/lib/live";
+import { useRefresh, useLiveState } from "@/lib/live";
 import { TermsChanged } from "@/components/my-macs/terms-changed";
 import { acceptTerms, lookUp } from "@/lib/shell/actions";
 import type { ShellData } from "@/lib/shell/data";
@@ -22,21 +22,26 @@ type Panel = "Search" | "Sections" | "Account";
 const control = "inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-md px-2 hover:bg-accent";
 const item = "block rounded-md px-3 py-2 hover:bg-accent focus-visible:bg-accent";
 
-export function Shell({ data, signIn, children }: { data: ShellData; signIn: boolean; children: ReactNode }) {
-  const path = usePathname();
-  const { terms } = data;
+function RefreshOnArrival({ path, signIn }: { path: string; signIn: boolean }) {
   const previous = useRef(path);
-  const router = useRouter();
+  const refresh = useRefresh();
   // A layout persists across navigations. Ask again for cuts, changed terms
   // and sections on arrival, without replacing the document or its stream.
   useEffect(() => {
     if (previous.current === path) return;
     previous.current = path;
-    if (signIn) router.refresh();
-  }, [path, router, signIn]);
+    if (signIn) refresh();
+  }, [path, refresh, signIn]);
 
+  return null;
+}
+
+export function Shell({ data, signIn, children }: { data: ShellData; signIn: boolean; children: ReactNode }) {
+  const path = usePathname();
+  const { terms } = data;
   return (
     <LiveProvider role={data.role}>
+      <RefreshOnArrival path={path} signIn={signIn} />
       <CommandRegistry>
         <div className="flex min-h-dvh flex-col">
           <Bar
@@ -102,13 +107,12 @@ function Bar({ path, data, signIn }: { path: string; data: ShellData; signIn: bo
   return (
     <header className="text-caption">
       <div className="flex h-(--shell-height) items-center gap-1 border-b px-3 sm:gap-3 sm:px-(--shell-gutter)">
-        <Link href="/" prefetch={false} className="hidden shrink-0 text-panel font-medium tracking-heading sm:block">
+        <Link href="/" className="hidden shrink-0 text-panel font-medium tracking-heading sm:block">
           Omarchy Mac Lab
         </Link>
         <nav aria-label="Lab and Docs" className="flex rounded-md border border-input p-0.5">
           <Link
             href="/"
-            prefetch={false}
             aria-current="page"
             className="rounded-[4px] bg-surface-selected px-2 py-1 font-medium"
           >
@@ -123,7 +127,6 @@ function Bar({ path, data, signIn }: { path: string; data: ShellData; signIn: bo
             <Link
               key={s.href}
               href={s.href}
-              prefetch={false}
               aria-current={current(s, path) ? "location" : undefined}
               className="flex h-full items-center border-b-2 border-transparent px-1 whitespace-nowrap text-ink-secondary hover:text-foreground aria-current:border-brand aria-current:text-brand"
             >
@@ -187,7 +190,6 @@ function Bar({ path, data, signIn }: { path: string; data: ShellData; signIn: bo
                     key={s.href}
                     href={s.href}
                     aria-current={current(s, path) ? "location" : undefined}
-                    prefetch={false}
                   >
                     {s.label}
                   </Link>
@@ -201,7 +203,7 @@ function Bar({ path, data, signIn }: { path: string; data: ShellData; signIn: bo
                 {pages
                   .filter((p) => ["/me", "/my-macs", "/lend"].includes(p.href))
                   .map((p) => (
-                    <Link key={p.href} className={item} href={p.href} prefetch={false}>
+                    <Link key={p.href} className={item} href={p.href}>
                       {p.label}
                     </Link>
                   ))}
@@ -352,7 +354,7 @@ function Palette({ pages, signedIn, close, account }: {
         }}
       />
       {matches.map(({ label, href }) => (
-        <Link className={item} key={href} href={href} prefetch={false}>
+        <Link className={item} key={href} href={href}>
           {label}
         </Link>
       ))}

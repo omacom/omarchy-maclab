@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { useLive } from "@/lib/live";
 
@@ -15,8 +14,7 @@ export type LiveSource = {
 // it is visible and when it is shown again (useLive), and on the stream's
 // events of the kinds named and its reconnects.
 export function LiveRefresh({ source, kinds }: { source?: LiveSource; kinds?: ("job" | "device")[] }) {
-  const router = useRouter();
-  useLive(source ? [] : kinds);
+  const refresh = useLive(source ? [] : kinds);
   const wanted = useRef(kinds);
   useEffect(() => {
     wanted.current = kinds;
@@ -25,11 +23,11 @@ export function LiveRefresh({ source, kinds }: { source?: LiveSource; kinds?: ("
     () =>
       source?.subscribe({
         event: (kind) => {
-          if (!wanted.current || wanted.current.some((k) => k === kind)) router.refresh();
+          if (!wanted.current || wanted.current.some((k) => k === kind)) refresh();
         },
-        reconnected: () => router.refresh(),
+        reconnected: () => refresh(),
       }),
-    [source, router],
+    [source, refresh],
   );
   return null;
 }

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type { PerfGapView } from "@/lib/performance/types";
 import { perfColour } from "./colours";
 import { FigureBar } from "./parts";

@@ -2,7 +2,7 @@
 
 import { X } from "lucide-react";
 import { Attendance } from "./attendance";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState } from "react";
 import type { Inspected } from "@/app/(lab)/fleet/data";
 import { JobActions } from "@/components/jobs/job-actions";

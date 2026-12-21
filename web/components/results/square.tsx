@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type * as React from "react";
 import { webHref } from "@/lib/results/href";
 import { type Square, squareOf, squareWords, stateWords, tone } from "@/lib/results/states";

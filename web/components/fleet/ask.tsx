@@ -1,7 +1,7 @@
 "use client";
 
 import { Check } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRefresh } from "@/lib/live";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState, useTransition } from "react";
 import { useCommand } from "@/components/shell/commands";
 import { Button } from "@/components/ui/button";
@@ -45,7 +45,7 @@ type Props = {
 // One action on a Mac. What labd answers is said in a polite live region,
 // with Undo where the action is safe to undo, and the page asks labd again.
 export function Ask({ label, name, sentence, askLab, go, askWhy, risky, primary, act, undo, why, says, check, gone, className }: Props) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [asking, setAsking] = useState(false);
   // Undo keeps the undo it was given when the action was done: after the
   // page asks labd again, the same button may stand for another action (Take
@@ -115,7 +115,7 @@ export function Ask({ label, name, sentence, askLab, go, askWhy, risky, primary,
       setReason("");
       setSaid({ words: done.said, refused: !done.done, undo: done.done && undo ? () => undo(done) : undefined });
       setUndoable(done.done && !!undo);
-      if (done.done) router.refresh();
+      if (done.done) refresh();
     });
   }
 
@@ -129,7 +129,7 @@ export function Ask({ label, name, sentence, askLab, go, askWhy, risky, primary,
       }
       setUndoable(false);
       setSaid({ words: back.said, refused: !back.done });
-      router.refresh();
+      refresh();
     });
   }
 

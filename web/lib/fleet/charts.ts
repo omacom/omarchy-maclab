@@ -1,7 +1,7 @@
 // The two charts' shapes: boot latency per Mac over time, and the fleet
 // timeline with the time the lab did not hear a Mac as Unknown.
 
-import type { BootLatency, FleetTimeline, TimelineState } from "./types";
+import type { BootLatency, BootSample, FleetTimeline, TimelineState } from "./types";
 
 export const stateWords: Record<TimelineState | "unknown", string> = {
   busy: "Busy",
@@ -27,23 +27,89 @@ export const stamp = (ms: number) => brisbane.format(new Date(ms));
 export const dayOf = (ms: number) => dayOnly.format(new Date(ms));
 export const clockOf = (ms: number) => clockOnly.format(new Date(ms));
 
-export type LatencySeries = { name: string; points: { t: number; s: number; job: string }[] };
-
-export function latencySeries(l: BootLatency): LatencySeries[] {
-  return l.macs
-    .map((m) => ({ name: m.name, points: m.samples.map((p) => ({ t: Date.parse(p.time), s: p.seconds, job: p.job })).sort((a, b) => a.t - b.t) }))
-    .filter((s) => s.points.length > 0)
-    .sort((a, b) => a.name.localeCompare(b.name));
+// Linear interpolation on a nonempty, ascending list.
+export function percentile(sorted: number[], fraction: number) {
+  const at = (sorted.length - 1) * fraction;
+  const left = Math.floor(at);
+  return sorted[left] + (sorted[Math.ceil(at)] - sorted[left]) * (at - left);
 }
 
-// Midnight in Brisbane of each day from from to to, for the axis.
-export function dayTicks(from: number, to: number): number[] {
-  const day = 24 * 3600_000;
-  const offset = 10 * 3600_000;
-  const first = Math.ceil((from + offset) / day) * day - offset;
-  const out: number[] = [];
-  for (let t = first; t <= to; t += day) out.push(t);
-  return out;
+type Boot = BootSample & { t: number };
+
+function summary(boots: Boot[]) {
+  if (!boots.length) return null;
+  const times = boots.map(b => b.seconds).sort((a, b) => a - b);
+  const median = percentile(times, 0.5);
+  const slowest = boots.reduce((a, b) => a.seconds >= b.seconds ? a : b);
+  return {
+    low: percentile(times, 0.1),
+    median,
+    peak: slowest.seconds > median * 1.5 ? slowest.seconds : null,
+    high: percentile(times, 0.9),
+    latest: boots[0],
+    slowest,
+  };
+}
+
+export function bootRows(data: BootLatency) {
+  return data.macs.map(({ name, samples }) => {
+    const boots = samples.map(b => ({ ...b, t: Date.parse(b.time) })).sort((a, b) => b.t - a.t);
+    return { name, boots, count: boots.length, stats: summary(boots) };
+  }).sort((a, b) => (b.stats?.median ?? -1) - (a.stats?.median ?? -1) || a.name.localeCompare(b.name));
+}
+
+export type BootRow = ReturnType<typeof bootRows>[number];
+
+// Give each Mac (or day) equal weight. A single hung boot can skew even
+// the 90th percentile of a short sample. Keep marks over three times the
+// typical median at the edge, without changing the figures we report.
+export function bootTicks(rows: Pick<BootRow, "stats" | "count">[], daily = false) {
+  const medians = rows.flatMap(r => r.stats ? [r.stats.median] : []).sort((a, b) => a - b);
+  if (!medians.length) return [0, 5, 10];
+  const limit = 3 * medians[Math.floor((medians.length - 1) / 2)];
+  let top = 0;
+  for (const { stats, count } of rows) {
+    if (!stats) continue;
+    const { median, latest, slowest, high, peak } = stats;
+    const values = daily
+      ? [median, peak ?? median]
+      : [median, latest.seconds, count < 5 ? slowest.seconds : high];
+    for (const value of values) {
+      if (value <= limit) top = Math.max(top, value);
+    }
+  }
+  // Leave a tick beyond the extremes. Two five-second intervals keep
+  // a small day-to-day change in proportion.
+  for (let power = 1; ; power *= 10) {
+    for (const step of [power, 1.5 * power, 2 * power, 2.5 * power, 5 * power]) {
+      if (!Number.isInteger(step) || (daily && step < 5)) continue;
+      let first = daily ? Math.max(0, Math.ceil(medians[0] / step) - 1) : 0;
+      const above = Math.floor(top / step) + 1;
+      if (daily && above - first === 1 && medians[0] - first * step < above * step - top) first = Math.max(0, first - 1);
+      const last = Math.max(first + 2, above);
+      if (last - first <= 4) return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step);
+    }
+  }
+}
+
+const day = 86_400_000;
+const offset = 10 * 3600_000; // Brisbane, UTC+10 all year.
+const midnight = (t: number) => Math.floor((t + offset) / day) * day - offset;
+
+export function bootDays(data: BootLatency, row: BootRow) {
+  const grouped = new Map<number, Boot[]>();
+  for (const boot of row.boots) {
+    const t = midnight(boot.t);
+    if (!grouped.has(t)) grouped.set(t, []);
+    grouped.get(t)!.push(boot);
+  }
+  const days = [];
+  for (let t = midnight(Date.parse(data.from)); t < Date.parse(data.to); t += day) {
+    const boots = grouped.get(t) ?? [];
+    const stats = summary(boots);
+    days.push({ t, count: boots.length, stats, median: stats?.median ?? null, peak: stats?.peak ?? null });
+  }
+  return days;
 }
 
 export type Span = { start: number; end: number; state: TimelineState | "unknown" };
@@ -66,15 +132,4 @@ export function spans(t: FleetTimeline, intervals: FleetTimeline["macs"][number]
   }
   if (at < to) out.push({ start: at, end: to, state: "unknown" });
   return out;
-}
-
-// spread moves end labels apart, so that no two names overlap: each label's
-// value is pushed up or down until it is gap away from its neighbours, and
-// what comes back is how far each moved, by name, in the values' units.
-export function spread(ends: { name: string; value: number }[], gap: number): Record<string, number> {
-  const sorted = ends.toSorted((a, b) => a.value - b.value);
-  const at = sorted.map((e) => e.value);
-  for (let i = 1; i < at.length; i++) at[i] = Math.max(at[i], at[i - 1] + gap);
-  const over = Math.max(0, at.length ? (at[at.length - 1] - sorted[sorted.length - 1].value) / 2 : 0);
-  return Object.fromEntries(sorted.map((e, i) => [e.name, at[i] - over - e.value]));
 }

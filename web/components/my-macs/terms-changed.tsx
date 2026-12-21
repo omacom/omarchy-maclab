@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { useRefresh } from "@/lib/live";
+import Link from "@/components/link";
 import { Act } from "@/components/act";
 import type { FormAnswer } from "@/lib/forms";
 import type { ChangedTerms } from "./types";
@@ -9,7 +9,7 @@ import type { ChangedTerms } from "./types";
 // The banner of changed terms: a Volunteer whose Macs wait for the lab's
 // changed terms is asked to accept them, once for all their Macs.
 export function TermsChanged({ terms, accept }: { terms: ChangedTerms; accept: (sha256: string) => Promise<FormAnswer> }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   return (
     <section
       id="terms-changed"
@@ -28,7 +28,7 @@ export function TermsChanged({ terms, accept }: { terms: ChangedTerms; accept: (
         variant="default"
         run={async () => {
           const answer = await accept(terms.sha256);
-          if ("refused" in answer) router.refresh();
+          if ("refused" in answer) refresh();
           return answer;
         }}
         says={

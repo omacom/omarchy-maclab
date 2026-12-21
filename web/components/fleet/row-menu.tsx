@@ -2,7 +2,7 @@
 
 import { Ellipsis } from "lucide-react";
 import { Attendance } from "./attendance";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRef } from "react";
 import { cancelJob } from "@/app/(lab)/jobs/[id]/actions";
 import type { MacRow } from "@/lib/fleet/types";

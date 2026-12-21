@@ -1,5 +1,6 @@
 "use client";
 
+import { useRefresh } from "@/lib/live";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ type Step =
 // that sentence, does it. Nothing changes before the second.
 export function useTwice() {
   const router = useRouter();
+  const refresh = useRefresh();
   const [step, setStep] = useState<Step>({ at: "idle" });
   // The control the person asked from, focused again if they leave it as it is.
   const from = useRef<HTMLElement | null>(null);
@@ -38,7 +40,7 @@ export function useTwice() {
     else {
       setStep({ at: "done", said: reply.said || "Done." });
       if (reply.replace) router.replace(reply.replace);
-      else router.refresh();
+      else refresh();
     }
   };
 

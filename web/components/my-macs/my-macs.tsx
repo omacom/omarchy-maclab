@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import type { FormAnswer } from "@/lib/forms";
 import { useLive } from "@/lib/live";
 import { type CardActions, MacCard } from "./mac-card";

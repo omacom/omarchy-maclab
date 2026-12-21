@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { DocsShell } from "@/components/docs/shell";
 import { docsForRequest, docsRequest } from "@/lib/docs/request";
 
