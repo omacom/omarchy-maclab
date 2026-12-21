@@ -1,7 +1,7 @@
-# Promote as cloudflared.yml only after the gated preview is running and
-# the owner has saved its callback (web-owner step 1). Step 2 adds DNS.
-# Only the tunnel's own labd socket may receive public requests to labd.
-# The web reads CF-Connecting-IP on each of its two sockets.
+# The tunnel's routes before the web had any: the Lab address and the Alias go
+# to labd, and any other name gets 404 from cloudflared itself. cloudflared
+# reads cloudflared.yml, so a release that puts these rules there closes the
+# preview and the Docs address.
 
 # The transport to Cloudflare, written out so that it is never cloudflared's
 # own choice. The Front door's test 15 moves 1 GB each way under QUIC and
@@ -16,11 +16,6 @@ originRequest:
   keepAliveTimeout: 90s
 
 ingress:
-  - hostname: lab.omarchy-mac.org
-    path: ^/next(/.*)?$
-    service: unix:/var/lab-web/web/web-next.sock
-  - hostname: docs.omarchy-mac.org
-    service: unix:/var/lab-web/web/web.sock
   - hostname: lab.omarchy-mac.org
     service: unix:/var/lab/run/labd.sock
   - hostname: maclab.omarchy.org
