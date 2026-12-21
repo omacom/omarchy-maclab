@@ -162,13 +162,38 @@ func (s *Server) pLimitMac(w http.ResponseWriter, r *http.Request) {
 	s.controlDone(w, r, v, s.limitMac(v, *PersonOf(r)))
 }
 
+// An initial request can ask for the confirmation. A second press
+// must name the enrollment shown, even when the same person lends both Macs.
+func confirmEnrollment(w http.ResponseWriter, r *http.Request, v *dev, sentence string) (bool, error) {
+	id := v.snapshot().ID
+	shown := r.PostFormValue("device_id")
+	if shown != id && (shown != "" || r.PostFormValue("sure") == "yes") {
+		return false, refuse(http.StatusConflict, "That enrollment has ended. Refresh the page to see your Macs.")
+	}
+	if r.PostFormValue("sure") != "yes" {
+		if asJSONForm(r) {
+			writeJSON(w, enrollmentAsked{Confirm: sentence, DeviceID: id})
+			return false, nil
+		}
+		r.PostForm.Set("device_id", id)
+	}
+	return true, nil
+}
+
 // pLeaveMac is Leave, which asks twice.
 func (s *Server) pLeaveMac(w http.ResponseWriter, r *http.Request) {
 	v := s.myMac(w, r)
 	if v == nil {
 		return
 	}
-	if !s.sure(w, r, leaveSentence(v.snapshot().Name), myMacsPath(leaser(r))) {
+	sentence := leaveSentence(v.snapshot().Name)
+	if proceed, err := confirmEnrollment(w, r, v, sentence); !proceed {
+		if err != nil {
+			s.controlDone(w, r, v, err)
+		}
+		return
+	}
+	if !s.sure(w, r, sentence, myMacsPath(leaser(r))) {
 		return
 	}
 	s.controlDone(w, r, v, s.leaveMac(v, *PersonOf(r)))
@@ -184,7 +209,14 @@ func (s *Server) pEndEnrollment(w http.ResponseWriter, r *http.Request) {
 		err = refuse(http.StatusConflict, "@%s lends no Mac called %s.", k.Handle, mac)
 	}
 	if err == nil {
-		if !s.sure(w, r, "End the enrollment of "+mac+": it leaves the lab now, and any job on it stops", "/people?open="+r.PathValue("id")) {
+		sentence := "End the enrollment of " + mac + ": it leaves the lab now, and any job on it stops"
+		if proceed, err := confirmEnrollment(w, r, v, sentence); !proceed {
+			if err != nil {
+				s.done(w, r, k.AccountID, err)
+			}
+			return
+		}
+		if !s.sure(w, r, sentence, "/people?open="+r.PathValue("id")) {
 			return
 		}
 		if err = s.endEnrollment(v, leaving{how: leftByMaintainer, by: *PersonOf(r)}); errors.Is(err, errMacGone) {

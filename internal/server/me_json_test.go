@@ -462,7 +462,7 @@ func TestMeOffersIAmAtTheMacWhileARunWaits(t *testing.T) {
 	}
 	now := l.s.now()
 	expires := now.Add(time.Hour)
-	if _, err := l.s.macOS().queueRun(&api.MacOSRun{ID: "run-1", Mac: "lab-mac", Tier: api.TierExtended, Set: testSet, PerfRun: 7, Attended: true,
+	if _, err := l.s.macOS().queueRun(l.s.dev("lab-mac").snapshot().ID, &api.MacOSRun{ID: "run-1", Mac: "lab-mac", Tier: api.TierExtended, Set: testSet, PerfRun: 7, Attended: true,
 		State: api.MacOSQueued, Queued: now, Told: &now, Expires: &expires}, now); err != nil {
 		t.Fatal(err)
 	}

@@ -70,7 +70,7 @@ func TestAnUnattendedMacsMacOSRunTakesTheSlotAfterItsOmarchySide(t *testing.T) {
 		t.Fatalf("attendance: %d %s", resp.StatusCode, body)
 	}
 	reportBuild(t, l, secret, testMacOSVersion, testMacOSBuild)
-	run := l.s.macOS().run(l.name)
+	run := l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	if run == nil || run.State != api.MacOSQueued {
 		t.Fatalf("queued: %+v", run)
 	}
@@ -90,7 +90,7 @@ func TestAnUnattendedMacsMacOSRunTakesTheSlotAfterItsOmarchySide(t *testing.T) {
 	if booted.Load() != 1 || len(a.runs()) != 1 {
 		t.Errorf("macOS booted %d times, bench ran %d times", booted.Load(), len(a.runs()))
 	}
-	if r := l.s.macOS().run(l.name); r.State != api.MacOSDone || r.Job != j.ID {
+	if r := l.s.macOS().run(l.s.dev(l.name).snapshot().ID); r.State != api.MacOSDone || r.Job != j.ID {
 		t.Errorf("run: %+v", r)
 	}
 	if kept, _ := l.s.store.perfCurrentMacOS(l.name, l.s.dev(l.name).snapshot().ID, testSet, testMacOSBuild); len(kept) != 2 {
@@ -117,7 +117,7 @@ func TestTheSchedulerWaitsForAPersonAtAnAttendedMac(t *testing.T) {
 	booted := l.runnerInMacOS(secret, map[string]float64{"coremark-single": 30000}, l.claimedInMacOS())
 	reportBuild(t, l, secret, testMacOSVersion, testMacOSBuild)
 	deadline := time.Now().Add(10 * time.Second)
-	for r := l.s.macOS().run(l.name); r == nil || r.Told == nil || len(macOSDueLines(t, l)) == 0; r = l.s.macOS().run(l.name) {
+	for r := l.s.macOS().run(l.s.dev(l.name).snapshot().ID); r == nil || r.Told == nil || len(macOSDueLines(t, l)) == 0; r = l.s.macOS().run(l.s.dev(l.name).snapshot().ID) {
 		if time.Now().After(deadline) {
 			t.Fatalf("an Attended Mac's run due, nobody told: %+v", r)
 		}

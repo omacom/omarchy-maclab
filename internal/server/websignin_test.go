@@ -246,6 +246,8 @@ var asPeople = []namedTest{
 	{"TestLabLendApprovedSessionAdmissionBoundAndSupersede", TestLabLendApprovedSessionAdmissionBoundAndSupersede},
 	{"TestLabLendRetiredMacLateScreenUploadRejected", TestLabLendRetiredMacLateScreenUploadRejected},
 	{"TestLabLendStartupReconcileAuditRenameAndMacOSTimerNoDeadlock", TestLabLendStartupReconcileAuditRenameAndMacOSTimerNoDeadlock},
+	{"TestRestartRevokesARetiredMacWhoseNameWasTaken", TestRestartRevokesARetiredMacWhoseNameWasTaken},
+	{"TestRestartKeepsUnidentifiedMacOSWorkAndAnAsideWithoutARun", TestRestartKeepsUnidentifiedMacOSWorkAndAnAsideWithoutARun},
 	{"TestAJoinCommandRefusedAtItsTestRunsAgainOnceTheCapIsRaised", TestAJoinCommandRefusedAtItsTestRunsAgainOnceTheCapIsRaised},
 	{"TestTheTypedYesIsRecordedWithThePersonTheMacTheTimeAndTheTerms", TestTheTypedYesIsRecordedWithThePersonTheMacTheTimeAndTheTerms},
 	{"TestAFormHeldOpenAcrossACutChangesNothing", TestAFormHeldOpenAcrossACutChangesNothing},
