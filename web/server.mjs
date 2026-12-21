@@ -277,6 +277,7 @@ try {
   // it and not yet given. Once a stop has begun, a connection that has none
   // left closes.
   const carrying = new Map();
+  const live = new Set();
   let stopping = false;
   const settle = (connection) => {
     if (stopping && carrying.get(connection) === 0) connection.destroySoon();
@@ -290,6 +291,14 @@ try {
       carrying.set(connection, carrying.get(connection) - 1);
       settle(connection);
     });
+    // Even a small comment must reach the browser as soon as labd flushes it.
+    if (req.url?.split("?", 1)[0] === `${built.config.basePath}/live`) {
+      if (stopping) return res.destroy();
+      delete req.headers["accept-encoding"];
+      live.add(res);
+      res.once("close", () => live.delete(res));
+      res.setTimeout(45_000, () => res.destroy());
+    }
     handle(req, res);
   });
   server.on("connection", (connection) => {
@@ -319,6 +328,7 @@ try {
       if (socket && stillAt(where, socket)) unlink(where);
       stopping = true;
       NetServer.prototype.close.call(server, () => process.exit(0));
+      for (const res of live) res.destroy();
       for (const connection of carrying.keys()) settle(connection);
       setTimeout(() => fail("stopped with connections still open"), 5000);
     });

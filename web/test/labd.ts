@@ -21,6 +21,8 @@ export type Labd = {
   // The web's key: PKCS #8 PEM, in a file for the web's user alone.
   keyFile: string;
   said: () => string;
+  queueBuild: () => Promise<string>;
+  crash: () => void;
   stop: () => Promise<void>;
 };
 
@@ -106,6 +108,19 @@ export async function startLabd(): Promise<Labd> {
     }
     await after(100);
   }
-  execFileSync(bin, ["break-glass", `--data=${data}`, `--account-id=${admin.account}`, admin.handle], { stdio: "pipe" });
-  return { socket, keyFile, said: () => said, stop };
+  const token = execFileSync(bin, ["break-glass", `--data=${data}`, `--account-id=${admin.account}`, admin.handle], { stdio: "pipe" }).toString().trim();
+  // A queued package with no Builder: labd publishes a build, nothing runs.
+  async function queueBuild() {
+    const post = async (path: string, body: string) => {
+      const res = await fetch(`http://127.0.0.1:${port}/api/${path}`, {
+        method: "POST", headers: { Authorization: `Bearer ${token}` }, body,
+      });
+      if (!res.ok) throw new Error(`${path} refused: ${res.status}`);
+      return res.json();
+    };
+    const { sha256 } = await post("artifacts", "a test recipe");
+    const { id } = await post("builds", JSON.stringify({ recipe: sha256, force: true }));
+    return id;
+  }
+  return { socket, keyFile, said: () => said, stop, queueBuild, crash: () => { child.kill("SIGKILL"); } };
 }
