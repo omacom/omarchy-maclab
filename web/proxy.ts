@@ -46,7 +46,7 @@ export async function proxy(request: NextRequest) {
   const docs = onDocsAddress(request.headers.get("host")) ? docsPath(request.nextUrl.pathname) : undefined;
   // A page known to be not found is answered by the not-found page from the
   // start (lib/not-found.ts).
-  const { pathname, searchParams } = request.nextUrl;
+  const { searchParams } = request.nextUrl;
   const missing = pathname === builtAhead ? (docs ? "docs" : "lab") : await notFoundAhead(docs ?? pathname, searchParams);
   if (missing) headers.set(notFoundOf, missing);
   const response = missing
