@@ -36,7 +36,7 @@ export async function fits(page: Page, path: string) {
         if (width > 0 && height > 0) problems.push(name + " overlaps " + other.name);
       }
       targets.push({ name, rect });
-      const min = node.matches('button,summary,a[href^="/jobs/"]') ? 44 : 24;
+      const min = node.matches('button,summary,a[href^="/jobs/"],a[href^="/fleet?"]') ? 44 : 24;
       if (Math.round(rect.height) < min || Math.round(rect.width) < min)
         problems.push(`${Math.round(rect.width)}×${Math.round(rect.height)} ` + name);
     }

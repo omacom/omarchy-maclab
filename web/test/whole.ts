@@ -106,7 +106,7 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     await button("Accept").waitFor({ state: "hidden" });
     const card = page.getByRole("region", { name: "What you do to vol-air" });
     const act = (name: string) => card.getByRole("button", { name, exact: true });
-    for (const [start, end, field] of [["Pause", "Resume", "site_pause"], ["Limit to Qualification", "Remove limit"]]) {
+    for (const [start, end, field] of [["Pause", "Resume", "site_pause"], ["Limit to Qualification", "Remove limit", "limited"]]) {
       const mark = `SELECT json_extract(data,'$.${field}') IS NOT NULL FROM devices WHERE name='vol-air'`;
       await twice(act(start));
       await recorded(start, mark);

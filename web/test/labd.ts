@@ -8,10 +8,11 @@ import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as httpServer, request } from "node:http";
 import { createServer } from "node:net";
-import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { setTimeout as after } from "node:timers/promises";
 
+// Pages' tests bundle this file for jsdom, which refuses a static import.
+const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
 const repo = join(import.meta.dirname, "..", "..");
 
 export const admin = { account: 1, handle: "ada" };
