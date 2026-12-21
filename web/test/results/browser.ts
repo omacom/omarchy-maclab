@@ -1,3 +1,4 @@
+import { fits, phone } from "../phone";
 import axe from "axe-core";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -66,7 +67,6 @@ export async function resultsInBrowser(
   labd: Labd, at: (path: string) => string, newBrowser: () => Promise<Page>,
   signIn: (page: Page, who: { handle: string }) => Promise<void>,
 ) {
-  seed(labd);
   const guest = await newBrowser();
   for (const who of [undefined, ...resultReaders, admin]) {
     const page = who ? await newBrowser() : guest;
@@ -74,6 +74,7 @@ export async function resultsInBrowser(
       await signIn(page, who);
       await page.locator("header").getByRole("button", { name: resultAccount(who) }).waitFor();
     }
+    if (who === admin) await page.setViewportSize(phone);
     const manages = who === maintainer || who === admin;
     const visit = async (path: string, status = 200) => {
       const response = await page.goto(at(path));
@@ -88,6 +89,7 @@ export async function resultsInBrowser(
           return result.violations.map((v) => [v.id, v.nodes[0].target]);
         });
         expect.soft(issues, path).toEqual([]);
+        if (who === admin) await fits(page, path);
       }
     };
     for (const part of ["", "?view=table", "/models", "/models/j416c", "/features", "/features/gpu", "/gaps", "/aurora", "/data", "/reports"]) {

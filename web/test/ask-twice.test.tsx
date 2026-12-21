@@ -103,3 +103,22 @@ test("the field's value goes with both presses", async () => {
     [true, "spam"],
   ]);
 });
+
+test("an account confirmation takes focus and Escape returns to the original action", async () => {
+  const { Act } = await import("@/components/act");
+  const run = vi.fn(async () => ({ confirm: "End all access now" }));
+  const page = await render(<Act label="End all access" run={run} />);
+  try {
+    const first = () => byText(page.container, "button", "End all access");
+    first()?.focus();
+    await press(first());
+    const armed = byText(page.container, "button", "End all access now")!;
+    expect(document.activeElement).toBe(armed);
+    const { act } = await import("react");
+    await act(async () => { armed.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(document.activeElement).toBe(first());
+    expect(run).toHaveBeenCalledExactlyOnceWith(false);
+  } finally {
+    page.unmount();
+  }
+});

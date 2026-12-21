@@ -48,7 +48,7 @@ export function ReleasesView({ data, send }: { data: ReleasesData; send: Release
         <CardHeader>
           <CardTitle>Releases ({rows.length})</CardTitle>
         </CardHeader>
-        <div className={cn(t.scroll, "mt-4")}>
+        <div tabIndex={0} className={cn(t.scroll, "mt-4")}>
           {rows.length ? (
             <table className={t.table}>
               <thead>
@@ -178,7 +178,7 @@ function Opened({ name, o, send }: { name: string; o: ReleaseOpen; send: Release
       <Block title="Its Macs" wide>
         <p>{o.Coverage}</p>
         {o.Macs?.length ? (
-          <div className={t.scroll}>
+          <div tabIndex={0} className={t.scroll}>
             <table className={t.table}>
               <thead>
                 <tr>

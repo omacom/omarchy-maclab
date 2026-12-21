@@ -34,7 +34,7 @@ export function CandidatesView({ page }: { page: CandidatesPage }) {
         <CardHeader>
           <CardTitle>Candidate sets</CardTitle>
         </CardHeader>
-        <div className={cn(t.scroll, "mt-4")}>
+        <div tabIndex={0} className={cn(t.scroll, "mt-4")}>
           {sets.length ? (
             <table className={t.table}>
               <thead>
@@ -82,7 +82,7 @@ export function CandidatesView({ page }: { page: CandidatesPage }) {
             shown, not counted for the set).
           </CardDescription>
         </CardHeader>
-        <div className={cn(t.scroll, "mt-4")}>
+        <div tabIndex={0} className={cn(t.scroll, "mt-4")}>
           {builds.length ? (
             <table className={t.table}>
               <thead>
@@ -160,7 +160,7 @@ function Findings({ list }: { list: FindingView[] }) {
 function Matrix({ m }: { m: MatrixView }) {
   const features = m.Features ?? [];
   return (
-    <div className={t.scroll}>
+    <div tabIndex={0} className={t.scroll}>
       <table className="border-collapse text-ui">
         <thead>
           <tr>
@@ -260,7 +260,7 @@ function BuildSummary({ b }: { b: BuildView | null }) {
 function Runs({ runs }: { runs: RunView[] }) {
   if (!runs.length) return <p className="text-muted-foreground">No run yet.</p>;
   return (
-    <div className={t.scroll}>
+    <div tabIndex={0} className={t.scroll}>
       <table className={t.table}>
         <thead>
           <tr>

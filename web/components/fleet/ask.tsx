@@ -160,7 +160,12 @@ export function Ask({ label, name, sentence, askLab, go, askWhy, risky, primary,
           role="group"
           aria-label={`Confirm: ${name ?? String(label)}`}
           className="grid gap-3 rounded-md border border-rule-essential p-3"
-          onKeyDown={(e) => e.key === "Escape" && keep()}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              keep();
+            }
+          }}
         >
           <p className="text-ink-body">{askLab ? confirmation : sentence}</p>
           {askWhy ? (

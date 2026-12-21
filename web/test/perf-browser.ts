@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { fits, phone } from "./phone";
 import axe from "axe-core";
 import type { Page } from "playwright-core";
 import { expect } from "vitest";
@@ -52,6 +53,7 @@ export function seedPerformance(data: string, ready: boolean) {
 }
 
 export async function checkPerformance(page: Page, at: (path: string) => string, role: string) {
+  if (role === "Admin") await page.setViewportSize(phone);
   const team = ["M team member","Maintainer","Admin"].includes(role);
   const builds = ["Maintainer","Admin"].includes(role);
   const routes = [
@@ -86,6 +88,7 @@ export async function checkPerformance(page: Page, at: (path: string) => string,
     await page.evaluate(axe.source);
     const issues = await main.evaluate(async (element) => (await (window as typeof window & { axe: typeof axe }).axe.run(element)).violations.map(v => [v.id,v.nodes[0].target]));
     expect(issues, where).toEqual([]);
+    if (role === "Admin") await fits(page, where);
   }
   for (const path of ["/performance/missing/1c-1g", "/candidates/missing", ...(builds ? ["/builds/missing","/builds/sets/missing"] : [])]) {
     expect((await page.goto(at(path)))?.status(),path).toBe(404);

@@ -190,3 +190,70 @@ test("Accept sends the displayed sha256 and asks for fresh terms on refusal", as
     page.unmount();
   }
 });
+
+test("search reaches offered controls without submitting a form or exposing a refusal", async () => {
+  const submit = vi.fn();
+  const page = await render(
+    <Shell data={{ sections: [] }} signIn={false}>
+      <main>
+        <button disabled>Promote</button>
+        <button aria-disabled="true">Cancel</button>
+        <div hidden><button>Block</button></div>
+        <form onSubmit={submit}><button aria-label="Record qualified for this Release">Record qualified</button></form>
+      </main>
+    </Shell>,
+  );
+  try {
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }));
+    });
+    const choices = page.container.querySelectorAll("dialog [data-command]");
+    expect([...choices].map(c => c.textContent)).toEqual(["Record qualified for this Release"]);
+    await press(choices[0]);
+    expect(document.activeElement).toBe(page.container.querySelector("main form button"));
+    expect(submit).not.toHaveBeenCalled();
+  } finally {
+    page.unmount();
+  }
+});
+
+test("a table has its own tab stop and row shortcuts leave the editor's keys alone", async () => {
+  const { KeyRows } = await import("@/components/key-rows");
+  const { Table } = await import("@/components/ui/table");
+  const page = await render(
+    <KeyRows>
+      <Table>
+        <tbody>
+          <tr><td><input aria-label="Hours" /></td></tr>
+          <tr><td><button>Open job</button></td></tr>
+        </tbody>
+      </Table>
+    </KeyRows>,
+  );
+  try {
+    const field = page.container.querySelector("input")!;
+    field.focus();
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    expect(document.activeElement).toBe(field);
+    expect(page.container.querySelector("table")?.parentElement?.tabIndex).toBe(0);
+  } finally {
+    page.unmount();
+  }
+});
+
+test("a page refresh removes a withdrawn action from open search", async () => {
+  const view = (disabled: boolean) => (
+    <Shell data={{ sections: [] }} signIn={false}>
+      <main><button disabled={disabled}>Promote</button></main>
+    </Shell>
+  );
+  const page = await render(view(false));
+  try {
+    await press(page.container.querySelector('button[aria-label="Search ⌘ K"]'));
+    expect(page.container.querySelector("dialog [data-command]")?.textContent).toBe("Promote");
+    await page.rerender(view(true));
+    expect(page.container.querySelector("dialog [data-command]")).toBeNull();
+  } finally {
+    page.unmount();
+  }
+});

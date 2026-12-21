@@ -152,7 +152,7 @@ export function JobView({
           </span>
         </div>
         <Stepper job={job} />
-        <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
+        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2">
           <Fact term="Mac">
             <Mac name={spec.device} />
           </Fact>

@@ -141,7 +141,7 @@ export function PeopleView({ view, kind, send }: { view: View; kind?: string; se
                 ),
               )}
             </nav>
-            <div className={cn(t.scroll, "mt-4")}>
+            <div tabIndex={0} className={cn(t.scroll, "mt-4")}>
               {rows.length ? (
                 <table className={t.table}>
                   <thead>

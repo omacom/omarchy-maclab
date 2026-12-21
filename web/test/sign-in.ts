@@ -23,7 +23,9 @@ import type { Viewer } from "../lib/labd/viewer";
 import { docsHost } from "../lib/docs/address";
 import { prepareResults, resultAccount, resultReaders, resultsInBrowser, seed as seedResults } from "./results/browser";
 import { checkPerformance, maintainer, noRole, seedPerformance, team, volunteer } from "./perf-browser";
-import { people, seed } from "./fleet-seed";
+import { seed } from "./fleet-seed";
+import { fits, phone } from "./phone";
+import { checkShell, lendingDecisions, personalPages, personalWrites } from "./whole";
 import { idleStreams } from "./live";
 import { admin, ask, type Labd, startLabd } from "./labd";
 
@@ -49,19 +51,8 @@ test("each person signing in has a distinct account and handle", () => {
 function seedPages(data: string, ready: boolean) {
   prepareResults(data, ready);
   seedPerformance(data, ready);
+  seed(data, ready, volunteer.account);
 }
-
-test("Results and Performance share a lab before anyone signs in", async () => {
-  const labd = await startLabd(seedPages);
-  try {
-    seedResults(labd);
-    for (const path of ["/api/results/reports", "/api/performance?set=bench-1"]) {
-      expect((await ask(labd.socket, path)).status, path).toBe(200);
-    }
-  } finally {
-    await labd.stop();
-  }
-}, 2 * minute);
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -76,12 +67,10 @@ function freePort(): Promise<number> {
 
 // The stand-in for GitHub, with the OAuth app's two files written into dir,
 // where the web reads its secrets.
-async function startGitHub(dir: string, fleet = false): Promise<{ url: string; stop: () => void }> {
+async function startGitHub(dir: string): Promise<{ url: string; stop: () => void }> {
   const bin = join(dir, "fake-github");
   execFileSync("go", ["build", "-o", bin, "./tools/fake-github"], { cwd: repo, stdio: "pipe" });
-  const users = fleet
-    ? people.map((name, i) => name + ":" + i).slice(1)
-    : readers.map((u) => `${u.handle}:${u.account}`).concat(`${hedy.handle}:${hedy.account}:private`);
+  const users = readers.map((u) => `${u.handle}:${u.account}`).concat(`${hedy.handle}:${hedy.account}:private`);
   const child: ChildProcess = spawn(bin, ["--listen", "127.0.0.1:0", "--files", dir, ...users.flatMap((u) => ["--user", u])], {
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -217,13 +206,22 @@ async function chrome(): Promise<Browser | undefined> {
   }
 }
 
+// The preview and root use separate sessions in one browser process.
+let shared: Promise<Browser | undefined> | undefined;
+afterAll(async () => { await (await shared)?.close(); });
+
+const people = ["", admin.handle, maintainer.handle, team.handle, volunteer.handle, noRole.handle];
+const routes = ["/fleet", "/macs/vol-air", "/jobs", "/jobs/j-test", "/macs/m1-pro", "/jobs/missing"];
+const hidden = (account: number, path: string) =>
+  account === 5 || path === "/jobs/missing" || (account === 4 && (path === "/jobs" || path === "/macs/m1-pro"));
+
 export function signingIn(
   base: string,
   serve: (port: number, env: Record<string, string>) => Served,
-  mode: "browser" | "wire" | "fleet" = "browser",
+  mode: "browser" | "wire" = "browser",
 ) {
   const wire = mode === "wire";
-  describe(mode === "fleet" ? "Fleet in a browser" : wire ? "live through the web" : `signing in with GitHub, in a browser, at ${base || "the root"}`, { timeout: 3 * minute }, () => {
+  describe(wire ? "live through the web" : `signing in with GitHub, in a browser, at ${base || "the root"}`, { timeout: 3 * minute }, () => {
     let dir: string;
     let labd: Labd;
     let github: { url: string; stop: () => void };
@@ -242,14 +240,15 @@ export function signingIn(
 
     let restart: () => Served;
     beforeAll(async () => {
-      if (!wire && mode !== "fleet") {
-        browser = await chrome();
+      if (!wire) {
+        browser = await (shared ??= chrome());
         if (!browser && !process.env.CI) return;
         if (!browser) throw new Error("no Chrome to drive: CI runs these in one");
       }
       dir = mkdtempSync("/tmp/lab-sign-in-");
-      labd = await startLabd(mode === "fleet" ? seed : base ? undefined : seedPages);
-      github = await startGitHub(dir, mode === "fleet");
+      labd = base ? await startLabd() : await startLabd(seedPages, "m1-pro");
+      if (!base) seedResults(labd);
+      github = await startGitHub(dir);
       secret = randomBytes(32).toString("base64");
       writeFileSync(join(dir, "auth-secret"), `${secret}\n`);
       chmodSync(join(dir, "auth-secret"), 0o600);
@@ -291,7 +290,6 @@ export function signingIn(
     });
 
     afterAll(async () => {
-      await browser?.close();
       gate?.release();
       await web?.stop();
       await gate?.close();
@@ -363,11 +361,11 @@ export function signingIn(
       return answer.status === 200 && JSON.parse(answer.body).signed_in === true;
     }
 
-    if (!base && mode !== "fleet") test("Results as every viewer, including report actions and Publish", async (t) => {
+    if (!base && !wire) test("Results as every viewer, including report actions and Publish", async (t) => {
       if (!browser) t.skip();
       await resultsInBrowser(labd, at, newBrowser, signIn);
     });
-    if (!base && mode !== "fleet") {
+    if (!base && !wire) {
       for (const [role, person] of [
         ["Signed out", null], ["Signed in, no role", noRole], ["External volunteer", volunteer],
         ["M team member", team], ["Maintainer", maintainer], ["Admin", admin],
@@ -384,7 +382,51 @@ export function signingIn(
       }
     }
 
-    if (wire || mode === "fleet") {
+    if (!base && !wire) {
+      for (const account of [0, 5, 4, 3, 2, 1])
+        test("Fleet in a browser as viewer " + account, async (t) => {
+          if (!browser) t.skip();
+          const page = await newBrowser();
+          await page.setViewportSize(phone);
+          await page.addInitScript({ path: join(repo, "web/node_modules/axe-core/axe.min.js") });
+          if (account) {
+            await signIn(page, { handle: people[account] });
+            expect(await accountButton(page).getAttribute("aria-label")).toContain("Account for @" + people[account] + " ·");
+          }
+          await checkShell(page, at, account);
+          for (const path of routes) {
+            const res = await page.goto(at(path));
+            if (!account) {
+              await page.waitForURL(/sign-in/);
+              continue;
+            }
+            const missing = hidden(account, path);
+            expect(res?.status(), path).toBe(missing ? 404 : 200);
+            if (missing) continue;
+            await page
+              .getByRole("main")
+              .getByText(path === "/macs/m1-pro" ? "m1-pro" : "vol-air", { exact: false })
+              .filter({ visible: true })
+              .first()
+              .waitFor({ timeout: 5000 });
+            const problems = await page.evaluate(async () =>
+              (await (window as unknown as { axe: typeof import("axe-core") }).axe.run(document)).violations.map((v) => v.id),
+            );
+            expect(problems, path).toEqual([]);
+            await fits(page, path);
+          }
+          await personalWrites(page, at, account, labd);
+          if (account === 1) await lendingDecisions(page, at, async () => {
+            const applicant = await newBrowser();
+            await signIn(applicant, noRole);
+            await accountButton(applicant).waitFor();
+            return applicant;
+          });
+          await page.close();
+        });
+    }
+
+    if (wire) {
       // Follow the same sign-in over loopback without a browser's limit
       // on simultaneous connections to one origin.
       async function cookieFor(handle: string) {
@@ -409,12 +451,23 @@ export function signingIn(
         return cookies(signedIn);
       }
 
-      if (mode === "fleet") {
-        const routes = ["/fleet", "/macs/vol-air", "/jobs", "/jobs/j-test", "/macs/m1-pro", "/jobs/missing"];
-        const hidden = (account: number, path: string) =>
-          account === 5 || path === "/jobs/missing" || (account === 4 && (path === "/jobs" || path === "/macs/m1-pro"));
+      if (!base) {
+        test("Results and Performance share a lab before anyone signs in", async () => {
+          for (const path of ["/api/results/reports", "/api/performance?set=bench-1"]) {
+            expect((await ask(labd.socket, path)).status, path).toBe(200);
+          }
+        });
+
         test.each([0, 5, 4, 3, 2, 1])("Fleet HTTP status as viewer %i", async (account) => {
           const cookie = account ? await cookieFor(people[account]) : "";
+          for (const [path, status] of personalPages(account)) {
+            const res = await fetch((await web.listening) + path, { headers: { cookie }, redirect: "manual" });
+            expect(res.status, path).toBe(status);
+            if (status === 307) expect(res.headers.get("location")).toContain("/sign-in");
+            const html = await res.text();
+            if (status === 200) expect(html.includes("labd is not answering"), path).toBe(false);
+            if (path === "/me" && account) expect(html.includes("@" + people[account])).toBe(true);
+          }
           for (const path of routes) {
             const res = await fetch((await web.listening) + path, { headers: { cookie }, redirect: "manual" });
             const html = await res.text();
@@ -426,6 +479,17 @@ export function signingIn(
             if (account === 4 && path === "/fleet") expect(html).toContain('href="/lend"');
             if (!hidden(account, path)) expect(html, path).toContain(path === "/macs/m1-pro" ? "m1-pro" : "vol-air");
           }
+        });
+
+        test("only a confirmed Hard reset reaches the simulated port", async () => {
+          const route = "POST /api/macs/{name}/hard-reset";
+          const reset = (confirm: string) => callLabd(adminViewer, route, { params: { name: "m1-pro" }, body: { confirm } });
+          const first = await reset("");
+          if (!first.ok || !("confirm" in first.data)) throw Error("no confirmation");
+          expect(first.data.confirm).toContain("m1-pro");
+          expect(labd.resets()).toBe(0);
+          expect((await reset(first.data.confirm)).ok).toBe(true);
+          expect(labd.resets()).toBe(1);
         });
 
         test("the Boot links on a Fleet Mac and Jobs open the connected form", async () => {
@@ -442,44 +506,6 @@ export function signingIn(
           }
         });
 
-        describe("Fleet accessibility", () => {
-          beforeAll(async () => {
-            browser = await chrome();
-            if (!browser && process.env.CI) throw new Error("no Chrome to drive: CI runs these in one");
-          });
-          for (const account of [0, 5, 4, 3, 2, 1])
-            test("Fleet in a browser as viewer " + account, async (t) => {
-              if (!browser) t.skip();
-              const page = await newBrowser();
-              await page.addInitScript({ path: join(repo, "web/node_modules/axe-core/axe.min.js") });
-              if (account) {
-                await signIn(page, { handle: people[account] });
-                expect(await accountButton(page).getAttribute("aria-label")).toContain("Account for @" + people[account] + " ·");
-              }
-              for (const path of routes) {
-                const res = await page.goto(at(path));
-                if (!account) {
-                  await page.waitForURL(/sign-in/);
-                  continue;
-                }
-                const missing = hidden(account, path);
-                expect(res?.status(), path).toBe(missing ? 404 : 200);
-                if (missing) continue;
-                await page
-                  .getByRole("main")
-                  .getByText(path === "/macs/m1-pro" ? "m1-pro" : "vol-air", { exact: false })
-                  .filter({ visible: true })
-                  .first()
-                  .waitFor({ timeout: 5000 });
-                const problems = await page.evaluate(async () =>
-                  (await (window as unknown as { axe: typeof import("axe-core") }).axe.run(document)).violations.map((v) => v.id),
-                );
-                expect(problems, path).toEqual([]);
-              }
-              await page.close();
-            });
-        });
-        return;
       }
 
       if (base) {
@@ -603,7 +629,6 @@ export function signingIn(
 
       test("Results names each signed-in viewer on the account button", async () => {
         const { JSDOM } = await import("jsdom");
-        seedResults(labd);
         for (const person of [...resultReaders, admin]) {
           const cookie = await cookieFor(person.handle);
           const page = await fetch(await web.listening + "/results", { headers: { cookie }, redirect: "manual" });
@@ -778,10 +803,41 @@ export function signingIn(
       return;
     }
 
+    if (!base) for (const person of [volunteer, team, maintainer]) test("Status follows a device and reconnects for " + person.handle, async (t) => {
+      if (!browser) t.skip();
+      const page = await newBrowser();
+      await page.clock.install();
+      await signIn(page, person);
+      const main = page.locator("main");
+      await expect.poll(() => main.getAttribute("data-live")).toBe("connected");
+      const owner = await signInToLabd(volunteer.account, volunteer.handle, async () => ({
+        signedIn: true as const, account: volunteer.account, session: "owner-of-vol-air", sessionBegan: new Date(),
+      }));
+      if (!owner.ok) throw Error("Volunteer refused");
+      const params = { name: "vol-air" };
+      const before = gate.statuses();
+      try {
+        const paused = await callLabd(owner.session, "POST /api/my-macs/{name}/pause", { params, body: { confirm: true } });
+        expect(paused.ok).toBe(true);
+        await expect.poll(gate.statuses).toBeGreaterThan(before);
+        gate.drop();
+        await expect.poll(() => main.getAttribute("data-live")).toBe("reconnecting");
+      } finally {
+        expect((await callLabd(owner.session, "POST /api/my-macs/{name}/resume", { params })).ok).toBe(true);
+      }
+      const dropped = gate.statuses();
+      await expect.poll(() => main.getAttribute("data-live"), { timeout: 15_000 }).toBe("connected");
+      await expect.poll(gate.statuses).toBeGreaterThan(dropped);
+      const connected = gate.statuses();
+      await page.clock.fastForward(60_000);
+      await expect.poll(gate.statuses).toBeGreaterThan(connected);
+    });
+
     test("Status follows builds and catches up on reconnect without a navigation", async (t) => {
       if (!browser) t.skip();
       const page = await newBrowser();
       try {
+        await page.clock.install();
         await signIn(page, admin);
         const main = page.locator("main");
         await expect.poll(() => main.getAttribute("data-live")).toBe("connected");
@@ -808,6 +864,8 @@ export function signingIn(
         expect(await page.evaluate(() => (window as { sameDocument?: boolean }).sameDocument)).toBe(true);
         expect(new URL(page.url()).search).toBe("?from=header");
         expect(gate.streams()).toBe(1);
+        await page.clock.fastForward(60_000);
+        await expect.poll(gate.statuses).toBe(before + 4);
       } finally {
         await page.close();
       }

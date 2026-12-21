@@ -4,9 +4,9 @@
 // Web passes the key it is given signs.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { request } from "node:http";
+import { createServer as httpServer, request } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as after } from "node:timers/promises";
@@ -21,6 +21,7 @@ export type Labd = {
   // The web's key: PKCS #8 PEM, in a file for the web's user alone.
   keyFile: string;
   said: () => string;
+  resets: () => number;
   queueBuild: () => Promise<string>;
   crash: () => void;
   stop: () => Promise<void>;
@@ -56,7 +57,7 @@ export function ask(
   });
 }
 
-export async function startLabd(seed?: (data: string, ready: boolean) => void): Promise<Labd> {
+export async function startLabd(seed?: (data: string, ready: boolean) => void, cable?: string): Promise<Labd> {
   // A short path: a socket's path holds about a hundred bytes.
   const dir = mkdtempSync("/tmp/lab-labd-");
   const bin = join(dir, "labd");
@@ -83,6 +84,32 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void): 
     execFileSync(bin, ["break-glass", `--data=${data}`, `--account-id=${admin.account}`, admin.handle], { stdio: "pipe" });
     seed(data, false);
   }
+  // One simulated port. A reset only increments a counter.
+  const controller: string[] = [];
+  let resets = 0;
+  const ports = httpServer((req, res) => {
+    const status = req.url?.match(/^\/v1\/ports\/([012])\/status(?:\?|$)/);
+    if (req.method === "GET" && status) {
+      const rid = Number(status[1]);
+      res.end(JSON.stringify(rid === 1
+        ? { rid, name: cable, connected: true, product_id: 29448, plug_count: 1 }
+        : { rid, connected: false }));
+    } else if (req.method === "POST" && req.url === "/v1/ports/1/reset") {
+      resets++;
+      res.end("{}");
+    } else res.writeHead(404).end();
+  });
+  if (cable) {
+    const file = join(dir, "oobd.token");
+    writeFileSync(file, randomBytes(32).toString("hex"), { mode: 0o600 });
+    await new Promise<void>((resolve, reject) => {
+      ports.once("error", reject);
+      ports.listen(0, "127.0.0.1", resolve);
+    });
+    const address = ports.address();
+    if (!address || typeof address === "string") throw Error("No controller port");
+    controller.push(`--oobd=http://127.0.0.1:${address.port}`, `--oobd-token-file=${file}`);
+  }
   let said = "";
   const child: ChildProcess = spawn(
     bin,
@@ -94,6 +121,7 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void): 
       `--data=${data}`,
       `--sign-in=${join(dir, "sign-in")}`,
       "--agent-rollout=false",
+      ...controller,
     ],
     { stdio: ["ignore", "pipe", "pipe"] },
   );
@@ -104,6 +132,7 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void): 
   const stop = async () => {
     child.kill("SIGTERM");
     await ended;
+    if (ports.listening) await new Promise(resolve => ports.close(resolve));
     rmSync(dir, { recursive: true, force: true });
   };
   for (let i = 0; ; i++) {
@@ -131,5 +160,5 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void): 
   if (seed) {
     try { seed(data, true); } catch (e) { await stop(); throw e; }
   }
-  return { socket, keyFile, said: () => said, stop, queueBuild, crash: () => { child.kill("SIGKILL"); } };
+  return { socket, keyFile, resets: () => resets, said: () => said, stop, queueBuild, crash: () => { child.kill("SIGKILL"); } };
 }

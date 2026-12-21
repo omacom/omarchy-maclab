@@ -433,3 +433,47 @@
     stroke-width: var(--icon-stroke);
   }
 }
+
+/* Let a wide table or log scroll in its own panel. Leave space for
+   the focus ring when the browser scrolls a control into view. */
+:where(main, main .grid, main .flex) > * {
+  min-inline-size: 0;
+}
+
+:where(main, header, footer, aside) :focus-visible {
+  scroll-margin: 6px;
+}
+
+:where(main, header, footer, aside) :is(a[href], button, summary, input, select, textarea) {
+  min-block-size: 24px;
+  min-inline-size: 24px;
+}
+
+@layer base {
+  :where(main, header, footer, aside) a[href] {
+    display: inline-block;
+  }
+}
+
+@media (width < 40rem) {
+  main {
+    overflow-wrap: anywhere;
+  }
+
+  :is(main, header, aside) :is(button, summary, select, input:not([type="checkbox"], [type="radio"])) {
+    min-block-size: 44px;
+    max-inline-size: 100%;
+  }
+
+  :is(main, header, aside) :is(button, summary) {
+    min-inline-size: 44px;
+    block-size: auto;
+    white-space: normal;
+  }
+
+  main a[href^="/jobs/"], main a[href^="/fleet?"], header a[href^="/sign-in"] {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    align-content: center;
+  }
+}

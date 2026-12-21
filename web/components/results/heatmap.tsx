@@ -74,7 +74,7 @@ export function Heatmap({ matrix, look }: { matrix: MatrixView; look: MatrixLook
   const heat = look === "heatmap";
   return (
     <div className="grid gap-3">
-      <div className="overflow-x-auto">
+      <div tabIndex={0} className="overflow-x-auto sm:scroll-ps-56">
         <table
           ref={table}
           onKeyDown={onKey}
@@ -84,7 +84,7 @@ export function Heatmap({ matrix, look }: { matrix: MatrixView; look: MatrixLook
         >
           <thead>
             <tr>
-              <th scope="col" className="sticky left-0 z-10 min-w-56 bg-(--panel-bg) pr-3 align-bottom text-caption font-normal text-ink-secondary">
+              <th scope="col" className="sm:sticky left-0 z-10 min-w-56 bg-(--panel-bg) pr-3 align-bottom text-caption font-normal text-ink-secondary">
                 {matrix.Grouped ? "Mac · stack · latest results" : "Mac · stack / version · build"}
               </th>
               {features.map((f) => (
@@ -205,7 +205,7 @@ function Row({
   const { row, r } = shown;
   return (
     <tr data-board={row.Board} data-stack={row.Stack} data-build={shown.build || undefined}>
-      <th scope="row" className={cn("sticky left-0 z-10 bg-(--panel-bg) py-1 pr-3 text-left font-normal", shown.build && "pl-4")}>
+      <th scope="row" className={cn("sm:sticky left-0 z-10 bg-(--panel-bg) py-1 pr-3 text-left font-normal", shown.build && "pl-4")}>
         <span className="grid">
           <Link href={webHref(row.Href)} className="text-link underline underline-offset-2 hover:text-link-hover">
             {row.Name}
