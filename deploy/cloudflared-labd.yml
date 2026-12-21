@@ -1,6 +1,7 @@
-# The tunnel's routes before the web had any: every name goes to labd.
-# Nothing reads this file. To close the preview and the Docs address, make
-# it cloudflared.yml again in a release.
+# The tunnel's routes before the web had any: the Lab address and the Alias go
+# to labd, and any other name gets 404 from cloudflared itself. cloudflared
+# reads cloudflared.yml, so a release that puts these rules there closes the
+# preview and the Docs address.
 
 # The transport to Cloudflare, written out so that it is never cloudflared's
 # own choice. The Front door's test 15 moves 1 GB each way under QUIC and
