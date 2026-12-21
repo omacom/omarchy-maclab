@@ -27,17 +27,20 @@
     {
       "Name": "gui-smoke",
       "About": "Hyprland answers, a monitor is up, screenshot",
-      "Checked": false
+      "Checked": false,
+      "GUI": true
     },
     {
       "Name": "gui-terminal",
       "About": "open a terminal, type into it, screenshot",
-      "Checked": false
+      "Checked": false,
+      "GUI": true
     },
     {
       "Name": "suspend-devices",
       "About": "suspend and resume the devices, network back",
-      "Checked": false
+      "Checked": false,
+      "GUI": false
     }
   ],
   "BuildsClosed": "M team builds are not open yet: only a Maintainer builds on the lab's Builder for now",

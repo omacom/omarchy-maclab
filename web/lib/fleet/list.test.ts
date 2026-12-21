@@ -26,6 +26,12 @@ describe("narrow", () => {
     expect(narrow(macs, id, readView({ state: "idle" })).map((m) => m.name)).toEqual(["b"]);
     expect(narrow(macs, id, readView({ show: "leased" })).map((m) => m.name)).toEqual(["c"]);
   });
+  test("Mine is the Macs I lend, not those I lease", () => {
+    const fleet = macs.map((row) => ({ ...row, lent: row.name === "d" }));
+    const view = readView({ show: "mine" });
+    expect(query(view)).toBe("?show=mine");
+    expect(narrow(fleet, id, view).map((m) => m.name)).toEqual(["d"]);
+  });
   test("sorts by state in labd's order, a Mac waiting for a person first", () => {
     expect(narrow(macs, id, readView({ sort: "state" })).map((m) => m.name)).toEqual(["a", "b", "c", "d"]);
     expect(narrow(macs, id, readView({ sort: "-state" })).map((m) => m.name)).toEqual(["d", "c", "b", "a"]);

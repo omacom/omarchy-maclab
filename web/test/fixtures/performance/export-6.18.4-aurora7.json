@@ -35,7 +35,8 @@
               "measured": 3,
               "rows": 3
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 0.6
           },
           {
             "name": "GPU",
@@ -44,7 +45,8 @@
               "measured": 3,
               "rows": 3
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 4.8
           },
           {
             "name": "Storage",
@@ -53,7 +55,8 @@
               "measured": 4,
               "rows": 4
             },
-            "excluded": []
+            "excluded": [],
+            "trend": -2.5
           },
           {
             "name": "Memory",
@@ -62,7 +65,8 @@
               "measured": 2,
               "rows": 2
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 3.1
           },
           {
             "name": "Web",
@@ -71,7 +75,8 @@
               "measured": 2,
               "rows": 2
             },
-            "excluded": []
+            "excluded": [],
+            "trend": -0.9
           },
           {
             "name": "Video",
@@ -80,7 +85,8 @@
               "measured": 2,
               "rows": 2
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 4.1
           },
           {
             "name": "AI",
@@ -94,7 +100,8 @@
                 "metric": "neural-engine-mobilenet-v1",
                 "reason": "no_driver"
               }
-            ]
+            ],
+            "trend": 2.0
           },
           {
             "name": "Power",
@@ -103,7 +110,8 @@
               "measured": 3,
               "rows": 3
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 2.1
           }
         ],
         "metrics": [
@@ -116,7 +124,8 @@
             "omarchy": 18581,
             "macos": 17000,
             "ratio": 109.3,
-            "reason": null
+            "reason": null,
+            "base_change": -15.0
           },
           {
             "metric": "coremark-all",
@@ -127,7 +136,8 @@
             "omarchy": 18603.86,
             "macos": 18735,
             "ratio": 99.3,
-            "reason": null
+            "reason": null,
+            "base_change": 4.5
           },
           {
             "metric": "7zip",
@@ -138,7 +148,8 @@
             "omarchy": 66630.03,
             "macos": 64129,
             "ratio": 103.9,
-            "reason": null
+            "reason": null,
+            "base_change": -4.5
           },
           {
             "metric": "motionmark",
@@ -149,7 +160,8 @@
             "omarchy": 247.67,
             "macos": 285,
             "ratio": 86.9,
-            "reason": null
+            "reason": null,
+            "base_change": -11.1
           },
           {
             "metric": "clpeak-global-bandwidth",
@@ -160,7 +172,8 @@
             "omarchy": 135.24,
             "macos": 161,
             "ratio": 84,
-            "reason": null
+            "reason": null,
+            "base_change": 24.3
           },
           {
             "metric": "clpeak-fp32",
@@ -171,7 +184,8 @@
             "omarchy": 3600.51,
             "macos": 4221,
             "ratio": 85.3,
-            "reason": null
+            "reason": null,
+            "base_change": 1.0
           },
           {
             "metric": "fio-seq-read",
@@ -183,7 +197,8 @@
             "omarchy": 5135.55,
             "macos": 5475,
             "ratio": 93.8,
-            "reason": null
+            "reason": null,
+            "base_change": 20.0
           },
           {
             "metric": "fio-seq-write",
@@ -195,7 +210,8 @@
             "omarchy": 4825.43,
             "macos": 4811,
             "ratio": 100.3,
-            "reason": null
+            "reason": null,
+            "base_change": 2.0
           },
           {
             "metric": "fio-rand-read-4k",
@@ -207,7 +223,8 @@
             "omarchy": 57.97,
             "macos": 63.56,
             "ratio": 91.2,
-            "reason": null
+            "reason": null,
+            "base_change": 5.6
           },
           {
             "metric": "fio-rand-write-4k",
@@ -219,7 +236,8 @@
             "omarchy": 61.41,
             "macos": 63.31,
             "ratio": 97,
-            "reason": null
+            "reason": null,
+            "base_change": 3.6
           },
           {
             "metric": "stream-triad",
@@ -230,7 +248,8 @@
             "omarchy": 176.94,
             "macos": 169,
             "ratio": 104.7,
-            "reason": null
+            "reason": null,
+            "base_change": 26.0
           },
           {
             "metric": "stream-copy",
@@ -241,7 +260,8 @@
             "omarchy": 133.8,
             "macos": 133,
             "ratio": 100.6,
-            "reason": null
+            "reason": null,
+            "base_change": 0.2
           },
           {
             "metric": "speedometer",
@@ -252,7 +272,8 @@
             "omarchy": 307.58,
             "macos": 338,
             "ratio": 91,
-            "reason": null
+            "reason": null,
+            "base_change": 21.0
           },
           {
             "metric": "jetstream",
@@ -263,7 +284,8 @@
             "omarchy": 280.14,
             "macos": 313,
             "ratio": 89.5,
-            "reason": null
+            "reason": null,
+            "base_change": -4.1
           },
           {
             "metric": "decode-h264-1080p",
@@ -274,7 +296,8 @@
             "omarchy": 337.2,
             "macos": 449,
             "ratio": 75.1,
-            "reason": null
+            "reason": null,
+            "base_change": 8.4
           },
           {
             "metric": "decode-hevc-4k",
@@ -285,7 +308,8 @@
             "omarchy": 258.33,
             "macos": 385,
             "ratio": 67.1,
-            "reason": null
+            "reason": null,
+            "base_change": 7.5
           },
           {
             "metric": "neural-engine-mobilenet-v1",
@@ -307,7 +331,8 @@
             "omarchy": 21.46,
             "macos": 37.99,
             "ratio": 56.5,
-            "reason": null
+            "reason": null,
+            "base_change": -5.5
           },
           {
             "metric": "llama-gen-gpu",
@@ -318,7 +343,8 @@
             "omarchy": 22.69,
             "macos": 37.57,
             "ratio": 60.4,
-            "reason": null
+            "reason": null,
+            "base_change": -15.7
           },
           {
             "metric": "llama-gen-cpu",
@@ -329,7 +355,8 @@
             "omarchy": 25.34,
             "macos": 37.54,
             "ratio": 67.5,
-            "reason": null
+            "reason": null,
+            "base_change": 23.4
           },
           {
             "metric": "mlx-matmul-fp16",
@@ -340,7 +367,8 @@
             "omarchy": 5.26,
             "macos": 8.14,
             "ratio": 64.6,
-            "reason": null
+            "reason": null,
+            "base_change": 30.2
           },
           {
             "metric": "power-idle",
@@ -351,7 +379,8 @@
             "omarchy": 6.25,
             "macos": 4.45,
             "ratio": 71.2,
-            "reason": null
+            "reason": null,
+            "base_change": 7.6
           },
           {
             "metric": "power-playback-1080p",
@@ -362,7 +391,8 @@
             "omarchy": 1072.89,
             "macos": 839,
             "ratio": 78.2,
-            "reason": null
+            "reason": null,
+            "base_change": -15.6
           },
           {
             "metric": "power-all-core",
@@ -373,9 +403,13 @@
             "omarchy": 1182.18,
             "macos": 902,
             "ratio": 76.3,
-            "reason": null
+            "reason": null,
+            "base_change": -14.5
           }
-        ]
+        ],
+        "trend_from": "6.18.3-aurora4",
+        "overall_way": "better",
+        "overall_trend": 1.7
       }
     },
     {
@@ -402,7 +436,8 @@
               "measured": 3,
               "rows": 3
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 0.1
           },
           {
             "name": "GPU",
@@ -411,7 +446,8 @@
               "measured": 3,
               "rows": 3
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 2.9
           },
           {
             "name": "Storage",
@@ -420,7 +456,8 @@
               "measured": 4,
               "rows": 4
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 7.9
           },
           {
             "name": "Memory",
@@ -429,7 +466,8 @@
               "measured": 2,
               "rows": 2
             },
-            "excluded": []
+            "excluded": [],
+            "trend": -2.7
           },
           {
             "name": "Web",
@@ -438,7 +476,8 @@
               "measured": 2,
               "rows": 2
             },
-            "excluded": []
+            "excluded": [],
+            "trend": -9.0
           },
           {
             "name": "Video",
@@ -447,7 +486,8 @@
               "measured": 2,
               "rows": 2
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 2.5
           },
           {
             "name": "AI",
@@ -474,7 +514,8 @@
               "measured": 3,
               "rows": 3
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 1.1
           }
         ],
         "metrics": [
@@ -487,7 +528,8 @@
             "omarchy": 23173.79,
             "macos": 25806,
             "ratio": 89.8,
-            "reason": null
+            "reason": null,
+            "base_change": 10.5
           },
           {
             "metric": "coremark-all",
@@ -498,7 +540,8 @@
             "omarchy": 21875.44,
             "macos": 22552,
             "ratio": 97,
-            "reason": null
+            "reason": null,
+            "base_change": -9.7
           },
           {
             "metric": "7zip",
@@ -509,7 +552,8 @@
             "omarchy": 65252.1,
             "macos": 65580,
             "ratio": 99.5,
-            "reason": null
+            "reason": null,
+            "base_change": -1.8
           },
           {
             "metric": "motionmark",
@@ -520,7 +564,8 @@
             "omarchy": 245,
             "macos": 337,
             "ratio": 72.7,
-            "reason": null
+            "reason": null,
+            "base_change": -3.2
           },
           {
             "metric": "clpeak-global-bandwidth",
@@ -531,7 +576,8 @@
             "omarchy": 142.51,
             "macos": 189,
             "ratio": 75.4,
-            "reason": null
+            "reason": null,
+            "base_change": -3.0
           },
           {
             "metric": "clpeak-fp32",
@@ -542,7 +588,8 @@
             "omarchy": 3358.78,
             "macos": 4188,
             "ratio": 80.2,
-            "reason": null
+            "reason": null,
+            "base_change": -9.0
           },
           {
             "metric": "fio-seq-read",
@@ -554,7 +601,8 @@
             "omarchy": 6330.92,
             "macos": 6581,
             "ratio": 96.2,
-            "reason": null
+            "reason": null,
+            "base_change": 12.7
           },
           {
             "metric": "fio-seq-write",
@@ -566,7 +614,8 @@
             "omarchy": 6259.6,
             "macos": 6738,
             "ratio": 92.9,
-            "reason": null
+            "reason": null,
+            "base_change": 27.6
           },
           {
             "metric": "fio-rand-read-4k",
@@ -578,7 +627,8 @@
             "omarchy": 68.64,
             "macos": 81.91,
             "ratio": 83.8,
-            "reason": null
+            "reason": null,
+            "base_change": 27.5
           },
           {
             "metric": "fio-rand-write-4k",
@@ -590,7 +640,8 @@
             "omarchy": 71.29,
             "macos": 77.66,
             "ratio": 91.8,
-            "reason": null
+            "reason": null,
+            "base_change": 25.3
           },
           {
             "metric": "stream-triad",
@@ -601,7 +652,8 @@
             "omarchy": 190.08,
             "macos": 192,
             "ratio": 99,
-            "reason": null
+            "reason": null,
+            "base_change": 35.3
           },
           {
             "metric": "stream-copy",
@@ -612,7 +664,8 @@
             "omarchy": 136.87,
             "macos": 155,
             "ratio": 88.3,
-            "reason": null
+            "reason": null,
+            "base_change": -18.1
           },
           {
             "metric": "speedometer",
@@ -623,7 +676,8 @@
             "omarchy": 239.09,
             "macos": 315,
             "ratio": 75.9,
-            "reason": null
+            "reason": null,
+            "base_change": -16.2
           },
           {
             "metric": "jetstream",
@@ -634,7 +688,8 @@
             "omarchy": 234.68,
             "macos": 315,
             "ratio": 74.5,
-            "reason": null
+            "reason": null,
+            "base_change": -16.7
           },
           {
             "metric": "decode-h264-1080p",
@@ -645,7 +700,8 @@
             "omarchy": 339.57,
             "macos": 495,
             "ratio": 68.6,
-            "reason": null
+            "reason": null,
+            "base_change": 20.2
           },
           {
             "metric": "decode-hevc-4k",
@@ -656,7 +712,8 @@
             "omarchy": 249.83,
             "macos": 436,
             "ratio": 57.3,
-            "reason": null
+            "reason": null,
+            "base_change": -19.2
           },
           {
             "metric": "neural-engine-mobilenet-v1",
@@ -678,7 +735,8 @@
             "omarchy": 25.66,
             "macos": 50.52,
             "ratio": 50.8,
-            "reason": null
+            "reason": null,
+            "base_change": 10.5
           },
           {
             "metric": "llama-gen-gpu",
@@ -689,7 +747,8 @@
             "omarchy": 29.04,
             "macos": 47.37,
             "ratio": 61.3,
-            "reason": null
+            "reason": null,
+            "base_change": 13.0
           },
           {
             "metric": "llama-gen-cpu",
@@ -711,7 +770,8 @@
             "omarchy": 5.88,
             "macos": 10.1,
             "ratio": 58.2,
-            "reason": null
+            "reason": null,
+            "base_change": 7.9
           },
           {
             "metric": "power-idle",
@@ -722,7 +782,8 @@
             "omarchy": 6.72,
             "macos": 4.65,
             "ratio": 69.2,
-            "reason": null
+            "reason": null,
+            "base_change": -12.7
           },
           {
             "metric": "power-playback-1080p",
@@ -733,7 +794,8 @@
             "omarchy": 1408.41,
             "macos": 938,
             "ratio": 66.6,
-            "reason": null
+            "reason": null,
+            "base_change": -2.1
           },
           {
             "metric": "power-all-core",
@@ -744,9 +806,11 @@
             "omarchy": 1532.47,
             "macos": 1180,
             "ratio": 77,
-            "reason": null
+            "reason": null,
+            "base_change": -5.3
           }
-        ]
+        ],
+        "trend_from": "6.18.3-aurora4"
       }
     },
     {
@@ -773,7 +837,8 @@
               "measured": 3,
               "rows": 3
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 3.9
           },
           {
             "name": "GPU",
@@ -782,7 +847,8 @@
               "measured": 3,
               "rows": 3
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 3.5
           },
           {
             "name": "Storage",
@@ -791,7 +857,8 @@
               "measured": 4,
               "rows": 4
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 1.6
           },
           {
             "name": "Memory",
@@ -800,7 +867,8 @@
               "measured": 2,
               "rows": 2
             },
-            "excluded": []
+            "excluded": [],
+            "trend": -1.1
           },
           {
             "name": "Web",
@@ -809,7 +877,8 @@
               "measured": 2,
               "rows": 2
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 6.7
           },
           {
             "name": "Video",
@@ -818,7 +887,8 @@
               "measured": 2,
               "rows": 2
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 1.3
           },
           {
             "name": "AI",
@@ -832,7 +902,8 @@
                 "metric": "neural-engine-mobilenet-v1",
                 "reason": "no_driver"
               }
-            ]
+            ],
+            "trend": -2.7
           },
           {
             "name": "Power",
@@ -841,7 +912,8 @@
               "measured": 3,
               "rows": 3
             },
-            "excluded": []
+            "excluded": [],
+            "trend": -7.5
           }
         ],
         "metrics": [
@@ -854,7 +926,8 @@
             "omarchy": 19388.47,
             "macos": 18154,
             "ratio": 106.8,
-            "reason": null
+            "reason": null,
+            "base_change": 52.4
           },
           {
             "metric": "coremark-all",
@@ -865,7 +938,8 @@
             "omarchy": 13108.1,
             "macos": 13871,
             "ratio": 94.5,
-            "reason": null
+            "reason": null,
+            "base_change": -11.6
           },
           {
             "metric": "7zip",
@@ -876,7 +950,8 @@
             "omarchy": 47513.75,
             "macos": 44572,
             "ratio": 106.6,
-            "reason": null
+            "reason": null,
+            "base_change": 16.4
           },
           {
             "metric": "motionmark",
@@ -887,7 +962,8 @@
             "omarchy": 231.76,
             "macos": 267,
             "ratio": 86.8,
-            "reason": null
+            "reason": null,
+            "base_change": 33.7
           },
           {
             "metric": "clpeak-global-bandwidth",
@@ -898,7 +974,8 @@
             "omarchy": 85.34,
             "macos": 112,
             "ratio": 76.2,
-            "reason": null
+            "reason": null,
+            "base_change": 0.9
           },
           {
             "metric": "clpeak-fp32",
@@ -909,7 +986,8 @@
             "omarchy": 2199.2,
             "macos": 2749,
             "ratio": 80,
-            "reason": null
+            "reason": null,
+            "base_change": 2.1
           },
           {
             "metric": "fio-seq-read",
@@ -921,7 +999,8 @@
             "omarchy": 3639.47,
             "macos": 4071,
             "ratio": 89.4,
-            "reason": null
+            "reason": null,
+            "base_change": 21.0
           },
           {
             "metric": "fio-seq-write",
@@ -933,7 +1012,8 @@
             "omarchy": 3564.51,
             "macos": 3788,
             "ratio": 94.1,
-            "reason": null
+            "reason": null,
+            "base_change": 7.1
           },
           {
             "metric": "fio-rand-read-4k",
@@ -945,7 +1025,8 @@
             "omarchy": 38.87,
             "macos": 44.07,
             "ratio": 88.2,
-            "reason": null
+            "reason": null,
+            "base_change": -12.9
           },
           {
             "metric": "fio-rand-write-4k",
@@ -957,7 +1038,8 @@
             "omarchy": 36.76,
             "macos": 41.44,
             "ratio": 88.7,
-            "reason": null
+            "reason": null,
+            "base_change": -23.5
           },
           {
             "metric": "stream-triad",
@@ -968,7 +1050,8 @@
             "omarchy": 121.25,
             "macos": 125,
             "ratio": 97,
-            "reason": null
+            "reason": null,
+            "base_change": 4.1
           },
           {
             "metric": "stream-copy",
@@ -979,7 +1062,8 @@
             "omarchy": 131.79,
             "macos": 131,
             "ratio": 100.6,
-            "reason": null
+            "reason": null,
+            "base_change": 19.7
           },
           {
             "metric": "speedometer",
@@ -990,7 +1074,8 @@
             "omarchy": 212.56,
             "macos": 241,
             "ratio": 88.2,
-            "reason": null
+            "reason": null,
+            "base_change": 2.5
           },
           {
             "metric": "jetstream",
@@ -1001,7 +1086,8 @@
             "omarchy": 201.84,
             "macos": 232,
             "ratio": 87,
-            "reason": null
+            "reason": null,
+            "base_change": -7.1
           },
           {
             "metric": "decode-h264-1080p",
@@ -1012,7 +1098,8 @@
             "omarchy": 256.23,
             "macos": 365,
             "ratio": 70.2,
-            "reason": null
+            "reason": null,
+            "base_change": 20.8
           },
           {
             "metric": "decode-hevc-4k",
@@ -1023,7 +1110,8 @@
             "omarchy": 252.62,
             "macos": 364,
             "ratio": 69.4,
-            "reason": null
+            "reason": null,
+            "base_change": 26.0
           },
           {
             "metric": "neural-engine-mobilenet-v1",
@@ -1045,7 +1133,8 @@
             "omarchy": 18.78,
             "macos": 34.91,
             "ratio": 53.8,
-            "reason": null
+            "reason": null,
+            "base_change": 7.4
           },
           {
             "metric": "llama-gen-gpu",
@@ -1056,7 +1145,8 @@
             "omarchy": 17.14,
             "macos": 27.83,
             "ratio": 61.6,
-            "reason": null
+            "reason": null,
+            "base_change": -14.7
           },
           {
             "metric": "llama-gen-cpu",
@@ -1067,7 +1157,8 @@
             "omarchy": 19.18,
             "macos": 33.41,
             "ratio": 57.4,
-            "reason": null
+            "reason": null,
+            "base_change": 19.9
           },
           {
             "metric": "mlx-matmul-fp16",
@@ -1078,7 +1169,8 @@
             "omarchy": 3.69,
             "macos": 6.49,
             "ratio": 56.8,
-            "reason": null
+            "reason": null,
+            "base_change": 0.3
           },
           {
             "metric": "power-idle",
@@ -1089,7 +1181,8 @@
             "omarchy": 4.62,
             "macos": 3.19,
             "ratio": 69.1,
-            "reason": null
+            "reason": null,
+            "base_change": 17.0
           },
           {
             "metric": "power-playback-1080p",
@@ -1100,7 +1193,8 @@
             "omarchy": 913.87,
             "macos": 626,
             "ratio": 68.5,
-            "reason": null
+            "reason": null,
+            "base_change": -15.7
           },
           {
             "metric": "power-all-core",
@@ -1111,9 +1205,13 @@
             "omarchy": 954.29,
             "macos": 689,
             "ratio": 72.2,
-            "reason": null
+            "reason": null,
+            "base_change": -22.6
           }
-        ]
+        ],
+        "trend_from": "6.18.3-aurora4",
+        "overall_way": "better",
+        "overall_trend": 0.7
       }
     },
     {
@@ -1140,7 +1238,8 @@
               "measured": 3,
               "rows": 3
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 0.4
           },
           {
             "name": "GPU",
@@ -1149,7 +1248,8 @@
               "measured": 3,
               "rows": 3
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 9.4
           },
           {
             "name": "Storage",
@@ -1158,7 +1258,8 @@
               "measured": 4,
               "rows": 4
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 5.7
           },
           {
             "name": "Memory",
@@ -1167,7 +1268,8 @@
               "measured": 2,
               "rows": 2
             },
-            "excluded": []
+            "excluded": [],
+            "trend": 6.5
           },
           {
             "name": "Web",
@@ -1176,7 +1278,8 @@
               "measured": 2,
               "rows": 2
             },
-            "excluded": []
+            "excluded": [],
+            "trend": -6.7
           },
           {
             "name": "Video",
@@ -1190,7 +1293,8 @@
                 "metric": "decode-hevc-4k",
                 "reason": "no_build"
               }
-            ]
+            ],
+            "trend": 0.0
           },
           {
             "name": "AI",
@@ -1204,7 +1308,8 @@
                 "metric": "neural-engine-mobilenet-v1",
                 "reason": "no_driver"
               }
-            ]
+            ],
+            "trend": -1.5
           },
           {
             "name": "Power",
@@ -1213,7 +1318,8 @@
               "measured": 3,
               "rows": 3
             },
-            "excluded": []
+            "excluded": [],
+            "trend": -0.2
           }
         ],
         "metrics": [
@@ -1226,7 +1332,8 @@
             "omarchy": 16462.6,
             "macos": 20604,
             "ratio": 79.9,
-            "reason": null
+            "reason": null,
+            "base_change": -12.9
           },
           {
             "metric": "coremark-all",
@@ -1237,7 +1344,8 @@
             "omarchy": 18850.89,
             "macos": 24106,
             "ratio": 78.2,
-            "reason": null
+            "reason": null,
+            "base_change": 10.8
           },
           {
             "metric": "7zip",
@@ -1248,7 +1356,8 @@
             "omarchy": 60233.86,
             "macos": 76149,
             "ratio": 79.1,
-            "reason": null
+            "reason": null,
+            "base_change": -2.6
           },
           {
             "metric": "motionmark",
@@ -1259,7 +1368,8 @@
             "omarchy": 185.05,
             "macos": 311,
             "ratio": 59.5,
-            "reason": null
+            "reason": null,
+            "base_change": 0.0
           },
           {
             "metric": "clpeak-global-bandwidth",
@@ -1270,7 +1380,8 @@
             "omarchy": 126.48,
             "macos": 206,
             "ratio": 61.4,
-            "reason": null
+            "reason": null,
+            "base_change": 30.6
           },
           {
             "metric": "clpeak-fp32",
@@ -1281,7 +1392,8 @@
             "omarchy": 2908.93,
             "macos": 5059,
             "ratio": 57.5,
-            "reason": null
+            "reason": null,
+            "base_change": 13.9
           },
           {
             "metric": "fio-seq-read",
@@ -1293,7 +1405,8 @@
             "omarchy": 3976.93,
             "macos": 5493,
             "ratio": 72.4,
-            "reason": null
+            "reason": null,
+            "base_change": 2.1
           },
           {
             "metric": "fio-seq-write",
@@ -1305,7 +1418,8 @@
             "omarchy": 4272.46,
             "macos": 6121,
             "ratio": 69.8,
-            "reason": null
+            "reason": null,
+            "base_change": -6.2
           },
           {
             "metric": "fio-rand-read-4k",
@@ -1317,7 +1431,8 @@
             "omarchy": 46.7,
             "macos": 61.69,
             "ratio": 75.7,
-            "reason": null
+            "reason": null,
+            "base_change": -7.8
           },
           {
             "metric": "fio-rand-write-4k",
@@ -1329,7 +1444,8 @@
             "omarchy": 58.21,
             "macos": 75.3,
             "ratio": 77.3,
-            "reason": null
+            "reason": null,
+            "base_change": 47.1
           },
           {
             "metric": "stream-triad",
@@ -1340,7 +1456,8 @@
             "omarchy": 130.9,
             "macos": 170,
             "ratio": 77,
-            "reason": null
+            "reason": null,
+            "base_change": 7.5
           },
           {
             "metric": "stream-copy",
@@ -1351,7 +1468,8 @@
             "omarchy": 152.18,
             "macos": 204,
             "ratio": 74.6,
-            "reason": null
+            "reason": null,
+            "base_change": 15.7
           },
           {
             "metric": "speedometer",
@@ -1362,7 +1480,8 @@
             "omarchy": 214.1,
             "macos": 373,
             "ratio": 57.4,
-            "reason": null
+            "reason": null,
+            "base_change": 11.4
           },
           {
             "metric": "jetstream",
@@ -1373,7 +1492,8 @@
             "omarchy": 202.19,
             "macos": 332,
             "ratio": 60.9,
-            "reason": null
+            "reason": null,
+            "base_change": -2.8
           },
           {
             "metric": "decode-h264-1080p",
@@ -1384,7 +1504,8 @@
             "omarchy": 170.61,
             "macos": 470,
             "ratio": 36.3,
-            "reason": null
+            "reason": null,
+            "base_change": 5.1
           },
           {
             "metric": "decode-hevc-4k",
@@ -1417,7 +1538,8 @@
             "omarchy": 15.24,
             "macos": 52.9,
             "ratio": 28.8,
-            "reason": null
+            "reason": null,
+            "base_change": 39.6
           },
           {
             "metric": "llama-gen-gpu",
@@ -1428,7 +1550,8 @@
             "omarchy": 16.37,
             "macos": 45.21,
             "ratio": 36.2,
-            "reason": null
+            "reason": null,
+            "base_change": 8.9
           },
           {
             "metric": "llama-gen-cpu",
@@ -1439,7 +1562,8 @@
             "omarchy": 15,
             "macos": 46.88,
             "ratio": 32,
-            "reason": null
+            "reason": null,
+            "base_change": -1.5
           },
           {
             "metric": "mlx-matmul-fp16",
@@ -1450,7 +1574,8 @@
             "omarchy": 2.57,
             "macos": 9,
             "ratio": 28.6,
-            "reason": null
+            "reason": null,
+            "base_change": -14.9
           },
           {
             "metric": "power-idle",
@@ -1461,7 +1586,8 @@
             "omarchy": 9.29,
             "macos": 4.61,
             "ratio": 49.6,
-            "reason": null
+            "reason": null,
+            "base_change": -4.7
           },
           {
             "metric": "power-playback-1080p",
@@ -1472,7 +1598,8 @@
             "omarchy": 2216.96,
             "macos": 1124,
             "ratio": 50.7,
-            "reason": null
+            "reason": null,
+            "base_change": -3.3
           },
           {
             "metric": "power-all-core",
@@ -1483,9 +1610,13 @@
             "omarchy": 2205.65,
             "macos": 1094,
             "ratio": 49.6,
-            "reason": null
+            "reason": null,
+            "base_change": -18.7
           }
-        ]
+        ],
+        "trend_from": "6.18.3-aurora4",
+        "overall_way": "better",
+        "overall_trend": 1.7
       }
     }
   ]

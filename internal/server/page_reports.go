@@ -28,7 +28,7 @@ type reportsPage struct {
 	Reports []runView
 	// Every is every report, Hidden ones too, with how each arrived and the
 	// actions on it: a Maintainer's, nil for anyone else.
-	Every *everyReport
+	Every *everyReport `json:"Every,omitempty"`
 }
 
 type everyReport struct {
@@ -252,7 +252,7 @@ type reportCheck struct {
 	ID, StatusClass, StatusLabel string
 	Classified, Unconfirmed      bool
 	Outcome, OutcomeWords, State string
-	Feature, Layer               string
+	Feature, FeatureHref, Layer  string
 	Regression                   *regressionView
 	Issue                        *issueView
 	Score                        *scoreView
@@ -335,6 +335,9 @@ func (s *Server) reportPage(r *http.Request, p *reports.Published, run *reports.
 			c.Classified, c.Unconfirmed = true, check.AnsweredByDefault
 			c.OutcomeWords, c.State = s.catalogue.OutcomeWords(check.Outcome), reports.StateOfOutcome(check.Outcome)
 			c.Feature, c.Layer = s.catalogue.FeatureName(check.Feature), check.Layer
+			if check.Feature != "" {
+				c.FeatureHref = s.href("/features/" + check.Feature)
+			}
 			if check.Outcome == "fails" && run.Regression(check.Feature) {
 				pass := run.RegressedFrom(check.Feature)
 				c.Regression = &regressionView{Href: s.href(reportPath(pass)),

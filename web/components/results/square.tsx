@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type * as React from "react";
 import { webHref } from "@/lib/results/href";
-import { type Square, squareOf, squareWords, stateGlyphs, stateWords, tone } from "@/lib/results/states";
+import { type Square, squareOf, squareWords, stateWords, tone } from "@/lib/results/states";
 import type { CellView, LegendView, TipView } from "@/lib/results/types";
 import { cn } from "@/lib/utils";
 
@@ -25,7 +25,7 @@ export function SquareMark({ square, size = "size-7" }: { square: Square; size?:
         square.verified && !square.outlined ? "shadow-[inset_0_0_0_1px_var(--rule-essential)]" : "",
       )}
     >
-      {stateGlyphs[square.state] ?? ""}
+      {square.glyph}
     </span>
   );
 }
@@ -44,7 +44,7 @@ export function Tip({ id, tip, summary, className }: { id: string; tip: TipView;
       )}
     >
       <span className={tone(tip.State).ink}>
-        {stateGlyphs[tip.State] ? `${stateGlyphs[tip.State]} ` : ""}
+        {tip.Glyph ? `${tip.Glyph} ` : ""}
         {tip.Meaning}
       </span>
       <span>{tip.Confidence}</span>
@@ -67,7 +67,7 @@ export function Result({
   id,
   label,
 }: {
-  cell: Pick<CellView, "Class" | "State" | "Verified" | "Tip" | "Link"> & Partial<Pick<CellView, "Title">>;
+  cell: Pick<CellView, "Glyph" | "Class" | "State" | "Verified" | "Tip" | "Link"> & Partial<Pick<CellView, "Title">>;
   id: string;
   label?: string;
 }) {
@@ -104,12 +104,12 @@ export function Legend({ legend }: { legend: LegendView }) {
       <ul aria-label="Colour code" className="flex flex-wrap gap-x-4 gap-y-2 text-caption">
         {(legend.States ?? []).map((s) => (
           <li key={s.State} className="flex items-center gap-2">
-            <SquareMark square={{ state: s.State, outlined: false, hidden: false, verified: false }} size="size-5" />
+            <SquareMark square={{ glyph: s.Glyph, state: s.State, outlined: false, hidden: false, verified: false }} size="size-5" />
             {s.Words || stateWords[s.State]}
           </li>
         ))}
         <li className="flex items-center gap-2">
-          <SquareMark square={{ state: "works", outlined: true, hidden: false, verified: false }} size="size-5" />
+          <SquareMark square={{ glyph: legend.Works, state: "works", outlined: true, hidden: false, verified: false }} size="size-5" />
           outlined: unconfirmed
         </li>
       </ul>

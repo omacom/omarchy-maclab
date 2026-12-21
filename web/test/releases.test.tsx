@@ -41,7 +41,8 @@ function sendAs(viewer: ViewerKind, state: FixtureState = "", sent: unknown[] = 
       const r = await verdict(viewer, release, s, note, confirm, state);
       return replyOf(r.ok ? r : { ok: false, sentence: r.sentence });
     },
-    promote: async (release: string, mac: string, confirm: boolean): Promise<Reply> => {
+    promote: async (release: string, mac: string, job: string, confirm: boolean): Promise<Reply> => {
+      expect(job).toBeTruthy();
       const r = await promote(viewer, release, mac, confirm, state);
       sent.push({ release, mac, confirm });
       return replyOf(r.ok ? r : { ok: false, sentence: r.sentence });

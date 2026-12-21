@@ -8,6 +8,7 @@ import { type BootForm, crashSpec, jobWrite, load, specOf, submit } from "@/app/
 import type { Reply } from "@/components/ask-twice";
 import { BootView } from "@/components/boot/boot-view";
 import { type FixtureState, forPage, type ViewerKind, viewers } from "@/lib/fixture-labd";
+import { Offered } from "./fixtures/boot/boot.maintainer.json";
 import refusals from "./fixtures/boot/refusals.json";
 import { byText, press, render, soon, type } from "./dom";
 
@@ -53,7 +54,7 @@ const form = (f: Partial<BootForm> = {}): BootForm => ({
 function sendAs(viewer: ViewerKind, state: FixtureState = "", sent: unknown[] = []) {
   return {
     boot: async (f: BootForm): Promise<BootReply> => {
-      const spec = specOf(f, "ada");
+      const spec = specOf(f, "ada", Offered);
       if (!spec.ok) return { sentence: spec.sentence };
       sent.push(spec.spec);
       const r = await submit(viewer, spec.spec, state);

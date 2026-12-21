@@ -5,12 +5,16 @@
 
 import { Readable } from "node:stream";
 import { type Route, routes } from "./contract";
-import { openLabd, passRefusedHeader, unreachable } from "./client";
+import { labURL } from "@/lib/lab-url";
+import { callLabd, openLabd, passRefusedHeader, unreachable } from "./client";
 import { relayPrefix } from "./relay-prefix";
-import { sessionStore } from "./sessions";
+import { followSession, sessionStore } from "./sessions";
 import type { Viewer } from "./viewer";
 
 export { relayPrefix };
+
+const watches = new Map<string, number>();
+const maxWatching = 4;
 
 // What every answer of the relay carries. A file a Mac uploaded is shown as
 // labd shows it: never as a page of the web's that could run a script.
@@ -66,13 +70,7 @@ function said(status: number, sentence: string, more: Record<string, string> = {
 
 // The relay's answer to a GET of pathname (the web's, below its base path)
 // with this query, for viewer.
-export async function relay(
-  viewer: Viewer,
-  pathname: string,
-  search: string,
-  from: Headers,
-  signal?: AbortSignal,
-): Promise<Response> {
+export async function relay(viewer: Viewer, pathname: string, search: string, from: Headers, signal?: AbortSignal): Promise<Response> {
   const path = pathname.startsWith(`${relayPrefix}/`) ? pathname.slice(relayPrefix.length) : "";
   const route = relayedRoute(path);
   if (!route) return said(404, "The relay passes on no such route.");
@@ -81,10 +79,58 @@ export async function relay(
     const value = from.get(name);
     if (value !== null) passOn[name] = value;
   }
+  const fullLog = route === "GET /api/jobs/{id}/log";
+  const watching =
+    route === "GET /api/devices/{name}/logs" ||
+    route === "GET /api/devices/{name}/screens/{file}" ||
+    route === "GET /api/devices/{name}/screens";
+  const stop = new AbortController();
+  let forget: (() => void) | undefined;
+  if (watching || fullLog) {
+    const origin = from.get("origin");
+    if (from.get("sec-fetch-site") === "cross-site" || (origin && origin !== labURL().origin))
+      return said(403, "This request must come from the lab.");
+    if (!viewer.signedIn) return said(401, "Sign in to watch a Mac.");
+    const key = viewer.session;
+    const count = watches.get(key) ?? 0;
+    if (count >= maxWatching) return said(429, "Close another screen, journal or log and try again.");
+    const remove = followSession(viewer, stop);
+    if (!remove) return said(401, "Sign in to watch a Mac.");
+    watches.set(key, count + 1);
+    signal = AbortSignal.any([stop.signal, ...(signal ? [signal] : [])]);
+    const leave = watching ? watchMac(viewer, path, from, stop) : undefined;
+    let closed = false;
+    const deadline = setTimeout(() => stop.abort(), 50000);
+    forget = () => {
+      if (closed) return;
+      closed = true;
+      remove();
+      leave?.();
+      clearTimeout(deadline);
+      const n = watches.get(key) ?? 1;
+      if (n === 1) watches.delete(key);
+      else watches.set(key, n - 1);
+    };
+    signal.addEventListener("abort", forget, { once: true });
+    if (signal.aborted) {
+      forget();
+      return said(401, "This view ended.");
+    }
+  }
   let res;
   try {
     res = await openLabd({ viewer, from, method: "GET", target: path + search, passOn, signal });
+    if (forget) {
+      if (res.closed || signal?.aborted) {
+        forget();
+        res.destroy();
+        return said(503, unreachable);
+      }
+      res.once("close", forget);
+      res.once("end", forget);
+    }
   } catch {
+    forget?.();
     // Not 502: the edge puts its own page in place of a 502 or a 504.
     return said(503, unreachable);
   }
@@ -101,5 +147,52 @@ export async function relay(
   if (typeof refused === "string") headers["X-Lab-Pass-Refused"] = refused;
   if (refused === "session" && viewer.signedIn) await sessionStore().deleteSession(viewer.session);
   const status = res.statusCode ?? 503;
-  return new Response(Readable.toWeb(res) as ReadableStream, { status, headers });
+  return new Response(Readable.toWeb(res, { strategy: { highWaterMark: 65536, size: (chunk: Buffer) => chunk.byteLength } }) as ReadableStream, {
+    status,
+    headers,
+  });
+}
+
+// One access check per session and Mac, even with several tabs open.
+// A kept file can outlive watching, but only while labd still offers it.
+type Poll = { readers: Map<AbortController, string>; timer?: ReturnType<typeof setTimeout> };
+const polls = new Map<string, Poll>();
+
+function watchMac(viewer: Viewer & { signedIn: true }, path: string, from: Headers, stop: AbortController) {
+  const name = decodeURIComponent(path.split("/")[3]);
+  const key = JSON.stringify([viewer.session, name]);
+  const poll: Poll = polls.get(key) ?? { readers: new Map() };
+  poll.readers.set(stop, path);
+  if (!polls.has(key)) {
+    polls.set(key, poll);
+    const cut = () => {
+      for (const reader of poll.readers.keys()) reader.abort();
+    };
+    const check = async () => {
+      const limit = setTimeout(cut, 2000);
+      try {
+        const answer = await callLabd(viewer, "GET /api/macs/{name}", { params: { name }, query: { tab: "live" } }, from);
+        const live = answer.ok && answer.data.Live;
+        if (!live) return cut();
+        if (live.NotNow) {
+          for (const [reader, target] of poll.readers) {
+            if (!live.Screen?.endsWith(target)) reader.abort();
+          }
+        }
+        if (poll.readers.size) poll.timer = setTimeout(check, 1000);
+      } catch {
+        cut();
+      } finally {
+        clearTimeout(limit);
+      }
+    };
+    poll.timer = setTimeout(check, 1000);
+  }
+  return () => {
+    poll.readers.delete(stop);
+    if (!poll.readers.size) {
+      clearTimeout(poll.timer);
+      polls.delete(key);
+    }
+  };
 }

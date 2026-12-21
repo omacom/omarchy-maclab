@@ -1,7 +1,8 @@
-// Builds, from labd: the latest builds of the lab's Builder (GET /api/builds).
-// labd is played from web/test/fixtures/builds/ until the labd client (ticket
-// 143) asks the real one.
-
+import { headers } from "next/headers";
+import { fixturesOn, forPage as playedPage } from "@/lib/fixture-labd";
+import { forPage } from "@/lib/labd/answer";
+import { callLabd } from "@/lib/labd/client";
+import { currentViewer } from "@/lib/labd/viewer";
 import { answer, type Called, type FixtureState, fixtureState, fixtureViewer, held, type ViewerKind } from "@/lib/fixture-labd";
 import type { Build } from "@/lib/shapes";
 
@@ -18,4 +19,14 @@ export async function load({
   state = fixtureState(),
 }: { viewer?: ViewerKind; state?: FixtureState } = {}): Promise<Called<Build[]>> {
   return answer(viewer, maintainers, async () => (state === "empty" ? [] : (await allBuilds()).slice(0, shownBuilds)), state);
+}
+
+export async function readPage(back: string) {
+  if (fixturesOn()) {
+    const viewer = fixtureViewer();
+    return playedPage(await load({ viewer }), viewer, back);
+  }
+  const viewer = await currentViewer();
+  const called = await callLabd(viewer, "GET /api/builds", { query: { limit: String(shownBuilds) } }, await headers());
+  return forPage(called, viewer, back);
 }

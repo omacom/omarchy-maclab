@@ -96,10 +96,10 @@ type macFacts struct {
 	Counted string
 	Marked  bool
 	// Availability drives the Admin's Availability window editor on Overview.
-	DeviceID     string
+	DeviceID      string
 	WindowPending string
-	SitePaused   bool
-	Availability *availabilityEditor
+	SitePaused    bool
+	Availability  *availabilityEditor
 }
 
 type macJobRow struct {
@@ -120,6 +120,7 @@ type liveFence struct {
 
 type liveData struct {
 	API, CSRF string
+	Until     string `json:"Until,omitempty"`
 	// ViewOnly is a Volunteer's Live: nothing on it asks the Mac for a
 	// capture.
 	ViewOnly bool
@@ -275,6 +276,9 @@ func (s *Server) renderMac(w http.ResponseWriter, r *http.Request, v *dev, tab s
 		Back: "/macs", BackLabel: "Macs", Team: p.OnMTeam(), Maintainer: p.isMaintainer(), Admin: s.may(who, v, toOverrideWindow) == nil,
 		MayCount: s.may(who, v, toMarkCounted) == nil, MayUpdate: s.may(who, v, toBeOfferedUpdate) == nil,
 		Stream: "/api/stream?device=" + url.QueryEscape(d.Name), Changes: macChanges(d)}
+	if data.Team {
+		data.Mac.Menu = s.macMenuOf(v, d, p)
+	}
 	page := web.Page{Title: d.Name, Nav: "macs"}
 	if !data.Team {
 		data.Back, data.BackLabel, page.Nav = "/my-macs", "My Macs", "my-macs"
@@ -283,12 +287,7 @@ func (s *Server) renderMac(w http.ResponseWriter, r *http.Request, v *dev, tab s
 	if refused != nil {
 		data.Flash, page.Status = refused.Error(), statusOf(refused)
 	}
-	if id := s.handsWaiting(v); id != "" {
-		if j, err := s.store.job(id); err == nil && s.may(who, v, toPressDone(j)) == nil {
-			data.Hands = id
-		}
-	}
-	data.MacOSWait = s.macOSWaitWords(v, p)
+	data.Hands, data.MacOSWait = data.Mac.HandsJob, data.Mac.AtMac
 	switch tab {
 	case tabLive:
 		data.Fence, data.Live = s.macLive(r, v, d, who, data.Mac)
@@ -368,7 +367,7 @@ func (s *Server) macJobs(c caller, d DeviceView) []macJobRow {
 	}
 	var out []macJobRow
 	for _, j := range jobs {
-		if !c.reads() && (j.DeviceID == "" || j.DeviceID != d.ID) {
+		if !s.seesJob(c, j) {
 			continue
 		}
 		row := macJobRow{ID: j.ID, What: jobWhat(j), By: j.Maintainer, When: whenDay(j.Created)}
@@ -385,9 +384,8 @@ const macEventsShown = 100
 // under their own Lease, else what the page's script shows and keeps fresh.
 func (s *Server) macLive(r *http.Request, v *dev, d DeviceView, who actor, row macRow) (*liveFence, *liveData) {
 	c := who.as
-	watch := s.may(who, v, toWatch)
-	var fenced needsLease
-	if watch != nil && (c.team != "" || errors.As(watch, &fenced)) {
+	watch := s.may(who, v, watchRead(r))
+	if watchFenced(who, watch) {
 		f := &liveFence{CanLease: row.CanLease}
 		if d.Lease != nil {
 			f.Holder, f.Until = row.Holder, row.Until
@@ -398,11 +396,17 @@ func (s *Server) macLive(r *http.Request, v *dev, d DeviceView, who actor, row m
 	}
 	base := s.basePath() + "/api/devices/" + url.PathEscape(d.Name)
 	live := &liveData{API: base, ViewOnly: !c.reads() || watch == nil && s.may(who, v, toCapture) != nil, Logs: logsOf(r.URL.Query().Get("logs"))}
-	if !live.ViewOnly {
+	if viaWeb(r) && row.Mine && d.Lease != nil && !d.Lease.Extended && d.Lease.Job == "" {
+		live.Until = d.Lease.Expires.Format(time.RFC3339Nano)
+	}
+	if !live.ViewOnly && !viaWeb(r) {
 		live.CSRF = CSRFToken(r)
 	}
 	if watch != nil {
 		live.NotNow = watch.Error()
+		if viaWeb(r) && s.may(who, v, toSeeScreens) != nil {
+			return nil, live
+		}
 	}
 	if kept := s.screens(d.Name); len(kept) > 0 {
 		live.Screen, live.ScreenAt = base+"/screens/"+url.PathEscape(kept[0].Name), whenDay(kept[0].Time)
@@ -495,10 +499,25 @@ func (s *Server) pMacHardReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := v.snapshot().Name
+	if asJSONForm(r) && r.PostFormValue("confirm") != "" {
+		if r.PostFormValue("confirm") != hardResetSentence(name) {
+			httpErr(w, 400, "Confirm the Hard reset of %s.", name)
+			return
+		}
+		r.PostForm.Set("sure", "yes")
+	}
 	if !s.sure(w, r, hardResetSentence(name), macPagePath(name, tabLive)) {
 		return
 	}
 	_, err := s.hardResetBy(r.Context(), v, actorFor(leaser(r)))
+	if asJSONForm(r) {
+		if err != nil {
+			httpErr(w, statusOf(err), "%v", err)
+			return
+		}
+		writeJSON(w, formDone{Done: true})
+		return
+	}
 	s.backToMacs(w, r, err)
 }
 

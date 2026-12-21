@@ -1,7 +1,8 @@
 import { headers } from "next/headers";
 import { fixturesOn, type Loaded } from "@/lib/fixtures";
 import { forPage, forWrite } from "@/lib/labd/answer";
-import { callLabd, hasLabd } from "@/lib/labd/client";
+import { hasLabd } from "@/lib/labd/ahead";
+import { callLabd } from "@/lib/labd/client";
 import type { Route, Routes } from "@/lib/labd/contract";
 import { currentViewer } from "@/lib/labd/viewer";
 import type { FormRefused } from "@/lib/forms";

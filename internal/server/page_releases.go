@@ -48,6 +48,8 @@ type releaseRow struct {
 type stateBadge struct{ Class, Words string }
 
 type releaseMacRow struct {
+	PassedRun              string
+	MayPromote             bool
 	ID, Mac, Configuration string
 	Run, RunPath, RunWords string
 	RunOutcome             string
@@ -82,7 +84,7 @@ type releaseOpen struct {
 	VerdictAction string
 	// Record is the first verdict, or one after a revoke; Change is a
 	// Maintainer's over a verdict that stands, with Revoke beside it.
-	Record, Change bool
+	Record, Change, Revoke bool
 	// Told is why the viewer has no button.
 	Told   string
 	Asking *releaseAsking
@@ -193,7 +195,7 @@ func (s *Server) openRelease(me *Person, rel *api.Release) *releaseOpen {
 		VerdictAction: "/releases/" + url.PathEscape(rel.Name) + "/verdict",
 		Coverage:      fmt.Sprintf("%d of %d %s a passed run", rel.Passed, rel.Configurations, plural(rel.Configurations, "Configuration has", "Configurations have"))}
 	for _, m := range rel.Macs {
-		row := releaseMacRow{ID: "release-" + rel.Name + "-mac-" + m.Mac, Mac: m.Mac, Configuration: m.Configuration, Runs: m.Runs}
+		row := releaseMacRow{PassedRun: m.PassedRun, ID: "release-" + rel.Name + "-mac-" + m.Mac, Mac: m.Mac, Configuration: m.Configuration, Runs: m.Runs}
 		if m.LatestRun != "" {
 			row.Run, row.RunPath, row.RunWords, row.RunOutcome = m.LatestRun, "/jobs/"+url.PathEscape(m.LatestRun), runWords(m.LatestOutcome), m.LatestOutcome
 		}
@@ -204,6 +206,7 @@ func (s *Server) openRelease(me *Person, rel *api.Release) *releaseOpen {
 		case v != nil && v.snapshot().IsVolunteer():
 			row.Never = "a Volunteer's Mac is never promoted"
 		case s.may(actorFor(*me), v, toPromote) == nil && m.PassedRun != "" && (m.Promoted == nil || m.Promoted.Job != m.PassedRun):
+			row.MayPromote = true
 			row.PromoteAction = "/releases/" + url.PathEscape(rel.Name) + "/macs/" + url.PathEscape(m.Mac) + "/promote"
 		}
 		o.Macs = append(o.Macs, row)
@@ -215,7 +218,7 @@ func (s *Server) openRelease(me *Person, rel *api.Release) *releaseOpen {
 	case len(rel.Verdicts) == 0:
 		o.Record = true
 	case me.isMaintainer():
-		o.Record, o.Change = !stands, stands
+		o.Record, o.Change, o.Revoke = !stands, stands, stands
 	case stands:
 		o.Told = "Only a Maintainer changes or revokes it."
 	default:

@@ -22,7 +22,12 @@ func (s *Server) pAcceptTerms(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	_, err := s.acceptTerms(*p)
+	shown := r.PostFormValue("accept_terms")
+	if asJSONForm(r) && shown == "" {
+		httpErr(w, http.StatusBadRequest, "The body is not what this takes: accept_terms must name the sha256 shown")
+		return
+	}
+	_, err := s.acceptTerms(*p, shown)
 	if err == nil {
 		http.Redirect(w, r, s.basePath()+myMacsPath(*p), http.StatusSeeOther)
 		return

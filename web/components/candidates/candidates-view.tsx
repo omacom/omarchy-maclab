@@ -1,3 +1,4 @@
+import { webHref } from "@/lib/results/href";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { LabPage, Quiet, t, Tag } from "@/components/lab-page";
@@ -5,7 +6,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import type { BuildView, CandidatePage, CandidatesPage, FindingView, MatrixView, RunView } from "@/lib/shapes";
 import { cn } from "@/lib/utils";
 
-const link = "text-link hover:text-link-hover";
+const link = "text-link underline underline-offset-2 hover:text-link-hover";
 
 // How a set stands, and a result's state: each in its word.
 const verdictColour: Record<string, string> = {
@@ -50,7 +51,7 @@ export function CandidatesView({ page }: { page: CandidatesPage }) {
                 {sets.map((s) => (
                   <tr key={s.Name} id={`candidate-${s.Name}`} data-verdict={s.Verdict} className={t.row}>
                     <td className={t.cell}>
-                      <Link href={s.Href} className={link}>
+                      <Link href={webHref(s.Href)} className={link}>
                         {s.Name}
                       </Link>
                     </td>
@@ -97,7 +98,7 @@ export function CandidatesView({ page }: { page: CandidatesPage }) {
                 {builds.map((b) => (
                   <tr key={b.BuildID} data-build={b.BuildID} className={t.row}>
                     <td className={t.cell}>
-                      <Link href={b.Href} title={b.Words} className={link}>
+                      <Link href={webHref(b.Href)} title={b.Words} className={link}>
                         {b.Label}
                       </Link>
                       {b.Runtime && <Quiet> runtime {b.Runtime}</Quiet>}
@@ -109,7 +110,7 @@ export function CandidatesView({ page }: { page: CandidatesPage }) {
                       {b.Set ? (
                         <>
                           {b.SetHref ? (
-                            <Link href={b.SetHref} className={link}>
+                            <Link href={webHref(b.SetHref)} className={link}>
                               {b.Set}
                             </Link>
                           ) : (
@@ -145,7 +146,7 @@ function Findings({ list }: { list: FindingView[] }) {
       {list.map((f, i) => (
         <li key={`${f.FeatureHref}-${f.Model}-${i}`} data-state={f.State}>
           <Tag className={stateColour[f.Badge.State] ?? "text-muted-foreground"}>{f.Badge.Label}</Tag> {f.Model} ({f.Label}):{" "}
-          <Link href={f.FeatureHref} className={link}>
+          <Link href={webHref(f.FeatureHref)} className={link}>
             {f.FeatureName}
           </Link>
           , {f.Summary}
@@ -168,7 +169,7 @@ function Matrix({ m }: { m: MatrixView }) {
             </th>
             {features.map((f) => (
               <th key={f.ID} scope="col" className={cn(t.head, "px-2 text-center")}>
-                <Link href={f.Href} title={`${f.Name} (${f.LayerWords})`} className="hover:text-link">
+                <Link href={webHref(f.Href)} title={`${f.Name} (${f.LayerWords})`} className="hover:text-link">
                   {f.Name}
                 </Link>
               </th>
@@ -179,7 +180,7 @@ function Matrix({ m }: { m: MatrixView }) {
           {(m.Groups ?? []).map((g) => (
             <tr key={`${g.Row.Board}-${g.Row.BuildID}`} className={t.row}>
               <th scope="row" className={cn(t.cell, "text-left font-normal")}>
-                <Link href={g.Row.Href} className={link}>
+                <Link href={webHref(g.Row.Href)} className={link}>
                   {g.Row.Name}
                 </Link>
                 <div className="text-caption text-muted-foreground">{g.Row.Meta}</div>
@@ -193,7 +194,7 @@ function Matrix({ m }: { m: MatrixView }) {
                   className={cn("border border-heat-gap px-3 py-2 text-center font-mono text-data", stateColour[c.State] ?? "text-muted-foreground")}
                 >
                   {c.Link ? (
-                    <Link href={c.Link} aria-label={c.Title}>
+                    <Link href={webHref(c.Link)} aria-label={c.Title}>
                       {c.Glyph}
                     </Link>
                   ) : (
@@ -219,13 +220,13 @@ function BuildSummary({ b }: { b: BuildView | null }) {
   const parts: ReactNode[] = [];
   if (b.Release) parts.push(<span title="The image release this Mac was installed from">image {b.Release}</span>);
   parts.push(
-    <Link href={b.Href} title={b.Words} className={link}>
+    <Link href={webHref(b.Href)} title={b.Words} className={link}>
       {b.Label}
     </Link>,
   );
   if (b.SetPage)
     parts.push(
-      <Link href={b.SetPage} className={link}>
+      <Link href={webHref(b.SetPage)} className={link}>
         set page
       </Link>,
     );
@@ -235,7 +236,7 @@ function BuildSummary({ b }: { b: BuildView | null }) {
       <span title="matched by its omarchy package">
         set{" "}
         {b.SetHref ? (
-          <Link href={b.SetHref} className={link}>
+          <Link href={webHref(b.SetHref)} className={link}>
             {b.MatchedSet}
           </Link>
         ) : (
@@ -275,7 +276,7 @@ function Runs({ runs }: { runs: RunView[] }) {
             <tr key={r.PublicID} id={`report-${r.PublicID}`} className={t.row}>
               <td className={cn(t.cell, "whitespace-nowrap font-mono text-id")}>{r.Uploaded}</td>
               <td className={t.cell}>
-                <Link href={r.Href} className={link}>
+                <Link href={webHref(r.Href)} className={link}>
                   {r.Model}
                 </Link>
               </td>

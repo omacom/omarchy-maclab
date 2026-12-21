@@ -63,11 +63,11 @@ var noActOnAMac = map[string]string{
 	"it only reads what Scope shows the caller: sees and seesJob say which Macs and jobs": `
 		GET /api/devices, GET /api/devices/{name}, GET /api/devices/{name}/leases, GET /api/devices/{name}/oob,
 		GET /api/devices/{name}/audit, GET /api/devices/{name}/execs, GET /api/devices/{name}/macos, GET /api/devices/{name}/macos-runs,
-		GET /api/devices/{name}/sign-in/{id}, GET /api/jobs, GET /api/jobs/{id}, GET /api/jobs/{id}/wait, GET /api/jobs/{id}/files/{name...},
+		GET /api/devices/{name}/sign-in/{id}, GET /api/jobs, GET /api/jobs/{id}, GET /api/jobs/{id}/wait, GET /api/jobs/{id}/log, GET /api/jobs/{id}/files/{name...},
 		GET /api/recovery, GET /api/mesa, GET /api/retired, GET /api/gate/{kernel}, GET /api/installed, GET /api/installed/{release},
 		GET /jobs, GET /compares, GET /compares/{id}, GET /api/compares, GET /api/compares/{id}, GET /api/me`,
 	"it only reads: the Macs it lists, and what it offers of each, are asked of may Mac by Mac": `
-		GET /api/macs, GET /api/my-macs`,
+		GET /api/macs, GET /api/fleet-own, GET /api/job-list, GET /api/my-macs`,
 	"its reach is the whole decision: a Maintainer's to do on any Mac, with or without a Lease": `
 		PATCH /api/devices/{name}, DELETE /api/devices/{name}, POST /api/devices/{name}/end-enrollment, POST /people/{id}/enrollments/{mac}/end,
 		POST /api/devices/{name}/artifact-grants, POST /macs/{name}/handle, POST /api/macos/enroll-tokens,
@@ -100,7 +100,7 @@ var noActOnAMac = map[string]string{
 		POST /api/installed/{release}/verdict, POST /releases/{release}/verdict,
 		GET /{$}, GET /status, GET /terms, GET /data, GET /features, GET /features/{id}, GET /gaps, GET /aurora, GET /matrix,
 		GET /models, GET /models/{board}, GET /performance, GET /performance/{board}/{cores}, GET /benchmarks, GET /candidates, GET /candidates/{set},
-		GET /api/home, GET /api/matrix, GET /api/gaps, GET /api/features, GET /api/features/{id}, GET /api/models, GET /api/models/{board},
+		GET /api/aurora, GET /api/results/reports, GET /api/results/reports/{id}, GET /api/home, GET /api/matrix, GET /api/gaps, GET /api/features, GET /api/features/{id}, GET /api/models, GET /api/models/{board},
 		GET /api/candidates, GET /api/candidates/{set}, GET /api/performance, GET /api/performance/{board}/{cores}, GET /api/data,
 		GET /reports, POST /reports/{id}/hide, POST /reports/{id}/show, POST /reports/{id}/delete,
 		GET /builds, GET /builds/{id}, POST /builds/{id}/cancel, GET /builds/sets, GET /builds/sets/{name},
@@ -735,7 +735,7 @@ var readsWhoAsks = map[string]string{
 	"who the caller is to Scope, and what Scope shows them": `
 		page_mac.go callerAs 2, exec_record.go execRecordOf 1, exec_record.go hExecRecord 2, server.go hAuth 5, labtokens.go labTokenByHash 1,
 		scope.go callerOfCtx 1, scope.go jobInScope 1, scope.go reads 2, scope.go register 1, scope.go sees 2, scope.go seesJob 1, scope.go viewFor 2,
-		access.go hAudit 2, live.go hStream 1, live.go streamsTo 1`,
+		access.go hAudit 2, live.go hStream 1, live.go streamsToViewer 1`,
 	"who may open a page, by the route's reach, and who the page is drawn for": `
 		pages.go pageHandler 2, pages.go viewerOf 1, form_json.go formAsJSON 1, pages.go render 2, page_reports.go issues 1, page_reports.go maintains 1,
 		page_json.go pageAsJSON 2, page_compare.go pCompare 1`,
@@ -744,7 +744,8 @@ var readsWhoAsks = map[string]string{
 	"whose name goes with a command or a line of the log": `
 		agent_software.go updateAgent 1, builders.go askedBy 4, device.go sendIf 2`,
 	"a page's words, links and tabs for the role: what it offers of a Mac asks may": `
-		page_boot.go renderBoot 2, page_jobs.go pJobs 1, page_jobs.go renderJob 4, page_mac.go renderMac 4, page_mac.go macLive 1,
+		page_boot.go renderBoot 2, page_jobs.go pJobs 1, page_jobs.go renderJob 3, page_mac.go renderMac 4, page_macs.go hMacs 2,
+ fleet_web.go mayPublishCompare 1, fleet_web.go compareControls 1,
 		page_macs.go renderMacsWith 2, page_macs.go macRow 1, page_my_macs.go myMacsPath 2, page_my_macs.go pMyMac 2, page_my_macs.go pMyMacs 2,
 		page_my_macs.go renderMyMacsWith 2`,
 	"a Release's verdict and a Verified run: of no Mac": `

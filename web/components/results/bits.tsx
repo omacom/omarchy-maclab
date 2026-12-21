@@ -46,7 +46,7 @@ export function Section({
 
 // A link to a page of the lab, given as labd gives it.
 export function LabLink({ href, className, ...props }: Omit<React.ComponentProps<typeof Link>, "href"> & { href: string }) {
-  return <Link href={webHref(href)} className={cn("text-link hover:text-link-hover", className)} {...props} />;
+  return <Link href={webHref(href)} className={cn("text-link underline underline-offset-2 hover:text-link-hover", className)} {...props} />;
 }
 
 export function Quiet({ children, className }: { children: React.ReactNode; className?: string }) {
@@ -166,7 +166,7 @@ export function IssueLink({ issue }: { issue: IssueView | null }) {
   if (!issue) return null;
   return (
     <a
-      className="text-link hover:text-link-hover"
+      className="text-link underline underline-offset-2 hover:text-link-hover"
       href={issue.URL}
       target="_blank"
       rel="noopener noreferrer"

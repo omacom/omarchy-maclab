@@ -89,7 +89,16 @@ type macMenu struct {
 }
 
 type macRow struct {
-	Name string `json:"name"`
+	HandsJob       string       `json:"hands_job,omitempty"`
+	PublishCompare string       `json:"publish_compare,omitempty"`
+	AtMac          string       `json:"at_mac,omitempty"`
+	Lent           bool         `json:"lent,omitempty"`
+	Acts           macActsShown `json:"acts"`
+	Hours          bool         `json:"hours"`
+	Kernel         string       `json:"kernel"`
+	Job            string       `json:"job"`
+	Since          string       `json:"since"`
+	Name           string       `json:"name"`
 	// Kind is whose Mac it is in words; Volunteer its Volunteer's handle,
 	// when the lab knows it.
 	Kind      string `json:"kind"`
@@ -229,6 +238,18 @@ func (s *Server) macsOf(p Person, show string, data *macsData) {
 
 func (s *Server) macRow(v *dev, d DeviceView, p Person, mine bool) macRow {
 	row := macRow{Name: d.Name, Kind: "Lab-owned", Mine: mine, Handle: s.macHandleOf(v.snapshot().DeviceKey)}
+	row.Lent = d.IsVolunteer() && d.VolunteerID == p.AccountID
+	s.compareControls(v, d, p, &row)
+	row.AtMac = s.macOSWaitWords(v, p)
+	row.Kernel, row.Job = d.Kernel, d.ActiveJob
+	if d.ActiveJob != "" {
+		if j, err := s.store.job(d.ActiveJob); err == nil && s.seesJob(callerAs(p), j) {
+			row.Since = j.Created.Format(time.RFC3339)
+		} else {
+			row.Job = ""
+		}
+	}
+	row.Acts, row.Hours = s.offersOn(actorFor(p), v, d, mine)
 	row.State, row.StateClass = s.macState(v, d)
 	if d.LabAgent != "" {
 		row.OldAgent, row.LabAgent = d.Facts.AgentVersion, d.LabAgent
@@ -342,7 +363,7 @@ func (s *Server) macMenuOf(v *dev, d DeviceView, p Person) macMenu {
 		}
 	}
 	if d.ActiveJob != "" {
-		if j, err := s.store.job(d.ActiveJob); err == nil && s.may(who, v, toCancel(j)) == nil {
+		if j, err := s.store.job(d.ActiveJob); err == nil && s.seesJob(who.as, j) && s.may(who, v, toCancel(j)) == nil {
 			m.CancelJob, m.CancelSentence = j.ID, cancelSentence(j)
 		}
 	}
@@ -500,9 +521,13 @@ func (s *Server) pMacsRelease(w http.ResponseWriter, r *http.Request) {
 // viewer leases, grouped by Chip, and those waiting for a person. Empty is
 // said in place of the Macs when there is none.
 type macsShown struct {
-	Rows       []macsRow  `json:"rows"`
-	NeedsHands []handsRow `json:"needs_hands"`
-	Empty      string     `json:"empty"`
+	Enroll     bool          `json:"enroll,omitempty"`
+	Lend       bool          `json:"lend,omitempty"`
+	Timeline   fleetTimeline `json:"timeline"`
+	Latency    bootLatency   `json:"latency"`
+	Rows       []macsRow     `json:"rows"`
+	NeedsHands []handsRow    `json:"needs_hands"`
+	Empty      string        `json:"empty"`
 }
 
 func (s *Server) hMacs(w http.ResponseWriter, r *http.Request) {
@@ -515,8 +540,9 @@ func (s *Server) hMacs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var data macsData
-	s.macsOf(leaser(r), show, &data)
-	out := macsShown{Rows: data.Rows, NeedsHands: data.NeedsHands, Empty: data.Empty}
+	p := leaser(r)
+	s.macsOf(p, show, &data)
+	out := macsShown{Enroll: p.isMaintainer(), Lend: p.MayLend() && !p.isMaintainer(), Rows: data.Rows, NeedsHands: data.NeedsHands, Empty: data.Empty}
 	if out.Rows == nil {
 		out.Rows = []macsRow{}
 	}
@@ -529,6 +555,10 @@ func (s *Server) hMacs(w http.ResponseWriter, r *http.Request) {
 				out.Rows[i].Slots[j].Macs = []macRow{}
 			}
 		}
+	}
+	if err := s.fleetCharts(&out, callerOf(r)); err != nil {
+		s.pageFailed(w, err)
+		return
 	}
 	writeJSON(w, out)
 }

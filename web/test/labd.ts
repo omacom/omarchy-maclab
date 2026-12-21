@@ -56,7 +56,7 @@ export function ask(
   });
 }
 
-export async function startLabd(): Promise<Labd> {
+export async function startLabd(seed?: (data: string, ready: boolean) => void): Promise<Labd> {
   // A short path: a socket's path holds about a hundred bytes.
   const dir = mkdtempSync("/tmp/lab-labd-");
   const bin = join(dir, "labd");
@@ -77,6 +77,12 @@ export async function startLabd(): Promise<Labd> {
   const socket = join(dir, "web", "labd.sock");
   const port = await freePort();
 
+  if (seed) {
+    mkdirSync(data, { mode: 0o700 });
+    writeFileSync(join(data, "labd.db"), "");
+    execFileSync(bin, ["break-glass", `--data=${data}`, `--account-id=${admin.account}`, admin.handle], { stdio: "pipe" });
+    seed(data, false);
+  }
   let said = "";
   const child: ChildProcess = spawn(
     bin,
@@ -87,6 +93,7 @@ export async function startLabd(): Promise<Labd> {
       "--public-url=https://lab.omarchy-mac.org",
       `--data=${data}`,
       `--sign-in=${join(dir, "sign-in")}`,
+      "--pages=false",
       "--agent-rollout=false",
     ],
     { stdio: ["ignore", "pipe", "pipe"] },
@@ -121,6 +128,9 @@ export async function startLabd(): Promise<Labd> {
     const { sha256 } = await post("artifacts", "a test recipe");
     const { id } = await post("builds", JSON.stringify({ recipe: sha256, force: true }));
     return id;
+  }
+  if (seed) {
+    try { seed(data, true); } catch (e) { await stop(); throw e; }
   }
   return { socket, keyFile, said: () => said, stop, queueBuild, crash: () => { child.kill("SIGKILL"); } };
 }

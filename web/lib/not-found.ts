@@ -1,9 +1,12 @@
-import { hasLabd } from "./labd/client";
+import { fleetMissing } from "./fleet/ahead";
+import { hasLabd } from "./labd/ahead";
 import { missingPerson, personalPages } from "./people/ahead";
+import { connected, missing } from "./performance/connected";
 import { signInOn } from "./auth/settings";
 import { readDocs } from "./docs/folder";
 import { docsAt } from "./docs/nav";
 import { missingFixturePage } from "./missing-fixture-page";
+import { missingResult } from "./results/read";
 import { fixturesOn } from "./fixtures";
 
 // Decide before a loading boundary sends the status. A missing page goes
@@ -14,19 +17,10 @@ export const notFoundOf = "x-lab-not-found";
 // Routes hidden in a standalone build. The personal pages also run with
 // a configured labd or in the process that signs people in.
 export const playedRoutes = [
-  "/boot",
-  "/builds",
-  "/candidates",
-  "/fleet",
-  "/jobs",
   "/lend",
-  "/macs",
   "/me",
   "/my-macs",
   "/people",
-  "/performance",
-  "/releases",
-  "/results",
   "/sign-in",
   "/terms",
 ];
@@ -34,7 +28,8 @@ export const playedRoutes = [
 // The routes wired to labd's client (lib/labd) that still read a fixture in
 // its place where LAB_WEB_FIXTURES=1 says so: found either way, since without
 // fixtures they show what labd answers.
-export const wiredRoutes = ["/status"];
+const fleetRoutes = ["/fleet", "/jobs", "/macs"];
+export const wiredRoutes = ["/status", "/results", ...connected, ...fleetRoutes];
 
 const under = (path: string, route: string) => path === route || path.startsWith(`${route}/`);
 
@@ -45,12 +40,16 @@ export async function notFoundAhead(path: string, query = new URLSearchParams(),
   // The web's own sign-in (lib/auth) is real wherever the process signs
   // people in, fixtures or none; a Mac's approval below it uses labd.
   if (path === "/sign-in") return signInOn() ? undefined : "lab";
-  if (!playedRoutes.some((route) => under(path, route))) return undefined;
-  if (!fixturesOn()) {
-    if (!personalPages.some(route => under(path, route)) || !hasLabd()) return "lab";
-    return path === "/people" && await missingPerson(query, from) ? "lab" : undefined;
-  }
-  return (await missingFixturePage(path, query)) ? "lab" : undefined;
+  const results = under(path, "/results");
+  const performance = connected.some(route => under(path, route));
+  const fleet = fleetRoutes.some(route => under(path, route));
+  if (!fleet && !results && !performance && !playedRoutes.some(route => under(path, route))) return undefined;
+  if (fixturesOn()) return (await missingFixturePage(path, query)) ? "lab" : undefined;
+  if (fleet) return (await fleetMissing(path, from)) ? "lab" : undefined;
+  if (results) return (await missingResult(path, from)) ? "lab" : undefined;
+  if (performance) return (await missing(path, query, from)) ? "lab" : undefined;
+  if (!personalPages.some(route => under(path, route)) || !hasLabd()) return "lab";
+  return path === "/people" && await missingPerson(query, from) ? "lab" : undefined;
 }
 
 // Whether the docs have a page at this path below their base. A folder that

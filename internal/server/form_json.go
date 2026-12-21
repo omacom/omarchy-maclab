@@ -110,6 +110,9 @@ type (
 	lendCodeBody struct {
 		Code string `json:"code"`
 	}
+	acceptTermsBody struct {
+		AcceptTerms string `json:"accept_terms"`
+	}
 	// lendApproveBody approves lending the Mac a code opened, under a name:
 	// accept_terms is the sha256 of the terms accepted. A Mac signed in as
 	// another person is replaced only with replace_signin "yes" and the
@@ -297,6 +300,11 @@ func (s *Server) jsonRoutes() []route {
 		form("POST /my-macs/{name}/reports/{id}/delete", macNamed, nil),
 
 		{"GET /api/macs", team, s.hMacs},
+		{"GET /api/fleet-own", scoped, s.hMyMacs},
+		form("POST /macs/{name}/hard-reset", team, formAsked{}),
+		{"GET /api/jobs/{id}/log", jobNamed, s.hJobLog},
+		{"GET /api/job-list", team, s.hJobList},
+		{"GET /api/jobs/{id}/view", jobNamed, s.hJobView},
 		{"GET /api/status", anyone, s.hStatus},
 		{"GET /api/reports", maintainers, s.hEveryReport},
 		{"GET /api/reports/{id}", anyone, s.hReportJSON},
@@ -317,6 +325,6 @@ func (s *Server) jsonRoutes() []route {
 		form("POST /lend/confirm", personal, lendCodeBody{}),
 		form("POST /lend/confirm/approve", personal, lendApproveBody{}),
 		form("POST /lend/confirm/cancel", personal, lendCodeBody{}),
-		form("POST /my-macs/accept-terms", personal, nil),
+		form("POST /my-macs/accept-terms", personal, acceptTermsBody{}),
 	}
 }

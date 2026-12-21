@@ -10,9 +10,11 @@ import { Button } from "@/components/ui/button";
 // what the verdict rests on, and asks again, before it records anything.
 export function VerdictForm({
   change,
+  revoke,
   send,
 }: {
   change: boolean;
+  revoke: boolean;
   send: (state: Verdict, confirm: boolean, note: string) => Promise<Reply>;
 }) {
   const twice = useTwice();
@@ -21,12 +23,12 @@ export function VerdictForm({
     ? [
         { state: "qualified", label: "Change to qualified" },
         { state: "not_qualified", label: "Change to not qualified" },
-        { state: "revoked", label: "Revoke", danger: true },
       ]
     : [
         { state: "qualified", label: "Record qualified" },
         { state: "not_qualified", label: "Record not qualified" },
       ];
+  if (revoke) buttons.push({ state: "revoked", label: "Revoke", danger: true });
   return (
     <Twice twice={twice}>
       <form

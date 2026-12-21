@@ -43,10 +43,11 @@ export function MetricTable({
         </h2>
         <p className="text-caption text-muted-foreground">
           Omarchy&apos;s score{unit ? ` in ${unit}` : ""}, {higher ? "higher" : "lower"} is better; the change is
-          from the Base, the first Release measured, where it is on as many Macs and the same macOS build.
+          from the Base, the first Release measured, where it is on the same Macs and the same macOS build.
         </p>
       </div>
       <form method="get" action={withBase(path)} onSubmit={(e) => e.preventDefault()}>
+        {ask.older && <input type="hidden" name="older" value="1" />}
         {ask.set ? <input type="hidden" name="set" value={ask.set} /> : null}
         {ask.release ? <input type="hidden" name="release" value={ask.release} /> : null}
         {ask.volunteers ? null : <input type="hidden" name="volunteers" value="false" />}

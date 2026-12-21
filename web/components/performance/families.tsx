@@ -1,3 +1,4 @@
+import { perfColour } from "./colours";
 import Link from "next/link";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { configKey, figure, heatBand } from "@/lib/performance/shape";
@@ -7,12 +8,26 @@ import { cn } from "@/lib/utils";
 // The design's heat bands, written out for the build to find.
 const heat = ["", "bg-heat-1", "bg-heat-2", "bg-heat-3", "bg-heat-4", "bg-heat-5"];
 
-function Cell({ v }: { v: number | null | undefined }) {
+const scores = ["≤79", "80–84", "85–89", "90–94", "≥95"];
+const judgement: Record<string, string> = {
+  grey: "Within tolerance", green: "Faster than macOS",
+  yellow: "Slower than macOS", orange: "Slower than macOS", red: "Slower than macOS",
+};
+
+function Cell({ v, colour }: { v: number | null | undefined; colour?: string }) {
   if (v === null || v === undefined) {
     return <TableCell className="text-center font-mono text-data text-muted-foreground">—</TableCell>;
   }
   return (
-    <TableCell className={cn("text-center font-mono text-data text-heat-ink", heat[heatBand(v)])}>{figure(v)}</TableCell>
+    <TableCell title={colour && judgement[colour]} aria-label={[figure(v), colour && judgement[colour]].filter(Boolean).join(", ")}
+      className={cn("text-center font-mono text-data text-heat-ink", heat[heatBand(v)])}>
+      {figure(v)}
+      {colour && judgement[colour] && (
+        <svg viewBox="0 0 8 8" aria-hidden="true" className="ml-1 inline size-2">
+          <circle cx="4" cy="4" r="4" className={perfColour(colour).fill} />
+        </svg>
+      )}
+    </TableCell>
   );
 }
 
@@ -39,6 +54,15 @@ export function Families({
         <p className="text-caption text-muted-foreground">
           Each Configuration&apos;s Macs against macOS on the same Macs, as a percent of the macOS version named.
         </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-caption text-ink-secondary">
+        Background by rounded score (%)
+        <ul aria-label="Heatmap scores" className="flex flex-wrap gap-px">
+          {scores.map((score, i) => (
+            <li key={score} className={cn("px-2 py-1 font-mono text-heat-ink", heat[i + 1])}>{score}</li>
+          ))}
+        </ul>
+        Dots show the lab’s judgement.
       </div>
       {families.map((fam) => (
         <details key={fam.Name} open={fam.Open} className="group grid gap-2">
@@ -112,9 +136,9 @@ export function Families({
                         <TableCell className="text-right font-mono text-data text-ink-body">
                           {head.coverage.measured} of {head.coverage.rows}
                         </TableCell>
-                        <Cell v={head.overall} />
-                        {categories.map((name) => (
-                          <Cell key={name} v={head.categories?.find((x) => x.name === name)?.figure} />
+                        <Cell colour={row.Overall.Colour} v={head.overall} />
+                        {categories.map((name, i) => (
+                          <Cell key={name} colour={row.Categories?.[i].Colour} v={head.categories?.find((x) => x.name === name)?.figure} />
                         ))}
                       </>
                     ) : (
@@ -123,7 +147,7 @@ export function Families({
                         {row.Lend ? (
                           <>
                             {" "}
-                            <Link href={row.LendHref} className="text-link hover:text-link-hover">
+                            <Link href={row.LendHref} className="text-link underline underline-offset-2 hover:text-link-hover">
                               {row.Lend}
                             </Link>
                           </>

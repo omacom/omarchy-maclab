@@ -21,7 +21,9 @@
       "Promoted": "",
       "Mark": "",
       "PromoteAction": "",
-      "Never": ""
+      "Never": "",
+      "MayPromote": false,
+      "PassedRun": ""
     }
   ],
   "Warnings": [],
@@ -30,5 +32,6 @@
   "Record": true,
   "Change": false,
   "Told": "",
-  "Asking": null
+  "Asking": null,
+  "Revoke": false
 }

@@ -31,7 +31,7 @@ export function MacOSSetUp({ mac, setUp }: { mac: string; setUp: () => Promise<M
           <li>Paste this line into Terminal there:</li>
         </ol>
         <div className="flex items-center gap-2 rounded-md border bg-panel-code p-2">
-          <code className="min-w-0 flex-1 overflow-x-auto font-mono text-id whitespace-pre">{line.line}</code>
+          <code className="min-w-0 flex-1 font-mono text-id wrap-anywhere whitespace-pre-wrap">{line.line}</code>
           <CopyButton text={line.line} />
         </div>
         <p className="text-article">

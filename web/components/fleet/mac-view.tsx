@@ -1,3 +1,4 @@
+import { Attendance } from "./attendance";
 import Link from "next/link";
 import { LiveRefresh } from "@/components/live-refresh";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -5,7 +6,7 @@ import type { MacActs, MacPageData, RecordShownLine } from "@/lib/fleet/types";
 import { macColour } from "@/lib/mac-colour";
 import { cn } from "@/lib/utils";
 import { LeaseControls } from "./lease";
-import { FenceTake, Fenced, HardReset, Journal, LiveScreen } from "./live-screen";
+import { FenceTake, Fenced, HardReset, Journal, LiveJournal, Watching, LiveScreen } from "./live-screen";
 import { MacActions } from "./mac-actions";
 import { Marks } from "./marks";
 import { FleetState } from "./state";
@@ -97,6 +98,7 @@ export function MacView({ page, acts, tab, screen, journal }: { page: MacPageDat
         ))}
       </nav>
 
+      <Attendance hands={page.Hands} publish={row.publish_compare} mac={name} until={page.MacOSWait} />
       {tab === "overview" ? (
         <>
           <div className="grid items-start gap-4 md:grid-cols-2">
@@ -126,6 +128,11 @@ export function MacView({ page, acts, tab, screen, journal }: { page: MacPageDat
             <h2 id="facts-title" className="text-panel font-medium">
               Facts
             </h2>
+            {page.Team ? (
+              <Link href={`/boot?mac=${name}`} className="text-link underline">
+                Boot a kernel
+              </Link>
+            ) : null}
             <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
               <Fact term="Known-good kernel">
                 {page.Facts.KnownGood ? <span className="font-mono text-id">{page.Facts.KnownGood}</span> : "none yet: it needs its baseline"}
@@ -139,6 +146,11 @@ export function MacView({ page, acts, tab, screen, journal }: { page: MacPageDat
                 <Fact term="lab-agent">
                   <span className="font-mono text-id">{page.Facts.Agent}</span>
                   {page.Facts.LabAgent ? <span className="text-result-partial"> (the lab has {page.Facts.LabAgent})</span> : null}
+                </Fact>
+              ) : null}
+              {page.Facts.UpdateLine || page.MayUpdate ? (
+                <Fact term="Update lab-agent">
+                  <code className="font-mono text-id break-all">{page.Facts.UpdateLine || `lab agent-update ${name}`}</code>
                 </Fact>
               ) : null}
               {page.Facts.LastSeen ? (
@@ -191,7 +203,7 @@ export function MacView({ page, acts, tab, screen, journal }: { page: MacPageDat
                   {page.Jobs.map((j) => (
                     <TableRow key={j.id} className="border-rule-grid hover:bg-transparent">
                       <TableCell>
-                        <Link href={`/jobs/${j.id}`} className="font-mono text-id text-link hover:text-link-hover">
+                        <Link href={`/jobs/${j.id}`} className="font-mono text-id text-link underline hover:text-link-hover">
                           {j.id}
                         </Link>
                       </TableCell>
@@ -216,9 +228,34 @@ export function MacView({ page, acts, tab, screen, journal }: { page: MacPageDat
             <Fenced name={name} fence={page.Fence} />
           ) : live ? (
             <div className="grid gap-6 md:grid-cols-2">
-              <LiveScreen name={name} live={live} src={screen} level={2} />
+              <Watching until={live.Until}>
+                <LiveScreen name={name} live={live} src={screen} level={2} />
+              </Watching>
               <div className="grid content-start gap-6">
-                {journal !== undefined ? <Journal name={name} text={journal} level={2} /> : live.NotNow ? <p className="text-ink-secondary">{live.NotNow}</p> : null}
+                <nav aria-label="Live logs" className="flex gap-3 text-link">
+                  {["Journal", "Kernel", "Events"].map((label) => (
+                    <Link
+                      key={label}
+                      href={`/macs/${name}?tab=live&logs=${label.toLowerCase()}`}
+                      aria-current={live.Logs === label.toLowerCase() ? "page" : undefined}
+                    >
+                      {label}
+                    </Link>
+                  ))}
+                </nav>
+                {live.Logs === "events" ? (
+                  <Watching until={live.Until}>
+                    <Record title="Events" id="events" lines={live.Events} empty="No warnings or errors in the last day." />
+                  </Watching>
+                ) : journal !== undefined ? (
+                  <Journal name={name} text={journal} level={2} />
+                ) : live.NotNow ? (
+                  <p className="text-ink-secondary">{live.NotNow}</p>
+                ) : live.API ? (
+                  <Watching until={live.Until}>
+                    <LiveJournal key={name + live.Logs} name={name} live={live} />
+                  </Watching>
+                ) : null}
                 {live.Reset ? <HardReset name={name} sentence={live.Reset.Sentence} why={live.Reset.Why} /> : null}
               </div>
             </div>

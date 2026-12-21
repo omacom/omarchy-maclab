@@ -2,7 +2,7 @@ import Link from "next/link";
 import { KeyRows } from "@/components/key-rows";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { jobState, jobWhat } from "@/lib/jobs/job";
-import type { Job } from "@/lib/jobs/types";
+import type { JobSummary as Job } from "@/lib/jobs/types";
 import { whenDay } from "@/lib/when";
 import { By, Mac, State } from "./parts";
 
@@ -41,9 +41,7 @@ export function JobsTable({ jobs }: { jobs: Job[] }) {
                 <TableCell>
                   <State tone={state.tone}>{state.words}</State>
                 </TableCell>
-                <TableCell className="font-mono text-id whitespace-nowrap text-muted-foreground">
-                  {whenDay(j.created)}
-                </TableCell>
+                <TableCell className="font-mono text-id whitespace-nowrap text-muted-foreground">{whenDay(j.created)}</TableCell>
               </TableRow>
             );
           })}

@@ -84,7 +84,7 @@ export async function forget(confirm: boolean): Promise<FormAnswer> {
   return twice("forget", confirm);
 }
 
-export async function acceptTerms(): Promise<FormAnswer> {
-  if (connected()) return post("/me", "POST /api/my-macs/accept-terms", {});
+export async function acceptTerms(sha256: string): Promise<FormAnswer> {
+  if (connected()) return post("/me", "POST /api/my-macs/accept-terms", { body: { accept_terms: sha256 } });
   return twice("accept-terms", true);
 }

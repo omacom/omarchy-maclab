@@ -13,9 +13,9 @@ export async function generateMetadata({ params }: PageProps<"/macs/[name]">): P
 // Mac, a Volunteer their own. To anyone else it is not there.
 export default async function MacPage({ params, searchParams }: PageProps<"/macs/[name]">) {
   const { name } = await params;
-  const asked = (await searchParams).tab;
+  const { tab: asked, logs } = await searchParams;
   const tab: Tab = typeof asked === "string" && asked in tabs ? (asked as Tab) : "overview";
-  const answer = await load(name, { journal: tab === "live" });
+  const answer = await load(name, { journal: tab === "live", tab, logs: typeof logs === "string" ? logs : "journal" });
   if (answer.kind === "not-found") notFound();
   if (answer.kind === "sign-in") return <SignInFirst />;
   if (answer.kind === "error") {

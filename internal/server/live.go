@@ -5,6 +5,7 @@ package server
 // from a running Mac. The web UI and a future TUI use the same endpoints.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -80,6 +81,9 @@ func (h *hub) unsubscribe(s *sub) {
 // person of the M team gets them only where they may watch, under their own
 // Lease, and Admin also on a free Mac, which the Lab group is told of.
 func (s *Server) streamsTo(who actor, kind, device string) bool {
+	return s.streamsToViewer(who, kind, device, false)
+}
+func (s *Server) streamsToViewer(who actor, kind, device string, web bool) bool {
 	c := who.as
 	switch {
 	case !s.sees(c, device):
@@ -88,7 +92,9 @@ func (s *Server) streamsTo(who actor, kind, device string) bool {
 		return c.maintainer != ""
 	case kind == "kevent" || kind == "screen":
 		unleased := false
-		if s.may(who, s.dev(device), toStreamLive.noting(&unleased)) != nil {
+		a := toStreamLive.noting(&unleased)
+		a.webRead = web
+		if s.may(who, s.dev(device), a) != nil {
 			return false
 		}
 		if unleased {
@@ -128,7 +134,7 @@ func (s *Server) hStream(w http.ResponseWriter, r *http.Request) {
 		case <-keep.C():
 			fmt.Fprint(w, ": keepalive\n\n")
 		case e := <-sb.ch:
-			if !s.streamsTo(who, e.kind, e.device) {
+			if !s.streamsToViewer(who, e.kind, e.device, viaWeb(r)) {
 				continue
 			}
 			if e.kind == "device" && c.team != "" {
@@ -174,6 +180,7 @@ func (v *dev) viewLocked() DeviceView {
 // publishLocked sends the device to the web UI, which adds a device it
 // hasn't seen: never one lab forget dropped.
 func (v *dev) publishLocked() {
+	v.observeLocked(v.s.now())
 	if !v.forgotten {
 		v.s.hub.publish("device", v.d.Name, v.viewLocked())
 	}
@@ -299,9 +306,32 @@ func (s *Server) hScreenshot(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, res)
 }
 
+// ServeFile does not stop copying an open file on context cancellation.
+// Check between writes, including when a role or Lease is cut mid-copy.
+type watchWriter struct {
+	http.ResponseWriter
+	ctx context.Context
+}
+
+func (w watchWriter) Write(p []byte) (int, error) {
+	if err := w.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return w.ResponseWriter.Write(p)
+}
+
 func (s *Server) hScreen(w http.ResponseWriter, r *http.Request) {
 	v := s.devOr404(w, r)
-	if v == nil || !s.teamMayWatch(w, r, v) {
+	if v == nil {
+		return
+	}
+	if viaWeb(r) {
+		session, done := s.underLease(r, v, leaser(r))
+		defer done()
+		r = session
+		w = watchWriter{w, r.Context()}
+	}
+	if !s.teamMayWatch(w, r, v) {
 		return
 	}
 	name := r.PathValue("file")
@@ -332,11 +362,27 @@ func (s *Server) hScreens(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// teamMayWatch answers w and reports false for an M team member asking for
-// a Mac's kept screens: they see the fleet, and a Mac's screen only as
-// mayDo lets them watch it.
+func watchRead(r *http.Request) act {
+	a := toWatch
+	a.webRead = viaWeb(r)
+	return a
+}
+
+// The web shows a kept screen only where the Live tab offers it.
 func (s *Server) teamMayWatch(w http.ResponseWriter, r *http.Request, v *dev) bool {
-	if err := s.may(actorOf(r), v, toSeeScreens); err != nil {
+	watch := toSeeScreens
+	if viaWeb(r) {
+		watch = watchRead(r)
+	}
+	who := actorOf(r)
+	if err := s.may(who, v, watch); err != nil {
+		// Only the named kept capture on a non-fenced Live page remains
+		// readable while its Volunteer cannot read the live journal.
+		if viaWeb(r) && !watchFenced(who, err) && s.may(who, v, toSeeScreens) == nil {
+			if kept := s.screens(v.snapshot().Name); len(kept) > 0 && r.PathValue("file") == kept[0].Name {
+				return true
+			}
+		}
 		httpErr(w, 409, "%v", err)
 		return false
 	}
@@ -356,12 +402,18 @@ func (s *Server) stillMay(who actor, v *dev, a act) func() error {
 
 // hLogs reads the journal or kernel log live from the Mac.
 func (s *Server) hLogs(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	v := s.devOr404(w, r)
 	if v == nil {
 		return
 	}
 	who, unleased := actorOf(r), false
-	if err := s.may(who, v, toWatch.noting(&unleased)); err != nil {
+	if viaWeb(r) {
+		session, done := s.underLease(r, v, who.Person)
+		defer done()
+		r = session
+	}
+	if err := s.may(who, v, watchRead(r).noting(&unleased)); err != nil {
 		httpErr(w, 409, "%v", err)
 		return
 	}
@@ -376,7 +428,7 @@ func (s *Server) hLogs(w http.ResponseWriter, r *http.Request) {
 	lines, _ := strconv.Atoi(q.Get("lines"))
 	args := api.LogsArgs{Source: q.Get("source"), Lines: lines, Unit: q.Get("unit")}
 	var out string
-	if err := v.callIf(r.Context(), api.CmdLogs, "", args, 45*time.Second, &out, s.stillMay(who, v, toWatch)); err != nil {
+	if err := v.callIf(r.Context(), api.CmdLogs, "", args, 45*time.Second, &out, s.stillMay(who, v, watchRead(r))); err != nil {
 		httpErr(w, statusOf(err), "%v", err)
 		return
 	}
@@ -386,7 +438,7 @@ func (s *Server) hLogs(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "no device %q", r.PathValue("name"))
 		return
 	}
-	if err := s.may(who, v, toWatch); err != nil {
+	if err := s.may(who, v, watchRead(r)); err != nil {
 		httpErr(w, 409, "%v", err)
 		return
 	}

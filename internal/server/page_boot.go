@@ -86,8 +86,8 @@ type bootMac struct {
 }
 
 type bootTest struct {
-	Name, About string
-	Checked     bool
+	Name, About  string
+	Checked, GUI bool
 }
 
 func (s *Server) pBoot(w http.ResponseWriter, r *http.Request) {
@@ -155,7 +155,7 @@ func (s *Server) renderBoot(w http.ResponseWriter, r *http.Request, form bootFor
 		}
 	}
 	for _, t := range bootTests {
-		data.Offered = append(data.Offered, bootTest{t.name, t.about, slices.Contains(form.Tests, t.name)})
+		data.Offered = append(data.Offered, bootTest{t.name, t.about, slices.Contains(form.Tests, t.name), t.gui})
 	}
 	page.Data = data
 	s.render(w, r, "jobs/boot", page)

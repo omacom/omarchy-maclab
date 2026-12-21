@@ -24,6 +24,7 @@ import type { Job, JobActs, OMTCheck } from "@/lib/jobs/types";
 import type { LiveSource } from "@/components/live-refresh";
 import { cn } from "@/lib/utils";
 import { took, whenDay } from "@/lib/when";
+import { Attendance } from "@/components/fleet/attendance";
 import { JobActions } from "./job-actions";
 import { LiveLog } from "./live-log";
 import { By, Mac, State, toneText } from "./parts";
@@ -92,7 +93,19 @@ const reportTone: Record<string, string> = {
 // A job's page: its state, what it found, its log and files, and what the
 // viewer may do to it. It follows the job live (useLive): each answer
 // replaces the last unless it is older (later).
-export function JobView({ job: answered, acts, source }: { job: Job; acts: JobActs; source?: LiveSource }) {
+export function JobView({
+  job: answered,
+  acts,
+  source,
+  start,
+  next,
+}: {
+  job: Job;
+  acts: JobActs;
+  start?: number;
+  next?: number;
+  source?: LiveSource;
+}) {
   const [job, setJob] = useState(answered);
   const [seen, setSeen] = useState(answered);
   if (answered !== seen) {
@@ -192,17 +205,18 @@ export function JobView({ job: answered, acts, source }: { job: Job; acts: JobAc
           {spec.boot_timeout_sec ? <Fact term="Boot timeout">{spec.boot_timeout_sec} s</Fact> : null}
           {job.retry_of ? (
             <Fact term="Retries">
-              <Link href={`/jobs/${job.retry_of}`} className="font-mono text-id text-link hover:text-link-hover">
+              <Link href={`/jobs/${job.retry_of}`} className="font-mono text-id text-link underline hover:text-link-hover">
                 {job.retry_of}
               </Link>
             </Fact>
           ) : null}
           {res.fell_back ? <Fact term="Fell back">the Mac came back on its Known-good kernel</Fact> : null}
         </dl>
+        <Attendance hands={acts.done ? job.id : undefined} publish={acts.publish_compare} report={acts.publish ? job.id : undefined} />
         <JobActions job={job} acts={acts} done={done} />
       </Card>
 
-      <LiveLog events={job.events ?? []} live={!done} />
+      <LiveLog key={job.id} id={job.id} start={start} next={next} events={job.events ?? []} live={!done} />
 
       {res.tests && res.tests.length > 0 ? (
         <section aria-labelledby="tests-title" className="grid gap-3">
@@ -225,9 +239,7 @@ export function JobView({ job: answered, acts, source }: { job: Job; acts: JobAc
                     <TableCell className="whitespace-normal">
                       <span className={toneText(v.tone)}>{v.words}</span>
                       {t.tail ? (
-                        <pre className="mt-2 overflow-x-auto rounded-md bg-panel-log p-2 font-mono text-data text-ink-body">
-                          {t.tail}
-                        </pre>
+                        <pre className="mt-2 overflow-x-auto rounded-md bg-panel-log p-2 font-mono text-data text-ink-body">{t.tail}</pre>
                       ) : null}
                     </TableCell>
                   </TableRow>
@@ -244,10 +256,9 @@ export function JobView({ job: answered, acts, source }: { job: Job; acts: JobAc
             Compare
           </h2>
           <p className="text-ink-body">
-            {res.compare.regressed} regressed, {res.compare.fixed} fixed, from{" "}
-            <span className="font-mono text-id">{res.compare.before}</span> to{" "}
+            {res.compare.regressed} regressed, {res.compare.fixed} fixed, from <span className="font-mono text-id">{res.compare.before}</span> to{" "}
             <span className="font-mono text-id">{res.compare.after}</span>.{" "}
-            <Link href={`/compares/${job.id}`} className="text-link hover:text-link-hover">
+            <Link href={`/results/compares/${encodeURIComponent(job.id)}`} className="text-link underline hover:text-link-hover">
               The Compare&apos;s report
             </Link>
           </p>
@@ -281,7 +292,7 @@ export function JobView({ job: answered, acts, source }: { job: Job; acts: JobAc
               {(omt.report_state === "published" || omt.report_state === "hidden") && omt.report_id ? (
                 <>
                   {" "}
-                  <Link href={`/reports/${omt.report_id}`} className="text-link hover:text-link-hover">
+                  <Link href={`/results/reports/${encodeURIComponent(omt.report_id)}`} className="text-link underline hover:text-link-hover">
                     the report
                   </Link>
                 </>
@@ -358,7 +369,7 @@ export function JobView({ job: answered, acts, source }: { job: Job; acts: JobAc
               <li key={f}>
                 <a
                   href={withBase(`/relay/api/jobs/${encodeURIComponent(job.id)}/files/${f.split("/").map(encodeURIComponent).join("/")}`)}
-                  className="font-mono text-id text-link hover:text-link-hover"
+                  className="font-mono text-id text-link underline hover:text-link-hover"
                 >
                   {f}
                 </a>

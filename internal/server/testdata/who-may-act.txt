@@ -338,6 +338,29 @@ the boot flow's Crash test | a Volunteer's Mac | M team member | any | 403 a Cra
 the boot flow's Crash test | a Volunteer's Mac | the Mac's Volunteer | any | 404 Not found · Omarchy Mac Lab
 the boot flow's Crash test | a Volunteer's Mac | another Volunteer | any | 404 Not found · Omarchy Mac Lab
 the boot flow's Crash test | a Volunteer's Mac | the lab itself | any | -
+a Hard reset, as JSON | a Lab-owned Mac | Admin | free | 503 no Hard reset was sent: labd was given no Out-of-band controller
+a Hard reset, as JSON | a Lab-owned Mac | Admin | own Lease | 503 no Hard reset was sent: labd was given no Out-of-band controller
+a Hard reset, as JSON | a Lab-owned Mac | Admin | another's Lease | 409 MAC is leased by joshua until 13:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release MAC --force`)
+a Hard reset, as JSON | a Lab-owned Mac | Maintainer | free | 403 @ravi needs their own Lease on MAC for a reset: `lab lease MAC`
+a Hard reset, as JSON | a Lab-owned Mac | Maintainer | own Lease | 503 no Hard reset was sent: labd was given no Out-of-band controller
+a Hard reset, as JSON | a Lab-owned Mac | Maintainer | another's Lease | 409 MAC is leased by joshua until 13:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release MAC --force`)
+a Hard reset, as JSON | a Lab-owned Mac | M team member | free | 403 @grace needs their own Lease on MAC for a reset: `lab lease MAC`
+a Hard reset, as JSON | a Lab-owned Mac | M team member | own Lease | 503 no Hard reset was sent: labd was given no Out-of-band controller
+a Hard reset, as JSON | a Lab-owned Mac | M team member | another's Lease | 403 @grace needs their own Lease on MAC for a reset: `lab lease MAC` (it is leased by joshua until 13:00:00)
+a Hard reset, as JSON | a Lab-owned Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
+a Hard reset, as JSON | a Lab-owned Mac | the lab itself | any | -
+a Hard reset, as JSON | a Volunteer's Mac | Admin | free | 403 no Hard reset was sent: MAC is a Volunteer's Mac, and the lab never sends a Volunteer's Mac a Hard reset: it recovers by network means and its own watchdog, then its Volunteer is asked
+a Hard reset, as JSON | a Volunteer's Mac | Admin | own Lease | 403 no Hard reset was sent: MAC is a Volunteer's Mac, and the lab never sends a Volunteer's Mac a Hard reset: it recovers by network means and its own watchdog, then its Volunteer is asked
+a Hard reset, as JSON | a Volunteer's Mac | Admin | another's Lease | 409 MAC is leased by joshua until 13:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release MAC --force`)
+a Hard reset, as JSON | a Volunteer's Mac | Maintainer | free | 403 @ravi needs their own Lease on MAC for a reset: `lab lease MAC`
+a Hard reset, as JSON | a Volunteer's Mac | Maintainer | own Lease | 403 no Hard reset was sent: MAC is a Volunteer's Mac, and the lab never sends a Volunteer's Mac a Hard reset: it recovers by network means and its own watchdog, then its Volunteer is asked
+a Hard reset, as JSON | a Volunteer's Mac | Maintainer | another's Lease | 409 MAC is leased by joshua until 13:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release MAC --force`)
+a Hard reset, as JSON | a Volunteer's Mac | M team member | free | 403 @grace needs their own Lease on MAC for a reset: `lab lease MAC`
+a Hard reset, as JSON | a Volunteer's Mac | M team member | own Lease | 403 no Hard reset was sent: MAC is a Volunteer's Mac, and the lab never sends a Volunteer's Mac a Hard reset: it recovers by network means and its own watchdog, then its Volunteer is asked
+a Hard reset, as JSON | a Volunteer's Mac | M team member | another's Lease | 403 @grace needs their own Lease on MAC for a reset: `lab lease MAC` (it is leased by joshua until 13:00:00)
+a Hard reset, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this is for the M team and Maintainers
+a Hard reset, as JSON | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
+a Hard reset, as JSON | a Volunteer's Mac | the lab itself | any | -
 a Hard reset | a Lab-owned Mac | Admin | free | 503 no Hard reset was sent: labd was given no Out-of-band controller
 a Hard reset | a Lab-owned Mac | Admin | own Lease | 503 no Hard reset was sent: labd was given no Out-of-band controller
 a Hard reset | a Lab-owned Mac | Admin | another's Lease | 409 MAC is leased by joshua until 13:00:00; its holder does that, or a Maintainer ends the Lease first (`lab release MAC --force`)
@@ -577,6 +600,17 @@ a Compare | a Volunteer's Mac | M team member | any | 403 @grace is an M team me
 a Compare | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this needs a Maintainer
 a Compare | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this needs a Maintainer
 a Compare | a Volunteer's Mac | the lab itself | any | -
+per-Mac performance | a Lab-owned Mac | Admin | any | 200
+per-Mac performance | a Lab-owned Mac | Maintainer | any | 200
+per-Mac performance | a Lab-owned Mac | M team member | any | 200
+per-Mac performance | a Lab-owned Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
+per-Mac performance | a Lab-owned Mac | the lab itself | any | -
+per-Mac performance | a Volunteer's Mac | Admin | any | 200
+per-Mac performance | a Volunteer's Mac | Maintainer | any | 200
+per-Mac performance | a Volunteer's Mac | M team member | any | 200
+per-Mac performance | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this is for the M team and Maintainers
+per-Mac performance | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
+per-Mac performance | a Volunteer's Mac | the lab itself | any | -
 a Performance rerun | a Lab-owned Mac | Admin | free | 200
 a Performance rerun | a Lab-owned Mac | Admin | own Lease | 200
 a Performance rerun | a Lab-owned Mac | Admin | another's Lease | 409 MAC is leased by joshua until 13:00:00
@@ -1554,6 +1588,39 @@ My Macs, as JSON | a Volunteer's Mac | M team member | any | 200 without it
 My Macs, as JSON | a Volunteer's Mac | the Mac's Volunteer | any | 200 with it
 My Macs, as JSON | a Volunteer's Mac | another Volunteer | any | 200 without it
 My Macs, as JSON | a Volunteer's Mac | the lab itself | any | -
+Fleet for a Volunteer | a Lab-owned Mac | Admin | any | 200 without it
+Fleet for a Volunteer | a Lab-owned Mac | Maintainer | any | 200 without it
+Fleet for a Volunteer | a Lab-owned Mac | M team member | any | 200 without it
+Fleet for a Volunteer | a Lab-owned Mac | another Volunteer | any | 200 without it
+Fleet for a Volunteer | a Lab-owned Mac | the lab itself | any | -
+Fleet for a Volunteer | a Volunteer's Mac | Admin | any | 200 without it
+Fleet for a Volunteer | a Volunteer's Mac | Maintainer | any | 200 without it
+Fleet for a Volunteer | a Volunteer's Mac | M team member | any | 200 without it
+Fleet for a Volunteer | a Volunteer's Mac | the Mac's Volunteer | any | 200 with it
+Fleet for a Volunteer | a Volunteer's Mac | another Volunteer | any | 200 without it
+Fleet for a Volunteer | a Volunteer's Mac | the lab itself | any | -
+the Jobs list | a Lab-owned Mac | Admin | any | 200
+the Jobs list | a Lab-owned Mac | Maintainer | any | 200
+the Jobs list | a Lab-owned Mac | M team member | any | 200
+the Jobs list | a Lab-owned Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
+the Jobs list | a Lab-owned Mac | the lab itself | any | -
+the Jobs list | a Volunteer's Mac | Admin | any | 200
+the Jobs list | a Volunteer's Mac | Maintainer | any | 200
+the Jobs list | a Volunteer's Mac | M team member | any | 200
+the Jobs list | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this is for the M team and Maintainers
+the Jobs list | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
+the Jobs list | a Volunteer's Mac | the lab itself | any | -
+a job and its log | a Lab-owned Mac | Admin | any | 200
+a job and its log | a Lab-owned Mac | Maintainer | any | 200
+a job and its log | a Lab-owned Mac | M team member | any | 200
+a job and its log | a Lab-owned Mac | another Volunteer | any | 404 no job JOB
+a job and its log | a Lab-owned Mac | the lab itself | any | -
+a job and its log | a Volunteer's Mac | Admin | any | 200
+a job and its log | a Volunteer's Mac | Maintainer | any | 200
+a job and its log | a Volunteer's Mac | M team member | any | 200
+a job and its log | a Volunteer's Mac | the Mac's Volunteer | any | 200
+a job and its log | a Volunteer's Mac | another Volunteer | any | 404 no job JOB
+a job and its log | a Volunteer's Mac | the lab itself | any | -
 the Macs, as JSON | a Lab-owned Mac | Admin | any | 200 with it
 the Macs, as JSON | a Lab-owned Mac | Maintainer | any | 200 with it
 the Macs, as JSON | a Lab-owned Mac | M team member | any | 200 with it

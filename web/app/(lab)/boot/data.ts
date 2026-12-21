@@ -1,9 +1,8 @@
-// Boot a kernel, from labd: what the form offers this viewer (GET /api/boot,
-// ticket 174's: the Macs a job of theirs runs on now, the tests, whether they
-// may build from GitHub or crash a Mac), and the job it queues (POST
-// /api/jobs). labd is played from web/test/fixtures/boot/ until the labd
-// client (ticket 143) asks the real one.
-
+import { headers } from "next/headers";
+import { fixturesOn, forPage as playedPage } from "@/lib/fixture-labd";
+import { forPage } from "@/lib/labd/answer";
+import { callLabd } from "@/lib/labd/client";
+import { currentViewer } from "@/lib/labd/viewer";
 import {
   answer,
   type Called,
@@ -60,18 +59,13 @@ export type BootForm = {
   timeout: string;
 };
 
-// The tests the lab offers, and which need the GUI session: labd's form names
-// them but not that (ticket 174's BootTest has no such field).
-export const guiTests = new Set(["gui-smoke", "gui-terminal"]);
-const builtins = new Set(["gui-smoke", "gui-terminal", "suspend-devices"]);
-
 const sha256 = /^[0-9a-f]{64}$/;
 
 export type Spec = { ok: true; spec: JobSpec } | { ok: false; sentence: string };
 
 // The job a filled form asks for, or what is wrong with the form, in labd's
 // own page's words.
-export function specOf(f: BootForm, holder: string): Spec {
+export function specOf(f: BootForm, holder: string, offered: BootData["Offered"] = null): Spec {
   const no = (sentence: string): Spec => ({ ok: false, sentence });
   const spec: JobSpec = { device: f.mac, holder };
   if (f.cmdline) spec.cmdline = f.cmdline;
@@ -92,8 +86,9 @@ export function specOf(f: BootForm, holder: string): Spec {
   }
   const tests: NonNullable<JobSpec["tests"]> = [];
   for (const name of f.tests) {
-    if (!builtins.has(name)) return no(`The lab has no test called "${name}".`);
-    tests.push({ name, builtin: name, ...(guiTests.has(name) && { gui: true }) });
+    const test = offered?.find((t) => t.Name === name);
+    if (!test) return no(`The lab has no test called "${name}".`);
+    tests.push({ name, builtin: name, ...(test.GUI && { gui: true }) });
   }
   for (const line of f.scripts.split("\n")) {
     const words = line.trim().split(/\s+/).filter(Boolean);
@@ -125,3 +120,14 @@ export async function submit(viewer: ViewerKind, spec: JobSpec, state: FixtureSt
 }
 
 export const holderOf = async (viewer: ViewerKind) => (await fixture<MeAnswer>("viewer", viewer))?.person?.handle ?? "";
+
+export async function readPage(back: string, mac: string, sha: string) {
+  if (fixturesOn()) {
+    const viewer = fixtureViewer();
+    return playedPage(await load({ viewer, mac, sha }), viewer, back);
+  }
+  const viewer = await currentViewer();
+  const called = await callLabd(viewer, "GET /api/boot", { query: { mac } }, await headers());
+  if (called.ok) called.data.SHA = sha;
+  return forPage(called, viewer, back);
+}
