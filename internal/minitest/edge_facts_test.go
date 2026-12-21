@@ -26,6 +26,7 @@ func sha(text string) string {
 func edgeMini(t *testing.T) *mini {
 	t.Helper()
 	m := newMini(t)
+	write(t, filepath.Join(m.tree, "deploy", labdLabel+".plist"), read(t, filepath.Join(repo(t), "deploy", labdLabel+".plist")), 0o644)
 	write(t, m.path("usr/local/lab/current/deploy/cloudflared.yml"), read(t, filepath.Join(repo(t), "deploy", labdRoutes)), 0o644)
 	m.socket("var/lab/run/labd.sock", 0o600, -1)
 	return m
@@ -351,5 +352,39 @@ func TestEdgeFactsCountsTheWebRoutesBySocket(t *testing.T) {
 		if out := m.ok("edge-facts", "origin"); !strings.Contains(out, "tunnel_origin=other\n") {
 			t.Errorf("with a misplaced route: %s", out)
 		}
+	}
+}
+
+func TestEdgeFactsChecksTheTunnelRulesInOrder(t *testing.T) {
+	m := edgeMini(t)
+	file := m.path("usr/local/lab/current/deploy/cloudflared.yml")
+	config := read(t, filepath.Join(repo(t), "deploy", webRoutes))
+	parts := strings.Split(config, "\n  - ")
+	if len(parts) != 6 {
+		t.Fatal("want five rules")
+	}
+	preview, docs, pages := parts[1], parts[2], parts[3]
+	swap := func(a, b string) string {
+		// Leave the Alias on labd when swapping the first three rules.
+		first := strings.Join(parts[1:4], "\n  - ")
+		return strings.Replace(config, first, strings.NewReplacer(a, b, b, a).Replace(first), 1)
+	}
+	for _, c := range []struct {
+		name, routes, web string
+	}{
+		{"preview and Docs sockets swapped", swap("web-next.sock", "web.sock"), "1"},
+		{"preview and Lab pages sockets swapped", swap("/var/lab-web/web/web-next.sock", labdSocket), "1"},
+		{"Lab pages before preview", swap(preview, pages), "1"},
+		{"unanchored path", strings.Replace(config, "^/next", "/next", 1), "1"},
+		{"extra Docs rule", strings.Replace(config, docs, docs+"\n  - "+docs, 1), "2"},
+		{"Docs on the Lab address", strings.Replace(config, "docs.omarchy-mac.org", "lab.omarchy-mac.org", 1), "1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			write(t, file, c.routes, 0o644)
+			out := m.ok("edge-facts", "origin")
+			if !strings.HasPrefix(out, "tunnel_origin=other\n") || !strings.Contains(out, "labd_routes=2\nweb_next_routes=1\nweb_routes="+c.web+"\n") {
+				t.Errorf("misplaced route: %s", out)
+			}
+		})
 	}
 }

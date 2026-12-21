@@ -101,26 +101,48 @@ labd_web_socket() {
 }
 
 origin() {
-  local routes="$LAB_CURRENT/deploy/cloudflared.yml" socket="${LABD_SOCKET#"$SYSROOT"}" service others listening total=0 beyond=0 names="" command user name port
+  local routes="$LAB_CURRENT/deploy/cloudflared.yml" socket="${LABD_SOCKET#"$SYSROOT"}" others listening total=0 beyond=0 names="" command user name port
   need_root
   [[ -f $routes ]] || fail "no route file at $routes: the first Deploy brings it"
-  local preview root labd=0 next=0 web=0 missing=0 other=0
+  local preview root alias_host="" labd next web verdict
+  local plist="$here/../../deploy/$LABD_LABEL.plist"
+  if [[ -f $plist ]]; then
+    alias_host="$(awk -F'[<>]' '/<string>--alias<\/string>/ { print $7; exit }' "$plist")"
+  fi
   preview="$(web_socket "$WEB_NEXT_LABEL")"
   root="$(web_socket "$WEB_LABEL")"
-  while IFS= read -r service; do
-    case "$service" in
-      "unix:$socket") labd=$((labd + 1)) ;;
-      "unix:${preview#"$SYSROOT"}") next=$((next + 1)) ;;
-      "unix:${root#"$SYSROOT"}") web=$((web + 1)) ;;
-      http_status:404) missing=$((missing + 1)) ;;
-      *) other=1 ;;
-    esac
-  done < <(sed -n 's/^[[:space:]]*\(- \)\{0,1\}service:[[:space:]]*//p' "$routes")
-  if (( labd == 2 && next == web && web <= 1 && missing == 1 && !other )); then
-    echo "tunnel_origin=socket"
-  else
-    echo "tunnel_origin=other"
-  fi
+
+  # First match wins. Read the release files' short form of ingress and
+  # count the sockets even when a rule is out of place.
+  read -r verdict labd next web < <(awk \
+    -v lab="$LAB_HOST" -v docs="docs.${LAB_HOST#*.}" -v alias="$alias_host" \
+    -v tunnel="unix:$socket" -v preview="unix:${preview#"$SYSROOT"}" -v root="unix:${root#"$SYSROOT"}" '
+    function rule(i, h, p, s) {
+      return host[i] == h && path[i] == p && service[i] == s
+    }
+    { sub(/[[:space:]]+#.*/, ""); sub(/[[:space:]]+$/, "") }
+    /^#/ || !NF { next }
+    /^ingress:$/ { ingress++; next }
+    !ingress { next }
+    {
+      if (sub(/^  - /, "")) n++
+      else if (!sub(/^    /, "")) bad = 1
+      if (!n || NF != 2) bad = 1
+      if ($1 == "hostname:" && !(n in host)) host[n] = $2
+      else if ($1 == "path:" && !(n in path)) path[n] = $2
+      else if ($1 == "service:" && !(n in service)) {
+        service[n] = $2
+        count[$2]++
+      } else bad = 1
+    }
+    END {
+      opened = n == 5 && rule(1, lab, "^/next(/.*)?$", preview) && rule(2, docs, "", root)
+      ok = ingress == 1 && !bad && alias != "" && (n == 3 || opened) &&
+           rule(n-2, lab, "", tunnel) && rule(n-1, alias, "", tunnel) &&
+           rule(n, "", "", "http_status:404")
+      print (ok ? "socket" : "other"), count[tunnel]+0, count[preview]+0, count[root]+0
+    }' "$routes")
+  echo "tunnel_origin=$verdict"
 
   # shellcheck disable=SC2012
   others="$(ls -ld "$LABD_SOCKET" 2>/dev/null | cut -c5-10 || true)"
