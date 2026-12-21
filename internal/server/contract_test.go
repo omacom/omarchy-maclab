@@ -1224,6 +1224,7 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	asked(ravi, "POST", "/api/people/mark", `{"handle":"grace","as":"m-team"}`)
 	asked(ravi, "POST", "/api/people/mark", `{"handle":"linus","as":"invite"}`)
 	asked(ravi, "GET", fmt.Sprintf("/api/people/%d", grace), "")
+	asked(owner, "GET", fmt.Sprintf("/api/people/%d", grace), "")
 	asked(ravi, "POST", fmt.Sprintf("/api/people/%d/request/decline", edith), `{"reason":"not this model"}`)
 	edithB.did("/lend/request", "model", lendModelID, "note", "a Mac on the desk")
 	asked(ravi, "POST", fmt.Sprintf("/api/people/%d/request/approve", edith), "")

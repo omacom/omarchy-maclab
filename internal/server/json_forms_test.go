@@ -152,6 +152,17 @@ func TestPeopleAsJSONIsWhatThePageShows(t *testing.T) {
 		t.Errorf("grace's row opened has no Remove from M team: %s", got.body)
 	}
 
+	pl.signedIn(ownerID)
+	for _, tc := range []struct {
+		viewer int
+		want   string
+	}{{maintainerID, "false"}, {ownerID, "true"}} {
+		row := pl.asJSON(int64(tc.viewer), "GET", "/api/people/"+strconv.Itoa(graceID), nil)
+		if !strings.Contains(row.body, `"may_make_maintainer":`+tc.want) {
+			t.Errorf("missing role control for %d", tc.viewer)
+		}
+	}
+
 	// Of an expired token, the row says only when it expired; a Blocked
 	// person's row lists no token, as the page.
 	token := pl.signedIn(graceID).makeToken("old", "30")
@@ -201,6 +212,15 @@ func TestTheLendingVolunteerPressesDoneThroughJSON(t *testing.T) {
 		return ch
 	}
 	ch := waits()
+	v.mu.Lock()
+	v.d.ActiveJob = "c-hands"
+	v.mu.Unlock()
+	if card := pl.asJSON(linusID, "GET", "/api/my-macs", nil); !strings.Contains(card.body, `"done_compare":"c-hands"`) {
+		t.Errorf("no Done on the lending Volunteer's card")
+	}
+	v.mu.Lock()
+	v.d.ActiveJob = ""
+	v.mu.Unlock()
 	wantSaid(t, "another person", pl.asJSON(edithID, "POST", "/api/compares/c-hands/done", nil), "403 @edith is signed in with no role in the lab, which shows the public site only")
 	wantSaid(t, "the lending Volunteer", pl.asJSON(linusID, "POST", "/api/compares/c-hands/done", nil), `200 {"hands":"done","job":"c-hands"}`)
 	if got := <-ch; got != "linus" {

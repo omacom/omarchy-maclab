@@ -73,6 +73,7 @@ func (s *Server) changedTermsFor(p Person) *changedTerms {
 }
 
 type macCard struct {
+	DoneCompare   string `json:"done_compare"`
 	DeviceID      string `json:"device_id"`
 	Name          string `json:"name"`
 	Page          string `json:"-"`
@@ -288,6 +289,11 @@ func (s *Server) macCard(v *dev, p Person) macCard {
 		Agent: d.Facts.AgentVersion, LabAgent: d.LabAgent, UpdateLine: agentUpdateLine(d), AgentChange: agentChangeWords(d.Facts.AgentOutcome), Commands: onlyAtTheMac, LeaveSentence: leaveSentence(d.Name),
 		MacOS: macOSWords(s.macOSSide(d.Name))}
 	c.MacOSWait = s.macOSWaitWords(v, p)
+	if id := s.handsWaiting(v); id != "" {
+		if j, err := s.store.job(id); err == nil && s.may(actorFor(p), v, toPressDone(j)) == nil {
+			c.DoneCompare = id
+		}
+	}
 	// Until its first baseline has passed, the stage says what the Mac
 	// waits for; labd's own note then is a Maintainer's.
 	if d.Arrival != "" && d.Arrival != ArrivalReady {

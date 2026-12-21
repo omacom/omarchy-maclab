@@ -6251,6 +6251,8 @@ components:
     MacCard:
       type: object
       properties:
+        done_compare:
+          type: string
         device_id:
           type: string
         name:
@@ -6348,6 +6350,7 @@ components:
         leave_sentence:
           type: string
       required:
+        - done_compare
         - device_id
         - name
         - configuration
@@ -8781,6 +8784,16 @@ components:
     PersonOpened:
       type: object
       properties:
+        may_make_maintainer:
+          type: boolean
+        may_remove_maintainer:
+          type: boolean
+        may_mark_team:
+          type: boolean
+        may_raise_cap:
+          type: boolean
+        may_unblock:
+          type: boolean
         account_id:
           type: integer
         handle:
@@ -8854,6 +8867,11 @@ components:
         join_command:
           type: string
       required:
+        - may_make_maintainer
+        - may_remove_maintainer
+        - may_mark_team
+        - may_raise_cap
+        - may_unblock
         - account_id
         - handle
         - kind

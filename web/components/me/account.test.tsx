@@ -171,3 +171,13 @@ describe("my account", () => {
     await passesAxe();
   });
 });
+
+test("a page saved for browser history leaves the new token behind", async () => {
+  render(<AccountView data={fixture("volunteer")} actions={labd()} />);
+  await type(part("tokens").querySelector<HTMLInputElement>("input[name=name]")!, "desk");
+  await press(button("Make a Lab token"));
+  expect(text()).toContain("the-secret-value");
+  const { act } = await import("react");
+  await act(async () => { window.dispatchEvent(new Event("pagehide")); });
+  expect(text()).not.toContain("the-secret-value");
+});

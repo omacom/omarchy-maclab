@@ -13,6 +13,7 @@ import { createServer as createHttpServer, request as httpRequest } from "node:h
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import axe from "axe-core";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { callLabd } from "../lib/labd/client";
@@ -28,6 +29,7 @@ const minute = 60_000;
 export type Served = { listening: Promise<string>; said: () => string; stop: () => Promise<unknown> };
 
 // The people of the stand-in for GitHub. ada is labd's Admin.
+const linus = { account: 1005, handle: "linus" };
 const grace = { account: 1002, handle: "grace" };
 const bob = { account: 1003, handle: "bob" };
 const hedy = { account: 1004, handle: "hedy" };
@@ -48,7 +50,7 @@ function freePort(): Promise<number> {
 async function startGitHub(dir: string): Promise<{ url: string; stop: () => void }> {
   const bin = join(dir, "fake-github");
   execFileSync("go", ["build", "-o", bin, "./tools/fake-github"], { cwd: repo, stdio: "pipe" });
-  const users = [admin, grace, bob].map((u) => `${u.handle}:${u.account}`).concat(`${hedy.handle}:${hedy.account}:private`);
+  const users = [admin, grace, bob, linus].map((u) => `${u.handle}:${u.account}`).concat(`${hedy.handle}:${hedy.account}:private`);
   const child: ChildProcess = spawn(bin, ["--listen", "127.0.0.1:0", "--files", dir, ...users.flatMap((u) => ["--user", u])], {
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -467,6 +469,52 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       expect(sessionsOf(grace.account)).toHaveLength(1);
       await after.goto(at("/status"));
       expect(await header(after)).toMatch(/@grace/);
+    });
+
+    test("People and personal pages follow labd through role changes and session ends", async (t) => {
+      if (!browser) t.skip();
+      const page = await newBrowser();
+      const check = async (path: string, status = 200) => {
+        const response = await page.goto(at(path));
+        expect(response?.status(), path).toBe(status);
+        await page.locator("main h1").first().waitFor();
+        await page.evaluate(axe.source);
+        const errors = await page.evaluate(async () => {
+          const result = await (window as unknown as { axe: typeof axe }).axe.run(document);
+          return result.violations.map(v => [v.id, v.nodes.map(n => n.target)]);
+        });
+        expect(errors, path).toEqual([]);
+      };
+      await check("/terms");
+      await check("/lend");
+      await signIn(page, linus);
+      const [first] = sessionsOf(linus.account);
+      const other = await newBrowser();
+      await signIn(other, linus);
+      const second = sessionsOf(linus.account).find(s => s.id !== first.id)!;
+      const params = { id: String(linus.account) };
+      for (const role of ["no role", "M team", "Maintainer", "Admin"]) {
+        if (role === "M team") expect((await callLabd(adminViewer, "POST /api/people/{id}/m-team", { params })).ok).toBe(true);
+        if (role === "Maintainer") expect((await callLabd(adminViewer, "POST /api/people/{id}/maintainer", { params })).ok).toBe(true);
+        if (role === "Admin") {
+          const owner = await newBrowser();
+          await signIn(owner, admin);
+          await owner.goto(at("/people?open=" + params.id));
+          await owner.getByRole("button", { name: "Remove Maintainer" }).waitFor();
+          continue;
+        }
+        await check("/people", role === "Maintainer" ? 200 : 404);
+        for (const path of ["/me", "/my-macs", "/lend", "/lend/confirm", "/sign-in/mac/expired"]) await check(path);
+      }
+      await check("/people?open=424242", 404);
+      await check("/me");
+      await page.locator("#sessions li").filter({ hasText: "Another browser" }).getByRole("button").click();
+      await page.getByRole("button", { name: "Sign out of that browser" }).click();
+      await expect.poll(() => labdTakes(linus.account, second)).toBe(false);
+      expect(await labdTakes(linus.account, first)).toBe(true);
+      await page.getByRole("button", { name: "Sign out everywhere", exact: true }).click();
+      await page.getByRole("button", { name: /^Sign out everywhere:/ }).click();
+      await expect.poll(() => labdTakes(linus.account, first)).toBe(false);
     });
 
     test("with the store's file deleted, the web starts with an empty one and sign-in works", async (t) => {

@@ -204,7 +204,7 @@ export function PeopleView({ view, kind, send }: { view: View; kind?: string; se
                         isOpen && open && (
                           <tr key={`${p.account_id}-open`} id={`person-${p.account_id}-open`} className="bg-surface-raised">
                             <td colSpan={6} className="px-3 pb-5">
-                              <Person person={open} admin={admin} send={send} />
+                              <Person person={open} send={send} />
                             </td>
                           </tr>
                         ),
@@ -251,7 +251,7 @@ const quiet = "text-caption text-muted-foreground";
 
 // A person's row opened: what the lab keeps of them, and each action the
 // viewer may take on them, as labd says.
-function Person({ person: p, admin, send }: { person: PersonOpened; admin: boolean; send: PeopleSend }) {
+function Person({ person: p, send }: { person: PersonOpened; send: PeopleSend }) {
   const me = { id: p.account_id, handle: p.handle };
   const blocked = p.kind === "Blocked";
   return (
@@ -263,14 +263,14 @@ function Person({ person: p, admin, send }: { person: PersonOpened; admin: boole
         ) : p.kind === "Admin" ? (
           <p className={quiet}>Admins are named in the server&apos;s configuration, not here.</p>
         ) : p.kind === "Maintainer" ? (
-          admin ? (
+          p.may_remove_maintainer ? (
             <Ask label="Remove Maintainer" danger send={send.bind(null, { kind: "maintainer-remove", ...me })} />
           ) : (
             <p className={quiet}>Only an Admin removes a Maintainer.</p>
           )
         ) : p.kind === "M team" ? (
           <>
-            {admin ? (
+            {p.may_make_maintainer ? (
               <Ask
                 label="Make Maintainer"
                 sentence={`Make @${p.handle} a Maintainer`}
@@ -287,7 +287,7 @@ function Person({ person: p, admin, send }: { person: PersonOpened; admin: boole
           </>
         ) : (
           <>
-            <Ask label="Mark as M team" sentence={`Mark @${p.handle} as M team`} send={send.bind(null, { kind: "m-team", ...me })} />
+            {p.may_mark_team && <Ask label="Mark as M team" sentence={`Mark @${p.handle} as M team`} send={send.bind(null, { kind: "m-team", ...me })} />}
             <p className={quiet}>
               For members of the Omarchy M team Signal group. Nothing syncs with the group.{p.lend && " Has leave to lend."}
             </p>
@@ -309,7 +309,7 @@ function Person({ person: p, admin, send }: { person: PersonOpened; admin: boole
           <p className={quiet}>Lends no Mac.</p>
         )}
         {p.join_command && <p className={quiet}>An unused Join command for {p.join_command} counts as one.</p>}
-        {blocked ? null : p.cap ? (
+        {blocked ? null : p.may_raise_cap ? (
           <>
             <p>
               Cap: {p.lends} of {p.cap}
@@ -421,7 +421,7 @@ function Person({ person: p, admin, send }: { person: PersonOpened; admin: boole
               {p.blocked_by && ` by @${p.blocked_by}`}
               {p.blocked_reason && `: ${p.blocked_reason}`}
             </p>
-            <Ask label="Unblock" sentence={`Unblock ${p.handle ? `@${p.handle}` : `account ${p.account_id}`}: they may sign in again`} send={send.bind(null, { kind: "unblock", ...me })} />
+            {p.may_unblock && <Ask label="Unblock" sentence={`Unblock ${p.handle ? `@${p.handle}` : `account ${p.account_id}`}: they may sign in again`} send={send.bind(null, { kind: "unblock", ...me })} />}
             <p className={quiet}>Unblock gives back sign-in and nothing else.</p>
           </>
         ) : p.may_block ? (
