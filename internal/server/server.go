@@ -3081,5 +3081,23 @@ func (s *Server) hJobFile(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	http.ServeFile(w, r, filepath.Join(s.jobDir(r.PathValue("id")), name))
+	path := filepath.Join(s.jobDir(r.PathValue("id")), name)
+	// ServeFile redirects index.html to its directory. The read relay
+	// serves individual job files and passes on no redirects.
+	if filepath.Base(name) == "index.html" {
+		f, err := os.Open(path)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeContent(w, r, name, info.ModTime(), f)
+		return
+	}
+	http.ServeFile(w, r, path)
 }

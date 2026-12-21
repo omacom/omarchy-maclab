@@ -433,3 +433,20 @@ func TestTheHeaderPairIsWrittenDown(t *testing.T) {
 		t.Errorf("labd's pair is %q and %s: %q", cacheBrowser, cacheEdgeHeader, cacheEdge)
 	}
 }
+
+// The read relay passes on file contents but no Location header.
+func TestAJobFileNamedIndexHTMLNeedsNoRedirect(t *testing.T) {
+	l := newCacheLab(t, nil)
+	dir := filepath.Join(l.s.jobDir("j-one"), "logs")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("job output"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w := l.do("GET", "/api/jobs/j-one/files/logs/index.html", "", "Authorization", "Bearer lab_adm_secret", "User-Agent", "lab/0.2.0")
+	if w.Code != http.StatusOK || w.Header().Get("Location") != "" || w.Body.String() != "job output" {
+		t.Fatalf("index.html: %d Location %q body %q", w.Code, w.Header().Get("Location"), w.Body)
+	}
+	neverKept(t, "a job file", w, "no-store")
+}

@@ -1,2 +1,3 @@
 api/openapi.yaml linguist-generated
 internal/server/testdata/who-may-act.txt linguist-generated
+web/lib/labd/contract.ts linguist-generated

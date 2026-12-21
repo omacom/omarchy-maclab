@@ -344,3 +344,37 @@ func TestADocsOnlyMergeMakesNoRelease(t *testing.T) {
 		}
 	}
 }
+
+// Run the two archive checks on listings much larger than a pipe, with
+// the file they look for first. Both producers must finish under pipefail.
+func TestReleaseChecksLargeBenchmarkArchives(t *testing.T) {
+	check := read(t, root(t), "release/check.sh")
+	_, rest, ok := strings.Cut(check, "|| fail \"no benchmark archive was checked\"\n")
+	checks, _, end := strings.Cut(rest, "# The fixed lines of the release notes.")
+	if !ok || !end || strings.TrimSpace(checks) == "" {
+		t.Fatal("cannot find the benchmark archive checks")
+	}
+	cmd := exec.Command("bash", "-c", `set -euo pipefail
+t=$1
+if command -v gtar >/dev/null; then tar() { gtar "$@"; }; fi
+fail() { echo "$*" >&2; exit 1; }
+mkdir -p "$t/dist"
+cd "$t"
+for p in mlx-bench ane-bench; do
+  case $p in
+    mlx-bench) file=bench-mlx-bench/bin/mlx.metallib ;;
+    ane-bench) file=bench-ane-bench/MobileNetV1.mlmodelc/coremldata.bin ;;
+  esac
+  mkdir -p "$(dirname "$file")"
+  touch "$file"
+  # Repeat one trailing name to avoid making thousands of files.
+  touch bench-$p/another-file-in-the-archive
+  echo "$file" > names
+  awk -v p="$p" 'BEGIN { for(i=0;i<8192;i++) print "bench-" p "/another-file-in-the-archive" }' >> names
+  tar -czf "dist/bench-$p-darwin-arm64.tar.gz" -T names
+done
+`+checks, "check", t.TempDir())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("large benchmark archives: %v\n%s", err, out)
+	}
+}

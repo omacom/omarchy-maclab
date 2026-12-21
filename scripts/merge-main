@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Merges origin/main into the branch checked out and commits the merge as the
-# owner. The two files labd's tests write, api/openapi.yaml and
-# internal/server/testdata/who-may-act.txt, are never merged by hand: a
-# conflict in either takes main's side, and after every merge the tests write
-# both again from the merged code.
+# owner. Conflicts in the contract, the table of who may act and the
+# web's client take main's side. After every merge the tests write the
+# contract and the table from the merged code, then the web writes its
+# client from that contract.
 #
 #   scripts/merge-main             fetch, merge, write the files, commit
 #   scripts/merge-main --continue  the same, once the other conflicts it
@@ -14,7 +14,7 @@
 # ignores, which the tests would read and the merge would not hold.
 set -euo pipefail
 
-GENERATED=(api/openapi.yaml internal/server/testdata/who-may-act.txt)
+GENERATED=(api/openapi.yaml internal/server/testdata/who-may-act.txt web/lib/labd/contract.ts)
 REGENERATE=(go test -count=1 ./internal/server -run '^(TestTheContract|TestWhoMayActOnAMac$)' -update)
 OWNER=(-c "user.name=Marcelo Alcantara" -c user.email=maralc@gmail.com)
 
@@ -68,6 +68,7 @@ fi
 
 echo "merge-main: writing ${GENERATED[*]} again"
 "${REGENERATE[@]}"
+pnpm --filter web contract
 git add -- "${GENERATED[@]}"
 git "${OWNER[@]}" commit --quiet -m "Merge origin/main into $branch"
 echo "merge-main: merged origin/main into $branch ($(git rev-parse --short HEAD))"
