@@ -32,7 +32,7 @@ beforeEach(() => {
   vi.stubEnv("LAB_WEB_PASS_KEY", join(dir, "pass.key"));
   forgetKey();
   deleted = [];
-  setSessionStore({ applyCut: async () => {}, deleteSession: async (id) => void deleted.push(id) });
+  setSessionStore({ active: async () => false, applyCut: async () => {}, deleteSession: async (id) => void deleted.push(id) });
 });
 
 test("says when labd did not end the session, and signs the browser out all the same", async () => {
