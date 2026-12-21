@@ -46,7 +46,7 @@ export function Families({
   const byKey = new Map<string, PerfExportConfig>();
   for (const c of current?.configurations ?? []) byKey.set(configKey(c), c);
   return (
-    <section aria-labelledby="families-title" className="lab-panel grid content-start gap-4 [--panel-bg:var(--panel-results)]">
+    <section aria-labelledby="families-title" className="lab-panel grid min-w-0 content-start gap-4 [--panel-bg:var(--panel-results)]">
       <div className="grid gap-1">
         <h2 id="families-title" className="text-panel font-medium">
           Matched macOS results and coverage

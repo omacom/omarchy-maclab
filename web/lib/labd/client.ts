@@ -7,6 +7,7 @@ import { type IncomingMessage, request } from "node:http";
 import { isIP } from "node:net";
 import { type Route, type Routes, routes } from "./contract";
 import { mintOwnPass, mintPass, passHeader } from "./pass";
+import { followRead } from "./reads";
 import type { Viewer } from "./viewer";
 
 // Where labd makes the web's socket on the mini (the plan's "Sockets and users").
@@ -86,7 +87,14 @@ export type Answer = {
 };
 
 export async function askLabd(asked: Asked): Promise<Answer | undefined> {
-  const signal = AbortSignal.any([AbortSignal.timeout(patience), ...(asked.signal ? [asked.signal] : [])]);
+  const stop = new AbortController();
+  const { viewer } = asked;
+  let forget;
+  if (asked.method === "GET" && "signedIn" in viewer && viewer.signedIn) {
+    forget = followRead(viewer, stop);
+    if (!forget) return;
+  }
+  const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(patience), ...(asked.signal ? [asked.signal] : [])]);
   try {
     const res = await openLabd({ ...asked, signal });
     const chunks: Buffer[] = [];
@@ -94,6 +102,8 @@ export async function askLabd(asked: Asked): Promise<Answer | undefined> {
     return { status: res.statusCode ?? 503, headers: res.headers, body: Buffer.concat(chunks) };
   } catch {
     return undefined;
+  } finally {
+    forget?.();
   }
 }
 

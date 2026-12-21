@@ -13,5 +13,5 @@ export async function GET(request: Request, { params }: RouteContext<"/my-macs/[
   to.pathname = to.pathname.replace(/\/[^/]*$/, "");
   to.search = "";
   to.hash = `mac-${name}`;
-  return NextResponse.redirect(to, 303);
+  return NextResponse.redirect(to, { status: 303, headers: { "Cache-Control": "private, no-store" } });
 }

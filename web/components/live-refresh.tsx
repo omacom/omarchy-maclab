@@ -14,9 +14,9 @@ export type LiveSource = {
 // LiveRefresh renders the page again from labd's answer: every minute while
 // it is visible and when it is shown again (useLive), and on the stream's
 // events of the kinds named and its reconnects.
-export function LiveRefresh({ source, kinds }: { source?: LiveSource; kinds?: string[] }) {
+export function LiveRefresh({ source, kinds }: { source?: LiveSource; kinds?: ("job" | "device")[] }) {
   const router = useRouter();
-  useLive();
+  useLive(source ? [] : kinds);
   const wanted = useRef(kinds);
   useEffect(() => {
     wanted.current = kinds;
@@ -25,7 +25,7 @@ export function LiveRefresh({ source, kinds }: { source?: LiveSource; kinds?: st
     () =>
       source?.subscribe({
         event: (kind) => {
-          if (!wanted.current || wanted.current.includes(kind)) router.refresh();
+          if (!wanted.current || wanted.current.some((k) => k === kind)) router.refresh();
         },
         reconnected: () => router.refresh(),
       }),

@@ -99,7 +99,7 @@ export function BuildView({
           <CardHeader>
             <CardTitle>Files ({b.files.length})</CardTitle>
           </CardHeader>
-          <div className={cn(t.scroll, "mt-4")}>
+          <div tabIndex={0} className={cn(t.scroll, "mt-4")}>
             <table className={t.table}>
               <thead>
                 <tr>

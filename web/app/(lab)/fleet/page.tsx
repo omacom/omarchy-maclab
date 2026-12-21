@@ -7,8 +7,13 @@ import { FleetFilters } from "@/components/fleet/filters";
 import { FleetTable } from "@/components/fleet/fleet-table";
 import { Inspector } from "@/components/fleet/inspector";
 import { LiveRefresh } from "@/components/live-refresh";
+import { LoadFailed } from "@/components/load-failed";
 import { NotAnswered, SignInFirst } from "@/components/refused";
 import { type Listed, narrow, query, readView, stateChoices } from "@/lib/fleet/list";
+import { MyMacsView } from "@/components/my-macs/my-macs";
+import { fixtureNamed } from "@/lib/fixtures";
+import { acceptTerms, myMacAct, pressDone, setUpMacOS } from "../my-macs/actions";
+import { load as loadMine } from "../my-macs/data";
 import { type FleetMac, inspect, load } from "./data";
 
 export const metadata: Metadata = { title: "Fleet · Omarchy Mac Lab" };
@@ -28,14 +33,28 @@ const listed = (m: FleetMac): Listed => ({
 // until when and what it runs; a Mac's job in the side panel; and for those
 // labd shows them to, boot latency and the fleet timeline.
 export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
-  const view = readView(await searchParams);
+  const params = await searchParams;
+  const view = readView(params);
   const answer = await load();
   if (answer.kind === "not-found") notFound();
   if (answer.kind === "sign-in") return <SignInFirst />;
   const data = answer.kind === "ok" ? answer.data : null;
   const all = data?.macs ?? [];
-  const shown = narrow(all, listed, view);
   const team = data?.team ?? all.some((m) => !m.card);
+  if (team && view.show === "mine") {
+    const mine = await loadMine(fixtureNamed(params.fixture, "volunteer"));
+    if (!mine) notFound();
+    return (
+      <main className="mx-auto grid max-w-5xl gap-6 px-(--shell-gutter) pt-(--page-top) pb-16">
+        <LiveRefresh kinds={["device", "job"]} />
+        <Link className="text-link underline" href="/fleet">Back to Fleet</Link>
+        {"failed" in mine ? <LoadFailed title="My Macs" said={mine.failed} /> : (
+          <MyMacsView data={mine.data} actions={{ act: myMacAct, setUpMacOS, done: pressDone, acceptTerms }} />
+        )}
+      </main>
+    );
+  }
+  const shown = narrow(all, listed, view);
   const selected = all.find((m) => m.row.name === view.mac);
   const inspected = selected ? await inspect(selected.row.name, selected.job?.id) : null;
 
@@ -85,7 +104,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
           <p className="text-muted-foreground">{data.empty}</p>
         ) : (
           <div className={inspected ? "grid gap-6 lg:grid-cols-(--fleet-grid)" : "grid gap-6"}>
-            <div className="grid content-start gap-3">
+            <div className="grid min-w-0 content-start gap-3">
               {shown.length ? (
                 <FleetTable macs={shown} view={view} at={data.at} />
               ) : (

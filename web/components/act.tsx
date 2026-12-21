@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { asked, type FormAnswer, refused } from "@/lib/forms";
 import { cn } from "@/lib/utils";
@@ -32,6 +32,20 @@ export function Act({ label, name, says, run, onDone, variant = "outline", disab
   const [sentence, setSentence] = useState<string>();
   const [refusal, setRefusal] = useState<string>();
 
+  const action = useRef<HTMLButtonElement>(null);
+  const returning = useRef(false);
+  useEffect(() => {
+    if (!busy && (sentence !== undefined || returning.current)) {
+      action.current?.focus();
+      returning.current = false;
+    }
+  }, [busy, sentence]);
+
+  function keep() {
+    returning.current = true;
+    setSentence(undefined);
+  }
+
   async function send(confirm: boolean) {
     setBusy(true);
     setRefusal(undefined);
@@ -58,17 +72,17 @@ export function Act({ label, name, says, run, onDone, variant = "outline", disab
     <div className={cn("grid gap-1", className)}>
       {sentence === undefined ? (
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <Button variant={variant} aria-label={name} disabled={disabled || busy} onClick={() => send(false)}>
+          <Button ref={action} variant={variant} aria-label={name} disabled={disabled || busy} onClick={() => send(false)}>
             {label}
           </Button>
           {says ? <span className="text-caption text-ink-secondary">{says}</span> : null}
         </div>
       ) : (
-        <div className="flex flex-wrap items-center gap-3" aria-live="polite">
-          <Button variant="destructive" className="h-auto min-h-8 py-1 whitespace-normal text-left" disabled={busy} onClick={() => send(true)}>
+        <div className="flex flex-wrap items-center gap-3" aria-live="polite" onKeyDown={event => { if (!busy && event.key === "Escape") keep(); }}>
+          <Button ref={action} variant="destructive" className="h-auto min-h-8 py-1 whitespace-normal text-left" disabled={busy} onClick={() => send(true)}>
             {sentence}
           </Button>
-          <Button variant="ghost" disabled={busy} onClick={() => setSentence(undefined)}>
+          <Button variant="ghost" disabled={busy} onClick={keep}>
             Leave it as it is
           </Button>
         </div>

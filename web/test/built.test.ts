@@ -386,6 +386,14 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     if (dir) rmSync(dir, { recursive: true, force: true });
   });
 
+  test("old Results links can return to the old site after a switch back", async () => {
+    for (const path of ["/r/sample", "/reports/sample", "/compares/sample", "/matrix"]) {
+      const answer = await get(socket, path);
+      expect(answer.status, path).toBe(307);
+      expect(answer.headers["cache-control"], path).toBe("private, no-store");
+    }
+  });
+
   test("serves a page in the design's theme", async () => {
     expect(page.status).toBe(200);
     expect(page.headers["content-type"]).toMatch(/^text\/html/);
@@ -1201,7 +1209,6 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
   });
 
   const serveWeb = (port: number, env: Record<string, string>) => run(["server.mjs", "--port", String(port)], env);
-  signingIn("", serveWeb, "fleet");
   signingIn("", serveWeb, "wire");
   signingIn("", serveWeb);
   signingIn("", serveWeb, "hardening");

@@ -307,7 +307,7 @@ export function MacCard({ card, compare, actions }: { card: Card; compare: strin
         <h3 className={subhead}>Jobs</h3>
         {card.jobs?.length ? (
           <>
-            <div className="overflow-x-auto">
+            <div tabIndex={0} className="overflow-x-auto">
               <table className="w-full text-ui">
                 <thead>
                   <tr className="h-10 border-b border-rule-grid text-left text-caption text-ink-secondary">
@@ -356,7 +356,7 @@ export function MacCard({ card, compare, actions }: { card: Card; compare: strin
                       report <span className="font-mono text-id">{r.id}</span> <Quiet>Hidden by a Maintainer</Quiet>
                     </>
                   ) : (
-                    <Link href={`/reports/${encodeURIComponent(r.id)}`} className={link}>
+                    <Link href={`/results/reports/${encodeURIComponent(r.id)}`} className={link}>
                       report <span className="font-mono text-id">{r.id}</span>
                     </Link>
                   )}{" "}

@@ -67,9 +67,18 @@ export async function proxy(request: NextRequest) {
   headers.delete(notFoundOf);
   // The Docs address shows the docs pages at its root, and nothing else.
   const docs = onDocsAddress(request.headers.get("host")) ? docsPath(request.nextUrl.pathname) : undefined;
-  if (!docs && /^(?:GET|HEAD)$/.test(request.method) && /^\/(?:r\/[^/]+|compares(?:\/[^/]+)?)$/.test(pathname)) {
-    const target = pathname.replace(/^\/r\//, "/reports/");
-    return NextResponse.redirect(to(request, `/results${target}`), 308);
+  if (!docs && /^(?:GET|HEAD)$/.test(request.method)) {
+    // Keep old addresses reversible until the switch settles and the old site can retire.
+    const temporary = (url: NextRequest["nextUrl"]) =>
+      NextResponse.redirect(url, { status: 307, headers: { "Cache-Control": "private, no-store" } });
+    if (pathname === "/auth/github/callback") {
+      // A callback for labd's retired flow cannot finish a new sign-in.
+      const fresh = to(request, "/sign-in");
+      fresh.search = "";
+      return temporary(fresh);
+    }
+    const target = oldPage(pathname);
+    if (target) return temporary(to(request, target));
   }
   // A page known to be not found is answered by the not-found page from the
   // start (lib/not-found.ts).
@@ -113,4 +122,15 @@ function to(request: NextRequest, pathname: string) {
   const url = request.nextUrl.clone();
   url.pathname = pathname;
   return url;
+}
+
+// Keep the query, the preview prefix and the destination's own access check.
+// Match only page shapes, never a deletion link or an old form submission.
+function oldPage(path: string) {
+  if (path === "/macs") return "/fleet";
+  if (path === "/benchmarks") return "/performance";
+  if (/^\/reports\/[^/]+$/.test(path)) return "/results" + path;
+  if (path === "/matrix") return "/results";
+  if (/^\/r\/[^/]+$/.test(path)) return "/results/reports/" + path.slice(3);
+  if (/^\/(?:aurora|data|gaps|reports|(?:models|features|compares)(?:\/[^/]+)?)$/.test(path)) return "/results" + path;
 }

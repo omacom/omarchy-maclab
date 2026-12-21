@@ -6,7 +6,9 @@ import type * as React from "react";
 // End move between its rows' first links, as Tab moves through a row.
 export function KeyRows({ children, className }: { children: React.ReactNode; className?: string }) {
   function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-    const row = (e.target as HTMLElement).closest("tbody tr");
+    const target = e.target as HTMLElement;
+    if (e.defaultPrevented || target.closest("input, select, textarea, [contenteditable], details")) return;
+    const row = target.closest("tbody tr");
     if (!row || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
     const rows = Array.from(row.parentElement!.children);
     const at = rows.indexOf(row);

@@ -1,5 +1,6 @@
 "use client";
 
+import { flushSync } from "react-dom";
 import { Menu, Search, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -44,17 +45,15 @@ export function Shell({ data, signIn, children }: { data: ShellData; signIn: boo
             data={data}
             signIn={signIn}
           />
-          {terms && path !== "/me" && path !== "/my-macs" && (
-            <aside aria-label="Changed terms" className="mx-auto w-full max-w-5xl px-(--shell-gutter) pt-4">
-              <TermsChanged terms={terms} accept={acceptTerms} />
-            </aside>
-          )}
-          {children && (
-            <>
-              <div className="flex-1">{children}</div>
-              <LabFooter />
-            </>
-          )}
+          <div data-lab-content="" className="flex-1">
+            {terms && path !== "/me" && path !== "/my-macs" && (
+              <aside aria-label="Changed terms" className="mx-auto w-full max-w-5xl px-(--shell-gutter) pt-4">
+                <TermsChanged terms={terms} accept={acceptTerms} />
+              </aside>
+            )}
+            {children}
+          </div>
+          {children && <LabFooter />}
         </div>
       </CommandRegistry>
     </LiveProvider>
@@ -87,6 +86,8 @@ function Bar({ path, data, signIn }: { path: string; data: ShellData; signIn: bo
   const { handle, role, sections } = data;
   const initials = handle?.slice(0, 2).toUpperCase();
   const pages = commands(sections);
+  if (signIn && !handle) pages.push({ label: "Sign in", href: "/sign-in" });
+  if (pages.some(p => p.href === "/me")) pages.push({ label: "Confirm lending", href: "/lend/confirm" });
   useEffect(() => {
     function key(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
@@ -177,7 +178,7 @@ function Bar({ path, data, signIn }: { path: string; data: ShellData; signIn: bo
         {panel && (
           <Overlay key={panel} title={panel} close={() => open(undefined)}>
             {panel === "Search" ? (
-              <Palette pages={pages} signedIn={!!handle} close={() => open(undefined)} />
+              <Palette pages={pages} signedIn={!!handle} close={() => open(undefined)} account={() => open("Account")} />
             ) : panel === "Sections" ? (
               <nav aria-label="All sections">
                 {sections.map((s) => (
@@ -284,7 +285,43 @@ function Overlay({ title, close, children }: { title: Panel; close: () => void; 
   );
 }
 
-function Palette({ pages, signedIn, close }: { pages: Destination[]; signedIn: boolean; close: () => void }) {
+// A form belongs to the page that has the current inputs and confirmation.
+// Search moves focus there. Only explicitly registered commands run directly.
+function pageControls() {
+  const controls = document.querySelectorAll<HTMLElement>(
+    "main button, main summary, aside[aria-label='Changed terms'] button",
+  );
+  return Array.from(controls).flatMap(control => {
+    if (control.closest("[hidden], [inert], [aria-hidden=true], [aria-disabled=true]") ||
+        control.matches(":disabled") || control.checkVisibility?.({ visibilityProperty: true }) === false) return [];
+    const label = (control.getAttribute("aria-label") || control.textContent || "").trim().replace(/\s+/g, " ");
+    const context = control.closest("section[aria-label]")?.getAttribute("aria-label");
+    if (!label) return [];
+    return [{ label: context ? label + " · " + context : label, run: () => control.focus() }];
+  });
+}
+
+function Palette({ pages, signedIn, close, account }: {
+  pages: Destination[]; signedIn: boolean; close: () => void; account: () => void;
+}) {
+  const [controls, setControls] = useState(pageControls);
+  useEffect(() => {
+    // Keep the open palette in step with streamed pages and changed offers.
+    // Observe the content only, so typing in Search never reindexes a page.
+    const update = () => setControls(pageControls());
+    const changes = new MutationObserver(update);
+    for (const root of document.querySelectorAll("[data-lab-content]")) {
+      changes.observe(root, {
+        childList: true, subtree: true, characterData: true,
+        attributeFilter: ["hidden", "disabled", "aria-disabled", "aria-hidden", "aria-label", "open", "inert", "class"],
+      });
+    }
+    window.addEventListener("resize", update);
+    return () => {
+      changes.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, []);
   const actions = useActions();
   const [query, setQuery] = useState("");
   const [records, setRecords] = useState<Destination[] | undefined>(signedIn ? undefined : []);
@@ -294,7 +331,12 @@ function Palette({ pages, signedIn, close }: { pages: Destination[]; signedIn: b
   const matching = (p: { label: string }) => p.label.toLowerCase().includes(query.trim().toLowerCase());
   const matches = [...pages, ...(records ?? [])].filter(matching);
   // A Fleet row and its open panel can offer the same command.
-  const offered = [...new Map(actions.filter(matching).map(a => [a.label, a])).values()];
+  const registered = new Map(actions.map(a => [a.label, a]));
+  const offered = [
+    ...registered.values(),
+    ...controls.filter(c => !registered.has(c.label)),
+    ...(signedIn ? [{ label: "Sign out", run: account }] : []),
+  ].filter(matching);
   return (
     <>
       <input
@@ -314,13 +356,13 @@ function Palette({ pages, signedIn, close }: { pages: Destination[]; signedIn: b
           {label}
         </Link>
       ))}
-      {offered.map(({ label, run }) => (
+      {offered.map(({ label, run }, index) => (
         <button
-          key={label}
+          key={label + index}
           data-command=""
           className={item + " w-full text-left"}
           onClick={() => {
-            close();
+            flushSync(close);
             run();
           }}
         >

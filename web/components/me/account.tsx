@@ -145,7 +145,7 @@ export function AccountView({
           you renew it.
         </p>
         {a.tokens?.length ? (
-          <div className="overflow-x-auto">
+          <div tabIndex={0} className="overflow-x-auto">
             <table className="w-full text-ui">
               <thead>
                 <tr className="h-10 border-b border-rule-grid text-caption text-ink-secondary">
@@ -268,7 +268,7 @@ export function AccountView({
           Signing a Mac out changes no report it already sent.
         </p>
         {a.macs?.length ? (
-          <div className="overflow-x-auto">
+          <div tabIndex={0} className="overflow-x-auto">
             <table className="w-full text-ui">
               <thead>
                 <tr className="h-10 border-b border-rule-grid text-caption text-ink-secondary">

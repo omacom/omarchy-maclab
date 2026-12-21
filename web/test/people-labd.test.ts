@@ -18,6 +18,7 @@ import { load as pending, approve } from "@/app/(lab)/sign-in/mac/[id]/data";
 import { pollCuts, signIn } from "@/lib/labd/sessions";
 import { forgetKey } from "@/lib/labd/pass";
 import * as viewers from "@/lib/labd/viewer";
+import { seed } from "./fleet-seed";
 import { admin, startLabd, type Labd } from "./labd";
 
 vi.mock("next/navigation", async (original) => ({
@@ -38,7 +39,7 @@ async function login({ account, handle }: typeof admin) {
   return result.session;
 }
 beforeAll(async () => {
-  labd = await startLabd();
+  labd = await startLabd((data, ready) => seed(data, ready, 8));
   const dir = mkdtempSync(join(tmpdir(), "people-store-"));
   writeFileSync(join(dir, "auth-secret"), randomBytes(32).toString("base64"), { mode: 0o600 });
   vi.stubEnv("LAB_WEB_SECRETS", dir);
@@ -307,3 +308,88 @@ test("labd's pages render for the viewer with accessible controls", async () => 
     await check(approval(), "Lab sign-in");
   }
 }, 30000);
+
+test("a person asks to lend again after a decline, then staff approve and end access", async () => {
+  const person = { account: 7, handle: "vera" };
+  const target = { id: person.account, handle: person.handle };
+  const applicant = await login(person);
+  const owner = await login(admin);
+  const staff = async (action: PeopleAct, value = "", asks = true) => {
+    viewer = owner;
+    if (asks) expect(await peopleAct(action, false, value), action.kind).toMatchObject({ ok: true, confirm: expect.any(String) });
+    const answer = await peopleAct(action, true, value);
+    expect(answer, action.kind).toMatchObject({ ok: true, done: true });
+    if (action.kind === "forget") expect(answer).toHaveProperty("replace", "/people");
+  };
+  for (const kind of ["decline", "approve"] as const) {
+    viewer = applicant;
+    const page = await loadLend("");
+    if (!page || !("data" in page) || !page.data.models?.length) throw Error("No model");
+    expect(await lend.requestToLend(page.data.models[0].id, "", "")).toEqual({ done: true });
+    await staff({ kind, ...target }, "", false);
+  }
+  await staff({ kind: "cap", ...target }, "6", false);
+  viewer = applicant;
+  const made = await me.makeToken("desk", "90");
+  if (!("secret" in made)) throw Error("No token");
+  const mine = await account("");
+  const token = mine && "data" in mine && mine.data.account.tokens?.find(t => t.name === "desk");
+  if (!token) throw Error("Token missing from account");
+  await staff({ kind: "revoke", ...target, token: token.id, name: token.name });
+  await staff({ kind: "end-all", ...target });
+  expect((await callLabd(applicant, "GET /api/me", {})).ok).toBe(false);
+  viewer = await login(person);
+  expect(await me.forget(false)).toHaveProperty("confirm");
+  expect(await me.forget(true)).toMatchObject({ done: true });
+  await staff({ kind: "forget", ...target });
+});
+
+test("Fleet Mine gives a team lender their own card", async () => {
+  const owner = await login(admin);
+  const params = { id: "8" };
+  viewer = await login({ account: 8, handle: "linus" });
+  expect((await callLabd(owner, "POST /api/people/{id}/m-team", { params })).ok).toBe(true);
+  try {
+    const { default: Fleet } = await import("@/app/(lab)/fleet/page");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const html = renderToStaticMarkup(await Fleet({ params: Promise.resolve({}), searchParams: Promise.resolve({ show: "mine" }) }));
+    expect(html.match(/id="mac-vol-air"/g)).toHaveLength(1);
+    for (const text of ["Pause", "Limit to Qualification", "Leave", "macOS set-up"])
+      expect(html.includes(text), text).toBe(true);
+    expect(html).not.toContain("m1-pro");
+    expect(html).not.toContain("terms-changed");
+  } finally {
+    await callLabd(owner, "POST /api/people/{id}/m-team/remove", { params, body: { confirm: true } });
+  }
+});
+
+test("a lender changes only their own enrollment and confirms before leaving it", async () => {
+  viewer = await login({ account: 8, handle: "linus" });
+  const card = async () => {
+    const page = await mine("");
+    if (!page || !("data" in page)) throw Error("No cards");
+    return page.data.mine.cards?.find(c => c.name === "vol-air");
+  };
+  const mac = await card();
+  if (!mac) throw Error("The lender cannot see the Mac");
+  const page = await terms();
+  if (page?.kind !== "terms") throw Error("No terms");
+  expect(await macs.acceptTerms(page.terms.sha256)).toMatchObject({ done: true });
+  const send = (act: MyMacAct) => macs.myMacAct(mac.name, act);
+  for (const [act, undo, mark] of [["pause", "resume", "paused_here"], ["limit", "remove-limit", "limited"]] as const) {
+    expect(await send({ act, body: {} })).toHaveProperty("confirm");
+    expect((await card())?.[mark]).toBeFalsy();
+    expect(await send({ act, body: { confirm: true } })).toMatchObject({ done: true });
+    expect((await card())?.[mark]).toBe(true);
+    expect(await send({ act: undo })).toMatchObject({ done: true });
+    expect((await card())?.[mark]).toBeFalsy();
+  }
+  expect(await send({ act: "window", body: { mode: "closed" } })).toMatchObject({ done: true });
+  const setup = await macs.setUpMacOS(mac.name);
+  expect("line" in setup && !!setup.line).toBe(true);
+  const body = { device_id: mac.device_id };
+  expect(await send({ act: "leave", body })).toHaveProperty("confirm");
+  expect(await card()).toBeDefined();
+  expect(await send({ act: "leave", body: { ...body, confirm: true } })).toMatchObject({ done: true });
+  expect(await card()).toBeUndefined();
+});

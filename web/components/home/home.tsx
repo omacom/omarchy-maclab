@@ -30,7 +30,7 @@ export function HomeShown({ home }: { home: Home }) {
             ).
           </p>
           <div className="flex items-start gap-2 rounded-md border bg-panel-code p-3">
-            <pre className="min-w-0 flex-1 overflow-x-auto font-mono text-id">
+            <pre tabIndex={0} className="min-w-0 flex-1 overflow-x-auto font-mono text-id">
               <code>
                 <span className="text-syntax-prompt">$</span> <span className="text-syntax-command">{home.install}</span>
               </code>

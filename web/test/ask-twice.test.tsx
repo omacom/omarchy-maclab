@@ -4,7 +4,8 @@ import { Ask, type Reply } from "@/components/ask-twice";
 import { byText, press, render, type } from "./dom";
 
 const refresh = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+const replace = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, replace }) }));
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -102,4 +103,34 @@ test("the field's value goes with both presses", async () => {
     [false, "spam"],
     [true, "spam"],
   ]);
+});
+
+test("an account confirmation takes focus and Escape returns to the original action", async () => {
+  const { Act } = await import("@/components/act");
+  const run = vi.fn(async () => ({ confirm: "End all access now" }));
+  const page = await render(<Act label="End all access" run={run} />);
+  try {
+    const first = () => byText(page.container, "button", "End all access");
+    first()?.focus();
+    await press(first());
+    const armed = byText(page.container, "button", "End all access now")!;
+    expect(document.activeElement).toBe(armed);
+    const { act } = await import("react");
+    await act(async () => { armed.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(document.activeElement).toBe(first());
+    expect(run).toHaveBeenCalledExactlyOnceWith(false);
+  } finally {
+    page.unmount();
+  }
+});
+
+test("Forget leaves the opened row after confirmation without refreshing it", async () => {
+  const send = async (confirm: boolean): Promise<Reply> =>
+    confirm ? { ok: true, done: true, replace: "/people" } : { ok: true, confirm: "Forget now" };
+  const { container } = await render(<Ask label="Forget" danger send={send} />);
+  await press(byText(container, "button", "Forget"));
+  expect(replace).not.toHaveBeenCalled();
+  await press(byText(container, "button", "Forget now"));
+  expect(replace).toHaveBeenCalledExactlyOnceWith("/people");
+  expect(refresh).not.toHaveBeenCalled();
 });

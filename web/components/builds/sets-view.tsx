@@ -26,7 +26,7 @@ export function SetsView({ sets }: { sets: PackageSet[] }) {
         <CardHeader>
           <CardTitle>Sets ({sets.length})</CardTitle>
         </CardHeader>
-        <div className={cn(t.scroll, "mt-4")}>
+        <div tabIndex={0} className={cn(t.scroll, "mt-4")}>
           {sets.length ? (
             <table className={t.table}>
               <thead>
@@ -79,7 +79,7 @@ export function SetView({ set }: { set: PackageSet }) {
         <CardHeader>
           <CardTitle>Packages ({items.length})</CardTitle>
         </CardHeader>
-        <div className={cn(t.scroll, "mt-4")}>
+        <div tabIndex={0} className={cn(t.scroll, "mt-4")}>
           <table className={t.table}>
             <thead>
               <tr>

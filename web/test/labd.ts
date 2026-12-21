@@ -4,13 +4,15 @@
 // Web passes the key it is given signs.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { request } from "node:http";
+import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer as httpServer, request } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as after } from "node:timers/promises";
 
+// Pages' tests bundle this file for jsdom, which refuses a static import.
+const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
 const repo = join(import.meta.dirname, "..", "..");
 
 export const admin = { account: 1, handle: "ada" };
@@ -21,6 +23,10 @@ export type Labd = {
   // The web's key: PKCS #8 PEM, in a file for the web's user alone.
   keyFile: string;
   said: () => string;
+  resets: () => number;
+  lendCode: () => Promise<{ code: string; state: () => Promise<string> }>;
+  checkIn: () => Promise<void>;
+  macSignIn: () => Promise<{ path: string; answer: () => Promise<void>; state: () => Promise<string> }>;
   queueBuild: () => Promise<string>;
   crash: () => void;
   stop: () => Promise<void>;
@@ -56,7 +62,7 @@ export function ask(
   });
 }
 
-export async function startLabd(seed?: (data: string, ready: boolean) => void): Promise<Labd> {
+export async function startLabd(seed?: (data: string, ready: boolean) => void, cable?: string, lending = false): Promise<Labd> {
   // A short path: a socket's path holds about a hundred bytes.
   const dir = mkdtempSync("/tmp/lab-labd-");
   const bin = join(dir, "labd");
@@ -83,6 +89,62 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void): 
     execFileSync(bin, ["break-glass", `--data=${data}`, `--account-id=${admin.account}`, admin.handle], { stdio: "pipe" });
     seed(data, false);
   }
+  const agent = randomBytes(32).toString("hex");
+  if (lending) {
+    const db = new DatabaseSync(join(data, "labd.db"));
+    try {
+      db.prepare("INSERT INTO devices(id,name,secret_hash,data) VALUES('study-pro','study-pro',?,?)").run(
+        createHash("sha256").update(agent).digest("hex"),
+        JSON.stringify({ id: "study-pro", name: "study-pro", kind: "lab-owned", state: "ready", kernel: "stable",
+          known_good: "stable", facts: { preflight_ok: true } }),
+      );
+    } finally {
+      db.close();
+    }
+    execFileSync("go", ["build", "-o", join(dir, "lab-agent-linux-arm64"), "./cmd/lab-agent"], {
+      cwd: repo, stdio: "pipe", env: { ...process.env, GOOS: "linux", GOARCH: "arm64", CGO_ENABLED: "0" },
+    });
+  }
+  // One simulated port. A reset only increments a counter.
+  const controller: string[] = [];
+  let resets = 0;
+  const ports = httpServer((req, res) => {
+    if (lending && req.url === "/users/edith") {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ id: 1010, login: "edith" }));
+      return;
+    }
+    const status = req.url?.match(/^\/v1\/ports\/([012])\/status(?:\?|$)/);
+    if (req.method === "GET" && status) {
+      const rid = Number(status[1]);
+      res.end(JSON.stringify(rid === 1
+        ? { rid, name: cable, connected: true, product_id: 29448, plug_count: 1 }
+        : { rid, connected: false }));
+    } else if (req.method === "POST" && req.url === "/v1/ports/1/reset") {
+      resets++;
+      res.end("{}");
+    } else res.writeHead(404).end();
+  });
+  if (cable) {
+    const file = join(dir, "oobd.token");
+    writeFileSync(file, randomBytes(32).toString("hex"), { mode: 0o600 });
+    await new Promise<void>((resolve, reject) => {
+      ports.once("error", reject);
+      ports.listen(0, "127.0.0.1", resolve);
+    });
+    const address = ports.address();
+    if (!address || typeof address === "string") throw Error("No controller port");
+    controller.push(`--oobd=http://127.0.0.1:${address.port}`, `--oobd-token-file=${file}`);
+  }
+  if (lending) {
+    const address = ports.address();
+    if (!address || typeof address === "string") throw Error("No local lookup service");
+    for (const name of ["github-client-id", "github-client-secret"])
+      writeFileSync(join(dir, "sign-in", name), randomBytes(16).toString("hex"), { mode: 0o600 });
+    const key = join(dir, "machine-key");
+    writeFileSync(key, randomBytes(64).toString("hex"), { mode: 0o600 });
+    controller.push(`--github-url=http://127.0.0.1:${address.port}`, `--machine-id-key=${key}`);
+  }
   let said = "";
   const child: ChildProcess = spawn(
     bin,
@@ -95,6 +157,7 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void): 
       `--sign-in=${join(dir, "sign-in")}`,
       "--pages=false",
       "--agent-rollout=false",
+      ...controller,
     ],
     { stdio: ["ignore", "pipe", "pipe"] },
   );
@@ -105,6 +168,7 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void): 
   const stop = async () => {
     child.kill("SIGTERM");
     await ended;
+    if (ports.listening) await new Promise(resolve => ports.close(resolve));
     rmSync(dir, { recursive: true, force: true });
   };
   for (let i = 0; ; i++) {
@@ -132,5 +196,68 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void): 
   if (seed) {
     try { seed(data, true); } catch (e) { await stop(); throw e; }
   }
-  return { socket, keyFile, said: () => said, stop, queueBuild, crash: () => { child.kill("SIGKILL"); } };
+  // Each code belongs to a fresh simulated Mac. Its proof stays on loopback.
+  async function lendCode() {
+    const mac = simulatedMac(dir);
+    const url = `http://127.0.0.1:${port}/api/lend/`;
+    const start = await fetch(url + "start", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ compatible: ["apple,j314s"], portable: true, machine_public_key: mac.publicKey }),
+    });
+    if (!start.ok) throw Error("Lend start refused: " + start.status);
+    const { challenge, id, code } = await start.json();
+    const proof = await fetch(url + "session/proof", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + id },
+      body: JSON.stringify(mac.sign("omarchy-mac-lab-sign-in", challenge)),
+    });
+    await proof.body?.cancel();
+    if (!proof.ok) throw Error("Lend proof refused: " + proof.status);
+    return { code, state: () => state("/api/lend/session?wait=0", id) };
+  }
+  async function local(path: string, bearer: string, body?: object) {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+      method: body ? "POST" : "GET", headers: { Authorization: "Bearer " + bearer, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw Error("Local labd refused the simulated Mac: " + response.status);
+    return response.json();
+  }
+  async function state(path: string, bearer: string): Promise<string> {
+    return (await local(path, bearer)).state;
+  }
+  const heartbeat = { boot_id: "sample", kernel: "stable", facts: { preflight_ok: true } };
+  async function checkIn() {
+    await local("/api/agent/checkin", agent, heartbeat);
+  }
+  async function macSignIn() {
+    await checkIn();
+    const route = "/api/devices/study-pro/sign-in";
+    const { id } = await local(route, token, {});
+    const mac = simulatedMac(dir);
+    async function answer() {
+      for (let i = 0; i < 20; i++) {
+        const reply = await local("/api/agent/checkin?wait_ms=500", agent, heartbeat);
+        const command = reply.commands?.find((c: { kind: string }) => c.kind === "sign_in");
+        if (!command) continue;
+        const output = mac.sign("omarchy-mac-lab-sign-in", command.args.challenge);
+        await local("/api/agent/report", agent, { results: [{ id: command.id, ok: true, output }] });
+        return;
+      }
+      throw Error("The simulated Mac received no sign-in challenge");
+    }
+    return { path: "/sign-in/mac/" + id, answer, state: () => state(route + "/" + id + "?wait=0", token) };
+  }
+  return { socket, keyFile, lendCode, checkIn, macSignIn, resets: () => resets, said: () => said, stop, queueBuild, crash: () => { child.kill("SIGKILL"); } };
+}
+
+export function simulatedMac(dir: string) {
+  const key = join(mkdtempSync(join(dir, "machine-")), "machine");
+  execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "", "-f", key]);
+  const publicKey = readFileSync(key + ".pub", "utf8").trim();
+  function sign(namespace: string, input: string) {
+    const signature = execFileSync("ssh-keygen", ["-Y", "sign", "-q", "-f", key, "-n", namespace],
+      { input, encoding: "utf8" });
+    return { public_key: publicKey, signature: signature.trim() };
+  }
+  return { publicKey, sign };
 }

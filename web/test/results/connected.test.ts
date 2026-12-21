@@ -214,7 +214,7 @@ test("writes change what labd shows, and Delete first asks in labd's words", asy
   expect(await actOnReport(report, "show", false)).toEqual({ done: true });
   await as();
   const old = await proxy(new NextRequest("https://lab.omarchy-mac.org/compares/c-private"));
-  expect(old.status).toBe(308);
+  expect(old.status).toBe(307);
   const path = new URL(old.headers.get("location")!).pathname;
   expect(path).toBe("/results/compares/c-private");
   expect(await throughProxy(path)).toBe("missing");

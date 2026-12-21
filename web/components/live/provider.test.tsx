@@ -3,6 +3,7 @@ import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { render } from "@/test/dom";
 import { Interests, type LiveKey, useLive, useLiveState } from "@/lib/live";
+import { LiveRefresh } from "@/components/live-refresh";
 import { LiveProvider } from "./provider";
 
 const router = { refresh: vi.fn() };
@@ -156,5 +157,23 @@ test("a full session keeps refreshing and retries with jitter until there is roo
   await vi.advanceTimersByTimeAsync(150);
   expect(page.container.textContent).toBe("connected");
   expect(router.refresh).toHaveBeenCalledTimes(3);
+  page.unmount();
+});
+
+test.each(["Status", "Performance"])("%s refreshes during steady traffic on the one shell stream", async (name) => {
+  const page = await render(
+    <LiveProvider role="Admin">
+      {name === "Status" ? <Status /> : <LiveRefresh kinds={["job"]} />}
+    </LiveProvider>,
+  );
+  expect(opened).toHaveLength(1);
+  opened[0].send("serial");
+  act(() => vi.advanceTimersByTime(200));
+  expect(router.refresh).not.toHaveBeenCalled();
+  for (let i = 0; i < 40; i++) {
+    opened[0].send(name === "Status" ? "build" : "job");
+    act(() => vi.advanceTimersByTime(50));
+  }
+  expect(router.refresh).toHaveBeenCalledTimes(2);
   page.unmount();
 });

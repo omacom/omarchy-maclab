@@ -2,9 +2,6 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import axe from "axe-core";
-import type { Page } from "playwright-core";
-import { expect } from "vitest";
 
 export const noRole = { account: 3005, handle: "joshua" };
 export const team = { account: 8102, handle: "petra" };
@@ -48,46 +45,5 @@ export function seedPerformance(data: string, ready: boolean) {
     value.run(mac,"bench-1","omarchy",release,"","","coremark-single",90,"iterations/s","",at);
   } finally {
     db.close();
-  }
-}
-
-export async function checkPerformance(page: Page, at: (path: string) => string, role: string) {
-  const team = ["M team member","Maintainer","Admin"].includes(role);
-  const builds = ["Maintainer","Admin"].includes(role);
-  const routes = [
-    ["/performance?set=bench-1",true], ["/performance/j314s/10c-16g?set=bench-1",true],
-    ["/candidates",true], ["/candidates/edge-1",true],
-    ["/builds",builds], ["/builds/b1219-221030-9d8e",builds],
-    ["/builds/sets",builds], ["/builds/sets/aurora-7.2-rc3",builds],
-    ["/boot",team], ["/releases?open=9.9",team],
-  ] as const;
-  for (const [path, visible] of routes) {
-    const response = await page.goto(at(path));
-    const where = role + " " + path;
-    if (!visible && role === "Signed out") {
-      await page.waitForURL(/\/sign-in\?/);
-      continue;
-    }
-    expect(response?.status(), where).toBe(visible ? 200 : 404);
-    if (!visible) continue;
-    const main = page.locator('main:visible:not([aria-busy="true"]):not(:has([aria-busy="true"]))');
-    await main.getByRole("heading", { level: 1 }).waitFor({ state: "visible", timeout: 5000 });
-    expect(await page.locator("main h1:visible").count(), where).toBe(1);
-    expect(await page.getByRole("main").getByRole("heading", { level: 1 }).count(), where).toBe(1);
-    const text = await main.innerText();
-    expect(text,where).not.toContain("labd is not answering");
-    if (path.startsWith("/performance?")) {
-      expect(text,where).toContain("90");
-      expect(text.includes("Each Mac against macOS"),where).toBe(team);
-      expect(text.includes("Rerun Performance on lent-mac"), where).toBe(builds);
-      if (!team) expect(await page.content(),where).not.toContain("lent-mac");
-    }
-    if (path.startsWith("/releases")) expect(text,where).toContain("Record qualified");
-    await page.evaluate(axe.source);
-    const issues = await main.evaluate(async (element) => (await (window as typeof window & { axe: typeof axe }).axe.run(element)).violations.map(v => [v.id,v.nodes[0].target]));
-    expect(issues, where).toEqual([]);
-  }
-  for (const path of ["/performance/missing/1c-1g", "/candidates/missing", ...(builds ? ["/builds/missing","/builds/sets/missing"] : [])]) {
-    expect((await page.goto(at(path)))?.status(),path).toBe(404);
   }
 }

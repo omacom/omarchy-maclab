@@ -36,7 +36,7 @@ export function MetricTable({
   const { unit, higher, rows } = metricAcross(exports, configKey, metric);
   const max = Math.max(0, ...rows.map((r) => r.score ?? 0));
   return (
-    <section aria-labelledby="metric-title" className="lab-panel grid content-start gap-4 [--panel-bg:var(--panel-comparison)]">
+    <section aria-labelledby="metric-title" className="lab-panel grid min-w-0 content-start gap-4 [--panel-bg:var(--panel-comparison)]">
       <div className="grid gap-1">
         <h2 id="metric-title" className="text-panel font-medium">
           A benchmark across Releases

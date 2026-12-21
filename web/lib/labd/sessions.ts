@@ -17,6 +17,7 @@
 //     deleted, which signs the browser out.
 
 import { callLabd, type Called, webItself } from "./client";
+import { endingSessions, followRead, streams, unconfirmed } from "./reads";
 import type { PassHolder } from "./pass";
 import type { Schemas } from "./contract";
 
@@ -44,14 +45,7 @@ const noSessions: SessionStore = {
 // Kept where every part of the built app finds the same one.
 const slot = globalThis as {
   labWebSessionStore?: SessionStore;
-  labWebEnding?: Set<(holder: PassHolder) => boolean>;
-  labWebStreams?: Map<AbortController, PassHolder>;
 };
-
-// The poll and the route can be in different bundles of the same process.
-const streams = (slot.labWebStreams ??= new Map<AbortController, PassHolder>());
-
-const ending = (slot.labWebEnding ??= new Set<(holder: PassHolder) => boolean>());
 
 export function full(session: string) {
   if (streams.size >= 256) return true;
@@ -63,22 +57,7 @@ export function full(session: string) {
 }
 
 export function followSession(holder: PassHolder, stop: AbortController) {
-  for (const matches of ending) if (matches(holder)) return;
-  if (full(holder.session)) return;
-  streams.set(stop, holder);
-  return () => { streams.delete(stop); };
-}
-
-// Refuse new openings until deletion commits. An older viewer arriving
-// afterwards still has to pass the store check after labd answers.
-async function endingSessions<T>(matches: (holder: PassHolder) => boolean, work: () => Promise<T>) {
-  ending.add(matches);
-  try {
-    for (const [stop, holder] of streams) if (matches(holder)) stop.abort();
-    return await work();
-  } finally {
-    ending.delete(matches);
-  }
+  if (!full(holder.session)) return followRead(holder, stop, streams);
 }
 
 export async function checkStreams() {
@@ -122,7 +101,11 @@ async function applyCuts(cuts: Schemas["WebCut"][] | null): Promise<void> {
 // a minute.
 export async function pollCuts(): Promise<Called<Schemas["WebCuts"]>> {
   const called = await callLabd(webItself, "GET /api/web/cuts", {});
-  if (called.ok) await applyCuts(called.data.cuts);
+  if (called.ok) {
+    await applyCuts(called.data.cuts);
+    // Retry a bounded batch after applying cuts. Rotate refusals to the back.
+    await Promise.all(Array.from(unconfirmed).slice(0, 8).map(notifyEnd));
+  }
   return called;
 }
 
@@ -140,12 +123,19 @@ export async function signIn<S>(
   return { ok: true, session: await make() };
 }
 
+async function notifyEnd(session: string) {
+  const answer = await callLabd(webItself, "POST /api/web/sessions/ended", { body: { session } });
+  unconfirmed.delete(session);
+  if (!answer.ok) unconfirmed.add(session);
+  return answer;
+}
+
 // Tell labd first, then delete the session from the web's store whatever
 // labd answered. Return labd's answer to the caller.
 export async function signOut(session: string): Promise<Called<unknown>> {
   return endingSessions((p) => p.session === session, async () => {
     try {
-      return await callLabd(webItself, "POST /api/web/sessions/ended", { body: { session } });
+      return await notifyEnd(session);
     } finally {
       await sessionStore().deleteSession(session);
     }

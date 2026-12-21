@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
 export const people = ["", "ada", "ravi", "grace", "linus", "bob"];
-export function seed(data: string, ready: boolean) {
+export function seed(data: string, ready: boolean, lender?: number) {
   if (ready) return;
   const screens = join(data, "screens", "vol-air");
   mkdirSync(screens, { recursive: true });
@@ -10,7 +10,9 @@ export function seed(data: string, ready: boolean) {
   const file = join(data, "labd.db");
   const db = new DatabaseSync(file);
   try {
-    for (let i = 2; i < people.length; i++)
+    if (lender) {
+      db.prepare("UPDATE people SET leave_to_lend=1 WHERE account_id=?").run(lender);
+    } else for (let i = 2; i < people.length; i++)
       db.prepare("INSERT INTO people(account_id,handle,added,maintainer,m_team,leave_to_lend) VALUES(?,?,1,?,?,?)").run(
         i,
         people[i],
@@ -25,7 +27,7 @@ export function seed(data: string, ready: boolean) {
         name,
         id: name,
         kind: own ? "volunteer" : "lab-owned",
-        volunteer_id: own ? 4 : 0,
+        volunteer_id: own ? (lender ?? 4) : 0,
         state: "ready",
         facts: { preflight_ok: true, agent_version: own ? "0.1.0" : "" },
         known_good: "stable",
