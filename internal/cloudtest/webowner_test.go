@@ -143,19 +143,6 @@ func copyFile(t *testing.T, from, to string) {
 	}
 }
 
-// teachDocs makes the copy's tunnel.sh one that knows the Docs address, as
-// #149 will: here it simply checks and makes the Docs address's record in
-// place of the Lab address's.
-func (o *owner) teachDocs() {
-	file := filepath.Join(o.tree, "scripts", "cloud", "tunnel.sh")
-	b, _ := os.ReadFile(file)
-	text := strings.Replace(string(b), "parse_mode \"$@\"\n", "parse_mode \"$@\"\nLAB_HOST=\""+docsHost+"\"\n", 1)
-	if text == string(b) {
-		o.t.Fatal("tunnel.sh has no parse_mode line to follow")
-	}
-	os.WriteFile(file, []byte(text), 0o755)
-}
-
 func (o *owner) script() string { return filepath.Join(o.tree, "scripts", "cutover", "web-owner") }
 
 // run is web-owner with no terminal, its answers given at once.
@@ -390,6 +377,11 @@ func TestWebOwnerWalksTheOwnersPartAndResumes(t *testing.T) {
 	o := newOwner(t, f)
 	args := []string{"--run", "--token-file", o.token, "--state", o.rec}
 
+	// Start with the earlier dry run, before the Docs address was named.
+	tunnel := filepath.Join(o.tree, "scripts", "cloud", "tunnel.sh")
+	if err := os.WriteFile(tunnel, []byte("#!/bin/bash\necho "+labHost+"\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
 	s := o.start(args...)
 	s.expect("Ready to start?")
 	s.answer("")
@@ -444,7 +436,7 @@ func TestWebOwnerWalksTheOwnersPartAndResumes(t *testing.T) {
 	}
 
 	// #149 has landed and a Lab release with the docs hook is deployed.
-	o.teachDocs()
+	copyFile(t, filepath.Join(repo(t), "scripts", "cloud", "tunnel.sh"), tunnel)
 	os.WriteFile(filepath.Join(o.gh, "answer"), []byte("200"), 0o644)
 	s = o.start(args...)
 	s.expect("Ready to start?")

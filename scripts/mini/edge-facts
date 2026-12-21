@@ -9,9 +9,11 @@
 # origin: where the tunnel leads and who listens. labd's Unix sockets are
 # told apart by name.
 #
-#   tunnel_origin=socket|other  every name of the Deployed route file leads
-#                               to labd's socket for the tunnel, and the
-#                               rest to 404
+#   tunnel_origin=socket|other  routes to labd's tunnel socket and optionally
+#                               both web builds, then 404
+#   labd_routes=N               routes to labd's tunnel socket
+#   web_next_routes=N           routes to the preview
+#   web_routes=N                routes to the root build
 #   tunnel_socket=ok|missing|open
 #                               labd's socket for the tunnel is there, the
 #                               lab account's, and nobody else's to open
@@ -51,9 +53,9 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/mini/lib.sh
 . "$here/lib.sh"
 
-usage() { sed -n '2,47p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,49p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-# The lab's daemons as lsof names them: everything the lab account runs,
+# The lab's daemons as lsof names them: what the lab and web accounts run,
 # and the two that run as root and listen.
 LISTENER_ACCOUNT=lab
 ROOT_LISTENERS='^(oobd|lab-build)'
@@ -62,12 +64,12 @@ ROOT_LISTENERS='^(oobd|lab-build)'
 # run where only sha256sum is.
 digest() { if command -v shasum >/dev/null 2>&1; then shasum -a 256; else sha256sum; fi; }
 
-# web_socket: what labd's socket for the web is, as the usage lists it. Who
+# labd_web_socket: what labd's socket for the web is, as the usage lists it. Who
 # may open a socket is who may also enter its folder, and whoever may write
 # in a folder that leads to it can put another socket in its place: so the
 # socket is as it should be only when each folder above it is as the set-up
 # makes it.
-web_socket() {
+labd_web_socket() {
   local folder="${WEB_LABD_SOCKET%/*}" root_s="drwxr-xr-x $ROOT_OWNER:$ROOT_GROUP"
   local shared="$LAB_OWNER:$WEB_GROUP" lab_s="$LAB_OWNER:" d
   # labd opens no socket for the web while its folder is not there. Anything
@@ -99,16 +101,48 @@ web_socket() {
 }
 
 origin() {
-  local routes="$LAB_CURRENT/deploy/cloudflared.yml" socket="${LABD_SOCKET#"$SYSROOT"}" services other others listening total=0 beyond=0 names="" command user name port
+  local routes="$LAB_CURRENT/deploy/cloudflared.yml" socket="${LABD_SOCKET#"$SYSROOT"}" others listening total=0 beyond=0 names="" command user name port
   need_root
   [[ -f $routes ]] || fail "no route file at $routes: the first Deploy brings it"
-  services="$(sed -n 's/^[[:space:]]*\(- \)\{0,1\}service:[[:space:]]*//p' "$routes")"
-  other="$(grep -vxF -e "unix:$socket" -e "http_status:404" <<<"$services" || true)"
-  if [[ -n $services && -z $other ]] && grep -qxF "unix:$socket" <<<"$services"; then
-    echo "tunnel_origin=socket"
-  else
-    echo "tunnel_origin=other"
+  local preview root alias_host="" labd next web verdict
+  local plist="$here/../../deploy/$LABD_LABEL.plist"
+  if [[ -f $plist ]]; then
+    alias_host="$(awk -F'[<>]' '/<string>--alias<\/string>/ { print $7; exit }' "$plist")"
   fi
+  preview="$(web_socket "$WEB_NEXT_LABEL")"
+  root="$(web_socket "$WEB_LABEL")"
+
+  # First match wins. Read the release files' short form of ingress and
+  # count the sockets even when a rule is out of place.
+  read -r verdict labd next web < <(awk \
+    -v lab="$LAB_HOST" -v docs="docs.${LAB_HOST#*.}" -v alias="$alias_host" \
+    -v tunnel="unix:$socket" -v preview="unix:${preview#"$SYSROOT"}" -v root="unix:${root#"$SYSROOT"}" '
+    function rule(i, h, p, s) {
+      return host[i] == h && path[i] == p && service[i] == s
+    }
+    { sub(/[[:space:]]+#.*/, ""); sub(/[[:space:]]+$/, "") }
+    /^#/ || !NF { next }
+    /^ingress:$/ { ingress++; next }
+    !ingress { next }
+    {
+      if (sub(/^  - /, "")) n++
+      else if (!sub(/^    /, "")) bad = 1
+      if (!n || NF != 2) bad = 1
+      if ($1 == "hostname:" && !(n in host)) host[n] = $2
+      else if ($1 == "path:" && !(n in path)) path[n] = $2
+      else if ($1 == "service:" && !(n in service)) {
+        service[n] = $2
+        count[$2]++
+      } else bad = 1
+    }
+    END {
+      opened = n == 5 && rule(1, lab, "^/next(/.*)?$", preview) && rule(2, docs, "", root)
+      ok = ingress == 1 && !bad && alias != "" && (n == 3 || opened) &&
+           rule(n-2, lab, "", tunnel) && rule(n-1, alias, "", tunnel) &&
+           rule(n, "", "", "http_status:404")
+      print (ok ? "socket" : "other"), count[tunnel]+0, count[preview]+0, count[root]+0
+    }' "$routes")
+  echo "tunnel_origin=$verdict"
 
   # shellcheck disable=SC2012
   others="$(ls -ld "$LABD_SOCKET" 2>/dev/null | cut -c5-10 || true)"
@@ -120,12 +154,16 @@ origin() {
     echo "tunnel_socket=open"
   fi
 
-  echo "web_socket=$(web_socket)"
+  echo "web_socket=$(labd_web_socket)"
+
+  echo "labd_routes=$labd"
+  echo "web_next_routes=$next"
+  echo "web_routes=$web"
 
   listening="$(sys lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null | awk 'NR > 1 { print $1, $3, $9 }' | sort -u || true)"
   while read -r command user name; do
     [[ -n $command ]] || continue
-    [[ $user == "$LISTENER_ACCOUNT" || $command =~ $ROOT_LISTENERS ]] || continue
+    [[ $user == "$LISTENER_ACCOUNT" || $user == _labweb || $command =~ $ROOT_LISTENERS ]] || continue
     total=$((total + 1))
     port="${name##*:}"
     case "$name" in
