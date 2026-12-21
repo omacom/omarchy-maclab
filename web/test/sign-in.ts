@@ -24,6 +24,7 @@ import { docsHost } from "../lib/docs/address";
 import { matrixWidths, prepareResults, report, resultAccount, resultReaders, resultWrites, seed as seedResults } from "./results/browser";
 import { maintainer, noRole, seedPerformance, team, volunteer } from "./perf-browser";
 import { seed } from "./fleet-seed";
+import { playedCharts } from "../lib/fleet/played";
 import { fits, phone } from "./phone";
 import { searchShortcut } from "./ready";
 import { finishLending, seedWrites, lendingDecisions, oneVisible, personalWrites } from "./whole";
@@ -107,6 +108,7 @@ async function labdGate(labdSocket: string, at: string) {
   let refuseMe = false;
   let statuses = 0;
   let fleetReads = 0;
+  let fleetAnswer: string | undefined;
   let modelReads = 0;
   const writes: string[] = [];
   let dark = false;
@@ -122,7 +124,14 @@ async function labdGate(labdSocket: string, at: string) {
       if (refuseMe) return res.destroy();
     }
     if (req.url === "/api/stream") attempts++;
-    if (req.url === "/api/macs") fleetReads++;
+    if (req.url === "/api/macs") {
+      fleetReads++;
+      if (fleetAnswer) {
+        res.setHeader("content-type", "application/json");
+        res.end(fleetAnswer);
+        return;
+      }
+    }
     if (req.url === "/api/models") modelReads++;
     if (req.method === "POST" && (req.url === "/api/perf/rerun" || req.url?.startsWith("/api/devices/study-pro/reset")))
       writes.push(req.url);
@@ -178,6 +187,7 @@ async function labdGate(labdSocket: string, at: string) {
     disconnectMe: (down: boolean) => { refuseMe = down; },
     statuses: () => statuses,
     fleetReads: () => fleetReads,
+    showFleet: (answer?: string) => { fleetAnswer = answer; },
     modelReads: () => modelReads,
     writes,
     delayStatus: (wait?: Promise<void>) => { statusWait = wait; },
@@ -890,6 +900,141 @@ export function signingIn(
       });
       return;
     }
+
+    if (!base) test("Docs search and Results filters wait for submission", async t => {
+      if (!browser) t.skip();
+      const page = await newBrowser();
+      await signIn(page, admin);
+      await accountButton(page).waitFor();
+      const preloads: string[] = [];
+      page.on("request", req => {
+        const h = req.headers();
+        if (h["next-router-prefetch"] || h["next-router-segment-prefetch"] || h.purpose === "prefetch") preloads.push(req.url());
+      });
+      for (const url of [at("/results"), docs]) {
+        await page.goto(url);
+        const form = page.locator('form[role="search"]').first();
+        await form.waitFor();
+        await form.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(1200);
+        expect(preloads).toEqual([]);
+      }
+    });
+
+    test("Fleet with 100 links batches live changes and keeps both charts readable", async t => {
+      if (!browser) t.skip();
+      const page = await newBrowser();
+      await signIn(page, admin);
+      await accountButton(page).waitFor();
+      const read = (name: string) => JSON.parse(readFileSync(join(repo, "web/test/fixtures/fleet", name + ".json"), "utf8"));
+      const charts = playedCharts(read("latency"), read("timeline"));
+      const needs_hands = Array.from({ length: 100 }, (_, i) => ({ name: "test-mac-" + i, why: "Needs hands" }));
+      gate.showFleet(JSON.stringify({ ...read("macs-admin"), ...charts, needs_hands }));
+      t.onTestFinished(() => gate.showFleet());
+      await page.addInitScript(() => {
+        window.EventSource = class extends EventSource {
+          constructor(url: string | URL, init?: EventSourceInit) {
+            super(url, init);
+            window.addEventListener("change-mac", () => this.dispatchEvent(new MessageEvent("device", { data: "{}" })));
+          }
+        };
+      });
+      const preloads: string[] = [];
+      let refreshes = 0;
+      page.on("request", req => {
+        const headers = req.headers();
+        if (headers["next-router-prefetch"] || headers["next-router-segment-prefetch"] || headers.purpose === "prefetch") preloads.push(req.url());
+        else if (headers.rsc && new URL(req.url()).pathname === base + "/fleet") refreshes++;
+      });
+      await page.setViewportSize({ width: 1440, height: 6000 });
+      await page.goto(at("/fleet"));
+      await page.getByRole("status", { name: "Live", exact: true }).waitFor();
+      // The stream can still hold a hidden copy outside the shell when Live appears.
+      const fleet = page.locator("[data-lab-content]").getByRole("main");
+      const note = fleet.getByRole("note", { name: "Macs waiting for a person" });
+      await oneVisible(note);
+      expect(await note.locator("a").evaluateAll(links => links.map(a => a.getAttribute("href"))))
+        .toEqual(needs_hands.map(mac => base + "/macs/" + mac.name));
+      await page.evaluate(async () => {
+        for (let i = 0; i < 20; i++) {
+          window.dispatchEvent(new Event("change-mac"));
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+        await new Promise(resolve => setTimeout(resolve, 1750));
+      });
+      expect(preloads).toEqual([]);
+      expect(refreshes).toBeGreaterThan(0);
+      expect(refreshes).toBeLessThanOrEqual(5);
+      const panel = fleet.locator("[aria-labelledby=latency-title]");
+      const name = "macbook-pro-14-m3-max-nov-2023";
+      const row = panel.getByRole("button", { name: new RegExp(name) });
+      expect(await panel.locator("li").count()).toBe(23);
+      // 720 CSS pixels is the 1440-wide window at 200% zoom.
+      expect(await panel.locator("svg text").allTextContents()).toEqual(["0", "20", "40", "60", "80 s"]);
+      for (const width of [1473, 1440, 720, 375, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        await row.focus();
+        await panel.locator("p.font-mono").filter({ hasText: "slowest 493 s" }).waitFor();
+        expect(await panel.textContent()).not.toMatch(/\d+\.\d+ s/);
+        expect(await row.evaluate(el => {
+          const track = el.querySelector("svg")!;
+          const arrow = track.nextElementSibling!;
+          const range = document.createRange();
+          range.selectNodeContents(arrow);
+          const label = range.getBoundingClientRect();
+          return arrow.textContent === "493 s →" && label.left > track.getBoundingClientRect().right &&
+            label.right <= arrow.nextElementSibling!.getBoundingClientRect().left;
+        })).toBe(true);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        for (const id of ["latency", "timeline"]) {
+          const label = fleet.locator(`[aria-labelledby=${id}-title] li`).getByText(name, { exact: true });
+          const box = await label.first().boundingBox();
+          expect(box!.height).toBeLessThanOrEqual(18);
+          const track = await label.first().locator("..").locator("svg").first().boundingBox();
+          if (width === 320) expect(track!.y).toBeGreaterThanOrEqual(box!.y + box!.height);
+          if (width === 1440) expect(track!.x).toBeGreaterThan(box!.x);
+        }
+      }
+      await row.press("Enter");
+      await panel.locator(".recharts-line-curve").first().waitFor();
+      expect(await panel.locator("dd").count()).toBe(5);
+      expect(await panel.locator("dd").last().textContent()).toBe("1500");
+      expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      const ticks = (await panel.locator(".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value").allTextContents())
+        .map(t => parseInt(t)).sort((a, b) => a - b);
+      expect(ticks.length).toBeGreaterThanOrEqual(3);
+      expect(ticks.length).toBeLessThanOrEqual(5);
+      expect(ticks[0]).toBeGreaterThan(0);
+      expect(ticks.at(-1)! - ticks[0]).toBeGreaterThanOrEqual(10);
+      expect(ticks.every((t, i) => t === ticks[0] + i * (ticks[1] - ticks[0]))).toBe(true);
+
+      const history = charts.latency;
+      const changed = history.macs.map(m => m.name !== name ? m : { ...m, samples: [
+        { job: "new", seconds: 42, time: new Date(Date.parse(history.to) - 1000).toISOString() }, ...m.samples,
+      ] });
+      const update = async (macs: typeof history.macs) => {
+        gate.showFleet(JSON.stringify({ ...read("macs-admin"), ...charts, latency: { ...history, macs }, needs_hands }));
+        await page.evaluate(() => window.dispatchEvent(new Event("change-mac")));
+      };
+      await update(changed);
+      await panel.locator("dd").filter({ hasText: /^1501$/ }).waitFor();
+      expect(await panel.locator("dd").nth(2).textContent()).toContain("42 s");
+      await update(changed.filter(m => m.name !== name));
+      await panel.getByRole("list", { name: "Boot latency by Mac" }).waitFor();
+      expect(await panel.locator("li").count()).toBe(22);
+      expect(await panel.locator("h2").evaluate(el => el === document.activeElement)).toBe(true);
+      await update(history.macs);
+      await row.waitFor();
+      await row.press("Enter");
+      await panel.getByRole("button", { name: /Every Mac/ }).press("Enter");
+      expect(await row.evaluate(el => el === document.activeElement)).toBe(true);
+      await panel.getByRole("button", { name: "Table" }).click();
+      await panel.getByRole("button", { name }).click();
+      expect(await panel.locator("tbody tr").count()).toBe(50);
+      await panel.getByRole("button", { name: /more boots/ }).click();
+      expect(await panel.locator("tbody tr").count()).toBe(100);
+      expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    });
 
     if (!base) for (const person of [admin, maintainer, team, volunteer]) test("Fleet follows a Mac, reconnects and refreshes for " + person.handle, async t => {
       if (!browser) t.skip();

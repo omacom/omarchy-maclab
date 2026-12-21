@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Button } from "@/components/ui/button";
 
 // A page's states besides its data: failed and not found. Not found says

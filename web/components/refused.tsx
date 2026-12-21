@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 
 // What a page shows in place of labd's answer: the sign-in page's word for a
 // signed-out viewer (the sign-in itself is ticket 144's), or labd's sentence

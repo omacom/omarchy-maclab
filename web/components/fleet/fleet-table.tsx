@@ -1,5 +1,5 @@
 import { MacPicture } from "./picture";
-import Link from "next/link";
+import Link from "@/components/link";
 import type { FleetMac } from "@/app/(lab)/fleet/data";
 import { KeyRows } from "@/components/key-rows";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";

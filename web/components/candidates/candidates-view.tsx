@@ -1,7 +1,7 @@
 import { RunList } from "@/components/results/run-list";
 import { Result } from "@/components/results/square";
 import { webHref } from "@/lib/results/href";
-import Link from "next/link";
+import Link from "@/components/link";
 import type { ReactNode } from "react";
 import { LabPage, Quiet, t, Tag } from "@/components/lab-page";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";

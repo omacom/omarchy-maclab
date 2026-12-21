@@ -370,10 +370,13 @@ describe("a running job, live", () => {
       await act(async () => vi.advanceTimersByTime(60_000));
       expect(router.refresh).toHaveBeenCalledTimes(1);
       await act(async () => on.event("job", "{}"));
+      await act(async () => vi.advanceTimersByTime(1000));
       expect(router.refresh).toHaveBeenCalledTimes(2);
       await act(async () => on.event("serial", "{}"));
+      await act(async () => vi.advanceTimersByTime(1000));
       expect(router.refresh).toHaveBeenCalledTimes(2);
       await act(async () => on.reconnected());
+      await act(async () => vi.advanceTimersByTime(1000));
       expect(router.refresh).toHaveBeenCalledTimes(3);
     } finally {
       vi.useRealTimers();

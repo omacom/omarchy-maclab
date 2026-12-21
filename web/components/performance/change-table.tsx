@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { type ChangeRow, figure, signed } from "@/lib/performance/shape";
 import { Bar, Change } from "./parts";

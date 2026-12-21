@@ -1,7 +1,7 @@
 import { webHref } from "@/lib/results/href";
 import { withBase } from "@/lib/base-path";
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { LiveRefresh } from "@/components/live-refresh";
 import { ConfigChart } from "@/components/performance/config-chart";

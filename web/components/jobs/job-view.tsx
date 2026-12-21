@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, X } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState } from "react";
 import { LiveRefresh } from "@/components/live-refresh";
 import { Card } from "@/components/ui/card";

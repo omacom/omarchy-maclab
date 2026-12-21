@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type * as React from "react";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { webHref } from "@/lib/results/href";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { KeyRows } from "@/components/key-rows";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { jobState, jobWhat } from "@/lib/jobs/job";

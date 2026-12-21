@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { LabHeader } from "./lab-header";
 
 // What the Lab address shows for a page it does not have, or one labd's

@@ -12,6 +12,7 @@ import { forget as forgetJobs } from "@/app/(lab)/jobs/fixtures";
 import MacsLayout from "@/app/(lab)/macs/layout";
 import MacLoading from "@/app/(lab)/macs/[name]/loading";
 import MacPage from "@/app/(lab)/macs/[name]/page";
+import { render as mount } from "@/test/dom";
 import { LatencyChart } from "@/components/fleet/charts";
 import { Inspector } from "@/components/fleet/inspector";
 import { forget, labdWhen } from "@/lib/fleet/played";
@@ -417,8 +418,10 @@ describe("the job side panel", () => {
       await act(async () => vi.advanceTimersByTime(60_000));
       expect(router.refresh).toHaveBeenCalledTimes(1);
       await act(async () => on.event("device", "{}"));
+      await act(async () => vi.advanceTimersByTime(1000));
       expect(router.refresh).toHaveBeenCalledTimes(2);
       await act(async () => on.reconnected());
+      await act(async () => vi.advanceTimersByTime(1000));
       expect(router.refresh).toHaveBeenCalledTimes(3);
     } finally {
       vi.useRealTimers();
@@ -427,6 +430,65 @@ describe("the job side panel", () => {
 });
 
 describe("the charts", () => {
+  const history = (values: number[]) => <LatencyChart latency={{
+    from: latency.from, to: latency.to,
+    macs: [{ name: "other", samples: [] }, ...(values.length ? [{ name: "chosen", samples: values.map((seconds, i) => ({
+      seconds, job: String(i), time: new Date(Date.parse(latency.from) + i * 60000).toISOString(),
+    })) }] : [])],
+  }} />;
+
+  test("a live refresh keeps the chosen Mac and updates its figures in whole seconds", async () => {
+    const page = await mount(history([34, 35]));
+    const row = enabled(page.container, /chosen/)!;
+    expect(text(row.querySelector(".sr-only"))).toContain("median 35 s");
+    await click(row);
+    expect(text(page.container.querySelector("dl"))).toContain("35 s");
+    await page.rerender(history([34, 35, 20]));
+    expect(text(page.container.querySelector("h3"))).toBe("chosen");
+    const facts = page.container.querySelectorAll("dd");
+    expect([...facts].map(text)).toEqual(["34 s", "23 s to 35 s", expect.stringContaining("20 s"), expect.stringContaining("35 s"), "3"]);
+    expect(text(page.container)).not.toMatch(/\d+\.\d+ s/);
+    page.unmount();
+  });
+
+  test("a focused row follows fresh boots too", async () => {
+    const page = await mount(history([34, 35]));
+    await act(async () => enabled(page.container, /chosen/)!.focus());
+    await page.rerender(history([34, 35, 36]));
+    expect(text(page.container.querySelector("p.font-mono"))).toContain("latest 36 s");
+    page.unmount();
+  });
+
+  test("a Mac leaving on refresh returns to every Mac and stays there when it rejoins", async () => {
+    const page = await mount(history([30]));
+    await click(enabled(page.container, /chosen/));
+    expect(document.activeElement?.textContent).toContain("Every Mac");
+    await page.rerender(history([]));
+    expect(document.activeElement).toBe(page.container.querySelector("h2"));
+    expect(text(page.container.querySelector("ul"))).toContain("other");
+    await page.rerender(history([32]));
+    expect(enabled(page.container, /chosen, median/)).toBeDefined();
+    page.unmount();
+  });
+
+  test("a Mac leaving does not take focus from another control", async () => {
+    const page = await mount(history([30]));
+    await click(enabled(page.container, /chosen/));
+    const table = enabled(page.container, /^Table$/)!;
+    table.focus();
+    await page.rerender(history([]));
+    expect(document.activeElement).toBe(table);
+    page.unmount();
+  });
+
+  test("a five-boot band continues past the last tick even when the latest boot fits", async () => {
+    const root = await render(history([493, 29, 30, 31, 32]));
+    const row = enabled(root, /chosen/)!;
+    expect(text(row)).toContain("middle 80% 29 s to 309 s");
+    expect(row.querySelector("svg path")).not.toBeNull();
+    expect([...root.querySelectorAll("svg text")].map(text)).toEqual(["0", "10", "20", "30", "40 s"]);
+  });
+
   test("serve no style attribute, which the production policy refuses", () => {
     expect(renderToString(<LatencyChart latency={latency as BootLatency} />)).not.toMatch(/\sstyle="/);
   });
@@ -439,6 +501,35 @@ describe("the charts", () => {
     expect(text(root.querySelector("[aria-labelledby=timeline-title] p.font-mono"))).toBe("m1-mini: Needs hands from 08:00 to 24:00");
   });
 
+  test("a large fleet keeps the hung boot, sparse boots and full names in both views", async () => {
+    as("m-team");
+    const root = await fleet();
+    const panel = root.querySelector("[aria-labelledby=latency-title]")!;
+    const name = "macbook-pro-14-m3-max-nov-2023";
+    expect(panel.querySelectorAll("li")).toHaveLength(23);
+    expect(root.querySelectorAll("[aria-labelledby=timeline-title] li svg[role=group]")).toHaveLength(23);
+    expect(text(panel)).toContain("No boots");
+    const row = enabled(panel, /macbook-pro-14-m3-max-nov-2023/)!;
+    expect(text(row.querySelector(".sr-only"))).toContain("slowest 493 s");
+    expect(text(row.querySelector("svg + span"))).toContain("493 s");
+    expect(enabled(panel, /macbook-air-13-m2-jul-2022/)!.querySelectorAll("circle")).toHaveLength(2);
+    await act(async () => row.focus());
+    expect(text(panel.querySelector("p.font-mono"))).toContain("1500 boots");
+    await click(row);
+    expect(panel.querySelector("[aria-expanded=true]")).not.toBeNull();
+    expect(panel.querySelector("[role=figure]")?.getAttribute("aria-label")).toContain(name);
+    await click(enabled(panel, /Every Mac/));
+    expect(document.activeElement?.textContent).toContain(name);
+    await click(enabled(panel, "Table"));
+    expect(panel.querySelectorAll("tbody tr")).toHaveLength(23);
+    await click(enabled(panel, name));
+    const boots = () => panel.querySelectorAll("tbody tr");
+    expect(boots()).toHaveLength(50);
+    expect(text(boots()[0])).toContain("493 s");
+    await click(enabled(panel, /more boots/));
+    expect(boots()).toHaveLength(100);
+  });
+
   test("draw boot latency and the fleet timeline for M team, each with its table", async () => {
     as("m-team");
     const root = await fleet();
@@ -446,8 +537,17 @@ describe("the charts", () => {
     expect(root.querySelector("#timeline-title")).not.toBeNull();
     await click(enabled(root.querySelector("[aria-labelledby=latency-title]")!, "Table"));
     const latency = root.querySelector("[aria-labelledby=latency-title] table")!;
-    expect(latency.querySelectorAll("tbody tr")).toHaveLength(42);
-    expect(cells(latency.querySelector("tbody tr"))).toMatch(/^m1-mini Dec \d+, \d\d:\d\d [\d.]+ s \d+$/);
+    const panel = root.querySelector("[aria-labelledby=latency-title]")!;
+    expect(latency.querySelectorAll("tbody tr")).toHaveLength(23);
+    let count = 0;
+    for (const name of ["m1-mini", "m1-pro", "m2-max", "m2-air", "m3-pro", "m4-max"]) {
+      await click(enabled(panel, name));
+      const boots = panel.querySelectorAll("tbody tr");
+      count += boots.length;
+      expect(cells(boots[0])).toMatch(/^Dec \d+, \d\d:\d\d [\d.]+ s \d+$/);
+      await click(enabled(panel, /Every Mac/));
+    }
+    expect(count).toBe(42);
     await click(enabled(root.querySelector("[aria-labelledby=timeline-title]")!, "Table"));
     const intervals = root.querySelector("[aria-labelledby=timeline-title] table")!;
     const said = [...intervals.querySelectorAll("tbody tr")].map((r) => [...r.children].map((c) => text(c)));

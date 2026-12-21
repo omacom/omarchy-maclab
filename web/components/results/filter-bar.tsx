@@ -1,4 +1,4 @@
-import Form from "next/form";
+import Form from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { exportHref, webHref } from "@/lib/results/href";
 import type { FilterBarView } from "@/lib/results/types";

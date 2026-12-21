@@ -1,5 +1,6 @@
 "use client";
 
+import { useRefresh } from "@/lib/live";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Act } from "@/components/act";
@@ -82,6 +83,7 @@ export function AccountView({
 }) {
   useLive();
   const router = useRouter();
+  const refresh = useRefresh();
   const home = goHome ?? (() => router.push("/"));
   const { account: a, sessions } = data;
   const [made, setMade] = useOnce<TokenMade>();
@@ -100,7 +102,7 @@ export function AccountView({
       else {
         setMade(answer);
         setName("");
-        router.refresh();
+        refresh();
       }
     } catch {
       setRefusal("The lab's web could not send that: nothing has changed.");

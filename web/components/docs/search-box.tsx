@@ -1,7 +1,7 @@
 "use client";
 
 import { Search } from "lucide-react";
-import Form from "next/form";
+import Form from "@/components/form";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { Kbd } from "@/components/ui/kbd";

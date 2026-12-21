@@ -1,183 +1,253 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts";
 import { ViewToggle } from "@/components/performance/view-toggle";
 import { BrowserChart } from "@/components/browser-chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { clockOf, dayOf, dayTicks, latencySeries, type Span, spans, spread, stamp, stateWords } from "@/lib/fleet/charts";
+import { bootDays, type BootRow, bootRows, bootTicks, clockOf, dayOf, type Span, spans, stamp, stateWords } from "@/lib/fleet/charts";
 import type { BootLatency, FleetTimeline } from "@/lib/fleet/types";
-import { macColour } from "@/lib/mac-colour";
-import { dashes } from "@/lib/performance/shape";
-import { cn } from "@/lib/utils";
 
-type Point = { payload?: { t: number; s: number; job: string }; name?: unknown };
+const layout = "grid grid-cols-1 items-center gap-x-3 @min-[30rem]:grid-cols-[14rem_minmax(0,1fr)]";
+const trackRow = layout + " min-h-11 content-center gap-y-1 w-full text-left";
+const nameClass = "font-mono text-axis text-ink-secondary [overflow-wrap:anywhere]";
+const colour = "var(--chart-1)";
+const seconds = (s: number) => `${Math.round(s)} s`;
+const countOf = (n: number) => n === 1 ? "1 boot" : `${n} boots`;
+const columns = "grid grid-cols-[minmax(0,1fr)_4.5rem_3rem] items-center font-mono";
 
-function Tip({ active, payload }: { active?: boolean; payload?: Point[] }) {
-  const p = payload?.[0];
-  if (!active || !p?.payload) return null;
+function BootKey() {
   return (
-    <div className="grid gap-1 rounded-md bg-popover px-3 py-2 font-mono text-data shadow-popover">
-      <p className="text-ink-secondary">{stamp(p.payload.t)}</p>
-      <p className="flex justify-between gap-4 text-ink-primary">
-        <span>{String(p.name)}</span>
-        <span>{p.payload.s} s</span>
-      </p>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-ink-secondary">
+      <span className="inline-flex items-center gap-2">
+        <svg aria-hidden="true" width="22" height="12"><rect width="22" height="10" y="1" rx="3" fill={colour} opacity=".35" /></svg>
+        Middle 80%
+      </span>
+      <span className="inline-flex items-center gap-2">
+        <svg aria-hidden="true" width="6" height="16"><path d="M3 0v16" stroke={colour} strokeWidth="2" /></svg>
+        Median
+      </span>
+      <span className="inline-flex items-center gap-2">
+        <svg aria-hidden="true" width="10" height="10"><circle cx="5" cy="5" r="4" fill={colour} /></svg>
+        Latest boot
+      </span>
+      <span>Under five boots, a dot for each.</span>
     </div>
   );
 }
 
-// Boot latency per Mac over time: a line per Mac in its colour, with its own
-// dash and its name at its end, so that no line needs its colour to be told
-// apart. The legend isolates a Mac; the table has every boot.
+function figures({ stats, count }: BootRow) {
+  if (!stats) return "No boots";
+  const { median, low, high, latest, slowest } = stats;
+  return `median ${seconds(median)}, middle 80% ${seconds(low)} to ${seconds(high)}, latest ${seconds(latest.seconds)} on ${stamp(latest.t)}, slowest ${seconds(slowest.seconds)} on ${stamp(slowest.t)}, ${countOf(count)}`;
+}
+
+function Track({ row, ticks }: { row: BootRow; ticks: number[] }) {
+  const end = ticks.at(-1)!;
+  const { stats, boots, count } = row;
+  if (!stats) return <span className="text-caption text-muted-foreground">No boots</span>;
+  const { low, high, median, latest } = stats;
+  const position = (s: number) => Math.min(s / end, 1) * 100;
+  const x = (s: number) => `${position(s)}%`;
+  return (
+    <span className={columns + " text-data"}>
+      <svg aria-hidden="true" className="h-6 w-full min-w-0 overflow-visible" fill={colour}>
+        {ticks.map(m => <line key={m} x1={x(m)} x2={x(m)} y1="-10" y2="34" stroke="var(--rule-grid)" />)}
+        <line x2="100%" y1="12" y2="12" stroke="var(--rule-grid)" />
+        {count >= 5 && <rect x={x(low)} y="7" width={`${position(high) - position(low)}%`} height="10" rx="3" opacity=".35" />}
+        <line x1={x(median)} x2={x(median)} y1="3" y2="21" stroke={colour} strokeWidth="2" />
+        {count >= 5 && high > end && (
+          <svg x="100%" width="10" height="24">
+            <path d="M0 7H3V5L10 12L3 19V17H0Z" opacity=".6" />
+          </svg>
+        )}
+        {(count < 5 ? boots : [latest]).map((b, i) =>
+          b === latest && b.seconds > end ? null :
+            <circle key={i} cx={x(b.seconds)} cy="12" r="4" stroke="var(--panel-latency)" />
+        )}
+      </svg>
+      <span className="whitespace-nowrap text-right text-axis text-ink-primary">
+        {latest.seconds > end && `${seconds(latest.seconds)} →`}
+      </span>
+      <span className="text-right text-ink-primary">{seconds(median)}</span>
+    </span>
+  );
+}
+
+type Day = ReturnType<typeof bootDays>[number];
+
+function dayLabel(d: Day) {
+  return d.stats ? `${dayOf(d.t)}, median ${seconds(d.stats.median)}, slowest ${seconds(d.stats.slowest.seconds)}, ${countOf(d.count)}` : `${dayOf(d.t)}, no boots`;
+}
+
+function Daily({ row, latency }: { row: BootRow; latency: BootLatency }) {
+  if (!row.stats) return null;
+  const { median, low, high, latest, slowest } = row.stats;
+  const days = bootDays(latency, row);
+  const ticks = bootTicks(days, true);
+  const end = ticks.at(-1)!;
+  const data = days.map(d => ({ ...d, point: d.median === null ? null : Math.min(d.median, end), high: d.peak === null ? null : Math.min(d.peak, end) }));
+  return (
+    <>
+      <BrowserChart config={{}} className="aspect-auto h-80 w-full min-w-0 focus-within:ring-1" role="figure" aria-label={`${row.name}, daily median and slowest boots`}>
+        <LineChart data={data} margin={{ top: 12, right: 12 }}>
+          <CartesianGrid vertical={false} stroke="var(--rule-grid)" />
+          <XAxis dataKey="t" tickFormatter={dayOf} tickLine={false} axisLine={false} minTickGap={20} className="font-mono text-axis" />
+          <YAxis domain={[ticks[0], end]} ticks={ticks} interval={0} width={42} tickFormatter={seconds} tickLine={false} axisLine={false} className="font-mono text-axis" />
+          <Tooltip isAnimationActive={false} content={({ active, payload }) => {
+            const d: Day | undefined = payload?.[0]?.payload;
+            return active && d ? <p className="max-w-36 rounded-md bg-popover p-2 font-mono text-data text-ink-primary shadow-popover">{dayLabel(d)}</p> : null;
+          }} />
+          <Line dataKey="point" name="Median" stroke={colour} strokeWidth={1.5} connectNulls={false} isAnimationActive={false}
+            dot={({ cx, cy, index, payload }) => {
+              if (cy == null || cx == null) return <g key={index} />;
+              return payload.median > end ? <path key={index} d={`M${cx} ${cy}l-4 6h8Z`} fill={colour} /> : <circle key={index} cx={cx} cy={cy} r={3} fill={colour} />;
+            }} />
+          <Line dataKey="high" name="Slowest" stroke="none" activeDot={false} isAnimationActive={false}
+            dot={({ cx, cy, index, payload }) => {
+              if (cy == null || cx == null) return <g key={index} />;
+              return payload.peak > end ? <path key={index} d={`M${cx} ${cy}l-4 6h8Z`} stroke={colour} fill="none" /> :
+                <circle key={index} cx={cx} cy={cy} r={3} stroke={colour} fill="none" />;
+            }} />
+        </LineChart>
+      </BrowserChart>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-caption text-ink-secondary">
+        <span className="inline-flex items-center gap-2">
+          <svg aria-hidden="true" width="10" height="10"><circle cx="5" cy="5" r="3" fill={colour} /></svg>
+          Daily median (Brisbane)
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <svg aria-hidden="true" width="10" height="10"><circle cx="5" cy="5" r="3" stroke={colour} fill="none" /></svg>
+          Slowest boot over 1.5 × median
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <svg aria-hidden="true" width="10" height="10"><path d="M5 2L1 8H9Z" fill={colour} /></svg>
+          Above scale
+        </span>
+      </div>
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 border-t border-rule-grid pt-4 text-caption text-ink-secondary [&_dd]:font-mono [&_dd]:text-data [&_dd]:text-ink-body">
+        <dt>Typical (median)</dt><dd>{seconds(median)}</dd>
+        <dt>Middle 80%</dt><dd>{seconds(low)} to {seconds(high)}</dd>
+        <dt>Latest</dt><dd>{seconds(latest.seconds)} on {stamp(latest.t)}</dd>
+        <dt>Slowest</dt><dd>{seconds(slowest.seconds)} on {stamp(slowest.t)}</dd>
+        <dt>Boots</dt><dd>{row.count}</dd>
+      </dl>
+      <ul className="sr-only">{days.map(d => <li key={d.t}>{dayLabel(d)}</li>)}</ul>
+    </>
+  );
+}
+
+function Boots({ row }: { row: BootRow }) {
+  const [limit, setLimit] = useState(50);
+  return (
+    <>
+      <Table className="table-fixed font-mono text-data [&_td]:whitespace-normal [&_td]:[overflow-wrap:anywhere]">
+        <caption className="sr-only">{row.name}, newest boot first</caption>
+        <TableHeader><TableRow><TableHead scope="col">When</TableHead><TableHead scope="col">Boot</TableHead><TableHead scope="col">Job</TableHead></TableRow></TableHeader>
+        <TableBody>
+          {row.boots.slice(0, limit).map(b => (
+            <TableRow key={b.job}><TableCell>{stamp(b.t)}</TableCell><TableCell>{seconds(b.seconds)}</TableCell><TableCell>{b.job}</TableCell></TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <p role="status" className="text-caption text-ink-secondary">{Math.min(limit, row.count)} of {countOf(row.count)}</p>
+      {limit < row.count && <button type="button" className="min-h-11 text-link" onClick={() => setLimit(limit + 50)}>Show {Math.min(50, row.count - limit)} more boots</button>}
+    </>
+  );
+}
+
 export function LatencyChart({ latency }: { latency: BootLatency }) {
   const [table, setTable] = useState(false);
   const [only, setOnly] = useState<string | null>(null);
-  const series = latencySeries(latency);
-  const from = Date.parse(latency.from);
-  const to = Date.parse(latency.to);
-  const top = Math.max(0, ...series.flatMap((s) => s.points.map((p) => p.s)));
-  const ceiling = Math.max(4, Math.ceil((top * 1.1) / 4) * 4);
-  // The plot is about 218 px tall; an end label wants 11 px of it.
-  const perSecond = 218 / ceiling;
-  const moved = spread(
-    series.filter((s) => only === null || only === s.name).map((s) => ({ name: s.name, value: s.points[s.points.length - 1].s })),
-    11 / perSecond,
-  );
-  const order = series.map((s, at) => ({ s, at })).toSorted((a, b) => Number(a.s.name === only) - Number(b.s.name === only));
-  const title = "Boot latency";
+  const [pointed, setPointed] = useState("");
+  const rows = useMemo(() => bootRows(latency), [latency]);
+  const focused = rows.find(r => r.name === pointed);
+  const selected = rows.find(r => r.name === only && r.stats);
+  const ticks = bootTicks(rows);
+  if (only !== null && !selected) setOnly(null);
+  const returning = useRef<string | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const detail = useCallback((panel: HTMLDivElement | null) => {
+    if (!panel) return;
+    return () => {
+      if (!returning.current && panel.contains(document.activeElement)) heading.current?.focus();
+    };
+  }, []);
+  const choose = (row: BootRow) => ({
+    type: "button" as const,
+    "aria-expanded": false,
+    disabled: !row.stats,
+    onClick: () => { setPointed(""); setOnly(row.name); },
+    ref: (button: HTMLButtonElement | null) => {
+      if (button && returning.current === row.name) {
+        returning.current = null;
+        button.focus();
+      }
+    },
+  });
   return (
-    <section aria-labelledby="latency-title" className="lab-panel grid content-start gap-4 [--panel-bg:var(--panel-latency)]">
+    <section aria-labelledby="latency-title" className={"lab-panel @container grid min-w-0 grid-cols-1 content-start gap-4 lg:row-span-2 [--panel-bg:var(--panel-latency)] " + (selected ? "self-start" : "lg:grid-rows-subgrid")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="grid gap-1">
-          <h2 id="latency-title" className="text-panel font-medium">
-            {title}
-          </h2>
-          <p className="text-caption text-muted-foreground">
-            Seconds from a Lab boot to the Mac answering, each boot of each Mac, {dayOf(from)} to {dayOf(to)}.
-          </p>
+          <h2 ref={heading} tabIndex={-1} id="latency-title" className="text-panel font-medium">Boot latency</h2>
+          <p className="text-caption text-muted-foreground">Lab boot to the Mac answering, {dayOf(Date.parse(latency.from))} to {dayOf(Date.parse(latency.to))}.</p>
         </div>
-        <ViewToggle table={table} onChange={setTable} label={title} />
+        <ViewToggle table={table} onChange={value => { setPointed(""); setTable(value); }} label="Boot latency" />
       </div>
-      {series.length === 0 ? (
-        <p className="text-muted-foreground">No boot to draw yet.</p>
+      {!rows.length ? <p className="text-muted-foreground">No boot to draw yet.</p> : selected ? (
+        <div key="detail" ref={detail} className="grid min-w-0 grid-cols-1 content-start gap-3">
+          <button type="button" autoFocus aria-expanded="true" className="min-h-11 justify-self-start text-link" onClick={() => {
+            returning.current = selected.name;
+            setOnly(null);
+          }}>← Every Mac<span className="sr-only">, close {selected.name}</span></button>
+          <h3 className="font-mono text-id [overflow-wrap:anywhere]">{selected.name}</h3>
+          {table ? <Boots row={selected} /> : <Daily row={selected} latency={latency} />}
+        </div>
       ) : table ? (
-        <Table className="text-ui">
-          <caption className="sr-only">{title}: every boot</caption>
-          <TableHeader>
-            <TableRow className="border-rule-grid hover:bg-transparent">
-              <TableHead scope="col" className="text-ink-secondary">
-                Machine
-              </TableHead>
-              <TableHead scope="col" className="text-ink-secondary">
-                When
-              </TableHead>
-              <TableHead scope="col" className="text-right text-ink-secondary">
-                Boot
-              </TableHead>
-              <TableHead scope="col" className="text-ink-secondary">
-                Job
-              </TableHead>
-            </TableRow>
-          </TableHeader>
+        <Table className="table-fixed text-caption">
+          <caption className="sr-only">Boot latency by Mac</caption>
+          <TableHeader><TableRow><TableHead scope="col" className="w-2/5">Mac</TableHead><TableHead scope="col">Boots</TableHead></TableRow></TableHeader>
           <TableBody>
-            {series.flatMap((s) =>
-              s.points.map((p) => (
-                <TableRow key={`${s.name}-${p.t}`} className="border-rule-grid hover:bg-transparent">
-                  <TableHead scope="row" className="font-mono text-id font-normal text-ink-body">
-                    {s.name}
-                  </TableHead>
-                  <TableCell className="font-mono text-data">{stamp(p.t)}</TableCell>
-                  <TableCell className="text-right font-mono text-data">{p.s} s</TableCell>
-                  <TableCell className="font-mono text-data">{p.job}</TableCell>
-                </TableRow>
-              )),
-            )}
+            {rows.map(r => (
+              <TableRow key={r.name}>
+                <TableHead scope="row" className="whitespace-normal"><button {...choose(r)} className="min-h-11 text-left font-mono text-id text-link [overflow-wrap:anywhere]">{r.name}</button></TableHead>
+                <TableCell className="whitespace-normal text-ink-secondary">{figures(r)}</TableCell>
+              </TableRow>
+            ))}
           </TableBody>
         </Table>
       ) : (
-        <>
-          <BrowserChart config={{}} className="aspect-auto h-64 w-full" role="figure" aria-label={`${title}, as a chart; its table has every boot`}>
-            <LineChart margin={{ top: 8, right: 72, bottom: 0, left: 0 }}>
-              <CartesianGrid vertical={false} stroke="var(--rule-grid)" />
-              <XAxis
-                type="number"
-                dataKey="t"
-                domain={[from, to]}
-                ticks={dayTicks(from, to)}
-                tickFormatter={(t: number) => dayOf(t)}
-                allowDuplicatedCategory={false}
-                tickLine={false}
-                axisLine={false}
-                tickMargin={8}
-                className="font-mono text-axis"
-              />
-              <YAxis
-                dataKey="s"
-                domain={[0, ceiling]}
-                tickLine={false}
-                axisLine={false}
-                tickMargin={8}
-                width={44}
-                tickFormatter={(v: number) => `${v} s`}
-                className="font-mono text-axis"
-              />
-              <Tooltip shared={false} cursor={{ stroke: "var(--rule-guide)", strokeDasharray: "3 3" }} isAnimationActive={false} content={<Tip />} />
-              {order.map(({ s, at }) => {
-                const colour = macColour(s.name).variable;
-                const dim = only !== null && only !== s.name;
-                const end = s.points.length - 1;
-                return (
-                  <Line
-                    key={s.name}
-                    data={s.points}
-                    dataKey="s"
-                    name={s.name}
-                    type="linear"
-                    stroke={colour}
-                    strokeWidth={1.5}
-                    strokeDasharray={dashes[at % dashes.length]}
-                    strokeOpacity={dim ? 0.25 : 1}
-                    strokeLinejoin="round"
-                    dot={false}
-                    activeDot={{ r: 4, fill: colour, stroke: "none" }}
-                    isAnimationActive={false}
-                    label={({ x, y, index }: { x?: number | string; y?: number | string; index?: number }) =>
-                      index === end && !dim ? (
-                        <text key={s.name} x={Number(x) + 8} y={Number(y) - (moved[s.name] ?? 0) * perSecond} dy={4} fill={colour} className="font-mono text-axis">
-                          {s.name}
-                        </text>
-                      ) : (
-                        <g key={`${s.name}-${index}`} />
-                      )
-                    }
-                  />
-                );
-              })}
-            </LineChart>
-          </BrowserChart>
-          <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label={`${title}: Macs`}>
-            {series.map((s, at) => (
-              <li key={s.name}>
-                <button
-                  type="button"
-                  aria-pressed={only === s.name}
-                  onClick={() => setOnly(only === s.name ? null : s.name)}
-                  title={only === s.name ? "Show every Mac" : `Show ${s.name} alone`}
-                  className={cn(
-                    "inline-flex items-center gap-2 rounded-md px-1 font-mono text-axis",
-                    only === s.name ? "text-ink-primary" : only ? "text-muted-foreground" : "text-ink-secondary",
-                  )}
-                >
-                  <svg viewBox="0 0 24 4" aria-hidden="true" className="w-6">
-                    <line x1="0" y1="2" x2="24" y2="2" stroke={macColour(s.name).variable} strokeWidth="1.5" strokeDasharray={dashes[at % dashes.length]} />
-                  </svg>
-                  {s.name}
-                </button>
-              </li>
-            ))}
+        <div className="grid min-w-0 grid-cols-1 content-start gap-3">
+          <ul aria-label="Boot latency by Mac">
+            {rows.map(r => {
+              return (
+                <li key={r.name}>
+                  <button {...choose(r)} className={trackRow + " rounded-md enabled:hover:bg-accent enabled:focus-visible:bg-accent"}
+                    onFocus={() => setPointed(r.name)} onBlur={() => setPointed("")}
+                    onMouseEnter={() => setPointed(r.name)} onMouseLeave={() => setPointed("")}>
+                    <span className={nameClass}>{r.name}</span>
+                    <span className="sr-only">, {figures(r)}</span>
+                    <span aria-hidden="true"><Track row={r} ticks={ticks} /></span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
-        </>
+          <div className={layout} aria-hidden="true">
+            <span className="hidden @min-[30rem]:block" />
+            <div className={columns + " text-axis text-muted-foreground"}>
+              <svg className="h-5 w-full min-w-0 overflow-visible fill-current">
+                {ticks.map((tick, i) => (
+                  <text key={tick} x={`${100 * tick / ticks.at(-1)!}%`} y="14" textAnchor={i ? "middle" : "start"}>
+                    {i === ticks.length - 1 ? seconds(tick) : tick}
+                  </text>
+                ))}
+              </svg>
+            </div>
+          </div>
+          <p aria-hidden="true" className="min-h-5 font-mono text-data text-ink-primary [overflow-wrap:anywhere]">{focused && `${focused.name}, ${figures(focused)}`}</p>
+          <BootKey />
+        </div>
       )}
     </section>
   );
@@ -223,7 +293,7 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
   const title = "Fleet timeline";
   const say = (name: string, s: Span) => `${name}: ${stateWords[s.state]} from ${clockOf(s.start)} to ${s.end === to ? "24:00" : clockOf(s.end)}`;
   return (
-    <section aria-labelledby="timeline-title" className="lab-panel grid content-start gap-4 [--panel-bg:var(--panel-utilisation)]">
+    <section aria-labelledby="timeline-title" className="lab-panel @container grid min-w-0 grid-cols-1 content-start gap-4 lg:row-span-2 lg:grid-rows-subgrid [--panel-bg:var(--panel-utilisation)]">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="grid gap-1">
           <h2 id="timeline-title" className="text-panel font-medium">
@@ -236,12 +306,12 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
       {rows.length === 0 ? (
         <p className="text-muted-foreground">No Mac to draw yet.</p>
       ) : table ? (
-        <Table className="text-ui">
+        <Table className="table-fixed text-ui [overflow-wrap:anywhere] [&_td]:whitespace-normal [&_th]:whitespace-normal @max-[26rem]:text-axis @max-[26rem]:[&_td]:px-1 @max-[26rem]:[&_th]:px-1">
           <caption className="sr-only">{title}: every interval</caption>
           <TableHeader>
             <TableRow className="border-rule-grid hover:bg-transparent">
               <TableHead scope="col" className="text-ink-secondary">
-                Machine
+                Mac
               </TableHead>
               <TableHead scope="col" className="text-ink-secondary">
                 State
@@ -258,7 +328,7 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
             {rows.flatMap((r) =>
               r.spans.map((s) => (
                 <TableRow key={`${r.name}-${s.start}`} className="border-rule-grid hover:bg-transparent">
-                  <TableHead scope="row" className="font-mono text-id font-normal text-ink-body">
+                  <TableHead scope="row" className="font-mono text-id font-normal text-ink-body [overflow-wrap:anywhere]">
                     {r.name}
                   </TableHead>
                   <TableCell className={s.state === "unknown" ? "text-muted-foreground" : "text-ink-body"}>{stateWords[s.state]}</TableCell>
@@ -270,12 +340,12 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
           </TableBody>
         </Table>
       ) : (
-        <div className="grid gap-3">
-          <ul className="grid gap-3" aria-label={`${title}, as tracks; View intervals has every interval`}>
+        <div className="grid grid-cols-1 content-start gap-3">
+          <ul aria-label={`${title}, as tracks; View intervals has every interval`}>
             {rows.map((r) => (
-              <li key={r.name} className="grid grid-cols-[5rem_1fr] items-center gap-3">
-                <span className="font-mono text-axis text-ink-secondary">{r.name}</span>
-                <svg viewBox={`0 0 ${length / 60_000} 10`} preserveAspectRatio="none" className="h-2.5 w-full overflow-visible" role="group" aria-label={r.name}>
+              <li key={r.name} className={trackRow}>
+                <span className={nameClass}>{r.name}</span>
+                <svg viewBox={`0 0 ${length / 60_000} 10`} preserveAspectRatio="none" className="h-2.5 w-full min-w-0 overflow-visible" role="group" aria-label={r.name}>
                   {r.spans.map((s) => {
                     const x = (s.start - from) / 60_000;
                     const w = (s.end - s.start) / 60_000;
@@ -308,17 +378,15 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
               </li>
             ))}
           </ul>
-          <p aria-hidden="true" className="min-h-5 font-mono text-data text-ink-primary">
-            {pointed}
-          </p>
-          <div className="grid grid-cols-[5rem_1fr] gap-3" aria-hidden="true">
-            <span />
+          <div className={layout} aria-hidden="true">
+            <span className="hidden @min-[30rem]:block" />
             <div className="flex justify-between font-mono text-axis text-muted-foreground">
               {ticks.map((h) => (
                 <span key={h}>{`${String(h).padStart(2, "0")}:00`}</span>
               ))}
             </div>
           </div>
+          <p aria-hidden="true" className="min-h-5 font-mono text-data text-ink-primary [overflow-wrap:anywhere]">{pointed}</p>
           <ul className="flex flex-wrap gap-x-4 gap-y-2 text-caption text-ink-secondary" aria-label={`${title}: states`}>
             {(["busy", "idle", "needs_hands", "recovering", "unknown"] as const).map((s) => (
               <li key={s} className="inline-flex items-center gap-2">

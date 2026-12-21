@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRefresh } from "@/lib/live";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import type { Acted } from "@/lib/results/played";
@@ -14,7 +14,7 @@ import type { Acted } from "@/lib/results/played";
 export type Step = { label: string; sentence?: string; go: string; risky?: boolean; act: (confirm: boolean) => Promise<Acted> };
 
 export function AskTwice({ steps, name }: { steps: Step[]; name: string }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [asking, setAsking] = useState<{ step: Step; sentence: string } | null>(null);
   const [said, setSaid] = useState("");
   const [busy, start] = useTransition();
@@ -45,7 +45,7 @@ export function AskTwice({ steps, name }: { steps: Step[]; name: string }) {
       return;
     }
     setSaid(`${step.go}: done.`);
-    router.refresh();
+    refresh();
   };
 
   const first = (step: Step) => {

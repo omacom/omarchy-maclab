@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type { Home } from "@/app/(lab)/data";
 import { CopyButton } from "@/components/docs/copy-button";
 import { RefreshWhileVisible } from "@/components/live/refresh";

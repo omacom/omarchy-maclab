@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type { BootReply } from "@/app/(lab)/boot/actions";
 import type { BootForm as Form } from "@/app/(lab)/boot/data";
 import type { Reply } from "@/components/ask-twice";

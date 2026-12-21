@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRefresh } from "@/lib/live";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { asked, type FormAnswer, refused } from "@/lib/forms";
@@ -27,7 +27,7 @@ type Props = {
 // press confirms, beside "Leave it as it is". A refusal is said in labd's
 // words.
 export function Act({ label, name, says, run, onDone, variant = "outline", disabled, className }: Props) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [busy, setBusy] = useState(false);
   const [sentence, setSentence] = useState<string>();
   const [refusal, setRefusal] = useState<string>();
@@ -59,7 +59,7 @@ export function Act({ label, name, says, run, onDone, variant = "outline", disab
       } else {
         setSentence(undefined);
         if (onDone) onDone();
-        else router.refresh();
+        else refresh();
       }
     } catch {
       setRefusal("The lab's web could not send that: nothing has changed.");

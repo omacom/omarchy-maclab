@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import Link from "@/components/link";
+import { useRefresh } from "@/lib/live";
 import { useCommand } from "@/components/shell/commands";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { cancelJob, retryJob, undoRetry } from "@/app/(lab)/jobs/[id]/actions";
@@ -18,7 +18,7 @@ const undoFor = 5000;
 // job and is asked twice; Retry queues it again and offers Undo for a few
 // seconds, which cancels the job it queued.
 export function JobActions({ job, acts, done }: { job: Job; acts: JobActs; done: boolean }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [asking, setAsking] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
   const [busy, start] = useTransition();
@@ -67,7 +67,7 @@ export function JobActions({ job, acts, done }: { job: Job; acts: JobActs; done:
       const r = await cancelJob(job.id);
       setAsking(false);
       setSaid(r.done ? { words: `Job ${job.id} is canceled.` } : { words: r.sentence, refused: true });
-      router.refresh();
+      refresh();
     });
   }
 
@@ -77,7 +77,7 @@ export function JobActions({ job, acts, done }: { job: Job; acts: JobActs; done:
       setSaid(r.done ? { words: `Job ${r.id} is queued.`, again: r.id } : { words: r.sentence, refused: true });
       if (r.done) left.current = { id: r.id, ms: undoFor };
       setUndoable(r.done ? r.id : null);
-      router.refresh();
+      refresh();
     });
   }
 
@@ -86,7 +86,7 @@ export function JobActions({ job, acts, done }: { job: Job; acts: JobActs; done:
       const r = await undoRetry(again);
       setUndoable(null);
       setSaid(r.done ? { words: `Job ${again} is canceled.`, undone: true } : { words: r.sentence, refused: true });
-      router.refresh();
+      refresh();
     });
   }
 

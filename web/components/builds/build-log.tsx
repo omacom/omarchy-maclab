@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRefresh } from "@/lib/live";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { LogReply } from "@/app/(lab)/builds/[id]/actions";
 import { open } from "./words";
@@ -31,9 +31,9 @@ export function BuildLog({
   // How long to wait after an answer with nothing new.
   quiet?: number;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   // Reading the page again is no reason to start following the log again.
-  const reread = useEffectEvent(() => router.refresh());
+  const reread = useEffectEvent(() => refresh());
   const [lines, setLines] = useState(first);
   const [state, setState] = useState(was);
   // Where the log the page shows ends, and the state it began following in:

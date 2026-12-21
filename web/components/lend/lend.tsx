@@ -1,6 +1,7 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
+import { useRefresh } from "@/lib/live";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Act } from "@/components/act";
@@ -136,7 +137,7 @@ function RequestForm({
   send: LendActions["requestToLend"];
   onSent?: () => void;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [model, setModel] = useState(fixed?.id ?? "");
   const [note, setNote] = useState("");
   const [contact, setContact] = useState("");
@@ -151,7 +152,7 @@ function RequestForm({
       const answer = await send(model, note, contact);
       if (refused(answer)) setSaid(answer.refused);
       else if (onSent) onSent();
-      else router.refresh();
+      else refresh();
     } catch {
       setSaid(failed);
     } finally {
