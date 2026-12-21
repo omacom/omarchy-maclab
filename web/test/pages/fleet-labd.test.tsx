@@ -89,6 +89,7 @@ test.each([1, 2, 3, 4, 5, 0])(
       }
       const el = await render(await result);
       expect(el.textContent).toContain("vol-air");
+      if (page === Fleet) expect(el.querySelectorAll("#mac-vol-air")).toHaveLength(1);
       if (account === 4) expect(el.textContent).not.toContain("m1-pro");
       if (page === Job) {
         expect(el.textContent).toContain("<script>bad()</script>");

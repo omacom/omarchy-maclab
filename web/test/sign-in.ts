@@ -25,7 +25,7 @@ import { prepareResults, report, resultAccount, resultReaders, resultWrites, see
 import { maintainer, noRole, seedPerformance, team, volunteer } from "./perf-browser";
 import { seed } from "./fleet-seed";
 import { fits, phone } from "./phone";
-import { finishLending, seedWrites, lendingDecisions, personalWrites } from "./whole";
+import { finishLending, seedWrites, lendingDecisions, oneVisible, personalWrites } from "./whole";
 import { closed, held, records, publishedJob, requestState } from "./recorded";
 import { accessible, answerFor, pages, walk } from "./walk";
 import { frames, idleStreams } from "./live";
@@ -454,7 +454,7 @@ export function signingIn(
         const attempts = gate.attempts();
         await page.goto(at("/results/models"));
         await page.getByRole("status", { name: "Updates every minute" }).waitFor();
-        await page.locator("#lineup").waitFor();
+        await oneVisible(page.locator("#lineup"));
         const before = gate.modelReads();
         await page.clock.fastForward(minute);
         await expect.poll(gate.modelReads).toBeGreaterThan(before);
@@ -890,7 +890,7 @@ export function signingIn(
       await page.goto(at("/fleet"));
       const live = page.getByRole("status", { name: "Live", exact: true });
       await live.waitFor();
-      await page.locator("#mac-vol-air").waitFor();
+      await oneVisible(page.locator("#mac-vol-air"));
       const start = await page.evaluate(() => performance.timeOrigin);
       const owner = await signInToLabd(volunteer.account, volunteer.handle, async () => ({
         signedIn: true as const, account: volunteer.account, session: "fleet-owner", sessionBegan: new Date(),

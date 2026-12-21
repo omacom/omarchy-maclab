@@ -1,11 +1,15 @@
 import { expect, test, vi } from "vitest";
 import { callLabd, webItself } from "@/lib/labd/client";
 import { admin, startLabd } from "./labd";
-import { seedPerformance, maintainer } from "./perf-browser";
+import { seed as seedFleet } from "./fleet-seed";
+import { seedPerformance, maintainer, volunteer } from "./perf-browser";
 import { proved, records, rerunQueued } from "./recorded";
 
 test("the browser's simulated Mac can prove its cable and the Performance rerun queues", async () => {
-  const labd = await startLabd((dir, ready) => seedPerformance(dir, ready, true), "m1-pro", true);
+  const labd = await startLabd((dir, ready) => {
+    seedPerformance(dir, ready, true);
+    seedFleet(dir, ready, volunteer.account);
+  }, "m1-pro", true);
   try {
     vi.stubEnv("LAB_WEB_LABD_SOCKET", labd.socket);
     vi.stubEnv("LAB_WEB_PASS_KEY", labd.keyFile);
@@ -26,8 +30,7 @@ test("the browser's simulated Mac can prove its cable and the Performance rerun 
     });
     const prove = callLabd(owner, "POST /api/devices/{name}/reset", { params, query: { prove: "middle" } });
     await expect.poll(labd.proofs).toBe(1);
-    await labd.checkIn();
-    expect((await prove).ok).toBe(true);
+    expect((await labd.afterReset(prove)).ok).toBe(true);
     await records(labd)("Proving reset", proved);
   } finally {
     vi.unstubAllEnvs();

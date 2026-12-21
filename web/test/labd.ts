@@ -27,6 +27,7 @@ export type Labd = {
   proofs: () => number;
   lendCode: () => Promise<{ code: string; state: () => Promise<string> }>;
   checkIn: () => Promise<void>;
+  afterReset: <T>(answer: Promise<T>) => Promise<T>;
   macSignIn: () => Promise<{ path: string; answer: () => Promise<void>; state: () => Promise<string> }>;
   queueBuild: () => Promise<string>;
   crash: () => void;
@@ -90,10 +91,22 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
     execFileSync(bin, ["break-glass", `--data=${data}`, `--account-id=${admin.account}`, admin.handle], { stdio: "pipe" });
     seed(data, false);
   }
+  const peers: { secret: string; boot_id: string; kernel: string }[] = [];
   const agent = randomBytes(32).toString("hex");
   if (lending) {
     const db = new DatabaseSync(join(data, "labd.db"));
     try {
+      const seeded = db.prepare(`SELECT id, data FROM devices
+        WHERE json_extract(data, '$.kind')='lab-owned' AND json_extract(data, '$.last_seen') IS NOT NULL`);
+      for (const row of seeded.all()) {
+        const mac = JSON.parse(String(row.data));
+        const secret = randomBytes(32).toString("hex");
+        mac.boot_id ||= randomBytes(16).toString("hex");
+        peers.push({ secret, boot_id: mac.boot_id, kernel: mac.kernel });
+        db.prepare("UPDATE devices SET secret_hash=?, data=? WHERE id=?").run(
+          createHash("sha256").update(secret).digest("hex"), JSON.stringify(mac), row.id,
+        );
+      }
       db.prepare("INSERT INTO devices(id,name,secret_hash,data) VALUES('study-pro','study-pro',?,?)").run(
         createHash("sha256").update(agent).digest("hex"),
         JSON.stringify({ id: "study-pro", name: "study-pro", kind: "lab-owned", state: "ready", kernel: "stable",
@@ -234,6 +247,16 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
   async function checkIn() {
     await local("/api/agent/checkin", agent, heartbeat);
   }
+  async function afterReset<T>(answer: Promise<T>): Promise<T> {
+    await checkIn();
+    // labd starts listening for the other Macs only once it sees study-pro return.
+    const done = answer.then(() => true);
+    do {
+      for (const { secret, boot_id, kernel } of peers)
+        await local("/api/agent/checkin", secret, { boot_id, kernel });
+    } while (!(await Promise.race([done, after(100, false)])));
+    return answer;
+  }
   async function macSignIn() {
     await checkIn();
     const route = "/api/devices/study-pro/sign-in";
@@ -252,7 +275,7 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
     }
     return { path: "/sign-in/mac/" + id, answer, state: () => state(route + "/" + id + "?wait=0", token) };
   }
-  return { socket, keyFile, lendCode, checkIn, macSignIn, resets: () => resets, proofs: () => proofs, said: () => said, stop, queueBuild, crash: () => { child.kill("SIGKILL"); } };
+  return { socket, keyFile, lendCode, checkIn, afterReset, macSignIn, resets: () => resets, proofs: () => proofs, said: () => said, stop, queueBuild, crash: () => { child.kill("SIGKILL"); } };
 }
 
 export function simulatedMac(dir: string) {

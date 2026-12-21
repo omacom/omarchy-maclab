@@ -1,7 +1,7 @@
 import { closed, free, held, proved, publishedJob, records, requestState, rerunQueued } from "./recorded";
 import { fits } from "./phone";
 import type { Locator, Page } from "playwright-core";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,6 +9,15 @@ import { noRole, team, volunteer } from "./perf-browser";
 import { simulatedMac, type Labd } from "./labd";
 
 type Address = (path: string) => string;
+
+// A streamed part can briefly share an id with the content it replaces.
+export async function oneVisible(locator: Locator) {
+  await vi.waitFor(async () => {
+    expect(await locator.count()).toBe(1);
+    expect(await locator.isVisible()).toBe(true);
+  }, { timeout: 30_000 });
+  return locator;
+}
 
 export async function checkPalette(page: Page, viewer: number, checked: Set<string>, where: string) {
   const staff = viewer === 1 || viewer === 2;
@@ -177,7 +186,8 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     await fleet.goto(at("/fleet"));
     const live = fleet.getByRole("status", { name: "Live", exact: true });
     await live.waitFor();
-    const holder = fleet.locator("#mac-m1-pro").getByText("You", { exact: true });
+    const row = await oneVisible(fleet.locator("#mac-m1-pro"));
+    const holder = row.getByText("You", { exact: true });
     expect(await holder.count()).toBe(0);
     const documentStart = await fleet.evaluate(() => performance.timeOrigin);
     await page.goto(at("/macs/m1-pro"));
@@ -277,7 +287,7 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     await administer(page, at, labd);
     await followAndReset(page, at, labd);
     await page.goto(at("/macs/study-pro"));
-    await page.getByLabel("Cable", { exact: true }).selectOption("middle");
+    await page.getByRole("combobox", { name: "Cable", exact: true }).selectOption("middle");
     await button("Proving reset for study-pro").press("Enter");
     const prove = button("Send the Proving reset");
     await focused(prove);
@@ -286,8 +296,7 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     const answer = page.waitForResponse(r => r.request().method() === "POST" && r.url() === page.url());
     await prove.press("Enter");
     await expect.poll(labd.proofs).toBe(1);
-    await labd.checkIn();
-    expect((await answer).ok()).toBe(true);
+    expect((await labd.afterReset(answer)).ok()).toBe(true);
     expect(writes).toEqual(["/api/perf/rerun", "/api/devices/study-pro/reset?prove=middle"]);
     await recorded("Proving reset", proved);
   }
@@ -359,7 +368,7 @@ async function administer(page: Page, at: Address, labd: Labd) {
 export async function finishLending(page: Page, at: Address, labd: Labd) {
   const recorded = records(labd);
   await recorded("Admin published j-test before the Volunteer deletes it", publishedJob);
-  const card = page.locator("#mac-vol-air");
+  const card = await oneVisible(page.locator("#mac-vol-air"));
   expect(await card.locator('[data-part="reports"] a').first().getAttribute("href")).toMatch(/^\/results\/reports\//);
   await twice(card.getByRole("button", { name: /^Delete report / }));
   await recorded("Delete report", "NOT " + publishedJob);
@@ -373,8 +382,7 @@ export async function finishLending(page: Page, at: Address, labd: Labd) {
     const session = await labd.lendCode();
     await page.locator('input[name="code"]').fill(session.code);
     await page.getByRole("button", { name: "Continue" }).press("Enter");
-    const form = page.locator("#confirm-lend");
-    await form.waitFor();
+    const form = await oneVisible(page.locator("#confirm-lend"));
     await recorded("the code still awaits a decision", async () => await session.state() === "waiting");
     if (approve) {
       await form.locator('input[name="name"]').fill("study-air");
