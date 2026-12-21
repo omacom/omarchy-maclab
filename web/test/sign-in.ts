@@ -21,7 +21,7 @@ import { forgetKey, mintPass } from "../lib/labd/pass";
 import { signIn as signInToLabd } from "../lib/labd/sessions";
 import type { Viewer } from "../lib/labd/viewer";
 import { docsHost } from "../lib/docs/address";
-import { prepareResults, report, resultAccount, resultReaders, resultWrites, seed as seedResults } from "./results/browser";
+import { matrixWidths, prepareResults, report, resultAccount, resultReaders, resultWrites, seed as seedResults } from "./results/browser";
 import { maintainer, noRole, seedPerformance, team, volunteer } from "./perf-browser";
 import { seed } from "./fleet-seed";
 import { fits, phone } from "./phone";
@@ -423,6 +423,15 @@ export function signingIn(
     }
 
     if (!base && !wire) {
+      for (const look of ["heatmap", "table"] as const) {
+        test("The compatibility matrix fits the window as a " + look, async t => {
+          if (!browser) t.skip();
+          const page = await newBrowser();
+          await page.goto(at(look === "table" ? "/results?view=table" : "/results"));
+          await matrixWidths(page, look);
+        });
+      }
+
       const roles = ["Signed out", "Admin", "Maintainer", "M team member", "External volunteer", "Signed in, no role"];
       for (const account of [0, 5, 4, 3, 2, 1])
         test("Every page as " + roles[account], async (t) => {

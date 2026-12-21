@@ -73,7 +73,7 @@ export function Heatmap({ matrix, look }: { matrix: MatrixView; look: MatrixLook
 
   const heat = look === "heatmap";
   return (
-    <div className="grid min-w-0 gap-3">
+    <div className="grid min-w-0 grid-cols-1 gap-3">
       <div tabIndex={0} className="relative overflow-x-auto sm:scroll-ps-56">
         <table
           ref={table}
@@ -98,7 +98,7 @@ export function Heatmap({ matrix, look }: { matrix: MatrixView; look: MatrixLook
                     title={`${f.Name} (${f.LayerWords})`}
                     className={cn(
                       "text-ink-secondary hover:text-link-hover",
-                      heat && "inline-block max-h-40 truncate [writing-mode:vertical-rl] rotate-180",
+                      heat && "inline-block max-xl:max-h-40 truncate [writing-mode:vertical-rl] rotate-180",
                     )}
                   >
                     {f.Name}
@@ -205,7 +205,7 @@ function Row({
   const { row, r } = shown;
   return (
     <tr data-board={row.Board} data-stack={row.Stack} data-build={shown.build || undefined}>
-      <th scope="row" className={cn("sm:sticky left-0 z-10 bg-(--panel-bg) py-1 pr-3 text-left font-normal", shown.build && "pl-4")}>
+      <th scope="row" className={cn("sm:sticky left-0 z-10 bg-(--panel-bg) py-1 pr-3 text-left font-normal", heat && "max-w-56 [overflow-wrap:anywhere]", shown.build && "pl-4")}>
         <span className="grid">
           <Link href={webHref(row.Href)} className="text-link underline underline-offset-2 hover:text-link-hover">
             {row.Name}
@@ -285,7 +285,7 @@ function Cell({
 function Details({ cell }: { cell: CellView | undefined }) {
   const tip = cell?.Tip;
   return (
-    <div data-details aria-hidden="true" className="min-h-24 rounded-md border border-rule-panel bg-surface-raised px-3 py-2 text-caption">
+    <div data-details aria-hidden="true" className="min-h-24 max-w-prose [contain:inline-size] [overflow-wrap:anywhere] rounded-md border border-rule-panel bg-surface-raised px-3 py-2 text-caption">
       {tip ? (
         <div className="grid gap-0.5">
           <span className={tone(tip.State).ink}>
