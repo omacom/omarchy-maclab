@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# The lab's one tunnel and the Lab address's record.
+# The lab's one tunnel and the records of the Lab and Docs addresses.
 #
 #   tunnel.sh                                 print the API calls; send nothing
 #   tunnel.sh --check                         the tunnel is there and connected, and
-#                                             the Lab address points at it; else exit 1
-#   tunnel.sh --apply --credential-to WHERE   make the tunnel and the record when missing
+#                                             both addresses point at it; else exit 1
+#   tunnel.sh --apply --credential-to WHERE   make the tunnel and the records when missing
 #
 #   --token-file FILE      the Cloudflare API token, in a file only you can
 #                          read; without it the script asks, and does not show it
@@ -25,6 +25,7 @@ parse_mode "$@"
 set -- ${ARGS[@]+"${ARGS[@]}"}
 
 TUNNEL_NAME="omarchy-mac-lab"
+HOSTS=("$LAB_HOST" "docs.$LAB_DOMAIN")
 DEST=""
 while (( $# )); do
   case "$1" in
@@ -45,7 +46,7 @@ drifted() {
 }
 
 record_body() {
-  jq -nc --arg name "$LAB_HOST" --arg content "$1.cfargotunnel.com" \
+  jq -nc --arg name "$1" --arg content "$2.cfargotunnel.com" \
     '{type: "CNAME", name: $name, content: $content, proxied: true, ttl: 1, comment: "the lab'"'"'s tunnel"}'
 }
 
@@ -58,10 +59,12 @@ if [[ $MODE == dry-run ]]; then
   say "the tunnel $TUNNEL_NAME"
   would "GET /accounts/{account}/cfd_tunnel?name=$TUNNEL_NAME&is_deleted=false"
   would "POST /accounts/{account}/cfd_tunnel {\"name\":\"$TUNNEL_NAME\",\"config_src\":\"local\",\"tunnel_secret\":\"<32 random bytes made here, never shown>\"}"
-  say "the record of $LAB_HOST"
-  would "GET /zones/{zone}/dns_records?name=$LAB_HOST"
-  would "POST /zones/{zone}/dns_records $(record_body "<tunnel id>")"
-  would "PUT /zones/{zone}/dns_records/{record} $(record_body "<tunnel id>")"
+  for host in "${HOSTS[@]}"; do
+    say "the record of $host"
+    would "GET /zones/{zone}/dns_records?name=$host"
+    would "POST /zones/{zone}/dns_records $(record_body "$host" "<tunnel id>")"
+    would "PUT /zones/{zone}/dns_records/{record} $(record_body "$host" "<tunnel id>")"
+  done
   exit 0
 fi
 
@@ -137,26 +140,28 @@ else
     say "ok       the tunnel $TUNNEL_NAME: $id, not connected yet: the mini's set-up starts cloudflared"
   fi
 
-  out="$(cf GET "/zones/{zone}/dns_records?name=$LAB_HOST")" || exit 1
-  count="$(printf '%s' "$out" | jq '.result | length')"
-  record="$(printf '%s' "$out" | jq -r '.result[0].id // empty')"
-  good="$(printf '%s' "$out" | jq -r --arg c "$id.cfargotunnel.com" '.result | length == 1 and .[0].type == "CNAME" and .[0].content == $c and .[0].proxied == true')"
-  if [[ $good == true ]]; then
-    say "ok       the record of $LAB_HOST: points at the tunnel, through Cloudflare"
-  elif [[ $count -gt 1 ]]; then
-    drifted "the record of $LAB_HOST" "$count records carry the name, want one: remove the others in the dashboard"
-  elif [[ $MODE == apply ]]; then
-    if [[ -n $record ]]; then
-      cf PUT "/zones/{zone}/dns_records/$record" "$(record_body "$id")" >/dev/null || exit 1
+  for host in "${HOSTS[@]}"; do
+    out="$(cf GET "/zones/{zone}/dns_records?name=$host")" || exit 1
+    count="$(printf '%s' "$out" | jq '.result | length')"
+    record="$(printf '%s' "$out" | jq -r '.result[0].id // empty')"
+    good="$(printf '%s' "$out" | jq -r --arg c "$id.cfargotunnel.com" '.result | length == 1 and .[0].type == "CNAME" and .[0].content == $c and .[0].proxied == true')"
+    if [[ $good == true ]]; then
+      say "ok       the record of $host: points at the tunnel, through Cloudflare"
+    elif [[ $count -gt 1 ]]; then
+      drifted "the record of $host" "$count records carry the name, want one: remove the others in the dashboard"
+    elif [[ $MODE == apply ]]; then
+      if [[ -n $record ]]; then
+        cf PUT "/zones/{zone}/dns_records/$record" "$(record_body "$host" "$id")" >/dev/null || exit 1
+      else
+        cf POST "/zones/{zone}/dns_records" "$(record_body "$host" "$id")" >/dev/null || exit 1
+      fi
+      say "set      the record of $host: points at the tunnel, through Cloudflare"
+    elif [[ $count == 0 ]]; then
+      drifted "the record of $host" "there is none"
     else
-      cf POST "/zones/{zone}/dns_records" "$(record_body "$id")" >/dev/null || exit 1
+      drifted "the record of $host" "it does not point at the tunnel through Cloudflare"
     fi
-    say "set      the record of $LAB_HOST: points at the tunnel, through Cloudflare"
-  elif [[ $count == 0 ]]; then
-    drifted "the record of $LAB_HOST" "there is none"
-  else
-    drifted "the record of $LAB_HOST" "it does not point at the tunnel through Cloudflare"
-  fi
+  done
 fi
 
 if (( ${#DRIFTED[@]} )); then
@@ -164,4 +169,4 @@ if (( ${#DRIFTED[@]} )); then
   say "$ME: ${#DRIFTED[@]} not as it should be: ${list%; }"
   exit 1
 fi
-say "$ME: the tunnel and the record of $LAB_HOST are as they should be"
+say "$ME: the tunnel and both records are as they should be"

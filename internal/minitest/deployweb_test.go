@@ -35,6 +35,8 @@ type carry struct {
 	// before: its Deploy is the one from before this ticket, which knows
 	// nothing of the web. Otherwise it is this tree's.
 	before bool
+	// routes names the tunnel configuration to ship as cloudflared.yml.
+	routes string
 }
 
 // beforeWeb is the Deploy installed on the mini when this ticket's first
@@ -59,6 +61,9 @@ func webRelease(t *testing.T, k key, dir, tag string, c carry) {
 		for _, f := range scripts(t) {
 			more["scripts/mini/"+filepath.Base(f)] = read(t, f)
 		}
+	}
+	if c.routes != "" {
+		more["deploy/cloudflared.yml"] = read(t, filepath.Join(repo(t), "deploy", c.routes))
 	}
 	page := "// the web's server\n"
 	if c.unwell {

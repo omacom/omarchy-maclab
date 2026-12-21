@@ -1,0 +1,28 @@
+# Promote as cloudflared.yml only after the gated preview is running and
+# the owner has saved its callback (web-owner step 1). Step 2 adds DNS.
+# Only the tunnel's own labd socket may receive public requests to labd.
+# The web reads CF-Connecting-IP on each of its two sockets.
+
+# The transport to Cloudflare, written out so that it is never cloudflared's
+# own choice. The Front door's test 15 moves 1 GB each way under QUIC and
+# under HTTP/2 and scripts/cutover/front-door/settle writes the faster here;
+# within 10% QUIC stays. Under QUIC the mini's set-up raises the UDP buffer
+# limit. Not measured yet: QUIC.
+protocol: http2
+
+originRequest:
+  # An idle connection to labd is dropped after 90 s; labd keeps its side
+  # open for 2 minutes, so labd never closes one cloudflared is about to use.
+  keepAliveTimeout: 90s
+
+ingress:
+  - hostname: lab.omarchy-mac.org
+    path: ^/next(/.*)?$
+    service: unix:/var/lab-web/web/web-next.sock
+  - hostname: docs.omarchy-mac.org
+    service: unix:/var/lab-web/web/web.sock
+  - hostname: lab.omarchy-mac.org
+    service: unix:/var/lab/run/labd.sock
+  - hostname: maclab.omarchy.org
+    service: unix:/var/lab/run/labd.sock
+  - service: http_status:404
