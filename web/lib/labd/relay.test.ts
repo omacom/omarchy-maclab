@@ -125,7 +125,7 @@ test("labd's refusal reaches the browser with what it can do about it, and never
   forgetKey();
   const person: Viewer = { signedIn: true, account: 5, session: "s5", sessionBegan: new Date() };
   const deleted: string[] = [];
-  setSessionStore({ applyCut: async () => {}, deleteSession: async (id) => void deleted.push(id) });
+  setSessionStore({ active: async () => false, applyCut: async () => {}, deleteSession: async (id) => void deleted.push(id) });
   const res = await relay(person, "/relay/api/devices", "", new Headers());
   const body = await res.text();
   delete process.env.LAB_WEB_PASS_KEY;

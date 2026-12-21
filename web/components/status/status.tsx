@@ -1,6 +1,5 @@
 import type { StatusView } from "@/app/(lab)/status/data";
 import { DarkNotice } from "@/components/dark/dark-notice";
-import { RefreshWhileVisible } from "@/components/live/refresh";
 import { Refused } from "@/components/live/refused";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -57,7 +56,6 @@ export function StatusShown({ view }: { view: StatusView }) {
           )}
         </Card>
       )}
-      {view.kind !== "dark" && <RefreshWhileVisible />}
     </>
   );
 }
