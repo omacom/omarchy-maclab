@@ -55,4 +55,4 @@
 <p>It serves the pages of <code>docs/site/</code> at <code>http://127.0.0.1:3000/docs</code>. To preview another folder of pages, set <code>LAB_DOCS_DIR</code> to it.</p>
 
 <h2>Publishing</h2>
-<p>labd publishes the pages of <code>main</code> with no Lab release: it fetches a commit's <code>docs/site/</code> and swaps it in where the web reads it, only ever forward. GitHub's signed webhook will start that at every merge once it points at labd, and an Admin starts it by hand with <code>lab docs sync</code>. The pages are read at the Docs address once that opens with the lab's new web (<a href="https://github.com/omacom/omarchy-maclab/blob/main/docs/plans/lab-web.md">the plan</a>, steps 2.2, 2.3 and 4.3).</p>
+<p>A merge into <code>main</code> that touches <code>docs/site/</code> publishes the pages at the Docs address, with no Lab release. GitHub's signed webhook tells labd of the merge; labd fetches that commit's <code>docs/site/</code> and swaps it in where the web reads it, only ever forward. An Admin starts the same by hand with <code>lab docs sync</code>.</p>
