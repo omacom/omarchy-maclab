@@ -82,6 +82,11 @@ describe("what the proxy answers with the not-found page before any page renders
       const id = await jobs.retry("1045");
       expect(id).toBeTruthy();
       expect(await notFoundAhead(`/jobs/${id}`)).toBeUndefined();
+      vi.resetModules();
+      const reloaded = await import("@/app/(lab)/jobs/fixtures");
+      const again = await reloaded.retry("1045");
+      expect(again).toBeTruthy();
+      expect(again).not.toBe(id);
       const report = "/results/reports/q4Xh2LmA9pRt";
       expect(await notFoundAhead(report)).toBeUndefined();
       playedActs.hidden.set("q4Xh2LmA9pRt", true);

@@ -2,6 +2,23 @@
 import { setTimeout as after } from "node:timers/promises";
 import { expect } from "vitest";
 
+// A read may contain part of a frame or several frames.
+export function frames(body: NonNullable<Response["body"]>) {
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "";
+  return async () => {
+    while (!pending.includes("\n\n")) {
+      const { done, value } = await reader.read();
+      if (done) throw new Error("Stream ended before the next frame.");
+      pending += value;
+    }
+    const end = pending.indexOf("\n\n") + 2;
+    const frame = pending.slice(0, end);
+    pending = pending.slice(end);
+    return frame;
+  };
+}
+
 export async function idleStreams(url: string, cookies: string[], count: () => number) {
   const stop = new AbortController();
   const duration = process.env.LAB_WEB_SOAK === "1" ? 600_000 : 17_000;
@@ -16,20 +33,13 @@ export async function idleStreams(url: string, cookies: string[], count: () => n
       expect(response.headers.get("content-type")).toMatch(/^text\/event-stream/);
       expect(response.headers.get("content-encoding")).toBeNull();
       expect(response.headers.get("x-accel-buffering")).toBe("no");
-      const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
-      expect((await reader.read()).value).toBe(": maclab stream\n\n");
+      const next = frames(response.body!);
+      expect(await next()).toBe(": maclab stream\n\n");
       const stream = { beats: 0, last: performance.now(), ended: false };
       void (async () => {
-        let pending = "";
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) return;
-          pending += value;
-          while (pending.startsWith(": keepalive\n\n")) {
-            pending = pending.slice(": keepalive\n\n".length);
-            stream.beats++;
-            stream.last = performance.now();
-          }
+        while (await next() === ": keepalive\n\n") {
+          stream.beats++;
+          stream.last = performance.now();
         }
       })().catch(() => {}).finally(() => { stream.ended = true; });
       return stream;

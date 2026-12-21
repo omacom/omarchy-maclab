@@ -317,7 +317,9 @@ test("a person asks to lend again after a decline, then staff approve and end ac
   const staff = async (action: PeopleAct, value = "", asks = true) => {
     viewer = owner;
     if (asks) expect(await peopleAct(action, false, value), action.kind).toMatchObject({ ok: true, confirm: expect.any(String) });
-    expect(await peopleAct(action, true, value), action.kind).toMatchObject({ ok: true, done: true });
+    const answer = await peopleAct(action, true, value);
+    expect(answer, action.kind).toMatchObject({ ok: true, done: true });
+    if (action.kind === "forget") expect(answer).toHaveProperty("replace", "/people");
   };
   for (const kind of ["decline", "approve"] as const) {
     viewer = applicant;
@@ -340,6 +342,25 @@ test("a person asks to lend again after a decline, then staff approve and end ac
   expect(await me.forget(false)).toHaveProperty("confirm");
   expect(await me.forget(true)).toMatchObject({ done: true });
   await staff({ kind: "forget", ...target });
+});
+
+test("Fleet Mine gives a team lender their own card", async () => {
+  const owner = await login(admin);
+  const params = { id: "8" };
+  viewer = await login({ account: 8, handle: "linus" });
+  expect((await callLabd(owner, "POST /api/people/{id}/m-team", { params })).ok).toBe(true);
+  try {
+    const { default: Fleet } = await import("@/app/(lab)/fleet/page");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const html = renderToStaticMarkup(await Fleet({ params: Promise.resolve({}), searchParams: Promise.resolve({ show: "mine" }) }));
+    expect(html.match(/id="mac-vol-air"/g)).toHaveLength(1);
+    for (const text of ["Pause", "Limit to Qualification", "Leave", "macOS set-up"])
+      expect(html.includes(text), text).toBe(true);
+    expect(html).not.toContain("m1-pro");
+    expect(html).not.toContain("terms-changed");
+  } finally {
+    await callLabd(owner, "POST /api/people/{id}/m-team/remove", { params, body: { confirm: true } });
+  }
 });
 
 test("a lender changes only their own enrollment and confirms before leaving it", async () => {

@@ -4,7 +4,8 @@ import { Ask, type Reply } from "@/components/ask-twice";
 import { byText, press, render, type } from "./dom";
 
 const refresh = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+const replace = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, replace }) }));
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -121,4 +122,15 @@ test("an account confirmation takes focus and Escape returns to the original act
   } finally {
     page.unmount();
   }
+});
+
+test("Forget leaves the opened row after confirmation without refreshing it", async () => {
+  const send = async (confirm: boolean): Promise<Reply> =>
+    confirm ? { ok: true, done: true, replace: "/people" } : { ok: true, confirm: "Forget now" };
+  const { container } = await render(<Ask label="Forget" danger send={send} />);
+  await press(byText(container, "button", "Forget"));
+  expect(replace).not.toHaveBeenCalled();
+  await press(byText(container, "button", "Forget now"));
+  expect(replace).toHaveBeenCalledExactlyOnceWith("/people");
+  expect(refresh).not.toHaveBeenCalled();
 });

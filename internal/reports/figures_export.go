@@ -179,25 +179,28 @@ func perfComparison(g *PerfGroup, release string, only *PerfOnlyColumn, charts b
 		e.Metrics = append(e.Metrics, perfExportMetric{Metric: row.Metric, Category: row.Category, Unit: row.Unit,
 			HigherIsBetter: row.HigherIsBetter, Capacity: row.Capacity, Macs: row.Macs, Omarchy: row.Omarchy, MacOS: row.MacOS,
 			Ratio: row.Ratio, Reason: reasonOrNil(row.Reason)})
-		if charts && row.Omarchy != nil {
-			metric := &e.Metrics[len(e.Metrics)-1]
-			base := row.base
-			if base != nil {
-				metric.Unlike = !slices.Equal(base.macs, row.macs)
-				if !metric.Unlike && *base.Omarchy != 0 {
-					change := math.Round(1000*(*row.Omarchy / *base.Omarchy - 1)) / 10
-					metric.BaseChange = &change
-				}
-			}
+		if charts && row.base != nil {
+			e.Metrics[len(e.Metrics)-1].compareBase(row.macs, row.base.macs, *row.base.Omarchy)
 		}
 	}
 	if only != nil {
 		for _, row := range only.Rows {
 			e.Metrics = append(e.Metrics, perfExportMetric{Metric: row.Metric, Category: sets.OmarchyOnly, Unit: row.Unit,
 				HigherIsBetter: row.HigherIsBetter, Macs: row.Macs, Omarchy: row.Value, Reason: reasonOrNil(row.Reason)})
+			if charts && row.base != nil {
+				e.Metrics[len(e.Metrics)-1].compareBase(row.macs, row.base.macs, *row.base.Value)
+			}
 		}
 	}
 	return e
+}
+
+func (m *perfExportMetric) compareBase(macs, baseMacs []string, base float64) {
+	m.Unlike = !slices.Equal(macs, baseMacs)
+	if !m.Unlike && base != 0 {
+		change := math.Round(1000*(*m.Omarchy/base-1)) / 10
+		m.BaseChange = &change
+	}
 }
 
 func reasonOrNil(reason string) *string {

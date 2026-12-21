@@ -8,8 +8,8 @@ export type LiveState = "connected" | "reconnecting" | "refresh-only";
 // The pages that read each kind of change. A build can change the Builder's
 // status; its log lines, like a Mac's live pictures, do not change Status.
 export const touches = {
-  device: ["fleet", "jobs", "status"],
-  job: ["jobs", "fleet", "performance"],
+  device: ["device", "fleet", "jobs", "status"],
+  job: ["job", "jobs", "fleet", "performance"],
   build: ["builds", "status"],
   buildlog: ["buildlog"],
   serial: ["serial"],

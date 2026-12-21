@@ -210,6 +210,7 @@ type PerfOnlyRow struct {
 	Value          *float64
 	Reason         string
 	Change         *float64
+	base           *PerfOnlyRow
 	macs           []string
 }
 
@@ -834,6 +835,19 @@ func (f *PerfFigures) omarchyOnly(x perfIndex, macs []string) []*PerfOnlyColumn 
 		}
 		if measured {
 			out = append(out, col)
+		}
+	}
+	// The chart's Base is the first measurement, even when Change
+	// compares two later Releases.
+	bases := make([]*PerfOnlyRow, len(metrics))
+	for i := len(out) - 1; i >= 0; i-- {
+		for j, row := range out[i].Rows {
+			if row.Value != nil {
+				if bases[j] == nil {
+					bases[j] = row
+				}
+				row.base = bases[j]
+			}
 		}
 	}
 	for i, col := range out {
