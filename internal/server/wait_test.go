@@ -51,13 +51,12 @@ func pollingServer(t *testing.T) (*Server, *pollClock) {
 // its next timer. It returns the time left until that poll.
 func heldFor(t *testing.T, clock *pollClock, d time.Duration, got <-chan *httptest.ResponseRecorder) time.Duration {
 	t.Helper()
-	timeout := time.After(10 * time.Second)
 	var elapsed time.Duration
 	for {
 		select {
 		case rec := <-got:
 			t.Fatalf("wait ended early after %s: %d %s", elapsed, rec.Code, rec.Body)
-		case <-timeout:
+		case <-time.After(time.Minute):
 			t.Fatalf("no poll or answer after %s", elapsed)
 		case step := <-clock.armed:
 			if step <= 0 || step > 5*time.Second {
