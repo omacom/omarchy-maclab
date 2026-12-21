@@ -47,6 +47,7 @@ func (s *Server) pSetUpMacOS(w http.ResponseWriter, r *http.Request) {
 	s.log.Printf("the Volunteer of %s made its macOS runner's line", t.Mac)
 	line := &macOSLine{Line: t.Line, Expires: utcMinute(t.Expires)}
 	if asJSONForm(r) {
+		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, line)
 		return
 	}

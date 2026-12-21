@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -39,11 +39,16 @@ async function login({ account, handle }: typeof admin) {
 }
 beforeAll(async () => {
   labd = await startLabd();
+  const dir = mkdtempSync(join(tmpdir(), "people-store-"));
+  writeFileSync(join(dir, "auth-secret"), randomBytes(32).toString("base64"), { mode: 0o600 });
+  vi.stubEnv("LAB_WEB_SECRETS", dir);
+  vi.stubEnv("LAB_WEB_AUTH_DB", join(dir, "data", "auth.db"));
   vi.stubEnv("LAB_WEB_FIXTURES", "");
   vi.stubEnv("LAB_WEB_LABD_SOCKET", labd.socket);
   vi.stubEnv("LAB_WEB_PASS_KEY", labd.keyFile);
   forgetKey();
   vi.spyOn(viewers, "currentViewer").mockImplementation(async () => viewer);
+  return () => rmSync(dir, { recursive: true, force: true });
 }, 120000);
 afterAll(async () => {
   vi.restoreAllMocks();
@@ -106,25 +111,40 @@ test("People refuses before a loading response, including a missing opened perso
   expect(await missingPerson(new URLSearchParams(), new Headers(), viewer)).toBe(true);
 });
 
-test("the owner ends one session, then labd cuts the rest", async ({ onTestFinished }) => {
-  const dir = mkdtempSync(join(tmpdir(), "people-store-"));
-  onTestFinished(() => {
-    vi.stubEnv("LAB_WEB_SIGN_IN", "off");
-    rmSync(dir, { recursive: true, force: true });
-  });
-  writeFileSync(join(dir, "auth-secret"), randomBytes(32).toString("base64"), { mode: 0o600 });
+test("People checks a missing opened person with the request's own session", async ({ onTestFinished }) => {
+  const { notFoundAhead } = await import("@/lib/not-found");
   vi.stubEnv("LAB_WEB_SIGN_IN", "on");
-  vi.stubEnv("LAB_WEB_SECRETS", dir);
-  vi.stubEnv("LAB_WEB_AUTH_DB", join(dir, "data", "auth.db"));
+  onTestFinished(() => { vi.stubEnv("LAB_WEB_SIGN_IN", "off"); });
+  const { ctx, user } = await browserUser(admin);
+  const made = await ctx.internalAdapter.createSession(user.id);
+  const mac = createHmac("sha256", ctx.secret).update(made.token).digest("base64");
+  const cookie = `${ctx.authCookies.sessionToken.name}=${encodeURIComponent(`${made.token}.${mac}`)}`;
+  const from = new Headers({ cookie });
+  viewer = viewers.signedOut;
+  const missing = new URLSearchParams("open=424242");
+  expect(await notFoundAhead("/people", missing, new Headers())).toBeUndefined();
+  expect(await notFoundAhead("/people", missing, from)).toBe("lab");
+  expect(await notFoundAhead("/people", new URLSearchParams("open=1"), from)).toBeUndefined();
+});
+
+async function browserUser(person: typeof admin) {
   const { auth } = await import("@/lib/auth/auth");
-  const { internalAdapter: store } = await (await auth()).$context;
-  const person = { account: 3, handle: "bob" };
+  const ctx = await (await auth()).$context;
+  const store = ctx.internalAdapter;
   await login(person);
   const user = await store.createUser(
-    { name: person.handle, email: "3@github.invalid", emailVerified: false },
+    { name: person.handle, email: `${person.account}@github.invalid`, emailVerified: false },
     { method: "oauth", oauth: { providerId: "github" } },
   );
-  await store.linkAccount({ userId: user.id, providerId: "github", accountId: "3" });
+  await store.linkAccount({ userId: user.id, providerId: "github", accountId: String(person.account) });
+  return { ctx, user };
+}
+
+test("the owner ends one session, then labd cuts the rest", async ({ onTestFinished }) => {
+  vi.stubEnv("LAB_WEB_SIGN_IN", "on");
+  onTestFinished(() => { vi.stubEnv("LAB_WEB_SIGN_IN", "off"); });
+  const { ctx, user } = await browserUser({ account: 3, handle: "bob" });
+  const store = ctx.internalAdapter;
   const session = async () => {
     const made = await store.createSession(user.id);
     return { signedIn: true as const, account: 3, session: made.id, sessionBegan: new Date(made.createdAt) };

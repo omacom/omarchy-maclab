@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"html"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -112,6 +113,41 @@ func TestPeoplesActionsAnswerAsJSONAsTheirFormsDo(t *testing.T) {
 	}
 	wantSaid(t, "an Unblock", pl.asJSON(maintainerID, "POST", people(graceID, "unblock"), nil), `200 {"done":true}`)
 	_ = linus
+}
+
+func TestPeopleControlsMatchTheWrites(t *testing.T) {
+	for _, viewer := range []int64{maintainerID, ownerID} {
+		pl := newPassLab(t)
+		pl.signedIn(ownerID)
+		pl.signedIn(maintainerID)
+		pl.signedIn(edithID)
+		pl.signedIn(graceID)
+		wantSaid(t, "Block grace", pl.asJSON(ownerID, "POST", "/api"+personPath(graceID, "block"), reasonBody{Reason: "spam", Confirm: true}), `200 {"done":true}`)
+
+		for _, id := range []int64{maintainerID, edithID, graceID} {
+			path := "/api/people/" + strconv.FormatInt(id, 10)
+			row := pl.asJSON(viewer, "GET", path, nil)
+			var fields map[string]json.RawMessage
+			if row.status != http.StatusOK || json.Unmarshal([]byte(row.body), &fields) != nil {
+				t.Fatalf("viewer %d opening %d: status %d", viewer, id, row.status)
+			}
+			// Leave Unblock until last so the other writes see the Block.
+			for _, act := range []struct {
+				flag, route string
+				body        any
+			}{
+				{"may_remove_maintainer", "maintainer/remove", nil},
+				{"may_raise_cap", "cap", capBody{Macs: 6}},
+				{"may_mark_team", "m-team", nil},
+				{"may_unblock", "unblock", nil},
+			} {
+				write := pl.asJSON(viewer, "POST", path+"/"+act.route, act.body)
+				if got := string(fields[act.flag]); got != strconv.FormatBool(write.status == http.StatusOK) {
+					t.Errorf("viewer %d opening %d: %s = %q, POST %s: %s", viewer, id, act.flag, got, act.route, write.said())
+				}
+			}
+		}
+	}
 }
 
 // People as JSON is what the page shows a Maintainer: the requests, a row a
@@ -263,6 +299,21 @@ func jsonLab(t *testing.T) (*signInLab, func(account int64, method, target strin
 		}
 		w := l.withPass(key, account, method, target, sent)
 		return strconv.Itoa(w.Code) + " " + strings.TrimSpace(w.Body.String())
+	}
+}
+
+func TestMacOSSetupLineIsNotStored(t *testing.T) {
+	l := myMacsLab(t)
+	l.signedIn(linusID)
+	l.lentMac("vol-air", linusID, api.AccessFull, l.s.now().Add(2*time.Hour))
+	r := httptest.NewRequest("POST", "/api/my-macs/vol-air/macos", nil)
+	r.SetPathValue("name", "vol-air")
+	r = r.WithContext(withPerson(r.Context(), &signedIn{Person: l.who(linusID)}))
+	w := httptest.NewRecorder()
+	// Check the form's own answer before the edge sets its default policy.
+	l.s.formAsJSON("POST /my-macs/{name}/macos", nil)(w, r)
+	if got := w.Result().Header.Get("Cache-Control"); w.Code != http.StatusOK || got != "no-store" {
+		t.Errorf("Set up macOS: status %d, Cache-Control %q", w.Code, got)
 	}
 }
 
