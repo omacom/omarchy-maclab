@@ -96,6 +96,12 @@ describe("Fleet", () => {
     expect(root.textContent).toContain("m1-mini needs hands: stopped answering");
   });
 
+  test("Mine gives the Notice anchor to the Mac's row", async () => {
+    as("volunteer");
+    const root = await fleet({ show: "mine" });
+    expect(rowOf(root, "m2-air").id).toBe("mac-m2-air");
+  });
+
   test("shows a Volunteer only their own Mac, with who holds its Lease until when, and no chart", async () => {
     as("volunteer");
     const root = await fleet();

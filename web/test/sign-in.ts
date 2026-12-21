@@ -248,7 +248,7 @@ export function signingIn(
         if (!browser) throw new Error("no Chrome to drive: CI runs these in one");
       }
       dir = mkdtempSync("/tmp/lab-sign-in-");
-      labd = await startLabd(mode === "fleet" ? seed : base ? undefined : seedPages);
+      labd = await startLabd(mode === "fleet" ? seed : base && !wire ? undefined : seedPages);
       github = await startGitHub(dir, mode === "fleet");
       secret = randomBytes(32).toString("base64");
       writeFileSync(join(dir, "auth-secret"), `${secret}\n`);
@@ -482,6 +482,43 @@ export function signingIn(
         return;
       }
 
+      test.each([
+        ["signed out", null, 307],
+        ["no role", linus, base ? 403 : 404],
+        ["Volunteer", volunteer, base ? 403 : 200],
+        ["M team", team, 303],
+        ["Maintainer", maintainer, 303],
+        ["Admin", admin, 303],
+      ] as const)("My Macs links for %s", async (_, person, status) => {
+        const cookie = person ? await cookieFor(person.handle) : "";
+        const url = await web.listening + base;
+        for (const suffix of ["", "/lent-mac"]) {
+          const path = "/my-macs" + suffix + "?sort=-name&show=leased&state=ready";
+          const page = await fetch(url + path, { headers: { cookie }, redirect: "manual" });
+          const notice = suffix && status === 200;
+          expect(page.status).toBe(notice ? 303 : status);
+          const location = page.headers.get("location");
+          if (status === 303) {
+            expect(location).toBe(lab + base + "/fleet?sort=-name&show=mine&state=ready" + (suffix ? "#mac-lent-mac" : ""));
+            expect(page.headers.get("cache-control")).toBe("private, no-store");
+          } else if (status === 307) {
+            const signIn = new URL(location!, lab);
+            expect(signIn.pathname).toBe(base + "/sign-in");
+            expect(signIn.searchParams.get("return")).toBe(path);
+          } else if (notice) {
+            expect(new URL(location!, lab).hash).toBe("#mac-lent-mac");
+          } else if (status === 200) {
+            expect(await page.text()).toContain("lent-mac");
+          } else expect(location).toBeNull();
+          if (!page.bodyUsed) await page.body?.cancel();
+        }
+        if (status === 303) {
+          const bad = await fetch(url + "/my-macs/bad%2Fname", { headers: { cookie }, redirect: "manual" });
+          expect(bad.status).toBe(404);
+          await bad.body?.cancel();
+        }
+      });
+
       if (base) {
         test("every built route checks the preview before pages, prefetches and actions", async () => {
           const routes = Object.values(JSON.parse(readFileSync(join(repo, "web/.next/app-path-routes-manifest.json"), "utf8"))) as string[];
@@ -587,18 +624,6 @@ export function signingIn(
         expect(hidden.status).toBe(404);
         const home = await fetch(url, { headers: { cookie } });
         expect(await home.text()).toContain("Ask a Maintainer");
-      });
-
-      test("My Macs opens only when labd offers it", async () => {
-        const url = await web.listening + "/my-macs";
-        const guest = await fetch(url, { redirect: "manual" });
-        expect(guest.status).toBe(307);
-        for (const person of [linus, team, maintainer, admin, volunteer]) {
-          const cookie = await cookieFor(person.handle);
-          const page = await fetch(url, { headers: { cookie }, redirect: "manual" });
-          expect(page.status, person.handle).toBe(person === volunteer ? 200 : 404);
-          if (person === volunteer) expect(await page.text()).toContain("lent-mac");
-        }
       });
 
       test("Results names each signed-in viewer on the account button", async () => {
@@ -1166,7 +1191,8 @@ export function signingIn(
           continue;
         }
         await check("/people", role === "Maintainer" ? 200 : 404);
-        await check("/my-macs", 404);
+        await check("/my-macs", role === "no role" ? 404 : 200);
+        if (role !== "no role") expect(page.url()).toBe(at("/fleet?show=mine"));
         for (const path of ["/me", "/lend", "/lend/confirm", "/sign-in/mac/expired"]) await check(path);
       }
       const lender = await newBrowser();

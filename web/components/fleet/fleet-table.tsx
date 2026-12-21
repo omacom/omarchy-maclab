@@ -55,6 +55,7 @@ export function FleetTable({ macs, view, at }: { macs: FleetMac[]; view: View; a
             return (
               <TableRow
                 key={row.name}
+                id={`mac-${row.name}`}
                 className={cn("h-(--table-row) border-rule-grid hover:bg-transparent", selected && "bg-surface-selected")}
               >
                 <TableCell className="relative">
