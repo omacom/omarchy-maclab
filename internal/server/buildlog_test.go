@@ -15,7 +15,7 @@ import (
 // A followed build log is asked for from an offset: each answer is what the
 // log gained since, where it now ends and the build's state.
 func TestABuildLogIsReadFromAnOffset(t *testing.T) {
-	s, clock := heldServer(t)
+	s, clock := pollingServer(t)
 	b := &api.Build{ID: "b0001-000001-abcd", State: api.BuildRunning, Created: s.now()}
 	s.saveBuild(b)
 	os.MkdirAll(s.buildDir(b.ID), 0o755)
@@ -47,30 +47,21 @@ func TestABuildLogIsReadFromAnOffset(t *testing.T) {
 
 	// Asked to wait, labd holds the answer until the log grows.
 	got := waiting(s, path+"?offset=14&wait=3600")
-	if moved, rec := advanceUntil(clock, 10*time.Second, got); rec != nil {
-		t.Fatalf("nothing new, yet the wait ended after %s: %q", moved, rec.Body)
-	}
+	next := heldFor(t, clock, 10*time.Second, got)
 	add("LD vmlinux\n")
-	_, rec := advanceUntil(clock, 10*time.Second, got)
-	check(rec, "what the log gained", "LD vmlinux\n", 25, api.BuildRunning)
+	clock.Advance(next)
+	check(within(t, got, "log growth"), "what the log gained", "LD vmlinux\n", 25, api.BuildRunning)
 
 	// It holds for 50 s at most.
 	got = waiting(s, path+"?offset=25&wait=3600")
-	if moved, rec := advanceUntil(clock, 49*time.Second, got); rec != nil {
-		t.Fatalf("the wait ended after %s", moved)
-	}
-	_, rec = advanceUntil(clock, 30*time.Second, got)
-	check(rec, "at 50 s", "", 25, api.BuildRunning)
+	check(answerAt(t, clock, 50*time.Second, got), "at 50 s", "", 25, api.BuildRunning)
 
 	// And until the build ends.
 	got = waiting(s, path+"?offset=25&wait=50")
-	if _, rec := advanceUntil(clock, 5*time.Second, got); rec != nil {
-		t.Fatal("the wait ended while the build ran")
-	}
+	heldFor(t, clock, 5*time.Second, got)
 	b.State = api.BuildDone
 	s.saveBuild(b)
-	_, rec = advanceUntil(clock, 10*time.Second, got)
-	check(rec, "the build's end", "", 25, api.BuildDone)
+	check(within(t, got, "build end"), "the build's end", "", 25, api.BuildDone)
 
 	// The whole log is still there for the asking.
 	if rec := <-waiting(s, path); rec.Code != 200 || rec.Body.String() != "CC a.o\nCC b.o\nLD vmlinux\n" {
