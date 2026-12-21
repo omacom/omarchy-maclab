@@ -344,6 +344,7 @@ var macActs = map[string]actKind{
 	"POST /api/installed/{release}/entry/{device}": freezeAct,
 	"POST /api/installed/{release}/promote":        promoteAct,
 	"POST /api/compares":                           compareAct,
+	"GET /api/perf/macs":                           perfRerunAct,
 	"POST /api/perf/rerun":                         perfRerunAct,
 	"POST /api/builds":                             buildAct,
 	"POST /api/artifacts":                          uploadForAct,

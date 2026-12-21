@@ -343,6 +343,7 @@ type perfFamilyView struct {
 }
 
 type perfPage struct {
+	Charts     []reports.PerfExport
 	Picker     perfPickerView
 	Release    *reports.PerfRelease
 	Categories []string
@@ -369,6 +370,9 @@ func (s *Server) pPerformance(w http.ResponseWriter, r *http.Request) {
 	}
 	f, key := a.figures, a.releaseKey()
 	page := perfPage{Picker: s.perfPicker(a, "/performance"), Release: a.release, Categories: reports.PerfCategories, Span: len(reports.PerfCategories) + 1, DataHref: a.link(s, "/api/v1/performance.json", false)}
+	if asPageJSON(r) {
+		page.Charts = f.Charts(s.now())
+	}
 	gaps := f.Gaps(key)
 	for i, g := range gaps {
 		if i == perfGapsShown {
@@ -488,6 +492,7 @@ type perfVolunteerLine struct {
 }
 
 type perfLineView struct {
+	Key             string
 	Group           string
 	Name, Unit, API string
 	MacOS           string
@@ -531,6 +536,7 @@ type perfOnlyLine struct {
 }
 
 type perfConfigPage struct {
+	Charts                   []reports.PerfExport
 	Name, Board, Cores, Chip string
 	BackHref, ModelHref      string
 	Picker                   perfPickerView
@@ -631,6 +637,11 @@ func (s *Server) pPerformanceConfiguration(w http.ResponseWriter, r *http.Reques
 		BackHref: a.link(s, "/performance", false), ModelHref: s.href("/models/" + c.Board), Picker: s.perfPicker(a, path),
 		Kinds: perfKinds(c), SSD: perfCapacities(c.Capacities), VolunteerHeadline: c.VolunteerHeadline, VolunteersHidden: !a.volunteers,
 		Release: a.release, DataHref: a.link(s, "/api/v1/performance.json", false)}
+	if asPageJSON(r) {
+		one := *a.figures
+		one.Configurations = []*reports.PerfConfiguration{c}
+		page.Charts = one.Charts(s.now())
+	}
 	for _, a := range c.Added {
 		line := perfAddedLine{Name: a.Metric.Name, Unit: a.Metric.Unit + " · " + perfDirection(a.Metric.HigherIsBetter()),
 			Release: a.Release.Kernel, Adds: strings.ReplaceAll(a.Adds, "+", ", "), Macs: a.Macs, Omarchy: "–", MacOS: "–", Ratio: "–"}
@@ -673,7 +684,11 @@ func (s *Server) pPerformanceConfiguration(w http.ResponseWriter, r *http.Reques
 	}
 	if len(cohort.Shown(true)) > len(cohort.Shown(false)) {
 		if a.older {
-			page.FewerHref = a.link(s, path, false)
+			fewer := *a
+			if !slices.ContainsFunc(cohort.Shown(false), func(col *reports.PerfColumn) bool { return col.Release.Key == key }) && cohort.Column(key) != nil {
+				fewer.release = nil
+			}
+			page.FewerHref = fewer.link(s, path, false)
 		} else {
 			page.OlderHref = a.link(s, path, true)
 		}
@@ -765,7 +780,7 @@ func (s *Server) pPerformanceConfiguration(w http.ResponseWriter, r *http.Reques
 		group := ""
 		for _, k := range perfKeys(a.set, name, cohort.MacOS, shown) {
 			metric, _ := a.set.Metric(k.metric)
-			line := perfLineView{Name: metric.Name, Unit: metric.Unit + " · " + perfDirection(metric.HigherIsBetter()), MacOS: perfMacOSCell(macOS[k.key])}
+			line := perfLineView{Key: k.key, Name: metric.Name, Unit: metric.Unit + " · " + perfDirection(metric.HigherIsBetter()), MacOS: perfMacOSCell(macOS[k.key])}
 			if metric.APIDiffers {
 				line.API = "API differs: " + metric.Omarchy.API + ", " + metric.MacOS.API
 			}
@@ -976,4 +991,88 @@ func perfKeys(set *sets.Set, category string, macOS []*reports.PerfRow, shown []
 		return order[all[i].metric] < order[all[j].metric]
 	})
 	return all
+}
+
+// Only the team answer joins the published figures to a Mac's name.
+type macPerf struct {
+	OlderBuild string   `json:"older_build,omitempty"`
+	Name       string   `json:"name"`
+	Kind       string   `json:"kind"`
+	Release    string   `json:"release"`
+	Overall    *float64 `json:"overall"`
+	TrendFrom  string   `json:"trend_from,omitempty"`
+	Rerun      string   `json:"rerun,omitempty"`
+}
+
+func (s *Server) hPerfMacs(w http.ResponseWriter, r *http.Request) {
+	if !s.personAsks(w, r) {
+		return
+	}
+	set, err := reports.PerfSet(r.URL.Query().Get("set"))
+	if err != nil {
+		httpErr(w, 404, "No such Benchmark set.")
+		return
+	}
+	p, err := s.reports.Performance()
+	if err != nil {
+		s.pageFailed(w, err)
+		return
+	}
+	releases, err := s.store.perfReleases()
+	if err != nil {
+		s.pageFailed(w, err)
+		return
+	}
+	names := map[string]string{}
+	for name, rel := range releases.of {
+		names[rel.Key] = name
+	}
+	values := map[string][]reports.PerfValue{}
+	for _, v := range p.Values {
+		values[v.Mac] = append(values[v.Mac], v)
+	}
+	macs := map[string]reports.PerfMac{}
+	for _, m := range p.Macs {
+		macs[m.Key] = m
+	}
+	volunteers := r.URL.Query().Get("volunteers") != "false"
+	all := p.Figures(set, s.catalogue, volunteers)
+	out := []macPerf{}
+	for _, v := range s.allDevs() {
+		d := v.snapshot()
+		name := d.Name
+		mayRerun := s.may(actorOf(r), v, toRerunPerf) == nil
+		m, ok := macs[d.PerfKey]
+		if !ok || (d.IsVolunteer() && !d.Publish) {
+			continue
+		}
+		one := reports.Performance{Macs: []reports.PerfMac{m}, Releases: p.Releases, Values: values[m.Key]}
+		f := one.Figures(set, s.catalogue, volunteers)
+		for _, c := range f.Configurations {
+			cohort := c.Comparison()
+			group := all.Configuration(c.Board, c.CPU, c.GPU)
+			if cohort == nil || group == nil {
+				continue
+			}
+			mac := macPerf{Name: name, Kind: map[string]string{reports.PerfVolunteer: "Volunteer", reports.PerfCounted: "Counted", reports.PerfLabOwned: "Lab-owned"}[m.Kind]}
+			if cohort.OlderThan(group.Comparison()) {
+				mac.OlderBuild = cohort.MacOSBuild
+				if len(cohort.Columns) == 0 {
+					out = append(out, mac)
+				}
+			}
+			for _, col := range cohort.Columns {
+				row := mac
+				row.Release, row.Overall = col.Release.Kernel, col.Overall
+				if col.OverallTrend != nil {
+					row.TrendFrom = col.TrendFrom
+				}
+				if mayRerun {
+					row.Rerun = names[col.Release.Key]
+				}
+				out = append(out, row)
+			}
+		}
+	}
+	writeJSON(w, out)
 }

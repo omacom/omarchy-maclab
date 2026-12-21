@@ -1243,9 +1243,11 @@ var webRoutes = []webRoute{
 	{route: "GET /api/models/{board}", area: inReports, says: "One model, with its results.", gives: modelPage{}, relay: true},
 	{route: "GET /api/data", area: inReports, says: "What the exports hold, and where reports are uploaded.", gives: dataPage{}, relay: true},
 
-	{route: "GET /api/v1/performance.json", area: inPerformance, says: "Omarchy against macOS on the same Macs, per Configuration, for one Benchmark set and Release.", query: []string{"set", "release", "volunteers"}, gives: reports.PerfExport{}},
+	{route: "GET /api/v1/performance.json", area: inPerformance, says: "Omarchy against macOS on the same Macs, per Configuration, for one Benchmark set and Release.", query: []string{"set", "release", "volunteers"}, gives: reports.PerfExport{}, relay: true},
 	{route: "POST /api/compares/{id}/done", area: inPerformance, says: "Say the hands-on part of a Compare is done.", gives: compareHandsDone{}},
 	{route: "POST /api/compares/{id}/publish", area: inPerformance, says: "Publish a Compare.", gives: &api.Job{}},
+	{route: "GET /api/perf/macs", area: inPerformance, says: "Each Mac against macOS, and the Performance reruns offered to the viewer.", query: []string{"set", "volunteers"}, gives: []macPerf{}},
+	{route: "POST /api/perf/rerun", area: inPerformance, says: "Queue a Performance rerun.", takes: api.PerfRerunRequest{}, gives: &api.Job{}},
 	{route: "GET /api/performance", area: inPerformance, says: "Performance as its page shows it: Omarchy against macOS per Configuration, for one Benchmark set and Release.", query: []string{"set", "release", "volunteers", "older"}, gives: perfPage{}, relay: true},
 	{route: "GET /api/performance/{board}/{cores}", area: inPerformance, says: "One Configuration's performance, as its page shows it.", query: []string{"set", "release", "volunteers", "older"}, gives: perfConfigPage{}, relay: true},
 	{route: "GET /api/compares", area: inPerformance, says: "The Compares, the newest first.", gives: comparesPage{}, relay: true},
@@ -1253,7 +1255,7 @@ var webRoutes = []webRoute{
 
 	{route: "GET /api/builds", area: inReleases, says: "The latest builds.", query: []string{"limit"}, gives: []*api.Build{}, relay: true},
 	{route: "GET /api/builds/{id}", area: inReleases, says: "One build.", gives: &api.Build{}, relay: true},
-	{route: "GET /api/builds/{id}/log", area: inReleases, says: "A build's log: all of it, or with offset what it holds from that byte on, with where it now ends (X-Log-Offset) and the build's state (X-Build-State). With wait, in seconds, an answer with nothing new is held until there is more or the build ends.", query: []string{"offset", "wait"}, gives: plainText, tells: []string{"X-Log-Offset", "X-Build-State"}, relay: true},
+	{route: "GET /api/builds/{id}/log", area: inReleases, says: "A build's log: all of it, with tail=1 the last 64 KiB, or with offset what it holds from that byte on, with where it now ends (X-Log-Offset) and the build's state (X-Build-State). With wait, in seconds, an answer with nothing new is held until there is more or the build ends.", query: []string{"offset", "wait", "tail"}, gives: plainText, tells: []string{"X-Log-Offset", "X-Build-State"}, relay: true},
 	{route: "GET /api/builds/{id}/files/{name}", area: inReleases, says: "One of the files a build made.", gives: media("*/*"), relay: true},
 	{route: "POST /api/builds/{id}/cancel", area: inReleases, says: "Cancel a build. A person asks twice: without confirm a build still open is not canceled, and the answer is the sentence to confirm. A Lab token's cancel is done at once.", takes: confirmBody{}, mayOmit: true, gives: oneOf{formAsked{}, formDone{}}},
 	{route: "GET /api/sets", area: inReleases, says: "The package sets.", gives: []api.PackageSet{}, relay: true},

@@ -21,7 +21,8 @@ import { forgetKey, mintPass } from "../lib/labd/pass";
 import { signIn as signInToLabd } from "../lib/labd/sessions";
 import type { Viewer } from "../lib/labd/viewer";
 import { docsHost } from "../lib/docs/address";
-import { prepareResults, resultReaders, resultsInBrowser } from "./results/browser";
+import { prepareResults, resultReaders, resultsInBrowser, seed as seedResults } from "./results/browser";
+import { checkPerformance, maintainer, noRole, seedPerformance, team, volunteer } from "./perf-browser";
 import { admin, ask, type Labd, startLabd } from "./labd";
 
 const repo = join(import.meta.dirname, "..", "..");
@@ -34,6 +35,31 @@ const linus = { account: 1005, handle: "linus" };
 const grace = { account: 1002, handle: "grace" };
 const bob = { account: 1003, handle: "bob" };
 const hedy = { account: 1004, handle: "hedy" };
+
+const readers = [admin, grace, bob, linus, ...resultReaders, team, maintainer, volunteer, noRole];
+
+test("each person signing in has a distinct account and handle", () => {
+  const people = [...readers, hedy];
+  expect(new Set(people.map(p => p.account)).size).toBe(people.length);
+  expect(new Set(people.map(p => p.handle)).size).toBe(people.length);
+});
+
+function seedPages(data: string, ready: boolean) {
+  prepareResults(data, ready);
+  seedPerformance(data, ready);
+}
+
+test("Results and Performance share a lab before anyone signs in", async () => {
+  const labd = await startLabd(seedPages);
+  try {
+    seedResults(labd);
+    for (const path of ["/api/results/reports", "/api/performance?set=bench-1"]) {
+      expect((await ask(labd.socket, path)).status, path).toBe(200);
+    }
+  } finally {
+    await labd.stop();
+  }
+}, 2 * minute);
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -51,7 +77,7 @@ function freePort(): Promise<number> {
 async function startGitHub(dir: string): Promise<{ url: string; stop: () => void }> {
   const bin = join(dir, "fake-github");
   execFileSync("go", ["build", "-o", bin, "./tools/fake-github"], { cwd: repo, stdio: "pipe" });
-  const users = [admin, grace, bob, linus, ...resultReaders].map((u) => `${u.handle}:${u.account}`).concat(`${hedy.handle}:${hedy.account}:private`);
+  const users = readers.map((u) => `${u.handle}:${u.account}`).concat(`${hedy.handle}:${hedy.account}:private`);
   const child: ChildProcess = spawn(bin, ["--listen", "127.0.0.1:0", "--files", dir, ...users.flatMap((u) => ["--user", u])], {
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -156,7 +182,7 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       if (!browser && !process.env.CI) return;
       if (!browser) throw new Error("no Chrome to drive: CI runs these in one");
       dir = mkdtempSync("/tmp/lab-sign-in-");
-      labd = await startLabd(base ? undefined : prepareResults);
+      labd = await startLabd(base ? undefined : seedPages);
       github = await startGitHub(dir);
       secret = randomBytes(32).toString("base64");
       writeFileSync(join(dir, "auth-secret"), `${secret}\n`);
@@ -266,6 +292,23 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       if (!browser) t.skip();
       await resultsInBrowser(labd, at, newBrowser, signIn);
     });
+    if (!base) {
+      for (const [role, person] of [
+        ["Signed out", null], ["Signed in, no role", noRole], ["External volunteer", volunteer],
+        ["M team member", team], ["Maintainer", maintainer], ["Admin", admin],
+      ] as const) {
+        test(`Performance and Releases as ${role}`, async (t) => {
+          if (!browser) t.skip();
+          const page = await newBrowser();
+          if (person) {
+            await signIn(page, person);
+            expect(await header(page)).toContain(role);
+          }
+          await checkPerformance(page, at, role);
+          await page.context().close();
+        });
+      }
+    }
 
     test("a first sign-in returns to the page it came from, with no role; signing out ends the session", async (t) => {
       if (!browser) t.skip();

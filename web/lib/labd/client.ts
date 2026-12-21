@@ -3,19 +3,14 @@
 // signed-out viewer. Every page, server action and the read relay call labd
 // through here.
 
-import { existsSync } from "node:fs";
 import { type IncomingMessage, request } from "node:http";
 import { isIP } from "node:net";
-import { signInOn } from "@/lib/auth/settings";
 import { type Route, type Routes, routes } from "./contract";
 import { mintOwnPass, mintPass, passHeader } from "./pass";
 import type { Viewer } from "./viewer";
 
 // Where labd makes the web's socket on the mini (the plan's "Sockets and users").
 export const labdSocket = () => process.env.LAB_WEB_LABD_SOCKET || "/var/lab-web/run/labd.sock";
-
-// A standalone build with neither sign-in nor a labd socket serves no personal pages.
-export const hasLabd = () => signInOn() || !!process.env.LAB_WEB_LABD_SOCKET || existsSync(labdSocket());
 
 // The header labd takes the browser's address from on the web's socket, and
 // the one the tunnel names it in to the web.

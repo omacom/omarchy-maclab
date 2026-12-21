@@ -1,6 +1,6 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { figure, rowKey, value } from "@/lib/performance/shape";
-import type { PerfExportComparison, PerfSectionView } from "@/lib/performance/types";
+import type { PerfExportComparison, PerfLineView, PerfSectionView } from "@/lib/performance/types";
 
 // A Configuration's benchmarks on one Release, category by category: what
 // Omarchy measured, what macOS did on the same Macs, the percent of macOS,
@@ -16,7 +16,7 @@ export function MatchedTable({
   headline: PerfExportComparison;
   volunteers?: PerfExportComparison;
   release: string;
-  sections: PerfSectionView[];
+  sections: (Pick<PerfSectionView, "ID" | "Name"> & { Lines: Pick<PerfLineView, "Key" | "Group" | "Name" | "Unit" | "API">[] | null })[];
 }) {
   const categories = headline.categories ?? [];
   const metrics = headline.metrics ?? [];

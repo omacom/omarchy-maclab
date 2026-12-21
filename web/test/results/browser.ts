@@ -16,11 +16,11 @@ const maintainer = { account: 1013, handle: "ravi" };
 export const resultReaders = [{ account: 1010, handle: "edith" }, volunteer, team, maintainer];
 
 // labd loads enrolled Macs at startup. Give it one offline Volunteer Mac.
-export function prepareResults(data: string) {
+export function prepareResults(data: string, ready: boolean) {
+  if (ready) return;
   const db = new DatabaseSync(join(data, "labd.db"));
   try {
-    db.exec(readFileSync(join(repo, "internal/server/migrations/0001_maclab.sql"), "utf8"));
-    const mac = { id: "d-lent", name: "lent-mac", kind: "volunteer", volunteer_id: volunteer.account, state: "offline" };
+    const mac = { id: "d-results", name: "results-mac", kind: "volunteer", volunteer_id: volunteer.account, state: "offline" };
     db.prepare("INSERT INTO devices VALUES (?, ?, '', ?)").run(mac.id, mac.name, JSON.stringify(mac));
   } finally {
     db.close();

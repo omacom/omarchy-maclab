@@ -31,7 +31,9 @@
       "Promoted": "promoted by @ada 2026-12-18 05:00 UTC",
       "Mark": "",
       "PromoteAction": "",
-      "Never": ""
+      "Never": "",
+      "MayPromote": false,
+      "PassedRun": "j1216-0412"
     },
     {
       "ID": "release-2026.12.1-mac-m2-max",
@@ -45,7 +47,9 @@
       "Promoted": "",
       "Mark": "",
       "PromoteAction": "/releases/2026.12.1/macs/m2-max/promote",
-      "Never": ""
+      "Never": "",
+      "MayPromote": true,
+      "PassedRun": "j1217-1130"
     },
     {
       "ID": "release-2026.12.1-mac-m4-max",
@@ -59,7 +63,9 @@
       "Promoted": "",
       "Mark": "",
       "PromoteAction": "",
-      "Never": ""
+      "Never": "",
+      "MayPromote": false,
+      "PassedRun": "j1217-1402"
     },
     {
       "ID": "release-2026.12.1-mac-m2-air",
@@ -73,7 +79,9 @@
       "Promoted": "",
       "Mark": "",
       "PromoteAction": "",
-      "Never": "a Volunteer's Mac is never promoted"
+      "Never": "a Volunteer's Mac is never promoted",
+      "MayPromote": false,
+      "PassedRun": ""
     }
   ],
   "Warnings": [],
@@ -92,5 +100,6 @@
   "Record": false,
   "Change": true,
   "Told": "",
-  "Asking": null
+  "Asking": null,
+  "Revoke": true
 }

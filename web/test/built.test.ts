@@ -1257,6 +1257,26 @@ describe("the built web, calling a real labd", { timeout: 3 * minute }, () => {
     });
   }
 
+  test("signed-out visitors return through sign-in for Boot, Releases and Builds", async () => {
+    for (const path of ["/boot", "/releases", "/builds"]) {
+      const answer = await send("GET", path);
+      const redirect = answer.headers.location ?? new JSDOM(answer.text).window.document.querySelector('meta[http-equiv="refresh"]')?.getAttribute("content");
+      expect(redirect, path).toContain("/sign-in?return=" + encodeURIComponent(path));
+    }
+  });
+
+  test("Performance and candidates answer from labd before missing pages stream", async () => {
+    for (const [path, title] of [["/performance", "Performance"], ["/candidates", "Candidate sets"]]) {
+      const answer = await send("GET", path);
+      expect(answer.status).toBe(200);
+      expect(new JSDOM(answer.text).window.document.querySelector("h1")?.textContent).toBe(title);
+    }
+    for (const path of ["/performance?set=absent", "/performance/missing/1c-1g", "/candidates/missing"]) {
+      expect((await send("GET", path)).status, path).toBe(404);
+    }
+    expect((await send("GET", "/relay/api/v1/performance.json")).status).toBe(200);
+  });
+
   test("renders Status from labd for a signed-out viewer, with no pass sent", async () => {
     sent = "";
     const page = await send("GET", "/status", { "CF-Connecting-IP": "203.0.113.8" });

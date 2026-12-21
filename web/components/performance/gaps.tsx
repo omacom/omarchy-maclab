@@ -35,7 +35,7 @@ export function Gaps({ gaps, more, title, empty, id = "gaps" }: { gaps: PerfGapV
                 {g.Trend ? <span className="font-mono text-data text-muted-foreground">{g.Trend}</span> : null}
               </div>
               {g.Where ? (
-                <Link href={g.WhereHref} className="text-caption text-link hover:text-link-hover">
+                <Link href={g.WhereHref} className="text-caption text-link underline underline-offset-2 hover:text-link-hover">
                   {g.Where}
                 </Link>
               ) : null}

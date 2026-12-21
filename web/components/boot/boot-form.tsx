@@ -29,7 +29,7 @@ export function BootForm({
   crash,
 }: {
   data: BootData;
-  boot: (form: Form) => Promise<BootReply>;
+  boot: (form: Form, confirmed: boolean) => Promise<BootReply>;
   crash: (mac: string, confirm: boolean) => Promise<Reply>;
 }) {
   const macs = data.Macs ?? [];
@@ -44,12 +44,14 @@ export function BootForm({
     scriptsGUI: data.ScriptsGUI,
     timeout: data.Timeout,
   });
+  const [asking, setAsking] = useState<{ form: Form; sentence: string }>();
   const [refused, setRefused] = useState("");
   const [sending, start] = useTransition();
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
   // The page is read again every minute: a Mac it no longer offers is chosen
   // again, not sent.
   const mac = macs.some((m) => m.Name === form.mac) ? form.mac : "";
+  const question = asking?.form === form && form.mac === mac ? asking.sentence : "";
   const text = (key: "sha" | "source" | "cmdline" | "timeout") => ({
     value: form[key],
     onChange: (e: ChangeEvent<HTMLInputElement>) => set(key, e.target.value),
@@ -64,8 +66,10 @@ export function BootForm({
         e.preventDefault();
         setRefused("");
         start(async () => {
-          const said = await boot({ ...form, mac });
-          if (said) setRefused(said.sentence);
+          const said = await boot({ ...form, mac }, !!question);
+          setAsking(undefined);
+          if (said && "confirm" in said) setAsking({ form, sentence: said.confirm });
+          else if (said) setRefused(said.sentence);
         });
       }}
     >
@@ -190,11 +194,12 @@ export function BootForm({
       )}
       <div className="flex flex-wrap items-start gap-3">
         <Button type="submit" disabled={sending}>
-          Boot it
+          {question || "Boot it"}
         </Button>
+        {question && <Button type="button" variant="outline" onClick={() => setAsking(undefined)}>Leave it as it is</Button>}
         {/* A Crash test asked for one Mac is dropped when another is chosen, or
             the page read again offers it no more: the question is that Mac's. */}
-        {data.MayCrash && <Crash key={mac} mac={mac} sentence={data.CrashSentence} crash={crash} busy={sending} />}
+        {!question && data.MayCrash && <Crash key={mac} mac={mac} sentence={data.CrashSentence} crash={crash} busy={sending} />}
       </div>
     </form>
   );

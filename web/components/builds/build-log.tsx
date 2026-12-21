@@ -16,6 +16,7 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export function BuildLog({
   id,
   lines: first,
+  partial = false,
   offset: from,
   state: was,
   more,
@@ -23,6 +24,7 @@ export function BuildLog({
 }: {
   id: string;
   lines: string[];
+  partial?: boolean;
   offset: number;
   state: string;
   more: (id: string, offset: number) => Promise<LogReply>;
@@ -37,7 +39,7 @@ export function BuildLog({
   // Where the log the page shows ends, and the state it began following in:
   // the page read again brings a newer end, which the lines shown have not
   // reached, so following goes on from its own.
-  const [start] = useState({ from, was });
+  const [start] = useState({ from, was, partial });
   // The page read again hands a new function for the same question: it is
   // asked from where the log has got to, not started again.
   const ask = useRef(more);
@@ -51,6 +53,7 @@ export function BuildLog({
     if (!open(start.was)) return;
     let stop = false;
     let offset = start.from;
+    let unfinished = start.partial;
     let now = start.was;
     void (async () => {
       while (!stop && open(now)) {
@@ -67,7 +70,13 @@ export function BuildLog({
         if (text) {
           const added = text.split("\n");
           if (added.at(-1) === "") added.pop();
-          setLines((had) => [...had, ...added].slice(-kept));
+          const continuing = unfinished;
+          unfinished = !text.endsWith("\n");
+          setLines((had) => {
+            const next = [...had];
+            if (continuing) next.push((next.pop() ?? "") + added[0]);
+            return next.concat(continuing ? added.slice(1) : added).slice(-kept);
+          });
         }
         if (r.state !== now) {
           now = r.state;

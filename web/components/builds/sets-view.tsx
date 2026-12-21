@@ -5,7 +5,7 @@ import type { PackageSet } from "@/lib/shapes";
 import { cn } from "@/lib/utils";
 import { whenDay } from "./words";
 
-const link = "text-link hover:text-link-hover";
+const link = "text-link underline underline-offset-2 hover:text-link-hover";
 const code = "font-mono text-id";
 
 // Package sets, under Builds: every set, read only.

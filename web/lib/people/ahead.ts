@@ -1,6 +1,6 @@
-import { signInOn } from "@/lib/auth/settings";
+import { missingRecord, viewerAhead } from "@/lib/labd/ahead";
 import { callLabd } from "@/lib/labd/client";
-import { signedOut, type Viewer } from "@/lib/labd/viewer";
+import type { Viewer } from "@/lib/labd/viewer";
 
 export const personalPages = ["/people", "/me", "/my-macs", "/lend", "/terms", "/sign-in/mac"];
 
@@ -8,16 +8,11 @@ export const personalPages = ["/people", "/me", "/my-macs", "/lend", "/terms", "
 // viewer before sending a status. A signed-out caller goes to sign-in,
 // and the Mac approval explains a stale address or a different account.
 export async function missingPerson(query: URLSearchParams, from: Headers, viewer?: Viewer) {
-  const who = viewer ?? (signInOn() ? await (await import("@/lib/auth/session")).viewerOf(from) : signedOut);
+  const who = viewer ?? await viewerAhead(from);
   if (!who.signedIn) return false;
   const id = query.get("open");
   const answer = id
     ? await callLabd(who, "GET /api/people/{id}", { params: { id } }, from)
     : await callLabd(who, "GET /api/people", {}, from);
-  return (
-    !answer.ok &&
-    answer.refusal.kind === "refused" &&
-    !answer.refusal.passRefused &&
-    (answer.refusal.status === 403 || answer.refusal.status === 404)
-  );
+  return missingRecord(answer);
 }

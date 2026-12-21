@@ -1561,6 +1561,7 @@ paths:
       summary: "Omarchy against macOS on the same Macs, per Configuration, for one Benchmark set and Release."
       x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
       x-lab-credential: none
+      x-lab-relay: true
       parameters:
         - name: set
           in: query
@@ -1616,6 +1617,53 @@ paths:
           required: true
           schema:
             type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/perf/macs:
+    get:
+      tags: [performance]
+      summary: "Each Mac against macOS, and the Performance reruns offered to the viewer."
+      x-lab-viewers: ["M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      parameters:
+        - name: set
+          in: query
+          schema:
+            type: string
+        - name: volunteers
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MacPerf"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/perf/rerun:
+    post:
+      tags: [performance]
+      summary: "Queue a Performance rerun."
+      x-lab-viewers: ["M team member", Maintainer, Admin]
+      x-lab-credential: either
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PerfRerunRequest"
       responses:
         "200":
           description: "The answer."
@@ -2644,7 +2692,7 @@ paths:
   /api/builds/{id}/log:
     get:
       tags: [releases]
-      summary: "A build's log: all of it, or with offset what it holds from that byte on, with where it now ends (X-Log-Offset) and the build's state (X-Build-State). With wait, in seconds, an answer with nothing new is held until there is more or the build ends."
+      summary: "A build's log: all of it, with tail=1 the last 64 KiB, or with offset what it holds from that byte on, with where it now ends (X-Log-Offset) and the build's state (X-Build-State). With wait, in seconds, an answer with nothing new is held until there is more or the build ends."
       x-lab-viewers: [Maintainer, Admin]
       x-lab-credential: either
       x-lab-relay: true
@@ -2659,6 +2707,10 @@ paths:
           schema:
             type: string
         - name: wait
+          in: query
+          schema:
+            type: string
+        - name: tail
           in: query
           schema:
             type: string
@@ -3711,10 +3763,13 @@ components:
           type: string
         Checked:
           type: boolean
+        GUI:
+          type: boolean
       required:
         - Name
         - About
         - Checked
+        - GUI
       additionalProperties: false
     Build:
       type: object
@@ -7063,6 +7118,29 @@ components:
         - Exec
         - ShowAudit
       additionalProperties: false
+    MacPerf:
+      type: object
+      properties:
+        older_build:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+        release:
+          type: string
+        overall:
+          type: [number, "null"]
+        trend_from:
+          type: string
+        rerun:
+          type: string
+      required:
+        - name
+        - kind
+        - release
+        - overall
+      additionalProperties: false
     MacRow:
       type: object
       properties:
@@ -8372,6 +8450,10 @@ components:
     PerfConfigPage:
       type: object
       properties:
+        Charts:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/PerfExport"
         Name:
           type: string
         Board:
@@ -8457,6 +8539,7 @@ components:
         DataHref:
           type: string
       required:
+        - Charts
         - Name
         - Board
         - Cores
@@ -8632,6 +8715,8 @@ components:
     PerfExportCategory:
       type: object
       properties:
+        trend:
+          type: number
         name:
           type: string
         figure:
@@ -8651,6 +8736,12 @@ components:
     PerfExportComparison:
       type: object
       properties:
+        overall_way:
+          type: string
+        trend_from:
+          type: string
+        overall_trend:
+          type: number
         volunteer:
           type: boolean
         macos_version:
@@ -8715,6 +8806,10 @@ components:
     PerfExportMetric:
       type: object
       properties:
+        base_change:
+          type: number
+        unlike:
+          type: boolean
         metric:
           type: string
         category:
@@ -8845,6 +8940,8 @@ components:
     PerfLineView:
       type: object
       properties:
+        Key:
+          type: string
         Group:
           type: string
         Name:
@@ -8864,6 +8961,7 @@ components:
             - $ref: "#/components/schemas/PerfVolunteerLine"
             - type: "null"
       required:
+        - Key
         - Group
         - Name
         - Unit
@@ -8936,6 +9034,10 @@ components:
     PerfPage:
       type: object
       properties:
+        Charts:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/PerfExport"
         Picker:
           $ref: "#/components/schemas/PerfPickerView"
         Release:
@@ -8961,6 +9063,7 @@ components:
         DataHref:
           type: string
       required:
+        - Charts
         - Picker
         - Release
         - Categories
@@ -9010,6 +9113,17 @@ components:
         - kernel
         - verdict
         - position
+      additionalProperties: false
+    PerfRerunRequest:
+      type: object
+      properties:
+        mac:
+          type: string
+        release:
+          type: string
+      required:
+        - mac
+        - release
       additionalProperties: false
     PerfSectionView:
       type: object
@@ -9631,6 +9745,10 @@ components:
     ReleaseMacRow:
       type: object
       properties:
+        PassedRun:
+          type: string
+        MayPromote:
+          type: boolean
         ID:
           type: string
         Mac:
@@ -9656,6 +9774,8 @@ components:
         Never:
           type: string
       required:
+        - PassedRun
+        - MayPromote
         - ID
         - Mac
         - Configuration
@@ -9702,6 +9822,8 @@ components:
           type: boolean
         Change:
           type: boolean
+        Revoke:
+          type: boolean
         Told:
           type: string
         Asking:
@@ -9719,6 +9841,7 @@ components:
         - VerdictAction
         - Record
         - Change
+        - Revoke
         - Told
         - Asking
       additionalProperties: false
@@ -11374,6 +11497,7 @@ x-lab-pages:
       - "GET /api/builds/{id}"
       - "GET /api/builds/{id}/log"
       - "GET /api/builds/{id}/files/{name}"
+      - "GET /api/boot"
     page: ""
   - route: "POST /builds/{id}/cancel"
     access: Maintainers

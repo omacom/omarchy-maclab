@@ -6,7 +6,6 @@ import e3hidden from "@/test/fixtures/performance/export-6.18.3-aurora4.no-volun
 import e4 from "@/test/fixtures/performance/export-6.18.4-aurora7.json";
 import macs from "@/test/fixtures/performance/macs.json";
 import {
-  alike,
   categoryOf,
   changeOn,
   configKey,
@@ -92,12 +91,13 @@ describe("a trend", () => {
     expect(spark({ values: [1, 2, 3], joined: [false, true, false] })).toEqual([[1, 2], [3]]);
   });
 
-  test("is not like with like across another macOS build or count of Macs", () => {
-    const a = config(e3 as PerfExport, "j314s/10c-16g").headline!;
-    expect(alike(a, structuredClone(a))).toBe(true);
-    expect(alike(a, { ...a, macos_build: "25D1" })).toBe(false);
-    expect(alike(a, { ...a, macs_paired: 2 })).toBe(false);
-    expect(alike(a, null)).toBe(false);
+  test("keeps the adjacent pair apart and joins the earlier qualified Release labd compared", () => {
+    const data = structuredClone(exports);
+    const head = config(data[0], "j314s/10c-16g").headline!;
+    head.trend_from = "6.18.2-aurora3";
+    expect(trendOf(data, overallOf).series[0].joined[3]).toBe(false);
+    expect(trendOf(data, overallOf).series[0].bridges).toEqual([[1, 3]]);
+    expect(changeOn(data, data[0].release!.kernel).rows[0].from).toBe("6.18.2-aurora3");
   });
 
   test("of a category draws that category's figure", () => {
@@ -131,6 +131,13 @@ describe("the change on a Release", () => {
     expect(m1.before).toBe(config(e2 as PerfExport, m1.key).headline!.overall);
     expect(m1.points).toBeCloseTo(m1.value! - m1.before!, 1);
     expect(m1.way).toBe(m1.points! > 0 ? "better" : m1.points! < 0 ? "worse" : "same");
+  });
+
+  test("the overview keeps the change neutral when labd gives no judgement", () => {
+    const data = structuredClone(exports);
+    const head = data[1].configurations![0].headline!;
+    delete head.overall_way;
+    expect(changeOn(data, data[1].release!.kernel).rows[0].way).toBeNull();
   });
 
   test("has none for a Configuration the Release before did not measure, nor on the oldest Release", () => {
@@ -198,7 +205,7 @@ describe("a benchmark across Releases", () => {
 
   test("gives no change on another count of Macs than the Base's", () => {
     const more = structuredClone(exports);
-    for (const m of config(more[0], "j314s/10c-16g").headline!.metrics!) m.macs = 2;
+    for (const m of config(more[0], "j314s/10c-16g").headline!.metrics!) { m.macs = 2; m.unlike = true; delete m.base_change; }
     const { rows } = metricAcross(more, "j314s/10c-16g", "7zip");
     expect(rows[3]).toMatchObject({ unlike: true, change: null });
     expect(rows[2].unlike).toBe(false);
@@ -207,7 +214,7 @@ describe("a benchmark across Releases", () => {
   test("has no change from a Base of zero", () => {
     const zero = structuredClone(exports);
     for (const e of zero) {
-      for (const m of config(e, "j314s/10c-16g").headline!.metrics!) if (m.metric === "7zip") m.omarchy = e === zero[3] ? 0 : 5;
+      for (const m of config(e, "j314s/10c-16g").headline!.metrics!) if (m.metric === "7zip") { m.omarchy = e === zero[3] ? 0 : 5; delete m.base_change; }
     }
     expect(metricAcross(zero, "j314s/10c-16g", "7zip").rows.map((r) => r.change)).toEqual([null, null, null, null]);
   });
@@ -274,4 +281,32 @@ describe("words", () => {
     expect(shortName({ name: "MacBook Pro (14-inch, M3 Pro, Nov 2023)", cpu_cores: 12, gpu_cores: 18 })).toBe("M3 Pro 12/18");
     expect(shortName({ name: "Mac mini (M1, 2020)", cpu_cores: 8, gpu_cores: 8 })).toBe("M1 8/8");
   });
+});
+
+test("identical counts never join a line or supply a delta that labd withheld", () => {
+  const data = structuredClone(exports);
+  const head = config(data[0], "j314s/10c-16g").headline!;
+  delete head.overall_trend;
+  expect(trendOf(data, overallOf).series[0].joined[3]).toBe(false);
+  expect(changeOn(data, data[0].release!.kernel).rows[0].points).toBeNull();
+});
+
+test("the line and the change both start at the qualified Release across a measured Release without a verdict", () => {
+  const data = structuredClone(exports);
+  data[1].release!.verdict = data[0].release!.verdict;
+  const from = data[2].release!.kernel;
+  const head = data[0].configurations![0].headline!;
+  head.trend_from = from;
+  const t = trendOf(data, overallOf);
+  expect(changeOn(data, t.releases[3]).rows[0].from).toBe(from);
+  const mac = { name: "one", kind: "Lab-owned", overall: 92 };
+  const single = macTrend(t.releases.map((release, i) => ({ ...mac, release, trend_from: i === 3 ? from : undefined })), t.releases, true);
+  for (const trend of [t, single]) {
+    const { rows, runs } = rowsOf(trend);
+    const line = runs.find(r => r.series === 0 && r.last === 3 && r.first !== 3)!;
+    expect(line?.first).toBe(1);
+    expect(rows[2][line.key]).toBeNull();
+    expect(rows[1][line.key]).toBe(trend.series[0].values[1]);
+    expect(rows[3][line.key]).toBe(trend.series[0].values[3]);
+  }
 });

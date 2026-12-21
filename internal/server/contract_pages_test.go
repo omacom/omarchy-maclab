@@ -130,7 +130,7 @@ var pagesToday = []pageToday{
 
 	// Builds and Releases.
 	{route: "GET /builds", calls: []string{"GET /api/builds"}},
-	{route: "GET /builds/{id}", calls: []string{"GET /api/builds/{id}", "GET /api/builds/{id}/log", "GET /api/builds/{id}/files/{name}"}},
+	{route: "GET /builds/{id}", calls: []string{"GET /api/builds/{id}", "GET /api/builds/{id}/log", "GET /api/builds/{id}/files/{name}", "GET /api/boot"}},
 	{route: "POST /builds/{id}/cancel", calls: []string{"POST /api/builds/{id}/cancel"}},
 	{route: "GET /builds/sets", calls: []string{"GET /api/sets"}},
 	{route: "GET /builds/sets/{name}", calls: []string{"GET /api/sets/{name}"}},

@@ -114,6 +114,7 @@ var tokenRoutes = []string{
 	"GET /api/devices/{name}/macos-runs",
 	"POST /api/devices/{name}/macos/at-mac",
 
+	"POST /api/perf/rerun",
 	"POST /api/jobs",
 	"GET /api/jobs",
 	"GET /api/jobs/{id}",
@@ -1136,6 +1137,7 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	asked(ravi, "GET", "/api/builds", "")
 	asked(ravi, "GET", "/api/builds/"+built.ID, "")
 	asked(ravi, "GET", "/api/builds/"+built.ID+"/log?offset=0", "")
+	asked(ravi, "GET", "/api/builds/"+built.ID+"/log?tail=1", "")
 	asked(ravi, "GET", "/api/builds/"+built.ID+"/files/kernel.tar.zst", "")
 	asked(ravi, "POST", "/api/builds/b0002-000002-abcd/cancel", "")
 	asked(ravi, "POST", "/api/builds/b0002-000002-abcd/cancel", `{"confirm":true}`)
@@ -1157,6 +1159,12 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 		asked(ravi, "GET", "/api/v1/"+export+".json", "")
 	}
 	asked(ravi, "GET", "/api/performance", "")
+	asked(ravi, "GET", "/api/perf/macs", "")
+	bench, _ := perfLab(t, labConfig{wrap: kept.of}, nil)
+	bench.perfRelease("7.3", bench.s.now(), []string{bench.name})
+	bench.expect(bench.nthPerfJob(1), api.OutcomePass)
+	bench.as(harnessToken, "POST", "/api/perf/rerun", api.PerfRerunRequest{Mac: bench.name, Release: "7.3"})
+	bench.expect(bench.nthPerfJob(2), api.OutcomePass)
 	asked(ravi, "GET", "/api/performance/j314s/10c-16g", "")
 	asked(ravi, "POST", "/api/devices/vera-macbook/end-enrollment", "")
 	// A lab sign-in, read and approved in the web by the person who ran it.

@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "1450cd282a58009ecc3ef002d2d48c0ee03e273547dcff7fda425d7bc071fbd6";
+export const contractSHA256 = "a3d1f5fb7275ef41cb22fa386b5f8cdc96ad59748cba411e5476a53593b3446e";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -216,6 +216,7 @@ export type Schemas = {
     Name: string;
     About: string;
     Checked: boolean;
+    GUI: boolean;
   };
   Build: {
     id: string;
@@ -1403,6 +1404,15 @@ export type Schemas = {
     Exec: Schemas["RecordShownLine"][] | null;
     ShowAudit: boolean;
   };
+  MacPerf: {
+    older_build?: string;
+    name: string;
+    kind: string;
+    release: string;
+    overall: number | null;
+    trend_from?: string;
+    rerun?: string;
+  };
   MacRow: {
     name: string;
     kind: string;
@@ -1857,6 +1867,7 @@ export type Schemas = {
     Changed: string;
   };
   PerfConfigPage: {
+    Charts: Schemas["PerfExport"][] | null;
     Name: string;
     Board: string;
     Cores: string;
@@ -1936,12 +1947,16 @@ export type Schemas = {
     reason: string | null;
   };
   PerfExportCategory: {
+    trend?: number;
     name: string;
     figure: number | null;
     coverage: Schemas["PerfCoverage"];
     excluded: Schemas["PerfExcluded"][] | null;
   };
   PerfExportComparison: {
+    overall_way?: string;
+    trend_from?: string;
+    overall_trend?: number;
     volunteer: boolean;
     macos_version: string;
     macos_build: string;
@@ -1962,6 +1977,8 @@ export type Schemas = {
     added?: Schemas["PerfExportAdded"][];
   };
   PerfExportMetric: {
+    base_change?: number;
+    unlike?: boolean;
     metric: string;
     category: string;
     unit: string;
@@ -2007,6 +2024,7 @@ export type Schemas = {
     url: string;
   };
   PerfLineView: {
+    Key: string;
     Group: string;
     Name: string;
     Unit: string;
@@ -2037,6 +2055,7 @@ export type Schemas = {
     Selected: boolean;
   };
   PerfPage: {
+    Charts: Schemas["PerfExport"][] | null;
     Picker: Schemas["PerfPickerView"];
     Release: Schemas["PerfRelease"] | null;
     Categories: string[] | null;
@@ -2058,6 +2077,10 @@ export type Schemas = {
     kernel: string;
     verdict: string;
     position: number;
+  };
+  PerfRerunRequest: {
+    mac: string;
+    release: string;
   };
   PerfSectionView: {
     ID: string;
@@ -2268,6 +2291,8 @@ export type Schemas = {
     promoted?: Schemas["ReleasePromotion"];
   };
   ReleaseMacRow: {
+    PassedRun: string;
+    MayPromote: boolean;
     ID: string;
     Mac: string;
     Configuration: string;
@@ -2292,6 +2317,7 @@ export type Schemas = {
     VerdictAction: string;
     Record: boolean;
     Change: boolean;
+    Revoke: boolean;
     Told: string;
     Asking: Schemas["ReleaseAsking"] | null;
   };
@@ -2799,7 +2825,7 @@ export type Routes = {
     body: undefined;
     answer: Uint8Array;
   };
-  /** A build's log: all of it, or with offset what it holds from that byte on, with where it now ends (X-Log-Offset) and the build's state (X-Build-State). With wait, in seconds, an answer with nothing new is held until there is more or the build ends. */
+  /** A build's log: all of it, with tail=1 the last 64 KiB, or with offset what it holds from that byte on, with where it now ends (X-Log-Offset) and the build's state (X-Build-State). With wait, in seconds, an answer with nothing new is held until there is more or the build ends. */
   "GET /api/builds/{id}/log": {
     params: {
       id: string;
@@ -2807,6 +2833,7 @@ export type Routes = {
     query: {
       offset?: string;
       wait?: string;
+      tail?: string;
     };
     body: undefined;
     answer: string;
@@ -3133,6 +3160,16 @@ export type Routes = {
     query: Record<string, never>;
     body: undefined;
     answer: Schemas["PersonOpened"];
+  };
+  /** Each Mac against macOS, and the Performance reruns offered to the viewer. */
+  "GET /api/perf/macs": {
+    params: Record<string, never>;
+    query: {
+      set?: string;
+      volunteers?: string;
+    };
+    body: undefined;
+    answer: Schemas["MacPerf"][];
   };
   /** Performance as its page shows it: Omarchy against macOS per Configuration, for one Benchmark set and Release. */
   "GET /api/performance": {
@@ -3815,6 +3852,13 @@ export type Routes = {
     body: undefined;
     answer: Schemas["FormDone"];
   };
+  /** Queue a Performance rerun. */
+  "POST /api/perf/rerun": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: Schemas["PerfRerunRequest"];
+    answer: Schemas["Job"];
+  };
   /** Delete a report and its evidence for good. It asks twice. */
   "POST /api/reports/{id}/delete": {
     params: {
@@ -3923,6 +3967,7 @@ export const routes: {
   "GET /api/my-macs": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/people": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/people/{id}": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "GET /api/perf/macs": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/performance": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/performance/{board}/{cores}": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/releases": { credential: "Web pass", media: "json", relay: true, tells: [] },
@@ -3938,7 +3983,7 @@ export const routes: {
   "GET /api/terms": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/v1/aurora.json": { credential: "none", media: "json", relay: false, tells: [] },
   "GET /api/v1/matrix.json": { credential: "none", media: "json", relay: false, tells: [] },
-  "GET /api/v1/performance.json": { credential: "none", media: "json", relay: false, tells: [] },
+  "GET /api/v1/performance.json": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/v1/reports.json": { credential: "none", media: "json", relay: false, tells: [] },
   "GET /api/web/cuts": { credential: "the web's own pass", media: "json", relay: false, tells: [] },
   "PATCH /api/devices/{name}": { credential: "either", media: "json", relay: false, tells: [] },
@@ -3996,6 +4041,7 @@ export const routes: {
   "POST /api/people/{id}/request/approve": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/people/{id}/request/decline": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/people/{id}/unblock": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/perf/rerun": { credential: "either", media: "json", relay: false, tells: [] },
   "POST /api/reports/{id}/delete": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/reports/{id}/hide": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/reports/{id}/show": { credential: "Web pass", media: "json", relay: false, tells: [] },

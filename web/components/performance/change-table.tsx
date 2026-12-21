@@ -22,7 +22,7 @@ export function ChangeTable({ release, before, rows, query }: { release: string;
               Percent of macOS, and its change in points from <span className="font-mono">{before}</span>. Higher is better.
             </>
           ) : (
-            "Percent of macOS. No Release before it to compare with."
+            "Percent of macOS. No previous qualified Release to compare with."
           )}
         </p>
       </div>
@@ -62,8 +62,9 @@ export function ChangeTable({ release, before, rows, query }: { release: string;
                   {r.unlike ? (
                     <span className="inline-block text-caption whitespace-normal text-muted-foreground">not like with like</span>
                   ) : (
-                    <Change text={before ? signed(r.points, "pts") : "Base"} way={r.way} />
+                    <Change text={r.from ? signed(r.points, "pts") : "Base"} way={r.way} />
                   )}
+                  {r.from && r.from !== before && <span className="block text-caption">from {r.from}</span>}
                 </TableCell>
               </TableRow>
             ))}

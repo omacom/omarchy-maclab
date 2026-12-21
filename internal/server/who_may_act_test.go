@@ -328,6 +328,7 @@ var wmActs = []wmAct{
 	wmAPI("a Compare", "POST", "/api/compares", func(c *wmCell) any {
 		return api.CompareRequest{Mac: c.mac, Before: api.CompareCurrent, After: c.l.set}
 	}),
+	wmJSON("per-Mac performance", "GET", "/api/perf/macs", nil),
 	{name: "a Performance rerun", ask: func(c *wmCell) string {
 		c.frozen()
 		return c.api("POST", "/api/perf/rerun", api.PerfRerunRequest{Mac: c.mac, Release: c.release()})

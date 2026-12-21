@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,5 +75,29 @@ func TestABuildLogIsReadFromAnOffset(t *testing.T) {
 	// The whole log is still there for the asking.
 	if rec := <-waiting(s, path); rec.Code != 200 || rec.Body.String() != "CC a.o\nCC b.o\nLD vmlinux\n" {
 		t.Fatalf("the whole log: %d %q", rec.Code, rec.Body)
+	}
+}
+
+func TestBuildTailFollowsFromTheSameByte(t *testing.T) {
+	s, _ := heldServer(t)
+	b := &api.Build{ID: "b0001-000001-abcd", State: api.BuildRunning, Created: s.now()}
+	s.saveBuild(b)
+	os.MkdirAll(s.buildDir(b.ID), 0755)
+	file := filepath.Join(s.buildDir(b.ID), "build.log")
+	path := "/api/builds/" + b.ID + "/log"
+	body := strings.Repeat("x", 1<<17) + "\nend ✓\n"
+	if err := os.WriteFile(file, []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+	rec := <-waiting(s, path+"?tail=1")
+	end := rec.Header().Get("X-Log-Offset")
+	if rec.Code != 200 || end != strconv.Itoa(len(body)) || rec.Body.Len() != 65536 || !strings.HasSuffix(rec.Body.String(), "end ✓\n") {
+		t.Fatalf("tail %d bytes, offset %q", rec.Body.Len(), end)
+	}
+	if err := os.WriteFile(file, []byte(body+"next\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if got := (<-waiting(s, path+"?offset="+end)).Body.String(); got != "next\n" {
+		t.Fatalf("follow %q", got)
 	}
 }
