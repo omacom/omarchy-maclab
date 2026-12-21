@@ -137,7 +137,11 @@ func (h *linesHarness) settle() []recordedLine {
 		if time.Now().After(deadline) {
 			h.t.Fatalf("lines still on their way: %+v", rec)
 		}
-		h.clock.Advance(time.Minute)
+		// Only a scheduled retry can move time. A slow send must not
+		// spend the hour labd allows for reaching the group.
+		if next, ok := h.clock.Next(); ok {
+			h.clock.Advance(next.Sub(h.clock.Now()))
+		}
 		time.Sleep(5 * time.Millisecond)
 	}
 }

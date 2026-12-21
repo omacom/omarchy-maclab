@@ -233,7 +233,8 @@ for f in "$repo"/cli/omarchy_m_test/*.py; do
   fi
   cmp -s "$f" "$pkg/$(basename "$f")" || fail "module $(basename "$f") missing or different"
 done
-"$root/bin/omarchy-m-test" --version | grep -qxF "omarchy-m-test $number" || fail "the unpacked CLI doesn't say $number"
+version=$("$root/bin/omarchy-m-test" --version)
+grep -qxF "omarchy-m-test $number" <<<"$version" || fail "the unpacked CLI doesn't say $number"
 for f in "$repo"/catalogue/macos-reference/*.json; do
   cmp -s "$f" "$pkg/macos-reference/$(basename "$f")" || fail "macos-reference/$(basename "$f") missing or different"
 done
@@ -324,7 +325,8 @@ bundle_check() { # bundle_check DIR: the unpacked bundle under DIR
     [[ "$("$s/bin/labd" --version)" == "$tag" ]] || fail "labd --version says $("$s/bin/labd" --version), not $tag"
   fi
   if runs "$s/bin/lab-agent-linux-arm64"; then
-    "$s/bin/lab-agent-linux-arm64" version | grep -qxF "Lab release $tag" || fail "lab-agent version doesn't name $tag"
+    version=$("$s/bin/lab-agent-linux-arm64" version)
+    grep -qxF "Lab release $tag" <<<"$version" || fail "lab-agent version doesn't name $tag"
   fi
   for f in LICENSE THIRD_PARTY_NOTICES.md; do
     cmp -s "$repo/$f" "$s/$f" || fail "the bundle's $f is missing or different"
@@ -431,8 +433,10 @@ for a in "${RELEASE_BENCH[@]}"; do
   [[ "$(cd "$b" && find . -type f ! -path ./VERSION | sort)" == "$(cd "$given" && find . -type f | sort)" ]] || fail "$a holds files it was not given"
 done
 [[ -f $t/b/bench-$p/bin/$p ]] || fail "no benchmark archive was checked"
-tar -tzf "$t/dist/bench-mlx-bench-darwin-arm64.tar.gz" | grep -qx bench-mlx-bench/bin/mlx.metallib || fail "mlx-bench has no mlx.metallib beside it"
-tar -tzf "$t/dist/bench-ane-bench-darwin-arm64.tar.gz" | grep -qx bench-ane-bench/MobileNetV1.mlmodelc/coremldata.bin || fail "ane-bench has no MobileNet v1 beside it"
+tar -tzf "$t/dist/bench-mlx-bench-darwin-arm64.tar.gz" > "$t/members"
+grep -qxF bench-mlx-bench/bin/mlx.metallib "$t/members" || fail "mlx-bench has no mlx.metallib beside it"
+tar -tzf "$t/dist/bench-ane-bench-darwin-arm64.tar.gz" > "$t/members"
+grep -qxF bench-ane-bench/MobileNetV1.mlmodelc/coremldata.bin "$t/members" || fail "ane-bench has no MobileNet v1 beside it"
 
 # The fixed lines of the release notes.
 while read -r line; do

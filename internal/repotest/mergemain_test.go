@@ -8,9 +8,8 @@ import (
 	"testing"
 )
 
-// The two files labd's tests write are never merged by hand:
-// scripts/merge-main takes either side and has the tests write them again.
-var generatedFiles = []string{"api/openapi.yaml", "internal/server/testdata/who-may-act.txt"}
+// scripts/merge-main writes these again from the merged routes.
+var generatedFiles = []string{"api/openapi.yaml", "internal/server/testdata/who-may-act.txt", "web/lib/labd/contract.ts"}
 
 // GitHub folds the generated files away in a pull request's diff.
 func TestTheGeneratedFilesAreMarkedGenerated(t *testing.T) {
@@ -89,6 +88,7 @@ func TestWhoMayActOnAMac(t *testing.T) {
 	"internal/server/routes/a":                 "/a\n",
 	"api/openapi.yaml":                         "paths:\n  /a:\n",
 	"internal/server/testdata/who-may-act.txt": "# who may act\n/a | Admin | 200\n",
+	"web/lib/labd/contract.ts":                 "client for /a\n",
 	"notes.txt":                                "one\n",
 }
 
@@ -98,6 +98,14 @@ func mergeMainRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	seed, work := filepath.Join(dir, "seed"), filepath.Join(dir, "work")
+	// Stand in for the web build, reading the contract the tests just wrote.
+	writeFile(t, dir, "pnpm", `#!/bin/sh
+[ "$*" = "--filter web contract" ] || exit 1
+sed '1s/paths:/client:/' api/openapi.yaml > web/lib/labd/contract.ts
+`)
+	if err := os.Chmod(filepath.Join(dir, "pnpm"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	git(t, dir, "init", "--quiet", "--bare", "origin.git")
 	git(t, dir, "init", "--quiet", "seed")
 	for name, text := range mergeMainLabd {
@@ -147,7 +155,7 @@ func mergeMain(t *testing.T, work string, args ...string) (said string, status i
 	t.Helper()
 	cmd := exec.Command("bash", append([]string{filepath.Join(root(t), "scripts", "merge-main")}, args...)...)
 	cmd.Dir = work
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GOFLAGS=-mod=mod", "GOTOOLCHAIN=local")
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(work)+":"+os.Getenv("PATH"), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GOFLAGS=-mod=mod", "GOTOOLCHAIN=local")
 	out, err := cmd.CombinedOutput()
 	if _, ended := err.(*exec.ExitError); err != nil && !ended {
 		t.Fatal(err)
@@ -157,7 +165,7 @@ func mergeMain(t *testing.T, work string, args ...string) (said string, status i
 
 // Main and the branch each add a route: the contract and the table conflict,
 // each where the other side's route went. merge-main takes either side, has
-// the tests write both files again from the merged routes, and commits the
+// the tests and the web write the files again from the merged routes, and commits the
 // merge as the owner, with nothing stashed.
 func TestMergeMainWritesTheGeneratedFilesAgain(t *testing.T) {
 	for _, tool := range []string{"git", "bash", "go"} {
@@ -183,6 +191,13 @@ func TestMergeMainWritesTheGeneratedFilesAgain(t *testing.T) {
 		}, map[string]string{
 			"internal/server/routes/b":                 "/b\n",
 			"internal/server/testdata/who-may-act.txt": "# who may act\n/a | Admin | 200\n/b | Admin | 200\n",
+		}},
+		{"the web client", map[string]string{
+			"internal/server/routes/m": "/m\n",
+			"web/lib/labd/contract.ts": "main\n",
+		}, map[string]string{
+			"internal/server/routes/b": "/b\n",
+			"web/lib/labd/contract.ts": "branch\n",
 		}},
 		{"both", map[string]string{
 			"internal/server/routes/m":                 "/m\n",
@@ -210,6 +225,7 @@ func TestMergeMainWritesTheGeneratedFilesAgain(t *testing.T) {
 				t.Errorf("the merge is by %q, want the owner", got)
 			}
 			for file, want := range map[string]string{
+				"web/lib/labd/contract.ts":                 "client:\n  /a:\n  /b:\n  /m:\n",
 				"api/openapi.yaml":                         "paths:\n  /a:\n  /b:\n  /m:\n",
 				"internal/server/testdata/who-may-act.txt": "# who may act\n/a | Admin | 200\n/b | Admin | 200\n/m | Admin | 200\n",
 			} {
@@ -256,6 +272,9 @@ func TestMergeMainStopsAtAConflictThatIsNotGenerated(t *testing.T) {
 	}
 	if got := git(t, work, "show", "HEAD:api/openapi.yaml") + "\n"; got != "paths:\n  /a:\n  /b:\n  /m:\n" {
 		t.Errorf("the merge's contract is\n%s", got)
+	}
+	if got := git(t, work, "show", "HEAD:web/lib/labd/contract.ts") + "\n"; got != "client:\n  /a:\n  /b:\n  /m:\n" {
+		t.Errorf("the merge's web client is\n%s", got)
 	}
 	if got := git(t, work, "log", "-1", "--format=%P"); len(strings.Fields(got)) != 2 {
 		t.Errorf("HEAD is not a merge: parents %q", got)
