@@ -56,6 +56,11 @@ test("a Volunteer sees the hold, account and only offered pages from the keyboar
     expect(bar.querySelector("aside button")?.textContent).toBe("Accept");
     expect(bar.querySelector('a[href="/fleet"]')).toBeNull();
     const check = async () => {
+      for (const control of bar.querySelectorAll("button[aria-label], a[aria-label]")) {
+        const words = (text: string) => text.toLowerCase().match(/[a-z0-9]+/g)?.join(" ");
+        const label = words(control.textContent);
+        if (label) expect(" " + words(control.getAttribute("aria-label")!) + " ").toContain(" " + label + " ");
+      }
       await act(async () => {
         const result = await axe.run(bar, { rules: { "color-contrast": { enabled: false } } });
         expect(result.violations.map((v) => v.id)).toEqual([]);
@@ -90,7 +95,7 @@ test("a section can register an offered action for its lifetime", async () => {
     </Shell>,
   );
   try {
-    await press(page.container.querySelector('button[aria-label="Search"]'));
+    await press(page.container.querySelector('button[aria-label="Search ⌘ K"]'));
     await type(page.container.querySelector("input"), "table");
     await press(page.container.querySelector("dialog button[data-command]"));
     expect(run).toHaveBeenCalledOnce();
@@ -107,7 +112,7 @@ test("Escape closes a search with text and returns focus to its trigger", async 
     </Shell>,
   );
   try {
-    const trigger = page.container.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!;
+    const trigger = page.container.querySelector<HTMLButtonElement>('button[aria-label="Search ⌘ K"]')!;
     trigger.focus();
     await press(trigger);
     const input = page.container.querySelector("input")!;
@@ -118,6 +123,40 @@ test("Escape closes a search with text and returns focus to its trigger", async 
     });
     expect(page.container.querySelector("dialog")).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  } finally {
+    page.unmount();
+  }
+});
+
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("@/lib/labd/client", () => ({ callLabd: vi.fn() }));
+
+test("Accept sends the displayed sha256 and asks for fresh terms on refusal", async () => {
+  const { callLabd } = await import("@/lib/labd/client");
+  const sentence = "The lab's terms changed again, so read the new terms before accepting.";
+  vi.mocked(callLabd).mockResolvedValueOnce({
+    ok: false,
+    refusal: { kind: "refused", status: 409, sentence, passRefused: false },
+  });
+  const banner = (sha256: string) => (
+    <Shell data={{ sections: [], terms: { date: "2026-12-01", sha256 } }} signIn>
+      <main>Status</main>
+    </Shell>
+  );
+  const page = await render(banner("a".repeat(64)));
+  try {
+    router.refresh.mockClear();
+    await press(page.container.querySelector("aside button"));
+    expect(callLabd).toHaveBeenCalledWith(expect.anything(), "POST /api/my-macs/accept-terms",
+      { body: { accept_terms: "a".repeat(64) } }, expect.anything());
+    expect(page.container.querySelector('[role="alert"]')?.textContent).toBe(sentence);
+    expect(router.refresh).toHaveBeenCalledOnce();
+    await page.rerender(banner("b".repeat(64)));
+    expect(page.container.querySelector("aside")?.textContent).toContain("b".repeat(64));
+    vi.mocked(callLabd).mockResolvedValueOnce({ ok: true, status: 200, data: { done: true } });
+    await press(page.container.querySelector("aside button"));
+    expect(callLabd).toHaveBeenLastCalledWith(expect.anything(), "POST /api/my-macs/accept-terms",
+      { body: { accept_terms: "b".repeat(64) } }, expect.anything());
   } finally {
     page.unmount();
   }

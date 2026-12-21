@@ -23,6 +23,7 @@ const item = "block rounded-md px-3 py-2 hover:bg-accent focus-visible:bg-accent
 
 export function Shell({ data, signIn, children }: { data: ShellData; signIn: boolean; children: ReactNode }) {
   const path = usePathname();
+  const { terms } = data;
   const previous = useRef(path);
   const router = useRouter();
   // A layout persists across navigations. Ask again for cuts, changed terms
@@ -43,9 +44,16 @@ export function Shell({ data, signIn, children }: { data: ShellData; signIn: boo
             data={data}
             signIn={signIn}
           />
-          {data.terms && path !== "/me" && path !== "/my-macs" && (
+          {terms && path !== "/me" && path !== "/my-macs" && (
             <aside aria-label="Changed terms" className="mx-auto w-full max-w-5xl px-(--shell-gutter) pt-4">
-              <TermsChanged terms={data.terms} accept={acceptTerms} />
+              <TermsChanged
+                terms={terms}
+                accept={async () => {
+                  const answer = await acceptTerms(terms.sha256);
+                  if ("refused" in answer) router.refresh();
+                  return answer;
+                }}
+              />
             </aside>
           )}
           {children && (
@@ -74,6 +82,7 @@ function Bar({ path, data, signIn }: { path: string; data: ShellData; signIn: bo
   const live = useLiveState();
   const [panel, open] = useState<Panel>();
   const { handle, role, sections } = data;
+  const initials = handle?.slice(0, 2).toUpperCase();
   const pages = commands(sections);
   useEffect(() => {
     function key(event: KeyboardEvent) {
@@ -141,26 +150,23 @@ function Bar({ path, data, signIn }: { path: string; data: ShellData; signIn: bo
         </span>
         <button
           className={control}
-          aria-label="Search"
+          aria-label="Search ⌘ K"
           aria-haspopup="dialog"
           aria-keyshortcuts="Meta+k Control+k"
           onClick={() => open("Search")}
         >
           <Search size={16} />
-          <span className="max-md:hidden">Search</span>
+          <span className="max-md:hidden">Search</span>{" "}
           <kbd className="rounded border px-1 text-muted-foreground max-md:hidden">⌘ K</kbd>
         </button>
         {handle ? (
           <button
             aria-haspopup="dialog"
-            aria-label={"Account for @" + handle + " · " + role}
+            aria-label={`Account for @${handle} · ${role} · ${initials}`}
             onClick={() => open("Account")}
             className="grid size-8 shrink-0 place-items-center rounded-full border bg-surface-selected font-medium hover:bg-accent"
           >
-            <span aria-hidden>{handle.slice(0, 2).toUpperCase()}</span>
-            <span className="sr-only">
-              @{handle} · {role}
-            </span>
+            <span aria-hidden>{initials}</span>
           </button>
         ) : (
           signIn && <HeaderSignInLink />

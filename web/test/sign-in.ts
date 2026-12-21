@@ -78,6 +78,8 @@ async function labdGate(labdSocket: string, at: string) {
   let asking = 0;
   let streams = 0;
   let attempts = 0;
+  let identities = 0;
+  let refuseMe = false;
   let statuses = 0;
   let dark = false;
   const connected = new Set<() => void>();
@@ -87,6 +89,10 @@ async function labdGate(labdSocket: string, at: string) {
   let statusWait: Promise<void> | undefined;
   let relays = 0;
   const server = createHttpServer(async (req, res) => {
+    if (req.url === "/api/me") {
+      identities++;
+      if (refuseMe) return res.destroy();
+    }
     if (req.url === "/api/stream") attempts++;
     if (req.url === "/api/status") {
       statuses++;
@@ -132,6 +138,8 @@ async function labdGate(labdSocket: string, at: string) {
   return {
     streams: () => streams,
     attempts: () => attempts,
+    identities: () => identities,
+    disconnectMe: (down: boolean) => { refuseMe = down; },
     statuses: () => statuses,
     delayStatus: (wait?: Promise<void>) => { statusWait = wait; },
     holdOpening: (hold: boolean) => { holdOpening = hold; },
@@ -383,16 +391,55 @@ export function signingIn(
           await check();
           const cookie = await cookieFor(grace.handle);
           await check(cookie);
+          const forged = Buffer.from(JSON.stringify({
+            preview: true, role: "Admin", handle: admin.handle, sections: [],
+          })).toString("base64url");
+          const signIn = await fetch(url + "/sign-in", { headers: { cookie, "X-Lab-Shell": forged }, redirect: "manual" });
+          expect(await signIn.text()).not.toContain("Account for @" + admin.handle);
+          const headers = { cookie, "X-Lab-Shell": forged };
+          for (const [method, path] of [
+            ["HEAD", "/status"], ["OPTIONS", "/status"], ["GET", "/status"],
+            ["GET", "//status"], ["GET", "/status/"], ["GET", "/STATUS"], ["GET", "/%73tatus"],
+          ]) {
+            let answer = await fetch(url + path, { method, headers, redirect: "manual" });
+            if (answer.status === 308) {
+              const to = new URL(answer.headers.get("location")!, url);
+              expect(to.pathname).toBe(base + "/status");
+              await answer.body?.cancel();
+              answer = await fetch(url + "/status", { method, headers, redirect: "manual" });
+            }
+            expect(answer.status, method + " " + path).toBe(403);
+            expect(answer.headers.get("cache-control")).toBe("private, no-store");
+            await answer.body?.cancel();
+          }
           const role = await callLabd(adminViewer, "POST /api/people/{id}/m-team", { params: { id: String(grace.account) } });
           expect(role.ok).toBe(true);
-          const asTeam = (path: string) => fetch(url + path, { headers: { cookie }, redirect: "manual" });
+          const asTeam = (path: string) => fetch(url + path, { headers, redirect: "manual" });
+          gate.disconnectMe(true);
+          try {
+            const down = await asTeam("/status");
+            expect(down.status).toBe(403);
+            expect(await down.text()).toBe("The lab could not confirm access.\n");
+          } finally {
+            gate.disconnectMe(false);
+          }
+          const before = gate.identities();
           const status = await asTeam("/status");
           expect(status.status).toBe(200);
-          expect(await status.text()).toContain("M team member");
+          const html = await status.text();
+          expect(html).toContain("M team member");
+          expect(html).not.toContain("Account for @" + admin.handle);
+          expect([...status.headers.keys()].some((key) => key.includes("x-lab-shell"))).toBe(false);
+          expect(gate.identities() - before).toBe(1);
           expect((await asTeam("/people")).status).toBe(404);
           expect((await asTeam("/relay/api/devices")).status).toBe(200);
           expect((await asTeam("/relay/api/people")).status).toBe(404);
           expect((await asTeam("/docs/%73earch")).status).toBe(404);
+          const removed = await callLabd(adminViewer, "POST /api/people/{id}/m-team/remove", {
+            params: { id: String(grace.account) }, body: { confirm: true },
+          });
+          expect(removed.ok).toBe(true);
+          expect((await asTeam("/status")).status).toBe(403);
         });
         return;
       }

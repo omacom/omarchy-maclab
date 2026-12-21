@@ -22,7 +22,7 @@ func (s *Server) pAcceptTerms(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	_, err := s.acceptTerms(*p)
+	_, err := s.acceptTerms(*p, r.PostFormValue("accept_terms"))
 	if err == nil {
 		http.Redirect(w, r, s.basePath()+myMacsPath(*p), http.StatusSeeOther)
 		return

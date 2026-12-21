@@ -7,6 +7,7 @@ import { labURL } from "@/lib/lab-url";
 import { callLabd } from "@/lib/labd/client";
 import { sessionStore } from "@/lib/labd/sessions";
 import { signedOut } from "@/lib/labd/viewer";
+import { shellHeader, summary } from "./summary";
 import { offers, pageOf, previewAllowed } from "./navigation";
 
 const refuse = (sentence = "The preview is for M team members, Maintainers and Admin.") =>
@@ -16,7 +17,7 @@ type Decision = NextResponse | "missing" | "sign-in" | undefined;
 
 // Before the relay, route handlers, server actions or a page's first byte.
 // /macs is labd's M team and up page. My Macs alone is not that permission.
-export async function gate(request: NextRequest): Promise<Decision> {
+export async function gate(request: NextRequest, headers: Headers): Promise<Decision> {
   const preview = basePath === "/next";
   const { pathname: path, search } = request.nextUrl;
   const read = request.method === "GET" || request.method === "HEAD";
@@ -63,7 +64,10 @@ export async function gate(request: NextRequest): Promise<Decision> {
     }
     if (!me.ok) return preview ? refuse("The lab could not confirm access.") : undefined;
   }
-  if (preview && !previewAllowed(me.data)) return refuse();
+  if (preview) {
+    if (!previewAllowed(me.data)) return refuse();
+    if (read) headers.set(shellHeader, Buffer.from(JSON.stringify(summary(me.data))).toString("base64url"));
+  }
   // The Jobs list and Fleet have narrower reach than an individual job or Mac.
   if (mac) {
     if (me.data.macs?.some((m) => encodeURIComponent(m.name) === mac[1])) return;

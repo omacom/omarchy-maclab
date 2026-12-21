@@ -3,10 +3,13 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "b7687d8055fd1735fe44325cdbbdc021971baccd6580c414c19d945c3e573604";
+export const contractSHA256 = "1223ebe4e54b2a0449626b0ba73eebe7a71e42c5a8130bfb47404088484b67a3";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
+  AcceptTermsBody: {
+    accept_terms?: string;
+  };
   AgentOutcome: {
     to: string;
     to_sha256: string;
@@ -3380,11 +3383,11 @@ export type Routes = {
     body: Schemas["ConfirmBody"];
     answer: Schemas["FormAsked"] | Schemas["FormDone"];
   };
-  /** Accept the lab's changed terms for all of one's Macs that wait for them: each one's row keeps the sha256 of the text and the time, its record says so, and each takes from the lab again. Refused (409) when none waits. */
+  /** Accept the lab's changed terms for all of one's Macs that wait for them: each one's row keeps the sha256 of the text and the time, its record says so, and each takes from the lab again. Send the sha256 shown as accept_terms. Refused (409) when the terms changed again or none waits. */
   "POST /api/my-macs/accept-terms": {
     params: Record<string, never>;
     query: Record<string, never>;
-    body: undefined;
+    body: Schemas["AcceptTermsBody"] | undefined;
     answer: Schemas["FormDone"];
   };
   /** One's own Mac leaves the lab. Send the device_id shown with the Mac again with confirm. */

@@ -5,6 +5,7 @@ import { contentSecurityPolicy } from "@/lib/csp";
 import { docsPath, onDocsAddress } from "@/lib/docs/address";
 import { relayPrefix } from "@/lib/labd/relay-prefix";
 import { notFoundAhead, notFoundOf } from "@/lib/not-found";
+import { shellHeader } from "@/lib/shell/summary";
 import { gate } from "@/lib/shell/gate";
 import { originAllows, refusedWrite } from "@/lib/origin";
 
@@ -44,20 +45,24 @@ export async function proxy(request: NextRequest) {
       headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store" },
     });
   }
-  const access = await gate(request);
+  const headers = new Headers(request.headers);
+  headers.delete(shellHeader);
+  const access = await gate(request, headers);
   if (access instanceof NextResponse) return access;
   // The relay's answers carry a policy of their own (lib/labd/relay.ts). The
   // Docs address has no relay.
   const { pathname } = request.nextUrl;
   const relayed = pathname.startsWith(`${relayPrefix}/`);
-  if (relayed && !onDocsAddress(request.headers.get("host"))) return NextResponse.next();
+  if (relayed && !onDocsAddress(request.headers.get("host"))) {
+    headers.delete(shellHeader);
+    return NextResponse.next({ request: { headers } });
+  }
 
   const policy = contentSecurityPolicy(randomBytes(16).toString("base64"), {
     development: process.env.NODE_ENV === "development",
     signIn: signInOn() && !onDocsAddress(request.headers.get("host")) ? gitHubWeb() : "",
   });
 
-  const headers = new Headers(request.headers);
   headers.set("Content-Security-Policy", policy);
   headers.delete(notFoundOf);
   // The Docs address shows the docs pages at its root, and nothing else.

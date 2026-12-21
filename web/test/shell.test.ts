@@ -15,3 +15,12 @@ test("the preview refuses a page added tomorrow, including actions and prefetche
     expect(answer.status).toBe(403);
   }
 });
+
+test("the proxy drops a browser's shell header even on the open sign-in page", async () => {
+  const forged = "browser-supplied-shell";
+  const response = await proxy(
+    new NextRequest("https://lab.omarchy-mac.org/sign-in", { headers: { "X-Lab-Shell": forged } }),
+  );
+  expect(response.status).toBe(200);
+  expect([...response.headers.values()]).not.toContain(forged);
+});
