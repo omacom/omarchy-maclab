@@ -356,7 +356,7 @@ export function MacCard({ card, compare, actions }: { card: Card; compare: strin
                       report <span className="font-mono text-id">{r.id}</span> <Quiet>Hidden by a Maintainer</Quiet>
                     </>
                   ) : (
-                    <Link href={`/reports/${encodeURIComponent(r.id)}`} className={link}>
+                    <Link href={`/results/reports/${encodeURIComponent(r.id)}`} className={link}>
                       report <span className="font-mono text-id">{r.id}</span>
                     </Link>
                   )}{" "}

@@ -91,6 +91,7 @@ describe("the Lease rule, said", () => {
     document.body.innerHTML = "";
     const none = (await render(<BootView data={await shown("m-team", { state: "empty" })} {...sendAs("m-team")} />)).container;
     expect(none.textContent).toContain("You hold no Lease. Lease a Mac first: a job runs only on a Mac you hold.");
+    expect(byText(none, "a", "Macs")?.getAttribute("href")).toBe("/fleet");
     expect(byText(none, "button", "Boot it")).toBeUndefined();
     document.body.innerHTML = "";
     const adminNone = (await render(<BootView data={await shown("admin", { state: "empty" })} {...sendAs("admin")} />)).container;

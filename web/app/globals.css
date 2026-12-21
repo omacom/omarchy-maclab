@@ -434,27 +434,6 @@
   }
 }
 
-/* Let a wide table or log scroll in its own panel. Leave space for
-   the focus ring when the browser scrolls a control into view. */
-:where(main, main .grid, main .flex) > * {
-  min-inline-size: 0;
-}
-
-:where(main, header, footer, aside) :focus-visible {
-  scroll-margin: 6px;
-}
-
-:where(main, header, footer, aside) :is(a:where([href]), button, summary, input, select, textarea) {
-  min-block-size: 24px;
-  min-inline-size: 24px;
-}
-
-@layer base {
-  :where(main, header, footer, aside) a[href] {
-    display: inline-block;
-  }
-}
-
 @media (width < 40rem) {
   /* Intrinsic widths of filter options and nowrap cells belong inside the panel. */
   main.grid, main .grid {
@@ -476,6 +455,28 @@
 }
 
 @media (width < 40rem), (pointer: coarse) {
+  /* Let a wide table or log scroll in its own panel. Leave space for
+     the focus ring when the browser scrolls a control into view. */
+  :where(main, main .grid, main .flex) > * {
+    min-inline-size: 0;
+  }
+
+  :where(main, header, footer, aside) :focus-visible {
+    scroll-margin: 6px;
+  }
+
+  :where(main, header, footer, aside, nav) :is(a:where([href]):not(:where(p:not(.flex, .grid) a, article li a, article blockquote a, #terms-changed a)), button, summary, input, select, textarea) {
+    min-block-size: 24px;
+    min-inline-size: 24px;
+  }
+
+  @layer base {
+    :where(main, header, footer, aside, nav) a[href]:not(:where(p:not(.flex, .grid) a, article li a, article blockquote a, #terms-changed a)) {
+      display: inline-block;
+    }
+  }
+
+  button[aria-controls="_pages"],
   :is(main, header, aside) :is(button, summary, select, input:not([type="checkbox"], [type="radio"])) {
     min-block-size: 44px;
     max-inline-size: 100%;
@@ -487,7 +488,7 @@
     white-space: normal;
   }
 
-  main a[href^="/jobs/"], main a[href^="/fleet?"], header a[href^="/sign-in"] {
+  main :is(a[href^="/jobs/"], a[href^="/fleet?"]):not(:where(p:not(.flex, .grid) a, article li a, article blockquote a, #terms-changed a)), header a[href^="/sign-in"] {
     min-block-size: 44px;
     min-inline-size: 44px;
     align-content: center;

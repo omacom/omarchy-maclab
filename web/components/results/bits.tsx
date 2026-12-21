@@ -32,7 +32,7 @@ export function Section({
 }) {
   const heading = id ? `${id}-title` : undefined;
   return (
-    <section id={id} aria-labelledby={heading}>
+    <section id={id} aria-labelledby={heading} className="min-w-0">
       <Card className={cn("grid gap-4", className)}>
         <CardHeader>
           <CardTitle id={heading}>{title}</CardTitle>

@@ -11,7 +11,7 @@ import { Bar, Change } from "./parts";
 export function ChangeTable({ release, before, rows, query }: { release: string; before: string | null; rows: ChangeRow[]; query: string }) {
   const max = Math.max(100, ...rows.map((r) => r.value ?? 0));
   return (
-    <section aria-labelledby="change-title" className="lab-panel grid content-start gap-4 [--panel-bg:var(--panel-comparison)]">
+    <section aria-labelledby="change-title" className="lab-panel grid min-w-0 content-start gap-4 [--panel-bg:var(--panel-comparison)]">
       <div className="grid gap-1">
         <h2 id="change-title" className="text-panel font-medium">
           Overall on <span className="font-mono">{release}</span>

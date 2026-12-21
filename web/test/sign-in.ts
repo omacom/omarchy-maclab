@@ -21,11 +21,13 @@ import { forgetKey, mintPass } from "../lib/labd/pass";
 import { signIn as signInToLabd } from "../lib/labd/sessions";
 import type { Viewer } from "../lib/labd/viewer";
 import { docsHost } from "../lib/docs/address";
-import { prepareResults, resultAccount, resultReaders, resultsInBrowser, seed as seedResults } from "./results/browser";
-import { checkPerformance, maintainer, noRole, seedPerformance, team, volunteer } from "./perf-browser";
+import { prepareResults, report, resultAccount, resultReaders, resultWrites, seed as seedResults } from "./results/browser";
+import { maintainer, noRole, seedPerformance, team, volunteer } from "./perf-browser";
 import { seed } from "./fleet-seed";
 import { fits, phone } from "./phone";
-import { checkShell, finishLending, seedWrites, lendingDecisions, personalPages, personalWrites } from "./whole";
+import { finishLending, seedWrites, lendingDecisions, personalWrites } from "./whole";
+import { closed, held, records, publishedJob, requestState } from "./recorded";
+import { accessible, answerFor, pages, walk } from "./walk";
 import { idleStreams } from "./live";
 import { admin, ask, type Labd, startLabd } from "./labd";
 
@@ -217,10 +219,6 @@ let shared: Promise<Browser | undefined> | undefined;
 afterAll(async () => { await (await shared)?.close(); });
 
 const people = ["", admin.handle, maintainer.handle, team.handle, volunteer.handle, noRole.handle];
-const routes = ["/fleet", "/macs/vol-air", "/jobs", "/jobs/j-test", "/macs/m1-pro", "/jobs/missing"];
-const hidden = (account: number, path: string) =>
-  account === 5 || path === "/jobs/missing" || (account === 4 && (path === "/jobs" || path === "/macs/m1-pro"));
-
 export function signingIn(
   base: string,
   serve: (port: number, env: Record<string, string>) => Served,
@@ -270,6 +268,7 @@ export function signingIn(
       docs = `http://${docsHost}:${port}`;
       restart = () => serve(port, {
         LAB_WEB_URL: lab,
+        LAB_DOCS_DIR: join(repo, "web/test/fixtures/docs"),
         LAB_WEB_SIGN_IN: "on",
         LAB_WEB_GITHUB_URL: github.url,
         LAB_WEB_SECRETS: dir,
@@ -412,67 +411,50 @@ export function signingIn(
       return answer.status === 200 && JSON.parse(answer.body).signed_in === true;
     }
 
-    if (!base && !wire) test("Results as every viewer, including report actions and Publish", async (t) => {
-      if (!browser) t.skip();
-      await resultsInBrowser(labd, at, newBrowser, signIn);
-    });
     if (!base && !wire) {
-      for (const [role, person] of [
-        ["Signed out", null], ["Signed in, no role", noRole], ["External volunteer", volunteer],
-        ["M team member", team], ["Maintainer", maintainer], ["Admin", admin],
-      ] as const) {
-        test(`Performance and Releases as ${role}`, async (t) => {
-          if (!browser) t.skip();
-          const page = await newBrowser();
-          if (person) {
-            await signIn(page, person);
-            expect(await accountButton(page).getAttribute("aria-label")).toContain(role);
-          }
-          await checkPerformance(page, at, role);
-        });
-      }
-    }
-
-    if (!base && !wire) {
+      const roles = ["Signed out", "Admin", "Maintainer", "M team member", "External volunteer", "Signed in, no role"];
       for (const account of [0, 5, 4, 3, 2, 1])
-        test("Fleet in a browser as viewer " + account, async (t) => {
+        test("Every page as " + roles[account], async (t) => {
           if (!browser) t.skip();
+          const recorded = records(labd);
+          await recorded("the public report before Admin deletes it", "EXISTS(SELECT 1 FROM published.reports WHERE public_id=? AND hidden_at IS NULL)", report);
+          await recorded("the private Compare before Admin publishes it", "SELECT json_extract(data,'$.result.compare.published') IS NULL FROM jobs WHERE id='c-private'");
           const page = await newBrowser();
           await page.setViewportSize(phone);
-          await page.addInitScript({ path: join(repo, "web/node_modules/axe-core/axe.min.js") });
+          await page.context().addInitScript({ path: join(repo, "web/node_modules/axe-core/axe.min.js") });
           if (account) {
             await signIn(page, { handle: people[account] });
-            expect(await accountButton(page).getAttribute("aria-label")).toContain("Account for @" + people[account] + " ·");
+            await page.getByRole("button", { name: `Account for @${people[account]} · ${roles[account]} ·` }).waitFor();
           }
-          await checkShell(page, at, account);
-          for (const path of routes) {
-            const res = await page.goto(at(path));
-            if (!account) {
-              await page.waitForURL(/sign-in/);
-              continue;
-            }
-            const missing = hidden(account, path);
-            expect(res?.status(), path).toBe(missing ? 404 : 200);
-            if (missing) continue;
-            await page
-              .getByRole("main")
-              .getByText(path === "/macs/m1-pro" ? "m1-pro" : "vol-air", { exact: false })
-              .filter({ visible: true })
-              .first()
-              .waitFor({ timeout: 5000 });
-            const problems = await page.evaluate(async () =>
-              (await (window as unknown as { axe: typeof import("axe-core") }).axe.run(document)).violations.map((v) => v.id),
-            );
-            expect(problems, path).toEqual([]);
-            await fits(page, path);
+          await walk(page, at, account, labd);
+          if (account === 1) {
+            await resultWrites(page, await newBrowser(), at, labd);
+            await accessible(page, "deleted report");
           }
-          await personalWrites(page, at, account, labd);
+        });
+
+      // Mutations follow all six reads. A verdict changes the next viewer's
+      // buttons, and a Lease changes which Macs Boot offers.
+      for (const account of [5, 4, 3, 2, 1])
+        test("Writes as " + roles[account], async (t) => {
+          if (!browser) t.skip();
+          const recorded = records(labd);
+          if (account === 1) {
+            await recorded("the M team took the Lease for Admin to end", held);
+            await recorded("the Volunteer saved Closed before Admin changes the window", closed);
+            await recorded("joshua withdrew the first request before Admin changes roles", requestState, "withdrawn");
+          }
+          const page = await newBrowser();
+          await page.setViewportSize(phone);
+          await signIn(page, { handle: people[account] });
+          await accountButton(page).waitFor();
+          await personalWrites(page, at, account, labd, gate.drop);
           if (account === 1) await lendingDecisions(page, at, async () => {
             const applicant = await newBrowser();
             await signIn(applicant, noRole);
             await accountButton(applicant).waitFor();
             return applicant;
-          });
+          }, labd);
           await page.close();
         });
     }
@@ -511,24 +493,20 @@ export function signingIn(
 
         test.each([0, 5, 4, 3, 2, 1])("Fleet HTTP status as viewer %i", async (account) => {
           const cookie = account ? await cookieFor(people[account]) : "";
-          for (const [path, status] of personalPages(account)) {
+          for (const [path, access] of pages) {
+            if (!["/", "/status", "/terms", "/lend", "/me", "/lend/confirm", "/sign-in/mac/expired", "/people",
+              "/fleet", "/macs/vol-air", "/jobs", "/jobs/j-test", "/macs/m1-pro", "/jobs/missing",
+              ...(!account ? ["/sign-in", "/results/compares"] : [])].includes(path)) continue;
+            const answer = answerFor(access, account);
             const res = await fetch((await web.listening) + path, { headers: { cookie }, redirect: "manual" });
-            expect(res.status, path).toBe(status);
-            if (status === 307) expect(res.headers.get("location")).toContain("/sign-in");
+            expect(res.status, path).toBe(answer === "sign-in" ? 307 : answer === "missing" ? 404 : 200);
+            if (answer === "sign-in") expect(res.headers.get("location")).toContain("/sign-in");
             const html = await res.text();
-            if (status === 200) expect(html.includes("labd is not answering"), path).toBe(false);
-            if (path === "/me" && account) expect(html.includes("@" + people[account])).toBe(true);
-          }
-          for (const path of routes) {
-            const res = await fetch((await web.listening) + path, { headers: { cookie }, redirect: "manual" });
-            const html = await res.text();
-            if (!account) {
-              expect(res.headers.get("location") ?? html, path).toContain("/sign-in");
-              continue;
-            }
-            expect(res.status, path).toBe(hidden(account, path) ? 404 : 200);
+            if (answer !== "shown") continue;
+            expect(html.includes("labd is not answering"), path).toBe(false);
+            if (path === "/me") expect(html.includes("@" + people[account])).toBe(true);
             if (account === 4 && path === "/fleet") expect(html).toContain('href="/lend"');
-            if (!hidden(account, path)) expect(html, path).toContain(path === "/macs/m1-pro" ? "m1-pro" : "vol-air");
+            if (/^\/(fleet|macs|jobs)/.test(path)) expect(html, path).toContain(path === "/macs/m1-pro" ? "m1-pro" : "vol-air");
           }
         });
 
@@ -883,6 +861,7 @@ export function signingIn(
     if (!base) for (const person of [volunteer, team, maintainer]) test("Status follows a device and reconnects for " + person.handle, async (t) => {
       if (!browser) t.skip();
       const page = await newBrowser();
+      await records(labd)("vol-air still enrolled and resumed before Status", "SELECT json_extract(data,'$.site_pause') IS NULL FROM devices WHERE name='vol-air'");
       await page.clock.install();
       await signIn(page, person);
       const main = page.locator("main");
@@ -1271,19 +1250,14 @@ export function signingIn(
     test("People and personal pages follow labd through role changes and session ends", async (t) => {
       if (!browser) t.skip();
       const page = await newBrowser();
+      await records(labd)("Admin published j-test before the Volunteer leaves", publishedJob);
       const check = async (path: string, status = 200, viewer = page) => {
         const response = await viewer.goto(at(path));
         expect(response?.status(), path).toBe(status);
         await viewer.locator("main h1").first().waitFor();
         await viewer.evaluate(axe.source);
-        const errors = await viewer.evaluate(async () => {
-          const result = await (window as unknown as { axe: typeof axe }).axe.run(document);
-          return result.violations.map(v => [v.id, v.nodes.map(n => n.target)]);
-        });
-        expect(errors, path).toEqual([]);
+        await accessible(viewer, path);
       };
-      await check("/terms");
-      await check("/lend");
       await signIn(page, linus);
       const [first] = sessionsOf(linus.account);
       const other = await newBrowser();
@@ -1303,7 +1277,6 @@ export function signingIn(
         await check("/people", role === "Maintainer" ? 200 : 404);
         await check("/my-macs", role === "no role" ? 404 : 200);
         if (role !== "no role") expect(page.url()).toBe(at("/fleet?show=mine"));
-        for (const path of ["/me", "/lend", "/lend/confirm", "/sign-in/mac/expired"]) await check(path);
       }
       const lender = await newBrowser();
       await signIn(lender, volunteer);
@@ -1318,6 +1291,36 @@ export function signingIn(
       await page.getByRole("button", { name: "Sign out everywhere", exact: true }).click();
       await page.getByRole("button", { name: /^Sign out everywhere:/ }).click();
       await expect.poll(() => labdTakes(linus.account, first)).toBe(false);
+    });
+
+    test("Approve a Mac sign-in and follow a running job without a navigation", async (t) => {
+      if (!browser) t.skip();
+      const page = await newBrowser();
+      await page.setViewportSize(phone);
+      await page.addInitScript({ path: join(repo, "web/node_modules/axe-core/axe.min.js") });
+      await signIn(page, admin);
+      const ticket = await labd.macSignIn();
+      await page.goto(at(ticket.path));
+      await accessible(page, "Approve Mac sign-in");
+      await fits(page, "Approve Mac sign-in");
+      await Promise.all([page.getByRole("button", { name: "Approve", exact: true }).click(), ticket.answer()]);
+      await records(labd)("Approve Mac sign-in", async () => await ticket.state() === "done");
+      await page.getByText("Signed in", { exact: true }).first().waitFor();
+      await labd.checkIn();
+      const job = await callLabd(adminViewer, "POST /api/jobs", { body: { device: "study-pro", holder: admin.handle } });
+      if (!job.ok) throw Error("labd refused the simulated Mac's job");
+      const id = job.data.id;
+      await records(labd)("the simulated Mac started staging", "SELECT state='staging' FROM jobs WHERE id=?", id);
+      await page.goto(at("/jobs/" + id));
+      await page.getByRole("status", { name: "Live", exact: true }).waitFor();
+      await page.getByText("staging", { exact: true }).first().waitFor({ timeout: 5000 });
+      const start = await page.evaluate(() => performance.timeOrigin);
+      await accessible(page, "running job");
+      await fits(page, "running job");
+      const cancel = await callLabd(adminViewer, "POST /api/jobs/{id}/cancel", { params: { id } });
+      expect(cancel.ok).toBe(true);
+      await page.getByText("restoring", { exact: true }).first().waitFor({ timeout: 5000 });
+      expect(await page.evaluate(() => performance.timeOrigin)).toBe(start);
     });
 
     test("with the store's file deleted, the web starts with an empty one and sign-in works", async (t) => {

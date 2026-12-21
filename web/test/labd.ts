@@ -4,10 +4,11 @@
 // Web passes the key it is given signs.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as httpServer, request } from "node:http";
 import { createServer } from "node:net";
+import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { setTimeout as after } from "node:timers/promises";
 
@@ -22,7 +23,9 @@ export type Labd = {
   keyFile: string;
   said: () => string;
   resets: () => number;
-  lendCode: () => Promise<string>;
+  lendCode: () => Promise<{ code: string; state: () => Promise<string> }>;
+  checkIn: () => Promise<void>;
+  macSignIn: () => Promise<{ path: string; answer: () => Promise<void>; state: () => Promise<string> }>;
   queueBuild: () => Promise<string>;
   crash: () => void;
   stop: () => Promise<void>;
@@ -85,7 +88,18 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
     execFileSync(bin, ["break-glass", `--data=${data}`, `--account-id=${admin.account}`, admin.handle], { stdio: "pipe" });
     seed(data, false);
   }
+  const agent = randomBytes(32).toString("hex");
   if (lending) {
+    const db = new DatabaseSync(join(data, "labd.db"));
+    try {
+      db.prepare("INSERT INTO devices(id,name,secret_hash,data) VALUES('study-pro','study-pro',?,?)").run(
+        createHash("sha256").update(agent).digest("hex"),
+        JSON.stringify({ id: "study-pro", name: "study-pro", kind: "lab-owned", state: "ready", kernel: "stable",
+          known_good: "stable", facts: { preflight_ok: true } }),
+      );
+    } finally {
+      db.close();
+    }
     execFileSync("go", ["build", "-o", join(dir, "lab-agent-linux-arm64"), "./cmd/lab-agent"], {
       cwd: repo, stdio: "pipe", env: { ...process.env, GOOS: "linux", GOARCH: "arm64", CGO_ENABLED: "0" },
     });
@@ -197,9 +211,42 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
     });
     await proof.body?.cancel();
     if (!proof.ok) throw Error("Lend proof refused: " + proof.status);
-    return code;
+    return { code, state: () => state("/api/lend/session?wait=0", id) };
   }
-  return { socket, keyFile, lendCode, resets: () => resets, said: () => said, stop, queueBuild, crash: () => { child.kill("SIGKILL"); } };
+  async function local(path: string, bearer: string, body?: object) {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+      method: body ? "POST" : "GET", headers: { Authorization: "Bearer " + bearer, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw Error("Local labd refused the simulated Mac: " + response.status);
+    return response.json();
+  }
+  async function state(path: string, bearer: string): Promise<string> {
+    return (await local(path, bearer)).state;
+  }
+  const heartbeat = { boot_id: "sample", kernel: "stable", facts: { preflight_ok: true } };
+  async function checkIn() {
+    await local("/api/agent/checkin", agent, heartbeat);
+  }
+  async function macSignIn() {
+    await checkIn();
+    const route = "/api/devices/study-pro/sign-in";
+    const { id } = await local(route, token, {});
+    const mac = simulatedMac(dir);
+    async function answer() {
+      for (let i = 0; i < 20; i++) {
+        const reply = await local("/api/agent/checkin?wait_ms=500", agent, heartbeat);
+        const command = reply.commands?.find((c: { kind: string }) => c.kind === "sign_in");
+        if (!command) continue;
+        const output = mac.sign("omarchy-mac-lab-sign-in", command.args.challenge);
+        await local("/api/agent/report", agent, { results: [{ id: command.id, ok: true, output }] });
+        return;
+      }
+      throw Error("The simulated Mac received no sign-in challenge");
+    }
+    return { path: "/sign-in/mac/" + id, answer, state: () => state(route + "/" + id + "?wait=0", token) };
+  }
+  return { socket, keyFile, lendCode, checkIn, macSignIn, resets: () => resets, said: () => said, stop, queueBuild, crash: () => { child.kill("SIGKILL"); } };
 }
 
 export function simulatedMac(dir: string) {

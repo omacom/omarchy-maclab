@@ -21,7 +21,7 @@ export function MatchedTable({
   const categories = headline.categories ?? [];
   const metrics = headline.metrics ?? [];
   return (
-    <section aria-labelledby="matched-title" className="lab-panel grid content-start gap-4 [--panel-bg:var(--panel-results)]">
+    <section aria-labelledby="matched-title" className="lab-panel grid min-w-0 content-start gap-4 [--panel-bg:var(--panel-results)]">
       <div className="grid gap-1">
         <h2 id="matched-title" className="text-panel font-medium">
           Matched macOS results on <span className="font-mono">{release}</span>
@@ -36,7 +36,7 @@ export function MatchedTable({
         const rows = metrics.filter((m) => m.category === cat.name);
         const lines = new Map((sections.find((s) => s.Name === cat.name)?.Lines ?? []).map((l) => [l.Key, l]));
         return (
-          <details key={cat.name} open={["CPU", "GPU", "AI"].includes(cat.name)} className="grid gap-2">
+          <details key={cat.name} open={["CPU", "GPU", "AI"].includes(cat.name)} className="grid min-w-0 gap-2">
             <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-3 py-1">
               <span className="font-medium text-ink-primary">{cat.name}</span>
               <span className="font-mono text-data text-ink-body">{figure(cat.figure)}</span>

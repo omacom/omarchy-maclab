@@ -9,7 +9,7 @@ import { By, Mac, State } from "./parts";
 // Jobs as a table, newest first unless the address sorts it otherwise.
 export function JobsTable({ jobs }: { jobs: Job[] }) {
   return (
-    <KeyRows>
+    <KeyRows className="min-w-0">
       <Table className="text-ui">
         <TableHeader>
           <TableRow className="h-(--table-head) border-rule-grid hover:bg-transparent">

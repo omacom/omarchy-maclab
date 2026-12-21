@@ -52,7 +52,7 @@ export function BootView({
                   </p>
                 )}
                 <p>
-                  <Link href="/macs" className="text-link underline underline-offset-2 hover:text-link-hover">
+                  <Link href="/fleet" className="text-link underline underline-offset-2 hover:text-link-hover">
                     Macs
                   </Link>
                 </p>

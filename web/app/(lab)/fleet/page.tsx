@@ -85,7 +85,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
           <p className="text-muted-foreground">{data.empty}</p>
         ) : (
           <div className={inspected ? "grid gap-6 lg:grid-cols-(--fleet-grid)" : "grid gap-6"}>
-            <div className="grid content-start gap-3">
+            <div className="grid min-w-0 content-start gap-3">
               {shown.length ? (
                 <FleetTable macs={shown} view={view} at={data.at} />
               ) : (

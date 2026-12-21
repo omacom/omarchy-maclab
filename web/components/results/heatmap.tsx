@@ -73,7 +73,7 @@ export function Heatmap({ matrix, look }: { matrix: MatrixView; look: MatrixLook
 
   const heat = look === "heatmap";
   return (
-    <div className="grid gap-3">
+    <div className="grid min-w-0 gap-3">
       <div tabIndex={0} className="relative overflow-x-auto sm:scroll-ps-56">
         <table
           ref={table}
