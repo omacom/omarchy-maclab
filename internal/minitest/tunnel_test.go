@@ -158,11 +158,11 @@ func routes(t *testing.T, text string) (top map[string]map[string]string, rules 
 	return top, rules
 }
 
-// The LaunchDaemon reads only cloudflared.yml. Change these names with
-// the release that promotes the web routes, keeping both sets under test.
+// The LaunchDaemon reads only cloudflared.yml. Both sets stay under test,
+// so either can be the one it reads.
 const (
-	labdRoutes = "cloudflared.yml"
-	webRoutes  = "cloudflared-web.yml"
+	labdRoutes = "cloudflared-labd.yml"
+	webRoutes  = "cloudflared.yml"
 )
 
 func TestTheTunnelsRouteFile(t *testing.T) {
