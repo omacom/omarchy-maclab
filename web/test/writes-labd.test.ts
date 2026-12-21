@@ -5,7 +5,7 @@ import { seed as seedFleet } from "./fleet-seed";
 import { seedPerformance, maintainer, volunteer } from "./perf-browser";
 import { proved, records, rerunQueued } from "./recorded";
 
-test("the browser's simulated Mac can prove its cable and the Performance rerun queues", async () => {
+test("Performance queues and the simulated Mac stages a job after Proving reset, idle clean-up and sign-in", async () => {
   const labd = await startLabd((dir, ready) => {
     seedPerformance(dir, ready, true);
     seedFleet(dir, ready, volunteer.account);
@@ -32,6 +32,20 @@ test("the browser's simulated Mac can prove its cable and the Performance rerun 
     await expect.poll(labd.proofs).toBe(1);
     expect((await labd.afterReset(prove)).ok).toBe(true);
     await records(labd)("Proving reset", proved);
+
+    // Let the idle Mac receive labd's startup clean-up before sign-in.
+    await expect.poll(() => labd.checkIn(true), { timeout: 16_000 }).toBe(true);
+    const ticket = await labd.macSignIn();
+    const [approval] = await Promise.all([
+      callLabd(owner, "POST /api/sign-in/mac/{id}/approve", { params: { id: ticket.path.split("/").pop()! } }),
+      ticket.answer(),
+    ]);
+    expect(approval.ok).toBe(true);
+    await records(labd)("Approve Mac sign-in", async () => await ticket.state() === "done");
+    await labd.checkIn();
+    const job = await callLabd(owner, "POST /api/jobs", { body: { device: params.name, holder: admin.handle } });
+    if (!job.ok) throw Error("labd refused the simulated Mac's job");
+    await records(labd)("the simulated Mac started staging", "SELECT state='staging' FROM jobs WHERE id=?", job.data.id);
   } finally {
     vi.unstubAllEnvs();
     await labd.stop();

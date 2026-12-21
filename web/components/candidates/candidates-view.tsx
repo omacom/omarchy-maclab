@@ -142,12 +142,13 @@ export function CandidatesView({ page }: { page: CandidatesPage }) {
   );
 }
 
-function Findings({ list }: { list: FindingView[] }) {
+function Findings({ list, failures }: { list: FindingView[]; failures?: boolean }) {
   return (
     <ul className="grid gap-1">
       {list.map((f, i) => (
         <li key={`${f.FeatureHref}-${f.Model}-${i}`} data-state={f.State}>
-          <Tag className={stateColour[f.Badge.State] ?? "text-muted-foreground"}>{f.Badge.Label}</Tag> {f.Model} ({f.Label}):{" "}
+          {failures && <><Tag className={stateColour[f.Badge.State] ?? "text-muted-foreground"}>{f.Badge.Label}</Tag>{" "}</>}
+          {f.Model} ({f.Label}):{" "}
           <Link href={webHref(f.FeatureHref)} className={link}>
             {f.FeatureName}
           </Link>
@@ -243,7 +244,7 @@ export function CandidateView({ page: p }: { page: CandidatePage }) {
           {p.Words}
         </p>
         {p.Lab && <p className="text-ink-secondary">{p.Lab}</p>}
-        {p.Failures?.length ? <Findings list={p.Failures} /> : null}
+        {p.Failures?.length ? <Findings list={p.Failures} failures /> : null}
         {p.Partials?.length ? (
           <>
             <p className="text-caption text-muted-foreground">Partial (some checks or machines disagree):</p>

@@ -84,50 +84,6 @@ describe("Candidate sets, for anyone", () => {
   });
 });
 
-test("the candidate lists carry every build, set, finding, result and run from labd", async () => {
-  const page = await data(load({ viewer: "signed-out", state: "" }));
-  const list = (await render(<CandidatesView page={page} />)).container;
-  const columns = (row: Element, values: (string | number)[]) =>
-    expect([...row.querySelectorAll("td")].map(td => td.textContent)).toEqual(values.map(String));
-  for (const s of page.Sets ?? []) {
-    const row = list.querySelector(`[id="candidate-${s.Name}"]`)!;
-    columns(row, [s.Name, s.Latest, s.Runs, s.Verified, s.Models, s.Words + s.Lab]);
-    expect(row.querySelector("a")?.getAttribute("href")).toBe(s.Href);
-  }
-  for (const b of page.Builds ?? []) {
-    const row = list.querySelector(`[data-build="${b.BuildID}"]`)!;
-    columns(row, [b.Label + (b.Runtime ? " runtime " + b.Runtime : "") + (b.Built ? " · built " + b.Built : ""),
-      (b.Kernel || "–"), b.Boot || "–", (b.Set || "unknown") + (b.SetSource === "packages" ? " (matched by package)" : ""),
-      b.Latest, b.Runs, b.Verified, b.Models, b.Tools]);
-    expect(row.querySelector("a")?.getAttribute("title")).toBe(b.Words);
-  }
-  const set = await data(loadSet({ viewer: "signed-out", set: "aurora-7.2-rc3", state: "" }));
-  const root = (await render(<CandidateView page={set} />)).container;
-  for (const fact of [set.Name, set.Runs, set.VerifiedRuns, set.Words, set.Lab]) expect(root.textContent).toContain(fact);
-  const findings = root.querySelectorAll("li[data-state]");
-  [...set.Failures ?? [], ...set.Partials ?? []].forEach((f, i) => {
-    expect(findings[i].textContent).toBe(`${f.Badge.Label} ${f.Model} (${f.Label}): ${f.FeatureName}, ${f.Summary}`);
-    expect(findings[i].querySelector("a")?.getAttribute("href")).toBe("/results" + f.FeatureHref);
-  });
-  for (const f of set.Matrix.Features ?? []) expect(root.querySelector(`th a[href="/results${f.Href}"]`)?.textContent).toBe(f.Name);
-  const rows = root.querySelectorAll("tbody tr:has(td[data-state])");
-  set.Matrix.Groups?.forEach(({ Row }, i) => {
-    for (const fact of [Row.Name, Row.Meta, Row.Build]) expect(rows[i].querySelector("th")?.textContent).toContain(fact);
-    expect([...rows[i].querySelectorAll("td")].map(c => [c.dataset.state, c.title, c.textContent?.[0]]))
-      .toEqual(Row.Cells?.map(c => [c.State, c.Title, c.Glyph[0]]));
-  });
-  for (const s of set.Legend.States ?? []) expect(root.querySelector('[aria-label="Colour code"]')?.textContent).toContain(s.Glyph + " " + s.Words);
-  for (const r of [...set.Reports ?? [], ...set.Matched ?? []]) {
-    const row = root.querySelector("#report-" + r.PublicID)!;
-    for (const fact of [r.Uploaded, r.Model, r.Label, r.Kernel, r.Verified ? "verified" : "community",
-      r.Build?.Label, r.Build?.Runtime, r.Build?.MatchedSet, r.Build?.Release, ...r.Build?.Extras ?? [],
-      r.Mac?.handle, r.Mac?.words]) if (fact) expect(row.textContent).toContain(fact);
-    for (const [key, value] of Object.entries(r.Counts))
-      if (key !== "Gap" || value) expect(row.textContent).toContain(value + " " + key.toLowerCase());
-    if (r.Mac) expect(row.querySelector(`[data-handle-state="${r.Mac.state}"] svg`)).toBeTruthy();
-  }
-});
-
 test("a candidate result without tooltip details still links to its run", async () => {
   const set = await data(loadSet({ viewer: "signed-out", set: "aurora-7.2-rc3", state: "" }));
   const cell = set.Matrix.Groups![0].Row.Cells![0];

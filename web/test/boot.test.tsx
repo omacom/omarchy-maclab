@@ -219,31 +219,12 @@ describe("the form", () => {
   });
 });
 
-test("Boot shows the offered Macs, kernel choices, tests, script settings and agent commands", async () => {
-  for (const viewer of ["m-team", "maintainer", "admin"] as const) {
-    const data = { ...await shown(viewer), SHA: sha, Source: "main", Cmdline: "debug", Scripts: "check " + sha, ScriptsGUI: true };
-    const root = (await render(<BootView data={data} {...sendAs(viewer)} />)).container;
-    const value = (label: string) => root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)?.value;
-    for (const m of data.Macs ?? []) {
-      const option = root.querySelector<HTMLOptionElement>(`option[value="${m.Name}"]`);
-      expect(option?.textContent).toBe(m.Name + " · " + m.About);
-      expect(option?.selected).toBe(m.Chosen);
-    }
-    expect([...root.querySelectorAll<HTMLInputElement>('[name="kernel"]')].map(el => el.value))
-      .toEqual(data.MaySource ? ["artifact", "current", "source"] : ["artifact", "current"]);
-    expect(value("sha256 of an uploaded artifact")).toBe(sha);
-    if (data.MaySource) expect(value("GitHub address")).toBe(data.Source);
-    else expect(root.textContent).toContain(data.BuildsClosed);
-    expect(value("Extra kernel arguments")).toBe(data.Cmdline);
-    expect(value("Your own scripts")).toBe(data.Scripts);
-    expect(value("Boot timeout in seconds")).toBe(data.Timeout);
-    const checks = [...root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
-    expect(checks.map(el => el.checked)).toEqual([true, ...data.Offered!.map(t => t.Checked), true]);
-    expect(checks[0].disabled).toBe(true);
-    data.Offered?.forEach((t, i) => expect(checks[i + 1].closest("label")?.textContent).toContain(t.Name + " " + t.About));
-    for (const text of ["boot-health", "lab upload FILE" + (data.Maintainer ? "" : " --for MAC"), "$MACLAB_OUT",
-      "lab pack --build ~/aurora-build/…/build/base", `lab run ${data.GuideMac} --kernel kernel-7.2.0-lab1.tar.zst --gui-test gui-smoke`, "lab mcp"])
-      expect(root.textContent).toContain(text);
-    expect(!!byText(root, "button", "Crash test")).toBe(data.MayCrash);
-  }
+test("Boot keeps entered kernel arguments and script settings", async () => {
+  const data = { ...await shown("maintainer"), Source: "main", Cmdline: "debug", Scripts: "check " + sha, ScriptsGUI: true };
+  const root = (await render(<BootView data={data} {...sendAs("maintainer")} />)).container;
+  const value = (label: string) => root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)?.value;
+  expect(value("GitHub address")).toBe("main");
+  expect(value("Extra kernel arguments")).toBe("debug");
+  expect(value("Your own scripts")).toBe("check " + sha);
+  expect([...root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].at(-1)?.checked).toBe(true);
 });

@@ -96,7 +96,11 @@ function Bar({ path, data, signIn }: { path: string; data: ShellData; signIn: bo
       }
     }
     window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    document.documentElement.dataset.searchReady = "";
+    return () => {
+      delete document.documentElement.dataset.searchReady;
+      window.removeEventListener("keydown", key);
+    };
   }, []);
 
   return (

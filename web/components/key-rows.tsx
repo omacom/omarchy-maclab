@@ -21,7 +21,7 @@ export function KeyRows({ children, className }: { children: React.ReactNode; cl
   }
   return (
     // The keys reach the table through its links, which are focusable.
-    <div className={className} onKeyDown={onKeyDown}>
+    <div ref={el => { if (el) el.dataset.keysReady = ""; }} className={className} onKeyDown={onKeyDown}>
       {children}
     </div>
   );

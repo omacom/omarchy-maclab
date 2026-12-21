@@ -24,7 +24,11 @@ export function SearchBox({ action }: { action: string }) {
       if (event.key === "Escape" && document.activeElement === field.current) field.current?.blur();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    document.documentElement.dataset.searchReady = "";
+    return () => {
+      delete document.documentElement.dataset.searchReady;
+      window.removeEventListener("keydown", onKey);
+    };
   }, []);
 
   return (

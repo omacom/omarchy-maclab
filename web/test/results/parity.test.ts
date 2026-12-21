@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { Schemas } from "@/lib/labd/contract";
+import Candidates from "@/app/(lab)/candidates/page";
 import Candidate from "@/app/(lab)/candidates/[set]/page";
 import Matrix from "@/app/(lab)/results/page";
 import Models from "@/app/(lab)/results/models/page";
@@ -18,6 +19,7 @@ import Reports from "@/app/(lab)/results/reports/page";
 import Report from "@/app/(lab)/results/reports/[id]/page";
 
 const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+const set = "apple-test-1937418f520b-20260926";
 const report = "run000000000000000000001";
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -32,10 +34,26 @@ beforeAll(async () => {
     const body = readFileSync(join(import.meta.dirname, "../../../schema/golden/m2-max-converged.json"), "utf8");
     const run = JSON.parse(body);
     run.inventory.unclaimed = [{ compatible: "apple,isp-t6000", outcome: "unknown-hardware" }];
-    run.system.candidate_set = "edge-1";
+    // Disagreement within a feature, and a separate outright failure.
+    for (const check of run.checks) {
+      if (["setup.first-boot-hardware", "display.backlight"].includes(check.id)) {
+        check.status = "fail";
+        check.classification.outcome = "fails";
+      }
+    }
+    run.system.candidate_set = set;
     const now = Date.now() * 1000;
     db.prepare(`INSERT INTO reports (public_id,deletion_token_digest,schema_version,body,created_at,updated_at,
       verified,machine_id) VALUES (?, '', 1, ?, ?, ?, 1, 'sample')`).run(report, JSON.stringify(run), now, now);
+    const matched = JSON.parse(body);
+    delete matched.system.candidate_set;
+    db.prepare(`INSERT INTO reports(public_id,deletion_token_digest,schema_version,body,created_at,updated_at,verified,machine_id)
+      VALUES('run000000000000000000002','',1,?,?,?,0,'other')`).run(JSON.stringify(matched), now - 1, now - 1);
+    db.prepare("ATTACH DATABASE ? AS lab").run(join(labd.socket, "../../data/labd.db"));
+    db.prepare(`INSERT INTO lab.releases(name,frozen_at,manifest_sha256,kernel,packages,macs)
+      VALUES('9.9',1,?,'stable',?,'[]')`).run("1".repeat(64), JSON.stringify(run.system.packages));
+    db.prepare(`INSERT INTO lab.release_verdicts(release,at,state,note,handle)
+      VALUES('9.9',2,'not_qualified','check again','ada')`).run();
     db.prepare("INSERT INTO mac_handle_keys(machine_id,device_key,created_at,used_at) VALUES ('sample',?,?,?)")
       .run("d".padEnd(25, "0"), now, now);
   } finally {
@@ -74,7 +92,7 @@ async function compare<K extends keyof Schemas>(path: string, page: (props: neve
     remaining.splice(i, 1);
   }
   const data: Schemas[K] = JSON.parse(api.body);
-  return { root, data };
+  return { root, data, before };
 }
 
 test("the matrix and its table keep every summary and build cell", async () => {
@@ -129,6 +147,8 @@ function squares(row: Element, cells: { Tip: Schemas["TipView"]; Glyph: string; 
     expect(mark.getAttribute("href")).toBe(Link ? resultTarget(Link) : null);
     expect(tips[i].textContent).toContain(Tip.Meaning);
     expect(tips[i].textContent).toContain(Tip.Confidence);
+    if (Tip.Heading) expect(tips[i].textContent).toContain(Tip.Heading);
+    for (const line of Tip.Lines ?? []) expect(tips[i].textContent).toContain(line);
   });
 }
 
@@ -202,7 +222,11 @@ test("Aurora keeps each chip's totals, feature states and machine counts", async
 });
 
 test("Data keeps every export, schema and upload limit", async () => {
-  const { root, data } = await compare<"DataPage">("data", Data);
+  const { root, data, before } = await compare<"DataPage">("data", Data);
+  const downloads = (page: Element) => [...page.querySelectorAll("tbody tr")].map(row =>
+    [row.querySelector("a")?.getAttribute("href"), row.querySelector("a")?.textContent, row.lastElementChild?.textContent]);
+  expect(downloads(before)).toHaveLength(7);
+  expect(downloads(root)).toEqual(downloads(before));
   expect(root.textContent).toContain("report schema v" + data.Schema);
   expect(root.textContent).toContain(data.UploadsPerHour + " an hour");
 });
@@ -239,7 +263,38 @@ test("the public list and report show each handle state with its icon and words"
 });
 
 test("a candidate set keeps the meaning and confidence of every Verified result", async () => {
-  const { root, data } = await compare<"CandidatePage">("candidates/edge-1", Candidate, { set: "edge-1" });
+  const list = await compare<"CandidatesPage">("candidates", Candidates);
+  const rows = (page: Element) => [...page.querySelectorAll("tbody tr")].map(row =>
+    [...row.querySelectorAll("td")].map(td => [td.textContent.replace(/\s+/g, ""), td.querySelector("a")?.title]));
+  expect(rows(list.root)).toEqual(rows(list.before));
+  const { root, data, before } = await compare<"CandidatePage">("candidates/" + set, Candidate, { set });
+  expect(before.querySelector("#partials li")).toBeTruthy();
+  expect(before.querySelector("#failures li")).toBeTruthy();
+  const findings = (page: Element, selector: string) => [...page.querySelectorAll(selector)].map(li =>
+    [li.textContent, resultTarget(li.querySelector("a")!.getAttribute("href")!)]);
+  expect(findings(root, "li[data-state]")).toEqual(findings(before, "li.finding"));
+  expect(data.Lab).toBeTruthy();
+  expect(data.Matched).toHaveLength(1);
+  for (const fact of [data.Name, data.Runs, data.VerifiedRuns, data.Lab]) expect(root.textContent).toContain(fact);
+  expect(root.querySelector("#verdict")?.textContent).toBe(data.Words);
+  expect(root.querySelector("#verdict")?.getAttribute("data-verdict")).toBe(data.Verdict);
+  for (const run of [...data.Reports ?? [], ...data.Matched ?? []]) {
+    const selector = "#report-" + run.PublicID;
+    const cells = (page: Element) => [...page.querySelectorAll(selector + " td")].map(td => td.textContent.replace(/\s+/g, ""));
+    expect(cells(root)).toEqual(cells(before));
+    if (run.Mac) expect(root.querySelector(selector + ` [data-handle-state="${run.Mac.state}"] svg`)).toBeTruthy();
+  }
+  for (const f of data.Matrix.Features ?? [])
+    expect(root.querySelector(`th a[href="/results${f.Href}"]`)?.textContent).toBe(f.Name);
+  const matrix = root.querySelectorAll("tbody tr:has(td[data-state])");
+  data.Matrix.Groups?.forEach(({ Row }, i) => {
+    for (const fact of [Row.Name, Row.Meta, Row.Build]) expect(matrix[i].querySelector("th")?.textContent).toContain(fact);
+    expect([...matrix[i].querySelectorAll("td")].map(c => [c.dataset.state, c.title]))
+      .toEqual(Row.Cells?.map(c => [c.State, c.Title]));
+  });
+  for (const s of data.Legend.States ?? [])
+    expect(root.querySelector('[aria-label="Colour code"]')?.textContent).toContain(s.Glyph + " " + s.Words);
+  expect(root.textContent).toContain("Solid once " + data.Legend.Agreement + " machines agree");
   expect(data.Tested).toBe(true);
   const cells = data.Matrix.Groups!.flatMap(g => g.Row.Cells ?? []);
   expect(cells.length).toBeGreaterThan(0);

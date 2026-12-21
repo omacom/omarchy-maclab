@@ -143,6 +143,7 @@ export function Ask({
   return (
     <Twice twice={twice}>
       <form
+        ref={el => { if (el) el.dataset.ready = ""; }}
         className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();

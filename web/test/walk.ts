@@ -89,7 +89,8 @@ export async function walk(page: Page, at: (path: string) => string, viewer: num
     if (viewer === 1 || answer !== answerFor(access, 1) || different?.includes(viewer)) await fits(page, where);
     if (path === "/results/compares/c-private") expect(await page.locator('[data-step="Publish"]').count()).toBe(Number(manages));
     if (answer !== "shown") return;
-    await keyboardTables(page, where);
+    await page.locator("html[data-search-ready]").waitFor({ state: "attached", timeout: 5000 });
+    await keyboardTables(page, where, path.split("?")[0]);
     await checkPalette(page, viewer, checked, where);
     if (["/fleet","/macs/vol-air","/macs/m1-pro","/jobs","/jobs/j-test"].includes(path))
       await main.getByText(path === "/macs/m1-pro" ? "m1-pro" : "vol-air").filter({ visible: true }).first().waitFor({ timeout: 5000 });
@@ -125,12 +126,21 @@ export async function walk(page: Page, at: (path: string) => string, viewer: num
 // Keep the traversal in the page. Ordinary links and controls must accept
 // focus and be in the tab order. Only the matrix uses one tab stop for many
 // cells, so reach every other cell through its existing keyboard handler.
-async function keyboardTables(page: Page, where: string) {
-  const faults = await page.evaluate(() => {
+async function keyboardTables(page: Page, where: string, path: string) {
+  // The server sends focusable links before their keyboard handlers mount.
+  // Wait for the handler, then focus, press and inspect in one browser task.
+  const faults = await page.waitForFunction(path => {
+    const mains = document.querySelectorAll('main:not([aria-busy="true"]):not(:has([aria-busy="true"]))');
+    const main = [...mains].find(el => el.querySelector("h1")?.checkVisibility({ visibilityProperty: true }));
+    if (!main) return false;
+    // My Macs can redirect to /fleet?show=mine, which has cards instead.
+    const rows = path === "/fleet" || path === "/jobs";
+    if (rows && !main.querySelector("[data-keys-ready] table tbody tr")) return false;
+    if (path === "/results" && !main.querySelector("table[data-keys-ready] [data-cell]")) return false;
     const problems: string[] = [];
     const key = (name: string) => document.activeElement?.dispatchEvent(
       new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
-    for (const table of document.querySelectorAll("main table")) {
+    for (const table of main.querySelectorAll("table")) {
       const menus = [...table.querySelectorAll<HTMLDetailsElement>("details:not([open])")];
       for (const menu of menus) menu.open = true;
       const controls = table.querySelectorAll<HTMLElement>("a[href],button,input,select,textarea,summary,[role=button],[tabindex]");
@@ -155,7 +165,7 @@ async function keyboardTables(page: Page, where: string) {
         }
       }
       const links = table.querySelectorAll<HTMLAnchorElement>('tbody tr td:first-child > a[href^="/fleet?"], tbody tr td:first-child > a[href^="/jobs/"]');
-      if (links.length > 1 && ["/fleet", "/jobs"].includes(location.pathname)) {
+      if (links.length > 1 && rows) {
         links[0].focus({ preventScroll: true });
         key("ArrowDown");
         if (document.activeElement !== links[1]) problems.push("ArrowDown");
@@ -165,6 +175,7 @@ async function keyboardTables(page: Page, where: string) {
     }
     (document.activeElement as HTMLElement)?.blur();
     return problems;
-  });
-  expect.soft(faults, where).toEqual([]);
+  }, path, { timeout: 5000 });
+  expect.soft(await faults.jsonValue(), where).toEqual([]);
+  await faults.dispose();
 }

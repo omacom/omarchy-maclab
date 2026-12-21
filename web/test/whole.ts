@@ -36,17 +36,16 @@ export async function checkPalette(page: Page, viewer: number, checked: Set<stri
     await page.keyboard.press("Escape");
     return;
   }
-  await page.waitForFunction(() => {
+  const palette = await page.waitForFunction(() => {
     const dialog = document.querySelector("dialog[open]");
-    return dialog?.querySelector("input[type=search]") && !dialog.textContent?.includes("Looking up records…");
-  }, undefined, { timeout: 5000 });
-  const { paths, offered } = await page.evaluate(() => {
-    const dialog = document.querySelector("dialog[open]")!;
+    if (!dialog?.querySelector("input[type=search]") || dialog.textContent?.includes("Looking up records…")) return;
     return {
       paths: [...dialog.querySelectorAll("a")].map(a => a.getAttribute("href")!),
       offered: [...dialog.querySelectorAll("[data-command]")].map(el => el.textContent!),
     };
-  });
+  }, undefined, { timeout: 5000 });
+  const { paths, offered } = (await palette.jsonValue())!;
+  await palette.dispose();
   for (const label of actions) {
     expect(label, where).not.toBe("");
     expect(offered.some(word => word === label || word.startsWith(label + " · ")), where + " needs " + label).toBe(true);
@@ -115,6 +114,7 @@ export async function followAndReset(page: Page, at: Address, labd: Labd) {
   await focused(reset);
   await page.keyboard.press("Escape");
   await focused(menu);
+  await page.locator("html[data-search-ready]").waitFor({ state: "attached" });
   await page.keyboard.press("Meta+k");
   await page.getByRole("searchbox").fill("Hard reset m1-pro");
   await page.keyboard.press("Enter");
@@ -232,7 +232,8 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
   }
   if (viewer === 2) {
     await page.goto(at("/performance?set=bench-1"));
-    await button("Rerun Performance on bench-pro").press("Enter");
+    const first = button("Rerun Performance on bench-pro");
+    await first.and(page.locator("form[data-ready] button")).press("Enter");
     const rerun = page.getByRole("button", { name: /^Run Performance again on bench-pro for Release 9\.9/ });
     await focused(rerun);
     expect(writes).toEqual([]);
@@ -287,7 +288,7 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     await administer(page, at, labd);
     await followAndReset(page, at, labd);
     await page.goto(at("/macs/study-pro"));
-    await page.getByRole("combobox", { name: "Cable", exact: true }).selectOption("middle");
+    await page.getByRole("combobox", { name: "Cable", exact: true }).and(page.locator("[data-ready]")).selectOption("middle");
     await button("Proving reset for study-pro").press("Enter");
     const prove = button("Send the Proving reset");
     await focused(prove);

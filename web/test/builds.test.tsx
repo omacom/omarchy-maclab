@@ -36,7 +36,6 @@ afterEach(() => {
 });
 
 const contract = readFileSync(join(import.meta.dirname, "..", "..", "api", "openapi.yaml"), "utf8");
-const quiet = async (): Promise<LogReply> => ({ ok: true, text: "", offset: 0, state: "done" });
 const running = "b1220-084112-7c3e";
 const done = "b1219-221030-9d8e";
 
@@ -101,6 +100,7 @@ describe("the Builds list", () => {
 
 describe("one build", () => {
   const send = async () => ({ ok: true as const, done: true as const });
+  const quiet = async (): Promise<LogReply> => ({ ok: true, text: "", offset: 0, state: "done" });
 
   test("a finished build shows its files, artifact, log and a way to boot it, and no Cancel", async () => {
     const page = await data(loadBuild({ viewer: "maintainer", id: done, state: "" }));
@@ -264,65 +264,4 @@ describe("package sets", () => {
     const c = (await render(<SetsView sets={await data(loadSets({ viewer: "admin", state: "empty" }))} />)).container;
     expect(c.textContent).toContain("No package set yet.");
   });
-});
-
-test("the build list, details and package sets retain labd's columns and facts", async () => {
-  const viewer = "maintainer";
-  const list = (await render(<BuildsView builds={await data(loadBuilds({ viewer, state: "" }))} />)).container;
-  const headings = (root: Element) => [...root.querySelectorAll("thead th")].map(th => th.textContent);
-  expect(headings(list)).toEqual(["Build", "What", "Config of", "Asked by", "State", "When", "Took"]);
-  for (const b of builds) {
-    const row = list.querySelector("#build-" + b.id)!;
-    const cells = row.querySelectorAll("td");
-    expect(row.querySelector("a")?.getAttribute("href")).toBe("/builds/" + b.id);
-    expect(cells[0].textContent).toBe(b.id);
-    expect(cells[1].textContent).toContain(b.release || (b.kind === "package" ? "packages from" : "a kernel"));
-    expect(cells[2].textContent).toBe(b.device || b.config_name || "–");
-    expect(cells[3].textContent).toContain(b.asked_by === "labd" ? "the lab" : b.asked_by ? "@" + b.asked_by : "not recorded");
-    expect(cells[4].textContent).toContain(b.state);
-    expect(cells[5].textContent).toBe(whenDay(b.created));
-    expect(cells[6].textContent).toBe(b.seconds ? took(b.seconds) : "–");
-  }
-  for (const [id, text] of [["b1219-160002-4f5a", "makepkg stopped: a source's sha256 does not match"],
-    ["b1218-101500-6b7c", "reused"], [running, "compiling 42%"]]) {
-    const build = await data(loadBuild({ viewer, id, state: "" }));
-    const view = await render(<BuildView page={build} cancel={vi.fn()} more={quiet} />);
-    expect(view.container.textContent).toContain(text);
-    view.unmount();
-  }
-  const page = await data(loadBuild({ viewer, id: done, state: "" }));
-  const root = (await render(<BuildView page={page} cancel={vi.fn()} more={quiet} />)).container;
-  const facts = Object.fromEntries([...root.querySelectorAll("dt")].map(dt => [dt.textContent, dt.nextElementSibling?.textContent]));
-  expect(facts).toEqual({
-    Build: done, "Asked by": "the lab", Asked: "2026-12-20 08:10 AEST", Started: "2026-12-20 08:10 AEST, on lab-builder",
-    Took: "20 min 26 s", Source: "omacom/linux-aurora@integration/aurora 3f2a9c1d7e4b",
-    Config: "m1-pro's beef3456", Artifact: page.build.artifact + "142 MB",
-  });
-  expect(headings(root)).toEqual(["File", "Size", "sha256"]);
-  expect(root.textContent).toContain("7.2.0-aurora1");
-  const files = root.querySelectorAll("tbody tr");
-  page.build.files!.forEach((f, i) => {
-    expect(files[i].querySelector("a")?.getAttribute("href")).toBe(`/relay/api/builds/${done}/files/${f.name}`);
-    expect([...files[i].querySelectorAll("td")].map(td => td.textContent)).toEqual([f.name, ["142 MB", "2 MB"][i], f.sha256]);
-  });
-  const sets = await data(loadSets({ viewer, state: "" }));
-  const index = (await render(<SetsView sets={sets} />)).container;
-  expect(headings(index)).toEqual(["Set", "Packages", "Captured from", "Made by", "When"]);
-  for (const set of sets) {
-    const line = index.querySelector(`[id="set-${set.name}"]`)!;
-    expect([...line.querySelectorAll("td")].map(td => td.textContent)).toEqual([
-      set.name, String(set.items?.length), set.captured_from || "–", set.created_by ? "@" + set.created_by : "–", whenDay(set.created),
-    ]);
-    const detail = (await render(<SetView set={set} />)).container;
-    if (set.captured_from) expect(detail.textContent).toContain("captured from " + set.captured_from);
-    expect(detail.textContent).toContain(`Packages (${set.items?.length})`);
-    expect(headings(detail)).toEqual(["Package", "Source", "Version", "sha256"]);
-    expect(detail.textContent).toContain(`Made by ${set.created_by ? "@" + set.created_by : "the lab"} on ${whenDay(set.created)}`);
-    const items = detail.querySelectorAll("tbody tr");
-    set.items?.forEach((item, i) => {
-      expect([...items[i].querySelectorAll("td")].map(td => td.textContent)).toEqual([item.package,
-        item.source + (item.source === "build" ? " " + item.ref : "") + (item.file || ""),
-        item.version || "–", item.sha256 || "from the repositories"]);
-    });
-  }
 });

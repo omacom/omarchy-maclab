@@ -26,7 +26,7 @@ export type Labd = {
   resets: () => number;
   proofs: () => number;
   lendCode: () => Promise<{ code: string; state: () => Promise<string> }>;
-  checkIn: () => Promise<void>;
+  checkIn: (wait?: boolean) => Promise<boolean>;
   afterReset: <T>(answer: Promise<T>) => Promise<T>;
   macSignIn: () => Promise<{ path: string; answer: () => Promise<void>; state: () => Promise<string> }>;
   queueBuild: () => Promise<string>;
@@ -244,8 +244,15 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
     return (await local(path, bearer)).state;
   }
   const heartbeat = { boot_id: "sample", kernel: "stable", facts: { preflight_ok: true } };
-  async function checkIn() {
-    await local("/api/agent/checkin", agent, heartbeat);
+  async function pollAgent(wait: number) {
+    const reply = await local("/api/agent/checkin?wait_ms=" + wait, agent, heartbeat);
+    // An unanswered idle clean-up holds the Mac's job loop.
+    const cleanup = reply.commands?.find((c: { kind: string }) => c.kind === "cleanup");
+    if (cleanup) await local("/api/agent/report", agent, { results: [{ id: cleanup.id, ok: true }] });
+    return { commands: reply.commands, cleaned: Boolean(cleanup) };
+  }
+  async function checkIn(wait = false) {
+    return (await pollAgent(wait ? 2000 : 0)).cleaned;
   }
   async function afterReset<T>(answer: Promise<T>): Promise<T> {
     await checkIn();
@@ -264,7 +271,7 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
     const mac = simulatedMac(dir);
     async function answer() {
       for (let i = 0; i < 20; i++) {
-        const reply = await local("/api/agent/checkin?wait_ms=500", agent, heartbeat);
+        const reply = await pollAgent(500);
         const command = reply.commands?.find((c: { kind: string }) => c.kind === "sign_in");
         if (!command) continue;
         const output = mac.sign("omarchy-mac-lab-sign-in", command.args.challenge);
