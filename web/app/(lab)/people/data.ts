@@ -71,7 +71,8 @@ export type PeopleAct =
     }
   | { kind: "revoke"; id: number; handle: string; token: number; name: string }
   | { kind: "sign-out"; id: number; handle: string; signin: number }
-  | { kind: "end-lease" | "end-enrollment"; id: number; handle: string; mac: string };
+  | { kind: "end-lease"; id: number; handle: string; mac: string }
+  | { kind: "end-enrollment"; device_id: string; id: number; handle: string; mac: string };
 
 export type Write = { route: string; target: string; body?: Record<string, unknown> };
 
@@ -117,7 +118,7 @@ export function writeOf(act: PeopleAct, value: string, confirm: boolean): Write 
     case "end-lease":
       return { ...at("POST /api/people/{id}/leases/{mac}/end", act), body: { why: value, confirm } };
     case "end-enrollment":
-      return { ...at("POST /api/people/{id}/enrollments/{mac}/end", act), body: { confirm } };
+      return { ...at("POST /api/people/{id}/enrollments/{mac}/end", act), body: { device_id: act.device_id, confirm } };
   }
 }
 

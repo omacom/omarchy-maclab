@@ -126,7 +126,7 @@ const presses: Press[] = [
   { open: "1003", viewer: "maintainer", label: "Sign out", within: row("1003"), sends: { kind: "sign-out", id: 1003 } },
   { open: "1003", viewer: "maintainer", label: "End Lease", within: row("1003"), sends: { kind: "end-lease", id: 1003 }, field: ["Why (optional)", "done"] },
   { open: "1003", viewer: "maintainer", label: "Raise cap", within: row("1003"), sends: { kind: "cap", id: 1003 }, field: ["Cap, in Macs", "3"] },
-  { open: "1004", viewer: "maintainer", label: "End enrollment", within: row("1004"), sends: { kind: "end-enrollment", id: 1004 } },
+  { open: "1004", viewer: "maintainer", label: "End enrollment", within: row("1004"), sends: { kind: "end-enrollment", device_id: "enr-air", id: 1004 } },
   { open: "1007", viewer: "maintainer", label: "Unblock", within: row("1007"), sends: { kind: "unblock", id: 1007 } },
   { open: "1003", viewer: "maintainer", label: "Forget", within: row("1003"), sends: { kind: "forget", id: 1003 } },
   { open: "1004", viewer: "maintainer", label: "Mark as M team", within: row("1004"), sends: { kind: "m-team", id: 1004 } },
@@ -184,7 +184,7 @@ describe("what each write sends labd", () => {
     [{ kind: "revoke", id: 1003, handle: "grace", token: 31, name: "laptop" }, ""],
     [{ kind: "sign-out", id: 1003, handle: "grace", signin: 5 }, ""],
     [{ kind: "end-lease", id: 1003, handle: "grace", mac: "m1-pro" }, "done"],
-    [{ kind: "end-enrollment", id: 1004, handle: "bob", mac: "m2-air" }, ""],
+    [{ kind: "end-enrollment", device_id: "enr-air", id: 1004, handle: "bob", mac: "m2-air" }, ""],
   ];
 
   test.each(all)("%o goes to a route of the contract", (action, value) => {
@@ -195,6 +195,10 @@ describe("what each write sends labd", () => {
   });
 
   test("a field's value and confirm go in the body labd reads", () => {
+    for (const confirm of [false, true]) {
+      const end = writeOf({ kind: "end-enrollment", id: 1004, handle: "bob", mac: "m2-air", device_id: "enr-air" }, "", confirm);
+      expect(end.body).toEqual({ device_id: "enr-air", confirm });
+    }
     expect(writeOf({ kind: "block", id: 1003, handle: "grace" }, "spam", false)).toEqual({
       route: "POST /api/people/{id}/block",
       target: "/api/people/1003/block",

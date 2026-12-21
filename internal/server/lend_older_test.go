@@ -26,7 +26,7 @@ func TestALateFirstCheckInOfAMacThatLeftSpendsNoLendOfItsName(t *testing.T) {
 	ravi.did("/people/mark", "handle", "edith", "as", "m-team")
 	grace, edith := l.signedIn(graceID), l.signedIn(edithID)
 	old, _ := grace.lent("shelf-mac")
-	if w := grace.post("/my-macs/shelf-mac/leave", "sure", "yes"); w.Code != http.StatusSeeOther || l.s.dev("shelf-mac") != nil {
+	if w := grace.post("/my-macs/shelf-mac/leave", "device_id", old.snapshot().ID, "sure", "yes"); w.Code != http.StatusSeeOther || l.s.dev("shelf-mac") != nil {
 		t.Fatalf("Leave: %d %s", w.Code, refusalIn(w.Body.String()))
 	}
 	start, proof := l.startLend([]string{"apple," + lendModelID}, true)

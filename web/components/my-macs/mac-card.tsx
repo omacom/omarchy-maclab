@@ -287,7 +287,7 @@ export function MacCard({ card, compare, actions }: { card: Card; compare: strin
           label="Leave"
           variant="destructive"
           says={card.leave_sentence}
-          run={(confirm) => act({ act: "leave", body: confirm ? { confirm } : {} })}
+          run={(confirm) => act({ act: "leave", body: { device_id: card.device_id, ...(confirm ? { confirm } : {}) } })}
         />
       </section>
 

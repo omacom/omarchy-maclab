@@ -613,13 +613,13 @@ func TestMyMacsSaysWhoEndedAnEnrollment(t *testing.T) {
 	grace.lent("desk-mac")
 	edith.lent("ediths-mac")
 
-	if w := grace.post("/my-macs/desk-mac/leave", "sure", "yes"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/my-macs" {
+	if w := grace.post("/my-macs/desk-mac/leave", "device_id", l.s.dev("desk-mac").snapshot().ID, "sure", "yes"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/my-macs" {
 		t.Fatalf("Leave: %d to %q", w.Code, w.Header().Get("Location"))
 	}
 	left := l.s.now()
 	l.clock.Advance(time.Hour)
-	ravi.did(personPath(graceID, "enrollments/shelf-mac/end"), "sure", "yes")
-	ravi.did(personPath(edithID, "enrollments/ediths-mac/end"), "sure", "yes")
+	ravi.did(personPath(graceID, "enrollments/shelf-mac/end"), "device_id", l.s.dev("shelf-mac").snapshot().ID, "sure", "yes")
+	ravi.did(personPath(edithID, "enrollments/ediths-mac/end"), "device_id", l.s.dev("ediths-mac").snapshot().ID, "sure", "yes")
 
 	// Her last Mac left: she has no role, and the page is still hers.
 	if got := l.who(graceID).Role().String(); got != "Signed in, no role" {

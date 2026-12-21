@@ -376,7 +376,7 @@ var wmActs = []wmAct{
 		c.v.mu.Lock()
 		c.v.d.LastSeen, c.v.d.Performance = c.l.s.now(), true
 		c.v.mu.Unlock()
-		run, err := c.l.s.macOS().queueRun(&api.MacOSRun{Mac: c.mac}, c.l.s.now())
+		run, err := c.l.s.macOS().queueRun(c.l.s.dev(c.mac).snapshot().ID, &api.MacOSRun{Mac: c.mac}, c.l.s.now())
 		if err != nil {
 			c.l.t.Fatal(err)
 		}
@@ -470,7 +470,7 @@ var wmActs = []wmAct{
 		return c.form("/compares/" + c.job(c.other, false, func(j *api.Job) { j.Spec.Compare = &api.CompareSpec{} }) + "/done")
 	}},
 	{name: "the end of the Mac's enrollment on the People page", ask: func(c *wmCell) string {
-		return c.form(fmt.Sprintf("/people/%d/enrollments/{mac}/end", lrLinus))
+		return c.form(fmt.Sprintf("/people/%d/enrollments/{mac}/end", lrLinus), "device_id", c.v.snapshot().ID)
 	}},
 	wmPage("the at-the-Mac macOS run on the Mac's page", "/macs/{mac}/macos/at-mac", nil),
 	wmPage("the Mac's Availability window on the Mac's page", "/macs/{mac}/window", func(c *wmCell) []string { return []string{"device_id", c.v.snapshot().ID, "resume", "1"} }),
@@ -484,7 +484,7 @@ var wmActs = []wmAct{
 	wmPage("the end of a Limit", "/my-macs/{mac}/remove-limit", nil),
 	wmPage("the Mac's Availability window on My Macs", "/my-macs/{mac}/window", func(*wmCell) []string { return []string{"always", "1"} }),
 	wmPage("the Mac's macOS set-up", "/my-macs/{mac}/macos", nil),
-	wmPage("the Mac leaving the lab", "/my-macs/{mac}/leave", nil),
+	wmPage("the Mac leaving the lab", "/my-macs/{mac}/leave", func(c *wmCell) []string { return []string{"device_id", c.v.snapshot().ID} }),
 	wmPage("a report of the Mac's, deleted on My Macs", "/my-macs/{mac}/reports/r1/delete", nil),
 
 	// The same, as JSON for the lab's web.
@@ -494,7 +494,9 @@ var wmActs = []wmAct{
 	wmJSON("the end of a Limit, as JSON", "POST", "/api/my-macs/{mac}/remove-limit", nil),
 	wmJSON("the Mac's Availability window on My Macs, as JSON", "POST", "/api/my-macs/{mac}/window", availabilityBody{Mode: "always"}),
 	wmJSON("the Mac's macOS set-up, as JSON", "POST", "/api/my-macs/{mac}/macos", nil),
-	wmJSON("the Mac leaving the lab, as JSON", "POST", "/api/my-macs/{mac}/leave", confirmBody{Confirm: true}),
+	{name: "the Mac leaving the lab, as JSON", ask: func(c *wmCell) string {
+		return c.said(c.json("POST", "/api/my-macs/{mac}/leave", enrollmentBody{DeviceID: c.v.snapshot().ID, Confirm: true}))
+	}},
 	wmJSON("a report of the Mac's, deleted on My Macs, as JSON", "POST", "/api/my-macs/{mac}/reports/r1/delete", confirmBody{Confirm: true}),
 	{name: "My Macs, as JSON", ask: func(c *wmCell) string { return c.jsonLists("/api/my-macs", `"name":"{mac}"`) }},
 	{name: "the Macs, as JSON", ask: func(c *wmCell) string { return c.jsonLists("/api/macs", `"name":"{mac}"`) }},

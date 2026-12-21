@@ -70,13 +70,13 @@ describe("a Volunteer's own Macs", () => {
       "Leave: study-air leaves the lab now, any job on it stops, and the lab is removed from it when it next reaches the lab",
     );
     await press(button("Leave", study));
-    expect(lab.calls).toEqual([["act", "study-air", { act: "leave", body: {} }]]);
+    expect(lab.calls).toEqual([["act", "study-air", { act: "leave", body: { device_id: "enr-study" } }]]);
     expect(text(study)).toContain("labd's sentence for leave of study-air");
     await passesAxe();
     expect(refreshed).not.toHaveBeenCalled();
 
     await press(button("labd's sentence for leave of study-air", study));
-    expect(lab.calls[1]).toEqual(["act", "study-air", { act: "leave", body: { confirm: true } }]);
+    expect(lab.calls[1]).toEqual(["act", "study-air", { act: "leave", body: { device_id: "enr-study", confirm: true } }]);
     expect(refreshed).toHaveBeenCalled();
   });
 

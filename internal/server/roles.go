@@ -85,14 +85,27 @@ func (s *Server) person(accountID int64) (Person, error) {
 // macsLentBy names the enrolled Macs the person lends, in order.
 func (s *Server) macsLentBy(accountID int64) []string {
 	var names []string
+	for _, m := range s.enrollmentsOf(accountID) {
+		names = append(names, m.Name)
+	}
+	return names
+}
+
+type lentEnrollment struct {
+	Name     string `json:"name"`
+	DeviceID string `json:"device_id"`
+}
+
+func (s *Server) enrollmentsOf(accountID int64) []lentEnrollment {
+	macs := []lentEnrollment{}
 	for _, v := range s.allDevs() {
 		v.mu.Lock()
 		if v.d.VolunteerID == accountID && accountID != 0 && !v.forgotten && v.d.State != api.StateLeft {
-			names = append(names, v.d.Name)
+			macs = append(macs, lentEnrollment{v.d.Name, v.d.ID})
 		}
 		v.mu.Unlock()
 	}
-	return names
+	return macs
 }
 
 // knownPerson is a Person with what else the lab keeps of them.

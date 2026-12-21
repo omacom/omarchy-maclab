@@ -30,13 +30,13 @@ func TestACheckInJustBeforeAMacLeftEndsNoMacOSRunOfTheMacThatTookItsName(t *test
 	var edithsMac *dev
 	beforeMacOSNotTaken = func() {
 		beforeMacOSNotTaken = nil
-		if w := grace.post("/my-macs/shelf-mac/leave", "sure", "yes"); w.Code != http.StatusSeeOther {
+		if w := grace.post("/my-macs/shelf-mac/leave", "device_id", old.snapshot().ID, "sure", "yes"); w.Code != http.StatusSeeOther {
 			t.Errorf("Leave: %d %s", w.Code, refusalIn(w.Body.String()))
 		}
 		edithsMac, _ = edith.lent("shelf-mac")
 		m := l.s.macOS()
 		m.mu.Lock()
-		m.st.Runs["shelf-mac"] = &api.MacOSRun{ID: "r-ediths", Mac: "shelf-mac", State: api.MacOSStarted}
+		m.st.Runs[edithsMac.snapshot().ID] = &api.MacOSRun{ID: "r-ediths", Mac: "shelf-mac", State: api.MacOSStarted}
 		m.mu.Unlock()
 	}
 	t.Cleanup(func() { beforeMacOSNotTaken = nil })
@@ -44,7 +44,7 @@ func TestACheckInJustBeforeAMacLeftEndsNoMacOSRunOfTheMacThatTookItsName(t *test
 	if l.s.dev("shelf-mac") != edithsMac {
 		t.Fatal("edith's Mac is not shelf-mac")
 	}
-	if r := l.s.macOS().run("shelf-mac"); r == nil || r.State != api.MacOSStarted {
+	if r := l.s.macOS().run(edithsMac.snapshot().ID); r == nil || r.State != api.MacOSStarted {
 		t.Errorf("the old Mac's check-in ended the macOS run of edith's Mac: %+v", r)
 	}
 }

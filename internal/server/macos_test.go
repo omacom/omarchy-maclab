@@ -87,12 +87,12 @@ func TestAMacOSRunGoesFromQueuedToItsResults(t *testing.T) {
 	}
 
 	reportBuild(t, l, secret, testMacOSVersion, testMacOSBuild)
-	run := l.s.macOS().run(l.name)
+	run := l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	if run == nil || run.State != api.MacOSQueued || run.Set != testSet || run.PerfRun == 0 || len(run.Artifacts) == 0 {
 		t.Fatalf("queued: %+v", run)
 	}
 	sha := run.Artifacts[0].SHA256
-	if again, err := l.s.queueMacOSSide(l.name); err != nil || again != nil {
+	if again, err := l.s.queueMacOSSide(l.name, l.s.dev(l.name).snapshot().ID); err != nil || again != nil {
 		t.Errorf("a second run queued over the first: %+v %v", again, err)
 	}
 	// Queued but not started: the runner waits for the boot.
@@ -132,7 +132,7 @@ func TestAMacOSRunGoesFromQueuedToItsResults(t *testing.T) {
 		t.Fatalf("done: %s", body)
 	}
 	// Its result is kept: nothing more is queued for the set and build.
-	if again, err := l.s.queueMacOSSide(l.name); err != nil || again != nil {
+	if again, err := l.s.queueMacOSSide(l.name, l.s.dev(l.name).snapshot().ID); err != nil || again != nil {
 		t.Errorf("queued again after its result: %+v %v", again, err)
 	}
 	// A Maintainer queues no macOS run by hand, nor does the runner upload
@@ -172,6 +172,35 @@ func TestAMacOSRunPastItsDeadlineNeedsHands(t *testing.T) {
 	}
 }
 
+func TestMacOSNameMatchesAnotherEnrollment(t *testing.T) {
+	dir := t.TempDir()
+	m := openMacOSRuns(dir)
+	const name = "d-123456789abc"
+	const current = "d-abcdef123456"
+	m.st.Owners[name] = current
+	m.st.Runs[current] = &api.MacOSRun{Mac: name, State: api.MacOSQueued}
+	m.st.Aside[current] = macosAside{Set: "current"}
+	m.st.Runs[name] = &api.MacOSRun{Mac: "retired", State: api.MacOSCancelled}
+	m.st.Aside[name] = macosAside{Set: "retired"}
+	if err := m.saveLocked(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened := openMacOSRuns(dir)
+	if r := reopened.run(name); r == nil || r.Mac != name {
+		t.Fatalf("previous labd lost current run: %+v", r)
+	}
+	new(Server).restoreMacOSRuns(reopened)
+	for id, mac := range map[string]string{current: name, name: "retired"} {
+		if r := reopened.run(id); r == nil || r.Mac != mac {
+			t.Errorf("run for %s after restart: %+v", mac, r)
+		}
+		if a, ok := reopened.asideOf(id); !ok || a.Set != m.st.Aside[id].Set {
+			t.Errorf("set aside for %s after restart: %+v", mac, a)
+		}
+	}
+}
+
 // Queued runs and enrolled runners outlive a restart of labd. A secret kept
 // before secrets belonged to an enrollment is dropped: that runner enrolls
 // again.
@@ -184,10 +213,17 @@ func TestMacOSRunsAreKeptInTheDataDir(t *testing.T) {
 	if _, err := m.sayAttendance("mos_x", true, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.queueRun(&api.MacOSRun{Mac: "m2-max", Tier: api.TierExtended, Set: testSet, PerfRun: 3}, time.Now()); err != nil {
+	if _, err := m.queueRun("enr-1", &api.MacOSRun{Mac: "m2-max", Tier: api.TierExtended, Set: testSet, PerfRun: 3}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
+	if err := m.putAside("enr-1", testSet, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// The previous labd opens the file and looks up both by name.
 	m2 := openMacOSRuns(dir)
+	if a, ok := m2.asideOf("m2-max"); !ok || a.Set != testSet {
+		t.Error("rollback lost the set aside")
+	}
 	if e, ok := m2.runnerOf("mos_x"); !ok || e.Mac != "m2-max" || e.Enrollment != "enr-1" || !e.Unattended {
 		t.Errorf("runner lost: %+v %v", e, ok)
 	}
@@ -216,42 +252,44 @@ func TestMacOSRunsAreKeptInTheDataDir(t *testing.T) {
 func TestAMacOSRunnerSecretIsRevokedWhenItsVolunteerLeaves(t *testing.T) {
 	n, _ := leavingLab(t, labConfig{})
 	macOSResultSet(t, n.lab)
+	enrollment := n.s.dev(n.name).snapshot().ID
 	secret := enrollRunner(t, n.lab)
 	_, body := n.as(harnessToken, "POST", "/api/macos/enroll-tokens", map[string]string{"mac": n.name})
 	unused := decodeInto[api.MacOSEnrollToken](t, body).Token
 	reportBuild(t, n.lab, secret, testMacOSVersion, testMacOSBuild)
-	if r := n.s.macOS().run(n.name); r == nil || r.State != api.MacOSQueued {
+	if r := n.s.macOS().run(n.s.dev(n.name).snapshot().ID); r == nil || r.State != api.MacOSQueued {
 		t.Fatalf("queued: %+v", r)
 	}
 
 	n.mustVolunteer("leave", "--yes")
 	n.leavingRequireGone(n.name)
-	macOSRunnerRevoked(t, n.lab, secret, unused)
+	macOSRunnerRevoked(t, n.lab, secret, unused, enrollment)
 }
 
 // The same when a Maintainer ends the enrollment and the Mac is Retired.
 func TestAMacOSRunnerSecretIsRevokedWhenItsMacIsRetired(t *testing.T) {
 	n, grace := leavingLab(t, labConfig{})
 	macOSResultSet(t, n.lab)
+	enrollment := n.s.dev(n.name).snapshot().ID
 	secret := enrollRunner(t, n.lab)
 	_, body := n.as(harnessToken, "POST", "/api/macos/enroll-tokens", map[string]string{"mac": n.name})
 	unused := decodeInto[api.MacOSEnrollToken](t, body).Token
 	reportBuild(t, n.lab, secret, testMacOSVersion, testMacOSBuild)
-	if r := n.s.macOS().run(n.name); r == nil || r.State != api.MacOSQueued {
+	if r := n.s.macOS().run(n.s.dev(n.name).snapshot().ID); r == nil || r.State != api.MacOSQueued {
 		t.Fatalf("queued: %+v", r)
 	}
 
 	n.leavingMustEnd(grace, n.name)
 	n.leavingRequireGone(n.name)
-	macOSRunnerRevoked(t, n.lab, secret, unused)
+	macOSRunnerRevoked(t, n.lab, secret, unused, enrollment)
 }
 
-func macOSRunnerRevoked(t *testing.T, l *lab, secret, unused string) {
+func macOSRunnerRevoked(t *testing.T, l *lab, secret, unused, enrollment string) {
 	t.Helper()
 	if _, ok := l.s.macOS().runnerOf(secret); ok {
 		t.Error("labd still keeps the runner's secret")
 	}
-	if r := l.s.macOS().run(l.name); r != nil {
+	if r := l.s.macOS().run(enrollment); r != nil {
 		t.Errorf("an unfinished run outlived the enrollment: %+v", r)
 	}
 	if resp, _ := l.as(secret, "GET", "/api/macos/runner/poll", nil); resp.StatusCode != 401 {
