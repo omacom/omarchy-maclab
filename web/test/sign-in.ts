@@ -13,7 +13,7 @@ import { createServer as createHttpServer, request as httpRequest } from "node:h
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
+import { type Browser, type BrowserContext, chromium, request, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { callLabd } from "../lib/labd/client";
 import { forgetKey, mintPass } from "../lib/labd/pass";
@@ -74,13 +74,17 @@ async function labdGate(labdSocket: string, at: string) {
   let waiting: (() => void)[] = [];
   // The polls labd has been asked and has not yet answered.
   let asking = 0;
+  let calls = 0;
+  let signOuts = 0;
   const server = createHttpServer(async (req, res) => {
     // The poll's ask, not a sign-in's acknowledging of a cut it brought.
     const poll = req.method === "GET" && (req.url ?? "").startsWith("/api/web/cuts");
+    if (!poll) calls++;
     if (poll && !open) await new Promise<void>((go) => waiting.push(go));
     if (poll) asking++;
     const on = httpRequest({ socketPath: labdSocket, method: req.method, path: req.url, headers: req.headers }, (answer) => {
       if (poll) asking--;
+      if (req.method === "POST" && req.url === "/api/web/sessions/ended" && answer.statusCode === 200) signOuts++;
       res.writeHead(answer.statusCode ?? 502, answer.headers);
       answer.pipe(res);
     });
@@ -93,6 +97,8 @@ async function labdGate(labdSocket: string, at: string) {
   server.listen(at);
   await new Promise((up) => server.once("listening", up));
   return {
+    calls: () => calls,
+    signOuts: () => signOuts,
     // Holds every poll from now on, once labd has answered any it was asked.
     hold: async () => {
       open = false;
@@ -131,8 +137,10 @@ async function chrome(): Promise<Browser | undefined> {
   }
 }
 
-export function signingIn(base: string, serve: (port: number, env: Record<string, string>) => Served) {
-  describe(`signing in with GitHub, in a browser, at ${base || "the root"}`, { timeout: 3 * minute }, () => {
+export function signingIn(base: string, serve: (port: number, env: Record<string, string>) => Served, mode: "browser" | "hardening" = "browser") {
+  const hardening = mode === "hardening";
+  const title = hardening ? "Hardening 10" : `signing in with GitHub, in a browser, at ${base || "the root"}`;
+  describe(title, { timeout: 3 * minute }, () => {
     let dir: string;
     let labd: Labd;
     let github: { url: string; stop: () => void };
@@ -149,9 +157,11 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
     let adminViewer: Viewer;
 
     beforeAll(async () => {
-      browser = await chrome();
-      if (!browser && !process.env.CI) return;
-      if (!browser) throw new Error("no Chrome to drive: CI runs these in one");
+      if (!hardening) {
+        browser = await chrome();
+        if (!browser && !process.env.CI) return;
+        if (!browser) throw new Error("no Chrome to drive: CI runs these in one");
+      }
       dir = mkdtempSync("/tmp/lab-sign-in-");
       labd = await startLabd();
       github = await startGitHub(dir);
@@ -161,7 +171,7 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
       store = join(dir, "data", "auth.db");
       gate = await labdGate(labd.socket, join(dir, "labd-gate.sock"));
       const port = await freePort();
-      lab = `http://lab.localhost:${port}`;
+      lab = hardening ? `http://127.0.0.1:${port}` : `http://lab.localhost:${port}`;
       docs = `http://${docsHost}:${port}`;
       web = serve(port, {
         LAB_WEB_URL: lab,
@@ -173,6 +183,7 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
         LAB_WEB_PASS_KEY: labd.keyFile,
       });
       await web.listening;
+      if (hardening) return;
       // This process asks labd as the web does: as its Admin.
       process.env.LAB_WEB_LABD_SOCKET = labd.socket;
       process.env.LAB_WEB_PASS_KEY = labd.keyFile;
@@ -201,6 +212,45 @@ export function signingIn(base: string, serve: (port: number, env: Record<string
     });
 
     const at = (path: string) => `${lab}${base}${path}`;
+
+    if (hardening) {
+      test("the web refuses a cross-site post before labd and keeps the return address at the lab", async (t) => {
+        const person = await request.newContext({ baseURL: lab, maxRedirects: 0 });
+        t.onTestFinished(() => person.dispose());
+        const elsewhere = "https://elsewhere.example";
+        const start = (back: string) =>
+          person.post("/auth/sign-in/social", { headers: { Origin: lab }, form: { return: back } });
+        for (const back of [elsewhere, "//elsewhere.example", "/x/..//elsewhere.example"]) {
+          expect((await start(back)).status()).toBe(400);
+        }
+
+        // Follow only the stand-in and the lab, checking each address before going on.
+        const first = await start("/status");
+        expect(first.status()).toBe(303);
+        const approve = new URL(first.headers().location);
+        expect(approve.origin).toBe(github.url);
+        approve.searchParams.set("as", String(grace.account));
+        const callback = new URL((await person.get(approve.href)).headers().location);
+        expect(callback.origin).toBe(lab);
+        const back = await person.get(callback.href);
+        expect(back.headers().location).toBe(at("/status"));
+        const hasSession = async () => (await person.storageState()).cookies.some((c) => c.name === "lab.session_token");
+        expect(await hasSession()).toBe(true);
+
+        // Both posts use the same cookie jar. Only the origin changes.
+        const post = (origin: string) => person.post("/auth/sign-out", { headers: { Origin: origin } });
+        const before = gate.calls();
+        const refused = await post(elsewhere);
+        expect(refused.status()).toBe(403);
+        expect(await refused.text()).toMatch(/only from a page of the Lab address/);
+        expect(gate.calls()).toBe(before);
+        const ended = gate.signOuts();
+        expect((await post(lab)).status()).toBe(303);
+        expect(gate.signOuts()).toBe(ended + 1);
+        expect(await hasSession()).toBe(false);
+      });
+      return;
+    }
 
     // A browser of its own, at an address of its own, as the tunnel names it.
     async function newBrowser(): Promise<Page> {

@@ -85,11 +85,8 @@ export async function signIn<S>(
   return { ok: true, session: await make() };
 }
 
-// A person signs out of one of their sessions: labd is told first, so that
-// no pass naming it is taken from then on, and then it is deleted, whatever
-// labd said: the browser is signed out and the web makes no more passes for
-// it. The answer is the caller's to read: when it is not ok, what labd still
-// holds open for the session was not ended.
+// Tell labd first, then delete the session from the web's store whatever
+// labd answered. Return labd's answer to the caller.
 export async function signOut(session: string): Promise<Called<unknown>> {
   const called = await callLabd(webItself, "POST /api/web/sessions/ended", { body: { session } });
   await sessionStore().deleteSession(session);
