@@ -137,7 +137,7 @@ func (s *Server) termsWaiting(p Person) string {
 // Macs at once: each one's row keeps the sha256 of the text and the time, as
 // at Join, its record says so, and each takes from the lab again. It names
 // the Macs.
-func (s *Server) acceptTerms(p Person) ([]string, error) {
+func (s *Server) acceptTerms(p Person, shown string) ([]string, error) {
 	if p.AccountID == 0 {
 		return nil, refuse(http.StatusForbidden, "Sign in to accept the lab's terms.")
 	}
@@ -145,6 +145,9 @@ func (s *Server) acceptTerms(p Person) ([]string, error) {
 		return nil, refuse(http.StatusForbidden, "%s", blockedSentence)
 	}
 	t := s.termsText()
+	if shown != "" && shown != t.SHA256 {
+		return nil, refuse(http.StatusConflict, "The lab's terms changed again, so read the new terms before accepting.")
+	}
 	var macs []string
 	for _, v := range s.allDevs() {
 		v.mu.Lock()

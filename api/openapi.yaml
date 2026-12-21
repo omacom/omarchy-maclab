@@ -2630,9 +2630,15 @@ paths:
   /api/my-macs/accept-terms:
     post:
       tags: [lending]
-      summary: "Accept the lab's changed terms for all of one's Macs that wait for them: each one's row keeps the sha256 of the text and the time, its record says so, and each takes from the lab again. Refused (409) when none waits."
+      summary: "Accept the lab's changed terms for all of one's Macs that wait for them: each one's row keeps the sha256 of the text and the time, its record says so, and each takes from the lab again. Send the sha256 shown as accept_terms. Refused (409) when the terms changed again or none waits."
       x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
       x-lab-credential: "Web pass"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AcceptTermsBody"
       responses:
         "200":
           description: "The answer."
@@ -3193,6 +3199,12 @@ components:
           schema:
             type: string
   schemas:
+    AcceptTermsBody:
+      type: object
+      properties:
+        accept_terms:
+          type: string
+      additionalProperties: false
     AgentOutcome:
       type: object
       properties:

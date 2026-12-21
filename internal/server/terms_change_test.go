@@ -191,7 +191,7 @@ func TestTheMacsOwnEnrollmentSaysChangedTermsAreWaiting(t *testing.T) {
 	if json.Unmarshal(w.Body.Bytes(), &ae); w.Code != 200 || ae.TermsWaiting != "2026-12-01" || !strings.HasSuffix(ae.MyMacs, "/my-macs/vol-air") {
 		t.Fatalf("the Mac's own enrollment: %d %s", w.Code, w.Body)
 	}
-	if _, err := l.s.acceptTerms(Person{AccountID: linusID, Handle: "linus"}); err != nil {
+	if _, err := l.s.acceptTerms(Person{AccountID: linusID, Handle: "linus"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	w, ae = l.asMac("GET", "/api/agent/enrollment", "dev_vol-air", ""), api.AgentEnrollment{}

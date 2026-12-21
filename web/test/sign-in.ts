@@ -8,12 +8,12 @@
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import axe from "axe-core";
+import { readFileSync, chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import axe from "axe-core";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { callLabd } from "../lib/labd/client";
@@ -106,6 +106,8 @@ async function labdGate(labdSocket: string, at: string) {
   let asking = 0;
   let streams = 0;
   let attempts = 0;
+  let identities = 0;
+  let refuseMe = false;
   let statuses = 0;
   let dark = false;
   const connected = new Set<() => void>();
@@ -115,6 +117,10 @@ async function labdGate(labdSocket: string, at: string) {
   let statusWait: Promise<void> | undefined;
   let relays = 0;
   const server = createHttpServer(async (req, res) => {
+    if (req.url === "/api/me") {
+      identities++;
+      if (refuseMe) return res.destroy();
+    }
     if (req.url === "/api/stream") attempts++;
     if (req.url === "/api/status") {
       statuses++;
@@ -160,6 +166,8 @@ async function labdGate(labdSocket: string, at: string) {
   return {
     streams: () => streams,
     attempts: () => attempts,
+    identities: () => identities,
+    disconnectMe: (down: boolean) => { refuseMe = down; },
     statuses: () => statuses,
     delayStatus: (wait?: Promise<void>) => { statusWait = wait; },
     holdOpening: (hold: boolean) => { holdOpening = hold; },
@@ -299,7 +307,7 @@ export function signingIn(
     // atGitHub runs while the browser is at GitHub, before it comes back.
     async function signIn(page: Page, who: { handle: string }, back = "/status?from=header", atGitHub = () => {}) {
       await page.goto(at(back));
-      await page.locator("header").getByRole("link", { name: "Sign in", exact: true }).click();
+      if (!base) await page.locator("header").getByRole("link", { name: "Sign in", exact: true }).click();
       await page.getByRole("button", { name: "Sign in with GitHub" }).click();
       const approve = page.getByRole("link", { name: `Sign in as @${who.handle}` });
       await approve.waitFor();
@@ -309,6 +317,8 @@ export function signingIn(
     }
 
     const header = (page: Page) => page.locator("header").innerText();
+    const accountButton = (page: Page, name = /^Account for @/) =>
+      page.locator("header").getByRole("button", { name });
 
     const rows = (table: string) => {
       const db = new DatabaseSync(store, { readOnly: true });
@@ -358,7 +368,7 @@ export function signingIn(
           const page = await newBrowser();
           if (person) {
             await signIn(page, person);
-            expect(await header(page)).toContain(role);
+            expect(await accountButton(page).getAttribute("aria-label")).toContain(role);
           }
           await checkPerformance(page, at, role);
           await page.context().close();
@@ -372,7 +382,7 @@ export function signingIn(
       async function cookieFor(handle: string) {
         const webURL = await web.listening;
         const address = addressOfBrowser();
-        const start = await fetch(webURL + "/auth/sign-in/social", {
+        const start = await fetch(webURL + base + "/auth/sign-in/social", {
           method: "POST", redirect: "manual", headers: { origin: lab, ...address },
           body: new URLSearchParams({ return: "/status" }),
         });
@@ -390,6 +400,113 @@ export function signingIn(
         expect(cookies(signedIn).includes("session_token=")).toBe(true);
         return cookies(signedIn);
       }
+
+      if (base) {
+        test("every built route checks the preview before pages, prefetches and actions", async () => {
+          const routes = Object.values(JSON.parse(readFileSync(join(repo, "web/.next/app-path-routes-manifest.json"), "utf8"))) as string[];
+          expect(routes).toEqual(expect.arrayContaining(["/", "/live", "/status", "/docs/search"]));
+          const url = await web.listening + base;
+          const address = addressOfBrowser();
+          const check = async (cookie = "") => {
+            for (const route of [...routes, "/relay/api/devices", "/docs", "/auth/viewer"]) {
+              const path = route.replace(/\[+[^/]+?\]+/g, "x");
+              const requests: Record<string, string>[] = [{}, { RSC: "1", "Next-Router-Prefetch": "1" }, { "Next-Action": "0123abcd", Origin: lab }];
+              for (const headers of requests) {
+                const action = "Next-Action" in headers;
+                const target = url + (path === "/" ? "" : path);
+                const ask = (at: string) => fetch(at, {
+                  method: action ? "POST" : "GET",
+                  headers: { ...address, cookie, ...headers },
+                  redirect: "manual",
+                });
+                let answer = await ask(target);
+                // A prefetch can be redirected to its cache key before the proxy.
+                const to = new URL(answer.headers.get("location") ?? "", target);
+                if (headers.RSC && answer.status === 307 && to.searchParams.has("_rsc")) {
+                  expect(to.origin + to.pathname).toBe(target);
+                  await answer.body?.cancel();
+                  answer = await ask(to.href);
+                }
+                if (path === "/" && !cookie && !action && answer.status === 200) {
+                  expect(await answer.text()).toContain(headers.RSC ? '"s":"sign-in"' : "Sign in with GitHub");
+                } else if (path === "/sign-in" && !action) {
+                  expect([200, 307]).toContain(answer.status);
+                } else if (answer.status === 307) {
+                  expect(new URL(answer.headers.get("location")!, lab).pathname, path).toBe("/next/sign-in");
+                } else {
+                  expect(answer.status, path).toBe(403);
+                }
+                if (!answer.bodyUsed) await answer.body?.cancel();
+              }
+            }
+          };
+          await check();
+          const cookie = await cookieFor(grace.handle);
+          await check(cookie);
+          const forged = Buffer.from(JSON.stringify({
+            preview: true, role: "Admin", handle: admin.handle, sections: [],
+          })).toString("base64url");
+          const signIn = await fetch(url + "/sign-in", { headers: { cookie, "X-Lab-Shell": forged }, redirect: "manual" });
+          expect(await signIn.text()).not.toContain("Account for @" + admin.handle);
+          const headers = { cookie, "X-Lab-Shell": forged };
+          for (const [method, path] of [
+            ["HEAD", "/status"], ["OPTIONS", "/status"], ["GET", "/status"],
+            ["GET", "//status"], ["GET", "/status/"], ["GET", "/STATUS"], ["GET", "/%73tatus"],
+          ]) {
+            let answer = await fetch(url + path, { method, headers, redirect: "manual" });
+            if (answer.status === 308) {
+              const to = new URL(answer.headers.get("location")!, url);
+              expect(to.pathname).toBe(base + "/status");
+              await answer.body?.cancel();
+              answer = await fetch(url + "/status", { method, headers, redirect: "manual" });
+            }
+            expect(answer.status, method + " " + path).toBe(403);
+            expect(answer.headers.get("cache-control")).toBe("private, no-store");
+            await answer.body?.cancel();
+          }
+          const role = await callLabd(adminViewer, "POST /api/people/{id}/m-team", { params: { id: String(grace.account) } });
+          expect(role.ok).toBe(true);
+          const asTeam = (path: string) => fetch(url + path, { headers, redirect: "manual" });
+          gate.disconnectMe(true);
+          try {
+            const down = await asTeam("/status");
+            expect(down.status).toBe(403);
+            expect(await down.text()).toBe("The lab could not confirm access.\n");
+          } finally {
+            gate.disconnectMe(false);
+          }
+          const before = gate.identities();
+          const status = await asTeam("/status");
+          expect(status.status).toBe(200);
+          const html = await status.text();
+          expect(html).toContain("M team member");
+          expect(html).not.toContain("Account for @" + admin.handle);
+          expect([...status.headers.keys()].some((key) => key.includes("x-lab-shell"))).toBe(false);
+          expect(gate.identities() - before).toBe(1);
+          expect((await asTeam("/people")).status).toBe(404);
+          expect((await asTeam("/relay/api/devices")).status).toBe(200);
+          expect((await asTeam("/relay/api/people")).status).toBe(404);
+          expect((await asTeam("/docs/%73earch")).status).toBe(404);
+          const removed = await callLabd(adminViewer, "POST /api/people/{id}/m-team/remove", {
+            params: { id: String(grace.account) }, body: { confirm: true },
+          });
+          expect(removed.ok).toBe(true);
+          expect((await asTeam("/status")).status).toBe(403);
+        });
+        return;
+      }
+
+      test("the root sends a signed-out person back to the requested section after sign-in", async () => {
+        const url = await web.listening;
+        const page = await fetch(url + "/fleet?mac=m1", { redirect: "manual" });
+        expect(page.status).toBe(307);
+        expect(new URL(page.headers.get("location")!, lab).searchParams.get("return")).toBe("/fleet?mac=m1");
+        const cookie = await cookieFor(hedy.handle);
+        const hidden = await fetch(url + "/fleet", { headers: { cookie }, redirect: "manual" });
+        expect(hidden.status).toBe(404);
+        const home = await fetch(url, { headers: { cookie } });
+        expect(await home.text()).toContain("Ask a Maintainer");
+      });
 
       async function follow(cookie: string) {
         const response = await fetch(await web.listening + "/live", {
@@ -575,6 +692,78 @@ export function signingIn(
       await expect.poll(gate.streams).toBe(0);
     });
 
+    test("the shell works from the keyboard, including on a phone", async (t) => {
+      if (!browser) t.skip();
+      const page = await newBrowser();
+      try {
+        await page.setViewportSize({ width: 1600, height: 900 });
+        await signIn(page, admin);
+        const bar = page.locator("header");
+        await bar.getByRole("status", { name: "Live", exact: true }).waitFor({ state: "attached" });
+        await page.evaluate(axe.source);
+        const check = async () => {
+          const failures = await page.evaluate(async () =>
+            (await (window as unknown as { axe: typeof axe }).axe.run("header")).violations.map((v) => v.id));
+          expect(failures).toEqual([]);
+        };
+        await check();
+        const profile = accountButton(page);
+        await profile.focus();
+        await page.keyboard.press("Enter");
+        await bar.getByText("Sign out").waitFor();
+        await check();
+        await page.keyboard.press("Escape");
+        expect(await profile.evaluate((el) => el === document.activeElement)).toBe(true);
+        await page.keyboard.press("Meta+k");
+        await page.getByRole("searchbox").fill("People");
+        await page.getByRole("dialog").getByRole("link", { name: "People", exact: true }).waitFor();
+        await check();
+        await page.keyboard.press("Escape");
+        expect(await profile.evaluate((el) => el === document.activeElement)).toBe(true);
+        await page.setViewportSize({ width: 360, height: 760 });
+        await bar.getByRole("button", { name: "Sections" }).press("Enter");
+        await page.getByRole("dialog").getByText("Fleet").waitFor();
+        await check();
+        expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      } finally {
+        await page.close();
+      }
+    });
+
+    if (base) {
+      test("a first sign-in returns to the refusal until the person joins the M team", async (t) => {
+        if (!browser) t.skip();
+        const page = await newBrowser();
+        await signIn(page, grace);
+        expect(new URL(page.url()).search).toBe("?from=header");
+        expect(await page.locator("body").innerText()).toContain("M team");
+        const [session] = sessionsOf(grace.account);
+        expect(await labdTakes(grace.account, session)).toBe(true);
+        expect((await page.context().cookies()).filter(c => c.name.includes("session_token"))).toMatchObject([
+          { name: "lab-next.session_token", domain: "lab.localhost", path: "/", httpOnly: true, sameSite: "Lax" },
+        ]);
+        const role = await callLabd(adminViewer, "POST /api/people/{id}/m-team", { params: { id: String(grace.account) } });
+        expect(role.ok).toBe(true);
+        await page.setViewportSize({ width: 1600, height: 900 });
+        await page.reload();
+        expect(await accountButton(page, /^Account for @grace · M team member · /).count()).toBe(1);
+        expect(await header(page)).toContain("Fleet");
+        expect((await page.request.get(at("/people"))).status()).toBe(404);
+        expect((await page.request.get(at("/relay/api/devices"))).status()).toBe(200);
+        expect((await page.request.get(at("/relay/api/people"))).status()).toBe(404);
+        const docsMiss = await page.goto(at("/docs/%73earch"));
+        expect(docsMiss?.status()).toBe(404);
+        expect(await page.locator("main a").first().getAttribute("href")).toBe("/next/docs");
+        await page.goto(at("/status"));
+        await accountButton(page).click();
+        await page.getByRole("button", { name: "Sign out" }).click();
+        await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
+        expect(sessionsOf(grace.account)).toEqual([]);
+        expect(await labdTakes(grace.account, session)).toBe(false);
+      });
+      return;
+    }
+
     test("a signed-out Status sees the lab go Dark within a minute without a stream", async (t) => {
       if (!browser) t.skip();
       const page = await newBrowser();
@@ -613,10 +802,18 @@ export function signingIn(
       await expect.poll(() => link.getAttribute("href")).toBe(`${base}/sign-in?return=${encodeURIComponent("/")}`);
       expect(await page.evaluate(() => (window as { sameDocument?: boolean }).sameDocument)).toBe(true);
 
+      await page.clock.install();
       await signIn(page, grace);
+      expect(await header(page)).toContain("Ask a Maintainer");
+      expect(await header(page)).not.toContain("Fleet");
+      expect((await page.request.get(at("/fleet"))).status()).toBe(404);
+      await page.waitForLoadState("networkidle");
+      const before = gate.statuses();
+      await page.clock.fastForward(60_000);
+      await expect.poll(gate.statuses).toBe(before + 1);
       const back = new URL(page.url());
       expect(`${back.pathname}${back.search}`).toBe(`${base}/status?from=header`);
-      expect(await header(page)).toMatch(/@grace · Signed in, no role/);
+      expect(await accountButton(page, /^Account for @grace · Signed in, no role · /).count()).toBe(1);
 
       await page.locator("main[data-live=refresh-only]").waitFor();
       expect(gate.attempts()).toBe(attempts);
@@ -629,21 +826,21 @@ export function signingIn(
 
       const [session] = sessionsOf(grace.account);
       expect(await labdTakes(grace.account, session)).toBe(true);
+      await accountButton(page).click();
       await page.getByRole("button", { name: "Sign out" }).click();
       await page.waitForLoadState("load");
       expect(await header(page)).toMatch(/Sign in/);
+      expect(await accountButton(page).count()).toBe(0);
       expect(sessionsOf(grace.account)).toEqual([]);
       // labd was told first: no pass that names the session is taken.
       expect(await labdTakes(grace.account, session)).toBe(false);
     });
 
-    if (base === "/next") return;
-
     test("the store holds no e-mail address, GitHub token, browser name or address; a GitHub account whose address is private signs in", async (t) => {
       if (!browser) t.skip();
       const page = await newBrowser();
       await signIn(page, hedy);
-      expect(await header(page)).toMatch(/@hedy · Signed in, no role/);
+      expect(await accountButton(page, /^Account for @hedy · Signed in, no role · /).count()).toBe(1);
       const mine = await newBrowser();
       await signIn(mine, grace);
 
@@ -672,6 +869,7 @@ export function signingIn(
         await page.goto(at("/status"));
         expect(await header(page)).toMatch(/Sign in/);
         expect(await header(page)).not.toMatch(/@grace/);
+        expect(await accountButton(page).count()).toBe(0);
       }
     });
 
@@ -711,11 +909,12 @@ export function signingIn(
       if (!browser) t.skip();
       const page = await newBrowser();
       await signIn(page, bob);
-      expect(await header(page)).toMatch(/@bob/);
+      expect(await accountButton(page, /^Account for @bob · /).count()).toBe(1);
       await asAdmin("block", bob.account);
       // The next request signs the browser out.
       await page.goto(at("/status"));
       expect(await header(page)).not.toMatch(/@bob/);
+      expect(await accountButton(page).count()).toBe(0);
       expect(await header(page)).not.toMatch(/Sign out/);
       expect(await header(page)).toMatch(/Sign in/);
 
@@ -749,18 +948,20 @@ export function signingIn(
       // At the next request: the browser is signed out.
       await one.goto(at("/status"));
       expect(await header(one)).not.toMatch(/@grace/);
+      expect(await accountButton(one).count()).toBe(0);
       // Within a minute the poll has deleted the session of the browser that
       // made no request. That poll has just run: the next is 30 s away.
       await vi.waitFor(() => expect(sessionsOf(grace.account)).toEqual([]), { timeout: minute, interval: 250 });
       expect(Date.now() - ended).toBeLessThan(minute);
       // The other browser, moving to another page without loading one anew,
       // sees the header signed out.
-      expect(await header(two)).toMatch(/@grace/);
+      expect(await accountButton(two, /^Account for @grace · /).count()).toBe(1);
       await two.evaluate(() => Object.assign(window, { sameDocument: true }));
       await two.locator("header").getByRole("link", { name: "Omarchy Mac Lab" }).click();
       await two.waitForURL((url) => url.pathname === (base || "/"));
       await expect.poll(() => header(two)).toMatch(/Sign in/);
       expect(await header(two)).not.toMatch(/@grace|Sign out/);
+      expect(await accountButton(two).count()).toBe(0);
       expect(await two.evaluate(() => (window as { sameDocument?: boolean }).sameDocument)).toBe(true);
 
       // Forgotten, and signing in again with the web's polls held: the
@@ -775,7 +976,7 @@ export function signingIn(
       } finally {
         gate.release();
       }
-      expect(await header(back)).toMatch(/@hedy · Signed in, no role/);
+      expect(await accountButton(back, /^Account for @hedy · Signed in, no role · /).count()).toBe(1);
       const newHedy = userOf(hedy.account);
       expect(newHedy?.id).not.toBe(oldHedy?.id);
       expect(rows("user").filter((u) => u.id === oldHedy?.id)).toEqual([]);
@@ -793,13 +994,13 @@ export function signingIn(
       expect(userOf(hedy.account)?.id).toBe(newHedy?.id);
       expect(sessionsOf(hedy.account)).toHaveLength(1);
       await back.goto(at("/status"));
-      expect(await header(back)).toMatch(/@hedy/);
+      expect(await accountButton(back, /^Account for @hedy · /).count()).toBe(1);
 
       // Signing in again makes a new person, and the poll after the sign-in
       // (the one that ends hedy's access) leaves the new account and session.
       const after = await newBrowser();
       await signIn(after, grace);
-      expect(await header(after)).toMatch(/@grace · Signed in, no role/);
+      expect(await accountButton(after, /^Account for @grace · Signed in, no role · /).count()).toBe(1);
       const newGrace = userOf(grace.account);
       expect(newGrace?.id).not.toBe(oldGrace?.id);
       await asAdmin("end-all-access", hedy.account);
@@ -807,7 +1008,7 @@ export function signingIn(
       expect(userOf(grace.account)?.id).toBe(newGrace?.id);
       expect(sessionsOf(grace.account)).toHaveLength(1);
       await after.goto(at("/status"));
-      expect(await header(after)).toMatch(/@grace/);
+      expect(await accountButton(after, /^Account for @grace · /).count()).toBe(1);
     });
 
     test("People and personal pages follow labd through role changes and session ends", async (t) => {
@@ -873,7 +1074,7 @@ export function signingIn(
       await vi.waitFor(() => expect(rows("user")).toEqual([]), { timeout: 10_000 });
       const page = await newBrowser();
       await signIn(page, hedy);
-      expect(await header(page)).toMatch(/@hedy/);
+      expect(await accountButton(page, /^Account for @hedy · /).count()).toBe(1);
     });
   });
 }

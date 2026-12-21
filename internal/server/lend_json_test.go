@@ -173,6 +173,11 @@ func TestTheCapOfFiveHoldsForLendingAsJSON(t *testing.T) {
 // sha256 of the text and the time, the Mac's Volunteer being the person,
 // and the same line of the Mac's record.
 func TestAcceptingChangedTermsAsJSONLiftsTheHoldAsTheFormDoes(t *testing.T) {
+	t.Run("the text shown", func(t *testing.T) { checkTermsAcceptance(t, true) })
+	t.Run("an older caller", func(t *testing.T) { checkTermsAcceptance(t, false) })
+}
+
+func checkTermsAcceptance(t *testing.T, sendsHash bool) {
 	key := newKey(t)
 	keyFile := filepath.Join(shortDir(t), "web-pass.pub")
 	writeKeys(t, keyFile, key)
@@ -197,15 +202,30 @@ func TestAcceptingChangedTermsAsJSONLiftsTheHoldAsTheFormDoes(t *testing.T) {
 	}
 	account := decoded[mePage](t, "Linus's account", asLinus("GET", "/api/me/account"))
 	if account.Terms == nil || account.Terms.Date != newTerms.Date || account.Terms.SHA256 != newTerms.SHA256 {
-		t.Errorf("the account's changed terms: %+v", account.Terms)
+		t.Fatalf("the account's changed terms: %+v", account.Terms)
 	}
 	line := termsWaitingLine("vol-air") + "\n"
 	if code, _, body := grace.lease("vol-air", "grace@desk", time.Hour); code != http.StatusConflict || body != line {
 		t.Fatalf("a Lease on a Mac waiting for the terms: %d %q", code, body)
 	}
 
+	accept := func(sum string) passAnswer {
+		w := l.withPass(key, linusID, "POST", "/api/my-macs/accept-terms", `{"accept_terms":"`+sum+`"}`)
+		return passAnswer{status: w.Code, header: w.Header(), body: w.Body.String()}
+	}
+	wantSaid(t, "Accept an earlier text", accept(termsSum()), "409 The lab's terms changed again, so read the new terms before accepting.")
+	wantSaid(t, "Accept an empty sha256", accept(""), "400 The body is not what this takes: accept_terms must name the sha256 shown")
+	for _, name := range []string{"vol-air", "vol-pro"} {
+		if storedDevice(t, l.s, name).TermsSHA256 != termsSum() || !l.s.view(l.s.dev(name)).TermsWaiting {
+			t.Fatalf("%s no longer waits after a stale acceptance", name)
+		}
+	}
 	before := l.s.now()
-	wantSaid(t, "Accept as JSON", asLinus("POST", "/api/my-macs/accept-terms"), `200 {"done":true}`)
+	if sendsHash {
+		wantSaid(t, "Accept the text shown", accept(account.Terms.SHA256), `200 {"done":true}`)
+	} else {
+		wantSaid(t, "Accept as JSON", asLinus("POST", "/api/my-macs/accept-terms"), `200 {"done":true}`)
+	}
 	if w := edith.post("/my-macs/accept-terms"); w.Code != http.StatusSeeOther {
 		t.Fatalf("Accept on My Macs: %d %s", w.Code, w.Body)
 	}

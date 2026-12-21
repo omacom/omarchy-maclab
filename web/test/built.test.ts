@@ -322,37 +322,33 @@ describe("a build made to be served under /next", { timeout: minute }, () => {
 
   test("gives nobody the error document Next builds ahead", async () => {
     const built = await get(socket, "/next/_global-error");
-    expect(built.status).toBe(404);
-    expectEveryScriptToCarryTheNonce(built);
+    expect(built.status).toBe(307);
+    expect(built.headers.location).toContain("/next/sign-in");
   });
 
-  test("has its read relay there too", async () => {
-    // No labd here: a route the relay passes on is asked of it, and one it
-    // does not pass on never is.
-    const relayed = await get(socket, "/next/relay/api/devices");
-    expect(relayed.status).toBe(503);
-    expect(relayed.text).toMatch(/labd is not answering/);
-    expect((await get(socket, "/next/relay/api/people")).status).toBe(404);
+  test("refuses both allowed and hidden reads before reaching the relay", async () => {
+    for (const path of ["/next/relay/api/devices", "/next/relay/api/people", "/next/live"]) {
+      expect((await get(socket, path)).status).toBe(403);
+    }
   });
 
+  signingIn("/next", (port, env) => run(["server.mjs", "--port", String(port)], env), "wire");
   signingIn("/next", (port, env) => run(["server.mjs", "--port", String(port)], env));
 
-  test("is the process that signs people in, and serves its pages though the sign-in cannot start here", async () => {
-    // No secrets on this machine: the sign-in cannot start, and every page
-    // is served all the same.
+  test("shows only sign-in even when sign-in cannot start here", async () => {
+    // The health check at the base path gets the sign-in page.
     const signIn = await get(socket, "/next/sign-in?return=%2Fstatus");
     expect(signIn.status).toBe(200);
     expect(signIn.text).toMatch(/action="\/next\/auth\/sign-in\/social"/);
     expect(signIn.text).toMatch(/name="return" value="\/status"/);
     expect(policyOf(signIn)).toMatch(/form-action 'self' https:\/\/github\.com;/);
-    expect((await get(socket, "/next")).text).toMatch(/>Sign in</);
+    expect((await get(socket, "/next")).text).toContain("Sign in with GitHub");
   });
 
-  test("keeps the base path when the docs page decides it is missing", async () => {
+  test("the Docs preview also asks for sign-in", async () => {
     const answer = await get(socket, "/next/docs/%73earch");
-    expect(answer.status).toBe(404);
-    const shown = new JSDOM(answer.text).window.document;
-    expect(shown.querySelector("main a")?.getAttribute("href")).toBe("/next/docs");
+    expect(answer.status).toBe(307);
+    expect(answer.headers.location).toContain("/next/sign-in");
   });
 
   test("serves nothing at the root", async () => {
@@ -1288,7 +1284,11 @@ describe("the built web, calling a real labd", { timeout: 3 * minute }, () => {
     const parts = [...document.querySelectorAll("dt")].map((dt) => dt.textContent);
     expect(parts).toContain("Server");
     expect(document.body.textContent).toMatch(/up since .*, release dev/);
-    expect(sent).toMatch(/^GET \/api\/status HTTP\/1\.1\r\n/);
+    // The shell and Status render concurrently. Each asks labd once.
+    expect(sent.match(/^GET [^\r]+/gm)?.sort()).toEqual(["GET /api/me HTTP/1.1", "GET /api/status HTTP/1.1"]);
+    expect(document.querySelector('nav[aria-label="Sections"]')?.textContent).toBe(
+      "HomeResultsPerformanceBuilds & ReleasesPeople & AccessStatus",
+    );
     expect(sent.toLowerCase()).toContain("x-lab-client-ip: 203.0.113.8\r\n");
     expect(sent.toLowerCase()).not.toContain("x-lab-web-pass");
   });

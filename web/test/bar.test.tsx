@@ -1,0 +1,192 @@
+// @vitest-environment jsdom
+import axe from "axe-core";
+import { act } from "react";
+import { expect, test, vi } from "vitest";
+import { Shell } from "@/components/shell/bar";
+import { navigation } from "@/lib/shell/navigation";
+import { render, press, type } from "./dom";
+
+const router = { refresh: vi.fn() };
+vi.mock("next/navigation", () => ({
+  useRouter: () => router,
+  usePathname: () => "/status",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+// The document here lacks native modal methods. The built-web test
+// exercises actual focus trapping and restoration.
+Object.assign(HTMLDialogElement.prototype, {
+  showModal(this: HTMLDialogElement) {
+    this.open = true;
+  },
+  close(this: HTMLDialogElement) {
+    this.open = false;
+  },
+});
+
+test("the live sign describes updates in the bar and to screen readers", async () => {
+  const streams: EventTarget[] = [];
+  vi.stubGlobal("EventSource", class extends EventTarget {
+    constructor() {
+      super();
+      streams.push(this);
+    }
+    close() {}
+  });
+  const page = await render(<Shell data={{ sections: [], role: "Admin" }} signIn={false}><main /></Shell>);
+  const check = (label: string, title: string) => {
+    const sign = page.container.querySelector('header [role="status"]');
+    expect(sign?.textContent).toBe(label);
+    expect(sign?.getAttribute("aria-label")).toBe(label);
+    expect(sign?.getAttribute("title")).toBe(title);
+  };
+  try {
+    act(() => { streams[0].dispatchEvent(new Event("open")); });
+    check("Live", "This page updates as changes happen.");
+    act(() => { streams[0].dispatchEvent(new Event("error")); });
+    check("Reconnecting", "Trying to restore live updates. This page may be out of date.");
+    await page.rerender(<Shell data={{ sections: [] }} signIn={false}><main /></Shell>);
+    check("Updates every minute", "This page checks for changes every minute while you’re viewing it.");
+  } finally {
+    page.unmount();
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a Volunteer sees the hold, account and only offered pages from the keyboard", async () => {
+  const sections = navigation([
+    { name: "Fleet", pages: ["/my-macs"] },
+    { name: "People & Access", pages: ["/me"] },
+  ]);
+  const data = {
+    sections,
+    handle: "grace",
+    role: "External volunteer",
+    terms: { date: "2026-12-01", sha256: "a".repeat(64) },
+  };
+  vi.stubGlobal(
+    "EventSource",
+    class extends EventTarget {
+      close() {}
+    },
+  );
+  const page = await render(
+    <Shell data={data} signIn>
+      <main>
+        <h1>Status</h1>
+      </main>
+    </Shell>,
+  );
+  const bar = page.container;
+  try {
+    expect(bar.textContent).toContain("2026-12-01");
+    expect(bar.textContent).toContain("until you accept");
+    expect(bar.querySelector('a[href="/terms"]')).toBeTruthy();
+    expect(bar.querySelector("aside button")?.textContent).toBe("Accept");
+    expect(bar.querySelector('a[href="/fleet"]')).toBeNull();
+    const check = async () => {
+      for (const control of bar.querySelectorAll("button[aria-label], a[aria-label]")) {
+        const words = (text: string) => text.toLowerCase().match(/[a-z0-9]+/g)?.join(" ");
+        const label = words(control.textContent);
+        if (label) expect(" " + words(control.getAttribute("aria-label")!) + " ").toContain(" " + label + " ");
+      }
+      await act(async () => {
+        const result = await axe.run(bar, { rules: { "color-contrast": { enabled: false } } });
+        expect(result.violations.map((v) => v.id)).toEqual([]);
+      });
+    };
+    await check();
+    await press(bar.querySelector('button[aria-label^="Account"]'));
+    expect(bar.querySelector("dialog form")?.getAttribute("action")).toBe("/auth/sign-out");
+    await check();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
+    });
+    await type(bar.querySelector("input"), "mac");
+    expect(bar.querySelector("dialog a")?.textContent).toBe("My Macs");
+    await check();
+  } finally {
+    page.unmount();
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a section can register an offered action for its lifetime", async () => {
+  const { useCommand } = await import("@/components/shell/commands");
+  const run = vi.fn();
+  function Section() {
+    useCommand({ label: "Open table", run });
+    return <main>Table</main>;
+  }
+  const page = await render(
+    <Shell data={{ sections: [] }} signIn={false}>
+      <Section />
+    </Shell>,
+  );
+  try {
+    await press(page.container.querySelector('button[aria-label="Search ⌘ K"]'));
+    await type(page.container.querySelector("input"), "table");
+    await press(page.container.querySelector("dialog button[data-command]"));
+    expect(run).toHaveBeenCalledOnce();
+    expect(page.container.querySelector("dialog")).toBeNull();
+  } finally {
+    page.unmount();
+  }
+});
+
+test("Escape closes a search with text and returns focus to its trigger", async () => {
+  const page = await render(
+    <Shell data={{ sections: [] }} signIn={false}>
+      <main>Home</main>
+    </Shell>,
+  );
+  try {
+    const trigger = page.container.querySelector<HTMLButtonElement>('button[aria-label="Search ⌘ K"]')!;
+    trigger.focus();
+    await press(trigger);
+    const input = page.container.querySelector("input")!;
+    expect(document.activeElement).toBe(input);
+    await type(input, "home");
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(page.container.querySelector("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  } finally {
+    page.unmount();
+  }
+});
+
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("@/lib/labd/client", () => ({ callLabd: vi.fn() }));
+
+test("Accept sends the displayed sha256 and asks for fresh terms on refusal", async () => {
+  const { callLabd } = await import("@/lib/labd/client");
+  const sentence = "The lab's terms changed again, so read the new terms before accepting.";
+  vi.mocked(callLabd).mockResolvedValueOnce({
+    ok: false,
+    refusal: { kind: "refused", status: 409, sentence, passRefused: false },
+  });
+  const banner = (sha256: string) => (
+    <Shell data={{ sections: [], terms: { date: "2026-12-01", sha256 } }} signIn>
+      <main>Status</main>
+    </Shell>
+  );
+  const page = await render(banner("a".repeat(64)));
+  try {
+    router.refresh.mockClear();
+    await press(page.container.querySelector("aside button"));
+    expect(callLabd).toHaveBeenCalledWith(expect.anything(), "POST /api/my-macs/accept-terms",
+      { body: { accept_terms: "a".repeat(64) } }, expect.anything());
+    expect(page.container.querySelector('[role="alert"]')?.textContent).toBe(sentence);
+    expect(router.refresh).toHaveBeenCalledOnce();
+    await page.rerender(banner("b".repeat(64)));
+    expect(page.container.querySelector("aside")?.textContent).toContain("b".repeat(64));
+    vi.mocked(callLabd).mockResolvedValueOnce({ ok: true, status: 200, data: { done: true } });
+    await press(page.container.querySelector("aside button"));
+    expect(callLabd).toHaveBeenLastCalledWith(expect.anything(), "POST /api/my-macs/accept-terms",
+      { body: { accept_terms: "b".repeat(64) } }, expect.anything());
+  } finally {
+    page.unmount();
+  }
+});

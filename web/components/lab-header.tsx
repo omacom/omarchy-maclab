@@ -1,26 +1,23 @@
-import { randomUUID } from "node:crypto";
-import Link from "next/link";
-import { headers } from "next/headers";
-import { HeaderPerson } from "@/components/sign-in/header-person";
+import type { ReactNode } from "react";
 import { signInOn } from "@/lib/auth/settings";
-import { whoIsSignedIn } from "@/lib/auth/who";
+import { basePath } from "@/lib/base-path";
+import { shellData } from "@/lib/shell/data";
+import { Shell } from "./shell/bar";
 
-// The Lab address's top bar. The Docs address has its own
-// (components/docs/docs-header.tsx).
-export async function LabHeader() {
-  const person = signInOn() ? await whoIsSignedIn(await headers()) : null;
+export async function LabHeader({ children, missing }: { children: ReactNode; missing?: boolean }) {
+  // A local miss (including the bare relay) needs no trip to labd.
+  if (missing && !signInOn())
+    return (
+      <Shell data={{ sections: [] }} signIn={false}>
+        {children}
+      </Shell>
+    );
+  const data = await shellData();
+  // A signed-out preview renders the sign-in form alone.
+  if (basePath === "/next" && !data.preview) return children;
   return (
-    <header className="flex h-(--shell-height) items-center gap-4 border-b px-(--shell-gutter)">
-      <Link href="/" className="shrink-0 text-panel font-medium tracking-heading">
-        Omarchy Mac Lab
-      </Link>
-      {signInOn() && (
-        <div className="ml-auto flex min-w-0 items-center gap-3 text-caption">
-          {/* A key of each rendering's own: a refresh of the page starts it
-              again from what the server found. */}
-          <HeaderPerson key={randomUUID()} first={person} />
-        </div>
-      )}
-    </header>
+    <Shell data={data} signIn={signInOn()}>
+      {children}
+    </Shell>
   );
 }
