@@ -293,7 +293,8 @@ function Palette({ pages, signedIn, close }: { pages: Destination[]; signedIn: b
   }, [signedIn]);
   const matching = (p: { label: string }) => p.label.toLowerCase().includes(query.trim().toLowerCase());
   const matches = [...pages, ...(records ?? [])].filter(matching);
-  const offered = actions.filter(matching);
+  // A Fleet row and its open panel can offer the same command.
+  const offered = [...new Map(actions.filter(matching).map(a => [a.label, a])).values()];
   return (
     <>
       <input

@@ -38,7 +38,8 @@ export function FleetFilters({ view, states, leased }: { view: View; states: [st
         <label className="grid gap-1 text-caption text-ink-secondary">
           Show
           <select name="show" defaultValue={view.show} className={select} onChange={submit}>
-            <option value="">Every Mac</option>
+            <option value="">All</option>
+            <option value="mine">Mine</option>
             <option value="leased">Leased by me</option>
           </select>
         </label>

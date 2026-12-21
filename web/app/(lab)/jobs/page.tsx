@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { JobFilters } from "@/components/jobs/filters";
@@ -27,6 +28,11 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
       <LiveRefresh kinds={["job"]} />
       <div className="flex flex-wrap items-baseline gap-x-3">
         <h1 className="text-page-title">Jobs</h1>
+        {answer.kind === "ok" ? (
+          <Link className="text-link underline" href={filters.mac ? `/boot?mac=${encodeURIComponent(filters.mac)}` : "/boot"}>
+            Boot a kernel
+          </Link>
+        ) : null}
         <span className="text-ink-secondary" aria-live="polite">
           {shown.length === jobs.length ? `${jobs.length} shown` : `${shown.length} of ${jobs.length} shown`}
         </span>

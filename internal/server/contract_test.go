@@ -114,6 +114,7 @@ var tokenRoutes = []string{
 	"GET /api/devices/{name}/macos-runs",
 	"POST /api/devices/{name}/macos/at-mac",
 
+	"POST /api/compares",
 	"POST /api/perf/rerun",
 	"POST /api/jobs",
 	"GET /api/jobs",
@@ -1112,6 +1113,11 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	p.ran("j-ran", "m1-pro", maintainerID, nil, nil)
 	asked(ravi, "POST", "/api/jobs/j-ran/publish", "")
 	asked(ravi, "GET", "/api/jobs/j-ran", "")
+	asked(ravi, "GET", "/api/jobs/j-ran/view", "")
+	asked(ravi, "GET", "/api/job-list", "")
+	asked(ravi, "GET", "/api/jobs/j-ran/log", "")
+	asked(owner, "POST", "/api/macs/m1-pro/hard-reset", "{}")
+	asked(ravi, "GET", "/api/fleet-own", "")
 	_, after := p.pcSets()
 	p.pcCompare("c-done", now.Add(-3*time.Hour), api.CompareSpec{Before: "7.2", After: after.Name, Tier: api.TierExtended}, nil)
 	asked(ravi, "GET", "/api/compares", "")
@@ -1398,6 +1404,12 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	}
 	results.export("/api/features/" + features.Layers[0].Features[0].ID)
 	results.export("/api/models/" + models.Models[0].Board)
+	cmpLab, _ := compareLab(t, func(c *labConfig) { c.wrap = kept.of })
+	cmpLab.compare(harnessToken, api.CompareRequest{After: "7.3"})
+	perf, _ := perfLab(t, labConfig{wrap: kept.of}, nil)
+	perf.perfRelease("7.3", perf.s.now(), []string{perf.name})
+	perf.expect(perf.nthPerfJob(1), api.OutcomePass)
+	perf.as(harnessToken, "POST", "/api/perf/rerun", api.PerfRerunRequest{Mac: perf.name, Release: "7.3"})
 	// A candidate set, in results of its own: the exports above keep theirs.
 	sets := newPublicLab(t, nil)
 	sets.h = kept.of(sets.h)

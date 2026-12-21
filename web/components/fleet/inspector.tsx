@@ -1,6 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
+import { Attendance } from "./attendance";
 import Link from "next/link";
 import { useState } from "react";
 import type { Inspected } from "@/app/(lab)/fleet/data";
@@ -12,7 +13,7 @@ import { type LiveSource, LiveRefresh } from "@/components/live-refresh";
 import { isDone, jobState, jobWhat, later } from "@/lib/jobs/job";
 import { macColour } from "@/lib/mac-colour";
 import { cn } from "@/lib/utils";
-import { FenceTake, Fenced, HardReset, LiveScreen } from "./live-screen";
+import { FenceTake, Fenced, HardReset, Watching, LiveScreen } from "./live-screen";
 
 // The side panel: the job a Mac runs, or its latest, with its stages, its
 // live log and the Mac's screen, without leaving Fleet. It follows the job
@@ -57,18 +58,27 @@ export function Inspector({ inspected, close, source }: { inspected: Inspected; 
             Job {job.id}: {state?.words}
           </span>
           <Stepper job={job} />
-          <LiveLog events={job.events ?? []} live={!done} />
-          <Link href={`/jobs/${job.id}`} className="text-link hover:text-link-hover">
+          <LiveLog key={job.id} id={job.id} start={inspected.job?.start} next={inspected.job?.next} events={job.events ?? []} live={!done} />
+          <Link href={`/jobs/${job.id}`} className="text-link underline hover:text-link-hover">
             Open job {job.id}&apos;s page
           </Link>
         </>
       ) : (
         <p className="text-muted-foreground">No job of {name}&apos;s is shown to you.</p>
       )}
+      <Attendance
+        hands={page?.Hands || (inspected.job?.acts.done ? job?.id : undefined)}
+        publish={inspected.job?.acts.publish_compare ?? page?.Mac.publish_compare}
+        report={inspected.job?.acts.publish ? job?.id : undefined}
+        mac={name}
+        until={page?.MacOSWait}
+      />
       {page?.Fence ? (
         <Fenced name={name} fence={page.Fence} />
       ) : page?.Live ? (
-        <LiveScreen name={name} live={page.Live} src={mac!.screen} />
+        <Watching until={page.Live.Until}>
+          <LiveScreen name={name} live={page.Live} src={mac!.screen} />
+        </Watching>
       ) : null}
       <FenceTake name={name} fence={page?.Fence} />
       <div className="grid gap-3 sm:grid-cols-2">

@@ -249,6 +249,17 @@ describe("the Lease, from the list", () => {
     }
   });
 
+  test("the Fleet row waits for a second press before a Hard reset", async () => {
+    as("admin");
+    const row = rowOf(await fleet(), "m4-max");
+    await click(enabled(row, "Hard reset m4-max"));
+    expect(row.textContent).toContain("m4-max is forced to restart");
+    expect(row.textContent).not.toContain("A Hard reset went");
+    await click(byText(row, "button", "Hard reset m4-max"));
+    await once(() => row.textContent.includes("A Hard reset went"));
+    expect(row.textContent).toContain("A Hard reset went to m4-max.");
+  });
+
   test("a row's Hard reset follows its Lease", async () => {
     as("maintainer");
     const reset = async (name: string) => rowOf(await fleet(), name).querySelector<HTMLButtonElement>(`button[aria-label='Hard reset ${name}']`);

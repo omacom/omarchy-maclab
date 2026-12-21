@@ -1205,7 +1205,7 @@ var webRoutes = []webRoute{
 	{route: "GET /api/devices/{name}/leases", area: inFleet, says: "The Mac's Lease record, the latest first.", query: []string{"limit"}, gives: []api.LeaseEvent{}, relay: true},
 	{route: "GET /api/devices/{name}/audit", area: inFleet, says: "The Mac's Audit log, for Maintainers and the Mac's Volunteer.", gives: []api.AuditEntry{}, relay: true, refuses: "M team member"},
 	{route: "GET /api/devices/{name}/execs", area: inFleet, says: "The Mac's Exec record as far as the viewer may read it, the latest first.", query: []string{"limit"}, gives: []api.ExecEvent{}, relay: true},
-	{route: "POST /api/devices/{name}/reset", area: inFleet, says: "Hard reset the Mac.", gives: plainText},
+	{route: "POST /api/devices/{name}/reset", area: inFleet, says: "Hard reset the Mac, or prove a port (left, middle or right).", query: []string{"prove"}, gives: plainText},
 	{route: "POST /api/devices/{name}/window", area: inFleet, says: "Change the weekly schedule of a Volunteer Mac's Availability window.", takes: api.WindowChange{}, gives: (*api.WindowWanted)(nil)},
 	{route: "POST /api/devices/{name}/counted", area: inFleet, says: "Mark a Volunteer's Mac Counted, or take the mark away.", takes: api.CountedRequest{}, gives: DeviceView{}},
 	{route: "POST /api/devices/{name}/end-enrollment", area: inFleet, says: "End the Mac's enrollment.", gives: plainText},
@@ -1216,11 +1216,17 @@ var webRoutes = []webRoute{
 	{route: "GET /api/sign-in/mac/{id}", area: inFleet, says: "A lab sign-in that waits for its approval: which Mac, which account ran it, and whether it replaces the Mac's handle. Only the person whose Lab token ran it reads it, under the handle they have now; anyone else is refused (403).", gives: pendingLabSignIn{}},
 	{route: "POST /api/sign-in/mac/{id}/approve", area: inFleet, says: "Approve a lab sign-in, once, as the person whose Lab token ran it: the Mac signs the lab's challenge and is signed in as them. A sign-in refused on the way is answered with why: 409 for the Mac's or the sign-in's own refusal, 503 for a Mac labd did not reach, and a Web pass's refusal, with its header, for the person Blocked or the session cut meanwhile. The waiting lab sign-in hears the same, and the address is stale after either.", gives: api.MacSignIn{}},
 
+	{route: "GET /api/fleet-own", area: inFleet, says: "The Macs a Volunteer lends, for Fleet.", gives: &myMacs{}},
+	{route: "GET /api/job-list", area: inJobs, says: "The Jobs page, newest first, without logs.", query: []string{"device"}, gives: []listedJob{}},
+	{route: "GET /api/jobs/{id}/log", area: inJobs, says: "A job's complete event log.", gives: plainText, relay: true},
+	{route: "POST /api/macs/{name}/hard-reset", area: inFleet, says: "Hard reset a Mac. Send the returned sentence as confirm to restart it.", takes: formAsked{}, gives: oneOf{formAsked{}, formDone{}}},
+	{route: "GET /api/jobs/{id}/view", area: inJobs, says: "A job and its actions, with up to 256 events from offset or the latest events. Resume at next.", query: []string{"offset"}, gives: jobShown{}, relay: true},
+	{route: "POST /api/compares", area: inPerformance, says: "Queue a Compare.", takes: api.CompareRequest{}, gives: &api.Job{}},
 	{route: "POST /api/jobs", area: inJobs, says: "Queue a job.", takes: api.JobSpec{}, gives: &api.Job{}},
 	{route: "GET /api/jobs", area: inJobs, says: "The latest jobs the viewer sees, of one Mac or of all.", query: []string{"device", "limit"}, gives: []*api.Job{}, relay: true},
 	{route: "GET /api/jobs/{id}", area: inJobs, says: "One job.", gives: &api.Job{}, relay: true},
 	{route: "GET /api/jobs/{id}/files/{name...}", area: inJobs, says: "One of a job's files.", gives: media("*/*"), relay: true},
-	{route: "POST /api/jobs/{id}/cancel", area: inJobs, says: "Cancel a job.", gives: plainText},
+	{route: "POST /api/jobs/{id}/cancel", area: inJobs, says: "Cancel a job. With queued=true undo only while it waits.", query: []string{"queued"}, gives: plainText},
 	{route: "POST /api/jobs/{id}/retry", area: inJobs, says: "Queue a job again.", query: []string{"holder"}, gives: &api.Job{}},
 	{route: "POST /api/jobs/{id}/publish", area: inJobs, says: "Publish a job's report.", gives: publishedReport{}},
 	{route: "GET /api/boot", area: inJobs, says: "The boot form as it shows the viewer: the Macs they may boot a kernel on, and what it offers them.", query: []string{"mac"}, gives: bootData{}, relay: true},
@@ -3056,6 +3062,19 @@ func (s *Server) hCancel(w http.ResponseWriter, r *http.Request) {
 	p := leaser(r)
 	if err := s.may(actorOf(r), s.dev(j.Spec.Device), toCancel(j)); err != nil {
 		httpErr(w, statusOf(err), "%v", err)
+		return
+	}
+	if r.URL.Query().Get("queued") == "true" {
+		// The runner installs its cancel under mu before re-reading the job.
+		// Keep that handoff out of the check and the change to done.
+		s.mu.Lock()
+		undone := s.cancels[id] == nil && j.State == api.JobQueued && s.cancelQueued(id, "")
+		s.mu.Unlock()
+		if !undone {
+			httpErr(w, 409, "Job %s has started: cancel it from its page.", id)
+			return
+		}
+		w.Write([]byte("canceled before it started\n"))
 		return
 	}
 	// A job someone else cancels says who did.

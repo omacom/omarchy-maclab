@@ -24,5 +24,5 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
       </main>
     );
   }
-  return <JobView job={answer.data.job} acts={answer.data.acts} />;
+  return <JobView key={answer.data.job.id} start={answer.data.start} next={answer.data.next} job={answer.data.job} acts={answer.data.acts} />;
 }

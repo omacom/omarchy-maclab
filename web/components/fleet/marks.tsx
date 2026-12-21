@@ -12,6 +12,7 @@ import { Ask } from "./ask";
 export function Marks({ page, handle }: { page: MacPageData; handle: string | undefined }) {
   const name = page.Mac.name;
   const [asked, setAsked] = useState(page.Mac.handle?.handle ?? "");
+  const [replace, setReplace] = useState(false);
   const editor = page.Admin ? page.Facts.Availability : null;
   if (handle === undefined && !page.MayCount && !editor) return null;
   return (
@@ -33,12 +34,21 @@ export function Marks({ page, handle }: { page: MacPageData; handle: string | un
                 className="h-8 rounded-md border border-input bg-card px-2 font-mono text-id text-foreground"
               />
             </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+              Replace a sign-in from the Mac
+            </label>
+            {page.Mac.handle?.handle ? (
+              <Ask label="Refresh from GitHub" why={handle || undefined} act={() => markHandle(name, page.Mac.handle!.handle!, false, true)} />
+            ) : null}
             <Ask
-              label="Mark the handle"
+              sentence={replace ? `Replace the sign-in on ${name} with @${asked}?` : undefined}
+              go="Replace the sign-in"
+              label={`Mark ${name}'s handle`}
               name={`Mark ${name}'s handle`}
               why={handle || undefined}
               check={() => (asked.trim() ? "" : "Say which GitHub handle.")}
-              act={() => markHandle(name, asked)}
+              act={() => markHandle(name, asked, replace)}
             />
           </div>
         </div>
@@ -48,7 +58,7 @@ export function Marks({ page, handle }: { page: MacPageData; handle: string | un
           <p className="text-caption text-ink-secondary">{page.Facts.Counted}</p>
           {page.Facts.Marked ? (
             <Ask
-              label="Take the Counted mark away"
+              label={`Take ${name}'s Counted mark away`}
               name={`Take ${name}'s Counted mark away`}
               sentence={`${name}'s performance values leave the headline figures.`}
               go="Take it away"
@@ -56,7 +66,12 @@ export function Marks({ page, handle }: { page: MacPageData; handle: string | un
               undo={() => markCounted(name, true)}
             />
           ) : (
-            <Ask label="Mark it Counted" name={`Mark ${name} Counted`} act={() => markCounted(name, true)} undo={() => markCounted(name, false)} />
+            <Ask
+              label={`Mark ${name} Counted`}
+              name={`Mark ${name} Counted`}
+              act={() => markCounted(name, true)}
+              undo={() => markCounted(name, false)}
+            />
           )}
         </div>
       ) : null}

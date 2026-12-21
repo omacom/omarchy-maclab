@@ -244,13 +244,17 @@ paths:
   /api/devices/{name}/reset:
     post:
       tags: [fleet]
-      summary: "Hard reset the Mac."
+      summary: "Hard reset the Mac, or prove a port (left, middle or right)."
       x-lab-viewers: ["M team member", Maintainer, Admin]
       x-lab-credential: either
       parameters:
         - name: name
           in: path
           required: true
+          schema:
+            type: string
+        - name: prove
+          in: query
           schema:
             type: string
       responses:
@@ -474,6 +478,50 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MacSignIn"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/fleet-own:
+    get:
+      tags: [fleet]
+      summary: "The Macs a Volunteer lends, for Fleet."
+      x-lab-viewers: ["External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyMacs"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/macs/{name}/hard-reset:
+    post:
+      tags: [fleet]
+      summary: "Hard reset a Mac. Send the returned sentence as confirm to restart it."
+      x-lab-viewers: ["M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FormAsked"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/FormAsked"
+                  - $ref: "#/components/schemas/FormDone"
         default:
           $ref: "#/components/responses/Refusal"
   /api/macs:
@@ -751,6 +799,76 @@ paths:
           $ref: "#/components/responses/Refusal"
 
   # jobs
+  /api/job-list:
+    get:
+      tags: [jobs]
+      summary: "The Jobs page, newest first, without logs."
+      x-lab-viewers: ["M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      parameters:
+        - name: device
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ListedJob"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/jobs/{id}/log:
+    get:
+      tags: [jobs]
+      summary: "A job's complete event log."
+      x-lab-viewers: ["External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      x-lab-relay: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            text/plain:
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/jobs/{id}/view:
+    get:
+      tags: [jobs]
+      summary: "A job and its actions, with up to 256 events from offset or the latest events. Resume at next."
+      x-lab-viewers: ["External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      x-lab-relay: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: offset
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobShown"
+        default:
+          $ref: "#/components/responses/Refusal"
   /api/jobs:
     post:
       tags: [jobs]
@@ -849,13 +967,17 @@ paths:
   /api/jobs/{id}/cancel:
     post:
       tags: [jobs]
-      summary: "Cancel a job."
+      summary: "Cancel a job. With queued=true undo only while it waits."
       x-lab-viewers: ["M team member", Maintainer, Admin]
       x-lab-credential: either
       parameters:
         - name: id
           in: path
           required: true
+          schema:
+            type: string
+        - name: queued
+          in: query
           schema:
             type: string
       responses:
@@ -1555,6 +1677,42 @@ paths:
           $ref: "#/components/responses/Refusal"
 
   # performance
+  /api/compares:
+    post:
+      tags: [performance]
+      summary: "Queue a Compare."
+      x-lab-viewers: [Maintainer, Admin]
+      x-lab-credential: either
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompareRequest"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        default:
+          $ref: "#/components/responses/Refusal"
+    get:
+      tags: [performance]
+      summary: "The Compares, the newest first."
+      x-lab-viewers: [Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      x-lab-relay: true
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComparesPage"
+        default:
+          $ref: "#/components/responses/Refusal"
   /api/v1/performance.json:
     get:
       tags: [performance]
@@ -1747,22 +1905,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PerfConfigPage"
-        default:
-          $ref: "#/components/responses/Refusal"
-  /api/compares:
-    get:
-      tags: [performance]
-      summary: "The Compares, the newest first."
-      x-lab-viewers: [Maintainer, Admin]
-      x-lab-credential: "Web pass"
-      x-lab-relay: true
-      responses:
-        "200":
-          description: "The answer."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ComparesPage"
         default:
           $ref: "#/components/responses/Refusal"
   /api/compares/{id}:
@@ -3754,6 +3896,24 @@ components:
         - BuildsClosed
         - CrashSentence
       additionalProperties: false
+    BootLatency:
+      type: object
+      properties:
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        macs:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/MacBoots"
+      required:
+        - from
+        - to
+        - macs
+      additionalProperties: false
     BootMac:
       type: object
       properties:
@@ -3767,6 +3927,21 @@ components:
         - Name
         - About
         - Chosen
+      additionalProperties: false
+    BootSample:
+      type: object
+      properties:
+        time:
+          type: string
+          format: date-time
+        seconds:
+          type: number
+        job:
+          type: string
+      required:
+        - time
+        - seconds
+        - job
       additionalProperties: false
     BootTest:
       type: object
@@ -4357,6 +4532,30 @@ components:
       required:
         - Mac
         - C
+      additionalProperties: false
+    CompareRequest:
+      type: object
+      properties:
+        mac:
+          type: string
+        before:
+          type: string
+        after:
+          type: string
+        macos:
+          type: boolean
+        force_macos:
+          type: boolean
+        tier:
+          type: string
+        hands:
+          type: boolean
+        bench:
+          type: string
+      required:
+        - mac
+        - before
+        - after
       additionalProperties: false
     CompareResult:
       type: object
@@ -5616,6 +5815,40 @@ components:
         outcome:
           type: string
       additionalProperties: false
+    FleetInterval:
+      type: object
+      properties:
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        state:
+          type: string
+      required:
+        - start
+        - end
+        - state
+      additionalProperties: false
+    FleetTimeline:
+      type: object
+      properties:
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        macs:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/MacIntervals"
+      required:
+        - from
+        - to
+        - macs
+      additionalProperties: false
     ForgetRequest:
       type: object
       properties:
@@ -5999,6 +6232,23 @@ components:
         - events
         - result
       additionalProperties: false
+    JobActs:
+      type: object
+      properties:
+        done:
+          type: boolean
+        publish_compare:
+          type: string
+        publish:
+          type: boolean
+        cancel:
+          type: boolean
+        retry:
+          type: boolean
+      required:
+        - cancel
+        - retry
+      additionalProperties: false
     JobEvent:
       type: object
       properties:
@@ -6056,6 +6306,26 @@ components:
           $ref: "#/components/schemas/PerformanceResult"
       required:
         - booted
+      additionalProperties: false
+    JobShown:
+      type: object
+      properties:
+        start:
+          type: integer
+        job:
+          $ref: "#/components/schemas/WebJob"
+        acts:
+          $ref: "#/components/schemas/JobActs"
+        next:
+          type: integer
+        more:
+          type: boolean
+      required:
+        - start
+        - job
+        - acts
+        - next
+        - more
       additionalProperties: false
     JobSpec:
       type: object
@@ -6591,12 +6861,42 @@ components:
         - Name
         - Href
       additionalProperties: false
+    ListedJob:
+      type: object
+      properties:
+        what:
+          type: string
+        kind:
+          type: string
+        device:
+          type: string
+        id:
+          type: string
+        state:
+          type: string
+        outcome:
+          type: string
+        created:
+          type: string
+          format: date-time
+        maintainer:
+          type: string
+      required:
+        - what
+        - kind
+        - device
+        - id
+        - state
+        - created
+      additionalProperties: false
     LiveData:
       type: object
       properties:
         API:
           type: string
         CSRF:
+          type: string
+        Until:
           type: string
         ViewOnly:
           type: boolean
@@ -6655,10 +6955,53 @@ components:
         - Why
         - Sentence
       additionalProperties: false
+    MacActsShown:
+      type: object
+      properties:
+        run:
+          type: string
+        boot:
+          type: string
+        compare:
+          type: string
+        performance:
+          type: string
+        reset:
+          type: string
+        prove:
+          type: string
+        handle:
+          type: string
+        end_lease:
+          type: string
+      additionalProperties: false
+    MacBoots:
+      type: object
+      properties:
+        name:
+          type: string
+        samples:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/BootSample"
+      required:
+        - name
+        - samples
+      additionalProperties: false
     MacCard:
       type: object
       properties:
         done_compare:
+          type: string
+        hands_job:
+          type: string
+        state_class:
+          type: string
+        kernel:
+          type: string
+        job:
+          type: string
+        since:
           type: string
         device_id:
           type: string
@@ -6758,6 +7101,10 @@ components:
           type: string
       required:
         - done_compare
+        - state_class
+        - kernel
+        - job
+        - since
         - device_id
         - name
         - configuration
@@ -6874,6 +7221,19 @@ components:
       required:
         - state
         - words
+      additionalProperties: false
+    MacIntervals:
+      type: object
+      properties:
+        name:
+          type: string
+        intervals:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/FleetInterval"
+      required:
+        - name
+        - intervals
       additionalProperties: false
     MacJobRow:
       type: object
@@ -7160,6 +7520,24 @@ components:
     MacRow:
       type: object
       properties:
+        hands_job:
+          type: string
+        publish_compare:
+          type: string
+        at_mac:
+          type: string
+        lent:
+          type: boolean
+        acts:
+          $ref: "#/components/schemas/MacActsShown"
+        hours:
+          type: boolean
+        kernel:
+          type: string
+        job:
+          type: string
+        since:
+          type: string
         name:
           type: string
         kind:
@@ -7207,6 +7585,11 @@ components:
             - $ref: "#/components/schemas/MacHandle"
             - type: "null"
       required:
+        - acts
+        - hours
+        - kernel
+        - job
+        - since
         - name
         - kind
         - volunteer
@@ -7316,6 +7699,14 @@ components:
     MacsShown:
       type: object
       properties:
+        enroll:
+          type: boolean
+        lend:
+          type: boolean
+        timeline:
+          $ref: "#/components/schemas/FleetTimeline"
+        latency:
+          $ref: "#/components/schemas/BootLatency"
         rows:
           type: [array, "null"]
           items:
@@ -7327,6 +7718,8 @@ components:
         empty:
           type: string
       required:
+        - timeline
+        - latency
         - rows
         - needs_hands
         - empty
@@ -10970,6 +11363,94 @@ components:
         - Href
         - Current
       additionalProperties: false
+    WebCheck:
+      type: object
+      properties:
+        id:
+          type: string
+        evidence:
+          type: string
+      required:
+        - id
+      additionalProperties: false
+    WebChecks:
+      type: object
+      properties:
+        report_deleted:
+          $ref: "#/components/schemas/WebDeletion"
+        regressions:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebCheck"
+        fixed:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebCheck"
+        allowed:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebCheck"
+        lab_boot:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebCheck"
+        tool:
+          type: string
+        pass:
+          type: integer
+        fail:
+          type: integer
+        skip:
+          type: integer
+        compared_to:
+          type: string
+        report_id:
+          type: string
+        report_state:
+          type: string
+        publish_note:
+          type: string
+      required:
+        - tool
+        - pass
+        - fail
+        - skip
+      additionalProperties: false
+    WebCompare:
+      type: object
+      properties:
+        before:
+          type: string
+        after:
+          type: string
+        tier:
+          type: string
+        macos:
+          type: boolean
+        hands:
+          type: boolean
+      required:
+        - before
+        - after
+        - tier
+      additionalProperties: false
+    WebComparison:
+      type: object
+      properties:
+        before:
+          type: string
+        after:
+          type: string
+        regressed:
+          type: integer
+        fixed:
+          type: integer
+      required:
+        - before
+        - after
+        - regressed
+        - fixed
+      additionalProperties: false
     WebCut:
       type: object
       properties:
@@ -10997,6 +11478,116 @@ components:
             $ref: "#/components/schemas/WebCut"
       required:
         - cuts
+      additionalProperties: false
+    WebDeletion:
+      type: object
+      properties:
+        by:
+          type: string
+        time:
+          type: string
+          format: date-time
+      required:
+        - by
+        - time
+      additionalProperties: false
+    WebJob:
+      type: object
+      properties:
+        what:
+          type: string
+        kind:
+          type: string
+        spec:
+          $ref: "#/components/schemas/WebSpec"
+        result:
+          $ref: "#/components/schemas/WebResult"
+        id:
+          type: string
+        state:
+          type: string
+        outcome:
+          type: string
+        created:
+          type: string
+          format: date-time
+        maintainer:
+          type: string
+        updated:
+          type: string
+          format: date-time
+        events:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/JobEvent"
+        summary:
+          type: string
+        under_lease:
+          type: boolean
+        without_lease:
+          type: boolean
+        retry_of:
+          type: string
+      required:
+        - what
+        - kind
+        - spec
+        - result
+        - id
+        - state
+        - created
+        - updated
+        - events
+      additionalProperties: false
+    WebKernelEvent:
+      type: object
+      properties:
+        kind:
+          type: string
+        source:
+          type: string
+        line:
+          type: string
+      required:
+        - kind
+        - source
+        - line
+      additionalProperties: false
+    WebResult:
+      type: object
+      properties:
+        tests:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebTestResult"
+        kernel_events:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebKernelEvent"
+        compare:
+          $ref: "#/components/schemas/WebComparison"
+        omt:
+          $ref: "#/components/schemas/WebChecks"
+        booted:
+          type: boolean
+        boot_seconds:
+          type: number
+        fell_back:
+          type: boolean
+        recovery:
+          type: array
+          items:
+            type: string
+        new_error_lines:
+          type: array
+          items:
+            type: string
+        logs:
+          type: array
+          items:
+            type: string
+      required:
+        - booted
       additionalProperties: false
     WebSessionEnded:
       type: object
@@ -11032,6 +11623,69 @@ components:
         - account
         - handle
         - cuts
+      additionalProperties: false
+    WebSpec:
+      type: object
+      properties:
+        tests:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebTest"
+        compare:
+          $ref: "#/components/schemas/WebCompare"
+        device:
+          type: string
+        kernel:
+          type: string
+        source:
+          type: string
+        build:
+          type: string
+        cmdline:
+          type: string
+        boot_timeout_sec:
+          type: integer
+      required:
+        - device
+      additionalProperties: false
+    WebTest:
+      type: object
+      properties:
+        name:
+          type: string
+        gui:
+          type: boolean
+      required:
+        - name
+      additionalProperties: false
+    WebTestResult:
+      type: object
+      properties:
+        name:
+          type: string
+        passed:
+          type: boolean
+        exit_code:
+          type: integer
+        seconds:
+          type: number
+        timed_out:
+          type: boolean
+        skipped:
+          type: boolean
+        error:
+          type: string
+        tail:
+          type: string
+        files:
+          type: array
+          items:
+            type: string
+      required:
+        - name
+        - passed
+        - exit_code
+        - seconds
       additionalProperties: false
     WhyBody:
       type: object
@@ -11431,7 +12085,8 @@ x-lab-pages:
   - route: "POST /macs/{name}/hard-reset"
     access: MTeamUp
     json:
-      - "POST /api/devices/{name}/reset"
+      - "POST /api/macs/{name}/hard-reset"
+    credential: "Web pass"
     page: ""
   - route: "POST /macs/{name}/handle"
     access: Maintainers
@@ -11463,10 +12118,13 @@ x-lab-pages:
     access: MTeamUp
     json:
       - "GET /api/jobs"
+      - "GET /api/job-list"
     page: ""
   - route: "GET /jobs/{id}"
     access: SignedIn
     json:
+      - "GET /api/jobs/{id}/view"
+      - "GET /api/jobs/{id}/log"
       - "GET /api/jobs/{id}"
       - "GET /api/jobs/{id}/files/{name...}"
     page: ""

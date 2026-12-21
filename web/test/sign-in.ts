@@ -23,6 +23,7 @@ import type { Viewer } from "../lib/labd/viewer";
 import { docsHost } from "../lib/docs/address";
 import { prepareResults, resultAccount, resultReaders, resultsInBrowser, seed as seedResults } from "./results/browser";
 import { checkPerformance, maintainer, noRole, seedPerformance, team, volunteer } from "./perf-browser";
+import { people, seed } from "./fleet-seed";
 import { idleStreams } from "./live";
 import { admin, ask, type Labd, startLabd } from "./labd";
 
@@ -75,10 +76,12 @@ function freePort(): Promise<number> {
 
 // The stand-in for GitHub, with the OAuth app's two files written into dir,
 // where the web reads its secrets.
-async function startGitHub(dir: string): Promise<{ url: string; stop: () => void }> {
+async function startGitHub(dir: string, fleet = false): Promise<{ url: string; stop: () => void }> {
   const bin = join(dir, "fake-github");
   execFileSync("go", ["build", "-o", bin, "./tools/fake-github"], { cwd: repo, stdio: "pipe" });
-  const users = readers.map((u) => `${u.handle}:${u.account}`).concat(`${hedy.handle}:${hedy.account}:private`);
+  const users = fleet
+    ? people.map((name, i) => name + ":" + i).slice(1)
+    : readers.map((u) => `${u.handle}:${u.account}`).concat(`${hedy.handle}:${hedy.account}:private`);
   const child: ChildProcess = spawn(bin, ["--listen", "127.0.0.1:0", "--files", dir, ...users.flatMap((u) => ["--user", u])], {
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -217,10 +220,10 @@ async function chrome(): Promise<Browser | undefined> {
 export function signingIn(
   base: string,
   serve: (port: number, env: Record<string, string>) => Served,
-  mode: "browser" | "wire" = "browser",
+  mode: "browser" | "wire" | "fleet" = "browser",
 ) {
   const wire = mode === "wire";
-  describe(wire ? "live through the web" : `signing in with GitHub, in a browser, at ${base || "the root"}`, { timeout: 3 * minute }, () => {
+  describe(mode === "fleet" ? "Fleet in a browser" : wire ? "live through the web" : `signing in with GitHub, in a browser, at ${base || "the root"}`, { timeout: 3 * minute }, () => {
     let dir: string;
     let labd: Labd;
     let github: { url: string; stop: () => void };
@@ -239,14 +242,14 @@ export function signingIn(
 
     let restart: () => Served;
     beforeAll(async () => {
-      if (!wire) {
+      if (!wire && mode !== "fleet") {
         browser = await chrome();
         if (!browser && !process.env.CI) return;
         if (!browser) throw new Error("no Chrome to drive: CI runs these in one");
       }
       dir = mkdtempSync("/tmp/lab-sign-in-");
-      labd = await startLabd(base ? undefined : seedPages);
-      github = await startGitHub(dir);
+      labd = await startLabd(mode === "fleet" ? seed : base ? undefined : seedPages);
+      github = await startGitHub(dir, mode === "fleet");
       secret = randomBytes(32).toString("base64");
       writeFileSync(join(dir, "auth-secret"), `${secret}\n`);
       chmodSync(join(dir, "auth-secret"), 0o600);
@@ -360,11 +363,11 @@ export function signingIn(
       return answer.status === 200 && JSON.parse(answer.body).signed_in === true;
     }
 
-    if (!base) test("Results as every viewer, including report actions and Publish", async (t) => {
+    if (!base && mode !== "fleet") test("Results as every viewer, including report actions and Publish", async (t) => {
       if (!browser) t.skip();
       await resultsInBrowser(labd, at, newBrowser, signIn);
     });
-    if (!base) {
+    if (!base && mode !== "fleet") {
       for (const [role, person] of [
         ["Signed out", null], ["Signed in, no role", noRole], ["External volunteer", volunteer],
         ["M team member", team], ["Maintainer", maintainer], ["Admin", admin],
@@ -381,7 +384,7 @@ export function signingIn(
       }
     }
 
-    if (wire) {
+    if (wire || mode === "fleet") {
       // Follow the same sign-in over loopback without a browser's limit
       // on simultaneous connections to one origin.
       async function cookieFor(handle: string) {
@@ -404,6 +407,79 @@ export function signingIn(
         });
         expect(cookies(signedIn).includes("session_token=")).toBe(true);
         return cookies(signedIn);
+      }
+
+      if (mode === "fleet") {
+        const routes = ["/fleet", "/macs/vol-air", "/jobs", "/jobs/j-test", "/macs/m1-pro", "/jobs/missing"];
+        const hidden = (account: number, path: string) =>
+          account === 5 || path === "/jobs/missing" || (account === 4 && (path === "/jobs" || path === "/macs/m1-pro"));
+        test.each([0, 5, 4, 3, 2, 1])("Fleet HTTP status as viewer %i", async (account) => {
+          const cookie = account ? await cookieFor(people[account]) : "";
+          for (const path of routes) {
+            const res = await fetch((await web.listening) + path, { headers: { cookie }, redirect: "manual" });
+            const html = await res.text();
+            if (!account) {
+              expect(res.headers.get("location") ?? html, path).toContain("/sign-in");
+              continue;
+            }
+            expect(res.status, path).toBe(hidden(account, path) ? 404 : 200);
+            if (account === 4 && path === "/fleet") expect(html).toContain('href="/lend"');
+            if (!hidden(account, path)) expect(html, path).toContain(path === "/macs/m1-pro" ? "m1-pro" : "vol-air");
+          }
+        });
+
+        test("the Boot links on a Fleet Mac and Jobs open the connected form", async () => {
+          const cookie = await cookieFor(people[1]);
+          const get = async (path: string) => {
+            const res = await fetch((await web.listening) + path, { headers: { cookie }, redirect: "manual" });
+            expect(res.status, path).toBe(200);
+            return res.text();
+          };
+          for (const path of ["/macs/m1-pro", "/jobs"]) {
+            const href = (await get(path)).match(/href="(\/boot[^"]*)"[^>]*>Boot a kernel<\/a>/)?.[1];
+            expect(href).toBe(path === "/jobs" ? "/boot" : "/boot?mac=m1-pro");
+            expect(await get(href!)).toContain("Stage, boot once, test, restore.");
+          }
+        });
+
+        describe("Fleet accessibility", () => {
+          beforeAll(async () => {
+            browser = await chrome();
+            if (!browser && process.env.CI) throw new Error("no Chrome to drive: CI runs these in one");
+          });
+          for (const account of [0, 5, 4, 3, 2, 1])
+            test("Fleet in a browser as viewer " + account, async (t) => {
+              if (!browser) t.skip();
+              const page = await newBrowser();
+              await page.addInitScript({ path: join(repo, "web/node_modules/axe-core/axe.min.js") });
+              if (account) {
+                await signIn(page, { handle: people[account] });
+                expect(await accountButton(page).getAttribute("aria-label")).toContain("Account for @" + people[account] + " ·");
+              }
+              for (const path of routes) {
+                const res = await page.goto(at(path));
+                if (!account) {
+                  await page.waitForURL(/sign-in/);
+                  continue;
+                }
+                const missing = hidden(account, path);
+                expect(res?.status(), path).toBe(missing ? 404 : 200);
+                if (missing) continue;
+                await page
+                  .getByRole("main")
+                  .getByText(path === "/macs/m1-pro" ? "m1-pro" : "vol-air", { exact: false })
+                  .filter({ visible: true })
+                  .first()
+                  .waitFor({ timeout: 5000 });
+                const problems = await page.evaluate(async () =>
+                  (await (window as unknown as { axe: typeof import("axe-core") }).axe.run(document)).violations.map((v) => v.id),
+                );
+                expect(problems, path).toEqual([]);
+              }
+              await page.close();
+            });
+        });
+        return;
       }
 
       if (base) {

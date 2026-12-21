@@ -1,0 +1,237 @@
+package server
+
+import (
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/omacom/omarchy-maclab/internal/api"
+)
+
+// An absent action is not offered. An empty sentence means it can be
+// asked for now. The write checks again, with the actual arguments.
+type macActsShown struct {
+	Run         *string `json:"run,omitempty"`
+	Boot        *string `json:"boot,omitempty"`
+	Compare     *string `json:"compare,omitempty"`
+	Performance *string `json:"performance,omitempty"`
+	Reset       *string `json:"reset,omitempty"`
+	Prove       *string `json:"prove,omitempty"`
+	Handle      *string `json:"handle,omitempty"`
+	End         *string `json:"end_lease,omitempty"`
+}
+
+type jobActs struct {
+	Done           bool   `json:"done,omitempty"`
+	PublishCompare string `json:"publish_compare,omitempty"`
+	Publish        bool   `json:"publish,omitempty"`
+	Cancel         bool   `json:"cancel"`
+	Retry          bool   `json:"retry"`
+}
+
+func (s *Server) jobOffers(who actor, j *api.Job) jobActs {
+	v := s.dev(j.Spec.Device)
+	done := j.State == api.JobDone
+	a := jobActs{Cancel: !done && s.may(who, v, toCancel(j)) == nil, Retry: done && j.Spec.Performance == nil && s.may(who, v, toBeOfferedRetry(j)) == nil}
+	if j.Spec.Compare != nil && j.Result.Compare != nil {
+		a.Done = v != nil && s.handsWaiting(v) == j.ID && s.may(who, v, toPressDone(j)) == nil
+		if mayPublishCompare(who.Person, j) {
+			a.PublishCompare = j.ID
+		}
+	}
+	if o := j.Result.OMT; o != nil {
+		a.Publish = done && o.ReportState == api.ReportNotPublished && o.KnownGood && j.Spec.InstalledManifest == "" && j.Spec.Mesa == nil && !s.Preview() && s.may(who, v, toPublish(j)) == nil
+	}
+	return a
+}
+
+func mayPublishCompare(p Person, j *api.Job) bool {
+	return p.isMaintainer() && j.Spec.Compare != nil && j.State == api.JobDone && j.Result.Compare != nil && j.Result.Compare.Published == nil
+}
+
+func (s *Server) compareControls(v *dev, d DeviceView, p Person, row *macRow) {
+	if id := s.handsWaiting(v); id != "" {
+		if j, err := s.store.job(id); err == nil && s.may(actorFor(p), v, toPressDone(j)) == nil {
+			row.HandsJob = id
+		}
+	}
+	if !p.isMaintainer() {
+		return
+	}
+	// Offer the newest unpublished Compare from this enrollment. Older
+	// ones remain available from their job pages.
+	jobs, err := scanJobs(s.store.db.Query(`SELECT json_remove(data,'$.events','$.result.tests','$.result.kernel_events')
+ FROM jobs WHERE device=? AND state='done' AND json_extract(data,'$.device_id')=?
+ AND json_extract(data,'$.result.compare') IS NOT NULL
+ AND json_extract(data,'$.result.compare.published') IS NULL
+ ORDER BY created DESC LIMIT 1`, d.Name, d.ID))
+	if err == nil && len(jobs) > 0 && mayPublishCompare(p, jobs[0]) {
+		row.PublishCompare = jobs[0].ID
+	}
+}
+
+type jobShown struct {
+	Start int     `json:"start"`
+	Job   webJob  `json:"job"`
+	Acts  jobActs `json:"acts"`
+	Next  int     `json:"next"`
+	More  bool    `json:"more"`
+}
+
+// Events are append-only. Offsets refer to stored events, including
+// repeated messages and messages containing more than one line.
+func (s *Server) hJobView(w http.ResponseWriter, r *http.Request) {
+	if !s.personAsks(w, r) {
+		return
+	}
+	j, err := s.store.job(r.PathValue("id"))
+	if err != nil {
+		httpErr(w, 404, "No such job.")
+		return
+	}
+	n := len(j.Events)
+	start := max(0, n-256)
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		start, err = strconv.Atoi(raw)
+		if err != nil || start < 0 || start > n {
+			httpErr(w, 400, "Invalid job offset.")
+			return
+		}
+	}
+	next := min(start+256, n)
+	s.withReport(j)
+	writeJSON(w, jobShown{start, showJob(j, start, next), s.jobOffers(actorOf(r), j), next, next < n})
+}
+
+func (s *Server) hJobList(w http.ResponseWriter, r *http.Request) {
+	if !s.personAsks(w, r) {
+		return
+	}
+	jobs, err := s.store.jobs(r.URL.Query().Get("device"), jobsShown, false)
+	if err != nil {
+		s.pageFailed(w, err)
+		return
+	}
+	list := []listedJob{}
+	for _, j := range jobs {
+		if s.seesJob(callerOf(r), j) {
+			list = append(list, listJob(j))
+		}
+	}
+	writeJSON(w, list)
+}
+
+func (s *Server) hJobLog(w http.ResponseWriter, r *http.Request) {
+	if !s.personAsks(w, r) {
+		return
+	}
+	j, err := s.store.job(r.PathValue("id"))
+	if err != nil {
+		httpErr(w, 404, "No such job.")
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Disposition", `attachment; filename="job.log"`)
+	for _, e := range j.Events {
+		if _, err := fmt.Fprintln(w, e.Time.Format(time.RFC3339Nano), e.Msg); err != nil {
+			return
+		}
+	}
+}
+
+type bootSample struct {
+	Time    time.Time `json:"time"`
+	Seconds float64   `json:"seconds"`
+	Job     string    `json:"job"`
+}
+type macBoots struct {
+	Name    string       `json:"name"`
+	Samples []bootSample `json:"samples"`
+}
+type bootLatency struct {
+	From time.Time  `json:"from"`
+	To   time.Time  `json:"to"`
+	Macs []macBoots `json:"macs"`
+}
+type fleetInterval struct {
+	Start time.Time `json:"start"`
+	End   time.Time `json:"end"`
+	State string    `json:"state"`
+}
+type macIntervals struct {
+	Name      string          `json:"name"`
+	Intervals []fleetInterval `json:"intervals"`
+}
+type fleetTimeline struct {
+	From time.Time      `json:"from"`
+	To   time.Time      `json:"to"`
+	Macs []macIntervals `json:"macs"`
+}
+
+// Keep only observed intervals in this process. Time before the first
+// observation, after a restart or offline stays unknown.
+func (v *dev) observeLocked(now time.Time) {
+	state := ""
+	switch v.d.State {
+	case api.StateReady:
+		state = "idle"
+	case api.StateBusy, api.StateNeedsHands, api.StateRecovering:
+		state = string(v.d.State)
+	}
+	h := v.history
+	if n := len(h); n > 0 {
+		if h[n-1].State == state {
+			return
+		}
+		h[n-1].End = now
+	}
+	for len(h) > 0 && (len(h) >= 4096 || h[0].End.Before(now.Add(-24*time.Hour))) {
+		h = h[1:]
+	}
+	v.history = append(h, fleetInterval{Start: now, State: state})
+}
+
+func (s *Server) fleetCharts(out *macsShown, c caller) error {
+	now := s.now()
+	out.Timeline = fleetTimeline{now.Add(-24 * time.Hour), now, []macIntervals{}}
+	out.Latency = bootLatency{now.Add(-30 * 24 * time.Hour), now, []macBoots{}}
+	for _, r := range out.Rows {
+		for _, slot := range r.Slots {
+			for _, row := range slot.Macs {
+				v := s.dev(row.Name)
+				if v == nil {
+					continue
+				}
+				spans := macIntervals{row.Name, []fleetInterval{}}
+				v.mu.Lock()
+				v.observeLocked(now)
+				id := v.d.ID
+				for _, i := range v.history {
+					if i.End.IsZero() {
+						i.End = now
+					}
+					if i.State != "" && i.End.After(out.Timeline.From) && i.End.After(i.Start) {
+						spans.Intervals = append(spans.Intervals, i)
+					}
+				}
+				v.mu.Unlock()
+				out.Timeline.Macs = append(out.Timeline.Macs, spans)
+				boots := macBoots{row.Name, []bootSample{}}
+				jobs, err := scanJobs(s.store.db.Query(`SELECT json_remove(data, '$.events', '$.result.tests', '$.result.kernel_events')
+ FROM jobs WHERE device=? AND created>=? ORDER BY created DESC LIMIT ?`, row.Name, out.Latency.From.UnixNano(), jobsShown))
+				if err != nil {
+					return err
+				}
+				for _, j := range jobs {
+					if j.DeviceID == id && j.Result.Booted && j.Result.BootSeconds > 0 && j.Created.After(out.Latency.From) && s.seesJob(c, j) {
+						boots.Samples = append(boots.Samples, bootSample{j.Created, j.Result.BootSeconds, j.ID})
+					}
+				}
+				out.Latency.Macs = append(out.Latency.Macs, boots)
+			}
+		}
+	}
+	return nil
+}

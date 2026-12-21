@@ -1,3 +1,4 @@
+import { MacPicture } from "./picture";
 import Link from "next/link";
 import type { FleetMac } from "@/app/(lab)/fleet/data";
 import { KeyRows } from "@/components/key-rows";
@@ -52,7 +53,10 @@ export function FleetTable({ macs, view, at }: { macs: FleetMac[]; view: View; a
           {macs.map(({ row, chip, kernel, job, card }) => {
             const selected = view.mac === row.name;
             return (
-              <TableRow key={row.name} className={cn("h-(--table-row) border-rule-grid hover:bg-transparent", selected && "bg-surface-selected")}>
+              <TableRow
+                key={row.name}
+                className={cn("h-(--table-row) border-rule-grid hover:bg-transparent", selected && "bg-surface-selected")}
+              >
                 <TableCell className="relative">
                   {selected ? <span aria-hidden="true" className="absolute top-1/2 left-0 h-7 w-0.5 -translate-y-1/2 bg-ink-primary" /> : null}
                   <Link
@@ -62,13 +66,27 @@ export function FleetTable({ macs, view, at }: { macs: FleetMac[]; view: View; a
                     className="inline-flex items-center gap-2 hover:text-link-hover"
                   >
                     <span aria-hidden="true" className={cn("h-0.5 w-3 shrink-0", macColour(row.name).bg)} />
+                    {row.picture ? <MacPicture picture={row.picture} /> : null}
                     <span className="font-mono text-id">{row.name}</span>
                   </Link>
+                  {row.handle?.words ? <span className="block text-caption text-muted-foreground">{row.handle.words}</span> : null}
+                  {row.old_agent ? (
+                    <span className="block text-caption text-result-partial">
+                      lab-agent {row.old_agent} · lab has {row.lab_agent}
+                    </span>
+                  ) : null}
+                  {row.cable ? (
+                    <span title={row.no_hard_reset} className="block text-caption text-muted-foreground">
+                      Cable · {row.cable}
+                    </span>
+                  ) : null}
                 </TableCell>
                 <TableCell>
                   <FleetState words={row.state} cls={row.state_class} />
                 </TableCell>
-                <TableCell className="text-ink-body">{chip || <span className="text-muted-foreground">{row.configuration.split(" · ")[0]}</span>}</TableCell>
+                <TableCell className="text-ink-body">
+                  {chip || <span className="text-muted-foreground">{row.configuration.split(" · ")[0]}</span>}
+                </TableCell>
                 <TableCell className="font-mono text-id">{kernel || <span className="text-muted-foreground">—</span>}</TableCell>
                 <TableCell>
                   <Holder row={row} />

@@ -3,7 +3,7 @@
 // of one Mac or of all (GET /api/jobs?device=); the rest is narrowed here.
 
 import { isDone, type JobKind, jobKind, jobKinds, jobStates } from "./job";
-import type { Job } from "./types";
+import type { JobSummary as Job } from "./types";
 
 // "running" is every state but done; a state of its own names that one.
 export const stateFilters = ["running", ...jobStates] as const;
@@ -54,7 +54,7 @@ export function query(f: Filters): string {
   return s ? `?${s}` : "";
 }
 
-export function narrow(jobs: Job[], f: Filters): Job[] {
+export function narrow<T extends Job>(jobs: T[], f: Filters): T[] {
   const out = jobs.filter(
     (j) =>
       (!f.mac || j.spec.device === f.mac) &&

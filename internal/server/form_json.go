@@ -300,6 +300,11 @@ func (s *Server) jsonRoutes() []route {
 		form("POST /my-macs/{name}/reports/{id}/delete", macNamed, nil),
 
 		{"GET /api/macs", team, s.hMacs},
+		{"GET /api/fleet-own", scoped, s.hMyMacs},
+		form("POST /macs/{name}/hard-reset", team, formAsked{}),
+		{"GET /api/jobs/{id}/log", jobNamed, s.hJobLog},
+		{"GET /api/job-list", team, s.hJobList},
+		{"GET /api/jobs/{id}/view", jobNamed, s.hJobView},
 		{"GET /api/status", anyone, s.hStatus},
 		{"GET /api/reports", maintainers, s.hEveryReport},
 		{"GET /api/reports/{id}", anyone, s.hReportJSON},

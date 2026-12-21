@@ -1,3 +1,4 @@
+import { fleetMissing } from "./fleet/ahead";
 import { hasLabd } from "./labd/ahead";
 import { missingPerson, personalPages } from "./people/ahead";
 import { connected, missing } from "./performance/connected";
@@ -16,10 +17,7 @@ export const notFoundOf = "x-lab-not-found";
 // Routes hidden in a standalone build. The personal pages also run with
 // a configured labd or in the process that signs people in.
 export const playedRoutes = [
-  "/fleet",
-  "/jobs",
   "/lend",
-  "/macs",
   "/me",
   "/my-macs",
   "/people",
@@ -30,7 +28,8 @@ export const playedRoutes = [
 // The routes wired to labd's client (lib/labd) that still read a fixture in
 // its place where LAB_WEB_FIXTURES=1 says so: found either way, since without
 // fixtures they show what labd answers.
-export const wiredRoutes = ["/status", "/results", ...connected];
+const fleetRoutes = ["/fleet", "/jobs", "/macs"];
+export const wiredRoutes = ["/status", "/results", ...connected, ...fleetRoutes];
 
 const under = (path: string, route: string) => path === route || path.startsWith(`${route}/`);
 
@@ -43,8 +42,10 @@ export async function notFoundAhead(path: string, query = new URLSearchParams(),
   if (path === "/sign-in") return signInOn() ? undefined : "lab";
   const results = under(path, "/results");
   const performance = connected.some(route => under(path, route));
-  if (!results && !performance && !playedRoutes.some(route => under(path, route))) return undefined;
+  const fleet = fleetRoutes.some(route => under(path, route));
+  if (!fleet && !results && !performance && !playedRoutes.some(route => under(path, route))) return undefined;
   if (fixturesOn()) return (await missingFixturePage(path, query)) ? "lab" : undefined;
+  if (fleet) return (await fleetMissing(path, from)) ? "lab" : undefined;
   if (results) return (await missingResult(path, from)) ? "lab" : undefined;
   if (performance) return (await missing(path, query, from)) ? "lab" : undefined;
   if (!personalPages.some(route => under(path, route)) || !hasLabd()) return "lab";

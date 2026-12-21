@@ -1,8 +1,12 @@
 "use client";
 
 import { Expand, X } from "lucide-react";
-import { useRef } from "react";
-import { endLease, hardReset, takeLease } from "@/app/(lab)/fleet/actions";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { capture, endLease, hardReset, takeLease } from "@/app/(lab)/fleet/actions";
+import { useCommand } from "@/components/shell/commands";
+import { useLiveState } from "@/lib/live";
+import { withBase } from "@/lib/base-path";
 import { Button } from "@/components/ui/button";
 import type { LiveData, LiveFence } from "@/lib/fleet/types";
 import { Ask } from "./ask";
@@ -72,6 +76,7 @@ export function LiveScreen({ name, live, src, level = 3 }: { name: string; live:
           </Button>
         ) : null}
       </div>
+      {level === 2 && !live.ViewOnly && !live.NotNow && live.API ? <Capture name={name} /> : null}
       <div className="grid aspect-video place-items-center overflow-hidden rounded-md border bg-panel-log">
         {src ? (
           // A kept screen is labd's file, fetched through the relay: not one Next can size.
@@ -104,17 +109,74 @@ export function LiveScreen({ name, live, src, level = 3 }: { name: string; live:
   );
 }
 
+function Capture({ name }: { name: string }) {
+  const router = useRouter();
+  const [auto, setAuto] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const active = useRef(false);
+  const take = useCallback(async () => {
+    if (active.current) return;
+    active.current = true;
+    setBusy(true);
+    try {
+      const result = await capture(name);
+      setNote(result.said);
+      if (result.done) router.refresh();
+      else setAuto(0);
+    } catch {
+      setNote("The lab did not answer.");
+      setAuto(0);
+    } finally {
+      active.current = false;
+      setBusy(false);
+    }
+  }, [router, name]);
+  useCommand(busy ? undefined : { label: `Capture the screen of ${name}`, run: take });
+  useEffect(() => {
+    if (!auto) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) void take();
+    }, auto * 1000);
+    return () => clearInterval(timer);
+  }, [auto, take]);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button variant="outline" disabled={busy} onClick={take}>
+        Capture
+      </Button>
+      <label className="text-caption">
+        Auto refresh{" "}
+        <select className="rounded-md border bg-card p-1" value={auto} onChange={(e) => setAuto(Number(e.target.value))}>
+          {[0, 3, 10, 30].map((n) => (
+            <option key={n} value={n}>
+              {n ? n + " s" : "Off"}
+            </option>
+          ))}
+        </select>
+      </label>
+      <span role="status" className="text-caption">
+        {note}
+      </span>
+    </div>
+  );
+}
+
 // The Mac's journal as labd read it from the Mac now, newest last.
-export function Journal({ name, text, level = 3 }: { name: string; text: string; level?: 2 | 3 }) {
+export function Journal({ name, text, title = "Journal", level = 3 }: { title?: string; name: string; text: string; level?: 2 | 3 }) {
   const H = level === 2 ? "h2" : "h3";
   const lines = text.split("\n").filter(Boolean);
   return (
     <section aria-labelledby={`journal-${name}`} className="grid gap-2">
       <H id={`journal-${name}`} className="text-panel font-medium">
-        Journal
+        {title}
       </H>
       {lines.length ? (
-        <ol tabIndex={0} aria-label={`${name}'s journal`} className="max-h-80 overflow-y-auto rounded-md border bg-panel-log p-3 font-mono text-data">
+        <ol
+          tabIndex={0}
+          aria-label={`${name}'s ${title.toLowerCase()}`}
+          className="max-h-80 overflow-y-auto rounded-md border bg-panel-log p-3 font-mono text-data"
+        >
           {lines.map((l, i) => {
             const [time, ...rest] = l.split(" ");
             return (
@@ -143,7 +205,53 @@ export function HardReset({ name, sentence, why }: { name: string; sentence: str
       go={`Hard reset ${name}`}
       risky
       why={why || undefined}
-      act={() => hardReset(name)}
+      askLab
+      act={(confirm) => hardReset(name, confirm)}
     />
+  );
+}
+
+// Remove the picture and abort any journal request when the stream
+// disconnects. On reconnect the page asks labd again as the viewer.
+export function Watching({ children, until }: { children: ReactNode; until?: string }) {
+  const connection = useLiveState();
+  const [ended, setEnded] = useState("");
+  useEffect(() => {
+    if (!until) return;
+    const timer = setTimeout(() => setEnded(until), Math.max(0, Date.parse(until) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [until]);
+  if (connection === "reconnecting" || (until && ended === until)) return null;
+  return children;
+}
+
+export function LiveJournal({ name, live }: { name: string; live: LiveData }) {
+  const [read, setRead] = useState(0);
+  const [answer, setAnswer] = useState<{ text?: string; why?: string }>({});
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const url = withBase("/relay/api/devices/" + encodeURIComponent(name) + "/logs?source=" + encodeURIComponent(live.Logs) + "&lines=500");
+    fetch(url, { signal, cache: "no-store" })
+      .then(async (res) => {
+        const text = await res.text();
+        if (!signal.aborted) setAnswer(res.ok ? { text } : { why: text });
+      })
+      .catch(() => {
+        if (!signal.aborted) setAnswer({ why: "labd is not answering." });
+      });
+    return () => controller.abort();
+  }, [name, live, read]);
+  return (
+    <>
+      <Button variant="outline" onClick={() => setRead(read + 1)}>
+        Read again
+      </Button>
+      {answer.why ? (
+        <p role="status">{answer.why}</p>
+      ) : (
+        <Journal title={live.Logs === "kernel" ? "Kernel" : "Journal"} name={name} text={answer.text ?? ""} level={2} />
+      )}
+    </>
   );
 }

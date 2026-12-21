@@ -21,6 +21,7 @@ const listed = (m: FleetMac): Listed => ({
   kernel: m.kernel,
   holder: m.row.holder,
   mine: m.row.mine,
+  lent: m.row.lent,
 });
 
 // Fleet: every Mac labd shows the viewer, its state, who holds its Lease
@@ -34,7 +35,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
   const data = answer.kind === "ok" ? answer.data : null;
   const all = data?.macs ?? [];
   const shown = narrow(all, listed, view);
-  const team = all.some((m) => !m.card);
+  const team = data?.team ?? all.some((m) => !m.card);
   const selected = all.find((m) => m.row.name === view.mac);
   const inspected = selected ? await inspect(selected.row.name, selected.job?.id) : null;
 
@@ -51,13 +52,26 @@ export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
         {data && all.length > 0 ? <FleetFilters key={query(view)} view={view} states={stateChoices(all.map(listed))} leased={team} /> : null}
       </div>
 
+      {data?.enroll ? (
+        <details className="text-caption">
+          <summary className="cursor-pointer text-link">Enroll a Mac</summary>
+          <p>
+            For a Lab-owned Mac, run <code className="font-mono">lab enroll &lt;name&gt;</code>, then run the Join command it prints on the Mac
+            within the hour.
+          </p>
+        </details>
+      ) : data?.lend ? (
+        <Link href="/lend" className="text-link underline">
+          Lend a Mac
+        </Link>
+      ) : null}
       {answer.kind === "error" ? <NotAnswered sentence={answer.sentence} /> : null}
 
       {data?.needsHands.length ? (
         <div role="note" aria-label="Macs waiting for a person" className="lab-panel grid gap-1 [--panel-bg:var(--panel-warning)]">
           {data.needsHands.map((h) => (
             <p key={h.name} className="text-ink-body">
-              <Link href={`/macs/${encodeURIComponent(h.name)}`} className="font-mono text-id text-link hover:text-link-hover">
+              <Link href={`/macs/${encodeURIComponent(h.name)}`} className="font-mono text-id text-link underline hover:text-link-hover">
                 {h.name}
               </Link>{" "}
               needs hands: {h.why}

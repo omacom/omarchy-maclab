@@ -77,7 +77,8 @@ func actorOfOwner(o jobOwner) actor {
 
 // act is one kind of thing asked of a Mac, with what its answer depends on.
 type act struct {
-	kind actKind
+	kind    actKind
+	webRead bool
 	// spec is the job asked for; job the stored job acted on, and for
 	// jobAct the job as it starts; owner whose a queued job is, to a Lease.
 	spec  *api.JobSpec
@@ -355,6 +356,7 @@ var macActs = map[string]actKind{
 
 	"GET /boot":                                   bootAct,
 	"POST /boot":                                  jobAct,
+	"GET /api/jobs/{id}/view":                     cancelAct,
 	"GET /jobs/{id}":                              cancelAct,
 	"POST /jobs/{id}/cancel":                      cancelAct,
 	"POST /jobs/{id}/retry":                       jobAct,
@@ -365,6 +367,7 @@ var macActs = map[string]actKind{
 	"POST /macs/{name}/lease":                     leaseAct,
 	"POST /macs/{name}/renew":                     renewAct,
 	"POST /macs/{name}/release":                   releaseAct,
+	"POST /api/macs/{name}/hard-reset":            resetAct,
 	"POST /macs/{name}/hard-reset":                resetAct,
 	"POST /macs/{name}/window":                    windowAct,
 	"POST /api/macs/{name}/window":                windowAct,
@@ -711,6 +714,13 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 		}
 		return s.fenceLocked(v, who.Person, fenceReset, a.unleased)
 	case watchAct, streamLiveAct:
+		// Reading the running job may continue through its extension. Capture
+		// and new work still need a renewed Lease.
+		if a.webRead && !a.capture && who.OnMTeam() && !who.Blocked {
+			if l := v.liveLeaseLocked(); l != nil && l.Extended && leaseIsOf(l, who.Person) {
+				return watchWindowLocked(v)
+			}
+		}
 		// A Maintainer watches under their own Lease, Admin also a free
 		// Mac; the Mac's own Volunteer goes by Scope, as a Volunteer does,
 		// and takes a new screen only under their own Lease.
@@ -957,4 +967,43 @@ func (s *Server) fenceLocked(v *dev, p Person, f fenced, unleased *bool) error {
 		return needsLease{refuse(409, "lab exec needs your own Lease on %s, a Maintainer's too: `lab lease %s`", name, name)}
 	}
 	return needsLease{refuse(f.code, "@%s needs their own Lease on %s for %s: `lab lease %s`", p.Handle, name, f.what, name)}
+}
+
+func (s *Server) offersOn(who actor, v *dev, d DeviceView, mine bool) (macActsShown, bool) {
+	var a macActsShown
+	if !who.OnMTeam() {
+		return a, false
+	}
+	words := func(err error) *string {
+		why := ""
+		if err != nil {
+			why = err.Error()
+		}
+		return &why
+	}
+	a.Run = words(s.may(who, v, toAskJob(&api.JobSpec{Device: d.Name})))
+	a.Boot = words(s.may(who, v, toBoot))
+	a.Performance = words(s.may(who, v, toRerunPerf))
+	if who.isMaintainer() {
+		a.Handle = words(nil)
+		a.Compare = words(s.may(who, v, toCompare))
+		if d.Lease != nil && !mine {
+			var forced bool
+			a.End = words(s.may(who, v, toEndLease(d.Lease, "", true, &forced)))
+		}
+	}
+	if d.Cable != nil && !d.IsVolunteer() {
+		a.Reset = words(s.hardResetRefusal(v, who, nil))
+		if d.Cable.Port == "" && s.may(who, v, toProve) == nil {
+			a.Prove = words(s.may(who, v, toProvingReset))
+		}
+	}
+	return a, who.isMaintainer()
+}
+
+// A Lease fence hides even the kept capture on Live. A temporary
+// refusal for another reason may still show that named capture.
+func watchFenced(who actor, watch error) bool {
+	var fenced needsLease
+	return watch != nil && (who.as.team != "" || errors.As(watch, &fenced))
 }

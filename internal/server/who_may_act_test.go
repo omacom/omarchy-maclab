@@ -303,6 +303,9 @@ var wmActs = []wmAct{
 		return c.shows("/boot?mac={mac}", `name="kernel" value="source"`)
 	}},
 	wmPage("the boot flow's Crash test", "/boot", func(c *wmCell) []string { return []string{"mac", c.mac, "crash", "1"} }),
+	wmAct{name: "a Hard reset, as JSON", ask: func(c *wmCell) string {
+		return c.said(c.json("POST", "/api/macs/{mac}/hard-reset", formAsked{Confirm: hardResetSentence(c.mac)}))
+	}},
 	wmAPI("a Hard reset", "POST", "/api/devices/{mac}/reset", nil),
 	wmPage("a Hard reset on the Mac's page", "/macs/{mac}/hard-reset", nil),
 	wmAPI("a Proving reset", "POST", "/api/devices/{mac}/reset?prove=left", nil),
@@ -515,6 +518,9 @@ var wmActs = []wmAct{
 		return c.jsonLists("/api/my-macs", `"done_compare":"`+id+`"`)
 	}},
 	{name: "My Macs, as JSON", ask: func(c *wmCell) string { return c.jsonLists("/api/my-macs", `"name":"{mac}"`) }},
+	{name: "Fleet for a Volunteer", ask: func(c *wmCell) string { return c.jsonLists("/api/fleet-own", `"name":"{mac}"`) }},
+	{name: "the Jobs list", ask: func(c *wmCell) string { return c.said(c.json("GET", "/api/job-list", nil)) }},
+	{name: "a job and its log", ask: func(c *wmCell) string { return c.said(c.json("GET", "/api/jobs/"+c.job(c.other, false)+"/view", nil)) }},
 	{name: "the Macs, as JSON", ask: func(c *wmCell) string { return c.jsonLists("/api/macs", `"name":"{mac}"`) }},
 	{name: "the end of another person's Lease on People, as JSON", ask: func(c *wmCell) string {
 		return c.said(c.json("POST", fmt.Sprintf("/api/people/%d/leases/{mac}/end", c.other.id), whyBody{Why: "the Mac is needed", Confirm: true}))

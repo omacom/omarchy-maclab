@@ -111,7 +111,7 @@ var pagesToday = []pageToday{
 	{route: "POST /macs/{name}/lease", calls: []string{"POST /api/devices/{name}/lease"}},
 	{route: "POST /macs/{name}/renew", calls: []string{"POST /api/devices/{name}/lease"}},
 	{route: "POST /macs/{name}/release", calls: []string{"DELETE /api/devices/{name}/lease"}},
-	{route: "POST /macs/{name}/hard-reset", calls: []string{"POST /api/devices/{name}/reset"}},
+	formJSON("POST /macs/{name}/hard-reset"),
 	{route: "POST /macs/{name}/handle", calls: []string{"PATCH /api/devices/{name}"}},
 	{route: "POST /macs/{name}/counted", calls: []string{"POST /api/devices/{name}/counted"}},
 	{route: "POST /macs/{name}/window", calls: []string{"POST /api/macs/{name}/window"}},
@@ -119,8 +119,8 @@ var pagesToday = []pageToday{
 	{route: "POST /boot", calls: []string{"POST /api/jobs"}},
 
 	// Jobs and Compares.
-	{route: "GET /jobs", calls: []string{"GET /api/jobs"}},
-	{route: "GET /jobs/{id}", calls: []string{"GET /api/jobs/{id}", "GET /api/jobs/{id}/files/{name...}"}},
+	{route: "GET /jobs", calls: []string{"GET /api/jobs", "GET /api/job-list"}},
+	{route: "GET /jobs/{id}", calls: []string{"GET /api/jobs/{id}/view", "GET /api/jobs/{id}/log", "GET /api/jobs/{id}", "GET /api/jobs/{id}/files/{name...}"}},
 	{route: "POST /jobs/{id}/cancel", calls: []string{"POST /api/jobs/{id}/cancel"}},
 	{route: "POST /jobs/{id}/retry", calls: []string{"POST /api/jobs/{id}/retry"}},
 	{route: "POST /jobs/{id}/publish", calls: []string{"POST /api/jobs/{id}/publish"}},

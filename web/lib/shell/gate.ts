@@ -16,7 +16,7 @@ const refuse = (sentence = "The preview is for M team members, Maintainers and A
 type Decision = NextResponse | "missing" | "sign-in" | undefined;
 
 // Before the relay, route handlers, server actions or a page's first byte.
-// /macs is labd's M team and up page. My Macs alone is not that permission.
+// My Macs also opens Fleet's own cards. It never grants preview access.
 export async function gate(request: NextRequest, headers: Headers): Promise<Decision> {
   const preview = basePath === "/next";
   const { pathname: path, search } = request.nextUrl;
@@ -73,6 +73,6 @@ export async function gate(request: NextRequest, headers: Headers): Promise<Deci
     if (me.data.macs?.some((m) => encodeURIComponent(m.name) === mac[1])) return;
   } else if (job) {
     if (viewer.signedIn && (await callLabd(viewer, "GET /api/jobs/{id}", { params: { id: job[1] } }, from)).ok) return;
-  } else if (!page || offers(me.data, page)) return;
+  } else if (!page || offers(me.data, page) || (path === "/fleet" && offers(me.data, "/my-macs"))) return;
   return viewer.signedIn ? "missing" : signIn();
 }
