@@ -40,7 +40,7 @@ function Panel({ id, title, tone, children }: { id: string; title: string; tone?
 function Command({ line }: { line: string }) {
   return (
     <div className="flex items-center gap-2 rounded-md border bg-panel-code p-2">
-      <code className="min-w-0 flex-1 overflow-x-auto font-mono text-id whitespace-pre">{line}</code>
+      <code className="min-w-0 flex-1 font-mono text-id wrap-anywhere whitespace-pre-wrap">{line}</code>
       <CopyButton text={line} />
     </div>
   );

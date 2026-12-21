@@ -197,15 +197,30 @@ func TestAcceptingChangedTermsAsJSONLiftsTheHoldAsTheFormDoes(t *testing.T) {
 	}
 	account := decoded[mePage](t, "Linus's account", asLinus("GET", "/api/me/account"))
 	if account.Terms == nil || account.Terms.Date != newTerms.Date || account.Terms.SHA256 != newTerms.SHA256 {
-		t.Errorf("the account's changed terms: %+v", account.Terms)
+		t.Fatalf("the account's changed terms: %+v", account.Terms)
 	}
 	line := termsWaitingLine("vol-air") + "\n"
 	if code, _, body := grace.lease("vol-air", "grace@desk", time.Hour); code != http.StatusConflict || body != line {
 		t.Fatalf("a Lease on a Mac waiting for the terms: %d %q", code, body)
 	}
 
+	send := func(body string) passAnswer {
+		w := l.withPass(key, linusID, "POST", "/api/my-macs/accept-terms", body)
+		return passAnswer{status: w.Code, header: w.Header(), body: w.Body.String()}
+	}
+	accept := func(sum string) passAnswer { return send(`{"accept_terms":"` + sum + `"}`) }
+	for _, body := range []string{"", "{}", "null", `{"accept_terms":null}`} {
+		wantSaid(t, "Accept without a sha256", send(body), "400 The body is not what this takes: accept_terms must name the sha256 shown")
+	}
+	wantSaid(t, "Accept an earlier text", accept(termsSum()), "409 The lab's terms changed again, so read the new terms before accepting.")
+	wantSaid(t, "Accept an empty sha256", accept(""), "400 The body is not what this takes: accept_terms must name the sha256 shown")
+	for _, name := range []string{"vol-air", "vol-pro"} {
+		if storedDevice(t, l.s, name).TermsSHA256 != termsSum() || !l.s.view(l.s.dev(name)).TermsWaiting {
+			t.Fatalf("%s no longer waits after a stale acceptance", name)
+		}
+	}
 	before := l.s.now()
-	wantSaid(t, "Accept as JSON", asLinus("POST", "/api/my-macs/accept-terms"), `200 {"done":true}`)
+	wantSaid(t, "Accept the text shown", accept(account.Terms.SHA256), `200 {"done":true}`)
 	if w := edith.post("/my-macs/accept-terms"); w.Code != http.StatusSeeOther {
 		t.Fatalf("Accept on My Macs: %d %s", w.Code, w.Body)
 	}
@@ -237,5 +252,5 @@ func TestAcceptingChangedTermsAsJSONLiftsTheHoldAsTheFormDoes(t *testing.T) {
 	if account := decoded[mePage](t, "Linus's account", asLinus("GET", "/api/me/account")); account.Terms != nil {
 		t.Errorf("the account's changed terms after Accept: %+v", account.Terms)
 	}
-	wantSaid(t, "Accept with none waiting", asLinus("POST", "/api/my-macs/accept-terms"), "409 None of your Macs is waiting for the lab's terms.")
+	wantSaid(t, "Accept with none waiting", accept(account.Terms.SHA256), "409 None of your Macs is waiting for the lab's terms.")
 }

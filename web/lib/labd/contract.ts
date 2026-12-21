@@ -3,10 +3,13 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "5a1686fb1da8978f007a6069f169539c20232cd3c7dde5c9539b48293ffccd87";
+export const contractSHA256 = "a21b816b7f4201ae7337e6c634ab83cfd1939603fd9e55619b6a3723191f91ad";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
+  AcceptTermsBody: {
+    accept_terms: string;
+  };
   AgentOutcome: {
     to: string;
     to_sha256: string;
@@ -14,6 +17,13 @@ export type Schemas = {
     outcome: string;
     at: string;
     why?: string;
+  };
+  ArrivedView: {
+    Job: string;
+    JobHref: string;
+    Asked: string;
+    Mac: string;
+    Queued: string;
   };
   AuditEntry: {
     time: string;
@@ -24,6 +34,12 @@ export type Schemas = {
     action: string;
     refused?: string;
     end?: number;
+  };
+  AuroraChipView: {
+    Key: string;
+    Name: string;
+    Line: string;
+    Rows: Schemas["AuroraRowView"][] | null;
   };
   AuroraExport: {
     catalogue_version: number;
@@ -94,6 +110,32 @@ export type Schemas = {
     };
     untested_chips: string[];
     [member: string]: unknown;
+  };
+  AuroraPage: {
+    Empty: boolean;
+    Chips: Schemas["AuroraChipView"][] | null;
+    Untested: string;
+    Package: string;
+    SourceURL: string;
+    SourceTitle: string;
+    Note: string;
+    Version: number;
+  };
+  AuroraRowView: {
+    Chip: string;
+    Feature: string;
+    State: string;
+    FeatureHref: string;
+    FeatureName: string;
+    Layer: string;
+    Title: string;
+    Badge: Schemas["BadgeView"];
+    Tested: boolean;
+    Machines: string;
+    Aurora: Schemas["ExpectedView"];
+    Asahi: Schemas["ExpectedView"];
+    Runs: Schemas["RunLinksView"];
+    Versions: string;
   };
   AvailabilityBody: {
     mode: string;
@@ -168,15 +210,26 @@ export type Schemas = {
     BuildsClosed: string;
     CrashSentence: string;
   };
+  BootLatency: {
+    from: string;
+    to: string;
+    macs: Schemas["MacBoots"][] | null;
+  };
   BootMac: {
     Name: string;
     About: string;
     Chosen: boolean;
   };
+  BootSample: {
+    time: string;
+    seconds: number;
+    job: string;
+  };
   BootTest: {
     Name: string;
     About: string;
     Checked: boolean;
+    GUI: boolean;
   };
   Build: {
     id: string;
@@ -379,6 +432,16 @@ export type Schemas = {
     Mac: string;
     C: Schemas["CompareView"] | null;
   };
+  CompareRequest: {
+    mac: string;
+    before: string;
+    after: string;
+    macos?: boolean;
+    force_macos?: boolean;
+    tier?: string;
+    hands?: boolean;
+    bench?: string;
+  };
   CompareResult: {
     before: string;
     after: string;
@@ -503,6 +566,11 @@ export type Schemas = {
     Published: string;
     Href: string;
     When: string;
+  };
+  ConfigDifference: {
+    Option: string;
+    Asahi: string;
+    Kernel: string;
   };
   Configuration: {
     board?: string;
@@ -688,6 +756,10 @@ export type Schemas = {
     device_id?: string;
     confirm?: boolean;
   };
+  EveryReport: {
+    Count: string;
+    Rows: Schemas["MaintainerRow"][] | null;
+  };
   ExecEvent: {
     time: string;
     mac: string;
@@ -836,6 +908,16 @@ export type Schemas = {
     job?: string;
     outcome?: string;
   };
+  FleetInterval: {
+    start: string;
+    end: string;
+    state: string;
+  };
+  FleetTimeline: {
+    from: string;
+    to: string;
+    macs: Schemas["MacIntervals"][] | null;
+  };
   ForgetRequest: {
     account_id: number;
     handle: string;
@@ -923,6 +1005,26 @@ export type Schemas = {
     evidence?: string[];
     frozen_copy?: string;
   };
+  InventoryEntry: {
+    Compatible: string;
+    Nodes: string;
+    Outcome: string;
+    OutcomeWords: string;
+    Feature: string;
+    Layer: string;
+  };
+  InventoryView: {
+    HasNodes: boolean;
+    Nodes: number;
+    Bound: number;
+    None: number;
+    Containers: number;
+    Disabled: number;
+    Unclaimed: number;
+    Unknown: Schemas["InventoryEntry"][] | null;
+    Known: Schemas["InventoryEntry"][] | null;
+    Config: Schemas["KernelConfigView"] | null;
+  };
   IssueView: {
     Repo: string;
     URL: string;
@@ -949,6 +1051,13 @@ export type Schemas = {
     device_at_submit?: Schemas["DeviceSnapshot"];
     gate_exclusion?: Schemas["GateExclusion"];
   };
+  JobActs: {
+    done?: boolean;
+    publish_compare?: string;
+    publish?: boolean;
+    cancel: boolean;
+    retry: boolean;
+  };
   JobEvent: {
     time: string;
     msg: string;
@@ -969,6 +1078,13 @@ export type Schemas = {
     mesa?: Schemas["MesaResult"];
     compare?: Schemas["CompareResult"];
     performance?: Schemas["PerformanceResult"];
+  };
+  JobShown: {
+    start: number;
+    job: Schemas["WebJob"];
+    acts: Schemas["JobActs"];
+    next: number;
+    more: boolean;
   };
   JobSpec: {
     recovery_transaction?: string;
@@ -994,6 +1110,12 @@ export type Schemas = {
     macos?: Schemas["MacOSJobSpec"];
     compare?: Schemas["CompareSpec"];
     performance?: Schemas["PerformanceSpec"];
+  };
+  KernelConfigView: {
+    Options: string;
+    Reference: string;
+    Listed: string;
+    Differences: Schemas["ConfigDifference"][] | null;
   };
   KernelEvent: {
     time: string;
@@ -1154,9 +1276,20 @@ export type Schemas = {
     Name: string;
     Href: string;
   };
+  ListedJob: {
+    what: string;
+    kind: string;
+    device: string;
+    id: string;
+    state: string;
+    outcome?: string;
+    created: string;
+    maintainer?: string;
+  };
   LiveData: {
     API: string;
     CSRF: string;
+    Until?: string;
     ViewOnly: boolean;
     NotNow: string;
     Screen: string;
@@ -1175,8 +1308,27 @@ export type Schemas = {
     Why: string;
     Sentence: string;
   };
+  MacActsShown: {
+    run?: string;
+    boot?: string;
+    compare?: string;
+    performance?: string;
+    reset?: string;
+    prove?: string;
+    handle?: string;
+    end_lease?: string;
+  };
+  MacBoots: {
+    name: string;
+    samples: Schemas["BootSample"][] | null;
+  };
   MacCard: {
     done_compare: string;
+    hands_job?: string;
+    state_class: string;
+    kernel: string;
+    job: string;
+    since: string;
     device_id: string;
     name: string;
     configuration: string;
@@ -1242,6 +1394,10 @@ export type Schemas = {
     handle?: string;
     state: string;
     words: string;
+  };
+  MacIntervals: {
+    name: string;
+    intervals: Schemas["FleetInterval"][] | null;
   };
   MacJobRow: {
     id: string;
@@ -1329,7 +1485,26 @@ export type Schemas = {
     Exec: Schemas["RecordShownLine"][] | null;
     ShowAudit: boolean;
   };
+  MacPerf: {
+    macos_version?: string;
+    older_build?: string;
+    name: string;
+    kind: string;
+    release: string;
+    overall: number | null;
+    trend_from?: string;
+    rerun?: string;
+  };
   MacRow: {
+    hands_job?: string;
+    publish_compare?: string;
+    at_mac?: string;
+    lent?: boolean;
+    acts: Schemas["MacActsShown"];
+    hours: boolean;
+    kernel: string;
+    job: string;
+    since: string;
     name: string;
     kind: string;
     volunteer: string;
@@ -1386,6 +1561,10 @@ export type Schemas = {
     slots: Schemas["MacsSlot"][] | null;
   };
   MacsShown: {
+    enroll?: boolean;
+    lend?: boolean;
+    timeline: Schemas["FleetTimeline"];
+    latency: Schemas["BootLatency"];
     rows: Schemas["MacsRow"][] | null;
     needs_hands: Schemas["HandsRow"][] | null;
     empty: string;
@@ -1395,6 +1574,22 @@ export type Schemas = {
     made: boolean;
     wide: boolean;
     macs: Schemas["MacRow"][] | null;
+  };
+  MaintainerRow: {
+    PublicID: string;
+    Uploaded: string;
+    Href: string;
+    Model: string;
+    Label: string;
+    Kernel: string;
+    BuildID: string;
+    Build: Schemas["BuildView"] | null;
+    Counts: Schemas["Counts"];
+    Verified: boolean;
+    Mac: Schemas["MacHandle"] | null;
+    Short: string;
+    Hidden: boolean;
+    Arrived: Schemas["ArrivedView"];
   };
   MarkBody: {
     handle: string;
@@ -1767,6 +1962,7 @@ export type Schemas = {
     Changed: string;
   };
   PerfConfigPage: {
+    Charts: Schemas["PerfExport"][] | null;
     Name: string;
     Board: string;
     Cores: string;
@@ -1846,12 +2042,16 @@ export type Schemas = {
     reason: string | null;
   };
   PerfExportCategory: {
+    trend?: number;
     name: string;
     figure: number | null;
     coverage: Schemas["PerfCoverage"];
     excluded: Schemas["PerfExcluded"][] | null;
   };
   PerfExportComparison: {
+    overall_way?: string;
+    trend_from?: string;
+    overall_trend?: number;
     volunteer: boolean;
     macos_version: string;
     macos_build: string;
@@ -1872,6 +2072,8 @@ export type Schemas = {
     added?: Schemas["PerfExportAdded"][];
   };
   PerfExportMetric: {
+    base_change?: number;
+    unlike?: boolean;
     metric: string;
     category: string;
     unit: string;
@@ -1917,6 +2119,7 @@ export type Schemas = {
     url: string;
   };
   PerfLineView: {
+    Key: string;
     Group: string;
     Name: string;
     Unit: string;
@@ -1947,6 +2150,7 @@ export type Schemas = {
     Selected: boolean;
   };
   PerfPage: {
+    Charts: Schemas["PerfExport"][] | null;
     Picker: Schemas["PerfPickerView"];
     Release: Schemas["PerfRelease"] | null;
     Categories: string[] | null;
@@ -1968,6 +2172,10 @@ export type Schemas = {
     kernel: string;
     verdict: string;
     position: number;
+  };
+  PerfRerunRequest: {
+    mac: string;
+    release: string;
   };
   PerfSectionView: {
     ID: string;
@@ -2131,6 +2339,10 @@ export type Schemas = {
     Runs: Schemas["RunLinksView"];
     Issue: Schemas["IssueView"] | null;
   };
+  RegressionView: {
+    Href: string;
+    Title: string;
+  };
   Release: {
     name: string;
     frozen_by: string;
@@ -2174,6 +2386,8 @@ export type Schemas = {
     promoted?: Schemas["ReleasePromotion"];
   };
   ReleaseMacRow: {
+    PassedRun: string;
+    MayPromote: boolean;
     ID: string;
     Mac: string;
     Configuration: string;
@@ -2198,6 +2412,7 @@ export type Schemas = {
     VerdictAction: string;
     Record: boolean;
     Change: boolean;
+    Revoke: boolean;
     Told: string;
     Asking: Schemas["ReleaseAsking"] | null;
   };
@@ -2248,6 +2463,23 @@ export type Schemas = {
     mac: string;
     queued: string;
   };
+  ReportCheck: {
+    ID: string;
+    StatusClass: string;
+    StatusLabel: string;
+    Classified: boolean;
+    Unconfirmed: boolean;
+    Outcome: string;
+    OutcomeWords: string;
+    State: string;
+    Feature: string;
+    FeatureHref: string;
+    Layer: string;
+    Regression: Schemas["RegressionView"] | null;
+    Issue: Schemas["IssueView"] | null;
+    Score: Schemas["ScoreView"] | null;
+    Evidence: string;
+  };
   ReportDeleted: {
     by: string;
     account_id?: number;
@@ -2263,6 +2495,46 @@ export type Schemas = {
     mac_handle: Schemas["MacHandle"] | null;
     hidden: boolean;
     arrived: Schemas["ReportArrived"] | null;
+  };
+  ReportPackage: {
+    Name: string;
+    Version: string;
+  };
+  ReportPage: {
+    Title: string;
+    PublicID: string;
+    Model: string;
+    Verified: boolean;
+    Chip: string;
+    SoC: string;
+    Board: string;
+    Storage: string;
+    Kernel: string;
+    Stack: string;
+    CandidateSet: string;
+    CandidateHref: string;
+    Build: Schemas["BuildView"] | null;
+    Image: string;
+    Distro: string;
+    BootLoader: string;
+    Encryption: string;
+    ToolName: string;
+    ToolVersion: string;
+    CatalogueVersion: string;
+    Uploaded: string;
+    Counts: Schemas["Counts"];
+    Unattended: boolean;
+    ByLab: boolean;
+    Packages: Schemas["ReportPackage"][] | null;
+    Sections: Schemas["ReportSection"][] | null;
+    Inventory: Schemas["InventoryView"] | null;
+    ModelHref: string;
+    Mac: Schemas["MacHandle"] | null;
+    Hidden: boolean;
+  };
+  ReportSection: {
+    Name: string;
+    Checks: Schemas["ReportCheck"][] | null;
   };
   ReportShown: {
     build?: {
@@ -2339,6 +2611,13 @@ export type Schemas = {
     })[];
     [member: string]: unknown;
   };
+  ReportsPage: {
+    Bar: Schemas["FilterBarView"];
+    Count: string;
+    Any: boolean;
+    Reports: Schemas["RunView"][] | null;
+    Every?: Schemas["EveryReport"];
+  };
   RunLink: {
     Name: string;
     Href: string;
@@ -2386,6 +2665,13 @@ export type Schemas = {
     Runs: string;
     Verified: boolean;
     Tools: string;
+  };
+  ScoreView: {
+    Value: string;
+    Unit: string;
+    Tool: string;
+    Suite: string;
+    Compare: string;
   };
   ScreenFile: {
     name: string;
@@ -2526,6 +2812,38 @@ export type Schemas = {
     Href: string;
     Current: boolean;
   };
+  WebCheck: {
+    id: string;
+    evidence?: string;
+  };
+  WebChecks: {
+    report_deleted?: Schemas["WebDeletion"];
+    regressions?: Schemas["WebCheck"][];
+    fixed?: Schemas["WebCheck"][];
+    allowed?: Schemas["WebCheck"][];
+    lab_boot?: Schemas["WebCheck"][];
+    tool: string;
+    pass: number;
+    fail: number;
+    skip: number;
+    compared_to?: string;
+    report_id?: string;
+    report_state?: string;
+    publish_note?: string;
+  };
+  WebCompare: {
+    before: string;
+    after: string;
+    tier: string;
+    macos?: boolean;
+    hands?: boolean;
+  };
+  WebComparison: {
+    before: string;
+    after: string;
+    regressed: number;
+    fixed: number;
+  };
   WebCut: {
     id: number;
     account: number;
@@ -2534,6 +2852,44 @@ export type Schemas = {
   };
   WebCuts: {
     cuts: Schemas["WebCut"][] | null;
+  };
+  WebDeletion: {
+    by: string;
+    time: string;
+  };
+  WebJob: {
+    what: string;
+    kind: string;
+    spec: Schemas["WebSpec"];
+    result: Schemas["WebResult"];
+    id: string;
+    state: string;
+    outcome?: string;
+    created: string;
+    maintainer?: string;
+    updated: string;
+    events: Schemas["JobEvent"][] | null;
+    summary?: string;
+    under_lease?: boolean;
+    without_lease?: boolean;
+    retry_of?: string;
+  };
+  WebKernelEvent: {
+    kind: string;
+    source: string;
+    line: string;
+  };
+  WebResult: {
+    tests?: Schemas["WebTestResult"][];
+    kernel_events?: Schemas["WebKernelEvent"][];
+    compare?: Schemas["WebComparison"];
+    omt?: Schemas["WebChecks"];
+    booted: boolean;
+    boot_seconds?: number;
+    fell_back?: boolean;
+    recovery?: string[];
+    new_error_lines?: string[];
+    logs?: string[];
   };
   WebSessionEnded: {
     session: string;
@@ -2546,6 +2902,31 @@ export type Schemas = {
     account: number;
     handle: string;
     cuts: Schemas["WebCut"][] | null;
+  };
+  WebSpec: {
+    tests?: Schemas["WebTest"][];
+    compare?: Schemas["WebCompare"];
+    device: string;
+    kernel?: string;
+    source?: string;
+    build?: string;
+    cmdline?: string;
+    boot_timeout_sec?: number;
+  };
+  WebTest: {
+    name: string;
+    gui?: boolean;
+  };
+  WebTestResult: {
+    name: string;
+    passed: boolean;
+    exit_code: number;
+    seconds: number;
+    timed_out?: boolean;
+    skipped?: boolean;
+    error?: string;
+    tail?: string;
+    files?: string[];
   };
   WhyBody: {
     why?: string;
@@ -2590,6 +2971,13 @@ export type Routes = {
     body: undefined;
     answer: string;
   };
+  /** Aurora support with the Verified runs behind each result. */
+  "GET /api/aurora": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["AuroraPage"];
+  };
   /** The boot form as it shows the viewer: the Macs they may boot a kernel on, and what it offers them. */
   "GET /api/boot": {
     params: Record<string, never>;
@@ -2627,7 +3015,7 @@ export type Routes = {
     body: undefined;
     answer: Uint8Array;
   };
-  /** A build's log: all of it, or with offset what it holds from that byte on, with where it now ends (X-Log-Offset) and the build's state (X-Build-State). With wait, in seconds, an answer with nothing new is held until there is more or the build ends. */
+  /** A build's log: all of it, with tail=1 the last 64 KiB, or with offset what it holds from that byte on, with where it now ends (X-Log-Offset) and the build's state (X-Build-State). With wait, in seconds, an answer with nothing new is held until there is more or the build ends. */
   "GET /api/builds/{id}/log": {
     params: {
       id: string;
@@ -2635,6 +3023,7 @@ export type Routes = {
     query: {
       offset?: string;
       wait?: string;
+      tail?: string;
     };
     body: undefined;
     answer: string;
@@ -2662,7 +3051,7 @@ export type Routes = {
     body: undefined;
     answer: Schemas["ComparesPage"];
   };
-  /** A published Compare, as its public page shows it; one not published is not found. */
+  /** A Compare with its results. Only Maintainers see an unpublished Compare and may publish it. */
   "GET /api/compares/{id}": {
     params: {
       id: string;
@@ -2797,6 +3186,13 @@ export type Routes = {
     body: undefined;
     answer: Schemas["FeaturePage"];
   };
+  /** The Macs a Volunteer lends, for Fleet. */
+  "GET /api/fleet-own": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["MyMacs"];
+  };
   /** The kernel gaps: open regressions, reported gaps, unclaimed results and what the catalogue lacks. */
   "GET /api/gaps": {
     params: Record<string, never>;
@@ -2817,6 +3213,15 @@ export type Routes = {
     query: Record<string, never>;
     body: undefined;
     answer: Schemas["Release"][];
+  };
+  /** The Jobs page, newest first, without logs. */
+  "GET /api/job-list": {
+    params: Record<string, never>;
+    query: {
+      device?: string;
+    };
+    body: undefined;
+    answer: Schemas["ListedJob"][];
   };
   /** The latest jobs the viewer sees, of one Mac or of all. */
   "GET /api/jobs": {
@@ -2846,6 +3251,26 @@ export type Routes = {
     query: Record<string, never>;
     body: undefined;
     answer: Uint8Array;
+  };
+  /** A job's complete event log. */
+  "GET /api/jobs/{id}/log": {
+    params: {
+      id: string;
+    };
+    query: Record<string, never>;
+    body: undefined;
+    answer: string;
+  };
+  /** A job and its actions, with up to 256 events from offset or the latest events. Resume at next. */
+  "GET /api/jobs/{id}/view": {
+    params: {
+      id: string;
+    };
+    query: {
+      offset?: string;
+    };
+    body: undefined;
+    answer: Schemas["JobShown"];
   };
   /** Lend a Mac as its page shows the viewer: the terms and the install line; signed in, leave to lend and the cap, or the Request to lend that waits or was declined, and the models to ask for. */
   "GET /api/lend": {
@@ -2962,6 +3387,16 @@ export type Routes = {
     body: undefined;
     answer: Schemas["PersonOpened"];
   };
+  /** Each Mac against macOS, and the Performance reruns offered to the viewer. */
+  "GET /api/perf/macs": {
+    params: Record<string, never>;
+    query: {
+      set?: string;
+      volunteers?: string;
+    };
+    body: undefined;
+    answer: Schemas["MacPerf"][];
+  };
   /** Performance as its page shows it: Omarchy against macOS per Configuration, for one Benchmark set and Release. */
   "GET /api/performance": {
     params: Record<string, never>;
@@ -3013,6 +3448,37 @@ export type Routes = {
     query: Record<string, never>;
     body: undefined;
     answer: Schemas["ReportShown"];
+  };
+  /** The filtered runs and, for Maintainers, every report. */
+  "GET /api/results/reports": {
+    params: Record<string, never>;
+    query: {
+      build?: string;
+      set?: string;
+      release?: string;
+      kernel?: string;
+      stack?: string;
+      model?: string;
+      gen?: string;
+      chip?: string;
+      soc?: string;
+      runs?: string;
+      tool?: string;
+      from?: string;
+      to?: string;
+      confirmed?: string;
+    };
+    body: undefined;
+    answer: Schemas["ReportsPage"];
+  };
+  /** A report with catalogue words and evidence. Only Maintainers see a Hidden report. */
+  "GET /api/results/reports/{id}": {
+    params: {
+      id: string;
+    };
+    query: Record<string, never>;
+    body: undefined;
+    answer: Schemas["ReportPage"];
   };
   /** The package sets. */
   "GET /api/sets": {
@@ -3152,6 +3618,13 @@ export type Routes = {
     body: Schemas["ConfirmBody"] | undefined;
     answer: Schemas["FormAsked"] | Schemas["FormDone"];
   };
+  /** Queue a Compare. */
+  "POST /api/compares": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: Schemas["CompareRequest"];
+    answer: Schemas["Job"];
+  };
   /** Say the hands-on part of a Compare is done. */
   "POST /api/compares/{id}/done": {
     params: {
@@ -3206,12 +3679,14 @@ export type Routes = {
     body: undefined;
     answer: Schemas["MacOSRun"];
   };
-  /** Hard reset the Mac. */
+  /** Hard reset the Mac, or prove a port (left, middle or right). */
   "POST /api/devices/{name}/reset": {
     params: {
       name: string;
     };
-    query: Record<string, never>;
+    query: {
+      prove?: string;
+    };
     body: undefined;
     answer: string;
   };
@@ -3258,12 +3733,14 @@ export type Routes = {
     body: Schemas["JobSpec"];
     answer: Schemas["Job"];
   };
-  /** Cancel a job. */
+  /** Cancel a job. With queued=true undo only while it waits. */
   "POST /api/jobs/{id}/cancel": {
     params: {
       id: string;
     };
-    query: Record<string, never>;
+    query: {
+      queued?: string;
+    };
     body: undefined;
     answer: string;
   };
@@ -3320,6 +3797,15 @@ export type Routes = {
     params: Record<string, never>;
     query: Record<string, never>;
     body: Schemas["ConfirmBody"];
+    answer: Schemas["FormAsked"] | Schemas["FormDone"];
+  };
+  /** Hard reset a Mac. Send the returned sentence as confirm to restart it. */
+  "POST /api/macs/{name}/hard-reset": {
+    params: {
+      name: string;
+    };
+    query: Record<string, never>;
+    body: Schemas["FormAsked"];
     answer: Schemas["FormAsked"] | Schemas["FormDone"];
   };
   /** An Admin's change of a Volunteer's Mac's Availability window, as the Mac's page makes it: device_id is the enrollment the page showed, and a Mac enrolled again since is not changed. */
@@ -3386,11 +3872,11 @@ export type Routes = {
     body: Schemas["ConfirmBody"];
     answer: Schemas["FormAsked"] | Schemas["FormDone"];
   };
-  /** Accept the lab's changed terms for all of one's Macs that wait for them: each one's row keeps the sha256 of the text and the time, its record says so, and each takes from the lab again. Refused (409) when none waits. */
+  /** Accept the lab's changed terms for all of one's Macs that wait for them: each one's row keeps the sha256 of the text and the time, its record says so, and each takes from the lab again. Send the sha256 shown as accept_terms. Refused (409) when the terms changed again or none waits. */
   "POST /api/my-macs/accept-terms": {
     params: Record<string, never>;
     query: Record<string, never>;
-    body: undefined;
+    body: Schemas["AcceptTermsBody"];
     answer: Schemas["FormDone"];
   };
   /** One's own Mac leaves the lab. Send the device_id shown with the Mac again with confirm. */
@@ -3612,6 +4098,13 @@ export type Routes = {
     body: undefined;
     answer: Schemas["FormDone"];
   };
+  /** Queue a Performance rerun. */
+  "POST /api/perf/rerun": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: Schemas["PerfRerunRequest"];
+    answer: Schemas["Job"];
+  };
   /** Delete a report and its evidence for good. It asks twice. */
   "POST /api/reports/{id}/delete": {
     params: {
@@ -3679,6 +4172,7 @@ export const routes: {
 } = {
   "DELETE /api/devices/{name}/lease": { credential: "either", media: "text", relay: false, tells: [] },
   "DELETE /api/web/cuts/{id}": { credential: "the web's own pass", media: "text", relay: false, tells: [] },
+  "GET /api/aurora": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/boot": { credential: "Web pass", media: "json", relay: true, tells: [] },
   "GET /api/builds": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/builds/{id}": { credential: "either", media: "json", relay: true, tells: [] },
@@ -3701,12 +4195,16 @@ export const routes: {
   "GET /api/devices/{name}/screens/{file}": { credential: "either", media: "bytes", relay: true, tells: ["X-Screen-Name"] },
   "GET /api/features": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/features/{id}": { credential: "none", media: "json", relay: true, tells: [] },
+  "GET /api/fleet-own": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/gaps": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/home": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/installed": { credential: "either", media: "json", relay: true, tells: [] },
+  "GET /api/job-list": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/jobs": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/jobs/{id}": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/jobs/{id}/files/{name...}": { credential: "either", media: "bytes", relay: true, tells: [] },
+  "GET /api/jobs/{id}/log": { credential: "Web pass", media: "text", relay: true, tells: [] },
+  "GET /api/jobs/{id}/view": { credential: "Web pass", media: "json", relay: true, tells: [] },
   "GET /api/lend": { credential: "none", media: "json", relay: false, tells: [] },
   "GET /api/lend/confirm": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/macs": { credential: "Web pass", media: "json", relay: false, tells: [] },
@@ -3719,11 +4217,14 @@ export const routes: {
   "GET /api/my-macs": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/people": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/people/{id}": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "GET /api/perf/macs": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/performance": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/performance/{board}/{cores}": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/releases": { credential: "Web pass", media: "json", relay: true, tells: [] },
   "GET /api/reports": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "GET /api/reports/{id}": { credential: "none", media: "json", relay: false, tells: [] },
+  "GET /api/results/reports": { credential: "none", media: "json", relay: true, tells: [] },
+  "GET /api/results/reports/{id}": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/sets": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/sets/{name}": { credential: "either", media: "json", relay: true, tells: [] },
   "GET /api/sign-in/mac/{id}": { credential: "Web pass", media: "json", relay: false, tells: [] },
@@ -3732,11 +4233,12 @@ export const routes: {
   "GET /api/terms": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/v1/aurora.json": { credential: "none", media: "json", relay: false, tells: [] },
   "GET /api/v1/matrix.json": { credential: "none", media: "json", relay: false, tells: [] },
-  "GET /api/v1/performance.json": { credential: "none", media: "json", relay: false, tells: [] },
+  "GET /api/v1/performance.json": { credential: "none", media: "json", relay: true, tells: [] },
   "GET /api/v1/reports.json": { credential: "none", media: "json", relay: false, tells: [] },
   "GET /api/web/cuts": { credential: "the web's own pass", media: "json", relay: false, tells: [] },
   "PATCH /api/devices/{name}": { credential: "either", media: "json", relay: false, tells: [] },
   "POST /api/builds/{id}/cancel": { credential: "either", media: "json", relay: false, tells: [] },
+  "POST /api/compares": { credential: "either", media: "json", relay: false, tells: [] },
   "POST /api/compares/{id}/done": { credential: "either", media: "json", relay: false, tells: [] },
   "POST /api/compares/{id}/publish": { credential: "either", media: "json", relay: false, tells: [] },
   "POST /api/devices/{name}/counted": { credential: "either", media: "json", relay: false, tells: [] },
@@ -3757,6 +4259,7 @@ export const routes: {
   "POST /api/lend/confirm/cancel": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/lend/request": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/lend/request/withdraw": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/macs/{name}/hard-reset": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/macs/{name}/window": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/me/end-all-access": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/me/forget": { credential: "Web pass", media: "json", relay: false, tells: [] },
@@ -3790,6 +4293,7 @@ export const routes: {
   "POST /api/people/{id}/request/approve": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/people/{id}/request/decline": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/people/{id}/unblock": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/perf/rerun": { credential: "either", media: "json", relay: false, tells: [] },
   "POST /api/reports/{id}/delete": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/reports/{id}/hide": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/reports/{id}/show": { credential: "Web pass", media: "json", relay: false, tells: [] },

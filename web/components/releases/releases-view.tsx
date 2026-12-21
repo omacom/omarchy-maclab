@@ -8,11 +8,11 @@ import type { ReleaseOpen, ReleaseRow, ReleasesData, StateBadge } from "@/lib/sh
 import { cn } from "@/lib/utils";
 import { VerdictForm } from "./verdict-form";
 
-const link = "text-link hover:text-link-hover";
+const link = "text-link underline underline-offset-2 hover:text-link-hover";
 
 export type ReleasesSend = {
   verdict: (release: string, state: Verdict, confirm: boolean, note: string) => Promise<Reply>;
-  promote: (release: string, mac: string, confirm: boolean) => Promise<Reply>;
+  promote: (release: string, mac: string, job: string, confirm: boolean) => Promise<Reply>;
 };
 
 const verdictColour: Record<string, string> = {
@@ -156,7 +156,7 @@ function Opened({ name, o, send }: { name: string; o: ReleaseOpen; send: Release
         ))}
         {(o.Record || o.Change) && (
           <>
-            <VerdictForm change={o.Change} send={send.verdict.bind(null, name)} />
+            <VerdictForm change={o.Change} revoke={o.Revoke} send={send.verdict.bind(null, name)} />
             <p className={quiet}>The lab states what the verdict rests on, and asks again, before it records anything.</p>
           </>
         )}
@@ -213,7 +213,7 @@ function Opened({ name, o, send }: { name: string; o: ReleaseOpen; send: Release
                         {m.Mark && <Tag className="ml-2 text-result-partial">{m.Mark}</Tag>}
                         {m.Never && <Quiet className="ml-2">{m.Never}</Quiet>}
                       </span>
-                      {m.PromoteAction && <Ask label="Promote" send={send.promote.bind(null, name, m.Mac)} />}
+                      {m.MayPromote && <Ask label="Promote" send={send.promote.bind(null, name, m.Mac, m.PassedRun)} />}
                     </td>
                   </tr>
                 ))}

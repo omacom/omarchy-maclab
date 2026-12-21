@@ -114,6 +114,8 @@ var tokenRoutes = []string{
 	"GET /api/devices/{name}/macos-runs",
 	"POST /api/devices/{name}/macos/at-mac",
 
+	"POST /api/compares",
+	"POST /api/perf/rerun",
 	"POST /api/jobs",
 	"GET /api/jobs",
 	"GET /api/jobs/{id}",
@@ -1111,6 +1113,11 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	p.ran("j-ran", "m1-pro", maintainerID, nil, nil)
 	asked(ravi, "POST", "/api/jobs/j-ran/publish", "")
 	asked(ravi, "GET", "/api/jobs/j-ran", "")
+	asked(ravi, "GET", "/api/jobs/j-ran/view", "")
+	asked(ravi, "GET", "/api/job-list", "")
+	asked(ravi, "GET", "/api/jobs/j-ran/log", "")
+	asked(owner, "POST", "/api/macs/m1-pro/hard-reset", "{}")
+	asked(ravi, "GET", "/api/fleet-own", "")
 	_, after := p.pcSets()
 	p.pcCompare("c-done", now.Add(-3*time.Hour), api.CompareSpec{Before: "7.2", After: after.Name, Tier: api.TierExtended}, nil)
 	asked(ravi, "GET", "/api/compares", "")
@@ -1136,6 +1143,7 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	asked(ravi, "GET", "/api/builds", "")
 	asked(ravi, "GET", "/api/builds/"+built.ID, "")
 	asked(ravi, "GET", "/api/builds/"+built.ID+"/log?offset=0", "")
+	asked(ravi, "GET", "/api/builds/"+built.ID+"/log?tail=1", "")
 	asked(ravi, "GET", "/api/builds/"+built.ID+"/files/kernel.tar.zst", "")
 	asked(ravi, "POST", "/api/builds/b0002-000002-abcd/cancel", "")
 	asked(ravi, "POST", "/api/builds/b0002-000002-abcd/cancel", `{"confirm":true}`)
@@ -1157,6 +1165,12 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 		asked(ravi, "GET", "/api/v1/"+export+".json", "")
 	}
 	asked(ravi, "GET", "/api/performance", "")
+	asked(ravi, "GET", "/api/perf/macs", "")
+	bench, _ := perfLab(t, labConfig{wrap: kept.of}, nil)
+	bench.perfRelease("7.3", bench.s.now(), []string{bench.name})
+	bench.expect(bench.nthPerfJob(1), api.OutcomePass)
+	bench.as(harnessToken, "POST", "/api/perf/rerun", api.PerfRerunRequest{Mac: bench.name, Release: "7.3"})
+	bench.expect(bench.nthPerfJob(2), api.OutcomePass)
 	asked(ravi, "GET", "/api/performance/j314s/10c-16g", "")
 	asked(ravi, "POST", "/api/devices/vera-macbook/end-enrollment", "")
 	// A lab sign-in, read and approved in the web by the person who ran it.
@@ -1265,6 +1279,7 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	asked(linus, "POST", "/api/my-macs/linus-mac/window", `{"mode":"custom","day":["mon","tue"],"from":"19:00","to":"07:00"}`)
 	asked(linus, "POST", "/api/my-macs/linus-mac/macos", "")
 	asked(ravi, "GET", "/api/macs", "")
+	asked(ravi, "GET", "/api/results/reports", "")
 	asked(ravi, "GET", "/api/reports", "")
 	asked(ravi, "POST", "/api/reports/"+report+"/hide", "")
 	asked(ravi, "GET", "/api/reports/"+report, "")
@@ -1315,7 +1330,7 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 		lrVolunteers(api.AccessFull, now.Add(24*time.Hour))(d)
 		d.VolunteerID, d.TermsSHA256 = petraID, strings.Repeat("0", 64)
 	})
-	asked(petra, "POST", "/api/my-macs/accept-terms", "")
+	asked(petra, "POST", "/api/my-macs/accept-terms", `{"accept_terms":"`+termsSum()+`"}`)
 
 	// A Lab token reaches none of what only a browser session reached.
 	token := p.signedIn(maintainerID).makeToken("contract", "90")
@@ -1347,6 +1362,7 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	ids = append(ids, results.add(reference, "e"))
 	for _, id := range ids {
 		results.export("/api/reports/" + id)
+		results.export("/api/results/reports/" + id)
 	}
 	for _, export := range []string{
 		"reports.json", "reports.json?gen=m2&tool=0.2.0",
@@ -1373,7 +1389,7 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 
 	// The pages of the public results, as their pages show a visitor, and
 	// who a visitor is to the lab.
-	for _, page := range []string{"/api/home", "/api/matrix", "/api/matrix?group=build", "/api/gaps", "/api/data", "/api/me"} {
+	for _, page := range []string{"/api/aurora", "/api/results/reports", "/api/home", "/api/matrix", "/api/matrix?group=build", "/api/gaps", "/api/data", "/api/me"} {
 		results.export(page)
 	}
 	var features featuresPage
@@ -1388,6 +1404,12 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	}
 	results.export("/api/features/" + features.Layers[0].Features[0].ID)
 	results.export("/api/models/" + models.Models[0].Board)
+	cmpLab, _ := compareLab(t, func(c *labConfig) { c.wrap = kept.of })
+	cmpLab.compare(harnessToken, api.CompareRequest{After: "7.3"})
+	perf, _ := perfLab(t, labConfig{wrap: kept.of}, nil)
+	perf.perfRelease("7.3", perf.s.now(), []string{perf.name})
+	perf.expect(perf.nthPerfJob(1), api.OutcomePass)
+	perf.as(harnessToken, "POST", "/api/perf/rerun", api.PerfRerunRequest{Mac: perf.name, Release: "7.3"})
 	// A candidate set, in results of its own: the exports above keep theirs.
 	sets := newPublicLab(t, nil)
 	sets.h = kept.of(sets.h)

@@ -1487,7 +1487,7 @@ bench-2, in page order. (Q) marks the Quick list. bench-1 is the same but for Om
 - **A Configuration's cell.** The median of its headline Macs' ratios, with the median values beside it. Each comparison names its macOS build and how many Macs it pairs. The build shown is the newest one the set has headline Macs measured on; Macs on older builds are shown under those builds, apart, and wait for their macOS run (owner, 2026-11-22; review). Storage is per SSD capacity.
 - **A category** is the geometric mean of its rows, and **Overall** the geometric mean of the eight categories, weighted equally. "no build", "no driver", "fell back", "no comparable sensor" and "not run" rows stay out of both and are listed; a category with no row left leaves Overall blank. Every cell shows its coverage, the rows measured of the set's rows (review).
 - **Trends** compare like with like: the same rows, the same Macs, macOS build and SSD capacity across the Releases shown; where those differ, no trend is drawn for Overall or a category (review).
-- **Colour.** A cell within its tolerance is grey. Beyond it: faster than macOS green, 85% and over yellow, 60% to 85% orange, under 60% red. The number is always shown.
+- **Colour.** On the web’s overview, the score sets the cell’s background and the dot shows labd’s judgement, grey within tolerance. Beyond it: faster than macOS green, 85% and over yellow, 60% to 85% orange, under 60% red. The number is always shown.
 - **Biggest gaps.** The rows furthest under macOS beyond tolerance, worst first, each with its trend; the "no build" rows after them.
 - **The macOS version** is named wherever a figure is "of macOS": "of macOS 27.2.1" (owner, 2026-11-22).
 

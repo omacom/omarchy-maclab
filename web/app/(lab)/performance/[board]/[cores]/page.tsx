@@ -1,3 +1,5 @@
+import { webHref } from "@/lib/results/href";
+import { withBase } from "@/lib/base-path";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -54,13 +56,16 @@ export default async function ConfigurationPage({ params, searchParams }: PagePr
   const headline = config?.headline ?? null;
   const metrics = headline?.metrics ?? [];
   const metric = metrics.some((m) => rowKey(m) === ask.metric) ? ask.metric : metrics[0] ? rowKey(metrics[0]) : "";
-  const back = `/performance${askQuery({ ...ask, metric: "" })}`;
+  const toggle = page.OlderHref || page.FewerHref;
+  const toggleQuery = new URLSearchParams(toggle?.split("?")[1]);
+  if (ask.metric) toggleQuery.set("metric", ask.metric);
+  const back = `/performance${askQuery({ ...ask, older: false, metric: "" })}`;
   return (
     <main className="mx-auto grid max-w-7xl gap-6 px-(--shell-gutter) pt-(--page-top) pb-16">
       <LiveRefresh kinds={["job"]} />
       <div className="grid gap-1">
         <nav aria-label="Breadcrumb" className="text-caption text-muted-foreground">
-          <Link href={back} className="hover:text-link-hover">
+          <Link href={back} className="text-link underline underline-offset-2 hover:text-link-hover">
             Performance
           </Link>{" "}
           /
@@ -68,7 +73,7 @@ export default async function ConfigurationPage({ params, searchParams }: PagePr
         <h1 className="text-page-title">{page.Name}</h1>
         <p className="text-ink-secondary">
           {page.Cores} · {page.Chip} ·{" "}
-          <Link href={page.ModelHref} className="text-link hover:text-link-hover">
+          <Link href={webHref(page.ModelHref)} className="text-link underline underline-offset-2 hover:text-link-hover">
             the model&apos;s page
           </Link>
         </p>
@@ -94,7 +99,7 @@ export default async function ConfigurationPage({ params, searchParams }: PagePr
         key={`${ask.set}|${page.Release?.kernel}|${ask.volunteers}`}
         picker={page.Picker}
         path={path}
-        keep={metric ? { metric } : {}}
+        keep={{ ...(metric && { metric }), ...(page.Picker.Older && { older: "1" }) }}
       />
       {headline && page.Release ? (
         <>
@@ -106,7 +111,7 @@ export default async function ConfigurationPage({ params, searchParams }: PagePr
               configKey={key}
               metrics={metrics}
               metric={metric}
-              ask={{ ...ask, metric }}
+              ask={{ ...ask, older: page.Picker.Older, metric }}
               path={path}
               api={page.Sections?.flatMap((s) => s.Lines ?? []).find((l) => l.Key === metric)?.API ?? ""}
             />
@@ -131,6 +136,42 @@ export default async function ConfigurationPage({ params, searchParams }: PagePr
         </div>
       )}
       <PerfLegend />
+      {page.Added?.length ? (
+        <section aria-labelledby="added-title" className="grid gap-2">
+          <h2 id="added-title" className="text-panel font-medium">With packages the lab added</h2>
+          <p className="text-caption text-muted-foreground">These measurements are separate from the Release’s figures.</p>
+          <Table className="text-ui">
+            <TableHeader>
+              <TableRow>
+                {["Benchmark", "Release", "Added", "Omarchy", "macOS", "Of macOS", "Macs"].map(label => (
+                  <TableHead scope="col" key={label}>{label}</TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {page.Added.map((line, i) => (
+                <TableRow key={i}>
+                  <TableHead scope="row" className="font-normal">
+                    {line.Name}
+                    <span className="block text-caption text-muted-foreground">{line.Unit}</span>
+                    {line.APIDiffers && <span className="block text-caption">{line.APIDiffers}</span>}
+                  </TableHead>
+                  {[line.Release, line.Adds, line.Omarchy, line.MacOS, line.Ratio].map((text, j) => (
+                    <TableCell key={j} className="font-mono text-data">{text}</TableCell>
+                  ))}
+                  <TableCell>{line.Macs} {line.Macs === 1 ? "Mac" : "Macs"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </section>
+      ) : null}
+      {toggle ? (
+        <Link className="text-link underline underline-offset-2 hover:text-link-hover"
+          href={path + (toggleQuery.size ? "?" + toggleQuery : "")}>
+          {page.OlderHref ? "Show older" : "Show fewer"}
+        </Link>
+      ) : null}
       {page.Stacks?.length && page.Packages?.length ? (
         <section aria-labelledby="stacks-title" className="grid gap-2">
           <h2 id="stacks-title" className="text-panel font-medium">
@@ -205,7 +246,7 @@ export default async function ConfigurationPage({ params, searchParams }: PagePr
         </section>
       ) : null}
       <p className="text-caption text-muted-foreground">
-        <a href={page.DataHref} className="text-link hover:text-link-hover">
+        <a href={withBase(`/relay${page.DataHref}`)} className="text-link underline underline-offset-2 hover:text-link-hover">
           performance.json
         </a>{" "}
         (CC0).

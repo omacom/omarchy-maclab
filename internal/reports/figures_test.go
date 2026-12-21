@@ -764,3 +764,36 @@ func TestAValueWithPackagesTheLabAddedIsShownApart(t *testing.T) {
 		t.Error("a macOS value with packages added was taken")
 	}
 }
+
+func TestChartsKeepTheQualifiedBasisAndBreakForDifferentMacs(t *testing.T) {
+	l := newPerfLab(t)
+	first := l.release('1', "first", PerfQualified)
+	middle := l.release('2', "middle", PerfNoVerdictYet)
+	last := l.release('3', "last", PerfNoVerdictYet)
+	a := l.mac('a', PerfLabOwned, "j314s", 10, 16)
+	b := l.mac('b', PerfLabOwned, "j314s", 10, 16)
+	for _, m := range []string{a, b} {
+		l.macOS(m, "27C101", 512)
+	}
+	l.omarchy(a, first, 80, 512)
+	l.omarchy(a, middle, 85, 512)
+	l.omarchy(b, last, 90, 512)
+	figures := l.figures(true)
+	for i := range figures.Releases {
+		public := string(figures.JSON(&figures.Releases[i], perfAt))
+		for _, field := range []string{"trend_from", "overall_trend", "overall_way", "trend", "base_change", "unlike"} {
+			if strings.Contains(public, `"`+field+`":`) {
+				t.Errorf("public data contains %s", field)
+			}
+		}
+	}
+	charts := figures.Charts(perfAt)
+	newest := charts[0].Configurations[0].Headline
+	if newest.TrendFrom != "first" || newest.OverallTrend != nil || !newest.Metrics[0].Unlike || newest.Metrics[0].BaseChange != nil {
+		t.Fatal("equal counts joined different Macs")
+	}
+	previous := charts[1].Configurations[0].Headline
+	if previous.TrendFrom != "first" || previous.OverallTrend == nil || previous.OverallWay != "better" || previous.Metrics[0].BaseChange == nil {
+		t.Fatal("the same Mac lost its trend or Base")
+	}
+}

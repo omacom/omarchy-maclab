@@ -46,7 +46,7 @@ export default async function ModelPage({ params, searchParams }: PageProps<"/re
                 </th>
                 {configurations.map((c) => (
                   <th key={c.N} scope="col" className={th}>
-                    <a href={`#configuration-${c.N}`} title={c.Label} aria-label={`Build ${c.N}: ${c.Label}`} className="font-mono text-link">
+                    <a href={`#configuration-${c.N}`} title={c.Label} aria-label={`Build ${c.N}: ${c.Label}`} className="font-mono text-link underline underline-offset-2 hover:text-link-hover">
                       #{c.N}
                     </a>
                   </th>

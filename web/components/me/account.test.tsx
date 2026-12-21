@@ -34,8 +34,8 @@ function labd(): AccountActions & { calls: unknown[][] } {
     signOutEverywhere: twice("sign-out-everywhere"),
     endAllAccess: twice("end-all-access"),
     forget: twice("forget"),
-    acceptTerms: vi.fn(async () => {
-      calls.push(["accept-terms"]);
+    acceptTerms: vi.fn(async (sha256: string) => {
+      calls.push(["accept-terms", sha256]);
       return { done: true };
     }),
   };
@@ -164,10 +164,18 @@ describe("my account", () => {
 
   test("a Volunteer with changed terms is asked here too, and told their Macs are held", async () => {
     const lab = labd();
+    const sentence = "The lab's terms changed again, so read the new terms before accepting.";
+    vi.mocked(lab.acceptTerms).mockResolvedValueOnce({ refused: sentence });
     render(<AccountView data={fixture("terms")} actions={lab} goHome={pushed} />);
     expect(text(part("terms-changed"))).toContain("Your Macs take nothing from the lab until you accept them");
     await press(button("Accept"));
-    expect(lab.calls).toEqual([["accept-terms"]]);
+    expect(part("terms-changed").querySelector('[role="alert"]')?.textContent).toBe(sentence);
+    expect(refreshed).toHaveBeenCalled();
+    expect(lab.acceptTerms).toHaveBeenCalledWith(fixture("terms").account.terms!.sha256);
+    await press(button("Accept"));
+    expect(lab.calls).toEqual([["accept-terms", fixture("terms").account.terms!.sha256]]);
+    expect(part("terms-changed").querySelector('[role="alert"]')).toBeNull();
+    expect(refreshed).toHaveBeenCalledTimes(2);
     await passesAxe();
   });
 });

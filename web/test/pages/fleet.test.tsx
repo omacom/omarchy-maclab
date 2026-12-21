@@ -96,6 +96,12 @@ describe("Fleet", () => {
     expect(root.textContent).toContain("m1-mini needs hands: stopped answering");
   });
 
+  test("Mine gives the Notice anchor to the Mac's row", async () => {
+    as("volunteer");
+    const root = await fleet({ show: "mine" });
+    expect(rowOf(root, "m2-air").id).toBe("mac-m2-air");
+  });
+
   test("shows a Volunteer only their own Mac, with who holds its Lease until when, and no chart", async () => {
     as("volunteer");
     const root = await fleet();
@@ -247,6 +253,17 @@ describe("the Lease, from the list", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test("the Fleet row waits for a second press before a Hard reset", async () => {
+    as("admin");
+    const row = rowOf(await fleet(), "m4-max");
+    await click(enabled(row, "Hard reset m4-max"));
+    expect(row.textContent).toContain("m4-max is forced to restart");
+    expect(row.textContent).not.toContain("A Hard reset went");
+    await click(byText(row, "button", "Hard reset m4-max"));
+    await once(() => row.textContent.includes("A Hard reset went"));
+    expect(row.textContent).toContain("A Hard reset went to m4-max.");
   });
 
   test("a row's Hard reset follows its Lease", async () => {

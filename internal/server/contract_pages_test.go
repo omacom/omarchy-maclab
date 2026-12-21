@@ -43,7 +43,7 @@ var pagesToday = []pageToday{
 	{route: "GET /features/{id}", calls: []string{"GET /api/features/{id}"}},
 	{route: "GET /models", calls: []string{"GET /api/models"}},
 	{route: "GET /models/{board}", calls: []string{"GET /api/models/{board}"}},
-	{route: "GET /aurora", calls: []string{"GET /api/v1/aurora.json"}},
+	{route: "GET /aurora", calls: []string{"GET /api/aurora", "GET /api/v1/aurora.json"}},
 	{route: "GET /candidates", calls: []string{"GET /api/candidates"}},
 	{route: "GET /candidates/{set}", calls: []string{"GET /api/candidates/{set}"}},
 	{route: "GET /performance", calls: []string{"GET /api/performance", "GET /api/v1/performance.json"}},
@@ -53,8 +53,8 @@ var pagesToday = []pageToday{
 	{route: "GET /status", calls: []string{"GET /api/status"}, page: "/status"},
 
 	// Reports.
-	{route: "GET /reports", calls: []string{"GET /api/v1/reports.json", "GET /api/reports"}},
-	{route: "GET /reports/{id}", calls: []string{"GET /api/reports/{id}"}},
+	{route: "GET /reports", calls: []string{"GET /api/results/reports", "GET /api/v1/reports.json", "GET /api/reports"}},
+	{route: "GET /reports/{id}", calls: []string{"GET /api/results/reports/{id}", "GET /api/reports/{id}"}},
 	{route: "GET /reports/{id}/deletion", note: "labd keeps it: the one browser page it still serves."},
 	{route: "POST /reports/{id}/deletion", note: "labd keeps it: the deletion page's confirmation."},
 	{route: "POST /reports/{id}", note: "The confirmation as a deletion page opened before sent it: labd takes it for as long as the report's address is its own to answer."},
@@ -111,7 +111,7 @@ var pagesToday = []pageToday{
 	{route: "POST /macs/{name}/lease", calls: []string{"POST /api/devices/{name}/lease"}},
 	{route: "POST /macs/{name}/renew", calls: []string{"POST /api/devices/{name}/lease"}},
 	{route: "POST /macs/{name}/release", calls: []string{"DELETE /api/devices/{name}/lease"}},
-	{route: "POST /macs/{name}/hard-reset", calls: []string{"POST /api/devices/{name}/reset"}},
+	formJSON("POST /macs/{name}/hard-reset"),
 	{route: "POST /macs/{name}/handle", calls: []string{"PATCH /api/devices/{name}"}},
 	{route: "POST /macs/{name}/counted", calls: []string{"POST /api/devices/{name}/counted"}},
 	{route: "POST /macs/{name}/window", calls: []string{"POST /api/macs/{name}/window"}},
@@ -119,8 +119,8 @@ var pagesToday = []pageToday{
 	{route: "POST /boot", calls: []string{"POST /api/jobs"}},
 
 	// Jobs and Compares.
-	{route: "GET /jobs", calls: []string{"GET /api/jobs"}},
-	{route: "GET /jobs/{id}", calls: []string{"GET /api/jobs/{id}", "GET /api/jobs/{id}/files/{name...}"}},
+	{route: "GET /jobs", calls: []string{"GET /api/jobs", "GET /api/job-list"}},
+	{route: "GET /jobs/{id}", calls: []string{"GET /api/jobs/{id}/view", "GET /api/jobs/{id}/log", "GET /api/jobs/{id}", "GET /api/jobs/{id}/files/{name...}"}},
 	{route: "POST /jobs/{id}/cancel", calls: []string{"POST /api/jobs/{id}/cancel"}},
 	{route: "POST /jobs/{id}/retry", calls: []string{"POST /api/jobs/{id}/retry"}},
 	{route: "POST /jobs/{id}/publish", calls: []string{"POST /api/jobs/{id}/publish"}},
@@ -130,7 +130,7 @@ var pagesToday = []pageToday{
 
 	// Builds and Releases.
 	{route: "GET /builds", calls: []string{"GET /api/builds"}},
-	{route: "GET /builds/{id}", calls: []string{"GET /api/builds/{id}", "GET /api/builds/{id}/log", "GET /api/builds/{id}/files/{name}"}},
+	{route: "GET /builds/{id}", calls: []string{"GET /api/builds/{id}", "GET /api/builds/{id}/log", "GET /api/builds/{id}/files/{name}", "GET /api/boot"}},
 	{route: "POST /builds/{id}/cancel", calls: []string{"POST /api/builds/{id}/cancel"}},
 	{route: "GET /builds/sets", calls: []string{"GET /api/sets"}},
 	{route: "GET /builds/sets/{name}", calls: []string{"GET /api/sets/{name}"}},

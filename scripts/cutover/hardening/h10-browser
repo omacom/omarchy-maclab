@@ -13,12 +13,9 @@
 # /api/themes and what was under it answer as gone. Opening a report's
 # deletion link shows a confirmation and deletes nothing.
 #
-# The cross-site write the gate must show refused is one to the lab's web:
-# a signed-in person's post from another site's page, and the return
-# address after the web's own sign-in. Both are the web's, which signs
-# nobody in until slice #144 lands: until then the test ends as "waits"
-# once the rest has passed. Locally labd's own pages and browser sign-in
-# are off, as after the switch: labd's own forms and sign-in are not asked.
+# Locally the web's test builds the web and signs in through the stand-in
+# for GitHub. It needs the web's dependencies installed. Both instances of labd
+# run with their own pages and browser sign-in off.
 #
 # Through the Lab address the script acts as the owner's browser with the
 # session cookie typed at a prompt that shows nothing; the sign-in through
@@ -33,9 +30,6 @@ usage() { sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2;
 hd_options "$@"
 no_rest
 ELSEWHERE="https://elsewhere.example"
-# A cross-site post to the lab's web, and the return address after its
-# sign-in, are refused by the web's sign-in, not landed yet.
-WAITS_FOR="#144 (Sign in with GitHub through the web)"
 
 if [[ $MODE == dry ]]; then
   cat <<PLAN
@@ -50,8 +44,8 @@ $ME: dry run. Through $ADDRESS, as the owner's browser (the session cookie typed
      expects: 404 each
   5. open a report's deletion link (typed at a hidden prompt), then the report's page
      expects: a confirmation page (no-store, no referrer) with a form; the report still there
-  6. a signed-in post to the lab's web from a page at $ELSEWHERE, and the web's sign-in asked to return there
-     expects: refused; it waits for slice $WAITS_FOR, and the test ends as waits
+  6. locally, sign in through the built web and post with the session cookie
+     expects: a cross-site post refused before labd, a same-origin post accepted, sign-in returns only to the Lab address
   7. write docs/acceptance/$(today)-hardening-10.md and its line in docs/acceptance/$RESULTS_NAME
 Locally labd's own pages and browser sign-in are off, as after the switch: steps 1 and 3 are labd's own and are not asked.
 Nothing was sent.
@@ -59,6 +53,12 @@ PLAN
   exit 0
 fi
 
+# Keep the build caches when the local lab takes a home of its own.
+if playing; then
+  GOCACHE="$(go env GOCACHE)"
+  GOMODCACHE="$(go env GOMODCACHE)"
+  export GOCACHE GOMODCACHE
+fi
 begin 10 "cross-site writes, the return address, /api/themes, the deletion link"
 if ! playing; then
   WEB_CHECK="a cross-site write and the return address after sign-in"
@@ -145,4 +145,13 @@ fi
 code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "$report_url")" || code=000
 [[ $code == 200 ]] || give_up "after the deletion link was opened, the report answers $code: it was deleted"
 rec "the report still answers 200: opening the link deleted nothing"
-waits_for "$WAITS_FOR" "a signed-in post to the lab's web from a page at $ELSEWHERE, and the return address after the web's sign-in, are the web's to refuse: it signs nobody in yet"
+if playing; then
+  # Keep the test's output private, including any page an assertion saw.
+  (cd "$REPO/web" && node node_modules/vitest/vitest.mjs run test/built.test.ts -t "Hardening 10" --reporter=json --outputFile "$WORK/web.json") \
+    > "$WORK/web.log" 2>&1 || give_up "the built web's sign-in check failed: run the Hardening 10 test in web/"
+  grep -Eq '"numPassedTests":[[:space:]]*1[,}]' "$WORK/web.json" || give_up "the web's sign-in check did not run"
+  rec "the web refused a cross-site post with the session cookie before it reached labd (403)"
+  rec "the same-origin post reached labd and ended the session"
+  rec "sign-in returned to the Lab address and refused a return address outside it"
+fi
+passed

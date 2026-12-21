@@ -7,7 +7,7 @@ import { type CardActions, MacCard } from "./mac-card";
 import { TermsChanged } from "./terms-changed";
 import type { MyMacs, MyMacsData } from "./types";
 
-export type MyMacsActions = CardActions & { acceptTerms: () => Promise<FormAnswer> };
+export type MyMacsActions = CardActions & { acceptTerms: (sha256: string) => Promise<FormAnswer> };
 
 const link = "text-link underline underline-offset-2 hover:text-link-hover";
 

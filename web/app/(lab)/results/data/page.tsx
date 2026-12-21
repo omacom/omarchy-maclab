@@ -19,7 +19,7 @@ export default async function DataPage({ searchParams }: PageProps<"/results/dat
   const page = await load(await searchParams);
   if (!page) notFound();
   const link = (name: string, href: string) => (
-    <a href={href} className="font-mono text-id text-link hover:text-link-hover">
+    <a href={href} className="font-mono text-id text-link underline underline-offset-2 hover:text-link-hover">
       {name}
     </a>
   );
@@ -33,7 +33,7 @@ export default async function DataPage({ searchParams }: PageProps<"/results/dat
       >
         <p className="text-article">
           Everything published here is{" "}
-          <a href={page.LicenseURL} className="text-link hover:text-link-hover">
+          <a href={page.LicenseURL} className="text-link underline underline-offset-2 hover:text-link-hover">
             CC0
           </a>
           : use it for anything.
@@ -74,7 +74,7 @@ export default async function DataPage({ searchParams }: PageProps<"/results/dat
           <code className="font-mono text-id">POST /api/v1/reports</code> takes a report in{" "}
           <a
             href={`https://github.com/omacom/omarchy-maclab/blob/main/schema/report-v${page.Schema}.schema.json`}
-            className="text-link hover:text-link-hover"
+            className="text-link underline underline-offset-2 hover:text-link-hover"
           >
             report schema v{page.Schema}
           </a>{" "}

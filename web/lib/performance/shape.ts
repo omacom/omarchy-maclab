@@ -24,22 +24,6 @@ export function rowKey(m: Pick<PerfExportMetric, "metric" | "capacity">): string
   return m.capacity === undefined || m.capacity === null ? m.metric : `${m.metric}@${m.capacity}`;
 }
 
-// alike says two comparisons are like with like, so that a trend may be
-// drawn between them (spec, section 22): the same rows measured, of the same
-// category when one is named, and the same macOS build and count of Macs
-// paired. performance.json does not say which Macs a row paired; labd's own
-// rule (reports.PerfColumn.trend) also holds them the same.
-export function alike(a: PerfExportComparison | null | undefined, b: PerfExportComparison | null | undefined, category?: string): boolean {
-  if (!a || !b || a.macos_build !== b.macos_build || a.macs_paired !== b.macs_paired) return false;
-  const rows = (c: PerfExportComparison) =>
-    (c.metrics ?? [])
-      .filter((m) => m.ratio !== null && m.ratio !== undefined && (!category || m.category === category))
-      .map((m) => `${rowKey(m)}:${m.macs}`)
-      .sort()
-      .join(";");
-  return rows(a) === rows(b);
-}
-
 // A Configuration's key, as its address has it: board/10c-16g.
 export function configKey(c: { board: string; cpu_cores: number; gpu_cores: number }): string {
   return `${c.board}/${c.cpu_cores}c-${c.gpu_cores}g`;
@@ -54,7 +38,7 @@ export function shortName(c: { name: string; cpu_cores: number; gpu_cores: numbe
 
 // A series: a value or nothing per Release, and whether each value is like
 // with like with the one before it, so that a line joins them.
-export type Series = { key: string; label: string; name: string; values: (number | null)[]; joined: boolean[] };
+export type Series = { key: string; label: string; name: string; values: (number | null)[]; joined: boolean[]; bridges?: [number, number][] };
 
 // A trend: the Releases oldest first, and a series per thing drawn, each
 // with a value or nothing per Release.
@@ -87,12 +71,17 @@ export function trendOf(exports: PerfExport[], pick: (c: PerfExportConfig) => nu
       s.heads[at] = c.headline ?? null;
     }
   });
+  const releases = ordered.map((e) => e.release!.kernel);
   return {
-    releases: ordered.map((e) => e.release!.kernel),
-    series: [...series.values()].map(({ heads, ...s }) => ({
-      ...s,
-      joined: s.values.map((v, at) => at > 0 && v !== null && s.values[at - 1] !== null && alike(heads[at - 1], heads[at], category)),
-    })),
+    releases,
+    series: [...series.values()].map(({ heads, ...s }) => {
+      s.values.forEach((_, at) => {
+        const head = heads[at];
+        const trend = category ? head?.categories?.find((c) => c.name === category)?.trend : head?.overall_trend;
+        if (trend != null) joinFrom(s, at, releases, head?.trend_from);
+      });
+      return s;
+    }),
   };
 }
 
@@ -106,15 +95,18 @@ export function categoryOf(name: string) {
 
 // A line a chart draws: one run of a series' joined values, under its own
 // data key, "<series>.<run>".
-export type Run = { series: number; key: string; first: number; last: number };
+export type Run = { series: number; key: string; first: number; last: number; bridge?: boolean };
 
 // rowsOf is a trend as a chart's data: one row per Release, with a value
 // under each run's key where the run has one, and the runs to draw.
 export function rowsOf(t: Trend): { rows: Record<string, string | number | null>[]; runs: Run[] } {
-  const runs = t.series.flatMap((s, at) => segments(s).map(([first, last], n): Run => ({ series: at, key: `${s.key}.${n}`, first, last })));
+  const runs = t.series.flatMap((s, at) => [
+    ...segments(s).map(([first, last], n): Run => ({ series: at, key: `${s.key}.${n}`, first, last })),
+    ...(s.bridges ?? []).map(([first, last]): Run => ({ series: at, key: `${s.key}.to${last}`, first, last, bridge: true })),
+  ]);
   const rows = t.releases.map((release, i) => {
     const row: Record<string, string | number | null> = { release };
-    for (const r of runs) row[r.key] = i >= r.first && i <= r.last ? t.series[r.series].values[i] : null;
+    for (const r of runs) row[r.key] = (r.bridge ? i === r.first || i === r.last : i >= r.first && i <= r.last) ? t.series[r.series].values[i] : null;
     return row;
   });
   return { rows, runs };
@@ -132,32 +124,35 @@ export type Way = "better" | "worse" | "same";
 
 // unlike: both Releases have a figure, but not like with like, so there is
 // no change to give.
-export type ChangeRow = { key: string; label: string; name: string; value: number | null; before: number | null; points: number | null; way: Way | null; unlike: boolean };
+export type ChangeRow = { key: string; label: string; name: string; value: number | null; before: number | null; from: string | null; points: number | null; way: Way | null; unlike: boolean };
 
 // changeOn is each Configuration's Overall on the Release shown, and how
-// many points it moved from the Release before it among exports.
+// many points it moved from the qualified Release labd names.
 export function changeOn(exports: PerfExport[], release: string): { before: string | null; rows: ChangeRow[] } {
   const at = exports.findIndex((e) => e.release?.kernel === release);
   if (at < 0) return { before: null, rows: [] };
-  const older = exports[at + 1] ?? null;
   const rows = (exports[at].configurations ?? []).map((c): ChangeRow => {
+    const from = c.headline?.trend_from ?? null;
+    const older = exports.find((e) => e.release?.kernel === from);
     const was = older?.configurations?.find((o) => configKey(o) === configKey(c));
     const value = overallOf(c);
     const before = was ? overallOf(was) : null;
-    const unlike = value !== null && before !== null && !alike(was?.headline, c.headline);
-    const points = value !== null && before !== null && !unlike ? Math.round((value - before) * 10) / 10 : null;
+    const way = c.headline?.overall_way;
+    const points = c.headline?.overall_trend ?? null;
+    const unlike = value !== null && before !== null && points === null;
     return {
       key: configKey(c),
       label: shortName(c),
       name: c.name,
       value,
       before,
+      from,
       points,
-      way: points === null ? null : points > 0 ? "better" : points < 0 ? "worse" : "same",
+      way: points !== null && (way === "better" || way === "worse" || way === "same") ? way : null,
       unlike,
     };
   });
-  return { before: older?.release?.kernel ?? null, rows };
+  return { before: rows.find((r) => r.from)?.from ?? null, rows };
 }
 
 // A signed change as the design writes it: "+3.0%", "−2.0%", "±0.0%".
@@ -171,16 +166,10 @@ export function signed(v: number | null, unit = "%"): string {
 // unlike: a score on Macs other than the Base's, so no change is given.
 export type MetricRow = { release: string; score: number | null; macos: number | null; change: number | null; way: Way | null; unlike: boolean };
 
-// metricAcross is one row of one Configuration (its rowKey), Release by
-// Release, oldest first: its score, its macOS value, and its change on the
-// first Release that has a score, the Base: 100 × (score / base − 1), to one
-// decimal. A baseline that is zero or missing has no change, nor a score on
-// another count of Macs or another macOS build. A change is better when it
-// goes the benchmark's way.
+// The change from the Base is absent where labd could not compare the rows.
 export function metricAcross(exports: PerfExport[], key: string, row: string): { unit: string; higher: boolean; rows: MetricRow[] } {
   let unit = "";
   let higher = true;
-  let base: { score: number; macs: number; build: string } | undefined;
   const rows = oldestFirst(exports).map((e): MetricRow => {
     const head = e.configurations?.find((x) => configKey(x) === key)?.headline;
     const m = head?.metrics?.find((x) => rowKey(x) === row);
@@ -189,9 +178,8 @@ export function metricAcross(exports: PerfExport[], key: string, row: string): {
       higher = m.higher_is_better;
     }
     const score = m?.omarchy ?? null;
-    if (base === undefined && score !== null && m && head) base = { score, macs: m.macs, build: head.macos_build };
-    const unlike = !!base && score !== null && (m?.macs !== base.macs || head?.macos_build !== base.build);
-    const change = !base || base.score === 0 || score === null || unlike ? null : Math.round(1000 * (score / base.score - 1)) / 10;
+    const unlike = m?.unlike ?? false;
+    const change = m?.base_change ?? null;
     const way = change === null ? null : change === 0 ? "same" : change > 0 === higher ? "better" : "worse";
     return { release: e.release!.kernel, score, macos: m?.macos ?? null, change, way, unlike };
   });
@@ -206,8 +194,8 @@ export function heatBand(v: number): 1 | 2 | 3 | 4 | 5 {
 }
 
 // macTrend draws each Mac's Overall across the Releases, oldest first, as
-// labd answers it: without Volunteers' Macs when they are hidden. Two
-// Releases join where the Mac measured as many rows on the same macOS.
+// labd answers it: without Volunteers' Macs when they are hidden. Only
+// labd names a Release from which a line may be drawn.
 export function macTrend(macs: MacPerf[], releases: string[], volunteers: boolean): Trend {
   const series = new Map<string, Series>();
   for (const m of macs) {
@@ -219,15 +207,21 @@ export function macTrend(macs: MacPerf[], releases: string[], volunteers: boolea
     }
     series.get(m.name)!.values[at] = m.overall;
   }
-  const of = (name: string, at: number) => macs.find((m) => m.name === name && m.release === releases[at]);
-  for (const s of series.values()) {
-    s.joined = s.values.map((v, at) => {
-      const a = of(s.key, at - 1);
-      const b = of(s.key, at);
-      return at > 0 && v !== null && s.values[at - 1] !== null && !!a && !!b && a.macos_version === b.macos_version && a.coverage.measured === b.coverage.measured && a.coverage.rows === b.coverage.rows;
-    });
+  for (const m of macs) {
+    const s = series.get(m.name);
+    const at = releases.indexOf(m.release);
+    if (s && at >= 0) joinFrom(s, at, releases, m.trend_from);
   }
   return { releases, series: [...series.values()].sort((a, b) => a.key.localeCompare(b.key)) };
+}
+
+// Keep a non-adjacent comparison on its own stroke. A Release between
+// the endpoints may have a figure and a comparison of its own.
+function joinFrom(s: Series, at: number, releases: string[], from?: string | null) {
+  const start = from ? releases.indexOf(from) : -1;
+  if (start < 0 || start >= at || s.values[start] === null || s.values[at] === null) return;
+  if (start === at - 1) s.joined[at] = true;
+  else (s.bridges ??= []).push([start, at]);
 }
 
 // segments are a series' runs of joined values, as [first, last] indexes: a

@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { AskedBy, BuildState } from "./parts";
 import { rowOf } from "./words";
 
-const link = "text-link hover:text-link-hover";
+const link = "text-link underline underline-offset-2 hover:text-link-hover";
 
 // Builds, for Maintainers: the kernel and package builds of the lab's
 // Builder, and who asked for each.

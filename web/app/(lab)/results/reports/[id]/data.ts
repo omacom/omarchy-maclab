@@ -1,15 +1,20 @@
+import { callLabd } from "@/lib/labd/client";
+import { read } from "@/lib/results/read";
+import { catalogueReport, reportView, type ReportView } from "@/lib/results/report";
 import { fixture, played, playedActs, type Search } from "@/lib/results/played";
 import type { ReportShown } from "@/lib/results/types";
 
-// One report as its page has it: GET /api/reports/{id}, on main's contract.
-// labd answers a Hidden report to a Maintainer alone; to anyone else it is
-// not found, as a report the lab never had (null here).
-export async function load(id: string, search: Search): Promise<ReportShown | null> {
+export async function load(id: string, search: Search): Promise<ReportView | null> {
   const p = await played(search);
-  if (!p || playedActs.deleted.has(id)) return null;
+  if (!p) {
+    const page = await read(`/results/reports/${encodeURIComponent(id)}`, (viewer, from) =>
+      callLabd(viewer, "GET /api/results/reports/{id}", { params: { id } }, from));
+    return page && catalogueReport(page);
+  }
+  if (playedActs.deleted.has(id)) return null;
   const shown = await fixture<ReportShown>("report", id);
   if (!shown) return null;
   const hidden = playedActs.hidden.get(id) ?? shown.hidden;
   if (hidden && p.viewer !== "maintainer") return null;
-  return { ...shown, hidden };
+  return reportView({ ...shown, hidden });
 }

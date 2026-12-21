@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCommand } from "@/components/shell/commands";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { cancelJob, retryJob, undoRetry } from "@/app/(lab)/jobs/[id]/actions";
 import { Button } from "@/components/ui/button";
 import type { Job, JobActs } from "@/lib/jobs/types";
@@ -50,6 +51,10 @@ export function JobActions({ job, acts, done }: { job: Job; acts: JobActs; done:
 
   const canCancel = acts.cancel && !done;
   const canRetry = acts.retry && done;
+  const press = useCallback(() => first.current?.click(), []);
+  useCommand(!asking && !busy && (canCancel || canRetry)
+    ? { label: `${canCancel ? "Cancel" : "Retry"} job ${job.id}`, run: press }
+    : undefined);
   if (!canCancel && !canRetry && !said) return null;
 
   function stopAsking() {
@@ -117,7 +122,7 @@ export function JobActions({ job, acts, done }: { job: Job; acts: JobActs; done:
       ) : null}
       {canRetry ? (
         <div className="flex flex-wrap items-center gap-3">
-          <Button variant="outline" onClick={retry} disabled={busy}>
+          <Button ref={first} variant="outline" onClick={retry} disabled={busy}>
             Retry
           </Button>
           <span className="text-caption text-muted-foreground">
@@ -139,7 +144,7 @@ export function JobActions({ job, acts, done }: { job: Job; acts: JobActs; done:
             <span>{said.words}</span>
             {said.again && !said.undone ? (
               <>
-                <Link href={`/jobs/${said.again}`} className="text-link hover:text-link-hover">
+                <Link href={`/jobs/${said.again}`} className="text-link underline hover:text-link-hover">
                   Open job {said.again}
                 </Link>
                 {undoable === said.again ? (

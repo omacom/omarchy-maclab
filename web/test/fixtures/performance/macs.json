@@ -1,5 +1,4 @@
 {
-  "_about": "Each Mac against macOS on each Release, for M team and up. No route of labd answers this yet: it is shaped as performance.json's comparison (PerfExportComparison), one per Mac and Release, with the Mac's name and kind.",
   "macs": [
     {
       "release": "6.18.4-aurora7",
@@ -13,7 +12,8 @@
         "measured": 23,
         "rows": 24
       },
-      "overall": 86.3
+      "overall": 86.3,
+      "trend_from": "6.18.3-aurora4"
     },
     {
       "release": "6.18.4-aurora7",
@@ -41,7 +41,8 @@
         "measured": 23,
         "rows": 24
       },
-      "overall": 81.1
+      "overall": 81.1,
+      "trend_from": "6.18.3-aurora4"
     },
     {
       "release": "6.18.4-aurora7",
@@ -55,7 +56,8 @@
         "measured": 22,
         "rows": 24
       },
-      "overall": 57.3
+      "overall": 57.3,
+      "trend_from": "6.18.3-aurora4"
     },
     {
       "release": "6.18.3-aurora4",
@@ -69,7 +71,8 @@
         "measured": 23,
         "rows": 24
       },
-      "overall": 83.4
+      "overall": 83.4,
+      "trend_from": "6.18.2-aurora3"
     },
     {
       "release": "6.18.3-aurora4",
@@ -83,7 +86,8 @@
         "measured": 23,
         "rows": 24
       },
-      "overall": 76.4
+      "overall": 76.4,
+      "trend_from": "6.18.2-aurora3"
     },
     {
       "release": "6.18.3-aurora4",
@@ -97,7 +101,8 @@
         "measured": 23,
         "rows": 24
       },
-      "overall": 81.4
+      "overall": 81.4,
+      "trend_from": "6.18.2-aurora3"
     },
     {
       "release": "6.18.3-aurora4",
@@ -111,7 +116,8 @@
         "measured": 22,
         "rows": 24
       },
-      "overall": 55.6
+      "overall": 55.6,
+      "trend_from": "6.18.2-aurora3"
     },
     {
       "release": "6.18.2-aurora3",
@@ -125,7 +131,8 @@
         "measured": 23,
         "rows": 24
       },
-      "overall": 81.8
+      "overall": 81.8,
+      "trend_from": "6.18.1-aurora2"
     },
     {
       "release": "6.18.2-aurora3",
@@ -139,7 +146,8 @@
         "measured": 23,
         "rows": 24
       },
-      "overall": 75.6
+      "overall": 75.6,
+      "trend_from": "6.18.1-aurora2"
     },
     {
       "release": "6.18.2-aurora3",
@@ -153,7 +161,8 @@
         "measured": 23,
         "rows": 24
       },
-      "overall": 78.7
+      "overall": 78.7,
+      "trend_from": "6.18.1-aurora2"
     },
     {
       "release": "6.18.2-aurora3",

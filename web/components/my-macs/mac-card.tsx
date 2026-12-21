@@ -391,7 +391,7 @@ export function MacCard({ card, compare, actions }: { card: Card; compare: strin
             {card.commands.map((c) => (
               <div key={c.line} className="grid gap-1 sm:grid-cols-[minmax(0,22rem)_1fr] sm:gap-4">
                 <dt className="flex items-center gap-1">
-                  <code className="min-w-0 overflow-x-auto font-mono text-id whitespace-pre">{c.line}</code>
+                  <code className="min-w-0 font-mono text-id wrap-anywhere whitespace-pre-wrap">{c.line}</code>
                   <CopyButton text={c.line} />
                 </dt>
                 <dd className="text-caption text-ink-secondary">{c.what}</dd>

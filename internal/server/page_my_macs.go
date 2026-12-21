@@ -74,6 +74,11 @@ func (s *Server) changedTermsFor(p Person) *changedTerms {
 
 type macCard struct {
 	DoneCompare   string `json:"done_compare"`
+	HandsJob      string `json:"hands_job,omitempty"`
+	StateClass    string `json:"state_class"`
+	Kernel        string `json:"kernel"`
+	Job           string `json:"job"`
+	Since         string `json:"since"`
 	DeviceID      string `json:"device_id"`
 	Name          string `json:"name"`
 	Page          string `json:"-"`
@@ -283,17 +288,13 @@ func (s *Server) macCard(v *dev, p Person) macCard {
 	// The Mac as its Volunteer sees it: with what is their own.
 	d := s.view(v)
 	row := s.macRow(v, d, p, s.may(actorFor(p), v, toRelease) == nil)
-	c := macCard{DeviceID: d.ID, Name: d.Name, Page: "/macs/" + url.PathEscape(d.Name), Configuration: row.Configuration, State: row.State, Reason: d.StateReason,
+	c := macCard{DoneCompare: row.HandsJob, HandsJob: row.HandsJob, MacOSWait: row.AtMac,
+		StateClass: row.StateClass, Kernel: row.Kernel, Job: row.Job, Since: row.Since,
+		DeviceID: d.ID, Name: d.Name, Page: "/macs/" + url.PathEscape(d.Name), Configuration: row.Configuration, State: row.State, Reason: d.StateReason,
 		Limited: d.Limited, Publishing: d.Publish, Performance: d.Performance, Eligible: d.SnapshotEligible, Topic: s.macTopicURL(d.Enrollment), TopicRefused: d.NoticeTopicRefused, JobNotices: d.JobNotices,
 		Holder: row.Holder, HolderKind: row.HolderKind, HolderClass: row.HolderClass, Until: row.Until,
 		Agent: d.Facts.AgentVersion, LabAgent: d.LabAgent, UpdateLine: agentUpdateLine(d), AgentChange: agentChangeWords(d.Facts.AgentOutcome), Commands: onlyAtTheMac, LeaveSentence: leaveSentence(d.Name),
 		MacOS: macOSWords(s.macOSSide(d.Name))}
-	c.MacOSWait = s.macOSWaitWords(v, p)
-	if id := s.handsWaiting(v); id != "" {
-		if j, err := s.store.job(id); err == nil && s.may(actorFor(p), v, toPressDone(j)) == nil {
-			c.DoneCompare = id
-		}
-	}
 	// Until its first baseline has passed, the stage says what the Mac
 	// waits for; labd's own note then is a Maintainer's.
 	if d.Arrival != "" && d.Arrival != ArrivalReady {

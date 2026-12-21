@@ -48,7 +48,7 @@ function base(p: Played, id: string): Job | undefined {
       state: "queued",
       outcome: undefined,
       summary: undefined,
-      canceled: undefined,
+
       created: now,
       updated: now,
       events: [{ time: now, msg: "queued" }],
@@ -82,7 +82,7 @@ function answer(p: Played, id: string): Answered {
   if (now) {
     job.state = "done";
     job.outcome = "canceled";
-    job.canceled = true;
+
     job.summary = "canceled";
     job.updated = now;
     job.events = [...(job.events ?? []), { time: now, msg: "done: canceled" }];

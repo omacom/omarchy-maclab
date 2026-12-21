@@ -1,9 +1,9 @@
-// One build, from labd: the build (GET /api/builds/{id}), the end of its log
-// and more of it as it is written (GET /api/builds/{id}/log?offset=&wait=),
-// and its cancel (POST /api/builds/{id}/cancel), which asks twice. labd is
-// played from web/test/fixtures/builds/ until the labd client (ticket 143)
-// asks the real one.
-
+import { readLog } from "./log";
+import { headers } from "next/headers";
+import { fixturesOn, forPage as playedPage } from "@/lib/fixture-labd";
+import { forPage } from "@/lib/labd/answer";
+import { callLabd } from "@/lib/labd/client";
+import { currentViewer } from "@/lib/labd/viewer";
 import { cancelSentence, open } from "@/components/builds/words";
 import {
   answer,
@@ -21,7 +21,7 @@ import { allBuilds, maintainers } from "../data";
 // How many lines of its log the page starts with, as labd's own page.
 export const logShown = 40;
 
-export type BuildPage = { build: Build; log: string[]; offset: number };
+export type BuildPage = { build: Build; admin?: boolean; partial?: boolean; log: string[]; offset: number };
 
 const logOf = async (id: string) => (await held<Record<string, string>>("builds", "logs"))[id] ?? "";
 const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -45,7 +45,7 @@ export async function load({
   if (!found.ok) return found;
   if (!found.data) return { ok: false, status: 404, sentence: `no build ${id}` };
   const log = await logOf(id);
-  return { ok: true, data: { build: found.data, log: tail(log), offset: bytes(log) } };
+  return { ok: true, data: { build: found.data, admin: viewer === "admin", partial: !!log && !log.endsWith("\n"), log: tail(log), offset: bytes(log) } };
 }
 
 // More of the log: what it holds from offset on, where it now ends, and the
@@ -85,4 +85,25 @@ export async function cancel(viewer: ViewerKind, id: string, confirm: boolean, s
     },
     state,
   );
+}
+
+export async function readPage(back: string, id: string) {
+  if (fixturesOn()) {
+    const viewer = fixtureViewer();
+    return playedPage(await load({ viewer, id }), viewer, back);
+  }
+  const viewer = await currentViewer();
+  const called = await callLabd(viewer, "GET /api/builds/{id}", { params: { id } }, await headers());
+  const shown = await forPage(called, viewer, back);
+  if ("sentence" in shown) return shown;
+  const log = await forPage(await readLog(viewer, id), viewer, back);
+  if ("sentence" in log) return log;
+  const build = shown.data;
+  let admin = false;
+  if (build.state === "done" && build.kind !== "package" && build.artifact) {
+    const boot = await forPage(await callLabd(viewer, "GET /api/boot", {}, await headers()), viewer, back);
+    if ("sentence" in boot) return boot;
+    admin = boot.data.Admin;
+  }
+  return { data: { build, admin, partial: !!log.data.text && !log.data.text.endsWith("\n"), log: tail(log.data.text), offset: log.data.offset } };
 }

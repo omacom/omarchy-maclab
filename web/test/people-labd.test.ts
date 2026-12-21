@@ -235,9 +235,14 @@ test("the account, lending and Mac forms keep the lab's answer", async () => {
   expect(await me.signMacOut(42, false)).toHaveProperty("refused");
   expect(await me.endAllAccess(false)).toHaveProperty("confirm");
   expect(await me.forget(false)).toHaveProperty("confirm");
-  expect(await me.acceptTerms()).toEqual(await macs.acceptTerms());
   const page = await loadLend("");
   if (!page || !("data" in page) || !page.data.models?.length) throw new Error("No models");
+  for (const accept of [me.acceptTerms, macs.acceptTerms]) {
+    expect(await accept(page.data.terms.sha256)).toEqual({ refused: "None of your Macs is waiting for the lab's terms." });
+    expect(await accept("0".repeat(64))).toEqual({
+      refused: "The lab's terms changed again, so read the new terms before accepting.",
+    });
+  }
   expect(await lend.requestToLend(page.data.models[0].id, "", "")).toEqual({ done: true });
   expect(await lend.withdraw(false)).toHaveProperty("confirm");
   expect(await lend.withdraw(true)).toEqual({ done: true });

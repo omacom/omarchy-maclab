@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import { webHref } from "@/lib/results/href";
-import { squareOf, squareWords, stateGlyphs, tone } from "@/lib/results/states";
+import { squareOf, squareWords, tone } from "@/lib/results/states";
 import type { CellView, MatrixRowView, MatrixView } from "@/lib/results/types";
 import { cn } from "@/lib/utils";
 import { SquareMark } from "./square";
@@ -171,7 +171,7 @@ function Group({
               aria-expanded={open}
               aria-controls={historyID}
               onClick={onToggle}
-              className="justify-self-start text-caption text-link hover:text-link-hover"
+              className="justify-self-start text-caption text-link underline underline-offset-2 hover:text-link-hover"
             >
               {open ? "Hide" : "Show"} builds ({group.Row.Builds})
             </button>
@@ -207,7 +207,7 @@ function Row({
     <tr data-board={row.Board} data-stack={row.Stack} data-build={shown.build || undefined}>
       <th scope="row" className={cn("sticky left-0 z-10 bg-(--panel-bg) py-1 pr-3 text-left font-normal", shown.build && "pl-4")}>
         <span className="grid">
-          <Link href={webHref(row.Href)} className="text-link hover:text-link-hover">
+          <Link href={webHref(row.Href)} className="text-link underline underline-offset-2 hover:text-link-hover">
             {row.Name}
           </Link>
           <span className="text-caption text-muted-foreground">{row.Meta}</span>
@@ -289,7 +289,7 @@ function Details({ cell }: { cell: CellView | undefined }) {
       {tip ? (
         <div className="grid gap-0.5">
           <span className={tone(tip.State).ink}>
-            {stateGlyphs[tip.State] ? `${stateGlyphs[tip.State]} ` : ""}
+            {tip.Glyph ? `${tip.Glyph} ` : ""}
             {tip.Meaning}
           </span>
           <span>{tip.Confidence}</span>

@@ -72,9 +72,9 @@
         "Journal": "",
         "Packages": [
           {
-            "name": "linux-aurora",
-            "version": "7.1.11.aurora1-3",
-            "sha256": "0f3a\u2026"
+            "Name": "linux-aurora",
+            "Version": "7.1.11.aurora1-3",
+            "SHA256": "0f3a\u2026"
           }
         ]
       },

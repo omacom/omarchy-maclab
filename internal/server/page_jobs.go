@@ -279,7 +279,7 @@ func (s *Server) renderJob(w http.ResponseWriter, r *http.Request, j *api.Job, p
 		data.CompareAsked = asked
 	}
 	if data.Compare = compareViewOf(j); data.Compare != nil {
-		data.Compare.CanPublish = p.isMaintainer() && j.State == api.JobDone && j.Result.Compare.Published == nil
+		data.Compare.CanPublish = mayPublishCompare(p, j)
 		data.Compare.Waiting = data.Compare.Waiting && s.may(who, v, toPressDone(j)) == nil
 	}
 	page := web.Page{Title: "Job " + j.ID, Nav: "jobs"}
@@ -298,8 +298,8 @@ func (s *Server) renderJob(w http.ResponseWriter, r *http.Request, j *api.Job, p
 	if res.Booted {
 		data.BootedIn = took(time.Duration(res.BootSeconds * float64(time.Second)))
 	}
-	data.CanCancel, data.CancelSentence = !done && s.may(who, v, toCancel(j)) == nil, cancelSentence(j)
-	data.Retry = done && s.may(who, v, toBeOfferedRetry(j)) == nil && spec.Performance == nil
+	offers := s.jobOffers(who, j)
+	data.CanCancel, data.Retry, data.CancelSentence = offers.Cancel, offers.Retry, cancelSentence(j)
 
 	names := []string{"boot-health"}
 	for _, t := range spec.Tests {

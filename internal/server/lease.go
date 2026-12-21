@@ -822,6 +822,14 @@ func (s *Server) cancelJob(id, why string) bool {
 	if running() {
 		return true
 	}
+	canceled := s.cancelQueued(id, why)
+	// A Mac's loop takes a job from the queue by setting its cancel and then
+	// reading it once more: if it read the job as queued before it was marked
+	// done above, its cancel is set by now.
+	return running() || canceled
+}
+
+func (s *Server) cancelQueued(id, why string) bool {
 	canceled := false
 	s.updateJobByID(id, func(j *api.Job) {
 		if j.State != api.JobQueued {
@@ -833,10 +841,7 @@ func (s *Server) cancelJob(id, why string) bool {
 			j.Summary += ": " + why
 		}
 	})
-	// A Mac's loop takes a job from the queue by setting its cancel and then
-	// reading it once more: if it read the job as queued before it was marked
-	// done above, its cancel is set by now.
-	return running() || canceled
+	return canceled
 }
 
 // canceledWhy is why job id was canceled, when whoever canceled it said.

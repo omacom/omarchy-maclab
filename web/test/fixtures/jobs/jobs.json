@@ -44,6 +44,8 @@
       "boot_seconds": 27.2
     },
     "id": "1047",
+    "what": "Boot 6.18.4-aurora7",
+    "kind": "boot",
     "state": "testing",
     "created": "2026-12-20T04:00:00.000Z",
     "updated": "2026-12-20T04:03:10.000Z",
@@ -74,6 +76,8 @@
       "booted": false
     },
     "id": "1046",
+    "what": "Boot kernel 3f9c2e1b7d04",
+    "kind": "boot",
     "state": "queued",
     "created": "2026-12-20T04:02:00.000Z",
     "updated": "2026-12-20T04:02:00.000Z",
@@ -174,6 +178,8 @@
       }
     },
     "id": "1045",
+    "what": "Boot 6.18.4-aurora7",
+    "kind": "boot",
     "state": "done",
     "outcome": "pass",
     "summary": "booted 6.18.4-aurora7 in 13 s; 2 tests passed",
@@ -262,6 +268,8 @@
       ]
     },
     "id": "1044",
+    "what": "Build and boot 6.19.0-rc2-aurora1",
+    "kind": "build",
     "state": "done",
     "outcome": "panicked",
     "summary": "the kernel panicked during boot; the Mac returned to its Known-good kernel",
@@ -340,6 +348,8 @@
       }
     },
     "id": "1043",
+    "what": "Boot 6.18.4-aurora7",
+    "kind": "boot",
     "state": "done",
     "outcome": "tests_failed",
     "summary": "booted 6.18.4-aurora7 in 15 s; 1 of 2 tests failed",
@@ -380,6 +390,8 @@
       "booted": false
     },
     "id": "1042",
+    "what": "Boot kernel b7d0a3f9c2e1",
+    "kind": "boot",
     "state": "done",
     "outcome": "canceled",
     "summary": "canceled by @grace",
@@ -417,6 +429,8 @@
       ]
     },
     "id": "1041",
+    "what": "Baseline",
+    "kind": "baseline",
     "state": "done",
     "outcome": "pass",
     "summary": "baseline of m2-air: booted in 14 s",
@@ -457,6 +471,8 @@
       }
     },
     "id": "1040",
+    "what": "Compare current and set-48",
+    "kind": "compare",
     "state": "done",
     "outcome": "pass",
     "summary": "Compare: 1 regressed, 2 fixed",
@@ -496,6 +512,8 @@
       "boot_seconds": 14
     },
     "id": "1039",
+    "what": "Performance run of Release 6.18.4-aurora7",
+    "kind": "performance",
     "state": "done",
     "outcome": "pass",
     "summary": "Performance run of Release 6.18.4-aurora7: 46 of 48 measured",

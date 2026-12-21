@@ -2,6 +2,8 @@ package reports
 
 import (
 	"encoding/json"
+	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,6 +66,9 @@ type perfExportAdded struct {
 }
 
 type perfExportComparison struct {
+	OverallWay   string               `json:"overall_way,omitempty"`
+	TrendFrom    string               `json:"trend_from,omitempty"`
+	OverallTrend *float64             `json:"overall_trend,omitempty"`
 	Volunteer    bool                 `json:"volunteer"`
 	MacOSVersion string               `json:"macos_version"`
 	MacOSBuild   string               `json:"macos_build"`
@@ -75,6 +80,7 @@ type perfExportComparison struct {
 }
 
 type perfExportCategory struct {
+	Trend    *float64       `json:"trend,omitempty"`
 	Name     string         `json:"name"`
 	Figure   *float64       `json:"figure"`
 	Coverage PerfCoverage   `json:"coverage"`
@@ -82,6 +88,8 @@ type perfExportCategory struct {
 }
 
 type perfExportMetric struct {
+	BaseChange     *float64 `json:"base_change,omitempty"`
+	Unlike         bool     `json:"unlike,omitempty"`
 	Metric         string   `json:"metric"`
 	Category       string   `json:"category"`
 	Unit           string   `json:"unit"`
@@ -96,6 +104,20 @@ type perfExportMetric struct {
 
 // JSON is the Performance data for release (nil: none published).
 func (f *PerfFigures) JSON(release *PerfRelease, at time.Time) []byte {
+	b, _ := json.Marshal(f.export(release, at, false))
+	return b
+}
+
+// Charts keeps the Releases and their trend decisions in one snapshot.
+func (f *PerfFigures) Charts(at time.Time) []PerfExport {
+	var out []PerfExport
+	for i := range f.Releases {
+		out = append(out, f.export(&f.Releases[i], at, true))
+	}
+	return out
+}
+
+func (f *PerfFigures) export(release *PerfRelease, at time.Time, charts bool) perfExport {
 	out := perfExport{License: perfLicense{LicenseID, LicenseURL}, GeneratedAt: iso8601(at), Set: f.Set.Name,
 		Volunteers: f.Volunteers, Configurations: []perfExportConfig{}}
 	key := ""
@@ -104,8 +126,8 @@ func (f *PerfFigures) JSON(release *PerfRelease, at time.Time) []byte {
 	}
 	for _, c := range f.Configurations {
 		e := perfExportConfig{Board: c.Board, Name: c.Name, Chip: c.ChipName, CPU: c.CPU, GPU: c.GPU}
-		e.Headline = perfComparison(c.Headline, key, c.OmarchyOnlyColumn(key))
-		e.Volunteers = perfComparison(c.Volunteers, key, nil)
+		e.Headline = perfComparison(c.Headline, key, c.OmarchyOnlyColumn(key), charts)
+		e.Volunteers = perfComparison(c.Volunteers, key, nil, false)
 		for _, a := range c.Added {
 			if a.Release.Key == key {
 				e.Added = append(e.Added, perfExportAdded{Metric: a.Metric.ID, Category: a.Metric.Category, Unit: a.Metric.Unit,
@@ -115,11 +137,10 @@ func (f *PerfFigures) JSON(release *PerfRelease, at time.Time) []byte {
 		}
 		out.Configurations = append(out.Configurations, e)
 	}
-	b, _ := json.Marshal(out)
-	return b
+	return out
 }
 
-func perfComparison(g *PerfGroup, release string, only *PerfOnlyColumn) *perfExportComparison {
+func perfComparison(g *PerfGroup, release string, only *PerfOnlyColumn, charts bool) *perfExportComparison {
 	if g == nil {
 		return nil
 	}
@@ -130,17 +151,45 @@ func perfComparison(g *PerfGroup, release string, only *PerfOnlyColumn) *perfExp
 	}
 	e := &perfExportComparison{Volunteer: g.Volunteer, MacOSVersion: cohort.MacOSVersion, MacOSBuild: cohort.MacOSBuild,
 		MacsPaired: col.Macs, Coverage: col.Coverage, Overall: col.Overall, Metrics: []perfExportMetric{}}
+	if charts {
+		e.TrendFrom, e.OverallTrend = col.TrendFrom, col.OverallTrend
+		if trend := col.OverallTrend; trend != nil {
+			switch {
+			case *trend > 0:
+				e.OverallWay = "better"
+			case *trend < 0:
+				e.OverallWay = "worse"
+			default:
+				e.OverallWay = "same"
+			}
+		}
+	}
 	for _, cat := range col.Categories {
 		excluded := cat.Excluded
 		if excluded == nil {
 			excluded = []PerfExcluded{}
 		}
-		e.Categories = append(e.Categories, perfExportCategory{cat.Name, cat.Figure, cat.Coverage, excluded})
+		category := perfExportCategory{Name: cat.Name, Figure: cat.Figure, Coverage: cat.Coverage, Excluded: excluded}
+		if charts {
+			category.Trend = cat.Trend
+		}
+		e.Categories = append(e.Categories, category)
 	}
 	for _, row := range col.Rows {
 		e.Metrics = append(e.Metrics, perfExportMetric{Metric: row.Metric, Category: row.Category, Unit: row.Unit,
 			HigherIsBetter: row.HigherIsBetter, Capacity: row.Capacity, Macs: row.Macs, Omarchy: row.Omarchy, MacOS: row.MacOS,
 			Ratio: row.Ratio, Reason: reasonOrNil(row.Reason)})
+		if charts && row.Omarchy != nil {
+			metric := &e.Metrics[len(e.Metrics)-1]
+			base := row.base
+			if base != nil {
+				metric.Unlike = !slices.Equal(base.macs, row.macs)
+				if !metric.Unlike && *base.Omarchy != 0 {
+					change := math.Round(1000*(*row.Omarchy / *base.Omarchy - 1)) / 10
+					metric.BaseChange = &change
+				}
+			}
+		}
 	}
 	if only != nil {
 		for _, row := range only.Rows {

@@ -69,7 +69,7 @@ export async function pressDone(compare: string): Promise<FormAnswer> {
   return answer("done", compare, true);
 }
 
-export async function acceptTerms(): Promise<FormAnswer> {
-  if (connected()) return post("/my-macs", "POST /api/my-macs/accept-terms", {});
+export async function acceptTerms(sha256: string): Promise<FormAnswer> {
+  if (connected()) return post("/my-macs", "POST /api/my-macs/accept-terms", { body: { accept_terms: sha256 } });
   return answer("accept-terms", "", true);
 }

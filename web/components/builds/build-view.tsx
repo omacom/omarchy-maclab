@@ -11,7 +11,7 @@ import { BuildLog } from "./build-log";
 import { AskedBy, BuildState } from "./parts";
 import { isSet, megabytes, open, rowOf, short, whenDay } from "./words";
 
-const link = "text-link hover:text-link-hover";
+const link = "text-link underline underline-offset-2 hover:text-link-hover";
 
 // The read relay of the web (ticket 143) passes these on from labd. An <a>
 // takes no base path of its own: the build's, /next in the preview, is added.
@@ -88,7 +88,7 @@ export function BuildView({
               >
                 Boot this build on a Mac
               </Link>{" "}
-              <Quiet>on a Mac you hold a Lease on.</Quiet>
+              <Quiet>with your Lease{page.admin ? " or, as Admin, also on a free Mac without one" : ""}.</Quiet>
             </p>
           )}
         </div>
@@ -141,7 +141,7 @@ export function BuildView({
           )}
         </CardHeader>
         <div className="mt-4">
-          <BuildLog key={`${b.id}-${b.state}`} id={b.id} lines={page.log} offset={page.offset} state={b.state} more={more} />
+          <BuildLog key={`${b.id}-${b.state}`} id={b.id} lines={page.log} partial={page.partial} offset={page.offset} state={b.state} more={more} />
         </div>
       </Card>
     </LabPage>

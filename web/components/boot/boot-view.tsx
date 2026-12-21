@@ -17,7 +17,7 @@ export function BootView({
   crash,
 }: {
   data: BootData;
-  boot: (form: Form) => Promise<BootReply>;
+  boot: (form: Form, confirmed: boolean) => Promise<BootReply>;
   crash: (mac: string, confirm: boolean) => Promise<Reply>;
 }) {
   return (
@@ -52,7 +52,7 @@ export function BootView({
                   </p>
                 )}
                 <p>
-                  <Link href="/macs" className="text-link hover:text-link-hover">
+                  <Link href="/macs" className="text-link underline underline-offset-2 hover:text-link-hover">
                     Macs
                   </Link>
                 </p>

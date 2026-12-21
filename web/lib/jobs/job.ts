@@ -1,7 +1,7 @@
 // A job in words, as labd's job pages put it (internal/server/page_jobs.go):
 // its state, what it is, how long it took and what it found.
 
-import type { Job, JobEvent, TestResult } from "./types";
+import type { Job, JobSummary, JobEvent, TestResult } from "./types";
 
 // A state's tone picks its colour; the words always travel with it.
 export type Tone = "live" | "ok" | "warn" | "bad" | "dim";
@@ -26,12 +26,12 @@ const outcomes: Record<string, [string, Tone]> = {
 // The states a job passes through, in labd's words (internal/api/types.go).
 export const jobStates = ["queued", "building", "staging", "booting", "testing", "collecting", "restoring", "done"];
 
-export function isDone(job: Job): boolean {
+export function isDone(job: JobSummary): boolean {
   return job.state === "done";
 }
 
 // jobState is a job's state as its badge says it.
-export function jobState(job: Job): { words: string; tone: Tone } {
+export function jobState(job: JobSummary): { words: string; tone: Tone } {
   if (!isDone(job)) return { words: job.state, tone: "live" };
   const known = job.outcome ? outcomes[job.outcome] : undefined;
   if (known) return { words: known[0], tone: known[1] };
@@ -52,61 +52,12 @@ export const jobKinds = {
 
 export type JobKind = keyof typeof jobKinds;
 
-export function jobKind(job: Job): JobKind {
-  const spec = job.spec;
-  if (spec.baseline) return "baseline";
-  if (spec.crash) return "crash";
-  if (spec.installed_manifest) return "installed";
-  if (spec.mesa) return "mesa";
-  if (spec.compare) return "compare";
-  if (spec.performance) return "performance";
-  if (spec.source) return "build";
-  return "boot";
+export function jobKind(job: JobSummary) {
+  return job.kind;
 }
 
-const builtKernel = /^(?:staged|reusing|kernel) (\S+?)[: ]/;
-const stagedKernel = /^staged (\S+) as/;
-
-function sourceName(source: string): string {
-  return source
-    .replace(/^https:\/\//, "")
-    .replace(/^github\.com\//, "")
-    .replace(/\.git$/, "");
-}
-
-// jobWhat says in a few words what a job is: the kernel it boots, by its
-// release once the lab knows it.
-export function jobWhat(job: Job): string {
-  const spec = job.spec;
-  const events = job.events ?? [];
-  switch (jobKind(job)) {
-    case "baseline":
-      return "Baseline";
-    case "crash":
-      return "Crash test";
-    case "installed":
-      return "Installed run";
-    case "mesa":
-      return "Mesa test";
-    case "compare":
-      return `Compare ${spec.compare!.before} and ${spec.compare!.after}`;
-    case "performance":
-      return `Performance run of Release ${spec.performance!.release}`;
-  }
-  if (job.result.boot_kernel) return `Boot ${job.result.boot_kernel}`;
-  if (spec.source) {
-    for (const e of events) {
-      const m = builtKernel.exec(e.msg);
-      if (m && !m[1].startsWith("owner") && !m[1].startsWith("build")) return `Build and boot ${m[1]}`;
-    }
-    return `Build and boot ${sourceName(spec.source)}`;
-  }
-  if (!spec.kernel) return "Boot the current kernel";
-  for (const e of events) {
-    const m = stagedKernel.exec(e.msg);
-    if (m) return `Boot ${m[1]}`;
-  }
-  return `Boot kernel ${spec.kernel.slice(0, 12)}`;
+export function jobWhat(job: JobSummary) {
+  return job.what;
 }
 
 // doneAt is when a finished job ended: its "done" event. What comes after,
@@ -138,7 +89,7 @@ export function testVerdict(t: TestResult): { words: string; tone: Tone } {
 // for a job that runs none of its own.
 export function testsAsked(job: Job): string {
   const spec = job.spec;
-  if (spec.crash || spec.baseline || spec.compare) return "";
+  if (["crash", "baseline", "compare"].includes(job.kind)) return "";
   const names = ["boot-health"];
   for (const t of spec.tests ?? []) {
     const name = t.gui ? `${t.name} (gui)` : t.name;

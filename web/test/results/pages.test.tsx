@@ -22,7 +22,10 @@ beforeEach(() => {
   playedActs.deleted.clear();
   playedActs.published.clear();
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 
 type Page = Parameters<typeof render>[0];
 const pages: [string, Page, Ask][] = [
@@ -251,4 +254,52 @@ describe("who sees what", () => {
     playedActs.deleted.add("q4Xh2LmA9pRt");
     await notFound(ReportPage, { params: { id: "q4Xh2LmA9pRt" }, search: { as: "maintainer" } });
   });
+});
+
+test("confirmed only keeps labd's glyph on hidden matrix cells and feature chips", async () => {
+  const matrix = await import("@/app/(lab)/results/data");
+  const features = await import("@/app/(lab)/results/features/data");
+  const search = { confirmed: "1" };
+  const m = (await matrix.load(search))!;
+  const f = (await features.load(search))!;
+  const cell = m.Matrix.Groups![0].Row.Cells![0];
+  const chip = f.Layers!.flatMap(l => l.Features ?? []).flatMap(row => row.Results ?? [])[0];
+  Object.assign(cell, { State: "hidden", Glyph: "~" });
+  Object.assign(chip, { Class: "cell cell-not-tested cell-hidden", Glyph: "!" });
+  vi.spyOn(matrix, "load").mockResolvedValue(m);
+  vi.spyOn(features, "load").mockResolvedValue(f);
+  for (const view of ["heatmap", "table"]) {
+    const { document } = await render(MatrixPage, { search: { ...search, view } });
+    expect.soft(document.querySelector('[data-state="hidden"] > [aria-hidden]')?.textContent).toBe("~");
+  }
+  const { document } = await render(FeaturesPage, { search });
+  expect(document.querySelector("[data-board] a > [aria-hidden]")?.textContent).toBe("!");
+});
+
+test("Aurora names its kernel source and explains each row's links", async () => {
+  const { document } = await render(AuroraPage);
+  expect.soft(document.querySelector('h1 + p a[href="https://github.com/omacom/linux"]')?.textContent).toBe("omacom/linux");
+  expect(document.querySelector("#sources")?.textContent).toContain("Each row links the runs behind it and the Aurora versions they ran");
+});
+
+test("links in Results text have a visible underline", async () => {
+  for (const [name, page, ask] of pages) {
+    const { document } = await render(page, ask);
+    for (const a of document.querySelectorAll("a.text-link")) {
+      expect(a.matches(".underline.underline-offset-2"), name + " " + a.textContent).toBe(true);
+    }
+  }
+});
+
+test("the report id can be copied and every check's evidence takes keyboard focus by name", async () => {
+  const id = "q4Xh2LmA9pRt";
+  const { document } = await render(ReportPage, { params: { id } });
+  expect.soft(document.querySelector('button[aria-label="Copy report id"]')?.parentElement?.textContent).toBe(id);
+  const evidence = document.querySelectorAll("#checks pre");
+  expect(evidence.length).toBeGreaterThan(0);
+  for (const pre of evidence) {
+    expect(pre.getAttribute("tabindex")).toBe("0");
+    expect(pre.getAttribute("role")).toBe("region");
+    expect(pre.getAttribute("aria-label")).toContain(pre.closest("li")!.id.slice("check-".length));
+  }
 });

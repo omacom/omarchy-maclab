@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import * as played from "@/app/(lab)/performance/fixtures";
+import { readAsk } from "@/lib/performance/ask";
 import ConfigurationPage from "@/app/(lab)/performance/[board]/[cores]/page";
 import PerformanceLoading from "@/app/(lab)/performance/loading";
 import PerformancePage from "@/app/(lab)/performance/page";
@@ -24,7 +26,7 @@ function as(viewer: string, state = "") {
 }
 
 beforeEach(() => vi.clearAllMocks());
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 const overview = async (params: Record<string, string> = {}) =>
   render(await PerformancePage({ searchParams: Promise.resolve(params) } as never));
@@ -200,9 +202,9 @@ describe("Performance, for anyone", () => {
 });
 
 describe("without fixtures", () => {
-  // A build of the web reads no fixture and plays nobody: until labd answers
-  // through its client, these pages are not there.
+  // Standalone, with neither fixtures nor a configured lab.
   test.each(["", "0", "true"])("LAB_WEB_FIXTURES=%j: both pages are not found, whoever is named", async (on) => {
+    vi.stubEnv("LAB_WEB_LABD_SOCKET", undefined);
     vi.stubEnv("LAB_WEB_FIXTURES", on);
     vi.stubEnv("LAB_WEB_FIXTURE_VIEWER", "maintainer");
     await expect(overview()).rejects.toBeInstanceOf(NotFound);
@@ -224,6 +226,20 @@ describe("Performance, for M team and up", () => {
       });
     }
     expect(await axeViolations(root)).toEqual([]);
+  });
+
+  test("shows an older Mac's Overall only against its own macOS version", async () => {
+    as("m-team");
+    const older = { ...macs.macs[0], older_build: "27B74", macos_version: "27.1" };
+    vi.spyOn(played, "macsOf").mockResolvedValue({ kind: "ok", data: [older, macs.macs[1]] });
+    const root = await overview();
+    const waiting = root.querySelector('[aria-label="Waiting for a macOS run"]');
+    expect(waiting?.textContent).toContain("macOS 27.1");
+    expect(waiting?.textContent).toContain("m1-pro");
+    expect(waiting?.textContent).toContain("6.18.4-aurora7");
+    expect(waiting?.textContent).toContain("86.3%");
+    const table = await tableOf(root, "Each Mac against macOS");
+    expect(table.map((row) => row[0])).toEqual([expect.stringContaining("m2-max")]);
   });
 
   test("hides Volunteers' Macs when asked", async () => {
@@ -355,4 +371,37 @@ describe("a Configuration's page", () => {
     as("signed-out", "error");
     expect(byText(await configuration("j314s", "10c-16g"), "[role=alert] p", "The lab could not answer")).toBeDefined();
   });
+});
+
+test("the Configuration keeps added packages and their measurements apart", async () => {
+  as("signed-out");
+  const page = (await played.configOf("j314s", "10c-16g", readAsk({})))!;
+  page.Added = [{Name:"MLX", Unit:"ops/s", Release:"7.3", Adds:"omarchy-mlx", Omarchy:"42", MacOS:"50", Ratio:"84%", Macs:2, APIDiffers:"API differs"}];
+  vi.spyOn(played, "configOf").mockResolvedValueOnce(page);
+  const root = await configuration("j314s", "10c-16g");
+  const section = byText(root, "section", /^With packages the lab added/);
+  for (const word of ["MLX", "ops/s", "7.3", "omarchy-mlx", "42", "50", "84%", "2 Macs", "API differs"]) {
+    expect(section?.textContent).toContain(word);
+  }
+});
+
+test("heat colours describe scores and labd judges tolerance even at the same score", async () => {
+  as("signed-out");
+  const page = (await played.pageOf(readAsk({}), false))!;
+  const row = page.Families!.flatMap(f => f.Rows ?? []).find(r => r.Href.includes("j314s/10c-16g"))!;
+  row.Overall.Colour = "grey";
+  vi.spyOn(played, "pageOf").mockResolvedValueOnce(page);
+  const root = await overview();
+  const cell = root.querySelector('details a[href*="j314s/10c-16g"]')!.closest("tr")!.querySelectorAll("td")[3];
+  expect(cell.getAttribute("title")).toContain("Within");
+  expect(root.querySelector('[aria-label="Heatmap scores"] .bg-heat-4')?.textContent).toContain("90–94");
+  expect(root.querySelector('a[href*="performance.json"]')?.classList.contains("underline")).toBe(true);
+});
+
+test("an unavailable team answer leaves the public figures and says why", async () => {
+  as("m-team");
+  vi.spyOn(played, "macsOf").mockResolvedValueOnce({kind:"error",sentence:"labd is not answering."});
+  const root = await overview();
+  expect(root.querySelector("[role=alert]")?.textContent).toContain("labd is not answering");
+  expect(root.textContent).toContain("Matched macOS results");
 });
