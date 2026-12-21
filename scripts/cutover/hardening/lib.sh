@@ -22,12 +22,10 @@
 #
 # Where the owner's hand or eyes are needed the test stops, says what to do
 # and waits for Enter or a yes. With nobody there to answer it ends as
-# "stopped" (exit 3), which is no failure of the script. A test whose
-# behaviour another slice has not landed yet ends as "waits" (exit 4) and
-# names the slice.
+# "stopped" (exit 3), which is no failure of the script.
 #
 # Each run writes its record, YYYY-MM-DD-hardening-NN.md, ending in
-# "Result: pass|fail|stopped|waits", and its line in hardening.results:
+# "Result: pass|fail|stopped", and its line in hardening.results:
 # "NN RESULT DATE RECORD". The Ready list reads that file: `run --results`
 # is green when all fourteen say pass.
 #
@@ -253,7 +251,7 @@ rec() {
   say "$*"
 }
 
-# record_done WORD: pass, fail, stopped or waits, in the record and in the
+# record_done WORD: pass, fail or stopped, in the record and in the
 # results file.
 record_done() {
   undo_all
@@ -271,8 +269,6 @@ passed() { no_browser_session; record_done pass; exit 0; }
 give_up() { rec "FAILED: $1"; record_done fail; exit 1; }
 # stopped WHY: the run ends for the owner; exit 3 is no failure of the script.
 stopped() { rec "STOPPED: $1"; record_done stopped; exit 3; }
-# waits_for SLICE WHY: what the test checks is another slice's, not landed.
-waits_for() { no_browser_session; rec "WAITS for slice $1: $2"; record_done waits; exit 4; }
 # no_browser_session: locally, labd made no browser session of its own: its
 # browser sign-in was off for the whole run.
 no_browser_session() {

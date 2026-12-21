@@ -25,7 +25,7 @@
 
 <h2>Which runs count</h2>
 <ul>
-  <li>Only plain runs: ones that boot the Mac's known-good command line (no <code>--cmdline</code>, <code>--cmdline-strip</code> or another <code>--cmdline-base</code>; <code>--verbose-boot</code> is fine), and run at least the tests every job on that Mac runs. A pass that ran fewer, or had <code>--omt-allow</code>, is not counted; a failure there still counts.</li>
+  <li>Only plain runs: ones that boot the Mac's known-good command line (no <code>--cmdline</code>, <code>--cmdline-strip</code> or another <code>--cmdline-base</code>; <code>--verbose-boot</code> is fine). A pass must run at least the tests every job on that Mac runs and use no <code>--omt-allow</code>. A failure can still count if the run tested less or used <code>--omt-allow</code>.</li>
   <li>Where labd runs the lab test suite, a pass counts only if its report was compared with the Mac's Known-good run of it. With nothing to compare with, it is listed as "no OMT reference": run <code>lab baseline</code>.</li>
   <li>Cancelled, <code>infra_error</code> and <code>build_failed</code> jobs say nothing about the kernel and are skipped, and so are crash tests. <code>stage_failed</code> is counted apart, as below. A <code>tests_failed</code> job whose failed tests could not even open their scripts, with nothing fatal in the kernel's log, is skipped. Every other outcome but <code>pass</code> is a failure.</li>
   <li>A Mac the lab no longer has does not count.</li>

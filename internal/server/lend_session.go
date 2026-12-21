@@ -1062,17 +1062,8 @@ func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 			s.confirmAnswer(w, r, http.StatusUnprocessableEntity, lendConfirmPage{Terms: terms, Refused: "That code expired before lending was confirmed. Run lab lend again."})
 			return
 		}
-		if asked := signedInOf(r); errors.Is(err, errAskerCut) && asked != nil && asked.web != nil {
-			s.answerPassCut(w, r, asked, passSessionEnded)
-			return
-		}
-		if asked := signedInOf(r); errors.Is(err, errAskerCut) && asked != nil && asked.web != nil {
-			s.answerPassCut(w, r, asked, passSessionEnded)
-			return
-		}
 		if errors.Is(err, errAskerCut) {
-			w.Header().Set("Location", "/sign-in")
-			w.WriteHeader(http.StatusSeeOther)
+			s.askerCut(w, r)
 			return
 		}
 		var full capReached
@@ -1080,8 +1071,7 @@ func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 			if s.resolveSession(ls, api.LendStatus{ID: ls.id, Expires: ls.expires, State: api.LendStateRefused, Message: full.msg}, true) {
 				claimed = false
 			}
-			s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: full.code,
-				Data: lendConfirmPage{Terms: terms, Refused: full.msg, MyMacsHref: myMacsPath(*PersonOf(r))}})
+			s.confirmAnswer(w, r, full.code, lendConfirmPage{Terms: terms, Refused: full.msg, MyMacsHref: myMacsPath(*PersonOf(r))})
 			return
 		}
 		var no *refusal
@@ -1117,8 +1107,7 @@ func (s *Server) pLendConfirmApprove(w http.ResponseWriter, r *http.Request) {
 		}
 		s.lendApproveMu.Unlock()
 		s.forgetting.RUnlock()
-		s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: http.StatusConflict,
-			Data: lendConfirmPage{Terms: terms, Refused: lendCancelledSentence}})
+		s.confirmAnswer(w, r, http.StatusConflict, lendConfirmPage{Terms: terms, Refused: lendCancelledSentence})
 		return
 	}
 	if beforeLendTold != nil {

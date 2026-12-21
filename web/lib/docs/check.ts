@@ -465,6 +465,9 @@ function readCommands(text: string) {
       at += 1;
       end();
       last = c;
+    } else if (c === "&" && !/[<>|]/.test(text[at - 1] ?? "") && text[at + 1] !== ">") {
+      end();
+      last = c;
     } else if (c === "|") {
       wordStart = true; // a pipe goes on into the next command of the same line
       last = c;

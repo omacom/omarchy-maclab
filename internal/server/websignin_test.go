@@ -182,6 +182,7 @@ type namedTest struct {
 // asPeople sign their people in through the lab's web, who ask under Web
 // passes.
 var asPeople = []namedTest{
+	{"TestLendApprovalJSONRefusals", TestLendApprovalJSONRefusals},
 	{"TestALendRefusedAtTheCapWhenSavedIsRefusedToTheMac", TestALendRefusedAtTheCapWhenSavedIsRefusedToTheMac},
 	{"TestALeaveTakenBackCountsTheUnusedJoinCommand", TestALeaveTakenBackCountsTheUnusedJoinCommand},
 	{"TestALabOwnedJoinCommandIsRefusedForTheNameOfAMacEnrollingNow", TestALabOwnedJoinCommandIsRefusedForTheNameOfAMacEnrollingNow},

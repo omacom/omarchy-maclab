@@ -239,3 +239,41 @@ func TestAcceptingChangedTermsAsJSONLiftsTheHoldAsTheFormDoes(t *testing.T) {
 	}
 	wantSaid(t, "Accept with none waiting", asLinus("POST", "/api/my-macs/accept-terms"), "409 None of your Macs is waiting for the lab's terms.")
 }
+
+func TestLendApprovalJSONRefusals(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		status int
+		reason string
+	}{
+		{"session ended", 401, "session has ended"},
+		{"cap", 409, "your cap"},
+		{"cancelled", 409, lendCancelledSentence},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			l, grace, by, start, _ := lendingVolunteer(t)
+			var done chan struct{}
+			defer func() { beforeJoinCommandStored, afterLendTokenSaved = nil, nil }()
+			switch tt.name {
+			case "session ended":
+				beforeJoinCommandStored = func() { by.ravi.did(personPath(graceID, "end-all-access"), "sure", "yes") }
+			case "cap":
+				for i := 1; i <= 4; i++ {
+					l.addMac(fmt.Sprintf("grace-%d", i), graceID)
+				}
+				beforeJoinCommandStored = func() { l.addMac("grace-five", graceID) }
+			case "cancelled":
+				afterLendTokenSaved = func() {
+					done = cutBeside(t, l, func() { lendCuts["a Maintainer revoking it by name"](l, by, "race-mac") }, "race-mac")
+				}
+			}
+			w := grace.write("POST", "/api/lend/confirm/approve", `{"code":"`+start.Code+`","name":"race-mac","accept_terms":"`+termsSum()+`"}`, "Content-Type", "application/json")
+			if done != nil {
+				finished(t, done)
+			}
+			if w.Code != tt.status || !strings.Contains(w.Body.String(), tt.reason) {
+				t.Errorf("approval returned %d, want %d with %q", w.Code, tt.status, tt.reason)
+			}
+		})
+	}
+}

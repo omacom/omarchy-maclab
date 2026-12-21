@@ -243,7 +243,7 @@ func TestTheFourteenRunLocally(t *testing.T) {
 			"owner used \"End all access\" on member.", "owner removed the M team mark from member.", "People's record shows @owner marked @member"},
 		"h10-browser": {"a signed-out browser's upload from a page at https://elsewhere.example: 403", "/api/themes/default/theme.css: 404",
 			"opening the deletion link: 200, no-store, no referrer, a confirmation form", "opening the link deleted nothing",
-			"WAITS for slice #144 (Sign in with GitHub through the web): a signed-in post to the lab's web from a page at https://elsewhere.example"},
+			"Checked separately by the web: a cross-site write (web/test/built.test.ts) and a return address on another host (web/test/sign-in.ts)"},
 		"h11-exec-record-readers": {"@maint, a Maintainer, asked lab exec on m1-pro with no Lease: 409", "@owner, an Admin, ran lab exec on m1-pro with no Lease",
 			"the Lab group got one line for the Admin's lab exec without a Lease: owner ran lab exec on m1-pro without a Lease.", "Exec record: owner|echo h11-", "-admin|ran|true|",
 			"a Maintainer reading the Exec record of loaner: 200, sees: maintainer member", "the Mac's Volunteer (@lender) reading the Exec record of loaner: 200, sees: maintainer member",
@@ -262,21 +262,26 @@ func TestTheFourteenRunLocally(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			out, code, record, results := local(t, nil, name)
-			want, word := 0, "pass"
-			// The cross-site post to the lab's web is the web's sign-in's
-			// to refuse, which has not landed.
-			if name == "h10-browser" {
-				want, word = 4, "waits"
+			if name == "h07-cuts" {
+				for ended, read := range map[string]string{
+					"its stream ended: ":            "the revoked token's next request:",
+					"the stream ended: ":            "the next request after",
+					"streams ended with the Block:": "session after the Block:",
+				} {
+					if strings.Index(record, ended) > strings.Index(record, read) {
+						t.Errorf("the stream deadline for %q starts after a follow-up request", ended)
+					}
+				}
 			}
-			if code != want {
-				t.Fatalf("exit %d, want %d\n%s", code, want, out)
+			if code != 0 {
+				t.Fatalf("exit %d, want 0\n%s", code, out)
 			}
-			for _, w := range append(wants, "It proves the script and the lab's rules, not the mini.", pagesOff, "Result: "+word) {
+			for _, w := range append(wants, "It proves the script and the lab's rules, not the mini.", pagesOff, "Result: pass") {
 				if !strings.Contains(record, w) {
 					t.Errorf("the record lacks %q:\n%s", w, record)
 				}
 			}
-			if !strings.HasPrefix(results, name[1:3]+" "+word+" 20") || strings.Count(results, "\n") != 1 {
+			if !strings.HasPrefix(results, name[1:3]+" pass 20") || strings.Count(results, "\n") != 1 {
 				t.Errorf("the results file: %q", results)
 			}
 			if pass := regexp.MustCompile(`eyJ[A-Za-z0-9_-]{10,}|web-[0-9a-f]{24}`).FindString(out + record); pass != "" {
@@ -318,7 +323,7 @@ func TestH10GivesCurlTheDeletionLinkOnStdin(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, code, record, _ := local(t, []string{"PATH=" + dir + ":" + os.Getenv("PATH")}, "h10-browser")
-	if code != 4 || !strings.Contains(record, "opening the deletion link: 200") {
+	if code != 0 || !strings.Contains(record, "opening the deletion link: 200") {
 		t.Fatalf("exit %d\n%s\n%s", code, out, record)
 	}
 	args := read(t, log)
@@ -1090,7 +1095,7 @@ func TestH14TakesStep14asRun(t *testing.T) {
 }
 
 // run --results is what the Ready list reads: green only when all fourteen
-// say pass; a test that waits for a slice is not green.
+// say pass. An unknown result also keeps the gate closed.
 func TestTheResultsAreGreenOnlyWhenAllFourteenPassed(t *testing.T) {
 	records := t.TempDir()
 	write := func(lines ...string) {
@@ -1109,7 +1114,7 @@ func TestTheResultsAreGreenOnlyWhenAllFourteenPassed(t *testing.T) {
 	if out, code := run(t, nil, script(t, "run"), "--results", "--records", records); code != 0 || !strings.Contains(out, "Ready item 8 is green: all fourteen passed") || !strings.Contains(out, "H  9: pass    2026-11-20") {
 		t.Errorf("all fourteen passed: exit %d\n%s", code, out)
 	}
-	for what, change := range map[string]string{"waits": "09 waits 2026-11-21 x.md", "stopped": "09 stopped 2026-11-21 x.md", "fail": "09 fail 2026-11-21 x.md", "": ""} {
+	for what, change := range map[string]string{"unknown": "09 unknown 2026-11-21 x.md", "stopped": "09 stopped 2026-11-21 x.md", "fail": "09 fail 2026-11-21 x.md", "": ""} {
 		lines := append([]string{}, all[:8]...)
 		if change != "" {
 			lines = append(lines, change)
