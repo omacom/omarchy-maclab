@@ -2,11 +2,12 @@
 import { setTimeout as after } from "node:timers/promises";
 import { expect } from "vitest";
 
-export async function idleStreams(url: string, cookie: string, count: () => number) {
+export async function idleStreams(url: string, cookies: string[], count: () => number) {
   const stop = new AbortController();
   const duration = process.env.LAB_WEB_SOAK === "1" ? 600_000 : 17_000;
   try {
-    const streams = await Promise.all(Array.from({ length: 100 }, async () => {
+    const streams = await Promise.all(Array.from({ length: 100 }, async (_, i) => {
+      const cookie = cookies[i % cookies.length];
       const response = await fetch(url, {
         headers: { cookie, "Accept-Encoding": "gzip, br" },
         signal: AbortSignal.any([stop.signal, AbortSignal.timeout(duration + 30_000)]),
@@ -38,10 +39,10 @@ export async function idleStreams(url: string, cookie: string, count: () => numb
       await after(1000);
       expect(count()).toBe(100);
       expect(streams.some((s) => s.ended || performance.now() - s.last > 22_000)).toBe(false);
-    } while (performance.now() - start < duration);
+    } while (performance.now() - start < duration || streams.some((s) => !s.beats));
     const beats = streams.map((s) => s.beats);
     expect(Math.min(...beats)).toBeGreaterThanOrEqual(Math.floor((duration - 1000) / 15_000));
-    console.log(`100 idle streams held for ${duration / 1000}s, keepalives per stream ${Math.min(...beats)}–${Math.max(...beats)}`);
+    console.log(`100 idle streams held for ${Math.floor((performance.now() - start) / 1000)}s, keepalives per stream ${Math.min(...beats)}–${Math.max(...beats)}`);
   } finally {
     stop.abort();
   }

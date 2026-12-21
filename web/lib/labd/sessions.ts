@@ -25,6 +25,7 @@ export type Cut = { account: number; at: Date; erase: boolean };
 
 // What labd's cuts need of the web's store of sessions.
 export interface SessionStore {
+  active(id: string): Promise<boolean>;
   // Deletes the account's sessions begun before cut.at, and with cut.erase
   // the account itself, if it was made before cut.at.
   applyCut(cut: Cut): Promise<void>;
@@ -35,6 +36,7 @@ export interface SessionStore {
 // A process with sign-in off has none: it holds no session, so there is
 // nothing to delete.
 const noSessions: SessionStore = {
+  active: async () => false,
   applyCut: async () => {},
   deleteSession: async () => {},
 };
@@ -42,37 +44,61 @@ const noSessions: SessionStore = {
 // Kept where every part of the built app finds the same one.
 const slot = globalThis as {
   labWebSessionStore?: SessionStore;
+  labWebEnding?: Set<(holder: PassHolder) => boolean>;
   labWebStreams?: Map<AbortController, PassHolder>;
 };
 
 // The poll and the route can be in different bundles of the same process.
 const streams = (slot.labWebStreams ??= new Map<AbortController, PassHolder>());
 
-export function followSession(holder: PassHolder, stop: AbortController) {
-  streams.set(stop, holder);
-  return () => {
-    streams.delete(stop);
-  };
+const ending = (slot.labWebEnding ??= new Set<(holder: PassHolder) => boolean>());
+
+export function full(session: string) {
+  if (streams.size >= 256) return true;
+  let count = 0;
+  for (const holder of streams.values()) {
+    if (holder.session === session && ++count >= 24) return true;
+  }
+  return false;
 }
 
-function endStreams(matches: (holder: PassHolder) => boolean) {
-  for (const [stop, holder] of streams) {
-    if (matches(holder)) stop.abort();
+export function followSession(holder: PassHolder, stop: AbortController) {
+  for (const matches of ending) if (matches(holder)) return;
+  if (full(holder.session)) return;
+  streams.set(stop, holder);
+  return () => { streams.delete(stop); };
+}
+
+// Refuse new openings until deletion commits. An older viewer arriving
+// afterwards still has to pass the store check after labd answers.
+async function endingSessions<T>(matches: (holder: PassHolder) => boolean, work: () => Promise<T>) {
+  ending.add(matches);
+  try {
+    for (const [stop, holder] of streams) if (matches(holder)) stop.abort();
+    return await work();
+  } finally {
+    ending.delete(matches);
   }
+}
+
+export async function checkStreams() {
+  const ids = new Set(Array.from(streams.values(), (holder) => holder.session));
+  await Promise.all(Array.from(ids, async (id) => {
+    if (await sessionStore().active(id).catch(() => false)) return;
+    for (const [stop, holder] of streams) if (holder.session === id) stop.abort();
+  }));
 }
 
 // The store the web's sessions are kept in: Better Auth's, which sign-in
 // sets when it starts (lib/auth/auth.ts).
 export function setSessionStore(s: SessionStore) {
   slot.labWebSessionStore = {
-    async applyCut(cut) {
-      await s.applyCut(cut);
-      endStreams((p) => p.account === cut.account && p.sessionBegan < cut.at);
-    },
-    async deleteSession(id) {
-      await s.deleteSession(id);
-      endStreams((p) => p.session === id);
-    },
+    active: (id) => s.active(id),
+    applyCut: (cut) => endingSessions(
+      (p) => p.account === cut.account && p.sessionBegan < cut.at,
+      () => s.applyCut(cut),
+    ),
+    deleteSession: (id) => endingSessions((p) => p.session === id, () => s.deleteSession(id)),
   };
 }
 
@@ -120,10 +146,11 @@ export async function signIn<S>(
 // it. The answer is the caller's to read: when it is not ok, what labd still
 // holds open for the session was not ended.
 export async function signOut(session: string): Promise<Called<unknown>> {
-  // Close even while labd is unreachable. Deletion also catches any
-  // connection opened while the notification was on its way.
-  endStreams((p) => p.session === session);
-  const called = await callLabd(webItself, "POST /api/web/sessions/ended", { body: { session } });
-  await sessionStore().deleteSession(session);
-  return called;
+  return endingSessions((p) => p.session === session, async () => {
+    try {
+      return await callLabd(webItself, "POST /api/web/sessions/ended", { body: { session } });
+    } finally {
+      await sessionStore().deleteSession(session);
+    }
+  });
 }

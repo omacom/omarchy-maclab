@@ -27,12 +27,13 @@ export const useLiveState = () => useContext(Connection);
 export function useLive(keys: readonly LiveKey[] = []) {
   const interests = useContext(Interests);
   const router = useRouter();
+  const keyList = keys.join(",");
   useEffect(() => {
     if (!interests) return;
-    const shown = [...keys];
+    const shown = keyList ? keyList.split(",") as LiveKey[] : [];
     interests.add(shown);
     return () => { interests.delete(shown); };
-  }, [interests, keys]);
+  }, [interests, keyList]);
   useEffect(() => {
     if (interests) return;
     let timer: ReturnType<typeof setInterval> | undefined;

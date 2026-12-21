@@ -17,6 +17,9 @@ export function LiveProvider({ role, children }: { role?: string; children: Reac
     if (!enabled) return;
     let pending: ReturnType<typeof setTimeout> | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    const stop = new AbortController();
+    let stable: ReturnType<typeof setTimeout> | undefined;
+    let ceiling = 2000;
     let source: EventSource;
     let recovering = false;
     const refresh = () => {
@@ -28,20 +31,36 @@ export function LiveProvider({ role, children }: { role?: string; children: Reac
     function connect() {
       source = new EventSource(withBase("/live"));
       source.addEventListener("open", () => {
+        stable = setTimeout(() => { ceiling = 2000; }, 30_000);
         setState("connected");
         if (recovering) refresh();
         recovering = false;
       });
       source.addEventListener("error", () => {
+        const closed = source.readyState === EventSource.CLOSED;
+        source.close(); // Take over native retries too.
+        clearTimeout(stable);
         recovering = true;
         setState("reconnecting");
-        // An HTTP refusal stops native retries. Ask for the viewer again:
-        // a cut or lost role switches the page to refresh-only.
-        if (source.readyState === EventSource.CLOSED) {
-          refresh();
-          retry = setTimeout(connect, 5000);
-        }
-      });
+        const delay = ceiling * (1 + Math.random()) / 2;
+        ceiling = Math.min(60_000, ceiling * 2);
+        retry = setTimeout(async () => {
+          if (closed) {
+            // EventSource hides the HTTP status. Check capacity without
+            // opening another relay or disturbing a different tab.
+            const check = await fetch(withBase("/live?capacity"), {
+              signal: stop.signal,
+            }).catch(() => undefined);
+            if (stop.signal.aborted) return;
+            if (check?.status === 429) {
+              setState("refresh-only");
+              return;
+            }
+            refresh();
+          }
+          connect();
+        }, delay);
+      }, { once: true });
       for (const [kind, keys] of Object.entries(touches)) {
         source.addEventListener(kind, () => {
           for (const shown of interests) {
@@ -52,7 +71,9 @@ export function LiveProvider({ role, children }: { role?: string; children: Reac
     }
     connect();
     return () => {
+      stop.abort();
       source.close();
+      clearTimeout(stable);
       clearTimeout(retry);
       clearTimeout(pending);
     };

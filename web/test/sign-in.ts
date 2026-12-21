@@ -82,11 +82,14 @@ async function labdGate(labdSocket: string, at: string) {
   const connected = new Set<() => void>();
   let failEnd = false;
   let holdEnd = false;
+  let holdOpening = false;
+  let statusWait: Promise<void> | undefined;
   let relays = 0;
   const server = createHttpServer(async (req, res) => {
     if (req.url === "/api/stream") attempts++;
     if (req.url === "/api/status") {
       statuses++;
+      await statusWait;
       if (dark) return res.destroy();
     }
     if (failEnd && req.url === "/api/web/sessions/ended") return res.destroy();
@@ -107,6 +110,11 @@ async function labdGate(labdSocket: string, at: string) {
         });
         answer.once("close", () => streams--);
         answer.on("error", () => res.destroy());
+        // labd has answered, but the web has received neither headers nor bytes.
+        if (holdOpening) {
+          answer.resume();
+          return;
+        }
       }
       res.writeHead(answer.statusCode ?? 502, answer.headers);
       answer.pipe(res, { end: !(holdEnd && req.url === "/api/stream") });
@@ -124,6 +132,8 @@ async function labdGate(labdSocket: string, at: string) {
     streams: () => streams,
     attempts: () => attempts,
     statuses: () => statuses,
+    delayStatus: (wait?: Promise<void>) => { statusWait = wait; },
+    holdOpening: (hold: boolean) => { holdOpening = hold; },
     dark: (down: boolean) => { dark = down; },
     drop: () => connected.forEach((drop) => drop()),
     relays: () => relays,
@@ -190,6 +200,7 @@ export function signingIn(
     // labd's Admin, signed in to labd as the web signs a person in.
     let adminViewer: Viewer;
 
+    let restart: () => Served;
     beforeAll(async () => {
       if (!wire) {
         browser = await chrome();
@@ -207,7 +218,7 @@ export function signingIn(
       const port = await freePort();
       lab = `http://lab.localhost:${port}`;
       docs = `http://${docsHost}:${port}`;
-      web = serve(port, {
+      restart = () => serve(port, {
         LAB_WEB_URL: lab,
         LAB_WEB_SIGN_IN: "on",
         LAB_WEB_GITHUB_URL: github.url,
@@ -216,6 +227,7 @@ export function signingIn(
         LAB_WEB_LABD_SOCKET: join(dir, "labd-gate.sock"),
         LAB_WEB_PASS_KEY: labd.keyFile,
       });
+      web = restart();
       await web.listening;
       // This process asks labd as the web does: as its Admin.
       process.env.LAB_WEB_LABD_SOCKET = labd.socket;
@@ -341,6 +353,20 @@ export function signingIn(
         return () => ended;
       }
 
+      async function opening(cookie: string) {
+        const before = gate.relays();
+        gate.holdOpening(true);
+        try {
+          const response = fetch(await web.listening + "/live", {
+            headers: { cookie }, signal: AbortSignal.timeout(minute),
+          });
+          await expect.poll(gate.relays).toBe(before + 1);
+          return { response };
+        } finally {
+          gate.holdOpening(false);
+        }
+      }
+
       test("signed out, Status refreshes without a stream and the relay refuses a direct request", async () => {
         const url = await web.listening;
         const before = gate.attempts();
@@ -356,11 +382,13 @@ export function signingIn(
         const other = await follow(await cookieFor(admin.handle));
         const a = await follow(cookie);
         const b = await follow(cookie);
+        const openingStream = await opening(cookie);
         gate.failEnd(!reached);
         const out = await fetch(await web.listening + "/auth/sign-out", {
           headers: { cookie, origin: lab }, method: "POST", redirect: "manual",
         }).finally(() => gate.failEnd(false));
         expect(out.status).toBe(reached ? 303 : 503);
+        expect((await openingStream.response).status).toBe(503);
         if (!reached) expect(await out.text()).toContain("could not reach the lab");
         expect(out.headers.getSetCookie().some((c) => c.includes("session_token=;"))).toBe(true);
         await expect.poll(() => [a(), b(), other(), gate.streams(), gate.relays()], { timeout: 2000 })
@@ -376,6 +404,7 @@ export function signingIn(
           // For each cut, one relay sees labd close. The other waits for
           // the web to close it when the poll can read the same cut.
           const ends: (() => boolean)[] = [];
+          const openings: Promise<Response>[] = [];
           for (const who of [grace, bob]) {
             const cookie = await cookieFor(who.handle);
             expect((await fetch(await web.listening + "/live", { headers: { cookie } })).status).toBe(403);
@@ -385,12 +414,14 @@ export function signingIn(
             gate.holdEnd(true);
             ends.push(await follow(cookie));
             gate.holdEnd(false);
+            openings.push((await opening(cookie)).response);
             await asAdmin(who === grace ? "end-all-access" : "block", who.account);
             await expect.poll(() => [ended(), gate.streams()], { timeout: 2000 }).toEqual([true, 0]);
           }
-          expect(gate.relays()).toBe(2);
+          expect(gate.relays()).toBe(4);
           gate.release();
           await expect.poll(() => ends.every((done) => done()) && gate.relays() === 0, { timeout: 35_000 }).toBe(true);
+          for (const response of openings) expect((await response).status).toBe(503);
         } finally {
           gate.holdEnd(false);
           gate.release();
@@ -421,8 +452,33 @@ export function signingIn(
         await expect.poll(() => [gate.streams(), gate.relays()]).toEqual([0, 0]);
       });
 
+      test("a cross-site GET with a cookie never opens a stream", async () => {
+        const cookie = await cookieFor(admin.handle);
+        const before = gate.attempts();
+        const response = await fetch(await web.listening + "/live", {
+          headers: { cookie, "Sec-Fetch-Site": "cross-site", origin: docs },
+        });
+        await response.body?.cancel();
+        expect(response.status).toBe(403);
+        expect(gate.attempts()).toBe(before);
+      });
+
+      test("stopping with a stream open drains promptly", async () => {
+        const ended = await follow(await cookieFor(admin.handle));
+        const start = performance.now();
+        const code = await web.stop();
+        const elapsed = performance.now() - start;
+        web = restart();
+        await web.listening;
+        expect(code).toBe(0);
+        expect(elapsed).toBeLessThan(3000);
+        await expect.poll(() => [ended(), gate.streams(), gate.relays()]).toEqual([true, 0, 0]);
+      });
+
       test("a hundred idle streams", { timeout: 12 * minute }, async () => {
-        await idleStreams(`${await web.listening}/live`, await cookieFor(admin.handle), gate.streams);
+        const cookies = [];
+        for (let i = 0; i < 5; i++) cookies.push(await cookieFor(admin.handle));
+        await idleStreams(`${await web.listening}/live`, cookies, gate.streams);
       });
       test("losing labd closes the browser's relay", async () => {
         const ended = await follow(await cookieFor(admin.handle));
@@ -441,13 +497,24 @@ export function signingIn(
         await expect.poll(() => main.getAttribute("data-live")).toBe("connected");
         await page.evaluate(() => Object.assign(window, { sameDocument: true }));
         const before = gate.statuses();
-        await labd.queueBuild();
-        await expect.poll(gate.statuses).toBe(before + 1);
+        const held = Promise.withResolvers<void>();
+        gate.delayStatus(held.promise);
+        try {
+          await labd.queueBuild();
+          await expect.poll(gate.statuses).toBe(before + 1);
+          await labd.queueBuild();
+          // Keep the first refetch in flight past the second event's debounce.
+          await page.waitForTimeout(350);
+        } finally {
+          gate.delayStatus();
+          held.resolve();
+        }
+        await expect.poll(gate.statuses).toBe(before + 2);
         gate.drop();
         await expect.poll(() => main.getAttribute("data-live")).toBe("reconnecting");
         await labd.queueBuild();
         await expect.poll(() => main.getAttribute("data-live"), { timeout: 15_000 }).toBe("connected");
-        await expect.poll(gate.statuses).toBe(before + 2);
+        await expect.poll(gate.statuses).toBe(before + 3);
         expect(await page.evaluate(() => (window as { sameDocument?: boolean }).sameDocument)).toBe(true);
         expect(new URL(page.url()).search).toBe("?from=header");
         expect(gate.streams()).toBe(1);
