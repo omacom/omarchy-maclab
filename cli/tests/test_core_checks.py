@@ -1189,6 +1189,20 @@ class GpuTest(unittest.TestCase):
         self.assertEqual(driver["status"], "pass")
         self.assertEqual(driver["evidence"], [f"aurora-g16 driver bound to {', '.join(gpus)}"])
 
+    def test_drm_aurora_binds_the_gpu_when_legacy_aurora_drivers_are_unbound(self):
+        """linux-aurora 7.3.0.aurora1-84+ binds the M5 GPU to drm_aurora while older aurora drivers stay unloaded of devices."""
+        rec = copy.deepcopy(M2_MAX)
+        rec["dirs"]["/sys/bus/platform/drivers/asahi"] = None
+        for path in hardware.AURORA_GPU_DRIVERS:
+            rec["dirs"][path] = ["bind", "uevent"]
+        rec["dirs"]["/sys/bus/platform/drivers/drm_aurora"] = ["bind", "uevent", "582600000.gpu"]
+
+        _, _, report = run(rec)
+
+        driver = results(report)["gpu.driver"]
+        self.assertEqual(driver["status"], "pass")
+        self.assertEqual(driver["evidence"], ["drm_aurora driver bound to 582600000.gpu"])
+
     def test_a_loaded_driver_with_no_gpu_names_every_driver_read(self):
         rec = copy.deepcopy(M2_MAX)
         rec["dirs"]["/sys/bus/platform/drivers/asahi"] = ["bind", "uevent"]

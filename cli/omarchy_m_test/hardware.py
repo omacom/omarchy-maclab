@@ -25,8 +25,10 @@ MAC_FIRST_BOOT_DONE = ("Finished Omarchy first boot", "omarchy-mac-first-boot.se
 ASAHI_GPU_DRIVER = "/sys/bus/platform/drivers/asahi"
 # Aurora's 7.3 kernels register the GPU driver under other names: the module's own name for the
 # M1 and M2 (aurora), and one platform driver per generation from the M3 on (aurora-g15 for the
-# M3, aurora-g16 for the M4, aurora-g18 for the M5). Read only when asahi has no GPU bound.
-AURORA_GPU_DRIVERS = tuple(f"/sys/bus/platform/drivers/{name}" for name in ("aurora", "aurora-g15", "aurora-g16", "aurora-g18"))
+# M3, aurora-g16 for the M4, aurora-g18 for the M5), or drm_aurora on linux-aurora 7.3.0.aurora1-84+
+# (where aurora/aurora-g15/aurora-g16/aurora-g18 remain loaded with no bound GPU). Read only when
+# asahi has no GPU bound.
+AURORA_GPU_DRIVERS = tuple(f"/sys/bus/platform/drivers/{name}" for name in ("aurora", "aurora-g15", "aurora-g16", "aurora-g18", "drm_aurora"))
 VULKAN_ICDS = "/usr/share/vulkan/icd.d"
 VULKANINFO = ["vulkaninfo", "--summary"]
 EGLINFO = ["eglinfo", "-B"]
