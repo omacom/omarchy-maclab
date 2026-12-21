@@ -64,13 +64,15 @@ export default async function MatrixPage({ searchParams }: PageProps<"/results">
 
       <FilterBar bar={page.Bar} keep={look === "table" ? { view: "table" } : {}} />
 
-      <Section id="matrix" title={page.Card} className="[--panel-bg:var(--panel-results)]">
+      <Section id="matrix" title={page.Card} className="grid-cols-1 [--panel-bg:var(--panel-results)] [&>[data-slot=card-header]]:max-w-prose [&>[data-slot=card-header]]:[contain:inline-size]">
         {page.Empty ? (
           <None>No reports{page.Any ? " match these filters" : ""} yet.</None>
         ) : (
           <Heatmap matrix={page.Matrix} look={look} />
         )}
-        <Legend legend={page.Legend} />
+        <div className="max-w-prose [contain:inline-size] [overflow-wrap:anywhere]">
+          <Legend legend={page.Legend} />
+        </div>
       </Section>
     </>
   );

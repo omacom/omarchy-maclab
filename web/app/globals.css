@@ -434,6 +434,26 @@
   }
 }
 
+/* Only the matrix can grow past the Results column. Use the space inside
+   the shell gutters so a vertical scrollbar takes its share first. */
+main:has(> #matrix) {
+  --results-column: min(100%, calc(var(--container-7xl) - 2 * var(--shell-gutter)));
+  max-width: none;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+
+main:has(> #matrix) > :not(#matrix) {
+  width: var(--results-column);
+  min-width: 0;
+}
+
+main > #matrix {
+  width: max-content;
+  min-width: var(--results-column);
+  max-width: 100%;
+}
+
 @media (width < 40rem) {
   /* Intrinsic widths of filter options and nowrap cells belong inside the panel. */
   main.grid, main .grid {

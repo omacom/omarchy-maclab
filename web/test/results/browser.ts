@@ -1,3 +1,4 @@
+import { hydrated } from "../ready";
 import { records } from "../recorded";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -84,4 +85,54 @@ export async function resultWrites(page: Page, guest: Page, at: (path: string) =
     expect((await guest.goto(at(`/r/${report}`)))?.status()).toBe(status);
   }
   expect((await page.goto(at("/results/reports/" + report)))?.status()).toBe(404);
+}
+
+// Exercise the real page without changing the reports the other readers see.
+export async function matrixWidths(page: Page, look: "heatmap" | "table") {
+  const table = page.locator(`#matrix table[data-look="${look}"]`);
+  await hydrated(table.locator("[data-cell]").first());
+  await table.evaluate(async (node: HTMLTableElement) => {
+    const head = node.tHead!.rows[0];
+    const row = node.tBodies[0].rows[0];
+    for (const tr of [head, row]) {
+      while (tr.cells.length > 49) tr.deleteCell(-1);
+      while (tr.cells.length < 49) tr.append(tr.cells[1].cloneNode(true));
+    }
+    head.cells[1].querySelector("a")!.textContent = "External display over a Thunderbolt connection";
+    for (const body of Array.from(node.tBodies).slice(1)) body.remove();
+    for (let i = 1; i < 40; i++) node.tBodies[0].append(row.cloneNode(true));
+    await document.fonts.ready;
+  });
+  for (const width of [320, 1280, 1512, 1800, 2560, 5120]) {
+    await page.setViewportSize({ width, height: 800 });
+    const size = await table.evaluate(node => {
+      const root = document.documentElement;
+      const box = node.parentElement!;
+      const panel = node.closest("#matrix")!.getBoundingClientRect();
+      const label = node.querySelector("thead a")!;
+      const widths = ["main h1", 'nav[aria-label="Results"]', 'main form[role="search"]']
+        .map(selector => document.querySelector(selector)!.clientWidth);
+      return {
+        available: root.clientWidth, page: root.scrollWidth, widths,
+        panel: panel.width, centre: panel.left + panel.right,
+        scroll: box.scrollWidth - box.clientWidth,
+        spare: box.clientWidth - node.getBoundingClientRect().width,
+        clipped: label.scrollHeight > label.clientHeight,
+      };
+    });
+    const where = look + " at " + width;
+    const gutters = width === 320 ? 32 : 48;
+    const column = Math.min(size.available, 1280) - gutters;
+    expect(size.page, where).toBe(size.available);
+    expect(size.widths, where).toEqual([column, column, column]);
+    expect(size.centre, where).toBeCloseTo(size.available, 0);
+    if (look === "heatmap" && width >= 1800) {
+      expect(size.scroll, where).toBe(0);
+      expect(Math.abs(size.spare), where).toBeLessThan(1);
+      expect(size.clipped, where).toBe(false);
+    } else {
+      expect(size.panel, where).toBe(size.available - gutters);
+      expect(size.scroll, where).toBeGreaterThan(0);
+    }
+  }
 }
