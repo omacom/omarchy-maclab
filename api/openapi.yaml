@@ -10368,7 +10368,7 @@ x-lab-pages:
     access: Anyone
     json:
       - "GET /api/status"
-    page: ""
+    page: "/status"
   - route: "GET /reports"
     access: Anyone
     json:

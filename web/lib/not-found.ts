@@ -8,8 +8,8 @@ import { fixturesOn } from "./fixtures";
 // proxy sets this header, including for the Docs preview on the Lab address.
 export const notFoundOf = "x-lab-not-found";
 
-// The Lab address's routes that play labd from fixtures until the web calls
-// labd (ticket 143). Each one's layout or data says so too; without
+// The Lab address's routes that play labd from fixtures until each is wired
+// to labd's client (lib/labd; Status is). Each one's layout or data says so too; without
 // LAB_WEB_FIXTURES=1 nothing under them is found.
 export const playedRoutes = [
   "/boot",
@@ -26,9 +26,13 @@ export const playedRoutes = [
   "/releases",
   "/results",
   "/sign-in",
-  "/status",
   "/terms",
 ];
+
+// The routes wired to labd's client (lib/labd) that still read a fixture in
+// its place where LAB_WEB_FIXTURES=1 says so: found either way, since without
+// fixtures they show what labd answers.
+export const wiredRoutes = ["/status"];
 
 const under = (path: string, route: string) => path === route || path.startsWith(`${route}/`);
 

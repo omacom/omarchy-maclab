@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { notFoundAhead, playedRoutes } from "./not-found";
+import { notFoundAhead, playedRoutes, wiredRoutes } from "./not-found";
 
 const web = join(import.meta.dirname, "..");
 
@@ -13,7 +13,7 @@ describe("what the proxy answers with the not-found page before any page renders
   test("every route that plays labd from fixtures, without LAB_WEB_FIXTURES=1", async () => {
     for (const value of ["", "0", "true", "yes"]) {
       vi.stubEnv("LAB_WEB_FIXTURES", value);
-      for (const path of ["/status", "/terms", "/sign-in/mac/maintainer", "/sign-in/mac/signed-out", "/me", "/lend/confirm", "/results/reports/r1"]) {
+      for (const path of ["/terms", "/sign-in/mac/maintainer", "/sign-in/mac/signed-out", "/me", "/lend/confirm", "/results/reports/r1"]) {
         expect(await notFoundAhead(path), `${path} with "${value}"`).toBe("lab");
       }
     }
@@ -84,7 +84,7 @@ describe("what the proxy answers with the not-found page before any page renders
 
   test("leaves alone what is no played route: Home, the theme, Next's files, a path Next finds no page for", async () => {
     vi.stubEnv("LAB_WEB_FIXTURES", "");
-    for (const path of ["/", "/theme", "/statuses", "/_next/static/chunks/a.js", "/no-such-page"]) {
+    for (const path of ["/", "/status", "/theme", "/statuses", "/_next/static/chunks/a.js", "/no-such-page"]) {
       expect(await notFoundAhead(path), path).toBeUndefined();
     }
   });
@@ -110,6 +110,16 @@ describe("what the proxy answers with the not-found page before any page renders
       .filter((entry) => entry.isDirectory() && reads(join(lab, entry.name)))
       .map((entry) => `/${entry.name}`);
     expect(played.length).toBeGreaterThan(0);
-    expect([...playedRoutes].sort()).toEqual(played.sort());
+    expect([...playedRoutes, ...wiredRoutes].sort()).toEqual(played.sort());
+  });
+
+  test("a wired route asks labd, and reads its fixture only where fixtures are on", () => {
+    const lab = join(web, "app", "(lab)");
+    for (const route of wiredRoutes) {
+      expect(playedRoutes, route).not.toContain(route);
+      const data = readFileSync(join(lab, route.slice(1), "data.ts"), "utf8");
+      expect(data, route).toMatch(/from "@\/lib\/labd\/client"/);
+      expect(data, route).toMatch(/if \(fixturesOn\(\)\) \{/);
+    }
   });
 });

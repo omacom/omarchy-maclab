@@ -325,8 +325,9 @@ jobs:
 
   web:
     # The lab's web (web/): its types, its lint, its unit tests, and the app
-    # built and asked over a Unix socket, at the root and under /next; and
-    # the docs pages, read by the web as it is now.
+    # built and asked over a Unix socket, at the root and under /next, against
+    # a labd built from this checkout; and the docs pages, read by the web as
+    # it is now.
     name: The lab's web
     needs: changes
     if: needs.changes.outputs.web == 'true'
@@ -334,6 +335,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
       - uses: actions/setup-node@v7
         with:
           node-version-file: web/.node-version

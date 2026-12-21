@@ -28,6 +28,7 @@ import { setTimeout as after } from "node:timers/promises";
 import axe from "axe-core";
 import { JSDOM } from "jsdom";
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
+import { type Labd, startLabd } from "./labd";
 import { refusedStyles } from "./served-styles";
 
 const web = join(import.meta.dirname, "..");
@@ -324,6 +325,15 @@ describe("a build made to be served under /next", { timeout: minute }, () => {
     expectEveryScriptToCarryTheNonce(built);
   });
 
+  test("has its read relay there too", async () => {
+    // No labd here: a route the relay passes on is asked of it, and one it
+    // does not pass on never is.
+    const relayed = await get(socket, "/next/relay/api/devices");
+    expect(relayed.status).toBe(503);
+    expect(relayed.text).toMatch(/labd is not answering/);
+    expect((await get(socket, "/next/relay/api/people")).status).toBe(404);
+  });
+
   test("keeps the base path when the docs page decides it is missing", async () => {
     const answer = await get(socket, "/next/docs/%73earch");
     expect(answer.status).toBe(404);
@@ -339,11 +349,12 @@ describe("a build made to be served under /next", { timeout: minute }, () => {
   });
 });
 
-// The Lab address's pages a signed-out viewer may open, and those that show
-// labd's answers from fixtures until the web calls labd: built without
-// LAB_WEB_FIXTURES=1 they are not found.
-const labPages = ["/"];
-const fixturePages = ["/status", "/terms", "/sign-in/mac/signed-out", "/sign-in/mac/maintainer", "/sign-in/mac/0123456789abcdef"];
+// The Lab address's pages a signed-out viewer may open (Status asks labd, and
+// with no labd here shows the Dark page), and those that show labd's answers
+// from fixtures until they call labd: built without LAB_WEB_FIXTURES=1 they
+// are not found.
+const labPages = ["/", "/status"];
+const fixturePages = ["/terms", "/sign-in/mac/signed-out", "/sign-in/mac/maintainer", "/sign-in/mac/0123456789abcdef"];
 
 describe("the web, built and served on a Unix socket", { timeout: minute }, () => {
   let dir: string;
@@ -673,6 +684,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
       expect(answer.status, path).toBe(labPages.includes(path) ? 200 : 404);
       expectEveryScriptToCarryTheNonce(answer);
       const { document } = new JSDOM(answer.text).window;
+      if (path === "/status") expect(document.body.textContent).toContain("Omarchy Mac Lab cannot be reached right now");
       const terms = [...document.querySelectorAll("footer a")].find((a) => a.textContent === "Terms");
       expect(terms?.getAttribute("href"), path).toBe("/terms");
     }
@@ -1169,5 +1181,119 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
         expect(violations, path).toEqual([]);
       }
     });
+  });
+});
+
+// The built web against a real labd on this machine, through a stand-in for
+// labd's socket that keeps every byte the web sends it. It uses the build the
+// group above leaves in .next.
+describe("the built web, calling a real labd", { timeout: 3 * minute }, () => {
+  let labd: Labd;
+  let dir: string;
+  let socket: string;
+  let server: Running;
+  let tap: ReturnType<typeof createServer>;
+  let sent = "";
+
+  beforeAll(async () => {
+    labd = await startLabd();
+    dir = socketDir();
+    const between = join(dir, "labd.sock");
+    tap = createServer((from) => {
+      const to = connect(labd.socket);
+      from.on("data", (data: Buffer) => (sent += data.toString("latin1")));
+      from.pipe(to).pipe(from);
+      from.on("error", () => to.destroy());
+      to.on("error", () => from.destroy());
+    });
+    await new Promise<void>((resolve) => tap.listen(between, resolve));
+    socket = join(dir, "web.sock");
+    server = run(["server.mjs", "--socket", socket], { LAB_WEB_LABD_SOCKET: between, LAB_WEB_PASS_KEY: labd.keyFile });
+    await server.listening;
+  }, 3 * minute);
+
+  afterAll(async () => {
+    await server?.stop();
+    await new Promise((resolve) => tap?.close(resolve));
+    await labd?.stop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  function send(method: string, path: string, headers: Record<string, string> = {}): Promise<Answer> {
+    return new Promise((resolve, reject) => {
+      const asked = request({ socketPath: socket, method, path, headers: { host: "lab.omarchy-mac.org", ...headers } }, (res) => {
+        const parts: Buffer[] = [];
+        res.on("data", (part: Buffer) => parts.push(part));
+        res.on("end", () => {
+          const body = Buffer.concat(parts);
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, body, text: body.toString("utf8") });
+        });
+      });
+      asked.on("error", reject);
+      asked.end(["POST", "PUT", "PATCH"].includes(method) ? "x=1" : undefined);
+    });
+  }
+
+  test("renders Status from labd for a signed-out viewer, with no pass sent", async () => {
+    sent = "";
+    const page = await send("GET", "/status", { "CF-Connecting-IP": "203.0.113.8" });
+    expect(page.status).toBe(200);
+    expectEveryScriptToCarryTheNonce(page);
+    const { document } = new JSDOM(page.text).window;
+    expect(document.querySelector("h1")?.textContent).toBe("Status");
+    const parts = [...document.querySelectorAll("dt")].map((dt) => dt.textContent);
+    expect(parts).toContain("Server");
+    expect(document.body.textContent).toMatch(/up since .*, release dev/);
+    expect(sent).toMatch(/^GET \/api\/status HTTP\/1\.1\r\n/);
+    expect(sent.toLowerCase()).toContain("x-lab-client-ip: 203.0.113.8\r\n");
+    expect(sent.toLowerCase()).not.toContain("x-lab-web-pass");
+  });
+
+  test("relays a read the contract marks for it, as labd answers it, private and kept by nobody", async () => {
+    sent = "";
+    const read = await send("GET", "/relay/api/devices");
+    // Signed out, labd refuses it, as it would a browser with no credential.
+    expect(read.status).toBe(401);
+    expect(read.headers["cache-control"]).toBe("private, no-store");
+    expect(read.headers["content-security-policy"]).toBe("sandbox; default-src 'none'; frame-ancestors 'none'");
+    expect(sent).toMatch(/^GET \/api\/devices HTTP\/1\.1\r\n/);
+  });
+
+  test("relays no route outside the contract's list, and no method but GET", async () => {
+    sent = "";
+    expect((await send("GET", "/relay/api/people")).status).toBe(404);
+    expect((await send("GET", "/relay/api/status")).status).toBe(404);
+    expect((await send("GET", "/relay/healthz")).status).toBe(404);
+    // The relay itself is no page: it is answered as any path with none is, under the page's policy.
+    const bare = await send("GET", "/relay");
+    expect(bare.status).toBe(404);
+    expectEveryScriptToCarryTheNonce(bare);
+    const lab = { origin: "https://lab.omarchy-mac.org" };
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      expect((await send(method, "/relay/api/devices", lab)).status, method).toBe(405);
+    }
+    for (const method of ["HEAD", "OPTIONS"]) expect((await send(method, "/relay/api/devices")).status, method).toBe(405);
+    expect(sent).toBe("");
+  });
+
+  test("refuses a cross-site post to a server action or a writing route", async () => {
+    const crossSite: Record<string, string>[] = [{ origin: "https://evil.example" }, { "sec-fetch-site": "cross-site" }, {}];
+    for (const path of ["/status", "/relay/api/devices", "/"]) {
+      for (const cross of crossSite) {
+        const answer = await send("POST", path, { "Next-Action": "0123456789abcdef", ...cross });
+        expect(answer.status, `${path} ${JSON.stringify(cross)}`).toBe(403);
+        expect(answer.text).toMatch(/only from a page of the Lab address/);
+      }
+    }
+  });
+
+  test("puts nothing of the pass's signer in what a browser is sent", () => {
+    for (const file of readdirSync(join(web, ".next", "static"), { recursive: true, encoding: "utf8" })) {
+      const path = join(web, ".next", "static", file);
+      if (!statSync(path).isFile()) continue;
+      const text = readFileSync(path, "utf8").toLowerCase();
+      expect(text, file).not.toContain("x-lab-web-pass");
+      expect(text, file).not.toContain("lab-web-pass+jwt");
+    }
   });
 });
