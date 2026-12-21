@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "2ab86adc43657bd8eba15a673212d236ca7ebf2e452f7dc7f4010eb0575f7a01";
+export const contractSHA256 = "b7687d8055fd1735fe44325cdbbdc021971baccd6580c414c19d945c3e573604";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -680,6 +680,14 @@ export type Schemas = {
     sign_in?: string;
     recent_events: Schemas["KernelEvent"][] | null;
   };
+  EnrollmentAsked: {
+    confirm: string;
+    device_id: string;
+  };
+  EnrollmentBody: {
+    device_id?: string;
+    confirm?: boolean;
+  };
   ExecEvent: {
     time: string;
     mac: string;
@@ -1101,6 +1109,10 @@ export type Schemas = {
   LendToConfirm: {
     lend: Schemas["LendCode"];
   };
+  LentEnrollment: {
+    name: string;
+    device_id: string;
+  };
   LineupBoardView: {
     Board: string;
     Name: string;
@@ -1164,6 +1176,7 @@ export type Schemas = {
     Sentence: string;
   };
   MacCard: {
+    device_id: string;
     name: string;
     configuration: string;
     state: string;
@@ -2018,6 +2031,7 @@ export type Schemas = {
     you: boolean;
     twin: boolean;
     macs: string[] | null;
+    enrollments: Schemas["LentEnrollment"][] | null;
     leases: string[] | null;
     signed_in: number;
     counted: boolean;
@@ -2048,6 +2062,7 @@ export type Schemas = {
     you: boolean;
     twin: boolean;
     macs: string[] | null;
+    enrollments: Schemas["LentEnrollment"][] | null;
     leases: string[] | null;
     signed_in: number;
     counted: boolean;
@@ -3372,14 +3387,14 @@ export type Routes = {
     body: undefined;
     answer: Schemas["FormDone"];
   };
-  /** One's own Mac leaves the lab. It asks twice. */
+  /** One's own Mac leaves the lab. Send the device_id shown with the Mac again with confirm. */
   "POST /api/my-macs/{name}/leave": {
     params: {
       name: string;
     };
     query: Record<string, never>;
-    body: Schemas["ConfirmBody"];
-    answer: Schemas["FormAsked"] | Schemas["FormDone"];
+    body: Schemas["EnrollmentBody"];
+    answer: Schemas["EnrollmentAsked"] | Schemas["FormDone"];
   };
   /** Limit one's own Mac to Qualification. It asks twice. */
   "POST /api/my-macs/{name}/limit": {
@@ -3489,15 +3504,15 @@ export type Routes = {
     body: Schemas["CapBody"];
     answer: Schemas["FormDone"];
   };
-  /** End the enrollment of a Mac the person lends. It asks twice. */
+  /** End the enrollment of a Mac the person lends. Send the device_id shown with the Mac again with confirm. */
   "POST /api/people/{id}/enrollments/{mac}/end": {
     params: {
       id: string;
       mac: string;
     };
     query: Record<string, never>;
-    body: Schemas["ConfirmBody"];
-    answer: Schemas["FormAsked"] | Schemas["FormDone"];
+    body: Schemas["EnrollmentBody"];
+    answer: Schemas["EnrollmentAsked"] | Schemas["FormDone"];
   };
   /** Forget a person. Only an Admin forgets a Maintainer. It asks twice. */
   "POST /api/people/{id}/forget": {
