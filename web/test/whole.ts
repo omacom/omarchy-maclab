@@ -237,7 +237,8 @@ async function administer(page: Page, at: Address) {
   await owner.getByText("No Mac signed in.").waitFor();
   const enrollment = owner.locator("li").filter({ hasText: "lent-mac" });
   await twice(enrollment.getByRole("button", { name: "End enrollment" }));
-  await enrollment.waitFor({ state: "detached" });
+  // The row stays, as the line of an enrollment that ended.
+  await owner.locator("li.text-caption").filter({ hasText: "lent-mac" }).waitFor();
 
   await page.goto(at("/macs/vol-air"));
   const marks = page.getByRole("region", { name: "Marks" });
