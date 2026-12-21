@@ -1205,6 +1205,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
   });
 
   const serveWeb = (port: number, env: Record<string, string>) => run(["server.mjs", "--port", String(port)], env);
+  signingIn("", serveWeb, "wire");
   signingIn("", serveWeb);
   signingIn("", serveWeb, "hardening");
 });

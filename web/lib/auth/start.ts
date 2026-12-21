@@ -4,7 +4,7 @@
 // store) serves its pages all the same, says why in its log, and tries again
 // at the next poll.
 
-import { pollCuts } from "@/lib/labd/sessions";
+import { checkStreams, pollCuts } from "@/lib/labd/sessions";
 import { auth } from "./auth";
 
 export const cutsEvery = 30_000;
@@ -19,6 +19,7 @@ function say(why: string) {
 }
 
 async function poll() {
+  void checkStreams();
   if (slot.labWebPolling) return;
   slot.labWebPolling = true;
   try {

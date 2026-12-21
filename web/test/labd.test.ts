@@ -27,6 +27,7 @@ type Person = Extract<Viewer, { signedIn: true }>;
 
 // The web's store of sessions, in memory, with what was done to it in order.
 class Sessions implements SessionStore {
+  async active(id: string) { return this.sessions.has(id); }
   sessions = new Map<string, Person>();
   accounts = new Map<number, Date>();
   done: string[] = [];
