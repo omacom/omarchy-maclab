@@ -13,8 +13,9 @@ import MacsLayout from "@/app/(lab)/macs/layout";
 import MacLoading from "@/app/(lab)/macs/[name]/loading";
 import MacPage from "@/app/(lab)/macs/[name]/page";
 import { render as mount } from "@/test/dom";
-import { LatencyChart } from "@/components/fleet/charts";
+import { LatencyChart, TimelineChart } from "@/components/fleet/charts";
 import { Inspector } from "@/components/fleet/inspector";
+import { timelineTicks } from "@/lib/fleet/charts";
 import { forget, labdWhen } from "@/lib/fleet/played";
 import type { BootLatency } from "@/lib/fleet/types";
 import latency from "@/test/fixtures/fleet/latency.json";
@@ -507,12 +508,60 @@ describe("the charts", () => {
     expect(renderToString(<LatencyChart latency={latency as BootLatency} />)).not.toMatch(/\sstyle="/);
   });
 
+  test.each([
+    ["13:42", ["18:00", "00:00", "Dec 22", "06:00", "now"], [258, 618, 978]],
+    ["00:00", ["00:00", "Dec 21", "06:00", "12:00", "18:00", "now"], [0, 360, 720, 1080]],
+    ["06:03", ["12:00", "18:00", "00:00", "Dec 22", "now"], [357, 717, 1077]],
+  ] as const)("the last 24 hours ending at %s in Brisbane", async (clock, labels, minutes) => {
+    const from = `2026-12-21T${clock}:00+10:00`;
+    const to = `2026-12-22T${clock}:00+10:00`;
+    const root = await render(<TimelineChart timeline={{ from, to, macs: [{ name: "m1-mini", intervals: [] }] }} />);
+    expect(text(root)).toContain(`Last 24 hours, Dec 21, ${clock} to Dec 22, ${clock}`);
+    expect([...root.querySelectorAll("svg text")].map(text)).toEqual(labels);
+    expect([...root.querySelectorAll("li line")].map(line => Number(line.getAttribute("x1")))).toEqual(minutes);
+  });
+
+  test("a wide track keeps noon at its real position before 13:42", () => {
+    const from = Date.parse("2026-12-21T13:42:00+10:00");
+    const ticks = timelineTicks(from, from + 86_400_000, 120);
+    expect(ticks.map(tick => tick.clock)).toEqual(["18:00", "00:00", "06:00", "12:00"]);
+    expect(ticks.map(tick => tick.centre)).toEqual([21.5, 51.5, 81.5, 111.5]);
+  });
+
+  test("clock labels fit at every minute, including midnight at the left edge", () => {
+    const start = Date.parse("2026-12-21T00:00:00+10:00");
+    for (const width of [30, 36, 64, 120]) {
+      for (let minute = 0; minute < 1440; minute++) {
+        const from = start + minute * 60_000;
+        const ticks = timelineTicks(from, from + 86_400_000, width);
+        if (minute === 0) expect(ticks[0].date).toBe("Dec 21");
+        let right = 0;
+        for (const tick of ticks) {
+          const { centre } = tick;
+          expect(centre).toBeGreaterThanOrEqual(tick.date.length / 2);
+          expect(centre - tick.clock.length / 2).toBeGreaterThanOrEqual(right);
+          right = centre + tick.clock.length / 2;
+        }
+        expect(right).toBeLessThan(width - "now".length);
+      }
+    }
+  });
+
+  test("a busy interval across midnight names both days", async () => {
+    as("maintainer");
+    const root = await fleet();
+    const rect = root.querySelector("rect[aria-label^='m1-pro: Busy']")!;
+    const words = "m1-pro: Busy from Dec 18, 22:42 to Dec 19, 01:12";
+    expect(rect.getAttribute("aria-label")).toBe(words);
+    expect(text(rect.querySelector("title"))).toBe(words);
+  });
+
   test("a focused interval is said under the tracks too", async () => {
     as("maintainer");
     const root = await fleet();
     const rect = root.querySelector<SVGRectElement>("rect[aria-label^='m1-mini: Needs hands']")!;
     await act(async () => rect.dispatchEvent(new FocusEvent("focusin", { bubbles: true })));
-    expect(text(root.querySelector("[aria-labelledby=timeline-title] p.font-mono"))).toBe("m1-mini: Needs hands from 08:00 to 24:00");
+    expect(text(root.querySelector("[aria-labelledby=timeline-title] p.font-mono"))).toBe("m1-mini: Needs hands from Dec 18, 21:42 to now");
   });
 
   test("a large fleet keeps the hung boot, sparse boots and full names in both views", async () => {
@@ -565,8 +614,9 @@ describe("the charts", () => {
     await click(enabled(root.querySelector("[aria-labelledby=timeline-title]")!, "Table"));
     const intervals = root.querySelector("[aria-labelledby=timeline-title] table")!;
     const said = [...intervals.querySelectorAll("tbody tr")].map((r) => [...r.children].map((c) => text(c)));
-    expect(said).toContainEqual(["m4-max", "Unknown", "Dec 19, 03:00", "Dec 19, 05:00"]);
-    expect(said).toContainEqual(["m1-mini", "Needs hands", "Dec 19, 08:00", "Dec 19, 24:00"]);
+    expect(said).toContainEqual(["m4-max", "Unknown", "Dec 18, 16:42", "Dec 18, 18:42"]);
+    expect(said).toContainEqual(["m1-pro", "Busy", "Dec 18, 22:42", "Dec 19, 01:12"]);
+    expect(said).toContainEqual(["m1-mini", "Needs hands", "Dec 18, 21:42", "now"]);
     expect(await axeViolations(root)).toEqual([]);
   });
 
@@ -575,7 +625,8 @@ describe("the charts", () => {
     const root = await fleet();
     const rect = root.querySelector("rect[aria-label^='m1-mini: Needs hands']")!;
     expect(rect.getAttribute("tabindex")).toBe("0");
-    expect(rect.querySelector("title")!.textContent).toBe("m1-mini: Needs hands from 08:00 to 24:00");
+    expect(rect.getAttribute("aria-label")).toBe("m1-mini: Needs hands from Dec 18, 21:42 to now");
+    expect(rect.querySelector("title")!.textContent).toBe("m1-mini: Needs hands from Dec 18, 21:42 to now");
   });
 });
 

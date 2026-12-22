@@ -986,6 +986,13 @@ export function signingIn(
             label.right <= arrow.nextElementSibling!.getBoundingClientRect().left;
         })).toBe(true);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        const axis = fleet.locator("[aria-labelledby=timeline-title] div[aria-hidden=true] svg").filter({ hasText: "now" });
+        expect(await axis.evaluate(svg => {
+          const bounds = svg.getBoundingClientRect();
+          const labels = [...svg.querySelectorAll("text")].map(el => el.getBoundingClientRect());
+          return labels.every((a, i) => a.left >= bounds.left - 0.5 && a.right <= bounds.right + 0.5 &&
+            labels.slice(i + 1).every(b => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+        })).toBe(true);
         for (const id of ["latency", "timeline"]) {
           const label = fleet.locator(`[aria-labelledby=${id}-title] li`).getByText(name, { exact: true });
           const box = await label.first().boundingBox();
