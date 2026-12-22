@@ -3,7 +3,7 @@ import { expect } from "vitest";
 import { ask, type Labd } from "./labd";
 import { fits, phone } from "./phone";
 import { hidden, journal, report } from "./results/browser";
-import { hydrated } from "./ready";
+import { hydrated, readyMain } from "./ready";
 import { checkPalette } from "./whole";
 
 // Columns are signed out, no role, Volunteer, M team, Maintainer, Admin.
@@ -77,8 +77,7 @@ export async function walk(page: Page, at: (path: string) => string, viewer: num
     else if (path.endsWith(hidden)) expect(url.pathname).toBe("/results/reports/" + hidden);
     else if (path === "/compares/c-public") expect(url.pathname).toBe("/results/compares/c-public");
     else expect(url.pathname, where).toBe(path === "/sign-in" && viewer ? "/" : path.split("?")[0]);
-    const main = page.locator('main:visible:not([aria-busy="true"]):not(:has([aria-busy="true"]))');
-    await main.locator("h1:visible").first().waitFor({ timeout: 5000 });
+    const main = await readyMain(page);
     const text = await main.innerText();
     expect(text, where).not.toContain("labd is not answering");
     if (answer === "missing") expect(text, where).toContain("Not found");

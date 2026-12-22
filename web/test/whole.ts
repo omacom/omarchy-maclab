@@ -1,8 +1,8 @@
-import { hydrated, searchShortcut } from "./ready";
+import { detached, hydrated, oneVisible, searchShortcut } from "./ready";
 import { closed, free, held, proved, publishedJob, records, requestState, rerunQueued } from "./recorded";
 import { fits } from "./phone";
 import type { Locator, Page } from "playwright-core";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,15 +10,6 @@ import { noRole, team, volunteer } from "./perf-browser";
 import { simulatedMac, type Labd } from "./labd";
 
 type Address = (path: string) => string;
-
-// A streamed part can briefly share an id with the content it replaces.
-export async function oneVisible(locator: Locator) {
-  await vi.waitFor(async () => {
-    expect(await locator.count()).toBe(1);
-    expect(await locator.isVisible()).toBe(true);
-  }, { timeout: 30_000 });
-  return locator;
-}
 
 export async function checkPalette(page: Page, viewer: number, checked: Set<string>, where: string) {
   const staff = viewer === 1 || viewer === 2;
@@ -94,15 +85,16 @@ async function focused(button: Locator) {
 export async function followAndReset(page: Page, at: Address, labd: Labd) {
   const recorded = records(labd);
   await page.goto(at("/jobs"));
-  await page.getByRole("link", { name: "j-test", exact: true }).press("Enter");
+  await (await hydrated(page.getByRole("link", { name: "j-test", exact: true }))).press("Enter");
   await page.waitForURL(at("/jobs/j-test"));
-  await page.getByLabel("Log lines").waitFor();
+  await oneVisible(page.getByLabel("Log lines"));
   await fits(page, "follow job");
   await confirmFleet(page, "Publish report for job j-test", "Publish report");
   await recorded("Publish report for j-test", publishedJob);
-  await page.getByRole("link", { name: "the report", exact: true }).waitFor();
+  await oneVisible(page.getByRole("link", { name: "the report", exact: true }));
   await page.goto(at("/fleet"));
   const menu = page.locator('summary[aria-label="What to do with m1-pro"]');
+  await hydrated(menu);
   await menu.press("Enter");
   const reset = page.getByRole("button", { name: "Hard reset m1-pro", exact: true });
   await reset.waitFor();
@@ -127,6 +119,7 @@ export async function followAndReset(page: Page, at: Address, labd: Labd) {
 
 // The second question must receive the keyboard before the write.
 async function twice(first: Locator) {
+  await hydrated(first);
   await first.press("Enter");
   await first.page().getByRole("button", { name: "Leave it as it is", exact: true }).waitFor({ timeout: 5000 });
   const question = first.page().locator('button[data-variant="destructive"]:focus');
@@ -142,28 +135,28 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     await requestToLend(page, labd);
     await twice(button("Withdraw"));
     await recorded("Withdraw", requestState, "withdrawn");
-    await button("Send a Request to lend").waitFor();
+    await oneVisible(button("Send a Request to lend"));
     const cut = Date.now() * 1000;
     await page.goto(at("/me"));
     await twice(button("End all access"));
     await recorded("End all access", "SELECT sessions_from >= ? FROM people WHERE account_id=3005", cut);
-    await page.locator("header").getByRole("link", { name: "Sign in", exact: true }).waitFor();
+    await oneVisible(page.locator("header").getByRole("link", { name: "Sign in", exact: true }));
   }
   if (viewer === 4) {
     await recorded("vol-air starts at Always", "SELECT json_extract(data,'$.window_wanted.rules[0]')='always' FROM devices WHERE name='vol-air'");
     await page.goto(at("/my-macs"));
-    await button("Accept").click();
+    await (await hydrated(button("Accept"))).click();
     await recorded("Accept terms", "SELECT length(json_extract(data,'$.terms_sha256'))=64 FROM devices WHERE name='vol-air'");
-    await button("Accept").waitFor({ state: "hidden" });
+    await detached(button("Accept"));
     const card = page.getByRole("region", { name: "What you do to vol-air" });
     const act = (name: string) => card.getByRole("button", { name, exact: true });
     for (const [start, end, field] of [["Pause", "Resume", "site_pause"], ["Limit to Qualification", "Remove limit", "limited"]]) {
       const mark = `SELECT json_extract(data,'$.${field}') IS NOT NULL FROM devices WHERE name='vol-air'`;
       await twice(act(start));
       await recorded(start, mark);
-      await act(end).press("Enter");
+      await (await hydrated(act(end))).press("Enter");
       await recorded(end, "NOT (" + mark + ")");
-      await act(start).waitFor();
+      await oneVisible(act(start));
     }
     const availability = page.getByRole("region", { name: "Availability window of vol-air" });
     const closedChoice = availability.getByRole("radio", { name: "Closed" });
@@ -173,10 +166,12 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
       availability.getByRole("button", { name: "Save" }).click(),
     ]);
     await page.reload();
+    await oneVisible(closedChoice);
     expect(await closedChoice.isChecked()).toBe(true);
     await recorded("Volunteer set Closed", closed);
     const setup = page.getByRole("region", { name: "macOS set-up of vol-air" });
-    await setup.getByRole("button", { name: "Set up macOS" }).click();
+    const start = await hydrated(setup.getByRole("button", { name: "Set up macOS" }));
+    await start.click();
     await recorded("Set up macOS", "EXISTS(SELECT 1 FROM json_each(macos_runs(),'$.tokens') WHERE json_extract(value,'$.mac')='vol-air')");
     await setup.getByRole("button", { name: "I have copied it" }).click();
   }
@@ -190,44 +185,47 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     const holder = row.getByText("You", { exact: true });
     expect(await holder.count()).toBe(0);
     const documentStart = await fleet.evaluate(() => performance.timeOrigin);
+    const lease = (name: string) => page.getByRole("region", { name: "Lease", exact: true }).getByRole("button", { name, exact: true });
     await page.goto(at("/macs/m1-pro"));
-    await button("Take a Lease on m1-pro").first().click();
+    const take = await hydrated(lease("Take a Lease on m1-pro"));
+    await take.click();
     await recorded("Take a Lease", held);
     await holder.waitFor({ timeout: 5000 });
     drop();
     await fleet.getByRole("status", { name: "Reconnecting" }).waitFor({ timeout: 5000 });
     await live.waitFor({ timeout: 15000 });
+    const renew = await hydrated(lease("Renew the Lease on m1-pro"));
     await Promise.all([
       page.waitForResponse(response => response.request().method() === "POST" && response.url() === page.url()),
-      button("Renew the Lease on m1-pro").first().click(),
+      renew.click(),
     ]);
     await recorded("Renew the Lease", "EXISTS(SELECT 1 FROM lease_record WHERE mac='m1-pro' AND event='renewed' AND account_id=8102)");
     await page.goto(at("/boot?mac=m1-pro"));
-    await page.locator('input[name="kernel"][value="current"]').check();
+    await (await hydrated(page.locator('input[name="kernel"][value="current"]'))).check();
     await button("Boot it").press("Enter");
     await page.getByRole("button", { name: /^Boot m1-pro once/ }).press("Enter");
     await page.waitForURL(/\/jobs\/[^/]+$/);
     const job = new URL(page.url()).pathname.split("/").pop()!;
     await recorded("Boot it", "EXISTS(SELECT 1 FROM jobs WHERE id=? AND device='m1-pro')", job);
-    await button("Cancel").press("Enter");
+    await (await hydrated(button("Cancel"))).press("Enter");
     await page.getByRole("button", { name: /^Cancel job / }).press("Enter");
     await recorded("Cancel job", "SELECT json_extract(data,'$.outcome')='canceled' FROM jobs WHERE id=?", job);
-    await button("Retry").click();
+    await (await hydrated(button("Retry"))).click();
     await recorded("Retry", "EXISTS(SELECT 1 FROM jobs WHERE json_extract(data,'$.retry_of')=?)", job);
-    await button("Undo").click();
+    await (await hydrated(button("Undo"))).click();
     await recorded("Undo Retry", "SELECT json_extract(data,'$.outcome')='canceled' FROM jobs WHERE json_extract(data,'$.retry_of')=?", job);
     await page.getByText(/is canceled\.$/).first().waitFor();
     await page.goto(at("/macs/m1-pro"));
-    await button("End the Lease on m1-pro").first().press("Enter");
+    await (await hydrated(lease("End the Lease on m1-pro"))).press("Enter");
     await button("End my Lease").press("Enter");
     await recorded("End my Lease", free);
     await holder.waitFor({ state: "hidden", timeout: 5000 });
     expect(await fleet.evaluate(() => performance.timeOrigin)).toBe(documentStart);
     await fleet.close();
-    await button("Take a Lease on m1-pro").first().waitFor();
+    await hydrated(take);
     // A fresh Lease for the Admin to end from People.
-    await button("Take a Lease on m1-pro").first().click();
-    await button("Renew the Lease on m1-pro").first().waitFor();
+    await take.click();
+    await oneVisible(renew);
     await recorded("M team took a fresh Lease for Admin to end", held);
   }
   if (viewer === 2) {
@@ -243,10 +241,10 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     expect(writes).toEqual(["/api/perf/rerun"]);
     await recorded("9.9 has no verdict before Record not qualified", "NOT EXISTS(SELECT 1 FROM release_verdicts WHERE release='9.9')");
     await page.goto(at("/releases?open=9.9"));
-    await page.getByLabel("Note (required)").fill("needs work");
+    await (await hydrated(page.getByLabel("Note (required)"))).fill("needs work");
     await twice(button("Record not qualified"));
     await recorded("Record not qualified", "EXISTS(SELECT 1 FROM release_verdicts WHERE release='9.9' AND state='not_qualified' AND note='needs work')");
-    await button("Change to qualified").waitFor();
+    await oneVisible(button("Change to qualified"));
     const id = await labd.queueBuild();
     await page.goto(at("/builds/" + id));
     await twice(button("Cancel"));
@@ -256,21 +254,21 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
   if (viewer === 1) {
     await recorded("the expired spare token", "SELECT expires < ? FROM lab_tokens WHERE account_id=1 AND name='spare'", Date.now() * 1000);
     await page.goto(at("/me"));
-    await button("Renew spare").click();
+    await (await hydrated(button("Renew spare"))).click();
     await recorded("Renew spare", "SELECT expires > ? FROM lab_tokens WHERE account_id=1 AND name='spare'", Date.now() * 1000);
-    await button("Renew spare").waitFor({ state: "detached" });
-    await button("Revoke spare").waitFor();
+    await detached(button("Renew spare"));
+    await oneVisible(button("Revoke spare"));
     const signOut = page.locator("#macs").getByRole("button", { name: /^Sign out / });
     await twice(signOut);
     await recorded("Sign out sample Mac", "NOT EXISTS(SELECT 1 FROM published.mac_sign_ins WHERE account_id=1)");
-    await page.locator("#macs tbody tr").waitFor({ state: "detached" });
-    await page.locator('#tokens input[name="name"]').fill("desk");
+    await detached(page.locator("#macs tbody tr"));
+    await (await hydrated(page.locator('#tokens input[name="name"]'))).fill("desk");
     await button("Make a Lab token").press("Enter");
     await recorded("Make desk", "EXISTS(SELECT 1 FROM lab_tokens WHERE account_id=1 AND name='desk')");
     await button("I have copied it").click();
     await twice(button("Revoke desk"));
     await recorded("Revoke desk", "NOT EXISTS(SELECT 1 FROM lab_tokens WHERE account_id=1 AND name='desk')");
-    await page.locator("#tokens tr").filter({ hasText: "desk" }).waitFor({ state: "detached" });
+    await detached(page.locator("#tokens tr").filter({ hasText: "desk" }));
     await page.goto(at("/people?open=" + noRole.account));
     const person = page.locator("#person-" + noRole.account + "-open");
     const action = (name: string) => person.getByRole("button", { name, exact: true });
@@ -284,7 +282,7 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     ]) {
       await twice(action(start));
       await recorded(start, "SELECT " + mark + " FROM people WHERE account_id=?", noRole.account);
-      await action(next).waitFor();
+      await oneVisible(action(next));
     }
     await administer(page, at, labd);
     await followAndReset(page, at, labd);
@@ -308,7 +306,7 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
 }
 
 async function confirmFleet(page: Page, name: string, go: string) {
-  await page.getByRole("button", { name, exact: true }).press("Enter");
+  await (await hydrated(page.getByRole("button", { name, exact: true }))).press("Enter");
   const group = page.getByRole("group", { name: "Confirm: " + name, exact: true });
   const question = group.getByRole("button", { name: go, exact: true });
   await expect.poll(() => question.evaluate(el => el === document.activeElement)).toBe(true);
@@ -320,43 +318,44 @@ async function confirmFleet(page: Page, name: string, go: string) {
 
 async function administer(page: Page, at: Address, labd: Labd) {
   const recorded = records(labd);
-  await page.locator("#mark-handle").fill("edith");
+  await (await hydrated(page.locator("#mark-handle"))).fill("edith");
   await twice(page.getByRole("button", { name: "Give an Invite" }));
   await recorded("Give an Invite", "SELECT leave_to_lend=1 FROM people WHERE account_id=1010");
-  await page.locator("#person-1010").getByText(/has leave to lend/).waitFor();
+  await oneVisible(page.locator("#person-1010").getByText(/has leave to lend/));
 
   await page.goto(at("/people?open=" + team.account));
   const holder = page.locator("#person-" + team.account + "-open");
   await twice(holder.getByRole("button", { name: "End Lease" }));
   await recorded("Admin ended the M team Lease", free);
-  await holder.getByText("Holds no Lease.").waitFor();
+  await oneVisible(holder.getByText("Holds no Lease."));
 
   await page.goto(at("/macs/lent-mac"));
   await confirmFleet(page, "I am at the Mac · lent-mac", "Boot macOS");
   await recorded("I am at the Mac", "json_extract(macos_runs(),'$.runs.lent-mac.at_mac') IS NOT NULL");
   expect((await page.reload())?.status()).toBe(200);
-  await page.getByRole("heading", { level: 1, name: "lent-mac" }).waitFor();
+  await oneVisible(page.getByRole("heading", { level: 1, name: "lent-mac" }));
   expect(await page.getByRole("button", { name: "I am at the Mac · lent-mac" }).count()).toBe(0);
   await page.goto(at("/people?open=" + volunteer.account));
   const owner = page.locator("#person-" + volunteer.account + "-open");
   await twice(owner.getByRole("button", { name: "Sign out", exact: true }));
   await recorded("Sign out Volunteer Mac", "NOT EXISTS(SELECT 1 FROM published.mac_sign_ins WHERE account_id=?)", volunteer.account);
-  await owner.getByText("No Mac signed in.").waitFor();
+  await oneVisible(owner.getByText("No Mac signed in."));
   const enrollment = owner.locator("li").filter({ hasText: "lent-mac" });
   await twice(enrollment.getByRole("button", { name: "End enrollment" }));
   await recorded("End enrollment", "EXISTS(SELECT 1 FROM retired_macs WHERE name='lent-mac')");
   // The row stays, as the line of an enrollment that ended.
-  await owner.locator("li.text-caption").filter({ hasText: "lent-mac" }).waitFor();
+  await oneVisible(owner.locator("li.text-caption").filter({ hasText: "lent-mac" }));
 
   await page.goto(at("/macs/vol-air"));
   const marks = page.getByRole("region", { name: "Marks" });
-  await marks.getByLabel("GitHub handle").fill("edith");
+  await (await hydrated(marks.getByLabel("GitHub handle"))).fill("edith");
   await marks.getByRole("button", { name: "Mark vol-air's handle" }).click();
   await recorded("Mark handle", "EXISTS(SELECT 1 FROM published.mac_handles WHERE handle='edith' AND account_id=1010)");
-  await marks.getByText("Mac handle changed.").waitFor();
-  await marks.getByRole("button", { name: "Mark vol-air Counted" }).click();
+  await oneVisible(marks.getByText("Mac handle changed."));
+  const counted = await hydrated(marks.getByRole("button", { name: "Mark vol-air Counted" }));
+  await counted.click();
   await recorded("Mark Counted", "SELECT json_extract(data,'$.counted') FROM devices WHERE name='vol-air'");
-  await marks.getByRole("button", { name: "Take vol-air's Counted mark away" }).waitFor();
+  await oneVisible(marks.getByRole("button", { name: "Take vol-air's Counted mark away" }));
   const always = marks.getByRole("radio", { name: "Always" });
   expect(await marks.getByRole("radio", { name: "Closed" }).isChecked()).toBe(true);
   await always.check();
@@ -365,6 +364,7 @@ async function administer(page: Page, at: Address, labd: Labd) {
     marks.getByRole("button", { name: "Save" }).click(),
   ]);
   await page.reload();
+  await oneVisible(always);
   expect(await always.isChecked()).toBe(true);
   await recorded("Admin set Always", "SELECT json_extract(data,'$.window_wanted.rules[0]')='always' FROM devices WHERE name='vol-air'");
 }
@@ -377,15 +377,15 @@ export async function finishLending(page: Page, at: Address, labd: Labd) {
   expect(await card.locator('[data-part="reports"] a').first().getAttribute("href")).toMatch(/^\/results\/reports\//);
   await twice(card.getByRole("button", { name: /^Delete report / }));
   await recorded("Delete report", "NOT " + publishedJob);
-  await card.getByText("The lab has published none from this Mac.").waitFor();
+  await oneVisible(card.getByText("The lab has published none from this Mac."));
   await twice(card.getByRole("button", { name: "Leave", exact: true }));
   await recorded("Leave", "EXISTS(SELECT 1 FROM retired_macs WHERE name='vol-air')");
-  await page.locator("#left-the-lab").getByText("vol-air", { exact: true }).waitFor();
+  await oneVisible(page.locator("#left-the-lab").getByText("vol-air", { exact: true }));
 
   for (const approve of [false, true]) {
     await page.goto(at("/lend/confirm"));
     const session = await labd.lendCode();
-    await page.locator('input[name="code"]').fill(session.code);
+    await (await hydrated(page.locator('input[name="code"]'))).fill(session.code);
     await page.getByRole("button", { name: "Continue" }).press("Enter");
     const form = await oneVisible(page.locator("#confirm-lend"));
     await recorded("the code still awaits a decision", async () => await session.state() === "waiting");
@@ -394,17 +394,17 @@ export async function finishLending(page: Page, at: Address, labd: Labd) {
       await form.getByRole("checkbox").check();
       await form.getByRole("button", { name: "Accept terms and lend this Mac" }).press("Enter");
     } else await form.getByRole("button", { name: "Cancel" }).press("Enter");
-    await page.locator("#lend-done").getByText(approve ? /Confirmed for study-air/ : /Cancelled/).waitFor();
+    await oneVisible(page.locator("#lend-done").getByText(approve ? /Confirmed for study-air/ : /Cancelled/));
     await recorded(approve ? "Confirm lending" : "Cancel lending", async () => await session.state() === (approve ? "approved" : "refused"));
   }
 }
 
 async function requestToLend(page: Page, labd: Labd) {
   const recorded = records(labd);
-  await page.locator('select[name="model"]').selectOption({ index: 1 });
+  await (await hydrated(page.locator('select[name="model"]'))).selectOption({ index: 1 });
   await page.getByRole("button", { name: /^(Send a Request to lend|Ask again)$/ }).press("Enter");
   await recorded("Send a Request to lend", requestState, "waiting");
-  await page.getByRole("button", { name: "Withdraw" }).waitFor();
+  await oneVisible(page.getByRole("button", { name: "Withdraw" }));
 }
 
 // Keep the applicant and the Admin in separate sessions of the same browser.
@@ -419,24 +419,26 @@ export async function lendingDecisions(staff: Page, at: Address, applicant: () =
     await guest.goto(at("/lend"));
     await requestToLend(guest, labd);
     await staff.goto(at("/people"));
-    const request = staff.locator("#request-" + id);
+    const request = await oneVisible(staff.locator("#request-" + id));
     await twice(request.getByRole("button", { name: decision }));
     await recorded(decision, requestState, decision === "Approve" ? "approved" : "declined");
-    await request.waitFor({ state: "detached" });
+    await detached(request);
   }
   await guest.goto(at("/me"));
-  await guest.locator('#tokens input[name="name"]').fill("study");
+  await (await hydrated(guest.locator('#tokens input[name="name"]'))).fill("study");
   await guest.getByRole("button", { name: "Make a Lab token" }).click();
   await recorded("Make study", "EXISTS(SELECT 1 FROM lab_tokens WHERE account_id=? AND name='study')", id);
   await guest.getByRole("button", { name: "I have copied it" }).click();
   await staff.goto(at("/people?open=" + id));
-  await person.getByLabel("Cap, in Macs").fill("6");
+  await oneVisible(person);
+  const cap = await hydrated(person.getByLabel("Cap, in Macs"));
+  await cap.fill("6");
   await twice(action("Raise cap"));
   await recorded("Raise cap", "SELECT lend_cap=6 FROM people WHERE account_id=?", id);
-  await person.getByText(/Cap: 0 of 6/).waitFor();
+  await oneVisible(person.getByText(/Cap: 0 of 6/));
   await twice(action("Revoke"));
   await recorded("Revoke study", "NOT EXISTS(SELECT 1 FROM lab_tokens WHERE account_id=?)", id);
-  await person.getByText("Has no Lab token.").waitFor();
+  await oneVisible(person.getByText("Has no Lab token."));
   const cut = Date.now() * 1000;
   await twice(action("End all access"));
   await recorded("Admin ended all access", "SELECT sessions_from >= ? FROM people WHERE account_id=?", cut, id);
@@ -449,12 +451,12 @@ export async function lendingDecisions(staff: Page, at: Address, applicant: () =
   await returning.goto(at("/me"));
   await twice(returning.getByRole("button", { name: "Ask to be forgotten" }));
   await recorded("Ask to be forgotten", "SELECT forget_asked IS NOT NULL FROM people WHERE account_id=?", id);
-  await returning.getByText(/You asked to be forgotten on/).waitFor();
+  await oneVisible(returning.getByText(/You asked to be forgotten on/));
   await staff.goto(at("/people"));
   const forget = staff.locator("#forget-" + id);
   await twice(forget.getByRole("button", { name: "Forget" }));
   await recorded("Forget", "NOT EXISTS(SELECT 1 FROM people WHERE account_id=?)", id);
-  await forget.waitFor({ state: "detached" });
+  await detached(forget);
   await returning.close();
 }
 
