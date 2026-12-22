@@ -19,7 +19,7 @@
   <li>checks the bundle against the pinned release key and unpacks it beside the running build;</li>
   <li>says so in "Agents" and drains jobs: labd starts no further job, and the Deploy waits up to <code>--wait</code> minutes for those that run;</li>
   <li>stops labd and copies both databases to <code>/var/lab/before-deploy/&lt;version&gt;</code>;</li>
-  <li>switches and restarts labd, the Out-of-band controller and the Builder, never the server;</li>
+  <li>switches and restarts the Out-of-band controller, labd and the Builder, in that order, never the server;</li>
   <li>checks labd on the server and through the Front door, and that the Builder and the controller answer;</li>
   <li>reports in "Agents".</li>
 </ol>

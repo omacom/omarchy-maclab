@@ -993,8 +993,8 @@ It exits 1 when anything is not as the set-up leaves it.
 beside the running build; says so in "Agents" and drains jobs (labd starts no
 further job, and the Deploy waits up to `--wait` minutes for those that run);
 stops labd and copies both databases to `/var/lab/before-deploy/<version>`;
-switches and restarts labd, the Out-of-band controller and the Builder, never
-the mini; verifies labd on the mini and through the Front door, and asks labd
+switches and restarts the Out-of-band controller, labd and the Builder, in that
+order, never the mini; verifies labd on the mini and through the Front door, and asks labd
 whether the Builder asks it for work and the controller answers; reports in
 "Agents". When the check fails it puts the previous build back by itself and
 holds the release that failed. A release that cannot be left with its
@@ -1062,15 +1062,20 @@ Thunderbolt-capable cable, and nothing else goes on those ports.
   required and strictly parsed. `deploy/pins` names its commit and the
   checksum of its source; the release workflow's macOS job builds it
   (`release/reset-tool.sh`) and it reaches the mini in the server bundle.
-- **Every request names its port**: `GET /v1/ports/<rid>/status` and
-  `POST /v1/ports/<rid>/reset`. A RID that is not 0, 1 or 2 is refused by
-  the controller before the tool, which refuses it too. One tool run happens
-  at a time, so two resets asked together run one after the other.
+- **Every request names its port**, such as `GET /v1/ports/<rid>/status`. A
+  RID that is not 0, 1 or 2 is refused by the controller before the tool,
+  which refuses it too. One tool run happens at a time, so two resets asked
+  together run one after the other.
+- **A reset takes two requests.** `POST /v2/ports/<rid>/reset` gives labd a
+  turn at the tool and resets nothing. labd checks that the reset is still
+  allowed, then sends it with `POST /v2/ports/<rid>/send/<turn>`. A turn is
+  for one reset of one port and ends after five seconds. The controller
+  still takes the single `POST /v1/ports/<rid>/reset` of an older labd.
 - **Status** says, for a port: connected or not, the name the Mac shows over
   Thunderbolt, the partner's product id and the plug count. It runs no tool;
   `?probe=1` adds the tool's own answer (`nop`), still with no reset.
 - **A reset may carry the port's state as it was last seen** (product id and
-  plug count). The controller looks once more, under its lock, and refuses
+  plug count). The controller looks once more, just before it, and refuses
   with 409 when the port no longer shows it.
 - **Loopback only**, on `127.0.0.1:7780`. The token is in two files and on
   no command line: `/usr/local/lab/secrets/oobd.token`, which only root
