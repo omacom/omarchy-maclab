@@ -841,6 +841,10 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	history, err := st.fleetHistory(s.start)
+	if err != nil {
+		return nil, err
+	}
 	// The Lab-owned Macs that were up when labd stopped: recovery runs on
 	// whichever of them does not return (see recoverAfterStart).
 	var wasUp []*dev
@@ -869,6 +873,8 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 			d.State = api.StateOffline
 		}
 		v := newDev(s, d, row.secretHash)
+		v.history = history[d.ID]
+		v.observeLocked(s.now())
 		v.dirty = !unused || d.PendingCandidateJob != "" // labd may have stopped mid-job or with candidate restore outstanding
 		if d.BootID == "" {
 			v.enrolledWith = st.enrolledTokenFor(d.ID, d.Name)
@@ -924,6 +930,7 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	// A labd that starts refuses no address: what the one before counted
 	// went with it.
 	s.agents.LimiterQuiet()
+	s.startFleetHistory()
 	s.startBg(s.monitor)
 	s.startBg(s.leaseKeeper)
 	s.startBg(s.buildMonitor)

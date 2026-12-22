@@ -170,8 +170,7 @@ type fleetTimeline struct {
 	Macs []macIntervals `json:"macs"`
 }
 
-// Keep only observed intervals in this process. Time before the first
-// observation, after a restart or offline stays unknown.
+// Only this process's current observation has an open end.
 func (v *dev) observeLocked(now time.Time) {
 	state := ""
 	switch v.d.State {
@@ -180,15 +179,16 @@ func (v *dev) observeLocked(now time.Time) {
 	case api.StateBusy, api.StateNeedsHands, api.StateRecovering:
 		state = string(v.d.State)
 	}
+	cutoff := now.Add(-24 * time.Hour)
+	for len(v.history) > 0 && !v.history[0].End.IsZero() && !v.history[0].End.After(cutoff) {
+		v.history = v.history[1:]
+	}
 	h := v.history
-	if n := len(h); n > 0 {
+	if n := len(h); n > 0 && h[n-1].End.IsZero() {
 		if h[n-1].State == state {
 			return
 		}
 		h[n-1].End = now
-	}
-	for len(h) > 0 && (len(h) >= 4096 || h[0].End.Before(now.Add(-24*time.Hour))) {
-		h = h[1:]
 	}
 	v.history = append(h, fleetInterval{Start: now, State: state})
 }
@@ -219,19 +219,51 @@ func (s *Server) fleetCharts(out *macsShown, c caller) error {
 				v.mu.Unlock()
 				out.Timeline.Macs = append(out.Timeline.Macs, spans)
 				boots := macBoots{row.Name, []bootSample{}}
-				jobs, err := scanJobs(s.store.db.Query(`SELECT json_remove(data, '$.events', '$.result.tests', '$.result.kernel_events')
- FROM jobs WHERE device=? AND created>=? ORDER BY created DESC LIMIT ?`, row.Name, out.Latency.From.UnixNano(), jobsShown))
-				if err != nil {
+				if err := s.fleetBoots(&boots, id, c, out.Latency.From, now); err != nil {
 					return err
-				}
-				for _, j := range jobs {
-					if j.DeviceID == id && j.Result.Booted && j.Result.BootSeconds > 0 && j.Created.After(out.Latency.From) && s.seesJob(c, j) {
-						boots.Samples = append(boots.Samples, bootSample{j.Created, j.Result.BootSeconds, j.ID})
-					}
 				}
 				out.Latency.Macs = append(out.Latency.Macs, boots)
 			}
 		}
 	}
 	return nil
+}
+
+// Read just the sample and the fields seesJob needs. The partial index
+// follows edits, publication and deletion in the job's own transaction.
+func (s *Server) fleetBoots(boots *macBoots, id string, c caller, from, to time.Time) error {
+	rows, err := s.store.db.Query(`SELECT created,id,json_extract(data,'$.result.boot_seconds'),
+ coalesce(json_type(data,'$.spec.compare')='object',0), json_extract(data,'$.result.compare.published')
+ FROM jobs INDEXED BY jobs_boot WHERE device=? AND json_extract(data,'$.device_id')=? AND created>? AND created<=?
+ AND json_extract(data,'$.result.booted')=1 AND json_extract(data,'$.result.boot_seconds')>0
+ ORDER BY created DESC`, boots.Name, id, from.UnixNano(), to.UnixNano())
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var b bootSample
+		var created int64
+		var compare bool
+		var published *string
+		if err := rows.Scan(&created, &b.Job, &b.Seconds, &compare, &published); err != nil {
+			return err
+		}
+		j := api.Job{ID: b.Job, DeviceID: id, Spec: api.JobSpec{Device: boots.Name}}
+		if compare {
+			j.Spec.Compare = &api.CompareSpec{}
+			if published != nil {
+				var at time.Time
+				if err := at.UnmarshalText([]byte(*published)); err != nil {
+					return err
+				}
+				j.Result.Compare = &api.CompareResult{Published: &at}
+			}
+		}
+		if s.seesJob(c, &j) {
+			b.Time = time.Unix(0, created).UTC()
+			boots.Samples = append(boots.Samples, b)
+		}
+	}
+	return rows.Err()
 }

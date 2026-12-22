@@ -231,15 +231,20 @@ func TestFleetWebRestart(t *testing.T) {
 	v.setState(api.StateRecovering, "")
 	l.clock.Advance(time.Second)
 	v.setState(api.StateReady, "")
-	charts := func() string { return l.withPass(l.key, ownerID, "GET", "/api/macs", "").Body.String() }
-	if !strings.Contains(charts(), `"state":"recovering"`) {
-		t.Fatal("no history before restart")
+	before := fleetAnswer(t, l, ownerID).Timeline.Macs[0].Intervals
+	if len(before) != 1 || before[0].State != "recovering" || before[0].End.Sub(before[0].Start) != time.Second {
+		t.Fatalf("before restart: %+v", before)
 	}
+	l.clock.Advance(time.Second)
+	stopped := l.s.now()
 	stopLabd(t, l.s)
+	l.clock.Advance(time.Minute)
 	l.s = restartLabd(t, l.s)
 	l.h = l.s.Handler()
-	if got := charts(); !strings.Contains(got, `"timeline"`) || strings.Contains(got, `"state":"recovering"`) {
-		t.Errorf("after restart: %.140s", got)
+	l.clock.Advance(time.Second)
+	after := fleetAnswer(t, l, ownerID).Timeline.Macs[0].Intervals
+	if len(after) != 3 || after[0] != before[0] || after[1].State != "idle" || !after[1].End.Equal(stopped) || after[2].State != "idle" || !after[2].Start.Equal(stopped.Add(time.Minute)) {
+		t.Fatalf("after restart: %+v", after)
 	}
 }
 
