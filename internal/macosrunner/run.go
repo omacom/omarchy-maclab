@@ -101,7 +101,11 @@ func (r *Runner) measure(ctx context.Context, run *api.MacOSRun, set *sets.Set, 
 		return Error, err
 	}
 	s.conditionsOut = c
-	unlock, err := lock(filepath.Join(r.Dir, "bench.lock"))
+	lockFile := r.LockPath
+	if lockFile == "" {
+		lockFile = filepath.Join(r.Dir, "bench.lock")
+	}
+	unlock, err := lock(lockFile)
 	if err != nil {
 		return NotIdle, nil
 	}
@@ -241,7 +245,7 @@ func (s *session) conditions(ctx context.Context, c *Conditions) (restore func()
 		return none, NotOnAC
 	}
 	c.OnAC = p.OnAC
-	if !p.OnAC {
+	if !p.OnAC && (s.r == nil || !s.r.AllowBattery) {
 		return none, NotOnAC
 	}
 	busy, err := s.waitIdle(ctx)
@@ -332,6 +336,9 @@ func (s *session) coolDown(ctx context.Context) float64 {
 
 // lock is the one benchmark run of this Mac, released when the runner ends.
 func lock(path string) (func(), error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err

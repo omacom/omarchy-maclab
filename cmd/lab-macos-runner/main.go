@@ -5,14 +5,17 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
+	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/macosrunner"
 )
 
@@ -28,6 +31,9 @@ const usage = `lab-macos-runner: the macOS side of Omarchy Mac Lab's macOS runs
   lab-macos-runner boot   what the LaunchDaemon runs at boot: tells the lab whether this boot
                           reached the desktop with nobody typing; with a macOS run queued for this
                           Mac, runs it, uploads the results and reboots back to Omarchy
+  sudo lab-macos-runner local --set <bench-N> [--tier default|extended] [--only m1,m2] [--allow-battery] [--cache <path>] [--dir <path>]
+                          run selected benchmarks locally from cached artifacts without uploading
+                          to labd or rebooting (for hands-on diagnostics such as on-battery PSTR cross-checks)
   lab-macos-runner version
 `
 
@@ -74,11 +80,49 @@ func main() {
 		fs.Parse(os.Args[2:])
 		var cfg macosrunner.Config
 		if cfg, err = macosrunner.LoadConfig(*config); err == nil {
-			r := &macosrunner.Runner{Config: cfg, Dir: macosrunner.WorkDir, Log: log.Printf}
+			r := &macosrunner.Runner{
+				Config:   cfg,
+				Dir:      macosrunner.WorkDir,
+				LockPath: filepath.Join(macosrunner.WorkDir, "bench.lock"),
+				Log:      log.Printf,
+			}
 			if _, aerr := r.Attendance(ctx, macosrunner.MacSeat(), macosrunner.AttendanceWait); aerr != nil {
 				log.Printf("telling the lab whether this Mac is Attended: %v", aerr)
 			}
 			err = r.Boot(ctx)
+		}
+	case "local":
+		setName := fs.String("set", "", "benchmark set name (e.g. bench-5)")
+		tier := fs.String("tier", api.TierDefault, "default (quick) or extended (full)")
+		only := fs.String("only", "", "comma-separated metric ids to run")
+		dir := fs.String("dir", macosrunner.WorkDir, "output and scratch directory")
+		cache := fs.String("cache", filepath.Join(macosrunner.WorkDir, "artifacts"), "directory holding sha256-named cached macOS artifacts")
+		allowBattery := fs.Bool("allow-battery", false, "allow power benchmarks off AC for an on-battery PSTR vs battery-discharge cross-check")
+		fs.Parse(os.Args[2:])
+		var cfg macosrunner.Config
+		if c, cerr := macosrunner.LoadConfig(*config); cerr == nil {
+			cfg = c
+		}
+		var metrics []string
+		if *only != "" {
+			for _, m := range strings.Split(*only, ",") {
+				if m = strings.TrimSpace(m); m != "" {
+					metrics = append(metrics, m)
+				}
+			}
+		}
+		r := &macosrunner.Runner{
+			Config:       cfg,
+			Dir:          *dir,
+			ArtifactDir:  *cache,
+			LockPath:     filepath.Join(macosrunner.WorkDir, "bench.lock"),
+			AllowBattery: *allowBattery,
+			Log:          log.Printf,
+		}
+		var up macosrunner.Upload
+		if up, err = r.LocalRun(ctx, *setName, *tier, metrics); err == nil {
+			b, _ := json.MarshalIndent(up, "", "  ")
+			fmt.Println(string(b))
 		}
 	case "version":
 		fmt.Println(macosrunner.Version)

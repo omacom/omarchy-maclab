@@ -120,7 +120,20 @@ type fakeHost struct {
 	bright     float64
 	hasBright  bool
 	brightSets []float64
-	temps      []float64 // one per look; none is no sensor
+	// Display-awake and battery-discharge knobs for power tests.
+	displayAsleep     bool
+	displayNoBright   bool
+	displayStates     []DisplayInfo // optional per-call sequence; overrides default
+	displayErr        error
+	keepAwakeErr      error
+	keepAwakeCalls     int
+	keepAwakeReleased  int
+	displayStateCalls  int
+	battDischargeW     float64
+	battDischargeOK    bool
+	battDischargeErr   error
+	battDischargeCalls int
+	temps             []float64 // one per look; none is no sensor
 	total      uint64
 	free       uint64
 	version    string
@@ -178,6 +191,50 @@ func (h *fakeHost) SetBrightness(_ context.Context, v float64) error {
 	h.bright = v
 	h.brightSets = append(h.brightSets, v)
 	return nil
+}
+func (h *fakeHost) KeepDisplayAwake(context.Context) (func() error, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.keepAwakeCalls++
+	if h.keepAwakeErr != nil {
+		return nil, h.keepAwakeErr
+	}
+	return func() error {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.keepAwakeReleased++
+		return nil
+	}, nil
+}
+func (h *fakeHost) DisplayState(context.Context) (DisplayInfo, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.displayStateCalls++
+	if h.displayErr != nil {
+		return DisplayInfo{}, h.displayErr
+	}
+	if len(h.displayStates) > 0 {
+		st := h.displayStates[0]
+		if len(h.displayStates) > 1 {
+			h.displayStates = h.displayStates[1:]
+		}
+		return st, nil
+	}
+	if !h.hasBright {
+		return DisplayInfo{HasBuiltin: false}, nil
+	}
+	return DisplayInfo{
+		HasBuiltin:    true,
+		Awake:         !h.displayAsleep,
+		HasBrightness: !h.displayNoBright,
+		Brightness:    h.bright,
+	}, nil
+}
+func (h *fakeHost) BatteryDischargeWatts(context.Context) (float64, bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.battDischargeCalls++
+	return h.battDischargeW, h.battDischargeOK, h.battDischargeErr
 }
 func (h *fakeHost) Temperature(context.Context) (float64, bool) {
 	h.mu.Lock()

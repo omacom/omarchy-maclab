@@ -666,6 +666,331 @@ class Power(Case):
         self.assertAlmostEqual(e["value"], 1.0, delta=0.6)
         self.assertIn("-re", [c for c in self.h.argv("ffmpeg") if "-hwaccels" not in c][0])
 
+    def panel(self, max_b="500", actual_b="250", bl_power="0"):
+        self.h.write("sys/class/backlight/apple-panel-bl/max_brightness", max_b)
+        self.h.write("sys/class/backlight/apple-panel-bl/brightness", actual_b)
+        self.h.write("sys/class/backlight/apple-panel-bl/actual_brightness", actual_b)
+        self.h.write("sys/class/backlight/apple-panel-bl/bl_power", bl_power)
+
+    def use_set(self, name):
+        self.set = copy.deepcopy(json.loads((HERE / "sets" / f"{name}.json").read_text()))
+        self.ctx = bench.Ctx(self.h, self.set, self.cache, self.work, log=self.log)
+
+    def test_bench_1_to_4_power_rows_and_start_check_are_untouched(self):
+        sums = [f"{i:032x}" for i in range(bench.DECODE_CHECK_FRAMES)]
+        for set_name in ("bench-1", "bench-2", "bench-3", "bench-4"):
+            with self.subTest(set=set_name):
+                self.h.ran.clear()
+                self.h.tools.clear()
+                self.use_set(set_name)
+                self.ctx.power_interval = 0.01
+                self.sensor("5000000")
+                self.panel("500", "0", "4")
+                self.h.write("sys/class/power_supply/macsmc-battery/type", "Battery")
+                self.h.write("sys/class/power_supply/macsmc-battery/status", "Not charging")
+                self.h.write("sys/class/power_supply/macsmc-ac/type", "Mains")
+                self.h.write("sys/class/power_supply/macsmc-ac/online", "1")
+                self.h.tools["hyprctl"] = lambda c: '[{"name":"eDP-1","dpmsStatus":false}]' if "-j" in c else "ok\n"
+
+                def ff(c, name=set_name):
+                    if "-hwaccels" in c:
+                        return " v4l2request\n vaapi\n vulkan\n"
+                    if "framemd5" in c:
+                        return framemd5(c, sums) + (VAAPI_LOG if "-hwaccel" in c else "")
+                    time.sleep(0.05)
+                    return FFMPEG if name == "bench-1" else VAAPI_LOG
+                self.h.tools["ffmpeg"] = ff
+                self.h.tools["ffprobe"] = lambda c: "300\n"
+                self.h.tools["coremark"] = lambda c: (time.sleep(0.05), COREMARK_SHORT)[1]
+                self.h.write("dev/media0", "")
+                self.h.write("sys/class/drm/renderD128/device/uevent", GPU_UEVENT)
+                self.pin("clip-h264-1080p")
+                self.pin("coremark", {"coremark/coremark": ("", 0o755)})
+
+                # All three power rows run without display_off or bench-5 conditions.
+                for mid in ("power-idle", "power-playback-1080p", "power-all-core"):
+                    e = self.run1(mid)
+                    self.assertIsNone(e["reason"], f"{set_name} {mid}: {e}")
+                    self.assertIsNotNone(e["value"], f"{set_name} {mid}: {e}")
+                self.assertNotIn("display_on", self.ctx.cond)
+                self.assertNotIn("pstr_crosscheck_status", self.ctx.cond)
+                self.assertEqual([c for c in self.h.argv("hyprctl") if "-j" in c], [])
+
+                # Start-of-run main() / conditions() check also leaves bench-1..4 untouched.
+                self.h.ran.clear()
+                setf = pathlib.Path(self.d.name, f"{set_name}.json")
+                setf.write_text(json.dumps(self.set))
+                out = pathlib.Path(self.d.name, f"out-{set_name}", "bench.json")
+                out.parent.mkdir(exist_ok=True)
+                code = bench.main(["--set", str(setf), "--list", "quick", "--only", "power-idle",
+                                   "--cache", str(self.cache), "--work", str(self.work), "--out", str(out)],
+                                  host=self.h, stderr=self.log)
+                self.assertEqual(code, 0)
+                rows = json.loads(out.read_text())
+                cond = json.loads((out.parent / "bench-conditions.json").read_text())
+                self.assertIsNone(rows[0]["reason"])
+                self.assertNotIn("display_on", cond)
+                self.assertNotIn("pstr_crosscheck_status", cond)
+                self.assertEqual([c for c in self.h.argv("hyprctl") if "-j" in c], [])
+
+    def test_desktop_mac_with_external_dcp_backlight_keeps_bench_5_power_rows(self):
+        self.use_set("bench-5")
+        self.ctx.power_interval = 0.01
+        self.sensor("12000000")
+        # Desktop Mac (no battery) with Aurora's external monitor backlight dcp-HDMI-A-1-bl.
+        self.h.write("sys/class/backlight/dcp-HDMI-A-1-bl/max_brightness", "500")
+        self.h.write("sys/class/backlight/dcp-HDMI-A-1-bl/brightness", "250")
+        self.h.write("sys/class/backlight/dcp-HDMI-A-1-bl/actual_brightness", "250")
+        self.h.write("sys/class/backlight/dcp-HDMI-A-1-bl/bl_power", "0")
+        self.h.tools["hyprctl"] = lambda c: '[{"name":"HDMI-A-1","dpmsStatus":true}]' if "-j" in c else "ok\n"
+        sums = [f"{i:032x}" for i in range(bench.DECODE_CHECK_FRAMES)]
+
+        def ff(c):
+            if "-hwaccels" in c:
+                return " vaapi\n vulkan\n"
+            if "framemd5" in c:
+                return framemd5(c, sums) + (VAAPI_LOG if "-hwaccel" in c else "")
+            time.sleep(0.05)
+            return VAAPI_LOG
+        self.h.tools["ffmpeg"] = ff
+        self.h.tools["coremark"] = lambda c: (time.sleep(0.05), COREMARK_SHORT)[1]
+        self.h.write("dev/media0", "")
+        self.h.write("sys/class/drm/renderD128/device/uevent", GPU_UEVENT)
+        self.pin("clip-h264-1080p")
+        self.pin("coremark", {"coremark/coremark": ("", 0o755)})
+
+        for mid in ("power-idle", "power-playback-1080p", "power-all-core"):
+            e = self.run1(mid)
+            self.assertIsNone(e["reason"], f"desktop dcp-HDMI-A-1-bl {mid}: {e}")
+            self.assertIsNotNone(e["value"], f"desktop dcp-HDMI-A-1-bl {mid}: {e}")
+        self.assertEqual(self.ctx.cond["pstr_crosscheck_status"], "no_battery")
+        self.assertNotIn("display_on", self.ctx.cond)
+
+    def test_start_of_run_conditions_does_not_stick_display_on_false_before_wake_poll(self):
+        self.use_set("bench-5")
+        self.sensor("5000000")
+        # Built-in panel is still blank when conditions() runs at start of main(),
+        # then wakes when power-idle runs its dpms/wake poll.
+        self.panel("500", "250", "4")
+        dpms_calls = [0]
+
+        def hypr(c):
+            if "dpms" in c:
+                dpms_calls[0] += 1
+                if dpms_calls[0] >= 2:
+                    self.h.write("sys/class/backlight/apple-panel-bl/bl_power", "0")
+                return "ok\n"
+            if "-j" in c:
+                return '[{"name":"eDP-1","dpmsStatus":true}]'
+            return "ok\n"
+        self.h.tools["hyprctl"] = hypr
+        setf = pathlib.Path(self.d.name, "bench-5.json")
+        setf.write_text(json.dumps(self.set))
+        out = pathlib.Path(self.d.name, "out-wake", "bench.json")
+        out.parent.mkdir(exist_ok=True)
+        code = bench.main(["--set", str(setf), "--list", "quick", "--only", "power-idle",
+                           "--cache", str(self.cache), "--work", str(self.work), "--out", str(out)],
+                          host=self.h, stderr=self.log)
+        self.assertEqual(code, 0)
+        rows = json.loads(out.read_text())
+        cond = json.loads((out.parent / "bench-conditions.json").read_text())
+        self.assertIsNone(rows[0]["reason"])
+        self.assertEqual(rows[0]["value"], 5.0)
+        self.assertTrue(cond["display_on"])
+
+    def test_display_on_records_readback_and_allows_power_idle(self):
+        self.use_set("bench-5")
+        self.sensor("5000000")
+        self.panel("500", "250", "0")
+        self.h.tools["hyprctl"] = lambda c: '[{"name":"eDP-1","dpmsStatus":true}]' if "-j" in c else "ok\n"
+        t0 = self.h.t
+        e = self.run1("power-idle")
+        self.assertIsNone(e["reason"])
+        self.assertEqual(e["value"], 5.0)
+        self.assertTrue(self.ctx.cond["display_on"])
+        self.assertEqual(self.ctx.cond["backlight_percent"], 50.0)
+        self.assertEqual(self.ctx.cond["pstr_crosscheck_status"], "no_battery")
+        # 3 s display_settle_s + 60 s idle sample.
+        self.assertGreaterEqual(self.h.t - t0, 63.0)
+
+    def test_dark_touchbar_backlight_does_not_blank_power_rows(self):
+        self.use_set("bench-5")
+        self.sensor("5000000")
+        self.panel("500", "250", "0")
+        # Auxiliary Touch Bar backlight is off; main panel is on.
+        self.h.write("sys/class/backlight/228600000.dsi.0/max_brightness", "255")
+        self.h.write("sys/class/backlight/228600000.dsi.0/brightness", "0")
+        self.h.write("sys/class/backlight/228600000.dsi.0/actual_brightness", "0")
+        self.h.write("sys/class/backlight/228600000.dsi.0/bl_power", "4")
+        self.h.tools["hyprctl"] = lambda c: '[{"name":"eDP-1","dpmsStatus":true},{"name":"DSI-1","dpmsStatus":false}]' if "-j" in c else "ok\n"
+        e = self.run1("power-idle")
+        self.assertIsNone(e["reason"])
+        self.assertEqual(e["value"], 5.0)
+        self.assertTrue(self.ctx.cond["display_on"])
+        self.assertEqual(self.ctx.cond["backlight_percent"], 50.0)
+
+    def test_display_waking_during_poll_succeeds_after_settle(self):
+        self.use_set("bench-5")
+        self.sensor("5000000")
+        self.panel("500", "250", "4")
+        orig_sleep = self.h.sleep
+        woke = [False]
+
+        def sleep_and_wake(s):
+            orig_sleep(s)
+            if not woke[0]:
+                woke[0] = True
+                self.h.write("sys/class/backlight/apple-panel-bl/bl_power", "0")
+        self.h.sleep = sleep_and_wake
+        t0 = self.h.t
+        e = self.run1("power-idle")
+        self.assertIsNone(e["reason"])
+        self.assertEqual(e["value"], 5.0)
+        self.assertTrue(self.ctx.cond["display_on"])
+        self.assertGreaterEqual(self.h.t - t0, 63.5)
+
+    def test_display_off_via_bl_power_or_zero_brightness_or_hyprctl_refuses_power_rows(self):
+        self.sensor("5000000")
+        for name, setup in (
+            ("bl_power=4", lambda: self.panel("500", "250", "4")),
+            ("actual_brightness=0", lambda: self.panel("500", "0", "0")),
+            ("hyprctl dpmsStatus=false", lambda: (
+                self.panel("500", "250", "0"),
+                self.h.tools.__setitem__("hyprctl", lambda c: '[{"name":"eDP-1","dpmsStatus":false}]' if "-j" in c else "ok\n"),
+            )),
+            ("hyprctl external-only without built-in panel", lambda: (
+                self.panel("500", "250", "0"),
+                self.h.tools.__setitem__("hyprctl", lambda c: '[{"name":"HDMI-A-1","dpmsStatus":true}]' if "-j" in c else "ok\n"),
+            )),
+        ):
+            with self.subTest(case=name):
+                self.use_set("bench-5")
+                self.h.tools.pop("hyprctl", None)
+                setup()
+                e = self.run1("power-idle")
+                self.assertEqual(e["reason"], "display_off")
+                self.assertIsNone(e["value"])
+                self.assertFalse(self.ctx.cond["display_on"])
+
+    def test_battery_mac_without_builtin_panel_marks_display_off_on_bench_5(self):
+        self.use_set("bench-5")
+        self.sensor("5000000")
+        self.h.write("sys/class/power_supply/macsmc-battery/type", "Battery")
+        self.h.write("sys/class/power_supply/macsmc-battery/status", "Not charging")
+        self.h.write("sys/class/power_supply/macsmc-ac/type", "Mains")
+        self.h.write("sys/class/power_supply/macsmc-ac/online", "1")
+        e = self.run1("power-idle")
+        self.assertEqual(e["reason"], "display_off")
+        self.assertFalse(self.ctx.cond["display_on"])
+
+    def test_display_sleeping_mid_sample_marks_power_idle_display_off_and_sticks_false(self):
+        self.use_set("bench-5")
+        self.sensor("5000000")
+        self.panel("500", "250", "0")
+        orig_sleep = self.h.sleep
+
+        def sleep_and_blank(s):
+            orig_sleep(s)
+            self.h.write("sys/class/backlight/apple-panel-bl/bl_power", "4")
+        self.h.sleep = sleep_and_blank
+        e = self.run1("power-idle")
+        self.assertEqual(e["reason"], "display_off")
+        self.assertFalse(self.ctx.cond["display_on"])
+
+        # A subsequent passing check with the panel back on must not overwrite display_on=False.
+        self.h.sleep = orig_sleep
+        self.panel("500", "250", "0")
+        e2 = self.run1("power-idle")
+        self.assertIsNone(e2["reason"])
+        self.assertFalse(self.ctx.cond["display_on"])
+
+    def test_pstr_crosscheck_on_ac_and_on_battery(self):
+        self.use_set("bench-5")
+        self.sensor("4200000")
+        self.panel("500", "250", "0")
+        self.h.write("sys/class/power_supply/macsmc-battery/type", "Battery")
+        self.h.write("sys/class/power_supply/macsmc-battery/status", "Not charging")
+        self.h.write("sys/class/power_supply/macsmc-ac/type", "Mains")
+        self.h.write("sys/class/power_supply/macsmc-ac/online", "1")
+        e = self.run1("power-idle")
+        self.assertIsNone(e["reason"])
+        self.assertEqual(self.ctx.cond["pstr_crosscheck_status"], "on_ac_full")
+        self.assertNotIn("pstr_crosscheck_watts", self.ctx.cond)
+
+        # On battery (discharging) with power_now -> ok + watts + ratio.
+        self.h.write("sys/class/power_supply/macsmc-ac/online", "0")
+        self.h.write("sys/class/power_supply/macsmc-battery/status", "Discharging")
+        self.h.write("sys/class/power_supply/macsmc-battery/power_now", "4000000")
+        e = self.run1("power-idle")
+        self.assertIsNone(e["reason"])
+        self.assertEqual(self.ctx.cond["pstr_crosscheck_status"], "ok")
+        self.assertEqual(self.ctx.cond["pstr_crosscheck_watts"], 4.0)
+        self.assertEqual(self.ctx.cond["pstr_crosscheck_ratio"], 1.05)
+
+        # Fallback to voltage_now * current_now when power_now is absent.
+        os.unlink(self.h.path("sys/class/power_supply/macsmc-battery/power_now"))
+        self.h.write("sys/class/power_supply/macsmc-battery/voltage_now", "12000000")
+        self.h.write("sys/class/power_supply/macsmc-battery/current_now", "-350000")
+        e = self.run1("power-idle")
+        self.assertIsNone(e["reason"])
+        self.assertEqual(self.ctx.cond["pstr_crosscheck_status"], "ok")
+        self.assertEqual(self.ctx.cond["pstr_crosscheck_watts"], 4.2)
+        self.assertEqual(self.ctx.cond["pstr_crosscheck_ratio"], 1.0)
+
+        # Unreadable battery discharge sensor -> sensor_unavailable.
+        os.unlink(self.h.path("sys/class/power_supply/macsmc-battery/voltage_now"))
+        e = self.run1("power-idle")
+        self.assertIsNone(e["reason"])
+        self.assertEqual(self.ctx.cond["pstr_crosscheck_status"], "sensor_unavailable")
+        self.assertNotIn("pstr_crosscheck_watts", self.ctx.cond)
+
+    def test_playback_above_idle_delta_on_bench_5(self):
+        self.use_set("bench-5")
+        self.ctx.power_interval = 0.01
+        self.panel("500", "250", "0")
+        # Idle at 4.0 W, playback at 6.5 W -> delta = 2.5 W.
+        self.sensor("4000000")
+
+        sums = [f"{i:032x}" for i in range(bench.DECODE_CHECK_FRAMES)]
+
+        def ff(c):
+            if "-hwaccels" in c:
+                return " vaapi\n vulkan\n"
+            if "framemd5" in c:
+                return framemd5(c, sums) + (VAAPI_LOG if "-hwaccel" in c else "")
+            self.sensor("6500000")
+            time.sleep(0.1)
+            return VAAPI_LOG
+        self.h.tools["ffmpeg"] = ff
+        self.h.write("dev/media0", "")
+        self.h.write("sys/class/drm/renderD128/device/uevent", GPU_UEVENT)
+        self.pin("clip-h264-1080p")
+
+        ms = [self.metric("power-idle"), self.metric("power-playback-1080p"), self.metric("power-playback-1080p-delta")]
+        rows = bench.run_list(ms, self.ctx)
+        by = {r["metric"]: r for r in rows}
+        self.assertEqual(by["power-idle"]["value"], 4.0)
+        self.assertIsNone(by["power-playback-1080p"]["reason"])
+        self.assertEqual(by["power-playback-1080p-delta"]["unit"], "W")
+        self.assertAlmostEqual(by["power-playback-1080p-delta"]["value"], 2.5, delta=0.5)
+
+        # Standalone power-playback-1080p-delta runs idle + playback automatically.
+        ctx2 = bench.Ctx(self.h, self.set, self.cache, self.work, log=self.log)
+        ctx2.power_interval = 0.01
+        self.sensor("4000000")
+        rows2 = bench.run_list([self.metric("power-playback-1080p-delta")], ctx2)
+        self.assertIsNone(rows2[0]["reason"])
+        self.assertAlmostEqual(rows2[0]["value"], 2.5, delta=0.5)
+
+        # Zero or negative delta returns no_comparable_sensor instead of 0.0.
+        for pb_w in (6.0, 8.0):
+            self.ctx.idle_watts = 8.0
+            self.ctx.playback_watts = pb_w
+            self.ctx.idle_reason = self.ctx.playback_reason = None
+            e = self.run1("power-playback-1080p-delta")
+            self.assertIsNone(e["value"])
+            self.assertEqual(e["reason"], "no_comparable_sensor")
+
 
 class OmarchyOnly(Case):
     def test_boot_time(self):
@@ -814,6 +1139,10 @@ class Conditions(Case):
         with self.assertRaises(bench.Refused) as e:
             bench.conditions(self.h)
         self.assertEqual(e.exception.code, "not_on_ac")
+        # Opt-in --allow-battery proceeds on battery when idle.
+        c, _ = bench.conditions(self.h, busy_fn=lambda h: 1.0, allow_battery=True)
+        self.assertFalse(c["on_ac"])
+        self.assertTrue(c["battery"])
         self.supply("macsmc-ac", "Mains", 1)
         with self.assertRaises(bench.Refused) as e:
             bench.conditions(self.h, busy_fn=lambda h: 80.0)
@@ -898,7 +1227,7 @@ class Output(Case):
             for s in self.strings(r):
                 self.assertIn(s, allowed, r)
         for s in self.strings(cond):
-            self.assertIn(s, allowed | {"quick", "full", "balanced"}, cond)
+            self.assertIn(s, allowed | {"quick", "full", "balanced", "ok", "on_ac_full", "no_battery", "sensor_unavailable"}, cond)
         self.assertNotIn("alice", json.dumps(rows) + json.dumps(cond))
         self.assertIn("alice", self.log.getvalue())
         self.assertEqual(code, 1)
@@ -950,7 +1279,9 @@ class Output(Case):
         self.assertNotIn("conditions:", self.log.getvalue())
 
     def test_the_conditions_carry_labds_field_names(self):
-        labd = {"on_ac", "cpu_busy_percent", "backlight_percent", "power_profile", "low_power_mode", "refresh_hz", "free_percent"}
+        labd = {"on_ac", "cpu_busy_percent", "backlight_percent", "power_profile", "low_power_mode",
+                "refresh_hz", "free_percent", "display_on", "pstr_crosscheck_status",
+                "pstr_crosscheck_watts", "pstr_crosscheck_ratio"}
         _, _, cond = self.main("--list", "quick", impl={})
         self.assertEqual(set(cond) - labd, {"set", "list", "refused", "battery"})
 
@@ -1005,16 +1336,22 @@ class Output(Case):
     def test_the_reason_codes(self):
         self.assertEqual(bench.REASONS, (
             "no_build", "no_driver", "fell_back", "no_comparable_sensor", "not_run", "skipped", "error",
-            "disk_too_full", "not_on_ac", "not_idle", "software_renderer", "placeholder_file", "battery_charging"))
+            "disk_too_full", "not_on_ac", "not_idle", "software_renderer", "placeholder_file", "battery_charging",
+            "display_off"))
         for code in bench.FAILING:
             self.assertIn(code, bench.REASONS)
         with self.assertRaises(ValueError):
             bench.Reason("it fell over")
 
     def test_every_metric_of_the_set_has_a_runner(self):
-        for m in SET["metrics"]:
-            self.assertIn(m["id"], bench.METRICS)
-        self.assertFalse(set(bench.METRICS) - {m["id"] for m in SET["metrics"]})
+        all_ids = set()
+        for p in sorted((HERE / "sets").glob("bench-*.json")):
+            bset = json.loads(p.read_text())
+            for m in bset["metrics"]:
+                if m.get("omarchy") is not None:
+                    self.assertIn(m["id"], bench.METRICS)
+                    all_ids.add(m["id"])
+        self.assertFalse(set(bench.METRICS) - all_ids)
 
     def test_no_benchmark_that_left_remains(self):
         src = (HERE / "bench.py").read_text()

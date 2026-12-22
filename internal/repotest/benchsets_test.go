@@ -20,6 +20,7 @@ var frozenSets = map[string]string{
 	"bench-2.json": "82cc7b3582d6ac6339193b755c710890f2c1f908e156557aca6991415c9b7fd3",
 	"bench-3.json": "b9dd3a1e516bb4e1d60f21c24d5dcc4cce12a042332f81442005e277aa804f21",
 	"bench-4.json": "7beba43b91374fd04239ec2b9229ae7cfc1e7ffddaea0963482506f8226d53dd",
+	"bench-5.json": "f8486b7d11c4120ceb4c5c68ccf1dae98c41e0c00039c01317b983d245a3e8bf",
 }
 
 func TestEveryBenchmarkSetLoadsAndIsFrozen(t *testing.T) {

@@ -44,6 +44,7 @@ import zipfile
 REASONS = (
     "no_build", "no_driver", "fell_back", "no_comparable_sensor", "not_run", "skipped", "error",
     "disk_too_full", "not_on_ac", "not_idle", "software_renderer", "placeholder_file", "battery_charging",
+    "display_off",
 )
 # A row with one of these fails the run; any other reason does not.
 FAILING = ("error", "software_renderer")
@@ -500,6 +501,102 @@ def battery_charging(host):
     return any(host.read(d + "/status") == "Charging" for d in supplies(host)[0])
 
 
+def battery_discharge_watts(host):
+    """Whole-Mac battery discharge power in watts from sysfs power_supply
+    (unprivileged). Returns None when on AC, not discharging, or unreadable."""
+    for d in supplies(host)[0]:
+        if (host.read(d + "/status") or "").strip() != "Discharging":
+            continue
+        p = host.read(d + "/power_now")
+        if p is not None:
+            try:
+                w = abs(int(p)) / 1e6
+                if 0 < w < POWER_MAX_W:
+                    return w
+            except ValueError:
+                pass
+        v, c = host.read(d + "/voltage_now"), host.read(d + "/current_now")
+        if v is not None and c is not None:
+            try:
+                w = abs(int(v) * int(c)) / 1e12
+                if 0 < w < POWER_MAX_W:
+                    return w
+            except ValueError:
+                pass
+    return None
+
+
+BUILTIN_CONNECTOR = re.compile(r"^(?:eDP|LVDS)", re.I)
+PANEL_BACKLIGHT = re.compile(r"(?:apple[-_]?panel|edp|panel)", re.I)
+AUX_BACKLIGHT = re.compile(r"(?:touchbar|dfr|kbd|dsi)", re.I)
+
+
+def builtin_panel_backlights(host):
+    """Return only the built-in display panel's backlight sysfs directories,
+    excluding auxiliary backlights (Touch Bar DSI/DFR, keyboard) and external
+    monitor backlights such as aurora's dcp-HDMI-A-1-bl / dcp-DP-*-bl."""
+    all_dirs = [os.path.dirname(m) for m in host.glob("sys/class/backlight/*/max_brightness")]
+    non_aux = [d for d in all_dirs if not AUX_BACKLIGHT.search(os.path.basename(d))]
+    return [
+        d for d in non_aux
+        if PANEL_BACKLIGHT.search(os.path.basename(d))
+        or "edp" in (host.read(d + "/device/uevent") or "").lower()
+    ]
+
+
+def display_state(host):
+    """Check whether the built-in panel is actually on and read back its
+    actual backlight percent. Checks only the built-in panel's sysfs
+    bl_power + actual_brightness and, when hyprctl is available, Hyprland's
+    built-in monitor dpmsStatus (never falling back to external monitors)."""
+    bdirs = builtin_panel_backlights(host)
+    if not bdirs:
+        return {"has_builtin": False, "awake": True, "backlight_percent": None, "detail": "no built-in panel backlight"}
+    awake = True
+    pct = None
+    details = []
+    for d in bdirs:
+        try:
+            mx = int(host.read(d + "/max_brightness"))
+        except (TypeError, ValueError):
+            awake = False
+            details.append(f"{d}: unreadable max_brightness")
+            continue
+        raw_cur = host.read(d + "/actual_brightness")
+        if raw_cur is None:
+            raw_cur = host.read(d + "/brightness")
+        try:
+            cur = int(raw_cur)
+        except (TypeError, ValueError):
+            awake = False
+            details.append(f"{d}: unreadable actual_brightness")
+            continue
+        bl_power = host.read(d + "/bl_power")
+        if bl_power is not None and bl_power != "0":
+            awake = False
+            details.append(f"{d}: bl_power={bl_power}")
+        if mx <= 0 or cur <= 0:
+            awake = False
+            details.append(f"{d}: actual_brightness={cur}/{mx}")
+        elif pct is None:
+            pct = round(100.0 * cur / mx, 1)
+    r = host.run(["hyprctl", "-j", "monitors"], timeout=5, gui=True)
+    if r.code == 0 and r.out.strip():
+        try:
+            mons = json.loads(r.out)
+        except ValueError:
+            mons = None
+        if isinstance(mons, list) and mons:
+            builtin = [m for m in mons if isinstance(m, dict) and BUILTIN_CONNECTOR.match(str(m.get("name", "")))]
+            if not builtin:
+                awake = False
+                details.append("built-in panel absent from hyprctl monitors")
+            elif any(m.get("dpmsStatus") is not True for m in builtin):
+                awake = False
+                details.append("hyprctl dpmsStatus!=true")
+    return {"has_builtin": True, "awake": awake, "backlight_percent": pct, "detail": "; ".join(details)}
+
+
 def cpu_temp(host):
     temps = []
     for rel in host.glob("sys/class/thermal/thermal_zone*/temp") + host.glob("sys/class/hwmon/hwmon*/temp*_input"):
@@ -540,14 +637,14 @@ def busy(host, interval=3):
     return 100.0 * (1 - (b[1] - a[1]) / (b[0] - a[0]))
 
 
-def conditions(host, profile=POWER_PROFILE, level=BRIGHTNESS, busy_fn=None, busy_limit=BUSY_LIMIT, c=None):
+def conditions(host, profile=POWER_PROFILE, level=BRIGHTNESS, busy_fn=None, busy_limit=BUSY_LIMIT, c=None, allow_battery=False):
     """The run's conditions, set: (what bench-conditions.json says, filled
     into c as they are checked, and what restore puts back). Refused when
-    not on AC or not idle."""
+    not on AC (unless allow_battery) or not idle."""
     ac, battery = on_ac(host)
     c = {} if c is None else c
     c.update({"on_ac": ac, "battery": battery, "cpu_busy_percent": None, "power_profile": None, "backlight_percent": None})
-    if not ac:
+    if not ac and not allow_battery:
         raise Refused("not_on_ac")
     load = (busy_fn or busy)(host)
     c["cpu_busy_percent"] = round(load, 1)
@@ -604,12 +701,18 @@ def restore(host, saved):
 # ---------------------------------------------------------------- files
 
 class Ctx:
-    def __init__(self, host, bset, cache, work, log=sys.stderr):
+    def __init__(self, host, bset, cache, work, log=sys.stderr, cond=None, allow_battery=False):
         self.host, self.set = host, bset
         self.files = {f["id"]: f for f in bset["files"].get(SYSTEM, [])}
         self.cache, self.work, self.logf = pathlib.Path(cache), pathlib.Path(work), log
         self.power_interval = 1.0
         self.filled = None
+        self.cond = cond if cond is not None else {}
+        self.allow_battery = allow_battery
+        self.idle_watts = None
+        self.idle_reason = None
+        self.playback_watts = None
+        self.playback_reason = None
 
     def done(self):
         """What the run leaves for its later benchmarks goes: the scratch file."""
@@ -1554,26 +1657,130 @@ def _enough(samples, seconds):
     return len(samples) >= max(1, math.floor(0.5 * seconds))
 
 
+DISPLAY_WAKE_POLL = 0.5
+
+
+def _record_display_on(cond, awake):
+    """Record display_on in bench-conditions.json; once False, it sticks."""
+    if cond.get("display_on") is False:
+        return
+    cond["display_on"] = bool(awake)
+
+
+def ensure_display_awake(ctx, m, phase):
+    """Confirm the built-in panel is on (non-zero backlight, bl_power=0,
+    and Hyprland built-in monitor dpmsStatus=true when available). On 'before',
+    triggers dpms on, polls up to display_wake_s, and sleeps display_settle_s.
+    On a battery Mac with no built-in panel found, marks display_off."""
+    _, has_batt = on_ac(ctx.host)
+    settings = (m or {}).get("settings") or {}
+    if phase == "before":
+        ctx.host.run(["hyprctl", "dispatch", "dpms", "on"], timeout=10, gui=True)
+        wake_s = float(settings.get("display_wake_s", 5))
+        settle_s = float(settings.get("display_settle_s", 3))
+        start = ctx.host.now()
+        while True:
+            ds = display_state(ctx.host)
+            ok = (ds["awake"] if ds["has_builtin"] else not has_batt)
+            if ok:
+                if ds["has_builtin"]:
+                    _record_display_on(ctx.cond, True)
+                    if ds["backlight_percent"] is not None:
+                        ctx.cond["backlight_percent"] = ds["backlight_percent"]
+                if settle_s > 0:
+                    ctx.host.sleep(settle_s)
+                return
+            elapsed = ctx.host.now() - start
+            if wake_s <= 0 or elapsed >= wake_s:
+                _record_display_on(ctx.cond, False)
+                if ds["has_builtin"] and ds["backlight_percent"] is not None:
+                    ctx.cond["backlight_percent"] = ds["backlight_percent"]
+                detail = ds["detail"] if ds["has_builtin"] else "battery Mac has no built-in panel backlight"
+                raise Reason("display_off", f"before: {detail}")
+            ctx.host.sleep(min(DISPLAY_WAKE_POLL, wake_s - elapsed))
+    ds = display_state(ctx.host)
+    if not ds["has_builtin"]:
+        if has_batt:
+            _record_display_on(ctx.cond, False)
+            raise Reason("display_off", f"{phase}: battery Mac has no built-in panel backlight")
+        return
+    _record_display_on(ctx.cond, ds["awake"])
+    if ds["backlight_percent"] is not None:
+        ctx.cond["backlight_percent"] = ds["backlight_percent"]
+    if not ds["awake"]:
+        raise Reason("display_off", f"{phase}: {ds['detail']}")
+
+
+def _record_idle_crosscheck(ctx, pstr_watts, batt_samples):
+    ac, has_batt = on_ac(ctx.host)
+    if not has_batt:
+        status, bw, ratio = "no_battery", None, None
+    elif ac:
+        status, bw, ratio = "on_ac_full", None, None
+    elif batt_samples:
+        mean_b = statistics.fmean(batt_samples)
+        status = "ok"
+        bw = round(mean_b, 3)
+        ratio = round(pstr_watts / mean_b, 3)
+    else:
+        status, bw, ratio = "sensor_unavailable", None, None
+    ctx.cond["pstr_crosscheck_status"] = status
+    if bw is not None:
+        ctx.cond["pstr_crosscheck_watts"] = bw
+        ctx.cond["pstr_crosscheck_ratio"] = ratio
+        ctx.log(f"pstr crosscheck: status={status} pstr={pstr_watts:.3f}W battery={bw:.3f}W ratio={ratio:.3f}")
+    else:
+        ctx.cond.pop("pstr_crosscheck_watts", None)
+        ctx.cond.pop("pstr_crosscheck_ratio", None)
+        ctx.log(f"pstr crosscheck: status={status} pstr={pstr_watts:.3f}W")
+
+
 def power_idle(ctx, m):
-    rel = power_sensor(ctx)
-    secs = int(m["settings"].get("seconds", IDLE_SECONDS))
-    got = []
-    for _ in range(secs):
-        ctx.host.sleep(ctx.power_interval)
-        w = watts(ctx.host, rel)
-        if w is not None:
-            got.append(w)
-    if battery_charging(ctx.host):
-        raise Reason("battery_charging")
-    if not _enough(got, secs):
-        raise Reason("no_comparable_sensor", f"{len(got)} valid samples of {secs}")
+    settings = m.get("settings") or {}
+    want_display = bool(settings.get("display_awake"))
+    want_crosscheck = settings.get("crosscheck") == "battery_discharge"
+    try:
+        if want_display:
+            ensure_display_awake(ctx, m, "before")
+        rel = power_sensor(ctx)
+        secs = int(settings.get("seconds", IDLE_SECONDS))
+        ac, has_batt = on_ac(ctx.host) if want_crosscheck else (True, False)
+        got, batt = [], []
+        for _ in range(secs):
+            ctx.host.sleep(ctx.power_interval)
+            w = watts(ctx.host, rel)
+            if w is not None:
+                got.append(w)
+            if want_crosscheck and has_batt and not ac:
+                bw = battery_discharge_watts(ctx.host)
+                if bw is not None:
+                    batt.append(bw)
+        if battery_charging(ctx.host):
+            raise Reason("battery_charging")
+        if not _enough(got, secs):
+            raise Reason("no_comparable_sensor", f"{len(got)} valid samples of {secs}")
+        if want_display:
+            ensure_display_awake(ctx, m, "after")
+    except Reason as r:
+        ctx.idle_watts = None
+        ctx.idle_reason = r.code
+        raise
+    mean_w = statistics.fmean(got)
+    if want_crosscheck:
+        _record_idle_crosscheck(ctx, mean_w, batt)
+    ctx.idle_watts = mean_w
+    ctx.idle_reason = None
     ctx.log(f"power idle: {len(got)} samples")
-    return Value(round(statistics.fmean(got), 3), round(statistics.pstdev(got), 3))
+    return Value(round(mean_w, 3), round(statistics.pstdev(got), 3))
 
 
-def energy(ctx, rel, work):
-    """Joules the work takes: the mean of PSTR, sampled every
-    power_interval while it runs, times how long it ran."""
+def energy_detail(ctx, m, rel, work):
+    """(joules, mean_watts, seconds) while work runs, checking that any
+    built-in panel stays awake before and after sampling when display_awake
+    is set on the metric."""
+    want_display = bool((m or {}).get("settings", {}).get("display_awake"))
+    if want_display:
+        ensure_display_awake(ctx, m, "before")
     got, stop = [], threading.Event()
 
     def sample():
@@ -1594,13 +1801,65 @@ def energy(ctx, rel, work):
         raise Reason("battery_charging")
     if not _enough(got, secs / ctx.power_interval):
         raise Reason("no_comparable_sensor", f"{len(got)} valid samples in {secs:.0f} s")
-    ctx.log(f"power: {len(got)} samples in {secs:.1f} s")
-    return Value(round(statistics.fmean(got) * secs, 3), None)
+    if want_display:
+        ensure_display_awake(ctx, m, "after")
+    mean_w = statistics.fmean(got)
+    ctx.log(f"power: {len(got)} samples in {secs:.1f} s ({mean_w:.3f} W)")
+    return mean_w * secs, mean_w, secs
+
+
+def energy(ctx, rel, work, m=None):
+    """Joules the work takes: the mean of PSTR, sampled every
+    power_interval while it runs, times how long it ran."""
+    joules, _, _ = energy_detail(ctx, m, rel, work)
+    return Value(round(joules, 3), None)
 
 
 def power_playback(ctx, m):
-    rel = power_sensor(ctx)
-    return energy(ctx, rel, decoder(ctx, m, "clip-h264-1080p", realtime=True))
+    try:
+        rel = power_sensor(ctx)
+        joules, mean_w, _ = energy_detail(ctx, m, rel, decoder(ctx, m, "clip-h264-1080p", realtime=True))
+    except Reason as r:
+        ctx.playback_watts = None
+        ctx.playback_reason = r.code
+        raise
+    ctx.playback_watts = mean_w
+    ctx.playback_reason = None
+    return Value(round(joules, 3), None)
+
+
+def _metric_by_id(bset, mid):
+    for m in bset.get("metrics", []):
+        if m.get("id") == mid:
+            return m
+    return None
+
+
+def power_playback_delta(ctx, m):
+    """Incremental whole-Mac power (W) of 1080p H.264 playback above idle:
+    playback_mean_watts - idle_mean_watts. A zero or negative difference
+    returns no_comparable_sensor rather than uploading a bogus 0 W score."""
+    if ctx.idle_watts is None and ctx.idle_reason is None:
+        idle_m = _metric_by_id(ctx.set, "power-idle") or {"id": "power-idle", "settings": {}}
+        try:
+            power_idle(ctx, idle_m)
+        except Reason:
+            pass
+    if ctx.playback_watts is None and ctx.playback_reason is None:
+        pb_m = _metric_by_id(ctx.set, "power-playback-1080p") or m
+        try:
+            power_playback(ctx, pb_m)
+        except Reason:
+            pass
+    if ctx.playback_reason is not None:
+        raise Reason(ctx.playback_reason)
+    if ctx.idle_reason is not None:
+        raise Reason(ctx.idle_reason)
+    raw = ctx.playback_watts - ctx.idle_watts
+    ctx.log(f"power playback delta: playback={ctx.playback_watts:.3f} W idle={ctx.idle_watts:.3f} W delta={raw:.3f} W")
+    if round(raw, 3) <= 0:
+        raise Reason("no_comparable_sensor", f"non-positive playback delta ({raw:.3f} W)")
+    return Value(round(raw, 3), None)
 
 
 def power_all_core(ctx, m):
@@ -1610,7 +1869,7 @@ def power_all_core(ctx, m):
 
     def work():
         coremark_valid(run_coremark(ctx, n, per).out)
-    return energy(ctx, rel, work)
+    return energy(ctx, rel, work, m=m)
 
 
 # ---------------------------------------------------------------- Omarchy only
@@ -1644,6 +1903,7 @@ METRICS = {
     "mlx-matmul-fp16": mlx,
     "power-idle": power_idle,
     "power-playback-1080p": power_playback,
+    "power-playback-1080p-delta": power_playback_delta,
     "power-all-core": power_all_core,
     "boot-time": boot_time,
 }
@@ -1771,6 +2031,8 @@ def main(argv=None, host=None, stderr=sys.stderr, impl=None):
     ap.add_argument("--out")
     ap.add_argument("--gui-user")
     ap.add_argument("--gui-env-file")
+    ap.add_argument("--allow-battery", action="store_true",
+                    help="allow running on battery (non-charging) so power-idle can cross-check PSTR against battery discharge")
     a = ap.parse_args(argv)
     if a.metrics:
         print("\n".join(sorted(METRICS)))
@@ -1796,9 +2058,9 @@ def main(argv=None, host=None, stderr=sys.stderr, impl=None):
     old = signal.signal(signal.SIGTERM, _cancel) if threading.current_thread() is threading.main_thread() else None
     try:
         lock = host.lock() if host.root == "/" else None
-        _, saved = conditions(host, c=cond)
+        _, saved = conditions(host, c=cond, allow_battery=a.allow_battery)
         print(f"conditions: {json.dumps(cond)}", file=stderr, flush=True)
-        ctx = Ctx(host, bset, a.cache, a.work, log=stderr)
+        ctx = Ctx(host, bset, a.cache, a.work, log=stderr, cond=cond, allow_battery=a.allow_battery)
         run_list(metrics, ctx, cool=cool_down, impl=impl, out=results)
         code = exit_code(results)
     except Refused as e:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"os/user"
@@ -34,6 +35,16 @@ type Host interface {
 	// with no built-in display.
 	Brightness(context.Context) (v float64, ok bool, err error)
 	SetBrightness(context.Context, float64) error
+	// KeepDisplayAwake holds a display-awake assertion (caffeinate -u -d -i on
+	// macOS) until release is called, preventing panel sleep during power runs.
+	KeepDisplayAwake(context.Context) (release func() error, err error)
+	// DisplayState reads whether the built-in display is awake and its current
+	// backlight level (0 to 1).
+	DisplayState(context.Context) (DisplayInfo, error)
+	// BatteryDischargeWatts reads whole-Mac battery discharge power in watts
+	// from an independent unprivileged source (AppleSmartBattery via ioreg).
+	// ok is false when on AC / not discharging / no battery.
+	BatteryDischargeWatts(context.Context) (watts float64, ok bool, err error)
 	// Temperature is the hottest sensor in °C; ok is false with none.
 	Temperature(context.Context) (c float64, ok bool)
 	// Disk is the size of the volume holding path and what is free on it.
@@ -50,9 +61,22 @@ type Power struct {
 	OnAC, Battery, Charging bool
 }
 
+// DisplayInfo is the built-in display's awake state and backlight level.
+type DisplayInfo struct {
+	HasBuiltin    bool
+	Awake         bool
+	HasBrightness bool
+	Brightness    float64
+}
+
 // MacHost reads and changes macOS itself; GUIUser is whose session the
-// backlight is changed in.
-type MacHost struct{ GUIUser string }
+// backlight is changed in. Optional *Path fields are test seams for subprocesses.
+type MacHost struct {
+	GUIUser        string
+	caffeinatePath string
+	osascriptPath  string
+	ioregPath      string
+}
 
 func (MacHost) Now() time.Time                             { return time.Now() }
 func (MacHost) Sleep(ctx context.Context, d time.Duration) { sleep(ctx, d) }
@@ -230,6 +254,183 @@ func (h MacHost) SetBrightness(ctx context.Context, v float64) error {
 		err = errors.New("DisplayServices did not set the backlight")
 	}
 	return err
+}
+
+// KeepDisplayAwake starts caffeinate (-u wakes the display, -d prevents
+// display sleep, -i prevents idle sleep, -w <pid> ties lifetime to the runner)
+// until release is called. release returns an error if caffeinate exited early.
+func (h MacHost) KeepDisplayAwake(ctx context.Context) (func() error, error) {
+	bin := or(h.caffeinatePath, "/usr/bin/caffeinate")
+	cmd := exec.CommandContext(ctx, bin, "-u", "-d", "-i", "-w", strconv.Itoa(os.Getpid()))
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	return func() error {
+		select {
+		case err := <-done:
+			return fmt.Errorf("caffeinate exited before release: %v", err)
+		default:
+		}
+		if cmd.Process != nil {
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				_ = cmd.Process.Kill()
+				<-done
+			}
+		}
+		return nil
+	}, nil
+}
+
+// displayStateJXA scans all online displays (CGGetOnlineDisplayList plus
+// CGMainDisplayID) to locate the built-in panel even when an external monitor
+// is primary, then reads CGDisplayIsAsleep and DisplayServicesGetBrightness.
+const displayStateJXA = `ObjC.import('CoreGraphics');
+ObjC.import('Foundation');
+$.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/DisplayServices.framework').load;
+ObjC.bindFunction('DisplayServicesGetBrightness', ['int', ['unsigned int', 'float *']]);
+ObjC.bindFunction('CGGetOnlineDisplayList', ['int', ['unsigned int', 'void *', 'unsigned int *']]);
+function decodeU32LE(b64, count) {
+  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const bytes = [];
+  let buf = 0, bits = 0;
+  for (let i = 0; i < b64.length; i++) {
+    const v = abc.indexOf(b64[i]);
+    if (v < 0) continue;
+    buf = (buf << 6) | v;
+    bits += 6;
+    if (bits >= 8) { bits -= 8; bytes.push((buf >> bits) & 0xff); }
+  }
+  const out = [];
+  for (let i = 0; i < count && (i + 1) * 4 <= bytes.length; i++) {
+    const o = i * 4;
+    out.push((bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16) | (bytes[o + 3] << 24)) >>> 0);
+  }
+  return out;
+}
+function run() {
+  const max = 16;
+  const data = $.NSMutableData.dataWithLength(max * 4);
+  const cnt = Ref();
+  let ids = [];
+  if ($.CGGetOnlineDisplayList(max, data.mutableBytes, cnt) === 0 && cnt[0] > 0) {
+    const n = Math.min(cnt[0], max);
+    ids = decodeU32LE(ObjC.unwrap(data.base64EncodedStringWithOptions(0)), n);
+  }
+  const main = $.CGMainDisplayID();
+  if (ids.indexOf(main) < 0) ids.push(main);
+  let builtin = 0;
+  for (let i = 0; i < ids.length; i++) {
+    if ($.CGDisplayIsBuiltin(ids[i])) { builtin = ids[i]; break; }
+  }
+  if (!builtin) return 'none';
+  const asleep = $.CGDisplayIsAsleep(builtin) ? 1 : 0;
+  const p = Ref();
+  const ok = $.DisplayServicesGetBrightness(builtin, p) === 0;
+  return (asleep ? 'asleep' : 'awake') + ' ' + (ok ? String(p[0]) : 'unknown');
+}`
+
+func (h MacHost) DisplayState(ctx context.Context) (DisplayInfo, error) {
+	bin := or(h.osascriptPath, "/usr/bin/osascript")
+	cmd := []string{bin, "-l", "JavaScript", "-e", displayStateJXA}
+	if h.osascriptPath == "" {
+		cmd = asUser(or(h.GUIUser, h.ConsoleUser(ctx)), cmd)
+	}
+	out, err := output(ctx, cmd[0], cmd[1:]...)
+	if err != nil {
+		return DisplayInfo{}, err
+	}
+	return parseDisplayState(out)
+}
+
+func parseDisplayState(out string) (DisplayInfo, error) {
+	s := strings.TrimSpace(out)
+	if s == "none" {
+		return DisplayInfo{HasBuiltin: false}, nil
+	}
+	fields := strings.Fields(s)
+	if len(fields) != 2 || (fields[0] != "awake" && fields[0] != "asleep") {
+		return DisplayInfo{}, fmt.Errorf("unexpected display state %q", s)
+	}
+	info := DisplayInfo{HasBuiltin: true, Awake: fields[0] == "awake"}
+	if fields[1] != "unknown" {
+		v, err := strconv.ParseFloat(fields[1], 64)
+		if err != nil {
+			return DisplayInfo{}, fmt.Errorf("invalid display brightness %q", fields[1])
+		}
+		info.HasBrightness = true
+		info.Brightness = v
+	}
+	return info, nil
+}
+
+var (
+	reIORegExternal = regexp.MustCompile(`"ExternalConnected"\s*=\s*(Yes|No)`)
+	reIORegCharging = regexp.MustCompile(`"IsCharging"\s*=\s*(Yes|No)`)
+	reIORegVoltage  = regexp.MustCompile(`"Voltage"\s*=\s*(\d+)`)
+	reIORegInstAmp  = regexp.MustCompile(`"InstantAmperage"\s*=\s*(-?\d+)`)
+	reIORegAmp      = regexp.MustCompile(`"Amperage"\s*=\s*(-?\d+)`)
+)
+
+// BatteryDischargeWatts reads whole-Mac battery discharge power from
+// AppleSmartBattery via ioreg (unprivileged). Returns ok=false on AC or when
+// not discharging.
+func (h MacHost) BatteryDischargeWatts(ctx context.Context) (float64, bool, error) {
+	bin := or(h.ioregPath, "/usr/sbin/ioreg")
+	out, err := output(ctx, bin, "-rn", "AppleSmartBattery")
+	if err != nil {
+		return 0, false, err
+	}
+	return parseSmartBatteryDischarge(out)
+}
+
+// parseSignedInt64 parses either a signed integer ("-500") or the unsigned
+// 64-bit two's-complement form ioreg emits for negative values
+// (e.g. "18446744073709551116" for -500 mA).
+func parseSignedInt64(s string) (int64, error) {
+	if strings.HasPrefix(s, "-") {
+		return strconv.ParseInt(s, 10, 64)
+	}
+	u, err := strconv.ParseUint(s, 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	return int64(u), nil
+}
+
+func parseSmartBatteryDischarge(out string) (float64, bool, error) {
+	if !strings.Contains(out, "AppleSmartBattery") {
+		return 0, false, nil
+	}
+	if m := reIORegExternal.FindStringSubmatch(out); m != nil && m[1] == "Yes" {
+		return 0, false, nil
+	}
+	if m := reIORegCharging.FindStringSubmatch(out); m != nil && m[1] == "Yes" {
+		return 0, false, nil
+	}
+	vm := reIORegVoltage.FindStringSubmatch(out)
+	am := reIORegInstAmp.FindStringSubmatch(out)
+	if am == nil {
+		am = reIORegAmp.FindStringSubmatch(out)
+	}
+	if vm == nil || am == nil {
+		return 0, false, nil
+	}
+	mv, err1 := strconv.ParseInt(vm[1], 10, 64)
+	ma, err2 := parseSignedInt64(am[1])
+	if err1 != nil || err2 != nil || mv <= 0 || ma >= 0 || ma == math.MinInt64 {
+		return 0, false, nil
+	}
+	// Voltage is in mV, InstantAmperage is negative mA when discharging.
+	w := float64(mv) * float64(-ma) / 1e6
+	if w <= 0 || w >= 1000 {
+		return 0, false, nil
+	}
+	return w, true, nil
 }
 
 // Temperature: macOS gives its sensors to no command without powermetrics,

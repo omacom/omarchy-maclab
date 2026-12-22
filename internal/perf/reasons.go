@@ -20,13 +20,14 @@ const (
 	SoftwareRenderer   = "software_renderer"
 	PlaceholderFile    = "placeholder_file"
 	BatteryCharging    = "battery_charging"
+	DisplayOff         = "display_off"
 )
 
 // Reasons is every reason code.
 var Reasons = []string{
 	NoBuild, NoDriver, FellBack, NoComparableSensor, NotRun, Skipped,
 	Error, DiskTooFull, NotOnAC, NotIdle, SoftwareRenderer, PlaceholderFile,
-	BatteryCharging,
+	BatteryCharging, DisplayOff,
 }
 
 // KnownReason is whether r is one of the fixed reason codes.
@@ -34,7 +35,7 @@ func KnownReason(r string) bool { return slices.Contains(Reasons, r) }
 
 // passing are the reasons a benchmark did not run that may not hold at the
 // Mac's next slot: what the Stack or the hardware lacks does not pass.
-var passing = []string{NotRun, Skipped, DiskTooFull, NotOnAC, NotIdle}
+var passing = []string{NotRun, Skipped, DiskTooFull, NotOnAC, NotIdle, DisplayOff}
 
 // RunAgain is whether a benchmark with reason r failed or was skipped for a
 // passing reason, and so is run once more, alone, at the Mac's next slot.

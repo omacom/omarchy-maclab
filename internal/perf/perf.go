@@ -54,8 +54,9 @@ type Entry struct {
 // ConditionFields are the only fields of bench-conditions.json. Each is a
 // boolean, a number or a short lowercase word.
 var ConditionFields = []string{
-	"on_ac", "cpu_busy_percent", "backlight_percent", "power_profile",
-	"low_power_mode", "refresh_hz", "free_percent",
+	"on_ac", "cpu_busy_percent", "backlight_percent", "display_on",
+	"power_profile", "low_power_mode", "refresh_hz", "free_percent",
+	"pstr_crosscheck_status", "pstr_crosscheck_watts", "pstr_crosscheck_ratio",
 }
 
 // Upload is what a Mac sends for a run, once or in parts: its results, the
