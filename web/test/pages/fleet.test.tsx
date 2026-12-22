@@ -508,9 +508,35 @@ describe("the charts", () => {
     expect(renderToString(<LatencyChart latency={latency as BootLatency} />)).not.toMatch(/\sstyle="/);
   });
 
+  function measureAxis(width: () => number) {
+    const bounds = vi.spyOn(SVGSVGElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => new DOMRect(0, 0, width(), 36));
+    Object.defineProperty(SVGElement.prototype, "getComputedTextLength", { configurable: true, value: () => 3 });
+    return () => {
+      bounds.mockRestore();
+      Reflect.deleteProperty(SVGElement.prototype, "getComputedTextLength");
+    };
+  }
+
+  test("returning from Table fits the new track before any resize notification", async ({ onTestFinished }) => {
+    let width = 120;
+    onTestFinished(measureAxis(() => width));
+    const timeline = {
+      from: "2026-12-21T13:42:00+10:00", to: "2026-12-22T13:42:00+10:00",
+      macs: [{ name: "m1-mini", intervals: [] }],
+    };
+    const root = await render(<TimelineChart timeline={timeline} />);
+    expect(byText(root, "text", "12:00")).toBeDefined();
+    await click(enabled(root, "Table"));
+    width = 36;
+    await click(enabled(root, "Chart"));
+    expect([...root.querySelectorAll("svg text")].map(text)).toEqual(["18:00", "00:00", "Dec 22", "06:00", "now"]);
+  });
+
   test.each([
     ["13:42", ["18:00", "00:00", "Dec 22", "06:00", "now"], [258, 618, 978]],
-    ["00:00", ["00:00", "Dec 21", "06:00", "12:00", "18:00", "now"], [0, 360, 720, 1080]],
+    ["00:00", ["00:00", "Dec 21", "12:00", "18:00", "now"], [0, 720, 1080]],
+    ["05:57", ["06:00", "12:00", "18:00", "00:00", "Dec 22", "now"], [3, 363, 723, 1083]],
     ["06:03", ["12:00", "18:00", "00:00", "Dec 22", "now"], [357, 717, 1077]],
   ] as const)("the last 24 hours ending at %s in Brisbane", async (clock, labels, minutes) => {
     const from = `2026-12-21T${clock}:00+10:00`;
@@ -519,30 +545,47 @@ describe("the charts", () => {
     expect(text(root)).toContain(`Last 24 hours, Dec 21, ${clock} to Dec 22, ${clock}`);
     expect([...root.querySelectorAll("svg text")].map(text)).toEqual(labels);
     expect([...root.querySelectorAll("li line")].map(line => Number(line.getAttribute("x1")))).toEqual(minutes);
+    const groups = root.querySelectorAll("svg g");
+    expect(groups).toHaveLength(minutes.length);
+    groups.forEach((group, i) => {
+      expect(group.getAttribute("text-anchor")).toBe(minutes[i] <= 3 ? "start" : "middle");
+      for (const label of group.querySelectorAll("text")) {
+        expect(parseFloat(label.getAttribute("x")!)).toBeCloseTo(minutes[i] / 14.4, 8);
+      }
+    });
+  });
+
+  test("a midnight start fits all four ticks once the date clears the next clock", () => {
+    const from = Date.parse("2026-12-21T00:00:00+10:00");
+    const ticks = timelineTicks(from, from + 86_400_000, 40);
+    expect(ticks.map(tick => tick.clock)).toEqual(["00:00", "06:00", "12:00", "18:00"]);
+    expect(ticks.map(tick => (tick.t - from) / 60_000)).toEqual([0, 360, 720, 1080]);
   });
 
   test("a wide track keeps noon at its real position before 13:42", () => {
     const from = Date.parse("2026-12-21T13:42:00+10:00");
     const ticks = timelineTicks(from, from + 86_400_000, 120);
     expect(ticks.map(tick => tick.clock)).toEqual(["18:00", "00:00", "06:00", "12:00"]);
-    expect(ticks.map(tick => tick.centre)).toEqual([21.5, 51.5, 81.5, 111.5]);
+    expect(ticks.map(tick => tick.x)).toEqual([21.5, 51.5, 81.5, 111.5]);
   });
 
   test("clock labels fit at every minute, including midnight at the left edge", () => {
     const start = Date.parse("2026-12-21T00:00:00+10:00");
-    for (const width of [30, 36, 64, 120]) {
+    for (const width of [24, 30, 36, 38, 64, 120]) {
       for (let minute = 0; minute < 1440; minute++) {
         const from = start + minute * 60_000;
         const ticks = timelineTicks(from, from + 86_400_000, width);
         if (minute === 0) expect(ticks[0].date).toBe("Dec 21");
-        let right = 0;
+        let right = -1;
         for (const tick of ticks) {
-          const { centre } = tick;
-          expect(centre).toBeGreaterThanOrEqual(tick.date.length / 2);
-          expect(centre - tick.clock.length / 2).toBeGreaterThanOrEqual(right);
-          right = centre + tick.clock.length / 2;
+          const size = Math.max(tick.clock.length, tick.date.length);
+          expect(tick.x).toBeCloseTo((tick.t - from) * width / 86_400_000, 8);
+          expect(tick.anchor).toBe(tick.x < size / 2 ? "start" : "middle");
+          const left = tick.anchor === "start" ? tick.x : tick.x - size / 2;
+          expect(left).toBeGreaterThanOrEqual(right + 1);
+          right = left + size;
         }
-        expect(right).toBeLessThan(width - "now".length);
+        expect(right + 1).toBeLessThanOrEqual(width - "now".length);
       }
     }
   });

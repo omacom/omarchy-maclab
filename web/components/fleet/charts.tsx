@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts";
 import { ViewToggle } from "@/components/performance/view-toggle";
 import { BrowserChart } from "@/components/browser-chart";
@@ -299,14 +299,21 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
   const rows = timeline.macs.map((m) => ({ name: m.name, spans: spans(timeline, m.intervals) }));
   const now = useRef<SVGTextElement>(null);
   const [width, setWidth] = useState(36);
-  useEffect(() => {
+  const measuredWidth = useRef(width);
+  useLayoutEffect(() => {
     const label = now.current;
     const axis = label?.ownerSVGElement;
-    if (!label || !axis) return;
-    const observer = new ResizeObserver(() => {
+    if (!label?.getComputedTextLength || !axis) return;
+    const measure = () => {
       const ch = label.getComputedTextLength() / 3;
-      if (ch > 0) setWidth(axis.getBoundingClientRect().width / ch);
-    });
+      if (ch <= 0) return;
+      const next = axis.getBoundingClientRect().width / ch;
+      if (next === measuredWidth.current) return;
+      measuredWidth.current = next;
+      setWidth(next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(axis);
     observer.observe(label);
     return () => observer.disconnect();
@@ -408,10 +415,10 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
           <div className={layout} aria-hidden="true">
             <span className="hidden @min-[30rem]:block" />
             <svg className="h-9 w-full min-w-0 fill-current font-mono text-axis text-muted-foreground">
-              {ticks.map(({ t, clock, date, centre }) => (
-                <g key={t} textAnchor="middle">
-                  <text x={`${100 * centre / width}%`} y="13">{clock}</text>
-                  {date && <text x={`${100 * centre / width}%`} y="28">{date}</text>}
+              {ticks.map(({ t, clock, date, x, anchor }) => (
+                <g key={t} textAnchor={anchor}>
+                  <text x={`${100 * x / width}%`} y="13">{clock}</text>
+                  {date && <text x={`${100 * x / width}%`} y="28">{date}</text>}
                 </g>
               ))}
               <text ref={now} x="100%" y="13" textAnchor="end">now</text>

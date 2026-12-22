@@ -117,21 +117,26 @@ export type Span = { start: number; end: number; state: TimelineState | "unknown
 // Measure in monospace characters. Leave a character between clocks and
 // reserve the last three for "now". The date sits on its own line.
 export function timelineTicks(from: number, to: number, width: number) {
-  const ticks: { t: number; clock: string; date: string; centre: number }[] = [];
+  const ticks: { t: number; clock: string; date: string; x: number; anchor: "start" | "middle"; right: number }[] = [];
   const step = day / 4;
   const start = midnight(from);
   const first = start + Math.ceil((from - start) / step) * step;
   for (let t = first; t < to; t += step) {
-    const at = (t - from) / (to - from);
+    const x = (t - from) / (to - from) * width;
+    const clock = clockOf(t);
     const date = t === midnight(t) ? dayOf(t) : "";
-    const centre = Math.max(at * width, 2.5, date.length / 2);
-    if (centre + 2.5 + 1 > width - 3) break;
+    const size = Math.max(clock.length, date.length);
+    const anchor = x < size / 2 ? "start" : "middle";
+    const left = anchor === "start" ? x : x - size / 2;
+    const right = left + size;
+    if (right + 1 > width - 3) continue;
+    // Give midnight and its date priority over a crowded earlier clock.
     const previous = ticks.at(-1);
-    if (previous && centre - previous.centre < 6) {
+    if (previous && previous.right + 1 > left) {
       if (!date) continue;
       ticks.pop();
     }
-    ticks.push({ t, clock: clockOf(t), date, centre });
+    ticks.push({ t, clock, date, x, anchor, right });
   }
   return ticks;
 }
