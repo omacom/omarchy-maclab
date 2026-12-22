@@ -94,7 +94,7 @@ func TestAResultWithAFieldOutsideTheAllowlistIsRefused(t *testing.T) {
 }
 
 func TestEveryReasonCodeIsKnownAndNothingElse(t *testing.T) {
-	if len(Reasons) != 14 {
+	if len(Reasons) != 15 {
 		t.Fatalf("%d reason codes", len(Reasons))
 	}
 	for _, r := range Reasons {
@@ -145,6 +145,12 @@ func TestAnUploadCarriesOnlyAllowedConditionsAndBootedVersions(t *testing.T) {
 		m["value"], m["spread"], m["unit"], m["higher_is_better"], m["api"], m["reason"] = nil, nil, "W", false, "smc-power", DisplayOff
 	}), set5, SideMacOS); err != nil {
 		t.Fatalf("display_off reason rejected: %v", err)
+	}
+	if _, err := CheckEntry(entry(func(m map[string]any) {
+		m["set"], m["metric"], m["category"], m["version"] = "bench-5", "power-playback-1080p-delta", "Power", "1"
+		m["value"], m["spread"], m["unit"], m["higher_is_better"], m["api"], m["reason"] = nil, nil, "W", false, "macsmc-hwmon", NotAboveIdle
+	}), set5, SideOmarchy); err != nil {
+		t.Fatalf("not_above_idle reason rejected: %v", err)
 	}
 	for name, edit := range map[string]func(u *Upload){
 		"a condition outside the list": func(u *Upload) { u.Conditions = json.RawMessage(`{"on_ac":true,"wifi":"HomeNet"}`) },

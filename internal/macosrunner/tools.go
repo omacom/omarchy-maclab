@@ -920,25 +920,58 @@ func (s *session) measurePowerIdle(ctx context.Context) outcome {
 	wantCrossCheck := s.settingString(id, "crosscheck") == "battery_discharge"
 	var reading smcReading
 	var battSamples []float64
-	sampleBattery := func() {
+	sample := func() Reason {
+		type battResult struct {
+			samples []float64
+			errs    []error
+		}
+		var (
+			stopBatt context.CancelFunc
+			battDone chan battResult
+		)
 		if wantCrossCheck && p.Battery && !p.OnAC {
-			if w, ok, berr := s.host().BatteryDischargeWatts(ctx); berr == nil && ok && w > 0 {
-				battSamples = append(battSamples, w)
-			} else if berr != nil {
+			var bctx context.Context
+			bctx, stopBatt = context.WithCancel(ctx)
+			battDone = make(chan battResult, 1)
+			interval := s.r.batterySampleInterval()
+			go func() {
+				var res battResult
+				take := func() {
+					if w, ok, berr := s.host().BatteryDischargeWatts(bctx); berr == nil && ok && w > 0 {
+						res.samples = append(res.samples, w)
+					} else if berr != nil && bctx.Err() == nil {
+						res.errs = append(res.errs, berr)
+					}
+				}
+				take()
+				tk := time.NewTicker(interval)
+				defer tk.Stop()
+				for {
+					select {
+					case <-bctx.Done():
+						battDone <- res
+						return
+					case <-tk.C:
+						take()
+					}
+				}
+			}()
+		}
+		j, w := s.smc(ctx, exe, secs)
+		if stopBatt != nil {
+			stopBatt()
+			res := <-battDone
+			for _, berr := range res.errs {
 				fmt.Fprintf(s.log, "battery discharge crosscheck: %v\n", berr)
 			}
+			battSamples = res.samples
 		}
-	}
-	sample := func() Reason {
-		sampleBattery()
-		j, w := s.smc(ctx, exe, secs)
 		if w == "" && float64(j.Valid) < powerValidShare*float64(secs) {
 			w = NoComparableSensor
 		}
 		if w != "" {
 			return w
 		}
-		sampleBattery()
 		if wantDisplay || wantCrossCheck {
 			if _, rw := s.powerReady(ctx); rw != "" {
 				return rw
@@ -1108,7 +1141,7 @@ func powerPlayback(s *session, ctx context.Context) map[string]outcome {
 			fmt.Fprintf(s.log, "power playback delta: playback=%.3fW idle=%.3fW delta=%.3fW\n",
 				mean, s.idleWatts, rawDelta)
 			if round(rawDelta, 3) <= 0 {
-				out[deltaID] = because(NoComparableSensor)
+				out[deltaID] = because(NotAboveIdle)
 			} else {
 				out[deltaID] = outcome{value: rawDelta, seconds: secs}
 			}

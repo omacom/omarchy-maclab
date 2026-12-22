@@ -24,11 +24,12 @@ const (
 	PlaceholderFile    Reason = "placeholder_file"
 	BatteryCharging    Reason = "battery_charging"
 	DisplayOff         Reason = "display_off"
+	NotAboveIdle       Reason = "not_above_idle"
 )
 
 // Reasons are every reason code.
 var Reasons = []Reason{NoBuild, NoDriver, FellBack, NoComparableSensor, NotRun, Skipped, Error,
-	DiskTooFull, NotOnAC, NotIdle, SoftwareRenderer, PlaceholderFile, BatteryCharging, DisplayOff}
+	DiskTooFull, NotOnAC, NotIdle, SoftwareRenderer, PlaceholderFile, BatteryCharging, DisplayOff, NotAboveIdle}
 
 // Known is whether r is one of the fixed codes, or none.
 func (r Reason) Known() bool { return r == "" || slices.Contains(Reasons, r) }

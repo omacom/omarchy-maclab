@@ -41,7 +41,7 @@ func TestTheRunnerRunsEveryMetricOfEverySetByItsId(t *testing.T) {
 func TestTheRunnersReasonCodes(t *testing.T) {
 	want := []string{"no_build", "no_driver", "fell_back", "no_comparable_sensor", "not_run", "skipped", "error",
 		"disk_too_full", "not_on_ac", "not_idle", "software_renderer", "placeholder_file", "battery_charging",
-		"display_off"}
+		"display_off", "not_above_idle"}
 	if got := runner(t, "--reasons"); !slices.Equal(got, want) {
 		t.Errorf("reason codes %v, want %v", got, want)
 	}

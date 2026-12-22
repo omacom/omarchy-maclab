@@ -29,12 +29,18 @@ type Host interface {
 	Power(context.Context) (Power, error)
 	// CPUBusy is the share of CPU time in use over d, in percent.
 	CPUBusy(ctx context.Context, d time.Duration) (float64, error)
-	LowPowerMode(context.Context) (bool, error)
-	SetLowPowerMode(ctx context.Context, on bool) error
-	// Brightness is the built-in display's backlight, 0 to 1; ok is false
-	// with no built-in display.
+	LowPowerMode(ctx context.Context, onAC bool) (bool, error)
+	SetLowPowerMode(ctx context.Context, onAC bool, on bool) error
+	// Brightness is the built-in display's backlight, 0 to 1, checked on
+	// CGMainDisplayID alone (bench-1 to bench-4); ok is false with no built-in
+	// main display.
 	Brightness(context.Context) (v float64, ok bool, err error)
 	SetBrightness(context.Context, float64) error
+	// BuiltinBrightness reads and sets the built-in display's backlight by
+	// scanning online displays (used from bench-5 so an external main display
+	// still sets the built-in panel to half brightness).
+	BuiltinBrightness(context.Context) (v float64, ok bool, err error)
+	SetBuiltinBrightness(context.Context, float64) error
 	// KeepDisplayAwake holds a display-awake assertion (caffeinate -u -d -i on
 	// macOS) until release is called, preventing panel sleep during power runs.
 	KeepDisplayAwake(context.Context) (release func() error, err error)
@@ -76,6 +82,7 @@ type MacHost struct {
 	caffeinatePath string
 	osascriptPath  string
 	ioregPath      string
+	pmsetPath      string
 }
 
 func (MacHost) Now() time.Time                             { return time.Now() }
@@ -180,35 +187,47 @@ func parseTopBusy(s string) (float64, error) {
 	return 100 - idle, nil
 }
 
-func (MacHost) LowPowerMode(ctx context.Context) (bool, error) {
-	out, err := output(ctx, "/usr/bin/pmset", "-g", "custom")
+func (h MacHost) LowPowerMode(ctx context.Context, onAC bool) (bool, error) {
+	bin := or(h.pmsetPath, "/usr/bin/pmset")
+	out, err := output(ctx, bin, "-g", "custom")
 	if err != nil {
 		return false, err
 	}
-	return parseLowPowerMode(out), nil
+	return parseLowPowerMode(out, onAC), nil
 }
 
 var reLowPower = regexp.MustCompile(`(?m)^\s*lowpowermode\s+(\d+)`)
 
-// parseLowPowerMode reads pmset -g custom's AC Power section, the one a run
-// draws from; a Mac with no sections has only that one.
-func parseLowPowerMode(s string) bool {
-	if i := strings.Index(s, "AC Power:"); i >= 0 {
-		s = s[i:]
-		if j := strings.Index(s[1:], "Battery Power:"); j >= 0 {
-			s = s[:j+1]
+// parseLowPowerMode reads pmset -g custom's AC Power or Battery Power section
+// for the power source in use; a Mac with no sections has only AC settings.
+func parseLowPowerMode(s string, onAC bool) bool {
+	want, other := "AC Power:", "Battery Power:"
+	if !onAC {
+		want, other = "Battery Power:", "AC Power:"
+	}
+	if i := strings.Index(s, want); i >= 0 {
+		s = s[i+len(want):]
+		if j := strings.Index(s, other); j >= 0 {
+			s = s[:j]
 		}
+	} else if !onAC {
+		return false
 	}
 	m := reLowPower.FindStringSubmatch(s)
 	return m != nil && m[1] != "0"
 }
 
-func (MacHost) SetLowPowerMode(ctx context.Context, on bool) error {
+func (h MacHost) SetLowPowerMode(ctx context.Context, onAC bool, on bool) error {
+	flag := "-c"
+	if !onAC {
+		flag = "-b"
+	}
 	v := "0"
 	if on {
 		v = "1"
 	}
-	_, err := output(ctx, "/usr/bin/pmset", "-c", "lowpowermode", v)
+	bin := or(h.pmsetPath, "/usr/bin/pmset")
+	_, err := output(ctx, bin, flag, "lowpowermode", v)
 	return err
 }
 
@@ -226,15 +245,65 @@ function run(argv) {
   const p = Ref(); return $.DisplayServicesGetBrightness(d, p) === 0 ? String(p[0]) : 'failed';
 }`
 
-func (h MacHost) jxa(ctx context.Context, args ...string) (string, error) {
-	cmd := append([]string{"/usr/bin/osascript", "-l", "JavaScript", "-e", brightnessJXA}, args...)
-	cmd = asUser(or(h.GUIUser, h.ConsoleUser(ctx)), cmd)
+// builtinBrightnessJXA locates the built-in panel across all online displays
+// (like displayStateJXA) so bench-5 still reads and sets the built-in panel's
+// backlight when an external monitor is primary.
+const builtinBrightnessJXA = `ObjC.import('CoreGraphics');
+ObjC.import('Foundation');
+$.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/DisplayServices.framework').load;
+ObjC.bindFunction('DisplayServicesGetBrightness', ['int', ['unsigned int', 'float *']]);
+ObjC.bindFunction('DisplayServicesSetBrightness', ['int', ['unsigned int', 'float']]);
+ObjC.bindFunction('CGGetOnlineDisplayList', ['int', ['unsigned int', 'void *', 'unsigned int *']]);
+function decodeU32LE(b64, count) {
+  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const bytes = [];
+  let buf = 0, bits = 0;
+  for (let i = 0; i < b64.length; i++) {
+    const v = abc.indexOf(b64[i]);
+    if (v < 0) continue;
+    buf = (buf << 6) | v;
+    bits += 6;
+    if (bits >= 8) { bits -= 8; bytes.push((buf >> bits) & 0xff); }
+  }
+  const out = [];
+  for (let i = 0; i < count && (i + 1) * 4 <= bytes.length; i++) {
+    const o = i * 4;
+    out.push((bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16) | (bytes[o + 3] << 24)) >>> 0);
+  }
+  return out;
+}
+function run(argv) {
+  const max = 16;
+  const data = $.NSMutableData.dataWithLength(max * 4);
+  const cnt = Ref();
+  let ids = [];
+  if ($.CGGetOnlineDisplayList(max, data.mutableBytes, cnt) === 0 && cnt[0] > 0) {
+    const n = Math.min(cnt[0], max);
+    ids = decodeU32LE(ObjC.unwrap(data.base64EncodedStringWithOptions(0)), n);
+  }
+  const main = $.CGMainDisplayID();
+  if (ids.indexOf(main) < 0) ids.push(main);
+  let d = 0;
+  for (let i = 0; i < ids.length; i++) {
+    if ($.CGDisplayIsBuiltin(ids[i])) { d = ids[i]; break; }
+  }
+  if (!d) return 'none';
+  if (argv && argv.length) { return $.DisplayServicesSetBrightness(d, parseFloat(argv[0])) === 0 ? 'set' : 'failed'; }
+  const p = Ref(); return $.DisplayServicesGetBrightness(d, p) === 0 ? String(p[0]) : 'failed';
+}`
+
+func (h MacHost) jxaScript(ctx context.Context, script string, args ...string) (string, error) {
+	bin := or(h.osascriptPath, "/usr/bin/osascript")
+	cmd := append([]string{bin, "-l", "JavaScript", "-e", script}, args...)
+	if h.osascriptPath == "" {
+		cmd = asUser(or(h.GUIUser, h.ConsoleUser(ctx)), cmd)
+	}
 	out, err := output(ctx, cmd[0], cmd[1:]...)
 	return strings.TrimSpace(out), err
 }
 
-func (h MacHost) Brightness(ctx context.Context) (float64, bool, error) {
-	out, err := h.jxa(ctx)
+func (h MacHost) readBrightness(ctx context.Context, script string) (float64, bool, error) {
+	out, err := h.jxaScript(ctx, script)
 	switch {
 	case err != nil:
 		return 0, false, err
@@ -248,12 +317,28 @@ func (h MacHost) Brightness(ctx context.Context) (float64, bool, error) {
 	return v, true, nil
 }
 
-func (h MacHost) SetBrightness(ctx context.Context, v float64) error {
-	out, err := h.jxa(ctx, strconv.FormatFloat(v, 'f', 3, 64))
+func (h MacHost) writeBrightness(ctx context.Context, script string, v float64) error {
+	out, err := h.jxaScript(ctx, script, strconv.FormatFloat(v, 'f', 3, 64))
 	if err == nil && out != "set" {
 		err = errors.New("DisplayServices did not set the backlight")
 	}
 	return err
+}
+
+func (h MacHost) Brightness(ctx context.Context) (float64, bool, error) {
+	return h.readBrightness(ctx, brightnessJXA)
+}
+
+func (h MacHost) SetBrightness(ctx context.Context, v float64) error {
+	return h.writeBrightness(ctx, brightnessJXA, v)
+}
+
+func (h MacHost) BuiltinBrightness(ctx context.Context) (float64, bool, error) {
+	return h.readBrightness(ctx, builtinBrightnessJXA)
+}
+
+func (h MacHost) SetBuiltinBrightness(ctx context.Context, v float64) error {
+	return h.writeBrightness(ctx, builtinBrightnessJXA, v)
 }
 
 // KeepDisplayAwake starts caffeinate (-u wakes the display, -d prevents

@@ -118,7 +118,17 @@ type Runner struct {
 	// AllowBattery allows running off AC so power-idle can cross-check PSTR
 	// against real battery discharge (still refusing while charging).
 	AllowBattery bool
-	Log          func(string, ...any)
+	// BatterySampleInterval is how often power-idle samples battery discharge
+	// while smc-power runs; 0 defaults to 1 s.
+	BatterySampleInterval time.Duration
+	Log                   func(string, ...any)
+}
+
+func (r *Runner) batterySampleInterval() time.Duration {
+	if r != nil && r.BatterySampleInterval > 0 {
+		return r.BatterySampleInterval
+	}
+	return time.Second
 }
 
 func (r *Runner) say(f string, a ...any) {

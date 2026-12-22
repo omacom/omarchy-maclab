@@ -245,7 +245,16 @@ class FakeHost(bench.Host):
         self.temps = []
         self.ran = []
         self.tools = {}
+        self.inhibit_calls = 0
+        self.inhibit_released = 0
         self.vfs = types.SimpleNamespace(f_frsize=1, f_blocks=500 * 10**9, f_bavail=300 * 10**9)
+
+    def inhibit_idle(self):
+        self.inhibit_calls += 1
+
+        def release():
+            self.inhibit_released += 1
+        return release
 
     def now(self):
         return self.t
@@ -732,6 +741,7 @@ class Power(Case):
                 self.assertNotIn("display_on", cond)
                 self.assertNotIn("pstr_crosscheck_status", cond)
                 self.assertEqual([c for c in self.h.argv("hyprctl") if "-j" in c], [])
+                self.assertEqual(self.h.inhibit_calls, 0, f"{set_name} must not acquire bench-5 idle inhibitor")
 
     def test_desktop_mac_with_external_dcp_backlight_keeps_bench_5_power_rows(self):
         self.use_set("bench-5")
@@ -883,6 +893,113 @@ class Power(Case):
         self.assertEqual(e["reason"], "display_off")
         self.assertFalse(self.ctx.cond["display_on"])
 
+    def test_battery_mac_without_backlight_device_but_awake_edp_counts_as_awake(self):
+        # J514M / linux-aurora#457: battery Mac with working built-in panel on eDP-1
+        # but no sysfs backlight device registered.
+        self.use_set("bench-5")
+        self.sensor("5000000")
+        self.h.write("sys/class/power_supply/macsmc-battery/type", "Battery")
+        self.h.write("sys/class/power_supply/macsmc-battery/status", "Not charging")
+        self.h.write("sys/class/power_supply/macsmc-ac/type", "Mains")
+        self.h.write("sys/class/power_supply/macsmc-ac/online", "1")
+        self.h.tools["hyprctl"] = lambda c: '[{"name":"eDP-1","dpmsStatus":true}]' if "-j" in c else "ok\n"
+        e = self.run1("power-idle")
+        self.assertIsNone(e["reason"])
+        self.assertEqual(e["value"], 5.0)
+        self.assertTrue(self.ctx.cond["display_on"])
+        self.assertIsNone(self.ctx.cond.get("backlight_percent"))
+
+        # Same Mac with eDP-1 asleep (dpmsStatus: false) must still report display_off.
+        self.use_set("bench-5")
+        self.h.tools["hyprctl"] = lambda c: '[{"name":"eDP-1","dpmsStatus":false}]' if "-j" in c else "ok\n"
+        e2 = self.run1("power-idle")
+        self.assertEqual(e2["reason"], "display_off")
+        self.assertFalse(self.ctx.cond["display_on"])
+
+    def test_bench_5_inhibits_idle_and_restores_after_run(self):
+        self.use_set("bench-5")
+        self.sensor("5000000")
+        self.panel("500", "250", "0")
+        self.h.tools["hyprctl"] = lambda c: '[{"name":"eDP-1","dpmsStatus":true}]' if "-j" in c else "ok\n"
+        setf = pathlib.Path(self.d.name, "bench-5.json")
+        setf.write_text(json.dumps(self.set))
+        out = pathlib.Path(self.d.name, "out-inhibit", "bench.json")
+        out.parent.mkdir(exist_ok=True)
+        code = bench.main(["--set", str(setf), "--list", "quick", "--only", "power-idle",
+                           "--cache", str(self.cache), "--work", str(self.work), "--out", str(out)],
+                          host=self.h, stderr=self.log)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.h.inhibit_calls, 1)
+        self.assertEqual(self.h.inhibit_released, 1)
+
+        # Also released when cancelled mid-run.
+        def cancel_metric(ctx, m):
+            raise bench.Cancelled()
+        code2 = bench.main(["--set", str(setf), "--list", "quick", "--only", "power-idle",
+                            "--cache", str(self.cache), "--work", str(self.work), "--out", str(out)],
+                           host=self.h, stderr=self.log, impl={"power-idle": cancel_metric})
+        self.assertEqual(code2, 143)
+        self.assertEqual(self.h.inhibit_calls, 2)
+        self.assertEqual(self.h.inhibit_released, 2)
+
+        # When idle inhibit cannot be taken, bench.py logs it and still runs.
+        orig_inh = self.h.inhibit_idle
+        self.h.inhibit_idle = lambda: None
+        try:
+            errlog = io.StringIO()
+            code3 = bench.main(["--set", str(setf), "--list", "quick", "--only", "power-idle",
+                                "--cache", str(self.cache), "--work", str(self.work), "--out", str(out)],
+                               host=self.h, stderr=errlog)
+            self.assertEqual(code3, 0)
+            self.assertIn("idle inhibit: unavailable", errlog.getvalue())
+        finally:
+            self.h.inhibit_idle = orig_inh
+
+    def test_bench_5_records_backlight_percent_only_from_builtin_panel(self):
+        # External monitor backlight (or auxiliary Touch Bar backlight) must not
+        # populate backlight_percent in bench-conditions.json on bench-5 when
+        # no built-in panel backlight exists.
+        self.use_set("bench-5")
+        self.sensor("5000000")
+        self.h.write("sys/class/power_supply/macsmc-battery/type", "Battery")
+        self.h.write("sys/class/power_supply/macsmc-battery/status", "Not charging")
+        self.h.write("sys/class/power_supply/macsmc-ac/type", "Mains")
+        self.h.write("sys/class/power_supply/macsmc-ac/online", "1")
+        self.h.write("sys/class/backlight/228600000.dsi.0/max_brightness", "255")
+        self.h.write("sys/class/backlight/228600000.dsi.0/brightness", "100")
+        self.h.write("sys/class/backlight/dcp-HDMI-A-1-bl/max_brightness", "500")
+        self.h.write("sys/class/backlight/dcp-HDMI-A-1-bl/brightness", "200")
+        self.h.tools["hyprctl"] = lambda c: '[{"name":"eDP-1","dpmsStatus":true}]' if "-j" in c else "ok\n"
+        setf = pathlib.Path(self.d.name, "bench-5.json")
+        setf.write_text(json.dumps(self.set))
+        out = pathlib.Path(self.d.name, "out-nobuiltin-bl", "bench.json")
+        out.parent.mkdir(exist_ok=True)
+        code = bench.main(["--set", str(setf), "--list", "quick", "--only", "power-idle",
+                           "--cache", str(self.cache), "--work", str(self.work), "--out", str(out)],
+                          host=self.h, stderr=self.log)
+        self.assertEqual(code, 0)
+        cond = json.loads((out.parent / "bench-conditions.json").read_text())
+        self.assertTrue(cond["display_on"])
+        self.assertIsNone(cond["backlight_percent"])
+
+    def test_host_inhibit_idle_lifecycle(self):
+        # Exercise real bench.Host.inhibit_idle() with a stub script that speaks
+        # the INHIBITED handshake and exits when stdin closes.
+        h = bench.Host(root=self.h.root)
+        orig = bench.SCREENSAVER_INHIBIT_SCRIPT
+        try:
+            bench.SCREENSAVER_INHIBIT_SCRIPT = 'import sys; print("INHIBITED 42", flush=True); sys.stdin.read()'
+            rel = h.inhibit_idle()
+            self.assertIsNotNone(rel)
+            rel()
+            rel()  # idempotent
+
+            # If the helper exits without INHIBITED (e.g. no D-Bus ScreenSaver), returns None cleanly.
+            bench.SCREENSAVER_INHIBIT_SCRIPT = 'import sys; sys.exit(1)'
+            self.assertIsNone(h.inhibit_idle())
+        finally:
+            bench.SCREENSAVER_INHIBIT_SCRIPT = orig
+
     def test_display_sleeping_mid_sample_marks_power_idle_display_off_and_sticks_false(self):
         self.use_set("bench-5")
         self.sensor("5000000")
@@ -982,14 +1099,46 @@ class Power(Case):
         self.assertIsNone(rows2[0]["reason"])
         self.assertAlmostEqual(rows2[0]["value"], 2.5, delta=0.5)
 
-        # Zero or negative delta returns no_comparable_sensor instead of 0.0.
+        # Zero or negative delta returns not_above_idle instead of 0.0, and does not fail the run.
         for pb_w in (6.0, 8.0):
             self.ctx.idle_watts = 8.0
             self.ctx.playback_watts = pb_w
             self.ctx.idle_reason = self.ctx.playback_reason = None
             e = self.run1("power-playback-1080p-delta")
             self.assertIsNone(e["value"])
-            self.assertEqual(e["reason"], "no_comparable_sensor")
+            self.assertEqual(e["reason"], "not_above_idle")
+            self.assertEqual(bench.exit_code([e]), 0)
+
+        # A non-Reason failure (e.g. ParseError) in power-playback-1080p is cached so
+        # power-playback-1080p-delta inherits "error" without re-running ffmpeg.
+        decode_calls = [0]
+
+        def broken_ff(c):
+            if "-hwaccels" in c:
+                return " vaapi\n vulkan\n"
+            if "framemd5" in c:
+                return framemd5(c, sums) + (VAAPI_LOG if "-hwaccel" in c else "")
+            decode_calls[0] += 1
+            time.sleep(0.05)
+            # Valid VAAPI header so decode_verdict passes, but drop frame=/rtime= so parse_ffmpeg raises ParseError.
+            return "\n".join(l for l in VAAPI_LOG.splitlines() if "frame=" not in l and "rtime=" not in l) + "\n"
+        self.h.tools["ffmpeg"] = broken_ff
+        ctx3 = bench.Ctx(self.h, self.set, self.cache, self.work, log=self.log)
+        ctx3.power_interval = 0.01
+        self.sensor("4000000")
+        rows3 = bench.run_list(ms, ctx3)
+        by3 = {r["metric"]: r for r in rows3}
+        self.assertEqual(by3["power-idle"]["value"], 4.0)
+        self.assertEqual(by3["power-playback-1080p"]["reason"], "error")
+        self.assertEqual(by3["power-playback-1080p-delta"]["reason"], "error")
+        self.assertEqual(decode_calls[0], 1, "delta must not re-run a failed playback")
+
+        # Standalone delta with ParseError in playback also returns "error" cleanly.
+        ctx4 = bench.Ctx(self.h, self.set, self.cache, self.work, log=self.log)
+        ctx4.power_interval = 0.01
+        rows4 = bench.run_list([self.metric("power-playback-1080p-delta")], ctx4)
+        self.assertEqual(rows4[0]["reason"], "error")
+        self.assertEqual(decode_calls[0], 2)
 
 
 class OmarchyOnly(Case):
@@ -1337,7 +1486,7 @@ class Output(Case):
         self.assertEqual(bench.REASONS, (
             "no_build", "no_driver", "fell_back", "no_comparable_sensor", "not_run", "skipped", "error",
             "disk_too_full", "not_on_ac", "not_idle", "software_renderer", "placeholder_file", "battery_charging",
-            "display_off"))
+            "display_off", "not_above_idle"))
         for code in bench.FAILING:
             self.assertIn(code, bench.REASONS)
         with self.assertRaises(ValueError):

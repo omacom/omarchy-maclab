@@ -669,7 +669,7 @@ func TestConditionsWaitsForBootCPUToSettle(t *testing.T) {
 	h.busies = []float64{62.0, 38.5, 2.5}
 	s := &session{r: &Runner{Host: h}}
 	var c Conditions
-	restore, refused := s.conditions(context.Background(), &c)
+	restore, refused := s.conditions(context.Background(), nil, &c)
 	if refused != "" {
 		t.Fatalf("refused %q, want empty after CPU settles", refused)
 	}
@@ -933,11 +933,17 @@ func TestMacOSOwnWordsAreRead(t *testing.T) {
 		t.Errorf("busy %v %v", b, err)
 	}
 	custom := "Battery Power:\n lowpowermode         1\n sleep 1\nAC Power:\n lowpowermode         0\n sleep 10\n"
-	if parseLowPowerMode(custom) {
+	if parseLowPowerMode(custom, true) {
 		t.Error("read the battery's Low Power Mode for AC")
 	}
-	if !parseLowPowerMode("AC Power:\n lowpowermode         1\nBattery Power:\n lowpowermode 0\n") || !parseLowPowerMode(" lowpowermode 1\n") {
+	if !parseLowPowerMode(custom, false) {
+		t.Error("missed battery Low Power Mode when on battery")
+	}
+	if !parseLowPowerMode("AC Power:\n lowpowermode         1\nBattery Power:\n lowpowermode 0\n", true) || !parseLowPowerMode(" lowpowermode 1\n", true) {
 		t.Error("Low Power Mode on, not read")
+	}
+	if parseLowPowerMode("AC Power:\n lowpowermode         1\nBattery Power:\n lowpowermode 0\n", false) {
+		t.Error("read AC Low Power Mode for battery")
 	}
 	if v, b, err := checkSWVers("27.2.1\n", "25C56\n"); err != nil || v != "27.2.1" || b != "25C56" {
 		t.Errorf("%q %q %v", v, b, err)
@@ -1472,7 +1478,7 @@ func TestPowerPlaybackAboveIdleDelta(t *testing.T) {
 		}
 	})
 
-	t.Run("zero or negative delta returns no_comparable_sensor instead of 0", func(t *testing.T) {
+	t.Run("zero or negative delta returns not_above_idle instead of 0", func(t *testing.T) {
 		for _, tc := range []struct {
 			name   string
 			pbW    string
@@ -1499,13 +1505,46 @@ func TestPowerPlaybackAboveIdleDelta(t *testing.T) {
 				r, _ := newRunner(t, lab, h, b)
 				r.Boot(context.Background())
 				res := byMetric(lab.got.Entries)["power-playback-1080p-delta"]
-				if res.Value != nil || res.Reason != NoComparableSensor {
-					t.Fatalf("non-positive delta (%s): %+v, want nil value + no_comparable_sensor", tc.name, res)
+				if res.Value != nil || res.Reason != NotAboveIdle {
+					t.Fatalf("non-positive delta (%s): %+v, want nil value + not_above_idle", tc.name, res)
 				}
 				if lab.got.State != Succeeded {
 					t.Errorf("non-positive delta failed run: %s", lab.got.State)
 				}
 			})
+		}
+	})
+
+	t.Run("battery crosscheck samples concurrently throughout smc-power window", func(t *testing.T) {
+		b := newBenchSet(t, "bench-5")
+		b.files["smc-power"] = tarGz(map[string]string{
+			"bench-smc-power/bin/smc-power": "#!/bin/sh\nsleep 0.15\necho '{\"key\":\"PSTR\",\"seconds\":60,\"samples\":60,\"valid\":60,\"mean_watts\":7.0}'\n",
+		})
+		for i, f := range b.set.Files[sets.MacOS] {
+			if f.ID == "smc-power" {
+				b.set.Files[sets.MacOS][i].SHA256 = sum(b.files["smc-power"])
+			}
+		}
+		h := newFakeHost()
+		h.power = Power{OnAC: false, Battery: true, Charging: false}
+		h.battDischargeSeq = []float64{4.0, 6.0, 8.0, 10.0}
+		run := startedRun(h, "mos-5d", api.TierDefault)
+		run.Set = "bench-5"
+		run.Metrics = []string{"power-idle"}
+		lab := newFakeLab(t, run, b.files)
+		r, _ := newRunner(t, lab, h, b)
+		r.AllowBattery = true
+		r.BatterySampleInterval = 20 * time.Millisecond
+		r.Boot(context.Background())
+		if h.battDischargeCalls < 4 {
+			t.Fatalf("battDischargeCalls = %d, want >= 4 concurrent samples during smc-power", h.battDischargeCalls)
+		}
+		if got := lab.got.Conditions.PSTRCrossCheckStatus; got != "ok" {
+			t.Fatalf("PSTRCrossCheckStatus = %q, want ok", got)
+		}
+		// Sequence [4, 6, 8, 10, 10, ...] has mean strictly > 7.0 (unlike before/after [4, 6] = 5.0).
+		if lab.got.Conditions.PSTRCrossCheckWatts == nil || *lab.got.Conditions.PSTRCrossCheckWatts <= 6.5 {
+			t.Errorf("PSTRCrossCheckWatts = %v, expected mid-window samples to pull mean above 6.5 W", lab.got.Conditions.PSTRCrossCheckWatts)
 		}
 	})
 }
@@ -1556,6 +1595,30 @@ func TestMacHostDisplayAndBatterySeams(t *testing.T) {
 	fakeIOReg := filepath.Join(dir, "ioreg")
 	if err := os.WriteFile(fakeIOReg, []byte("#!/bin/sh\ncat <<'EOF'\n+-o AppleSmartBattery  <class AppleSmartBattery>\n  {\n    \"ExternalConnected\" = No\n    \"IsCharging\" = No\n    \"Voltage\" = 12000\n    \"InstantAmperage\" = 18446744073709551116\n  }\nEOF\n"), 0o755); err != nil {
 		t.Fatal(err)
+	}
+
+	// Verify pmset seam reads and writes the active power source (-c vs -b).
+	pmsetLog := filepath.Join(dir, "pmset.log")
+	fakePMSet := filepath.Join(dir, "pmset")
+	if err := os.WriteFile(fakePMSet, []byte("#!/bin/sh\necho \"$*\" >> \""+pmsetLog+"\"\nif [ \"$1\" = -g ]; then\n  printf 'Battery Power:\\n lowpowermode 1\\nAC Power:\\n lowpowermode 0\\n'\nfi\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pmHost := MacHost{pmsetPath: fakePMSet}
+	if on, err := pmHost.LowPowerMode(context.Background(), true); err != nil || on {
+		t.Fatalf("LowPowerMode(onAC=true) = (%v, %v), want (false, nil)", on, err)
+	}
+	if on, err := pmHost.LowPowerMode(context.Background(), false); err != nil || !on {
+		t.Fatalf("LowPowerMode(onAC=false) = (%v, %v), want (true, nil)", on, err)
+	}
+	if err := pmHost.SetLowPowerMode(context.Background(), false, false); err != nil {
+		t.Fatalf("SetLowPowerMode(onAC=false, false): %v", err)
+	}
+	if err := pmHost.SetLowPowerMode(context.Background(), true, true); err != nil {
+		t.Fatalf("SetLowPowerMode(onAC=true, true): %v", err)
+	}
+	pmGot, _ := os.ReadFile(pmsetLog)
+	if !strings.Contains(string(pmGot), "-b lowpowermode 0") || !strings.Contains(string(pmGot), "-c lowpowermode 1") {
+		t.Errorf("pmset calls:\n%s", pmGot)
 	}
 
 	// Verify ioreg seam parses uint64 two's-complement discharge.
@@ -1762,6 +1825,52 @@ const $ = {
 			}
 		})
 	}
+
+	// Also exercise builtinBrightnessJXA under QuickJS: with an external main
+	// display (200) and a high-32-bit built-in panel (highBuiltinID), reading and
+	// setting brightness targets the built-in display, not main.
+	brightHarness := strings.Replace(harness,
+		"  DisplayServicesGetBrightness(id, ref) {",
+		"  lastSet: null,\n  DisplayServicesSetBrightness(id, v) {\n    const d = (scenario.displays || {})[String(id)];\n    if (!d) return -1;\n    $.lastSet = { id, v };\n    d.brightness = v;\n    return 0;\n  },\n  DisplayServicesGetBrightness(id, ref) {",
+		1,
+	)
+	brightHarness = strings.Replace(
+		brightHarness,
+		displayStateJXA+"\nconsole.log(run());\n",
+		builtinBrightnessJXA+"\nconst res = run(scriptArgs.slice(1));\nconsole.log(JSON.stringify({ res, lastSet: $.lastSet }));\n",
+		1,
+	)
+	extMainScenario, _ := json.Marshal(map[string]any{
+		"main": 200, "online": []uint32{200, highBuiltinID},
+		"displays": map[string]any{
+			"200":                            map[string]any{"builtin": false, "asleep": false, "brightness": 1.0},
+			fmt.Sprintf("%d", highBuiltinID): map[string]any{"builtin": true, "asleep": false, "brightness": 0.75},
+		},
+	})
+	outGet, err := exec.Command(qjsBin, "--std", "-e", brightHarness, string(extMainScenario)).CombinedOutput()
+	if err != nil {
+		t.Fatalf("qjs builtinBrightnessJXA get failed: %v\n%s", err, outGet)
+	}
+	var gotGet struct {
+		Res string `json:"res"`
+	}
+	if err := json.Unmarshal(outGet, &gotGet); err != nil || gotGet.Res != "0.75" {
+		t.Fatalf("builtinBrightnessJXA get = %q (%v), want 0.75", string(outGet), err)
+	}
+	outSet, err := exec.Command(qjsBin, "--std", "-e", brightHarness, string(extMainScenario), "0.500").CombinedOutput()
+	if err != nil {
+		t.Fatalf("qjs builtinBrightnessJXA set failed: %v\n%s", err, outSet)
+	}
+	var gotSet struct {
+		Res     string `json:"res"`
+		LastSet struct {
+			ID uint32  `json:"id"`
+			V  float64 `json:"v"`
+		} `json:"lastSet"`
+	}
+	if err := json.Unmarshal(outSet, &gotSet); err != nil || gotSet.Res != "set" || gotSet.LastSet.ID != highBuiltinID || gotSet.LastSet.V != 0.5 {
+		t.Fatalf("builtinBrightnessJXA set = %q (%v), want set on id=%d v=0.5", string(outSet), err, highBuiltinID)
+	}
 }
 
 func TestLocalRunOnBatteryDoesNotUploadOrReboot(t *testing.T) {
@@ -1828,8 +1937,19 @@ func TestLocalRunOnBatteryDoesNotUploadOrReboot(t *testing.T) {
 
 		r2, _ := newRunner(t, lab, newFakeHost(), b)
 		r2.Config.Server = ""
-		r2.ArtifactDir = cacheDir
+		// Even with an empty/missing cache dir, lock refusal must happen before
+		// bench.log truncation, artifact reads, or keep().
+		r2.ArtifactDir = filepath.Join(t.TempDir(), "nonexistent-cache")
 		r2.LockPath = sharedLock
+		// Pre-seed active run files in r2.Dir (default --dir case) and confirm
+		// a refused local run leaves every single one untouched.
+		origLog := "active lab run log\n"
+		origBench := "[{\"metric\":\"active\"}]\n"
+		origCond := "{\"on_ac\":true}\n"
+		os.WriteFile(filepath.Join(r2.Dir, "bench.log"), []byte(origLog), 0o600)
+		os.WriteFile(filepath.Join(r2.Dir, "bench.json"), []byte(origBench), 0o600)
+		os.WriteFile(filepath.Join(r2.Dir, "bench-conditions.json"), []byte(origCond), 0o600)
+
 		up2, err := r2.LocalRun(context.Background(), "bench-5", api.TierDefault, []string{"power-idle"})
 		if err != nil {
 			t.Fatalf("LocalRun under held lock returned err=%v, want NotIdle refusal", err)
@@ -1839,6 +1959,138 @@ func TestLocalRunOnBatteryDoesNotUploadOrReboot(t *testing.T) {
 		}
 		if res := byMetric(up2.Entries)["power-idle"]; res.Value != nil || res.Reason != NotIdle {
 			t.Errorf("power-idle under held lock = %+v, want not_idle", res)
+		}
+		for name, want := range map[string]string{
+			"bench.log":             origLog,
+			"bench.json":            origBench,
+			"bench-conditions.json": origCond,
+		} {
+			got, _ := os.ReadFile(filepath.Join(r2.Dir, name))
+			if string(got) != want {
+				t.Errorf("locked-out LocalRun modified %s: got %q, want %q", name, string(got), want)
+			}
+		}
+	})
+
+	t.Run("unopenable lock file logs error instead of reporting not_idle", func(t *testing.T) {
+		blocker := filepath.Join(t.TempDir(), "not-a-dir")
+		if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var logged []string
+		r2, _ := newRunner(t, lab, newFakeHost(), b)
+		r2.Config.Server = ""
+		r2.ArtifactDir = cacheDir
+		r2.LockPath = filepath.Join(blocker, "bench.lock")
+		r2.Log = func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) }
+
+		up2, err := r2.LocalRun(context.Background(), "bench-5", api.TierDefault, []string{"power-idle"})
+		if err == nil {
+			t.Fatalf("LocalRun with unopenable lock returned err=nil, want error")
+		}
+		if up2.State != Failed {
+			t.Errorf("state = %q, want %q", up2.State, Failed)
+		}
+		if res := byMetric(up2.Entries)["power-idle"]; res.Reason != Error {
+			t.Errorf("power-idle reason = %q, want %q (not not_idle)", res.Reason, Error)
+		}
+		if !strings.Contains(strings.Join(logged, "\n"), "lock ") {
+			t.Errorf("expected lock error logged, got %v", logged)
+		}
+	})
+
+	t.Run("refused run skips keep and leaves prior bench files intact", func(t *testing.T) {
+		hBusy := newFakeHost()
+		hBusy.power = Power{OnAC: false, Battery: true}
+		r2, _ := newRunner(t, lab, hBusy, b)
+		r2.Config.Server = ""
+		r2.ArtifactDir = cacheDir
+		origBench := "[{\"metric\":\"prior\"}]\n"
+		origCond := "{\"on_ac\":true}\n"
+		os.WriteFile(filepath.Join(r2.Dir, "bench.json"), []byte(origBench), 0o600)
+		os.WriteFile(filepath.Join(r2.Dir, "bench-conditions.json"), []byte(origCond), 0o600)
+
+		up2, err := r2.LocalRun(context.Background(), "bench-5", api.TierDefault, []string{"power-idle"})
+		if err != nil {
+			t.Fatalf("LocalRun refused: %v", err)
+		}
+		if up2.State != Failed || byMetric(up2.Entries)["power-idle"].Reason != NotOnAC {
+			t.Fatalf("want Failed/not_on_ac, got %+v", up2)
+		}
+		if got, _ := os.ReadFile(filepath.Join(r2.Dir, "bench.json")); string(got) != origBench {
+			t.Errorf("refused run overwrote bench.json: %q", string(got))
+		}
+		if got, _ := os.ReadFile(filepath.Join(r2.Dir, "bench-conditions.json")); string(got) != origCond {
+			t.Errorf("refused run overwrote bench-conditions.json: %q", string(got))
+		}
+	})
+
+	t.Run("allow-battery disables and restores Battery Low Power Mode, not AC", func(t *testing.T) {
+		hBatt := newFakeHost()
+		hBatt.power = Power{OnAC: false, Battery: true, Charging: false}
+		hBatt.lpm = false
+		hBatt.lpmBatt = true
+		hBatt.battDischargeW = 7.0
+		hBatt.battDischargeOK = true
+		r2, _ := newRunner(t, lab, hBatt, b)
+		r2.Config.Server = ""
+		r2.ArtifactDir = cacheDir
+		r2.AllowBattery = true
+
+		up2, err := r2.LocalRun(context.Background(), "bench-5", api.TierDefault, []string{"power-idle"})
+		if err != nil {
+			t.Fatalf("LocalRun on battery with LPM: %v", err)
+		}
+		if up2.Conditions.LowPowerMode {
+			t.Errorf("LowPowerMode reported true after disabling battery LPM")
+		}
+		if !slices.Equal(hBatt.lpmSets, []bool{false, true}) || !slices.Equal(hBatt.lpmSources, []bool{false, false}) {
+			t.Errorf("lpmSets=%v lpmSources=%v, want [false true] on battery [false false]", hBatt.lpmSets, hBatt.lpmSources)
+		}
+		if !hBatt.lpmBatt || hBatt.lpm {
+			t.Errorf("final LPM state: lpmBatt=%v lpmAC=%v, want true/false", hBatt.lpmBatt, hBatt.lpm)
+		}
+	})
+
+	t.Run("bench-5 sets built-in panel brightness via online-display lookup while bench-3 uses main display only", func(t *testing.T) {
+		// External main display (hasBright=false) + built-in panel present (hasBuiltinBright=true).
+		hasBuiltin := true
+		h5 := newFakeHost()
+		h5.hasBright = false
+		h5.hasBuiltinBright = &hasBuiltin
+		h5.builtinBright = 0.8
+		h5.displayStates = []DisplayInfo{
+			{HasBuiltin: true, Awake: true, HasBrightness: true, Brightness: 0.5},
+			{HasBuiltin: true, Awake: true, HasBrightness: true, Brightness: 0.5},
+		}
+		r5, _ := newRunner(t, lab, h5, b)
+		r5.Config.Server = ""
+		r5.ArtifactDir = cacheDir
+		if _, err := r5.LocalRun(context.Background(), "bench-5", api.TierDefault, []string{"power-idle"}); err != nil {
+			t.Fatalf("bench-5 LocalRun: %v", err)
+		}
+		if !slices.Equal(h5.builtinBrightSets, []float64{0.5, 0.8}) || len(h5.brightSets) != 0 {
+			t.Errorf("bench-5 brightness calls: builtin=%v main=%v, want [0.5 0.8] / []", h5.builtinBrightSets, h5.brightSets)
+		}
+
+		// bench-3 stays on Brightness (main display only) and never calls BuiltinBrightness.
+		b3 := newBenchSet(t, "bench-3")
+		cache3 := t.TempDir()
+		smc3 := b3.files["smc-power"]
+		os.WriteFile(filepath.Join(cache3, sum(smc3)), smc3, 0o600)
+		h3 := newFakeHost()
+		h3.hasBright = true
+		h3.bright = 0.8
+		h3.hasBuiltinBright = &hasBuiltin
+		h3.builtinBright = 0.8
+		r3, _ := newRunner(t, lab, h3, b3)
+		r3.Config.Server = ""
+		r3.ArtifactDir = cache3
+		if _, err := r3.LocalRun(context.Background(), "bench-3", api.TierDefault, []string{"power-idle"}); err != nil {
+			t.Fatalf("bench-3 LocalRun: %v", err)
+		}
+		if !slices.Equal(h3.brightSets, []float64{0.5, 0.8}) || len(h3.builtinBrightSets) != 0 {
+			t.Errorf("bench-3 brightness calls: main=%v builtin=%v, want [0.5 0.8] / []", h3.brightSets, h3.builtinBrightSets)
 		}
 	})
 

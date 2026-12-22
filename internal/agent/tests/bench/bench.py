@@ -25,6 +25,7 @@ import math
 import os
 import pathlib
 import re
+import select
 import shutil
 import signal
 import socket
@@ -44,7 +45,7 @@ import zipfile
 REASONS = (
     "no_build", "no_driver", "fell_back", "no_comparable_sensor", "not_run", "skipped", "error",
     "disk_too_full", "not_on_ac", "not_idle", "software_renderer", "placeholder_file", "battery_charging",
-    "display_off",
+    "display_off", "not_above_idle",
 )
 # A row with one of these fails the run; any other reason does not.
 FAILING = ("error", "software_renderer")
@@ -458,6 +459,37 @@ class Host:
         return subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, start_new_session=True)
 
+    def inhibit_idle(self):
+        """Hold an org.freedesktop.ScreenSaver D-Bus inhibit in the GUI user's
+        session (Omarchy's Quickshell idle service watches this name and drops
+        the inhibit if the helper exits or disconnects). Returns a release
+        callable, or None when no ScreenSaver service is available."""
+        argv, env = self._wrap(["python3", "-I", "-c", SCREENSAVER_INHIBIT_SCRIPT], True, None)
+        try:
+            proc = subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+        except OSError:
+            return None
+        ready = False
+        try:
+            r, _, _ = select.select([proc.stdout], [], [], 2.0)
+            if r:
+                line = proc.stdout.readline()
+                ready = line.startswith("INHIBITED ")
+        except (OSError, ValueError):
+            ready = False
+        if not ready:
+            _stop_inhibit_proc(proc)
+            return None
+        released = [False]
+
+        def release():
+            if released[0]:
+                return
+            released[0] = True
+            _stop_inhibit_proc(proc)
+        return release
+
     def gui_dir(self, parent):
         d = pathlib.Path(parent, f"profile-{os.getpid()}-{int(time.time() * 1000)}")
         d.mkdir(mode=0o700, parents=True)
@@ -544,17 +576,98 @@ def builtin_panel_backlights(host):
     ]
 
 
+SCREENSAVER_INHIBIT_SCRIPT = """import signal, sys, threading
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+cookie = bus.call_sync(
+    "org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver",
+    "org.freedesktop.ScreenSaver", "Inhibit",
+    GLib.Variant("(ss)", ("lab-bench", "benchmark")),
+    GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, 5000, None,
+).unpack()[0]
+print(f"INHIBITED {cookie}", flush=True)
+loop = GLib.MainLoop()
+for sig in (signal.SIGTERM, signal.SIGINT):
+    signal.signal(sig, lambda *a: GLib.idle_add(loop.quit))
+def watch_stdin():
+    try:
+        sys.stdin.read()
+    finally:
+        GLib.idle_add(loop.quit)
+threading.Thread(target=watch_stdin, daemon=True).start()
+try:
+    loop.run()
+finally:
+    try:
+        bus.call_sync(
+            "org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver",
+            "org.freedesktop.ScreenSaver", "UnInhibit",
+            GLib.Variant("(u)", (cookie,)),
+            None, Gio.DBusCallFlags.NONE, 5000, None,
+        )
+    except Exception:
+        pass
+"""
+
+
+def _stop_inhibit_proc(proc):
+    for stream in (proc.stdin, proc.stdout):
+        try:
+            if stream:
+                stream.close()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=2.0)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sig)
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=1.0)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+
+
 def display_state(host):
     """Check whether the built-in panel is actually on and read back its
-    actual backlight percent. Checks only the built-in panel's sysfs
-    bl_power + actual_brightness and, when hyprctl is available, Hyprland's
-    built-in monitor dpmsStatus (never falling back to external monitors)."""
+    actual backlight percent. Checks Hyprland's built-in eDP/LVDS monitor
+    first (so a battery Mac with an awake built-in panel but no sysfs
+    backlight device still counts as present and awake) and, when a built-in
+    panel backlight device exists, its sysfs bl_power and actual_brightness."""
+    mons = None
+    r = host.run(["hyprctl", "-j", "monitors"], timeout=5, gui=True)
+    if r.code == 0 and r.out.strip():
+        try:
+            parsed = json.loads(r.out)
+            if isinstance(parsed, list) and parsed:
+                mons = parsed
+        except ValueError:
+            pass
+    hypr_builtin = [
+        m for m in (mons or [])
+        if isinstance(m, dict) and BUILTIN_CONNECTOR.match(str(m.get("name", "")))
+    ]
     bdirs = builtin_panel_backlights(host)
-    if not bdirs:
-        return {"has_builtin": False, "awake": True, "backlight_percent": None, "detail": "no built-in panel backlight"}
+    if not hypr_builtin and not bdirs:
+        return {"has_builtin": False, "awake": True, "backlight_percent": None, "detail": "no built-in panel"}
     awake = True
     pct = None
     details = []
+    if mons is not None:
+        if not hypr_builtin:
+            awake = False
+            details.append("built-in panel absent from hyprctl monitors")
+        elif any(m.get("dpmsStatus") is not True for m in hypr_builtin):
+            awake = False
+            details.append("hyprctl dpmsStatus!=true")
     for d in bdirs:
         try:
             mx = int(host.read(d + "/max_brightness"))
@@ -580,20 +693,6 @@ def display_state(host):
             details.append(f"{d}: actual_brightness={cur}/{mx}")
         elif pct is None:
             pct = round(100.0 * cur / mx, 1)
-    r = host.run(["hyprctl", "-j", "monitors"], timeout=5, gui=True)
-    if r.code == 0 and r.out.strip():
-        try:
-            mons = json.loads(r.out)
-        except ValueError:
-            mons = None
-        if isinstance(mons, list) and mons:
-            builtin = [m for m in mons if isinstance(m, dict) and BUILTIN_CONNECTOR.match(str(m.get("name", "")))]
-            if not builtin:
-                awake = False
-                details.append("built-in panel absent from hyprctl monitors")
-            elif any(m.get("dpmsStatus") is not True for m in builtin):
-                awake = False
-                details.append("hyprctl dpmsStatus!=true")
     return {"has_builtin": True, "awake": awake, "backlight_percent": pct, "detail": "; ".join(details)}
 
 
@@ -637,7 +736,8 @@ def busy(host, interval=3):
     return 100.0 * (1 - (b[1] - a[1]) / (b[0] - a[0]))
 
 
-def conditions(host, profile=POWER_PROFILE, level=BRIGHTNESS, busy_fn=None, busy_limit=BUSY_LIMIT, c=None, allow_battery=False):
+def conditions(host, profile=POWER_PROFILE, level=BRIGHTNESS, busy_fn=None, busy_limit=BUSY_LIMIT, c=None,
+               allow_battery=False, inhibit_idle=False, builtin_backlight_only=False, log=None):
     """The run's conditions, set: (what bench-conditions.json says, filled
     into c as they are checked, and what restore puts back). Refused when
     not on AC (unless allow_battery) or not idle."""
@@ -650,13 +750,14 @@ def conditions(host, profile=POWER_PROFILE, level=BRIGHTNESS, busy_fn=None, busy
     c["cpu_busy_percent"] = round(load, 1)
     if load > busy_limit:
         raise Refused("not_idle", f"{load:.0f}% CPU")
-    saved = {"power_profile": None, "brightness": {}, "kbd_backlight": {}, "hypridle_paused": False}
+    saved = {"power_profile": None, "brightness": {}, "kbd_backlight": {}, "hypridle_paused": False, "idle_inhibitor": None}
     was = host.run(["powerprofilesctl", "get"])
     if was.code == 0 and was.out.strip():
         saved["power_profile"] = was.out.strip()
     host.run(["powerprofilesctl", "set", profile])
     got = host.run(["powerprofilesctl", "get"])
     c["power_profile"] = profile if got.code == 0 and got.out.strip() == profile else None
+    builtin_bdirs = set(builtin_panel_backlights(host)) if builtin_backlight_only else None
     for m in host.glob("sys/class/backlight/*/max_brightness"):
         d = os.path.dirname(m)
         try:
@@ -665,7 +766,8 @@ def conditions(host, profile=POWER_PROFILE, level=BRIGHTNESS, busy_fn=None, busy
         except (TypeError, ValueError, OSError):
             continue
         saved["brightness"][d] = cur
-        c["backlight_percent"] = round(level * 100)
+        if builtin_bdirs is None or d in builtin_bdirs:
+            c["backlight_percent"] = round(level * 100)
     for k in host.glob("sys/class/leds/*kbd_backlight/brightness"):
         try:
             cur = int(host.read(k))
@@ -675,6 +777,10 @@ def conditions(host, profile=POWER_PROFILE, level=BRIGHTNESS, busy_fn=None, busy
             continue
     if host.run(["pkill", "-STOP", "-x", "hypridle"], timeout=5).code == 0:
         saved["hypridle_paused"] = True
+    if inhibit_idle:
+        saved["idle_inhibitor"] = host.inhibit_idle()
+        if saved["idle_inhibitor"] is None and log is not None:
+            print("idle inhibit: unavailable (org.freedesktop.ScreenSaver)", file=log, flush=True)
     host.run(["hyprctl", "dispatch", "dpms", "on"], timeout=10, gui=True)
     return c, saved
 
@@ -682,6 +788,11 @@ def conditions(host, profile=POWER_PROFILE, level=BRIGHTNESS, busy_fn=None, busy
 def restore(host, saved):
     if not saved:
         return
+    if saved.get("idle_inhibitor"):
+        try:
+            saved["idle_inhibitor"]()
+        except Exception:
+            pass
     if saved.get("hypridle_paused"):
         host.run(["pkill", "-CONT", "-x", "hypridle"], timeout=5)
     for k, was in saved.get("kbd_backlight", {}).items():
@@ -701,14 +812,13 @@ def restore(host, saved):
 # ---------------------------------------------------------------- files
 
 class Ctx:
-    def __init__(self, host, bset, cache, work, log=sys.stderr, cond=None, allow_battery=False):
+    def __init__(self, host, bset, cache, work, log=sys.stderr, cond=None):
         self.host, self.set = host, bset
         self.files = {f["id"]: f for f in bset["files"].get(SYSTEM, [])}
         self.cache, self.work, self.logf = pathlib.Path(cache), pathlib.Path(work), log
         self.power_interval = 1.0
         self.filled = None
         self.cond = cond if cond is not None else {}
-        self.allow_battery = allow_battery
         self.idle_watts = None
         self.idle_reason = None
         self.playback_watts = None
@@ -1695,14 +1805,14 @@ def ensure_display_awake(ctx, m, phase):
                 _record_display_on(ctx.cond, False)
                 if ds["has_builtin"] and ds["backlight_percent"] is not None:
                     ctx.cond["backlight_percent"] = ds["backlight_percent"]
-                detail = ds["detail"] if ds["has_builtin"] else "battery Mac has no built-in panel backlight"
+                detail = ds["detail"] if ds["has_builtin"] else "battery Mac has no built-in panel"
                 raise Reason("display_off", f"before: {detail}")
             ctx.host.sleep(min(DISPLAY_WAKE_POLL, wake_s - elapsed))
     ds = display_state(ctx.host)
     if not ds["has_builtin"]:
         if has_batt:
             _record_display_on(ctx.cond, False)
-            raise Reason("display_off", f"{phase}: battery Mac has no built-in panel backlight")
+            raise Reason("display_off", f"{phase}: battery Mac has no built-in panel")
         return
     _record_display_on(ctx.cond, ds["awake"])
     if ds["backlight_percent"] is not None:
@@ -1765,6 +1875,10 @@ def power_idle(ctx, m):
         ctx.idle_watts = None
         ctx.idle_reason = r.code
         raise
+    except Exception:
+        ctx.idle_watts = None
+        ctx.idle_reason = "error"
+        raise
     mean_w = statistics.fmean(got)
     if want_crosscheck:
         _record_idle_crosscheck(ctx, mean_w, batt)
@@ -1823,6 +1937,10 @@ def power_playback(ctx, m):
         ctx.playback_watts = None
         ctx.playback_reason = r.code
         raise
+    except Exception:
+        ctx.playback_watts = None
+        ctx.playback_reason = "error"
+        raise
     ctx.playback_watts = mean_w
     ctx.playback_reason = None
     return Value(round(joules, 3), None)
@@ -1838,18 +1956,18 @@ def _metric_by_id(bset, mid):
 def power_playback_delta(ctx, m):
     """Incremental whole-Mac power (W) of 1080p H.264 playback above idle:
     playback_mean_watts - idle_mean_watts. A zero or negative difference
-    returns no_comparable_sensor rather than uploading a bogus 0 W score."""
+    returns not_above_idle rather than uploading a bogus 0 W score."""
     if ctx.idle_watts is None and ctx.idle_reason is None:
         idle_m = _metric_by_id(ctx.set, "power-idle") or {"id": "power-idle", "settings": {}}
         try:
             power_idle(ctx, idle_m)
-        except Reason:
+        except Exception:
             pass
     if ctx.playback_watts is None and ctx.playback_reason is None:
         pb_m = _metric_by_id(ctx.set, "power-playback-1080p") or m
         try:
             power_playback(ctx, pb_m)
-        except Reason:
+        except Exception:
             pass
     if ctx.playback_reason is not None:
         raise Reason(ctx.playback_reason)
@@ -1858,7 +1976,7 @@ def power_playback_delta(ctx, m):
     raw = ctx.playback_watts - ctx.idle_watts
     ctx.log(f"power playback delta: playback={ctx.playback_watts:.3f} W idle={ctx.idle_watts:.3f} W delta={raw:.3f} W")
     if round(raw, 3) <= 0:
-        raise Reason("no_comparable_sensor", f"non-positive playback delta ({raw:.3f} W)")
+        raise Reason("not_above_idle", f"non-positive playback delta ({raw:.3f} W)")
     return Value(round(raw, 3), None)
 
 
@@ -2058,9 +2176,13 @@ def main(argv=None, host=None, stderr=sys.stderr, impl=None):
     old = signal.signal(signal.SIGTERM, _cancel) if threading.current_thread() is threading.main_thread() else None
     try:
         lock = host.lock() if host.root == "/" else None
-        _, saved = conditions(host, c=cond, allow_battery=a.allow_battery)
+        want_display_awake = any(bool((m.get("settings") or {}).get("display_awake")) for m in metrics)
+        _, saved = conditions(host, c=cond, allow_battery=a.allow_battery,
+                              inhibit_idle=want_display_awake,
+                              builtin_backlight_only=want_display_awake,
+                              log=stderr)
         print(f"conditions: {json.dumps(cond)}", file=stderr, flush=True)
-        ctx = Ctx(host, bset, a.cache, a.work, log=stderr, cond=cond, allow_battery=a.allow_battery)
+        ctx = Ctx(host, bset, a.cache, a.work, log=stderr, cond=cond)
         run_list(metrics, ctx, cool=cool_down, impl=impl, out=results)
         code = exit_code(results)
     except Refused as e:

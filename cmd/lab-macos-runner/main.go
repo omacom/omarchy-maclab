@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -99,30 +100,10 @@ func main() {
 		cache := fs.String("cache", filepath.Join(macosrunner.WorkDir, "artifacts"), "directory holding sha256-named cached macOS artifacts")
 		allowBattery := fs.Bool("allow-battery", false, "allow power benchmarks off AC for an on-battery PSTR vs battery-discharge cross-check")
 		fs.Parse(os.Args[2:])
-		var cfg macosrunner.Config
-		if c, cerr := macosrunner.LoadConfig(*config); cerr == nil {
-			cfg = c
-		}
-		var metrics []string
-		if *only != "" {
-			for _, m := range strings.Split(*only, ",") {
-				if m = strings.TrimSpace(m); m != "" {
-					metrics = append(metrics, m)
-				}
-			}
-		}
-		r := &macosrunner.Runner{
-			Config:       cfg,
-			Dir:          *dir,
-			ArtifactDir:  *cache,
-			LockPath:     filepath.Join(macosrunner.WorkDir, "bench.lock"),
-			AllowBattery: *allowBattery,
-			Log:          log.Printf,
-		}
-		var up macosrunner.Upload
-		if up, err = r.LocalRun(ctx, *setName, *tier, metrics); err == nil {
-			b, _ := json.MarshalIndent(up, "", "  ")
-			fmt.Println(string(b))
+		var exitCode int
+		exitCode, err = runLocal(ctx, *config, *setName, *tier, *only, *dir, *cache, filepath.Join(macosrunner.WorkDir, "bench.lock"), *allowBattery, os.Stdout)
+		if err == nil && exitCode != 0 {
+			os.Exit(exitCode)
 		}
 	case "version":
 		fmt.Println(macosrunner.Version)
@@ -133,4 +114,37 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+func runLocal(ctx context.Context, configPath, setName, tier, only, dir, cache, lockPath string, allowBattery bool, stdout io.Writer) (int, error) {
+	var cfg macosrunner.Config
+	if c, cerr := macosrunner.LoadConfig(configPath); cerr == nil {
+		cfg = c
+	}
+	var metrics []string
+	if only != "" {
+		for _, m := range strings.Split(only, ",") {
+			if m = strings.TrimSpace(m); m != "" {
+				metrics = append(metrics, m)
+			}
+		}
+	}
+	r := &macosrunner.Runner{
+		Config:       cfg,
+		Dir:          dir,
+		ArtifactDir:  cache,
+		LockPath:     lockPath,
+		AllowBattery: allowBattery,
+		Log:          log.Printf,
+	}
+	up, err := r.LocalRun(ctx, setName, tier, metrics)
+	if err != nil {
+		return 1, err
+	}
+	b, _ := json.MarshalIndent(up, "", "  ")
+	fmt.Fprintln(stdout, string(b))
+	if up.State == macosrunner.Failed {
+		return 1, nil
+	}
+	return 0, nil
 }
