@@ -472,7 +472,7 @@ class Host:
             return None
         ready = False
         try:
-            r, _, _ = select.select([proc.stdout], [], [], 2.0)
+            r, _, _ = select.select([proc.stdout], [], [], INHIBIT_READY_TIMEOUT_S)
             if r:
                 line = proc.stdout.readline()
                 ready = line.startswith("INHIBITED ")
@@ -576,6 +576,9 @@ def builtin_panel_backlights(host):
     ]
 
 
+INHIBIT_DBUS_TIMEOUT_MS = 5000
+INHIBIT_READY_TIMEOUT_S = 7.0
+
 SCREENSAVER_INHIBIT_SCRIPT = """import signal, sys, threading
 import gi
 gi.require_version("Gio", "2.0")
@@ -585,7 +588,7 @@ cookie = bus.call_sync(
     "org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver",
     "org.freedesktop.ScreenSaver", "Inhibit",
     GLib.Variant("(ss)", ("lab-bench", "benchmark")),
-    GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, 5000, None,
+    GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, __TIMEOUT_MS__, None,
 ).unpack()[0]
 print(f"INHIBITED {cookie}", flush=True)
 loop = GLib.MainLoop()
@@ -605,11 +608,11 @@ finally:
             "org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver",
             "org.freedesktop.ScreenSaver", "UnInhibit",
             GLib.Variant("(u)", (cookie,)),
-            None, Gio.DBusCallFlags.NONE, 5000, None,
+            None, Gio.DBusCallFlags.NONE, __TIMEOUT_MS__, None,
         )
     except Exception:
         pass
-"""
+""".replace("__TIMEOUT_MS__", str(INHIBIT_DBUS_TIMEOUT_MS))
 
 
 def _stop_inhibit_proc(proc):

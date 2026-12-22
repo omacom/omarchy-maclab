@@ -983,10 +983,15 @@ class Power(Case):
         self.assertIsNone(cond["backlight_percent"])
 
     def test_host_inhibit_idle_lifecycle(self):
+        # The parent wait must exceed the helper's D-Bus call timeout so a slow
+        # ScreenSaver start is not cut off early and logged as unavailable.
+        self.assertGreater(bench.INHIBIT_READY_TIMEOUT_S, bench.INHIBIT_DBUS_TIMEOUT_MS / 1000.0)
+
         # Exercise real bench.Host.inhibit_idle() with a stub script that speaks
         # the INHIBITED handshake and exits when stdin closes.
         h = bench.Host(root=self.h.root)
-        orig = bench.SCREENSAVER_INHIBIT_SCRIPT
+        orig_script = bench.SCREENSAVER_INHIBIT_SCRIPT
+        orig_timeout = bench.INHIBIT_READY_TIMEOUT_S
         try:
             bench.SCREENSAVER_INHIBIT_SCRIPT = 'import sys; print("INHIBITED 42", flush=True); sys.stdin.read()'
             rel = h.inhibit_idle()
@@ -994,11 +999,27 @@ class Power(Case):
             rel()
             rel()  # idempotent
 
+            # A slow helper that finishes before INHIBIT_READY_TIMEOUT_S succeeds.
+            bench.INHIBIT_READY_TIMEOUT_S = 1.0
+            bench.SCREENSAVER_INHIBIT_SCRIPT = (
+                'import sys, time; time.sleep(0.15); print("INHIBITED 43", flush=True); sys.stdin.read()'
+            )
+            rel2 = h.inhibit_idle()
+            self.assertIsNotNone(rel2)
+            rel2()
+
+            # A helper that exceeds INHIBIT_READY_TIMEOUT_S times out cleanly and returns None.
+            bench.INHIBIT_READY_TIMEOUT_S = 0.15
+            bench.SCREENSAVER_INHIBIT_SCRIPT = 'import time; time.sleep(5)'
+            self.assertIsNone(h.inhibit_idle())
+
             # If the helper exits without INHIBITED (e.g. no D-Bus ScreenSaver), returns None cleanly.
+            bench.INHIBIT_READY_TIMEOUT_S = 1.0
             bench.SCREENSAVER_INHIBIT_SCRIPT = 'import sys; sys.exit(1)'
             self.assertIsNone(h.inhibit_idle())
         finally:
-            bench.SCREENSAVER_INHIBIT_SCRIPT = orig
+            bench.SCREENSAVER_INHIBIT_SCRIPT = orig_script
+            bench.INHIBIT_READY_TIMEOUT_S = orig_timeout
 
     def test_display_sleeping_mid_sample_marks_power_idle_display_off_and_sticks_false(self):
         self.use_set("bench-5")

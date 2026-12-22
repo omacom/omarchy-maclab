@@ -1999,7 +1999,7 @@ func TestLocalRunOnBatteryDoesNotUploadOrReboot(t *testing.T) {
 		}
 	})
 
-	t.Run("refused run skips keep and leaves prior bench files intact", func(t *testing.T) {
+	t.Run("refused run after lock updates kept bench files to match new log", func(t *testing.T) {
 		hBusy := newFakeHost()
 		hBusy.power = Power{OnAC: false, Battery: true}
 		r2, _ := newRunner(t, lab, hBusy, b)
@@ -2017,11 +2017,27 @@ func TestLocalRunOnBatteryDoesNotUploadOrReboot(t *testing.T) {
 		if up2.State != Failed || byMetric(up2.Entries)["power-idle"].Reason != NotOnAC {
 			t.Fatalf("want Failed/not_on_ac, got %+v", up2)
 		}
-		if got, _ := os.ReadFile(filepath.Join(r2.Dir, "bench.json")); string(got) != origBench {
-			t.Errorf("refused run overwrote bench.json: %q", string(got))
+		var kept []Result
+		benchBytes, err := os.ReadFile(filepath.Join(r2.Dir, "bench.json"))
+		if err != nil {
+			t.Fatalf("read bench.json: %v", err)
 		}
-		if got, _ := os.ReadFile(filepath.Join(r2.Dir, "bench-conditions.json")); string(got) != origCond {
-			t.Errorf("refused run overwrote bench-conditions.json: %q", string(got))
+		if err := json.Unmarshal(benchBytes, &kept); err != nil {
+			t.Fatalf("unmarshal bench.json: %v", err)
+		}
+		if len(kept) != 1 || kept[0].Metric != "power-idle" || kept[0].Reason != NotOnAC {
+			t.Errorf("kept bench.json = %+v, want single power-idle with reason %q", kept, NotOnAC)
+		}
+		var keptCond Conditions
+		condBytes, err := os.ReadFile(filepath.Join(r2.Dir, "bench-conditions.json"))
+		if err != nil {
+			t.Fatalf("read bench-conditions.json: %v", err)
+		}
+		if err := json.Unmarshal(condBytes, &keptCond); err != nil {
+			t.Fatalf("unmarshal bench-conditions.json: %v", err)
+		}
+		if keptCond.OnAC {
+			t.Errorf("kept bench-conditions.json has OnAC=true, want false")
 		}
 	})
 

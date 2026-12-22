@@ -80,9 +80,7 @@ func (r *Runner) Run(ctx context.Context, run *api.MacOSRun) (Upload, error) {
 		}
 		up.Entries = append(up.Entries, res)
 	}
-	if reason == "" {
-		r.keep(up)
-	}
+	r.keep(up)
 	return up, err
 }
 
