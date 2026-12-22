@@ -115,7 +115,7 @@ Use row and column headers, white centred digits and 1 px canvas gutters. Map ea
 | m3-pro | 94 | 93 | 96 | 92 |
 | m4-max | 97 | 96 | 99 | 96 |
 
-Use six 10 px SVG tracks in the same order for the final day in the filter. Label 00:00 through 24:00 every six hours. Render Leased and Booting intervals over the 30% Idle track using status colours. Show exact start, end, state and machine on focus or hover. Provide a **View intervals** table with those same fields. Distinguish unknown time with an empty gap and an explicit Unknown entry.
+Use a 10 px SVG track per Mac for the last 24 hours. Caption the window with both dates and times in Brisbane. Mark 00:00, 06:00, 12:00 and 18:00 where they fall, with faint grid lines and the date below midnight. Keep **now** at the right edge and omit ticks that would crowd another label. Render Busy, Needs hands and Recovering intervals over the 30% Idle track using status colours. Show start, end, state and machine on focus or hover. Give both dates across midnight and use **now** for an interval that reaches the present. Provide a **View intervals** table with those same fields. Distinguish unknown time with an empty gap and an explicit Unknown entry.
 
 Keep the bottom strip in the design board as a component reference. It shows the five fleet states, a Note and View docs link, a copyable shell example and six swatches in brand, teal, sky, violet, rose, amber order. Its counts are independent examples. Exclude this specimen strip from the production dashboard.
 
