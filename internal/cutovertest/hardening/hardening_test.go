@@ -880,12 +880,14 @@ func TestARunThatStartsTakesItsOldPassOutOfTheResults(t *testing.T) {
 // Mine on Macs. The card shows a private topic refused until lab status
 // sees the Mac report the redirect, and the redirect refused once a job
 // has made a Notice.
+// h09Lab marks posted with no child: a shell waiting on touch outlives a
+// Ctrl-C and goes on to sleep.
 const h09Lab = `S="$(dirname "$0")"
 case "$1" in
   status) echo "NAME STATE"; [ -z "${2:-}" ] || touch "$S/reported" ;;
   run)
     echo "$MACLAB_HOLDER" > "$S/holder"; touch "$S/job"
-    [ -z "${H09_RUN_HANGS:-}" ] || { touch "$S/posted"; exec sleep 30; }
+    [ -z "${H09_RUN_HANGS:-}" ] || { : > "$S/posted"; exec sleep 30; }
     echo "job j-1 queued on $2" ;;
   cancel) echo "$2" >> "$S/canceled"; echo "canceled" ;;
   *) exit 9 ;;
