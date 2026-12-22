@@ -572,8 +572,10 @@ func (f forgetting) job(j *api.Job) {
 // account id until the web has erased the account and acknowledged it, and
 // the sessions reported ended are ids the web made, which name nobody: one
 // that held a handle by chance must still be refused. labd's own browser
-// sessions of the person are ended, and the rest are others'.
-var unscrubbed = map[string]bool{"exec_record": true, "web_cuts": true, "web_sessions_ended": true, browserSessionsTable: true}
+// sessions of the person are ended, and the rest are others'. Fleet intervals
+// hold only enrollment ids, times and fixed states such as busy, which can
+// also be a handle.
+var unscrubbed = map[string]bool{"exec_record": true, "web_cuts": true, "web_sessions_ended": true, browserSessionsTable: true, "fleet_intervals": true}
 
 // forget erases the person's record, or for a Blocked person keeps only the
 // Blocked state, and takes their handle and account id off every other

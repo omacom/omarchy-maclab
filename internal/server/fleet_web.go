@@ -170,31 +170,49 @@ type fleetTimeline struct {
 	Macs []macIntervals `json:"macs"`
 }
 
-// Keep only observed intervals in this process. Time before the first
-// observation, after a restart or offline stays unknown.
+// Only this process's current observation has an open end.
 func (v *dev) observeLocked(now time.Time) {
+	// Compare wall times even when the clock also supplies monotonic readings.
+	now = now.UTC()
+	if now.Before(v.historySince) {
+		v.historySince = now
+	}
+	h := v.history
+	for len(h) > 0 && !h[len(h)-1].Start.Before(now) {
+		h = h[:len(h)-1]
+	}
+	if n := len(h); n > 0 && h[n-1].End.After(now) {
+		h[n-1].End = now
+	}
+	cutoff := now.Add(-24 * time.Hour)
+	for len(h) > 0 && !h[0].End.IsZero() && !h[0].End.After(cutoff) {
+		h = h[1:]
+	}
+	v.history = h
+	if v.heard.IsZero() && v.d.State == v.storedState {
+		return
+	}
+	v.storedState = ""
 	state := ""
 	switch v.d.State {
 	case api.StateReady:
-		state = "idle"
+		if !v.heard.IsZero() {
+			state = "idle"
+		}
 	case api.StateBusy, api.StateNeedsHands, api.StateRecovering:
 		state = string(v.d.State)
 	}
-	h := v.history
-	if n := len(h); n > 0 {
+	if n := len(h); n > 0 && h[n-1].End.IsZero() {
 		if h[n-1].State == state {
 			return
 		}
 		h[n-1].End = now
 	}
-	for len(h) > 0 && (len(h) >= 4096 || h[0].End.Before(now.Add(-24*time.Hour))) {
-		h = h[1:]
-	}
 	v.history = append(h, fleetInterval{Start: now, State: state})
 }
 
 func (s *Server) fleetCharts(out *macsShown, c caller) error {
-	now := s.now()
+	now := s.now().UTC()
 	out.Timeline = fleetTimeline{now.Add(-24 * time.Hour), now, []macIntervals{}}
 	out.Latency = bootLatency{now.Add(-30 * 24 * time.Hour), now, []macBoots{}}
 	for _, r := range out.Rows {
@@ -206,10 +224,10 @@ func (s *Server) fleetCharts(out *macsShown, c caller) error {
 				}
 				spans := macIntervals{row.Name, []fleetInterval{}}
 				v.mu.Lock()
-				v.observeLocked(now)
+				v.observeLocked(s.now())
 				id := v.d.ID
 				for _, i := range v.history {
-					if i.End.IsZero() {
+					if i.End.IsZero() || i.End.After(now) {
 						i.End = now
 					}
 					if i.State != "" && i.End.After(out.Timeline.From) && i.End.After(i.Start) {
@@ -219,19 +237,50 @@ func (s *Server) fleetCharts(out *macsShown, c caller) error {
 				v.mu.Unlock()
 				out.Timeline.Macs = append(out.Timeline.Macs, spans)
 				boots := macBoots{row.Name, []bootSample{}}
-				jobs, err := scanJobs(s.store.db.Query(`SELECT json_remove(data, '$.events', '$.result.tests', '$.result.kernel_events')
- FROM jobs WHERE device=? AND created>=? ORDER BY created DESC LIMIT ?`, row.Name, out.Latency.From.UnixNano(), jobsShown))
-				if err != nil {
+				if err := s.fleetBoots(&boots, id, c, out.Latency.From, now); err != nil {
 					return err
-				}
-				for _, j := range jobs {
-					if j.DeviceID == id && j.Result.Booted && j.Result.BootSeconds > 0 && j.Created.After(out.Latency.From) && s.seesJob(c, j) {
-						boots.Samples = append(boots.Samples, bootSample{j.Created, j.Result.BootSeconds, j.ID})
-					}
 				}
 				out.Latency.Macs = append(out.Latency.Macs, boots)
 			}
 		}
 	}
 	return nil
+}
+
+// Read just the sample and the fields seesJob needs. The partial index
+// follows edits, publication and deletion in the job's own transaction.
+func (s *Server) fleetBoots(boots *macBoots, id string, c caller, from, to time.Time) error {
+	rows, err := s.store.db.Query(`SELECT created,id,json_extract(data,'$.result.boot_seconds'),
+ coalesce(json_type(data,'$.spec.compare')='object',0), json_extract(data,'$.result.compare.published')
+ FROM jobs INDEXED BY jobs_boot WHERE device=? AND json_extract(data,'$.device_id')=? AND created>? AND created<=?
+ AND json_extract(data,'$.result.booted')=1 AND json_extract(data,'$.result.boot_seconds')>0
+ ORDER BY created DESC`, boots.Name, id, from.UnixNano(), to.UnixNano())
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var b bootSample
+		var created int64
+		var compare bool
+		var published *string
+		if err := rows.Scan(&created, &b.Job, &b.Seconds, &compare, &published); err != nil {
+			return err
+		}
+		j := api.Job{ID: b.Job, DeviceID: id, Spec: api.JobSpec{Device: boots.Name}}
+		if compare {
+			j.Spec.Compare = &api.CompareSpec{}
+			if published != nil {
+				var at time.Time
+				if err := at.UnmarshalText([]byte(*published)); err == nil {
+					j.Result.Compare = &api.CompareResult{Published: &at}
+				}
+			}
+		}
+		if s.seesJob(c, &j) {
+			b.Time = time.Unix(0, created).UTC()
+			boots.Samples = append(boots.Samples, b)
+		}
+	}
+	return rows.Err()
 }

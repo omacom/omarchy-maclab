@@ -18,6 +18,7 @@ func TestFleetWeb(t *testing.T) {
 	l.signedIn(maintainerID)
 	l.signedIn(ownerID)
 	v := l.lrMac("m1-pro", "j316s", nil)
+	v.heartbeat(api.Checkin{BootID: "first", Kernel: lrKnownGood})
 	l.macJob("m1-pro", "j-log", "ravi", l.s.now())
 	j, err := l.s.store.job("j-log")
 	if err != nil {
@@ -228,18 +229,27 @@ func TestFleetWebRestart(t *testing.T) {
 	l := newPassLab(t)
 	l.signedIn(ownerID)
 	v := l.lrMac("mine", "j314s", nil)
+	v.heartbeat(api.Checkin{BootID: "first", Kernel: lrKnownGood})
 	v.setState(api.StateRecovering, "")
 	l.clock.Advance(time.Second)
 	v.setState(api.StateReady, "")
-	charts := func() string { return l.withPass(l.key, ownerID, "GET", "/api/macs", "").Body.String() }
-	if !strings.Contains(charts(), `"state":"recovering"`) {
-		t.Fatal("no history before restart")
+	before := fleetAnswer(t, l, ownerID).Timeline.Macs[0].Intervals
+	if len(before) != 1 || before[0].State != "recovering" || before[0].End.Sub(before[0].Start) != time.Second {
+		t.Fatalf("before restart: %+v", before)
 	}
+	l.clock.Advance(time.Second)
+	stopped := l.s.now()
 	stopLabd(t, l.s)
+	l.clock.Advance(time.Minute)
 	l.s = restartLabd(t, l.s)
 	l.h = l.s.Handler()
-	if got := charts(); !strings.Contains(got, `"timeline"`) || strings.Contains(got, `"state":"recovering"`) {
-		t.Errorf("after restart: %.140s", got)
+	l.clock.Advance(time.Second)
+	checkedIn := l.s.now()
+	l.s.dev("mine").heartbeat(api.Checkin{BootID: "fresh", Kernel: lrKnownGood})
+	l.clock.Advance(time.Second)
+	after := fleetAnswer(t, l, ownerID).Timeline.Macs[0].Intervals
+	if len(after) != 3 || after[0] != before[0] || after[1].State != "idle" || !after[1].End.Equal(stopped) || after[2].State != "idle" || !after[2].Start.Equal(checkedIn) {
+		t.Fatalf("after restart: %+v", after)
 	}
 }
 
