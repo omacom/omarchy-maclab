@@ -259,3 +259,20 @@ func TestAResetWithoutACurrentTurnNeverReachesThePort(t *testing.T) {
 		}
 	}
 }
+
+func TestAnOlderControllerGetsNoSecondRequest(t *testing.T) {
+	c := newController(t, func(asked) (int, string) { return 404, "page not found" })
+	cl, err := NewClient(c.srv.URL, tokenFile(t, token+"\n", 0o600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = cl.Reset(context.Background(), 2, nil)
+	if err == nil || !strings.Contains(err.Error(), "older than the lab") || !strings.Contains(err.Error(), "must be updated") || !strings.Contains(err.Error(), "no reset was sent") {
+		t.Errorf("older controller: %v", err)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.got) != 1 || c.got[0].path != "/v2/ports/2/reset" {
+		t.Fatalf("requests: %v", c.got)
+	}
+}

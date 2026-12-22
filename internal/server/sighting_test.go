@@ -718,31 +718,27 @@ func TestAResetWhoseLeaseEndsWhileItWaitsIsNotSent(t *testing.T) {
 	answer := make(chan string, 1)
 	go func() { r, body := l.resetAs(l.grace.Token, l.name, ""); answer <- r.Status + " " + body }()
 	v := l.s.dev(l.name)
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
-		v.mu.Lock()
-		waiting := v.oobCallCancel != nil
-		v.mu.Unlock()
-		if waiting {
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatal("the Hard reset never reached the controller")
-		}
-	}
-	time.Sleep(200 * time.Millisecond) // past labd's own look, at the controller's lock
+	l.oob.waitResetCalls(t, "waiting behind the probe", func(asked, ended int) bool { return asked == 1 && ended == 0 })
 	if r, body := l.as(l.grace.Token, "DELETE", "/api/devices/"+l.name+"/lease", nil); r.StatusCode != 200 {
 		t.Fatalf("releasing the Lease: %s %s", r.Status, body)
 	}
-	time.Sleep(1500 * time.Millisecond)
+	var got string
+	select {
+	case got = <-answer:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the reset kept waiting after the Lease ended")
+	}
+	if !strings.Contains(got, "403") || !strings.Contains(got, "needs their own Lease") {
+		t.Fatalf("a reset whose Lease was released while it waited: %s", got)
+	}
+	if state := v.snapshot().State; state == api.StateRecovering {
+		t.Fatal("Recovering after the Lease ended before the reset's turn")
+	}
 	release()
 	if err := <-probed; err != nil {
 		t.Fatal(err)
 	}
-	got := <-answer
-	if !strings.Contains(got, "403") || !strings.Contains(got, "needs their own Lease") {
-		t.Fatalf("a reset whose Lease was released while it waited: %s", got)
-	}
-	time.Sleep(300 * time.Millisecond)
+	l.oob.waitResetCalls(t, "the canceled turn ended", func(asked, ended int) bool { return asked == 1 && ended == 1 })
 	l.wantResets("the Lease ended before the reset's turn")
 }
 
@@ -927,9 +923,29 @@ func TestAResetThatFailsAfterItWentOutIsWatchedAsSent(t *testing.T) {
 	l.wantResets("the reset the tool sent", portRight)
 }
 
-// A reset that may have gone out and did not leaves the Mac as it was once
-// it is seen still up on its boot: no second reset, and no person asked.
+// The send reached the controller, but the connection broke before it
+// could act. Only the Mac still checking in on its boot settles the doubt.
 func TestAResetThatMayHaveGoneOutAndDidNotEndsWithTheMacUp(t *testing.T) {
+	l := sightLab(t, labConfig{})
+	l.baseline()
+	l.oob.mu.Lock()
+	l.oob.dropSend = true
+	l.oob.mu.Unlock()
+	r, body := l.adminReset(l.name, "")
+	if r.StatusCode == http.StatusOK || !strings.Contains(body, "may have gone out") {
+		t.Fatalf("a lost send: %s %s", r.Status, body)
+	}
+	if said := l.ladderSaid(); !strings.Contains(said, "ok=true") {
+		t.Fatalf("the watch of a reset that did not go out: %s", said)
+	}
+	if s := l.s.dev(l.name).snapshot().State; s != api.StateReady {
+		t.Errorf("after the watch the Mac is %s", s)
+	}
+	l.wantResets("no reset went out")
+}
+
+func TestAResetWhoseTurnNeverComesLeavesTheMacReady(t *testing.T) {
+	wallClock(t)
 	l := sightLab(t, labConfig{config: func(c *Config) { c.ResetWait = 300 * time.Millisecond }})
 	l.baseline()
 	probing, release := l.oob.holdProbes(t)
@@ -947,11 +963,11 @@ func TestAResetThatMayHaveGoneOutAndDidNotEndsWithTheMacUp(t *testing.T) {
 	if err := <-probed; err != nil {
 		t.Fatal(err)
 	}
-	if said := l.ladderSaid(); !strings.Contains(said, "ok=true") {
-		t.Fatalf("the watch of a reset that did not go out: %s", said)
+	if !strings.Contains(body, "did not come in time") || strings.Contains(body, "lab watches") {
+		t.Errorf("waiting for a turn: %s", body)
 	}
 	if s := l.s.dev(l.name).snapshot().State; s != api.StateReady {
-		t.Errorf("after the watch the Mac is %s", s)
+		t.Errorf("after the wait the Mac is %s", s)
 	}
 	time.Sleep(300 * time.Millisecond)
 	l.wantResets("no reset went out")

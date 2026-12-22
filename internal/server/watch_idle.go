@@ -205,10 +205,13 @@ func (s *Server) idleRecover(v *dev, key, devID, prevResetMark string, since tim
 	}
 	mark.Unlock()
 	maybe := err != nil && resetMayHaveGone(err)
-	// Keep the watch and cooldown even for a turn we gave up. Suppress
-	// the failure alert when the Mac stopped being eligible before 102.
-	calledOffBefore102 := err != nil && !dispatched && fencedCancel.Load()
-	confirmedNotSent := err != nil && !maybe
+	// A fence can also cancel the first port check, before we ask for
+	// a turn. Restore the mark before another idle reset can start.
+	var unsent *oob.NotSent
+	calledOff := err != nil && !maybe && (errors.As(err, &unsent) || fencedCancel.Load())
+	if calledOff {
+		s.restoreIdleReset(devID, prevResetMark)
+	}
 
 	v.mu.Lock()
 	v.resetting = false
@@ -222,9 +225,8 @@ func (s *Server) idleRecover(v *dev, key, devID, prevResetMark string, since tim
 	if s.ctx.Err() != nil {
 		return
 	}
-	if confirmedNotSent {
-		if calledOffBefore102 {
-			s.restoreIdleReset(devID, prevResetMark)
+	if err != nil && !maybe {
+		if calledOff {
 			s.log.Printf("%s: automatic idle Hard reset called off before sending", name)
 			return
 		}
@@ -280,10 +282,6 @@ func (s *Server) idleRecover(v *dev, key, devID, prevResetMark string, since tim
 		v.setStateLocked(api.StateOffline, why)
 	}
 	v.mu.Unlock()
-	if calledOffBefore102 {
-		s.log.Printf("%s: automatic idle Hard reset was called off before sending and the Mac stayed offline", name)
-		return
-	}
 	s.log.Printf("%s: automatic Hard reset through the %s port did not bring it back within %s", name, port, s.cfg.BootTimeout)
 	s.agents.Trouble(key, fmt.Sprintf("%s has been offline since %s (%s); one automatic Hard reset through the %s port did not bring it back.", name, when(since), why, port))
 }

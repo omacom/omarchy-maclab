@@ -137,6 +137,10 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, timeo
 		return b, nil
 	case http.StatusConflict:
 		return nil, &Changed{Reason: text}
+	case http.StatusNotFound:
+		if strings.HasPrefix(path, "/v2/ports/") && strings.HasSuffix(path, "/reset") {
+			return nil, errors.New("the Out-of-band controller is older than the lab and must be updated; no reset was sent")
+		}
 	}
 	return nil, fmt.Errorf("the Out-of-band controller refused (%s): %s", resp.Status, text)
 }

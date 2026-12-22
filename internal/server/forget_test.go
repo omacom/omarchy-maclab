@@ -389,8 +389,8 @@ func TestRetiringAMacCallsOffTheLaddersResetAtTheController(t *testing.T) {
 	}
 	select {
 	case err := <-reset:
-		if err == nil {
-			t.Error("the ladder's reset of a retired Mac went out")
+		if err == nil || resetMayHaveGone(err) {
+			t.Errorf("the ladder did not count the reset as unsent: %v", err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Error("the ladder's reset still waits at the controller after the Mac was retired")

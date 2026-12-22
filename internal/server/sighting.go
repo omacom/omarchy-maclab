@@ -767,7 +767,7 @@ func (s *Server) hardReset(ctx context.Context, v *dev) (port string, err error)
 	var maybe *oob.MaybeSent
 	switch {
 	case errors.As(err, &unsent):
-		return port, mayHaveGone{refuse(http.StatusServiceUnavailable, "no Hard reset was sent: %v", unsent)}
+		return port, fmt.Errorf("no Hard reset was sent: %w", unsent)
 	case errors.As(err, &maybe):
 		return port, mayHaveGone{refuse(http.StatusServiceUnavailable, "the Hard reset of %s may have gone out: %v", name, maybe.Err)}
 	case errors.As(err, &moved):

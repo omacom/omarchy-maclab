@@ -54,6 +54,7 @@ type fakeMini struct {
 	resetsAsked, resetsEnded int
 	lateDisconnect           bool
 	loseResetAnswer          bool
+	dropSend                 bool
 	// afterRead runs after the controller read a port for labd, with no lock
 	// held: a test changes the port between labd's look and the controller's.
 	afterRead func(rid int)
@@ -109,7 +110,7 @@ func newFakeController(t *testing.T, remote bool, rids []int) *fakeMini {
 	hs := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		m.mu.Lock()
 		down := m.down
-		loseAnswer := m.loseResetAnswer
+		loseAnswer, dropSend := m.loseResetAnswer, m.dropSend
 		m.mu.Unlock()
 		if down {
 			http.Error(w, "stopped", http.StatusServiceUnavailable)
@@ -129,6 +130,9 @@ func newFakeController(t *testing.T, remote bool, rids []int) *fakeMini {
 				m.resetsEnded++
 				m.mu.Unlock()
 			}()
+		}
+		if dropSend && strings.Contains(r.URL.Path, "/send/") {
+			panic(http.ErrAbortHandler)
 		}
 		if loseAnswer && strings.Contains(r.URL.Path, "/send/") {
 			// Lose both the 102 and the final answer after committing.
