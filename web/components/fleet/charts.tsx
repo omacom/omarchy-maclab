@@ -16,6 +16,14 @@ const seconds = (s: number) => `${Math.round(s)} s`;
 const countOf = (n: number) => n === 1 ? "1 boot" : `${n} boots`;
 const columns = "grid grid-cols-[minmax(0,1fr)_4.5rem_3rem] items-center font-mono";
 
+function Chevron() {
+  return (
+    <svg aria-hidden="true" width="10" height="24" className="shrink-0" fill={colour}>
+      <path d="M0 7H3V5L10 12L3 19V17H0Z" opacity=".6" />
+    </svg>
+  );
+}
+
 function BootKey() {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-ink-secondary">
@@ -31,7 +39,11 @@ function BootKey() {
         <svg aria-hidden="true" width="10" height="10"><circle cx="5" cy="5" r="4" fill={colour} /></svg>
         Latest boot
       </span>
-      <span>Under five boots, a dot for each.</span>
+      <span className="inline-flex items-center gap-2">
+        <Chevron />
+        Past the last tick
+      </span>
+      <span>Under five boots, a dot for each boot on the scale.</span>
     </div>
   );
 }
@@ -47,6 +59,7 @@ function Track({ row, ticks }: { row: BootRow; ticks: number[] }) {
   const { stats, boots, count } = row;
   if (!stats) return <span className="text-caption text-muted-foreground">No boots</span>;
   const { low, high, median, latest } = stats;
+  const pastEnd = count < 5 ? stats.slowest.seconds > end : high > end;
   const position = (s: number) => Math.min(s / end, 1) * 100;
   const x = (s: number) => `${position(s)}%`;
   return (
@@ -56,18 +69,13 @@ function Track({ row, ticks }: { row: BootRow; ticks: number[] }) {
         <line x2="100%" y1="12" y2="12" stroke="var(--rule-grid)" />
         {count >= 5 && <rect x={x(low)} y="7" width={`${position(high) - position(low)}%`} height="10" rx="3" opacity=".35" />}
         <line x1={x(median)} x2={x(median)} y1="3" y2="21" stroke={colour} strokeWidth="2" />
-        {count >= 5 && high > end && (
-          <svg x="100%" width="10" height="24">
-            <path d="M0 7H3V5L10 12L3 19V17H0Z" opacity=".6" />
-          </svg>
-        )}
         {(count < 5 ? boots : [latest]).map((b, i) =>
-          b === latest && b.seconds > end ? null :
-            <circle key={i} cx={x(b.seconds)} cy="12" r="4" stroke="var(--panel-latency)" />
+          b.seconds <= end && <circle key={i} cx={x(b.seconds)} cy="12" r="4" stroke="var(--panel-latency)" />
         )}
       </svg>
-      <span className="whitespace-nowrap text-right text-axis text-ink-primary">
-        {latest.seconds > end && `${seconds(latest.seconds)} →`}
+      <span className="flex items-center gap-1 text-right text-axis text-ink-primary">
+        {pastEnd && <Chevron />}
+        {latest.seconds > end && <span className="ml-auto [overflow-wrap:anywhere]">{seconds(latest.seconds)} →</span>}
       </span>
       <span className="text-right text-ink-primary">{seconds(median)}</span>
     </span>

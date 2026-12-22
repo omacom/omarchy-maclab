@@ -430,9 +430,9 @@ describe("the job side panel", () => {
 });
 
 describe("the charts", () => {
-  const history = (values: number[]) => <LatencyChart latency={{
+  const history = (values: number[], other: number[] = []) => <LatencyChart latency={{
     from: latency.from, to: latency.to,
-    macs: [{ name: "other", samples: [] }, ...(values.length ? [{ name: "chosen", samples: values.map((seconds, i) => ({
+    macs: [{ name: "other", samples: other.map(seconds => ({ seconds, job: "other", time: latency.from })) }, ...(values.length ? [{ name: "chosen", samples: values.map((seconds, i) => ({
       seconds, job: String(i), time: new Date(Date.parse(latency.from) + i * 60000).toISOString(),
     })) }] : [])],
   }} />;
@@ -479,6 +479,20 @@ describe("the charts", () => {
     await page.rerender(history([]));
     expect(document.activeElement).toBe(table);
     page.unmount();
+  });
+
+  test.each([
+    { boots: [493, 29, 30], other: [], dots: ["72.5%", "75%"], marks: 1, gutter: "" },
+    { boots: [493, 29, 30, 500], other: [30], dots: ["72.5%", "75%"], marks: 1, gutter: "500 s →" },
+    { boots: [28, 29, 30], other: [], dots: ["70%", "72.5%", "75%"], marks: 0, gutter: "" },
+  ])("under five boots, only boots within the scale get dots for $boots", async ({ boots, other, dots, marks, gutter }) => {
+    const root = await render(history(boots, other));
+    const row = enabled(root, /chosen/)!;
+    expect([...root.querySelectorAll("svg text")].map(text).at(-1)).toBe("40 s");
+    expect([...row.querySelectorAll("circle")].map(dot => dot.getAttribute("cx")).sort()).toEqual(dots);
+    expect(row.querySelectorAll("svg path")).toHaveLength(marks);
+    expect(text(row.querySelector("svg + span"))).toBe(gutter);
+    expect(text(root)).toContain("Past the last tick");
   });
 
   test("a five-boot band continues past the last tick even when the latest boot fits", async () => {
