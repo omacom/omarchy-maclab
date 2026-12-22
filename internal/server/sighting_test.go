@@ -881,14 +881,15 @@ func TestAMacThatRestartsWhileItsResetWaitsIsNotTakenAsRecovered(t *testing.T) {
 }
 
 // A person's Hard reset that may have gone out is taken as sent: the Mac
-// takes no job, and the ladder watches it come back. Here the wait for the
-// controller's turn ends as the controller begins the reset, so labd hears
-// no 102 while the tool resets the Mac.
+// takes no job, and the ladder watches it come back. Here the deadline
+// passes during the final port check and labd loses the answer to the
+// turn it already committed.
 func TestAResetCalledOffAsTheControllerBeginsItIsWatchedAsSent(t *testing.T) {
 	wallClock(t)
 	l := sightLab(t, labConfig{config: func(c *Config) { c.ResetWait = 300 * time.Millisecond }})
 	l.baseline()
 	l.oob.mu.Lock()
+	l.oob.loseResetAnswer = true
 	l.oob.onLook = func(int) { time.Sleep(800 * time.Millisecond) } // past labd's wait
 	l.oob.mu.Unlock()
 	before := l.bootOf(l.name)

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -234,7 +235,12 @@ func TestFleetSilentRestart(t *testing.T) {
 				l.h = l.s.Handler()
 				l.clock.Advance(l.s.cfg.OfflineAfter + time.Second)
 				if state == api.StateReady && !unseen {
-					waitUntil(t, 3*time.Second, func() bool { return l.s.dev("desk").snapshot().State == api.StateOffline })
+					v := l.s.dev("desk")
+					ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+					defer cancel()
+					if err := v.waitFor(ctx, 0, func() bool { return v.d.State == api.StateOffline }); err != nil {
+						t.Fatalf("waiting for the monitor to mark the silent Mac offline: %v", err)
+					}
 				}
 				if spans := fleetAnswer(t, l, ownerID).Timeline.Macs[0].Intervals; len(spans) != 0 {
 					t.Errorf("silent Mac: %+v", spans)

@@ -106,7 +106,7 @@ func newController(t *testing.T, answer func(a asked) (int, string)) *controller
 func TestEveryRequestOfLabdsNamesItsPortAndCarriesTheFilesToken(t *testing.T) {
 	c := newController(t, func(a asked) (int, string) {
 		if strings.HasSuffix(a.path, "/reset") {
-			return 200, `{"rid":2}`
+			return 200, "EXAMPLETURN"
 		}
 		return 200, `{"rid":2,"connected":true,"name":"omarchy-m1-pro","product_id":29448,"plug_count":40}`
 	})
@@ -132,8 +132,10 @@ func TestEveryRequestOfLabdsNamesItsPortAndCarriesTheFilesToken(t *testing.T) {
 	want := []asked{
 		{"GET", "/v1/ports/2/status", "Bearer " + token, ""},
 		{"GET", "/v1/ports/2/status?probe=1", "Bearer " + token, ""},
-		{"POST", "/v1/ports/2/reset", "Bearer " + token, `{"product_id":29448,"plug_count":40}`},
-		{"POST", "/v1/ports/2/reset", "Bearer " + token, ""},
+		{"POST", "/v2/ports/2/reset", "Bearer " + token, ""},
+		{"POST", "/v2/ports/2/send/EXAMPLETURN", "Bearer " + token, `{"product_id":29448,"plug_count":40}`},
+		{"POST", "/v2/ports/2/reset", "Bearer " + token, ""},
+		{"POST", "/v2/ports/2/send/EXAMPLETURN", "Bearer " + token, ""},
 	}
 	if len(c.got) != len(want) {
 		t.Fatalf("asked %v", c.got)
@@ -234,5 +236,26 @@ func TestThePortsAreLeftMiddleAndRight(t *testing.T) {
 	}
 	if got := PortName(7); got != "RID 7" {
 		t.Errorf("a port the mini has not is named %q", got)
+	}
+}
+
+func TestAResetWithoutACurrentTurnNeverReachesThePort(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusOK} {
+		c := newController(t, func(a asked) (int, string) {
+			return status, "EXAMPLETURN"
+		})
+		cl, err := NewClient(c.srv.URL, tokenFile(t, token, 0o600))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := BeforeSending(t.Context(), func() bool { return false })
+		err = cl.Reset(ctx, 2, nil)
+		var stopped *NotSent
+		if err == nil || errors.As(err, &stopped) != (status == http.StatusOK) {
+			t.Fatalf("turn returned %d: %v", status, err)
+		}
+		if len(c.got) != 1 || c.got[0].path != "/v2/ports/2/reset" {
+			t.Fatalf("turn returned %d: asked %v", status, c.got)
+		}
 	}
 }

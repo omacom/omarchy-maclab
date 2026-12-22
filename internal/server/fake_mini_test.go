@@ -52,6 +52,8 @@ type fakeMini struct {
 	// resetsAsked counts the reset requests that reached the controller,
 	// resetsEnded those it has answered or let go.
 	resetsAsked, resetsEnded int
+	lateDisconnect           bool
+	loseResetAnswer          bool
 	// afterRead runs after the controller read a port for labd, with no lock
 	// held: a test changes the port between labd's look and the controller's.
 	afterRead func(rid int)
@@ -107,6 +109,7 @@ func newFakeController(t *testing.T, remote bool, rids []int) *fakeMini {
 	hs := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		m.mu.Lock()
 		down := m.down
+		loseAnswer := m.loseResetAnswer
 		m.mu.Unlock()
 		if down {
 			http.Error(w, "stopped", http.StatusServiceUnavailable)
@@ -115,12 +118,22 @@ func newFakeController(t *testing.T, remote bool, rids []int) *fakeMini {
 		if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/reset") {
 			m.mu.Lock()
 			m.resetsAsked++
+			// The controller may learn of a disconnect only after the
+			// port comes free, even when labd has finished its call.
+			if m.lateDisconnect {
+				r = r.WithContext(context.WithoutCancel(r.Context()))
+			}
 			m.mu.Unlock()
 			defer func() {
 				m.mu.Lock()
 				m.resetsEnded++
 				m.mu.Unlock()
 			}()
+		}
+		if loseAnswer && strings.Contains(r.URL.Path, "/send/") {
+			// Lose both the 102 and the final answer after committing.
+			ctl.Handler().ServeHTTP(httptest.NewRecorder(), r)
+			panic(http.ErrAbortHandler)
 		}
 		ctl.Handler().ServeHTTP(w, r)
 	}))

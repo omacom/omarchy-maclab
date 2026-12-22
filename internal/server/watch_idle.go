@@ -176,6 +176,15 @@ func (s *Server) idleRecover(v *dev, key, devID, prevResetMark string, since tim
 	rctx, cancel := s.withTimeout(s.ctx, s.cfg.ResetWait)
 	var fencedCancel atomic.Bool
 	go s.fenceIdleWhileWaiting(rctx, cancel, v, &fencedCancel)
+	rctx = oob.BeforeSending(rctx, func() bool {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		if v.idleResetFencedLocked() {
+			fencedCancel.Store(true)
+			return false
+		}
+		return true
+	})
 	// Capture the Mac's time and boot id as the controller sends the reset so
 	// an earlier check-in while waiting cannot count as post-reset recovery.
 	var mark sync.Mutex
@@ -196,11 +205,8 @@ func (s *Server) idleRecover(v *dev, key, devID, prevResetMark string, since tim
 	}
 	mark.Unlock()
 	maybe := err != nil && resetMayHaveGone(err)
-	// Only skip recovery and restore the cooldown when the controller confirmed
-	// nothing was sent (!maybe). A fenced cancellation that returned oob.NotSent
-	// (wrapped in mayHaveGone) may have raced the controller starting the reset,
-	// so keep watching it in StateRecovering (suppressing any failure alert if
-	// it was called off before 102).
+	// Keep the watch and cooldown even for a turn we gave up. Suppress
+	// the failure alert when the Mac stopped being eligible before 102.
 	calledOffBefore102 := err != nil && !dispatched && fencedCancel.Load()
 	confirmedNotSent := err != nil && !maybe
 

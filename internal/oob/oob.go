@@ -173,29 +173,30 @@ func (c *Client) Probe(ctx context.Context, rid int) (Port, error) {
 // while the port still shows that state, and answers *Changed otherwise.
 // With nil the port alone is named, and nothing is compared.
 //
-// ctx bounds the wait for the controller's turn. Once the controller says
-// the reset is going out (102), its answer is waited for whatever ctx does:
-// a reset that went out is never reported as not sent. A failure after
-// that, or a connection lost after the request reached the controller and
-// before any answer, is *MaybeSent.
+// ctx bounds the wait for the turn. The first request cannot reset a
+// port, even if the controller has yet to notice that labd hung up. Once
+// labd commits the turn it waits for the answer, including the last look
+// at the port. Never fall back to a single request on an older controller.
 func (c *Client) Reset(ctx context.Context, rid int, seen *Seen) error {
+	base := fmt.Sprintf("/v2/ports/%d/", rid)
+	turn, err := c.do(ctx, "POST", base+"reset", nil, 2*time.Minute)
+	if ctx.Err() != nil {
+		return &NotSent{Err: ctx.Err()}
+	}
+	if err != nil {
+		return err
+	}
+	if len(turn) == 0 || len(turn) > 64 || strings.Trim(string(turn), "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" {
+		return errors.New("invalid turn from the Out-of-band controller")
+	}
 	var body []byte
 	if seen != nil {
 		body, _ = json.Marshal(seen)
 	}
 	onSending, _ := ctx.Value(sendingKey{}).(func())
-	run, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	defer cancel()
+	run := context.WithoutCancel(ctx)
 	var mu sync.Mutex
 	sending, wrote, answered := false, false, false
-	stop := context.AfterFunc(ctx, func() {
-		mu.Lock()
-		defer mu.Unlock()
-		if !sending {
-			cancel()
-		}
-	})
-	defer stop()
 	run = httptrace.WithClientTrace(run, &httptrace.ClientTrace{
 		WroteRequest: func(i httptrace.WroteRequestInfo) {
 			mu.Lock()
@@ -219,7 +220,13 @@ func (c *Client) Reset(ctx context.Context, rid int, seen *Seen) error {
 			}
 			return nil
 		}})
-	_, err := c.do(run, "POST", fmt.Sprintf("/v1/ports/%d/reset", rid), body, 2*time.Minute)
+	if still, _ := ctx.Value(checkKey{}).(func() bool); still != nil && !still() {
+		return &NotSent{Err: context.Canceled}
+	}
+	if ctx.Err() != nil {
+		return &NotSent{Err: ctx.Err()}
+	}
+	_, err = c.do(run, "POST", base+"send/"+string(turn), body, 2*time.Minute)
 	mu.Lock()
 	sent, asked, heard := sending, wrote, answered
 	mu.Unlock()
@@ -228,12 +235,18 @@ func (c *Client) Reset(ctx context.Context, rid int, seen *Seen) error {
 		return nil
 	case sent:
 		return &MaybeSent{Err: err}
-	case ctx.Err() != nil:
-		return &NotSent{Err: ctx.Err()}
 	case asked && !heard:
 		return &MaybeSent{Err: err}
 	}
 	return err
+}
+
+type checkKey struct{}
+
+// BeforeSending checks that the caller still has the right to reset the
+// Mac once the controller has given it a turn.
+func BeforeSending(ctx context.Context, still func() bool) context.Context {
+	return context.WithValue(ctx, checkKey{}, still)
 }
 
 type sendingKey struct{}
@@ -255,11 +268,7 @@ func (e *MaybeSent) Error() string { return "it may have gone out: " + e.Err.Err
 
 func (e *MaybeSent) Unwrap() error { return e.Err }
 
-// NotSent is a reset given up before the controller said it was going out:
-// its caller stopped waiting for its turn. The controller asks for its
-// caller when the turn comes, so it sends nothing then; only in the moment
-// the turn comes as the caller gives up may it still begin the reset, which
-// is why labd watches the Mac after a NotSent as after a reset.
+// NotSent means the caller stopped waiting before committing its turn.
 type NotSent struct{ Err error }
 
 func (e *NotSent) Error() string {

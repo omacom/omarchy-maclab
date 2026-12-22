@@ -633,3 +633,39 @@ func TestARemoteControllerAnswersOtherMachinesWithTheTokenOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestAControllersTurnIsForOneResetOfOnePort(t *testing.T) {
+	r := newRig(t)
+	code, turn := r.do("POST", "/v2/ports/2/reset", testToken, "")
+	if code != 200 || turn == "" || len(r.tool.seen()) != 0 {
+		t.Fatalf("asking for a turn: %d %q, runs %v", code, turn, r.tool.seen())
+	}
+	for _, step := range []struct{ rid, code int }{{0, 410}, {2, 200}, {2, 410}} {
+		code, _ := r.do("POST", fmt.Sprintf("/v2/ports/%d/send/%s", step.rid, turn), testToken, "")
+		if code != step.code {
+			t.Fatalf("RID %d: %d, want %d", step.rid, code, step.code)
+		}
+	}
+	if runs := r.tool.seen(); len(runs) != 1 || runs[0].rid != 2 {
+		t.Fatalf("runs %v", runs)
+	}
+}
+
+func TestAnUnclaimedTurnExpiresWithoutAReset(t *testing.T) {
+	r := newRig(t)
+	code, turn := r.do("POST", "/v2/ports/2/reset", testToken, "")
+	if code != 200 {
+		t.Fatal(code)
+	}
+	// A second turn can come only after the controller returned the first.
+	code, next := r.do("POST", "/v2/ports/2/reset", testToken, "")
+	if code != 200 || next == turn {
+		t.Fatalf("second turn: %d %q", code, next)
+	}
+	if code, _ := r.do("POST", "/v2/ports/2/send/"+turn, testToken, ""); code != 410 || len(r.tool.seen()) != 0 {
+		t.Fatalf("expired turn: %d, runs %v", code, r.tool.seen())
+	}
+	if code, _ := r.do("POST", "/v2/ports/2/send/"+next, testToken, ""); code != 200 {
+		t.Fatal(code)
+	}
+}
