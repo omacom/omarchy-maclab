@@ -196,7 +196,9 @@ func (v *dev) observeLocked(now time.Time) {
 	state := ""
 	switch v.d.State {
 	case api.StateReady:
-		state = "idle"
+		if !v.heard.IsZero() {
+			state = "idle"
+		}
 	case api.StateBusy, api.StateNeedsHands, api.StateRecovering:
 		state = string(v.d.State)
 	}

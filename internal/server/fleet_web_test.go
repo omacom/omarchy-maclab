@@ -18,6 +18,7 @@ func TestFleetWeb(t *testing.T) {
 	l.signedIn(maintainerID)
 	l.signedIn(ownerID)
 	v := l.lrMac("m1-pro", "j316s", nil)
+	v.heartbeat(api.Checkin{BootID: "first", Kernel: lrKnownGood})
 	l.macJob("m1-pro", "j-log", "ravi", l.s.now())
 	j, err := l.s.store.job("j-log")
 	if err != nil {
@@ -228,6 +229,7 @@ func TestFleetWebRestart(t *testing.T) {
 	l := newPassLab(t)
 	l.signedIn(ownerID)
 	v := l.lrMac("mine", "j314s", nil)
+	v.heartbeat(api.Checkin{BootID: "first", Kernel: lrKnownGood})
 	v.setState(api.StateRecovering, "")
 	l.clock.Advance(time.Second)
 	v.setState(api.StateReady, "")

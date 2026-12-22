@@ -232,7 +232,10 @@ func TestFleetSilentRestart(t *testing.T) {
 				stopLabd(t, l.s)
 				l.s = restartLabd(t, l.s)
 				l.h = l.s.Handler()
-				l.clock.Advance(10 * time.Second)
+				l.clock.Advance(l.s.cfg.OfflineAfter + time.Second)
+				if state == api.StateReady && !unseen {
+					waitUntil(t, 3*time.Second, func() bool { return l.s.dev("desk").snapshot().State == api.StateOffline })
+				}
 				if spans := fleetAnswer(t, l, ownerID).Timeline.Macs[0].Intervals; len(spans) != 0 {
 					t.Errorf("silent Mac: %+v", spans)
 				}
@@ -245,10 +248,128 @@ func TestFleetSilentRestart(t *testing.T) {
 	}
 }
 
+func TestFleetSilentProvingReset(t *testing.T) {
+	mini := newFakeMini(t)
+	mini.plug(portLeft, nil, "", productM2Max)
+	l := newPassLab(t)
+	l.signedIn(ownerID)
+	l.lrMac("desk", "j414c", nil)
+	stopLabd(t, l.s)
+	l.s.cfg.OOB = mini.client
+	l.s = restartLabd(t, l.s)
+	l.h = l.s.Handler()
+	v := l.s.dev("desk")
+	stopped := errors.New("reset stopped")
+	_, err := l.s.prove(v, portLeft, "owner", func() error {
+		l.clock.Advance(time.Second)
+		return stopped
+	}, nil)
+	if err != stopped || v.snapshot().State != api.StateReady {
+		t.Fatalf("Proving reset: %v, state %s", err, v.snapshot().State)
+	}
+	end := l.s.now()
+	l.clock.Advance(time.Second)
+	spans := fleetAnswer(t, l, ownerID).Timeline.Macs[0].Intervals
+	if len(spans) != 1 || spans[0].State != "recovering" || !spans[0].End.Equal(end) {
+		t.Fatalf("silent after Proving reset: %+v", spans)
+	}
+}
+
+// Hold the only writer until the checkpoint has copied the Mac.
+func blockedFleetSave(t *testing.T, l *passLab, v *dev) (*sql.Tx, chan error) {
+	t.Helper()
+	tx, err := l.s.store.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tx.Rollback() })
+	done := make(chan error, 2)
+	go func() { done <- l.s.saveFleetHistory() }()
+	waitUntil(t, 3*time.Second, func() bool {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		return v.historySince.Equal(l.s.now())
+	})
+	return tx, done
+}
+
+func TestFleetClockBackDuringSave(t *testing.T) {
+	l := newPassLab(t)
+	l.signedIn(ownerID)
+	v := l.lrMac("desk", "j314s", nil)
+	v.setState(api.StateBusy, "")
+	l.clock.Advance(10 * time.Second)
+	v.setState(api.StateReady, "")
+	l.clock.Advance(5 * time.Second)
+	tx, done := blockedFleetSave(t, l, v)
+	l.clock.Advance(-10 * time.Second)
+	tx.Rollback()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if _, err := l.s.store.db.Exec("VACUUM INTO ?", filepath.Join(dir, "labd.db")); err != nil {
+		t.Fatal(err)
+	}
+	stopLabd(t, l.s)
+	l.s.cfg.DataDir = dir
+	l.s = restartLabd(t, l.s)
+	l.h = l.s.Handler()
+	if spans := fleetAnswer(t, l, ownerID).Timeline.Macs[0].Intervals; len(spans) != 0 {
+		t.Fatalf("stale checkpoint: %+v", spans)
+	}
+}
+
+func TestFleetConcurrentSaves(t *testing.T) {
+	l := newPassLab(t)
+	v := l.lrMac("desk", "j314s", nil)
+	v.setState(api.StateBusy, "")
+	l.clock.Advance(time.Second)
+	first := l.s.now()
+	tx, done := blockedFleetSave(t, l, v)
+	l.clock.Advance(time.Second)
+	go func() { done <- l.s.saveFleetHistory() }()
+	time.Sleep(50 * time.Millisecond)
+	v.mu.Lock()
+	since := v.historySince
+	v.mu.Unlock()
+	tx.Rollback()
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !since.Equal(first) {
+		t.Fatalf("second checkpoint advanced the cut by %s while the first was writing", since.Sub(first))
+	}
+	var end int64
+	if err := l.s.store.db.QueryRow("SELECT ended FROM fleet_intervals").Scan(&end); err != nil || end != l.s.now().UnixNano() {
+		t.Fatalf("last end %d: %v", end, err)
+	}
+}
+
+func TestFleetSharedStartOrder(t *testing.T) {
+	l := newPassLab(t)
+	v := l.lrMac("desk", "j314s", nil)
+	start := l.s.now()
+	l.clock.Advance(time.Second)
+	v.mu.Lock()
+	v.history = []fleetInterval{{start, l.s.now(), "busy"}, {start, l.s.now(), "recovering"}}
+	v.mu.Unlock()
+	if err := l.s.saveFleetHistory(); err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	if err := l.s.store.db.QueryRow("SELECT state FROM fleet_intervals").Scan(&state); err != nil || state != "recovering" {
+		t.Fatalf("shared start kept %q: %v", state, err)
+	}
+}
+
 func TestFleetClockBack(t *testing.T) {
 	l := newPassLab(t)
 	l.signedIn(ownerID)
 	v := l.lrMac("desk", "j314s", nil)
+	v.heartbeat(api.Checkin{BootID: "fresh", Kernel: lrKnownGood})
 	start := l.s.now()
 	v.setState(api.StateBusy, "")
 	l.clock.Advance(10 * time.Second)
@@ -279,6 +400,7 @@ func TestFleetSameStart(t *testing.T) {
 	l := newPassLab(t)
 	l.signedIn(ownerID)
 	v := l.lrMac("desk", "j314s", nil)
+	v.heartbeat(api.Checkin{BootID: "fresh", Kernel: lrKnownGood})
 	start := l.s.now()
 	v.setState(api.StateBusy, "")
 	l.clock.Advance(time.Second)
@@ -306,6 +428,7 @@ func TestFleetSameStart(t *testing.T) {
 func TestFleetStuckClock(t *testing.T) {
 	l := newPassLab(t)
 	v := l.lrMac("desk", "j314s", nil)
+	v.heartbeat(api.Checkin{BootID: "fresh", Kernel: lrKnownGood})
 	for range 20 {
 		v.setState(api.StateBusy, "")
 		v.setState(api.StateReady, "")

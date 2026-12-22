@@ -259,6 +259,7 @@ type Server struct {
 	conns        maintainerConns
 	bconns       maintainerConns // named builders' open requests, by generation
 	serialMu     sync.Mutex
+	fleetSaveMu  sync.Mutex
 	callers      *callerLog
 	signIns      signInStates
 	labSignIns   labSignIns
