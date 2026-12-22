@@ -298,10 +298,10 @@ func TestTheWorkflowAsksChangesOnlyForWhatItAnswers(t *testing.T) {
 
 // With a base, as in a pull request, a change runs what its files can break
 // and no more: the import's real Postgres only for the import's reader, the
-// golden reports its corpus is made of, the modules or the workflow; the
-// web's job only for the web, the contract its types are made from, the
-// design its stylesheet is held to, pnpm's files or the workflow. labd's
-// own pages are Go, and none of the web. The docs check's job runs for the
+// golden reports its corpus is made of, the modules or the workflow. The
+// answer web is for the web, the contract its types are made from, the
+// design its stylesheet is held to, pnpm's files and the workflow; the web's
+// job runs for the answer go too. The docs check's job runs for the
 // docs pages, docs/site/, alone (the web's job runs the check too); every
 // other job runs for anything but the docs pages, as it did for every change
 // before the docs lane.

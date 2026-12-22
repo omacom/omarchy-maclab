@@ -20,8 +20,8 @@ corepack pnpm --filter web docs-check
 `
 
 // The lab's web has one job in the tests workflow, run when the changes
-// script says a change needs it, and scripts/ci-local has a step that runs
-// the same commands.
+// script answers web or go, and scripts/ci-local has a step that runs the
+// same commands.
 func TestTheWebsJobAndTheLocalStepRunTheSameCommands(t *testing.T) {
 	_, text := testsWorkflowJobs(t)
 	job := text["web"]
