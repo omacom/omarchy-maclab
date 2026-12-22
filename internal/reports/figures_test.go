@@ -904,20 +904,21 @@ func TestWideToleranceRowDoesNotWidenCategoryOrOverallBands(t *testing.T) {
 			// Web rows are 3% tolerance: 96% must stay yellow (not widened to 5%).
 			l.ratio(a, r, "speedometer", 96, 0)
 			l.ratio(a, r, "jetstream", 96, 0)
-			// Power rows are 5% tolerance: 95% must stay grey.
-			l.ratio(a, r, "power-idle", 95, 0)
-			l.ratio(a, r, "power-playback-1080p", 95, 0)
-			l.ratio(a, r, "power-all-core", 95, 0)
+			// Power rows are 5% tolerance: 96% must stay grey. Not 95%: the
+			// geomean of three 95s rounds just below 95 on some CPUs.
+			l.ratio(a, r, "power-idle", 96, 0)
+			l.ratio(a, r, "power-playback-1080p", 96, 0)
+			l.ratio(a, r, "power-all-core", 96, 0)
 
 			col := l.figures(true).Configurations[0].Column(r)
 			if web := perfCategoryOf(t, col, "Web"); web.Colour != PerfYellow {
 				t.Errorf("%s Web at 96%% = %s, want %s (3%% band)", setName, web.Colour, PerfYellow)
 			}
 			if pw := perfCategoryOf(t, col, "Power"); pw.Colour != PerfGrey {
-				t.Errorf("%s Power at 95%% = %s, want %s (5%% band)", setName, pw.Colour, PerfGrey)
+				t.Errorf("%s Power at 96%% = %s, want %s (5%% band)", setName, pw.Colour, PerfGrey)
 			}
 			if col.OverallColour != PerfYellow {
-				t.Errorf("%s Overall at ~94.4%% = %s, want %s (5%% band)", setName, col.OverallColour, PerfYellow)
+				t.Errorf("%s Overall at ~94.5%% = %s, want %s (5%% band)", setName, col.OverallColour, PerfYellow)
 			}
 		}
 	})
