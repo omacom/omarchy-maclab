@@ -114,7 +114,34 @@ export function bootDays(data: BootLatency, row: BootRow) {
 
 export type Span = { start: number; end: number; state: TimelineState | "unknown" };
 
-// spans are a Mac's intervals over the timeline's day in order, with the
+// Measure in monospace characters. Leave a character between clocks and
+// reserve the last three for "now". The date sits on its own line.
+export function timelineTicks(from: number, to: number, width: number) {
+  const ticks: { t: number; clock: string; date: string; x: number; anchor: "start" | "middle"; right: number }[] = [];
+  const step = day / 4;
+  const start = midnight(from);
+  const first = start + Math.ceil((from - start) / step) * step;
+  for (let t = first; t < to; t += step) {
+    const x = (t - from) / (to - from) * width;
+    const clock = clockOf(t);
+    const date = t === midnight(t) ? dayOf(t) : "";
+    const size = Math.max(clock.length, date.length);
+    const anchor = x < size / 2 ? "start" : "middle";
+    const left = anchor === "start" ? x : x - size / 2;
+    const right = left + size;
+    if (right + 1 > width - 3) continue;
+    // Give midnight and its date priority over a crowded earlier clock.
+    const previous = ticks.at(-1);
+    if (previous && previous.right + 1 > left) {
+      if (!date) continue;
+      ticks.pop();
+    }
+    ticks.push({ t, clock, date, x, anchor, right });
+  }
+  return ticks;
+}
+
+// spans are a Mac's intervals over the rolling window in order, with the
 // gaps between them as Unknown.
 export function spans(t: FleetTimeline, intervals: FleetTimeline["macs"][number]["intervals"]): Span[] {
   const from = Date.parse(t.from);

@@ -971,6 +971,33 @@ export function signingIn(
       expect(await panel.locator("li").count()).toBe(23);
       // 720 CSS pixels is the 1440-wide window at 200% zoom.
       expect(await panel.locator("svg text").allTextContents()).toEqual(["0", "20", "40", "60", "80 s"]);
+      const timeline = fleet.locator("[aria-labelledby=timeline-title]");
+      const axisFits = (showChart: boolean) => timeline.evaluate(async (el, showChart) => {
+        if (showChart) {
+          [...el.querySelectorAll("button")].find(button => button.textContent === "Chart")!.click();
+          await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        }
+        const svg = el.querySelector("div[aria-hidden=true] svg")!;
+        const bounds = svg.getBoundingClientRect();
+        const labels = [...svg.querySelectorAll("text")].map(label => label.getBoundingClientRect());
+        const lines = el.querySelectorAll("li:first-child line");
+        const groups = [...svg.querySelectorAll("g")];
+        return svg.textContent?.includes("now") && groups.length > 0 && groups.length === lines.length &&
+          groups.every((group, i) => {
+            const x = lines[i].getBoundingClientRect().left;
+            return [...group.querySelectorAll("text")].every(label => {
+              const box = label.getBoundingClientRect();
+              return Math.abs(box.left - x) <= 0.5 || Math.abs(box.left + box.width / 2 - x) <= 0.5;
+            });
+          }) && labels.every((a, i) => a.left >= bounds.left - 0.5 && a.right <= bounds.right + 0.5 &&
+            labels.slice(i + 1).every(b => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+      }, showChart);
+      await page.setViewportSize({ width: 1023, height: 900 });
+      await timeline.locator("svg text").filter({ hasText: "12:00" }).waitFor();
+      await timeline.getByRole("button", { name: "Table" }).click();
+      await timeline.locator("table").waitFor();
+      await page.setViewportSize({ width: 320, height: 900 });
+      expect(await axisFits(true)).toBe(true);
       for (const width of [1473, 1440, 720, 375, 320]) {
         await page.setViewportSize({ width, height: 900 });
         await row.focus();
@@ -986,6 +1013,7 @@ export function signingIn(
             label.right <= arrow.nextElementSibling!.getBoundingClientRect().left;
         })).toBe(true);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        expect(await axisFits(false)).toBe(true);
         for (const id of ["latency", "timeline"]) {
           const label = fleet.locator(`[aria-labelledby=${id}-title] li`).getByText(name, { exact: true });
           const box = await label.first().boundingBox();

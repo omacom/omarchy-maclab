@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts";
 import { ViewToggle } from "@/components/performance/view-toggle";
 import { BrowserChart } from "@/components/browser-chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { bootDays, type BootRow, bootRows, bootTicks, clockOf, dayOf, type Span, spans, stamp, stateWords } from "@/lib/fleet/charts";
+import { bootDays, type BootRow, bootRows, bootTicks, dayOf, type Span, spans, stamp, stateWords, timelineTicks } from "@/lib/fleet/charts";
 import type { BootLatency, FleetTimeline } from "@/lib/fleet/types";
 
 const layout = "grid grid-cols-1 items-center gap-x-3 @min-[30rem]:grid-cols-[14rem_minmax(0,1fr)]";
@@ -283,7 +283,7 @@ function Swatch({ state }: { state: Span["state"] }) {
   );
 }
 
-// The fleet timeline: a 10 px track per Mac over one day, busy, Needs hands
+// The fleet timeline: a 10 px track per Mac over the last 24 hours, busy, Needs hands
 // and recovering over the idle wash, which has a full mint contour so its
 // edges read; a gap is time the lab did not hear the Mac. Each interval
 // says its Mac, state, start and end on hover and focus; View intervals has
@@ -297,9 +297,31 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
   const to = Date.parse(timeline.to);
   const length = Math.max(1, to - from);
   const rows = timeline.macs.map((m) => ({ name: m.name, spans: spans(timeline, m.intervals) }));
-  const ticks = [0, 6, 12, 18, 24];
+  const now = useRef<SVGTextElement>(null);
+  const [width, setWidth] = useState(36);
+  const measuredWidth = useRef(width);
+  useLayoutEffect(() => {
+    const label = now.current;
+    const axis = label?.ownerSVGElement;
+    if (!label?.getComputedTextLength || !axis) return;
+    const measure = () => {
+      const ch = label.getComputedTextLength() / 3;
+      if (ch <= 0) return;
+      const next = axis.getBoundingClientRect().width / ch;
+      if (next === measuredWidth.current) return;
+      measuredWidth.current = next;
+      setWidth(next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(axis);
+    observer.observe(label);
+    return () => observer.disconnect();
+  }, [table, rows.length]);
+  const ticks = timelineTicks(from, to, width);
   const title = "Fleet timeline";
-  const say = (name: string, s: Span) => `${name}: ${stateWords[s.state]} from ${clockOf(s.start)} to ${s.end === to ? "24:00" : clockOf(s.end)}`;
+  const endOf = (s: Span) => s.end === to ? "now" : stamp(s.end);
+  const say = (name: string, s: Span) => `${name}: ${stateWords[s.state]} from ${stamp(s.start)} to ${endOf(s)}`;
   return (
     <section aria-labelledby="timeline-title" className="lab-panel @container grid min-w-0 grid-cols-1 content-start gap-4 lg:row-span-2 lg:grid-rows-subgrid [--panel-bg:var(--panel-utilisation)]">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -307,7 +329,7 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
           <h2 id="timeline-title" className="text-panel font-medium">
             {title}
           </h2>
-          <p className="text-caption text-muted-foreground">Busy, idle, Needs hands and recovering, each Mac, {dayOf(from)}.</p>
+          <p className="text-caption text-muted-foreground">Last 24 hours, {stamp(from)} to {stamp(to)} (Brisbane).</p>
         </div>
         <ViewToggle table={table} onChange={setTable} label={`${title}: View intervals`} />
       </div>
@@ -341,7 +363,7 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
                   </TableHead>
                   <TableCell className={s.state === "unknown" ? "text-muted-foreground" : "text-ink-body"}>{stateWords[s.state]}</TableCell>
                   <TableCell className="font-mono text-data">{stamp(s.start)}</TableCell>
-                  <TableCell className="font-mono text-data">{s.end === to ? `${dayOf(s.end - 1)}, 24:00` : stamp(s.end)}</TableCell>
+                  <TableCell className="font-mono text-data">{endOf(s)}</TableCell>
                 </TableRow>
               )),
             )}
@@ -354,6 +376,10 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
               <li key={r.name} className={trackRow}>
                 <span className={nameClass}>{r.name}</span>
                 <svg viewBox={`0 0 ${length / 60_000} 10`} preserveAspectRatio="none" className="h-2.5 w-full min-w-0 overflow-visible" role="group" aria-label={r.name}>
+                  {ticks.map(({ t }) => {
+                    const x = (t - from) / 60_000;
+                    return <line key={t} x1={x} x2={x} y1="-4" y2="14" stroke="var(--rule-grid)" vectorEffect="non-scaling-stroke" aria-hidden="true" />;
+                  })}
                   {r.spans.map((s) => {
                     const x = (s.start - from) / 60_000;
                     const w = (s.end - s.start) / 60_000;
@@ -388,11 +414,15 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
           </ul>
           <div className={layout} aria-hidden="true">
             <span className="hidden @min-[30rem]:block" />
-            <div className="flex justify-between font-mono text-axis text-muted-foreground">
-              {ticks.map((h) => (
-                <span key={h}>{`${String(h).padStart(2, "0")}:00`}</span>
+            <svg className="h-9 w-full min-w-0 fill-current font-mono text-axis text-muted-foreground">
+              {ticks.map(({ t, clock, date, x, anchor }) => (
+                <g key={t} textAnchor={anchor}>
+                  <text x={`${100 * x / width}%`} y="13">{clock}</text>
+                  {date && <text x={`${100 * x / width}%`} y="28">{date}</text>}
+                </g>
               ))}
-            </div>
+              <text ref={now} x="100%" y="13" textAnchor="end">now</text>
+            </svg>
           </div>
           <p aria-hidden="true" className="min-h-5 font-mono text-data text-ink-primary [overflow-wrap:anywhere]">{pointed}</p>
           <ul className="flex flex-wrap gap-x-4 gap-y-2 text-caption text-ink-secondary" aria-label={`${title}: states`}>
