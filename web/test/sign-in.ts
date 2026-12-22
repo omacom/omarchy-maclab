@@ -972,6 +972,17 @@ export function signingIn(
       // 720 CSS pixels is the 1440-wide window at 200% zoom.
       expect(await panel.locator("svg text").allTextContents()).toEqual(["0", "20", "40", "60", "80 s"]);
       const timeline = fleet.locator("[aria-labelledby=timeline-title]");
+      const track = timeline.locator('svg[aria-label="m1-pro"]');
+      expect(await track.locator('rect[stroke="var(--status-idle)"]').count()).toBe(1);
+      expect(await timeline.locator('svg[aria-label="m4-max"] rect[stroke="var(--status-idle)"]').count()).toBe(2);
+      const intervals = track.locator('rect[tabindex="0"]');
+      expect(await intervals.count()).toBe(5);
+      await intervals.first().press("Tab");
+      expect(await intervals.nth(1).evaluate(el => {
+        const ring = getComputedStyle(el);
+        return el.matches(":focus-visible") && ring.stroke !== "none" && parseFloat(ring.strokeWidth) >= 2;
+      })).toBe(true);
+      await timeline.locator("p.font-mono").filter({ hasText: "m1-pro: Busy from Dec 18, 22:42 to Dec 19, 01:12" }).waitFor();
       const axisFits = (showChart: boolean) => timeline.evaluate(async (el, showChart) => {
         if (showChart) {
           [...el.querySelectorAll("button")].find(button => button.textContent === "Chart")!.click();
