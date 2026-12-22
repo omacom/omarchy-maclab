@@ -464,6 +464,9 @@ func TestEveryJobRunsOnlyForWhatTheChangeNeeds(t *testing.T) {
 	// workflow's order of jobs.
 	withReleaseWeb := func(jobs string) string { return strings.Replace(jobs, "checks", "checks release-web", 1) }
 
+	// A change to Go code runs the web's job, whose tests ask a labd built
+	// from it: a change to labd alone once left them failing on main.
+	//
 	// What a change of anything but the docs pages ran before the docs lane,
 	// whatever its files: these jobs asked nothing of changes.
 	const always = "python gpu-native checks"
@@ -480,8 +483,8 @@ func TestEveryJobRunsOnlyForWhatTheChangeNeeds(t *testing.T) {
 		{[]string{"README.md"}, always},
 		{[]string{"docs/design/DESIGN.md"}, withReleaseWeb(always) + " web"},
 		{[]string{"cli/omarchy_m_test/network.py"}, "lab-wire " + always},
-		{[]string{"internal/server/server.go"}, "go-linux go-macos lab-wire " + always},
-		{[]string{"docs/site/kernels/boot-once.html", "internal/server/server.go"}, "go-linux go-macos lab-wire " + always + " docs"},
+		{[]string{"internal/server/server.go"}, "go-linux go-macos lab-wire " + always + " web"},
+		{[]string{"docs/site/kernels/boot-once.html", "internal/server/server.go"}, "go-linux go-macos lab-wire " + always + " web docs"},
 		{[]string{"web/lib/docs/check.ts"}, "go-linux go-macos lab-wire " + withReleaseWeb(always) + " web"},
 	} {
 		base := git(t, repo, "rev-parse", "HEAD")

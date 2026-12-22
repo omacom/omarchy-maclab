@@ -27,7 +27,7 @@ func TestTheWebsJobAndTheLocalStepRunTheSameCommands(t *testing.T) {
 	job := text["web"]
 	for _, want := range []string{
 		"    needs: changes\n",
-		"    if: needs.changes.outputs.web == 'true'\n",
+		"    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.go == 'true'\n",
 	} {
 		if !strings.Contains(job, want) {
 			t.Errorf("the web's job lacks %q", want)
