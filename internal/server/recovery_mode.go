@@ -42,7 +42,7 @@ func (v *dev) resetOOB(ctx context.Context) (port string, err error) {
 		v.mu.Unlock()
 		return "", refuse(http.StatusNotFound, "no Hard reset was sent: %s is leaving the lab", name)
 	}
-	op, cancel := context.WithCancel(ctx)
+	op, cancel := v.s.untilStop(ctx)
 	v.oobCallCancel = cancel
 	v.mu.Unlock()
 	defer func() { cancel(); v.mu.Lock(); v.oobCallCancel = nil; v.mu.Unlock() }()

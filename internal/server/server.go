@@ -932,7 +932,10 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	// went with it.
 	s.agents.LimiterQuiet()
 	s.startFleetHistory()
-	s.startBg(s.monitor)
+	// Like the Fleet checkpoint, start the monitor clock before New
+	// returns so the first second after a restart counts.
+	monitorTick := s.clock().NewTicker(time.Second)
+	s.startBg(func() { s.monitor(monitorTick) })
 	s.startBg(s.leaseKeeper)
 	s.startBg(s.buildMonitor)
 	s.startBg(func() { s.lines.run(ctx) })
@@ -977,8 +980,7 @@ func (s *Server) OnNotify(f func(Notification)) {
 	s.notifyHooks = append(s.notifyHooks, f)
 }
 
-func (s *Server) monitor() {
-	t := s.clock().NewTicker(time.Second)
+func (s *Server) monitor(t agent.Ticker) {
 	defer t.Stop()
 	for {
 		select {
@@ -2476,7 +2478,9 @@ func (s *Server) hardResetBy(ctx context.Context, v *dev, who actor) (said strin
 	v.resetting = true
 	v.mu.Unlock()
 	rctx, cancel := s.withTimeout(ctx, s.cfg.ResetWait)
-	go s.fenceWhileWaiting(rctx, cancel, v, func() error { return s.may(who, v, toReset) })
+	still := func() error { return s.may(who, v, toReset) }
+	go s.fenceWhileWaiting(rctx, cancel, v, still)
+	rctx = oob.BeforeSending(rctx, func() bool { return still() == nil })
 	// The Mac as it is when the controller sends the reset: one that
 	// restarted by itself while the reset waited is not taken as back.
 	sent := sentReset{prev: prev}
