@@ -242,8 +242,11 @@ func TestFleetWebRestart(t *testing.T) {
 	l.s = restartLabd(t, l.s)
 	l.h = l.s.Handler()
 	l.clock.Advance(time.Second)
+	checkedIn := l.s.now()
+	l.s.dev("mine").heartbeat(api.Checkin{BootID: "fresh", Kernel: lrKnownGood})
+	l.clock.Advance(time.Second)
 	after := fleetAnswer(t, l, ownerID).Timeline.Macs[0].Intervals
-	if len(after) != 3 || after[0] != before[0] || after[1].State != "idle" || !after[1].End.Equal(stopped) || after[2].State != "idle" || !after[2].Start.Equal(stopped.Add(time.Minute)) {
+	if len(after) != 3 || after[0] != before[0] || after[1].State != "idle" || !after[1].End.Equal(stopped) || after[2].State != "idle" || !after[2].Start.Equal(checkedIn) {
 		t.Fatalf("after restart: %+v", after)
 	}
 }

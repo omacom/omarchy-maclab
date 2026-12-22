@@ -216,3 +216,119 @@ func TestFleetStateIsNotAHandle(t *testing.T) {
 		t.Fatalf("lost state when forgetting a person: %+v", spans)
 	}
 }
+
+func TestFleetSilentRestart(t *testing.T) {
+	for _, state := range []api.DeviceState{api.StateReady, api.StateNeedsHands} {
+		for _, unseen := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/unseen=%t", state, unseen), func(t *testing.T) {
+				l := newPassLab(t)
+				l.signedIn(ownerID)
+				l.lrMac("desk", "j314s", func(d *api.Device) {
+					d.State = state
+					if unseen {
+						d.LastSeen = time.Time{}
+					}
+				})
+				stopLabd(t, l.s)
+				l.s = restartLabd(t, l.s)
+				l.h = l.s.Handler()
+				l.clock.Advance(10 * time.Second)
+				if spans := fleetAnswer(t, l, ownerID).Timeline.Macs[0].Intervals; len(spans) != 0 {
+					t.Errorf("silent Mac: %+v", spans)
+				}
+				if err := l.s.saveFleetHistory(); err != nil {
+					t.Fatal(err)
+				}
+				checkFleetStored(t, l, 0)
+			})
+		}
+	}
+}
+
+func TestFleetClockBack(t *testing.T) {
+	l := newPassLab(t)
+	l.signedIn(ownerID)
+	v := l.lrMac("desk", "j314s", nil)
+	start := l.s.now()
+	v.setState(api.StateBusy, "")
+	l.clock.Advance(10 * time.Second)
+	v.setState(api.StateReady, "")
+	l.clock.Advance(5 * time.Second)
+	if err := l.s.saveFleetHistory(); err != nil {
+		t.Fatal(err)
+	}
+	l.clock.Advance(-10 * time.Second)
+	cut := l.s.now()
+	fleetAnswer(t, l, ownerID)
+	l.clock.Advance(time.Second)
+	check := func() {
+		t.Helper()
+		spans := fleetAnswer(t, l, ownerID).Timeline.Macs[0].Intervals
+		if len(spans) != 2 || spans[0].State != "busy" || !spans[0].Start.Equal(start) || !spans[0].End.Equal(cut) || spans[1].State != "idle" || !spans[1].Start.Equal(cut) || !spans[1].End.Equal(l.s.now()) {
+			t.Errorf("after step: %+v", spans)
+		}
+	}
+	check()
+	stopLabd(t, l.s)
+	l.s = restartLabd(t, l.s)
+	l.h = l.s.Handler()
+	check()
+}
+
+func TestFleetSameStart(t *testing.T) {
+	l := newPassLab(t)
+	l.signedIn(ownerID)
+	v := l.lrMac("desk", "j314s", nil)
+	start := l.s.now()
+	v.setState(api.StateBusy, "")
+	l.clock.Advance(time.Second)
+	if err := l.s.saveFleetHistory(); err != nil {
+		t.Fatal(err)
+	}
+	l.clock.Advance(-time.Second)
+	v.setState(api.StateReady, "")
+	l.clock.Advance(2 * time.Second)
+	check := func() {
+		t.Helper()
+		spans := fleetAnswer(t, l, ownerID).Timeline.Macs[0].Intervals
+		if len(spans) != 1 || spans[0].State != "idle" || !spans[0].Start.Equal(start) || !spans[0].End.Equal(l.s.now()) {
+			t.Errorf("same start: %+v", spans)
+		}
+	}
+	check()
+	stopLabd(t, l.s)
+	checkFleetStored(t, l, 1)
+	l.s = restartLabd(t, l.s)
+	l.h = l.s.Handler()
+	check()
+}
+
+func TestFleetStuckClock(t *testing.T) {
+	l := newPassLab(t)
+	v := l.lrMac("desk", "j314s", nil)
+	for range 20 {
+		v.setState(api.StateBusy, "")
+		v.setState(api.StateReady, "")
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if len(v.history) != 1 || v.history[0].State != "idle" {
+		t.Fatalf("kept %d intervals at one instant", len(v.history))
+	}
+}
+
+func TestFleetUnreadablePublication(t *testing.T) {
+	l := newPassLab(t)
+	l.lrMember(graceID)
+	l.signedIn(ownerID)
+	fleetJobs(t, l, 2)
+	if _, err := l.s.store.db.Exec(`UPDATE jobs SET data=json_set(data,'$.spec.compare',json('{}'),'$.result.compare.published','invalid') WHERE id='boot-0'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := fleetAnswer(t, l, graceID).Latency.Macs[0].Samples; len(got) != 1 || got[0].Job != "boot-1" {
+		t.Fatalf("M team got %+v", got)
+	}
+	if got := fleetAnswer(t, l, ownerID).Latency.Macs[0].Samples; len(got) != 2 || got[0].Job != "boot-0" {
+		t.Fatalf("Admin got %+v", got)
+	}
+}

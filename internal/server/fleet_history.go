@@ -9,21 +9,17 @@ func (s *Server) startFleetHistory() {
 	tick := s.clock().NewTicker(time.Minute)
 	s.startBg(func() {
 		defer tick.Stop()
-		since := s.start
 		for {
 			select {
 			case <-s.ctx.Done():
-				if err := s.saveFleetHistory(since); err != nil {
+				if err := s.saveFleetHistory(); err != nil {
 					s.log.Printf("saving Fleet timeline at stop: %v", err)
 				}
 				return
 			case <-tick.C():
 			}
-			at := s.now()
-			if err := s.saveFleetHistory(since); err != nil {
+			if err := s.saveFleetHistory(); err != nil {
 				s.log.Printf("saving Fleet timeline: %v", err)
-			} else {
-				since = at
 			}
 		}
 	})
@@ -32,31 +28,47 @@ func (s *Server) startFleetHistory() {
 const pruneFleet = `DELETE FROM fleet_intervals WHERE ended<=?
  OR NOT EXISTS (SELECT 1 FROM devices WHERE id=fleet_intervals.device_id)`
 
-func (s *Server) saveFleetHistory(since time.Time) error {
-	type record struct {
-		id   string
-		span fleetInterval
+func (s *Server) saveFleetHistory() (err error) {
+	type checkpoint struct {
+		v     *dev
+		id    string
+		since time.Time
+		spans []fleetInterval
 	}
-	// Copy the open interval and anything closed since the last successful
-	// checkpoint. Release every Mac before taking the database writer.
-	var changes []record
+	// A step back moves the next write back too, even if the clock
+	// catches up before the tick. Keep any earlier cut made during I/O.
+	var changes []checkpoint
+	defer func() {
+		if err != nil {
+			for _, c := range changes {
+				c.v.mu.Lock()
+				if c.since.Before(c.v.historySince) {
+					c.v.historySince = c.since
+				}
+				c.v.mu.Unlock()
+			}
+		}
+	}()
 	for _, v := range s.allDevs() {
 		v.mu.Lock()
-		now := s.now()
+		now := s.now().UTC()
 		v.observeLocked(now)
+		c := checkpoint{v: v, id: v.d.ID, since: v.historySince}
+		v.historySince = now
 		for i := len(v.history) - 1; i >= 0; i-- {
 			span := v.history[i]
 			if span.End.IsZero() {
 				span.End = now
 			}
-			if span.End.Before(since) {
+			if span.End.Before(c.since) {
 				break
 			}
 			if span.State != "" && span.End.After(span.Start) {
-				changes = append(changes, record{v.d.ID, span})
+				c.spans = append(c.spans, span)
 			}
 		}
 		v.mu.Unlock()
+		changes = append(changes, c)
 	}
 	tx, err := s.store.db.Begin()
 	if err != nil {
@@ -64,11 +76,16 @@ func (s *Server) saveFleetHistory(since time.Time) error {
 	}
 	defer tx.Rollback()
 	for _, c := range changes {
-		if _, err := tx.Exec(`INSERT INTO fleet_intervals(device_id,started,ended,state)
- SELECT id,?,?,? FROM devices WHERE id=?
- ON CONFLICT(device_id,started) DO UPDATE SET ended=excluded.ended`,
-			c.span.Start.UnixNano(), c.span.End.UnixNano(), c.span.State, c.id); err != nil {
+		if _, err := tx.Exec("DELETE FROM fleet_intervals WHERE device_id=? AND started>=?", c.id, c.since.UnixNano()); err != nil {
 			return err
+		}
+		for _, span := range c.spans {
+			if _, err := tx.Exec(`INSERT INTO fleet_intervals(device_id,started,ended,state)
+ SELECT id,?,?,? FROM devices WHERE id=?
+ ON CONFLICT(device_id,started) DO UPDATE SET ended=excluded.ended,state=excluded.state`,
+				span.Start.UnixNano(), span.End.UnixNano(), span.State, c.id); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := tx.Exec(pruneFleet, s.now().Add(-24*time.Hour).UnixNano()); err != nil {
@@ -78,6 +95,12 @@ func (s *Server) saveFleetHistory(since time.Time) error {
 }
 
 func (st *store) fleetHistory(now time.Time) (map[string][]fleetInterval, error) {
+	if _, err := st.db.Exec("DELETE FROM fleet_intervals WHERE started>=?", now.UnixNano()); err != nil {
+		return nil, err
+	}
+	if _, err := st.db.Exec("UPDATE fleet_intervals SET ended=? WHERE ended>?", now.UnixNano(), now.UnixNano()); err != nil {
+		return nil, err
+	}
 	if _, err := st.db.Exec(pruneFleet, now.Add(-24*time.Hour).UnixNano()); err != nil {
 		return nil, err
 	}

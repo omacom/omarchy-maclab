@@ -172,6 +172,27 @@ type fleetTimeline struct {
 
 // Only this process's current observation has an open end.
 func (v *dev) observeLocked(now time.Time) {
+	// Compare wall times even when the clock also supplies monotonic readings.
+	now = now.UTC()
+	if now.Before(v.historySince) {
+		v.historySince = now
+	}
+	h := v.history
+	for len(h) > 0 && !h[len(h)-1].Start.Before(now) {
+		h = h[:len(h)-1]
+	}
+	if n := len(h); n > 0 && h[n-1].End.After(now) {
+		h[n-1].End = now
+	}
+	cutoff := now.Add(-24 * time.Hour)
+	for len(h) > 0 && !h[0].End.IsZero() && !h[0].End.After(cutoff) {
+		h = h[1:]
+	}
+	v.history = h
+	if v.heard.IsZero() && v.d.State == v.storedState {
+		return
+	}
+	v.storedState = ""
 	state := ""
 	switch v.d.State {
 	case api.StateReady:
@@ -179,11 +200,6 @@ func (v *dev) observeLocked(now time.Time) {
 	case api.StateBusy, api.StateNeedsHands, api.StateRecovering:
 		state = string(v.d.State)
 	}
-	cutoff := now.Add(-24 * time.Hour)
-	for len(v.history) > 0 && !v.history[0].End.IsZero() && !v.history[0].End.After(cutoff) {
-		v.history = v.history[1:]
-	}
-	h := v.history
 	if n := len(h); n > 0 && h[n-1].End.IsZero() {
 		if h[n-1].State == state {
 			return
@@ -194,7 +210,7 @@ func (v *dev) observeLocked(now time.Time) {
 }
 
 func (s *Server) fleetCharts(out *macsShown, c caller) error {
-	now := s.now()
+	now := s.now().UTC()
 	out.Timeline = fleetTimeline{now.Add(-24 * time.Hour), now, []macIntervals{}}
 	out.Latency = bootLatency{now.Add(-30 * 24 * time.Hour), now, []macBoots{}}
 	for _, r := range out.Rows {
@@ -206,10 +222,10 @@ func (s *Server) fleetCharts(out *macsShown, c caller) error {
 				}
 				spans := macIntervals{row.Name, []fleetInterval{}}
 				v.mu.Lock()
-				v.observeLocked(now)
+				v.observeLocked(s.now())
 				id := v.d.ID
 				for _, i := range v.history {
-					if i.End.IsZero() {
+					if i.End.IsZero() || i.End.After(now) {
 						i.End = now
 					}
 					if i.State != "" && i.End.After(out.Timeline.From) && i.End.After(i.Start) {
@@ -254,10 +270,9 @@ func (s *Server) fleetBoots(boots *macBoots, id string, c caller, from, to time.
 			j.Spec.Compare = &api.CompareSpec{}
 			if published != nil {
 				var at time.Time
-				if err := at.UnmarshalText([]byte(*published)); err != nil {
-					return err
+				if err := at.UnmarshalText([]byte(*published)); err == nil {
+					j.Result.Compare = &api.CompareResult{Published: &at}
 				}
-				j.Result.Compare = &api.CompareResult{Published: &at}
 			}
 		}
 		if s.seesJob(c, &j) {

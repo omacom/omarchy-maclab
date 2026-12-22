@@ -874,7 +874,7 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 		}
 		v := newDev(s, d, row.secretHash)
 		v.history = history[d.ID]
-		v.observeLocked(s.now())
+		v.storedState = d.State
 		v.dirty = !unused || d.PendingCandidateJob != "" // labd may have stopped mid-job or with candidate restore outstanding
 		if d.BootID == "" {
 			v.enrolledWith = st.enrolledTokenFor(d.ID, d.Name)
