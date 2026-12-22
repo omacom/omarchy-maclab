@@ -26,7 +26,7 @@ import { maintainer, noRole, seedPerformance, team, volunteer } from "./perf-bro
 import { seed } from "./fleet-seed";
 import { playedCharts } from "../lib/fleet/played";
 import { fits, phone } from "./phone";
-import { hydrated, oneVisible, readyMain, searchShortcut } from "./ready";
+import { click, hydrated, oneVisible, press, readyMain, searchShortcut } from "./ready";
 import { finishLending, seedWrites, lendingDecisions, personalWrites } from "./whole";
 import { closed, held, records, publishedJob, requestState } from "./recorded";
 import { accessible, answerFor, pages, walk } from "./walk";
@@ -1034,7 +1034,7 @@ export function signingIn(
           if (width === 1440) expect(track!.x).toBeGreaterThan(box!.x);
         }
       }
-      await row.press("Enter");
+      await press(row);
       await panel.locator(".recharts-line-curve").first().waitFor();
       expect(await panel.locator("dd").count()).toBe(5);
       expect(await panel.locator("dd").last().textContent()).toBe("1500");
@@ -1063,14 +1063,13 @@ export function signingIn(
       expect(await panel.locator("li").count()).toBe(22);
       expect(await panel.locator("h2").evaluate(el => el === document.activeElement)).toBe(true);
       await update(history.macs);
-      await hydrated(row);
-      await row.press("Enter");
-      await panel.getByRole("button", { name: /Every Mac/ }).press("Enter");
+      await press(row);
+      await press(panel.getByRole("button", { name: /Every Mac/ }));
       expect(await row.evaluate(el => el === document.activeElement)).toBe(true);
-      await panel.getByRole("button", { name: "Table" }).click();
-      await panel.getByRole("button", { name }).click();
+      await click(panel.getByRole("button", { name: "Table" }));
+      await click(panel.getByRole("button", { name }));
       expect(await panel.locator("tbody tr").count()).toBe(50);
-      await panel.getByRole("button", { name: /more boots/ }).click();
+      await click(panel.getByRole("button", { name: /more boots/ }));
       expect(await panel.locator("tbody tr").count()).toBe(100);
       expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     });
@@ -1209,7 +1208,7 @@ export function signingIn(
         await page.keyboard.press("Escape");
         expect(await profile.evaluate((el) => el === document.activeElement)).toBe(true);
         await page.setViewportSize({ width: 360, height: 760 });
-        await bar.getByRole("button", { name: "Sections" }).press("Enter");
+        await press(bar.getByRole("button", { name: "Sections" }));
         await page.getByRole("dialog").getByText("Fleet").waitFor();
         await check();
         expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -1245,7 +1244,7 @@ export function signingIn(
         await readyMain(page);
         expect(await page.locator("main a").first().getAttribute("href")).toBe("/next/docs");
         await page.goto(at("/status"));
-        await (await hydrated(accountButton(page))).click();
+        await click(accountButton(page));
         await page.getByRole("button", { name: "Sign out" }).click();
         await oneVisible(page.getByRole("button", { name: "Sign in with GitHub" }));
         expect(sessionsOf(grace.account)).toEqual([]);
@@ -1317,7 +1316,7 @@ export function signingIn(
 
       const [session] = sessionsOf(grace.account);
       expect(await labdTakes(grace.account, session)).toBe(true);
-      await (await hydrated(accountButton(page))).click();
+      await click(accountButton(page));
       await page.getByRole("button", { name: "Sign out" }).click();
       await page.waitForLoadState("load");
       await oneVisible(page.locator("header").getByRole("link", { name: "Sign in", exact: true }));
@@ -1575,6 +1574,7 @@ export function signingIn(
       const id = job.data.id;
       await records(labd)("the simulated Mac started staging", "SELECT state='staging' FROM jobs WHERE id=?", id);
       await page.goto(at("/jobs/" + id));
+      await readyMain(page);
       await page.getByRole("status", { name: "Live", exact: true }).waitFor();
       await page.getByText("staging", { exact: true }).first().waitFor({ timeout: 5000 });
       const start = await page.evaluate(() => performance.timeOrigin);

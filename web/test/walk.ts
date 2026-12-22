@@ -89,6 +89,7 @@ export async function walk(page: Page, at: (path: string) => string, viewer: num
     if (viewer === 1 || answer !== answerFor(access, 1) || different?.includes(viewer)) await fits(page, where);
     if (path === "/results/compares/c-private") expect(await page.locator('[data-step="Publish"]').count()).toBe(Number(manages));
     if (answer !== "shown") return;
+    await hydrated(main);
     const route = path.split("?")[0];
     // My Macs can redirect to /fleet?show=mine, which has cards instead.
     const rows = route === "/fleet" || route === "/jobs";

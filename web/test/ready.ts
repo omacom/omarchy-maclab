@@ -30,6 +30,18 @@ export async function hydrated(target: Locator) {
   return target;
 }
 
+export async function press(target: Locator) {
+  await (await hydrated(target)).press("Enter");
+}
+
+export async function click(target: Locator) {
+  await (await hydrated(target)).click();
+}
+
+export async function fill(target: Locator, text: string) {
+  await (await hydrated(target)).fill(text);
+}
+
 // Window listeners mount in an effect. Retry only the search shortcuts,
 // never a key that moves focus through a table or confirms a write.
 export async function searchShortcut(page: Page, key: "Meta+k" | "/", answer: Locator) {

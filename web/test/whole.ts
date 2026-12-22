@@ -1,4 +1,4 @@
-import { detached, hydrated, oneVisible, searchShortcut } from "./ready";
+import { click, detached, fill, hydrated, oneVisible, press, readyMain, searchShortcut } from "./ready";
 import { closed, free, held, proved, publishedJob, records, requestState, rerunQueued } from "./recorded";
 import { fits } from "./phone";
 import type { Locator, Page } from "playwright-core";
@@ -73,7 +73,7 @@ export async function checkPalette(page: Page, viewer: number, checked: Set<stri
 }
 
 async function focused(button: Locator) {
-  await button.waitFor();
+  await oneVisible(button);
   await expect.poll(() => button.evaluate(el => el === document.activeElement)).toBe(true);
   expect(await button.evaluate(el => {
     const rect = el.getBoundingClientRect();
@@ -85,19 +85,20 @@ async function focused(button: Locator) {
 export async function followAndReset(page: Page, at: Address, labd: Labd) {
   const recorded = records(labd);
   await page.goto(at("/jobs"));
-  await (await hydrated(page.getByRole("link", { name: "j-test", exact: true }))).press("Enter");
+  await press(page.getByRole("link", { name: "j-test", exact: true }));
   await page.waitForURL(at("/jobs/j-test"));
+  await readyMain(page);
   await oneVisible(page.getByLabel("Log lines"));
   await fits(page, "follow job");
   await confirmFleet(page, "Publish report for job j-test", "Publish report");
   await recorded("Publish report for j-test", publishedJob);
   await oneVisible(page.getByRole("link", { name: "the report", exact: true }));
   await page.goto(at("/fleet"));
+  await readyMain(page);
   const menu = page.locator('summary[aria-label="What to do with m1-pro"]');
-  await hydrated(menu);
-  await menu.press("Enter");
+  await press(menu);
   const reset = page.getByRole("button", { name: "Hard reset m1-pro", exact: true });
-  await reset.waitFor();
+  await hydrated(reset);
   await fits(page, "open Fleet menu");
   await reset.press("Enter");
   const confirm = page.getByRole("group", { name: "Confirm: Hard reset m1-pro" });
@@ -119,8 +120,7 @@ export async function followAndReset(page: Page, at: Address, labd: Labd) {
 
 // The second question must receive the keyboard before the write.
 async function twice(first: Locator) {
-  await hydrated(first);
-  await first.press("Enter");
+  await press(first);
   await first.page().getByRole("button", { name: "Leave it as it is", exact: true }).waitFor({ timeout: 5000 });
   const question = first.page().locator('button[data-variant="destructive"]:focus');
   await question.waitFor({ timeout: 5000 });
@@ -145,7 +145,7 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
   if (viewer === 4) {
     await recorded("vol-air starts at Always", "SELECT json_extract(data,'$.window_wanted.rules[0]')='always' FROM devices WHERE name='vol-air'");
     await page.goto(at("/my-macs"));
-    await (await hydrated(button("Accept"))).click();
+    await click(button("Accept"));
     await recorded("Accept terms", "SELECT length(json_extract(data,'$.terms_sha256'))=64 FROM devices WHERE name='vol-air'");
     await detached(button("Accept"));
     const card = page.getByRole("region", { name: "What you do to vol-air" });
@@ -154,16 +154,16 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
       const mark = `SELECT json_extract(data,'$.${field}') IS NOT NULL FROM devices WHERE name='vol-air'`;
       await twice(act(start));
       await recorded(start, mark);
-      await (await hydrated(act(end))).press("Enter");
+      await press(act(end));
       await recorded(end, "NOT (" + mark + ")");
       await oneVisible(act(start));
     }
     const availability = page.getByRole("region", { name: "Availability window of vol-air" });
     const closedChoice = availability.getByRole("radio", { name: "Closed" });
-    await closedChoice.check();
+    await (await hydrated(closedChoice)).check();
     await Promise.all([
       page.waitForResponse(response => response.request().method() === "POST" && response.url() === page.url()),
-      availability.getByRole("button", { name: "Save" }).click(),
+      click(availability.getByRole("button", { name: "Save" })),
     ]);
     await page.reload();
     await oneVisible(closedChoice);
@@ -202,21 +202,21 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     await recorded("Renew the Lease", "EXISTS(SELECT 1 FROM lease_record WHERE mac='m1-pro' AND event='renewed' AND account_id=8102)");
     await page.goto(at("/boot?mac=m1-pro"));
     await (await hydrated(page.locator('input[name="kernel"][value="current"]'))).check();
-    await button("Boot it").press("Enter");
+    await press(button("Boot it"));
     await page.getByRole("button", { name: /^Boot m1-pro once/ }).press("Enter");
     await page.waitForURL(/\/jobs\/[^/]+$/);
     const job = new URL(page.url()).pathname.split("/").pop()!;
     await recorded("Boot it", "EXISTS(SELECT 1 FROM jobs WHERE id=? AND device='m1-pro')", job);
-    await (await hydrated(button("Cancel"))).press("Enter");
+    await press(button("Cancel"));
     await page.getByRole("button", { name: /^Cancel job / }).press("Enter");
     await recorded("Cancel job", "SELECT json_extract(data,'$.outcome')='canceled' FROM jobs WHERE id=?", job);
-    await (await hydrated(button("Retry"))).click();
+    await click(button("Retry"));
     await recorded("Retry", "EXISTS(SELECT 1 FROM jobs WHERE json_extract(data,'$.retry_of')=?)", job);
-    await (await hydrated(button("Undo"))).click();
+    await click(button("Undo"));
     await recorded("Undo Retry", "SELECT json_extract(data,'$.outcome')='canceled' FROM jobs WHERE json_extract(data,'$.retry_of')=?", job);
     await page.getByText(/is canceled\.$/).first().waitFor();
     await page.goto(at("/macs/m1-pro"));
-    await (await hydrated(lease("End the Lease on m1-pro"))).press("Enter");
+    await press(lease("End the Lease on m1-pro"));
     await button("End my Lease").press("Enter");
     await recorded("End my Lease", free);
     await holder.waitFor({ state: "hidden", timeout: 5000 });
@@ -231,8 +231,7 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
   if (viewer === 2) {
     await page.goto(at("/performance?set=bench-1"));
     const first = button("Rerun Performance on bench-pro");
-    await hydrated(first);
-    await first.press("Enter");
+    await press(first);
     const rerun = page.getByRole("button", { name: /^Run Performance again on bench-pro for Release 9\.9/ });
     await focused(rerun);
     expect(writes).toEqual([]);
@@ -241,7 +240,7 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     expect(writes).toEqual(["/api/perf/rerun"]);
     await recorded("9.9 has no verdict before Record not qualified", "NOT EXISTS(SELECT 1 FROM release_verdicts WHERE release='9.9')");
     await page.goto(at("/releases?open=9.9"));
-    await (await hydrated(page.getByLabel("Note (required)"))).fill("needs work");
+    await fill(page.getByLabel("Note (required)"), "needs work");
     await twice(button("Record not qualified"));
     await recorded("Record not qualified", "EXISTS(SELECT 1 FROM release_verdicts WHERE release='9.9' AND state='not_qualified' AND note='needs work')");
     await oneVisible(button("Change to qualified"));
@@ -254,7 +253,7 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
   if (viewer === 1) {
     await recorded("the expired spare token", "SELECT expires < ? FROM lab_tokens WHERE account_id=1 AND name='spare'", Date.now() * 1000);
     await page.goto(at("/me"));
-    await (await hydrated(button("Renew spare"))).click();
+    await click(button("Renew spare"));
     await recorded("Renew spare", "SELECT expires > ? FROM lab_tokens WHERE account_id=1 AND name='spare'", Date.now() * 1000);
     await detached(button("Renew spare"));
     await oneVisible(button("Revoke spare"));
@@ -262,8 +261,8 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     await twice(signOut);
     await recorded("Sign out sample Mac", "NOT EXISTS(SELECT 1 FROM published.mac_sign_ins WHERE account_id=1)");
     await detached(page.locator("#macs tbody tr"));
-    await (await hydrated(page.locator('#tokens input[name="name"]'))).fill("desk");
-    await button("Make a Lab token").press("Enter");
+    await fill(page.locator('#tokens input[name="name"]'), "desk");
+    await press(button("Make a Lab token"));
     await recorded("Make desk", "EXISTS(SELECT 1 FROM lab_tokens WHERE account_id=1 AND name='desk')");
     await button("I have copied it").click();
     await twice(button("Revoke desk"));
@@ -290,7 +289,7 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
     const cable = page.getByRole("combobox", { name: "Cable", exact: true });
     await hydrated(cable);
     await cable.selectOption("middle");
-    await button("Proving reset for study-pro").press("Enter");
+    await press(button("Proving reset for study-pro"));
     const prove = button("Send the Proving reset");
     await focused(prove);
     expect(writes).toEqual(["/api/perf/rerun"]);
@@ -306,7 +305,7 @@ export async function personalWrites(page: Page, at: Address, viewer: number, la
 }
 
 async function confirmFleet(page: Page, name: string, go: string) {
-  await (await hydrated(page.getByRole("button", { name, exact: true }))).press("Enter");
+  await press(page.getByRole("button", { name, exact: true }));
   const group = page.getByRole("group", { name: "Confirm: " + name, exact: true });
   const question = group.getByRole("button", { name: go, exact: true });
   await expect.poll(() => question.evaluate(el => el === document.activeElement)).toBe(true);
@@ -318,7 +317,7 @@ async function confirmFleet(page: Page, name: string, go: string) {
 
 async function administer(page: Page, at: Address, labd: Labd) {
   const recorded = records(labd);
-  await (await hydrated(page.locator("#mark-handle"))).fill("edith");
+  await fill(page.locator("#mark-handle"), "edith");
   await twice(page.getByRole("button", { name: "Give an Invite" }));
   await recorded("Give an Invite", "SELECT leave_to_lend=1 FROM people WHERE account_id=1010");
   await oneVisible(page.locator("#person-1010").getByText(/has leave to lend/));
@@ -348,8 +347,8 @@ async function administer(page: Page, at: Address, labd: Labd) {
 
   await page.goto(at("/macs/vol-air"));
   const marks = page.getByRole("region", { name: "Marks" });
-  await (await hydrated(marks.getByLabel("GitHub handle"))).fill("edith");
-  await marks.getByRole("button", { name: "Mark vol-air's handle" }).click();
+  await fill(marks.getByLabel("GitHub handle"), "edith");
+  await click(marks.getByRole("button", { name: "Mark vol-air's handle" }));
   await recorded("Mark handle", "EXISTS(SELECT 1 FROM published.mac_handles WHERE handle='edith' AND account_id=1010)");
   await oneVisible(marks.getByText("Mac handle changed."));
   const counted = await hydrated(marks.getByRole("button", { name: "Mark vol-air Counted" }));
@@ -357,11 +356,11 @@ async function administer(page: Page, at: Address, labd: Labd) {
   await recorded("Mark Counted", "SELECT json_extract(data,'$.counted') FROM devices WHERE name='vol-air'");
   await oneVisible(marks.getByRole("button", { name: "Take vol-air's Counted mark away" }));
   const always = marks.getByRole("radio", { name: "Always" });
-  expect(await marks.getByRole("radio", { name: "Closed" }).isChecked()).toBe(true);
-  await always.check();
+  expect(await (await hydrated(marks.getByRole("radio", { name: "Closed" }))).isChecked()).toBe(true);
+  await (await hydrated(always)).check();
   await Promise.all([
     page.waitForResponse(r => r.request().method() === "POST" && r.url() === page.url()),
-    marks.getByRole("button", { name: "Save" }).click(),
+    click(marks.getByRole("button", { name: "Save" })),
   ]);
   await page.reload();
   await oneVisible(always);
@@ -385,15 +384,15 @@ export async function finishLending(page: Page, at: Address, labd: Labd) {
   for (const approve of [false, true]) {
     await page.goto(at("/lend/confirm"));
     const session = await labd.lendCode();
-    await (await hydrated(page.locator('input[name="code"]'))).fill(session.code);
-    await page.getByRole("button", { name: "Continue" }).press("Enter");
+    await fill(page.locator('input[name="code"]'), session.code);
+    await press(page.getByRole("button", { name: "Continue" }));
     const form = await oneVisible(page.locator("#confirm-lend"));
     await recorded("the code still awaits a decision", async () => await session.state() === "waiting");
     if (approve) {
-      await form.locator('input[name="name"]').fill("study-air");
-      await form.getByRole("checkbox").check();
-      await form.getByRole("button", { name: "Accept terms and lend this Mac" }).press("Enter");
-    } else await form.getByRole("button", { name: "Cancel" }).press("Enter");
+      await fill(form.locator('input[name="name"]'), "study-air");
+      await (await hydrated(form.getByRole("checkbox"))).check();
+      await press(form.getByRole("button", { name: "Accept terms and lend this Mac" }));
+    } else await press(form.getByRole("button", { name: "Cancel" }));
     await oneVisible(page.locator("#lend-done").getByText(approve ? /Confirmed for study-air/ : /Cancelled/));
     await recorded(approve ? "Confirm lending" : "Cancel lending", async () => await session.state() === (approve ? "approved" : "refused"));
   }
@@ -402,7 +401,7 @@ export async function finishLending(page: Page, at: Address, labd: Labd) {
 async function requestToLend(page: Page, labd: Labd) {
   const recorded = records(labd);
   await (await hydrated(page.locator('select[name="model"]'))).selectOption({ index: 1 });
-  await page.getByRole("button", { name: /^(Send a Request to lend|Ask again)$/ }).press("Enter");
+  await press(page.getByRole("button", { name: /^(Send a Request to lend|Ask again)$/ }));
   await recorded("Send a Request to lend", requestState, "waiting");
   await oneVisible(page.getByRole("button", { name: "Withdraw" }));
 }
@@ -425,8 +424,8 @@ export async function lendingDecisions(staff: Page, at: Address, applicant: () =
     await detached(request);
   }
   await guest.goto(at("/me"));
-  await (await hydrated(guest.locator('#tokens input[name="name"]'))).fill("study");
-  await guest.getByRole("button", { name: "Make a Lab token" }).click();
+  await fill(guest.locator('#tokens input[name="name"]'), "study");
+  await click(guest.getByRole("button", { name: "Make a Lab token" }));
   await recorded("Make study", "EXISTS(SELECT 1 FROM lab_tokens WHERE account_id=? AND name='study')", id);
   await guest.getByRole("button", { name: "I have copied it" }).click();
   await staff.goto(at("/people?open=" + id));
