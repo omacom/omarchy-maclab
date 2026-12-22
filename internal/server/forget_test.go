@@ -372,6 +372,9 @@ func TestAMacIsNotRetiredWhileAPersonsHardResetIsOnItsWay(t *testing.T) {
 func TestRetiringAMacCallsOffTheLaddersResetAtTheController(t *testing.T) {
 	l := sightLab(t, labConfig{})
 	l.baseline()
+	l.oob.mu.Lock()
+	l.oob.lateDisconnect = true
+	l.oob.mu.Unlock()
 	probing, release := l.oob.holdProbes(t)
 	probed := make(chan error, 1)
 	go func() { _, err := l.oob.client.Probe(context.Background(), portLeft); probed <- err }()
@@ -379,15 +382,15 @@ func TestRetiringAMacCallsOffTheLaddersResetAtTheController(t *testing.T) {
 	v := l.s.dev(l.name)
 	reset := make(chan error, 1)
 	go func() { _, err := v.resetOOB(context.Background()); reset <- err }()
-	waitingAtTheController(t, v)
+	l.oob.waitResetCalls(t, "waiting behind the probe", func(asked, ended int) bool { return asked == 1 && ended == 0 })
 
 	if err := l.s.endEnrollment(v, leaving{how: leftByMaintainer, by: Person{Handle: harnessMaintainer}}); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case err := <-reset:
-		if err == nil {
-			t.Error("the ladder's reset of a retired Mac went out")
+		if err == nil || resetMayHaveGone(err) {
+			t.Errorf("the ladder did not count the reset as unsent: %v", err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Error("the ladder's reset still waits at the controller after the Mac was retired")
@@ -399,6 +402,72 @@ func TestRetiringAMacCallsOffTheLaddersResetAtTheController(t *testing.T) {
 	if _, err := v.resetOOB(context.Background()); err == nil {
 		t.Error("a Hard reset of a retired Mac was sent")
 	}
-	time.Sleep(300 * time.Millisecond)
+	l.oob.waitResetCalls(t, "the controller finished", func(asked, ended int) bool { return asked == 1 && ended == 1 })
 	l.wantResets("the Mac was retired while the ladder's reset waited")
+}
+
+func TestStoppingLabdCallsOffAResetWaitingForTheController(t *testing.T) {
+	l := sightLab(t, labConfig{})
+	l.baseline()
+	probing, release := l.oob.holdProbes(t)
+	probed := make(chan error, 1)
+	go func() { _, err := l.oob.client.Probe(context.Background(), portLeft); probed <- err }()
+	<-probing
+	v := l.s.dev(l.name)
+	done := make(chan error, 1)
+	go func() { _, err := v.resetOOB(context.Background()); done <- err }()
+	l.oob.waitResetCalls(t, "waiting behind the probe", func(asked, ended int) bool { return asked == 1 && ended == 0 })
+	l.cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("reset sent during shutdown")
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("reset still waiting after shutdown")
+	}
+	release()
+	if err := <-probed; err != nil {
+		t.Fatal(err)
+	}
+	l.oob.waitResetCalls(t, "the controller finished", func(asked, ended int) bool { return asked == ended })
+	l.wantResets("labd stopped")
+}
+
+// The turn was committed, but the controller has yet to say 102. Retirement
+// has to wait for the result even if the final port check takes a while.
+func TestRetirementDrainsACommittedResetBeforeReturning(t *testing.T) {
+	l := sightLab(t, labConfig{})
+	l.baseline()
+	looking, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(unblock)
+	l.oob.mu.Lock()
+	l.oob.onLook = func(int) { close(looking); <-release }
+	l.oob.mu.Unlock()
+	v := l.s.dev(l.name)
+	reset := make(chan error, 1)
+	go func() { _, err := v.resetOOB(context.Background()); reset <- err }()
+	select {
+	case <-looking:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no final port check")
+	}
+	retired := make(chan error, 1)
+	go func() {
+		err := l.s.endEnrollment(v, leaving{how: leftByMaintainer, by: Person{Handle: harnessMaintainer}})
+		if n, _ := l.oob.resetsSent(); err == nil && n != 1 {
+			err = errors.New("retirement returned before the committed reset finished")
+		}
+		retired <- err
+	}()
+	waitUntil(t, 3*time.Second, v.leavingLab)
+	unblock()
+	if err := <-reset; err != nil {
+		t.Errorf("committed reset: %v", err)
+	}
+	if err := <-retired; err != nil {
+		t.Fatal(err)
+	}
+	l.wantResets("the committed reset", portRight)
 }

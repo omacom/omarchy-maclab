@@ -5,6 +5,7 @@ package oobd
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/oob"
@@ -63,6 +65,7 @@ type Server struct {
 	// all ports. A channel and not a mutex: a reset whose caller leaves
 	// while it waits stops waiting.
 	tool chan struct{}
+	turn atomic.Pointer[resetTurn]
 }
 
 // takeTool waits for the tool's turn until ctx ends, and says whether it
@@ -131,6 +134,8 @@ func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /v1/ports/{rid}/status", s.port(s.hStatus))
 	m.HandleFunc("POST /v1/ports/{rid}/reset", s.port(s.hReset))
+	m.HandleFunc("POST /v2/ports/{rid}/reset", s.port(s.hTurn))
+	m.HandleFunc("POST /v2/ports/{rid}/send/{turn}", s.port(s.hSend))
 	m.HandleFunc("GET /v1/ports", s.authed(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string][]int{"rids": s.cfg.RIDs})
@@ -247,6 +252,43 @@ func seen(r *http.Request) (*oob.Seen, error) {
 	return &want, nil
 }
 
+// A waiting request can outlive its caller. Give it only the turn, never
+// the reset. Either the caller claims that turn once for the same port,
+// or the controller gives it back if the caller left without claiming it.
+type resetTurn struct {
+	rid int
+	id  string
+}
+
+func (s *Server) hTurn(w http.ResponseWriter, r *http.Request, rid int) {
+	if !s.takeTool(r.Context()) {
+		return
+	}
+	turn := &resetTurn{rid: rid, id: rand.Text()}
+	s.turn.Store(turn)
+	time.AfterFunc(5*time.Second, func() {
+		if s.turn.CompareAndSwap(turn, nil) {
+			s.dropTool()
+		}
+	})
+	fmt.Fprint(w, turn.id)
+}
+
+func (s *Server) hSend(w http.ResponseWriter, r *http.Request, rid int) {
+	want, err := seen(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	turn := s.turn.Load()
+	if turn == nil || turn.rid != rid || turn.id != r.PathValue("turn") || !s.turn.CompareAndSwap(turn, nil) {
+		http.Error(w, "no such turn at the controller", http.StatusGone)
+		return
+	}
+	defer s.dropTool()
+	s.sendReset(w, r, rid, want)
+}
+
 func (s *Server) hReset(w http.ResponseWriter, r *http.Request, rid int) {
 	want, err := seen(r)
 	if err != nil {
@@ -263,6 +305,10 @@ func (s *Server) hReset(w http.ResponseWriter, r *http.Request, rid int) {
 		s.log.Printf("RID %d reset: its caller left while it waited; nothing was sent", rid)
 		return
 	}
+	s.sendReset(w, r, rid, want)
+}
+
+func (s *Server) sendReset(w http.ResponseWriter, r *http.Request, rid int, want *oob.Seen) {
 	if want != nil {
 		p, err := s.cfg.Ports.Look(r.Context(), rid)
 		if err != nil {

@@ -313,9 +313,19 @@ func TestIdleOfflineCooldownPersistsAcrossRecoveryAndRestart(t *testing.T) {
 }
 
 func TestIdleOfflineQueuedResetCanceledByNewLease(t *testing.T) {
+	checkIdleResetCanceled(t, false)
+}
+
+func TestIdleOfflineQueuedResetTimesOut(t *testing.T) {
+	checkIdleResetCanceled(t, true)
+}
+
+func checkIdleResetCanceled(t *testing.T, timeout bool) {
+	t.Helper()
 	fm := newFakeMini(t)
 	o := newOps(t, func(cfg *Config) {
 		cfg.OOB = fm.client
+		cfg.ResetWait = time.Minute
 		cfg.BootTimeout = 2 * time.Minute
 	})
 	v := addIdleTestMac(o, "m2-max", api.KindLabOwned, api.StateOffline, "no heartbeat")
@@ -331,6 +341,8 @@ func TestIdleOfflineQueuedResetCanceledByNewLease(t *testing.T) {
 	}()
 	<-probing
 
+	prev := o.clock.Now().Add(-2 * idleResetCooldown)
+	o.s.recordIdleReset(v.snapshot().ID, prev)
 	o.s.look(o.s.ctx)
 	o.later(idleOfflineHold)
 
@@ -346,11 +358,15 @@ func TestIdleOfflineQueuedResetCanceledByNewLease(t *testing.T) {
 		return fm.resetsAsked == 1
 	})
 
-	// Take a Lease while the reset is waiting for the controller.
-	v.mu.Lock()
-	v.d.Lease = &api.Lease{Holder: "ada@desk", Maintainer: "ada", Expires: o.clock.Now().Add(2 * time.Hour)}
-	v.bump()
-	v.mu.Unlock()
+	if timeout {
+		waitUntil(t, 2*time.Second, func() bool { return o.clock.Waits(o.clock.Now().Add(o.s.cfg.ResetWait)) })
+		o.clock.Advance(o.s.cfg.ResetWait)
+	} else {
+		v.mu.Lock()
+		v.d.Lease = &api.Lease{Holder: "ada@desk", Maintainer: "ada", Expires: o.clock.Now().Add(2 * time.Hour)}
+		v.bump()
+		v.mu.Unlock()
+	}
 
 	// Wait for idleRecover to abort before releasing the controller, then release.
 	waitUntil(t, 2*time.Second, func() bool {
@@ -358,9 +374,6 @@ func TestIdleOfflineQueuedResetCanceledByNewLease(t *testing.T) {
 		defer v.mu.Unlock()
 		return !v.resetting
 	})
-	// labd has given the reset up, but the controller hears so only when its
-	// end of the connection closes: let the probe go only once the queued
-	// reset has left the controller's queue, or the reset takes the turn.
 	fm.waitResetCalls(t, "the given-up reset leaving the controller's queue", func(asked, ended int) bool { return asked == 1 && ended == 1 })
 	release()
 	<-probeDone
@@ -369,23 +382,16 @@ func TestIdleOfflineQueuedResetCanceledByNewLease(t *testing.T) {
 	resets := fm.resets
 	fm.mu.Unlock()
 	if resets != 0 {
-		t.Fatalf("sent %d resets after Lease was taken, want 0", resets)
+		t.Fatalf("sent %d resets after cancellation, want 0", resets)
 	}
-	// Because oob.NotSent is an uncertain send, labd watches in StateRecovering
-	// until BootTimeout, keeps the cooldown, then returns to StateOffline with
-	// NO false failure alert to "Agents".
-	if last, _ := o.s.lastIdleReset(v.snapshot().ID); last.IsZero() {
-		t.Fatal("uncertain canceled reset must keep the hourly cooldown")
+	if got := v.snapshot().State; got != api.StateOffline {
+		t.Errorf("after cancellation the Mac is %s, want Offline", got)
 	}
-	waitUntil(t, 2*time.Second, func() bool {
-		if v.snapshot().State == api.StateOffline {
-			return true
-		}
-		o.clock.Advance(time.Minute)
-		return false
-	})
+	if last, _ := o.s.lastIdleReset(v.snapshot().ID); !last.Equal(prev) {
+		t.Errorf("a canceled reset left a cooldown at %v", last)
+	}
 	if len(o.told()) != 0 {
-		t.Fatalf("unexpected alerts past BootTimeout when Lease canceled queued reset: %v", o.told())
+		t.Fatalf("unexpected alerts after cancellation: %v", o.told())
 	}
 }
 
@@ -429,9 +435,6 @@ func TestIdleOfflineQueuedResetCanceledWhenMacReturnsOnline(t *testing.T) {
 		defer v.mu.Unlock()
 		return !v.resetting
 	})
-	// labd has given the reset up, but the controller hears so only when its
-	// end of the connection closes: let the probe go only once the queued
-	// reset has left the controller's queue, or the reset takes the turn.
 	fm.waitResetCalls(t, "the given-up reset leaving the controller's queue", func(asked, ended int) bool { return asked == 1 && ended == 1 })
 	release()
 	<-probeDone
@@ -442,21 +445,12 @@ func TestIdleOfflineQueuedResetCanceledWhenMacReturnsOnline(t *testing.T) {
 	if resets != 0 {
 		t.Fatalf("sent %d resets after Mac returned online, want 0", resets)
 	}
-	// Because oob.NotSent may have raced cancellation, labd briefly watches for
-	// RebootGrace (15s); continuing heartbeats on the existing boot clear
-	// StateRecovering back to StateReady well before BootTimeout, with no alert.
-	waitUntil(t, 2*time.Second, func() bool {
-		if v.snapshot().State == api.StateReady {
-			return true
-		}
-		o.clock.Advance(10 * time.Second)
-		v.heartbeat(api.Checkin{
-			BootID: "boot-m2-max-1",
-			Kernel: "7.3.0-1-ARCH",
-			Health: api.Health{SystemState: "running"},
-		})
-		return false
-	})
+	if got := v.snapshot().State; got != api.StateReady {
+		t.Errorf("after cancellation the Mac is %s, want Ready", got)
+	}
+	if last, _ := o.s.lastIdleReset(v.snapshot().ID); !last.IsZero() {
+		t.Errorf("a canceled reset left a cooldown at %v", last)
+	}
 	if len(o.told()) != 0 {
 		t.Fatalf("unexpected alerts after queued reset was canceled by return: %v", o.told())
 	}

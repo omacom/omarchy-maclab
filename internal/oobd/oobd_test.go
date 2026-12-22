@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/oob"
@@ -436,7 +437,13 @@ func TestAResetTheToolFailsIsReportedWithItsLastLine(t *testing.T) {
 func TestEveryRequestNeedsTheToken(t *testing.T) {
 	r := newRig(t)
 	for _, token := range []string{"", "wrong", testToken[:len(testToken)-1], testToken + "0"} {
-		for _, c := range []struct{ method, path string }{{"POST", "/v1/ports/0/reset"}, {"GET", "/v1/ports/0/status"}, {"GET", "/v1/ports/9/status"}} {
+		for _, c := range []struct{ method, path string }{
+			{"POST", "/v1/ports/0/reset"},
+			{"POST", "/v2/ports/0/reset"},
+			{"POST", "/v2/ports/0/send/EXAMPLETURN"},
+			{"GET", "/v1/ports/0/status"},
+			{"GET", "/v1/ports/9/status"},
+		} {
 			if code, _ := r.do(c.method, c.path, token, ""); code != 401 {
 				t.Errorf("%s %s with token %q: %d, want 401", c.method, c.path, token, code)
 			}
@@ -454,13 +461,15 @@ func TestACallerFromAnotherMachineIsRefused(t *testing.T) {
 	r := newRig(t)
 	s, _ := New(Config{Token: testToken, Tool: r.tool, Ports: r.ports}, log.New(io.Discard, "", 0))
 	for _, from := range []string{"192.168.0.9:50000", "100.64.0.1:50000", "[2001:db8::1]:50000", ""} {
-		req := httptest.NewRequest("POST", "/v1/ports/0/reset", nil)
-		req.RemoteAddr = from
-		req.Header.Set("Authorization", "Bearer "+testToken)
-		rec := httptest.NewRecorder()
-		s.Handler().ServeHTTP(rec, req)
-		if rec.Code != http.StatusForbidden {
-			t.Errorf("a caller at %q: %d, want 403", from, rec.Code)
+		for _, path := range []string{"/v1/ports/0/reset", "/v2/ports/0/reset", "/v2/ports/0/send/EXAMPLETURN"} {
+			req := httptest.NewRequest("POST", path, nil)
+			req.RemoteAddr = from
+			req.Header.Set("Authorization", "Bearer "+testToken)
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, req)
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("%s from %q: %d, want 403", path, from, rec.Code)
+			}
 		}
 	}
 	if runs := r.tool.seen(); len(runs) != 0 {
@@ -632,4 +641,82 @@ func TestARemoteControllerAnswersOtherMachinesWithTheTokenOnly(t *testing.T) {
 			t.Errorf("%s with TLS: %v", addr, err)
 		}
 	}
+}
+
+func TestAControllersTurnIsForOneResetOfOnePort(t *testing.T) {
+	r := newRig(t)
+	code, turn := r.do("POST", "/v2/ports/2/reset", testToken, "")
+	if code != 200 || turn == "" || len(r.tool.seen()) != 0 {
+		t.Fatalf("asking for a turn: %d %q, runs %v", code, turn, r.tool.seen())
+	}
+	for _, step := range []struct{ rid, code int }{{0, 410}, {2, 200}, {2, 410}} {
+		code, _ := r.do("POST", fmt.Sprintf("/v2/ports/%d/send/%s", step.rid, turn), testToken, "")
+		if code != step.code {
+			t.Fatalf("RID %d: %d, want %d", step.rid, code, step.code)
+		}
+	}
+	if runs := r.tool.seen(); len(runs) != 1 || runs[0].rid != 2 {
+		t.Fatalf("runs %v", runs)
+	}
+}
+
+func TestAnUnclaimedTurnExpiresWithoutAReset(t *testing.T) {
+	r := newRig(t)
+	code, turn := r.do("POST", "/v2/ports/2/reset", testToken, "")
+	if code != 200 {
+		t.Fatal(code)
+	}
+	// A second turn can come only after the controller returned the first.
+	code, next := r.do("POST", "/v2/ports/2/reset", testToken, "")
+	if code != 200 || next == turn {
+		t.Fatalf("second turn: %d %q", code, next)
+	}
+	if code, _ := r.do("POST", "/v2/ports/2/send/"+turn, testToken, ""); code != 410 || len(r.tool.seen()) != 0 {
+		t.Fatalf("expired turn: %d, runs %v", code, r.tool.seen())
+	}
+	if code, _ := r.do("POST", "/v2/ports/2/send/"+next, testToken, ""); code != 200 {
+		t.Fatal(code)
+	}
+}
+
+func TestASendAtExpiryGivesTheToolBackOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tool := &fakeTool{}
+		s, err := New(Config{Token: testToken, Tool: tool, Ports: theMini()}, log.New(io.Discard, "", 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := s.Handler()
+		post := func(path string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest("POST", path, nil)
+			req.RemoteAddr = "127.0.0.1:7780"
+			req.Header.Set("Authorization", "Bearer "+testToken)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			return rec
+		}
+		turn := post("/v2/ports/2/reset")
+		if turn.Code != 200 {
+			t.Fatal(turn.Code)
+		}
+		// The send and the turn's expiry share the same deadline.
+		sent := make(chan int, 1)
+		time.AfterFunc(5*time.Second, func() { sent <- post("/v2/ports/2/send/" + turn.Body.String()).Code })
+		code := <-sent
+		synctest.Wait()
+		// The recorder keeps the first status, including the controller's 102.
+		runs := tool.seen()
+		if !(code == http.StatusProcessing && len(runs) == 1 || code == http.StatusGone && len(runs) == 0) {
+			t.Fatalf("send at expiry: %d, runs %v", code, runs)
+		}
+		// A missing give-back blocks the next turn. A second one
+		// takes that turn away and leaves its send blocked.
+		next := post("/v2/ports/0/reset")
+		if next.Code != http.StatusOK {
+			t.Fatal(next.Code)
+		}
+		if got := post("/v2/ports/0/send/" + next.Body.String()); got.Code != http.StatusProcessing {
+			t.Fatalf("next send: %d", got.Code)
+		}
+	})
 }

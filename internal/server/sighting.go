@@ -767,7 +767,7 @@ func (s *Server) hardReset(ctx context.Context, v *dev) (port string, err error)
 	var maybe *oob.MaybeSent
 	switch {
 	case errors.As(err, &unsent):
-		return port, mayHaveGone{refuse(http.StatusServiceUnavailable, "no Hard reset was sent: %v", unsent)}
+		return port, fmt.Errorf("no Hard reset was sent: %w", unsent)
 	case errors.As(err, &maybe):
 		return port, mayHaveGone{refuse(http.StatusServiceUnavailable, "the Hard reset of %s may have gone out: %v", name, maybe.Err)}
 	case errors.As(err, &moved):
@@ -906,15 +906,19 @@ func (s *Server) prove(v *dev, rid int, by string, still func() error, out func(
 	rctx, cancel := context.WithCancel(ctx)
 	if still != nil {
 		go s.fenceWhileWaiting(rctx, cancel, v, still)
+		rctx = oob.BeforeSending(rctx, func() bool { return still() == nil })
 	}
 	err = v.provingResetOOB(rctx, rid, &start)
 	cancel()
 	var moved *oob.Changed
 	var fenced error
+	var maybe *oob.MaybeSent
 	if err != nil && still != nil {
 		fenced = still()
 	}
 	switch {
+	case errors.As(err, &maybe):
+		return nil, refuse(http.StatusServiceUnavailable, "the Proving reset of %s may have gone out: %v", port, maybe.Err)
 	case err != nil && v.leavingLab():
 		return nil, refuse(http.StatusConflict, "no Proving reset was sent: %s left the lab while it waited at the controller", name)
 	case fenced != nil:

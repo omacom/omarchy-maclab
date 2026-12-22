@@ -109,9 +109,8 @@ type sentReset struct {
 }
 
 // mayHaveGone is a Hard reset's failure after it may have gone out: the
-// controller said it was going out and then failed, the connection was
-// lost before any answer, or the wait for its turn ended just as it may
-// have come. It is taken as sent, and the Mac is watched.
+// controller said it was going out and then failed, or the send request
+// went unanswered. It is taken as sent, and the Mac is watched.
 type mayHaveGone struct{ error }
 
 func (e mayHaveGone) Unwrap() error { return e.error }

@@ -247,8 +247,8 @@ func TestDeployGoesThroughItsStepsInOrder(t *testing.T) {
 		"launchctl bootout system/"+labdLabel,
 		"as-lab sqlite3 "+m.path("var/lab/data/labd.db"),
 		"as-lab sqlite3 "+m.path("var/lab/data/reports.db"),
-		"launchctl bootstrap system "+labd,
 		"launchctl kickstart -k system/"+oobdLabel,
+		"launchctl bootstrap system "+labd,
 		"launchctl kickstart -k system/"+builderLabel,
 		"ops GET /parts",
 		"ops POST /agents/line Deployed "+tag+" on the mini",
@@ -925,8 +925,8 @@ func TestAFirstDeployStartsTheControllerTheSetUpInstalled(t *testing.T) {
 		t.Fatalf("the mini runs %q, labd loaded %v, controller loaded %v\n%s", m.current(), m.loaded(), m.oobdLoaded(), out)
 	}
 	order(t, m.calls(),
-		"launchctl bootstrap system "+m.path("Library/LaunchDaemons/"+labdLabel+".plist"),
 		"launchctl bootstrap system "+m.path(oobdPlist),
+		"launchctl bootstrap system "+m.path("Library/LaunchDaemons/"+labdLabel+".plist"),
 		"ops GET /parts",
 	)
 	if !strings.Contains(out, "started "+oobdLabel) || !strings.Contains(out, "Deployed "+tag) {
