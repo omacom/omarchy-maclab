@@ -26,8 +26,8 @@ import { maintainer, noRole, seedPerformance, team, volunteer } from "./perf-bro
 import { seed } from "./fleet-seed";
 import { playedCharts } from "../lib/fleet/played";
 import { fits, phone } from "./phone";
-import { searchShortcut } from "./ready";
-import { finishLending, seedWrites, lendingDecisions, oneVisible, personalWrites } from "./whole";
+import { click, hydrated, oneVisible, press, readyMain, searchShortcut } from "./ready";
+import { finishLending, seedWrites, lendingDecisions, personalWrites } from "./whole";
 import { closed, held, records, publishedJob, requestState } from "./recorded";
 import { accessible, answerFor, pages, walk } from "./walk";
 import { frames, idleStreams } from "./live";
@@ -383,18 +383,27 @@ export function signingIn(
     // Signs in as one of the stand-in's people, from the header's link on
     // the page back.
     // atGitHub runs while the browser is at GitHub, before it comes back.
+    // The fallback link has no return address.
+    const signInLink = (page: Page) => page.locator("header").getByRole("link", { name: "Sign in", exact: true })
+      .and(page.locator('a[href*="?return="]'));
+
     async function signIn(page: Page, who: { handle: string }, back = "/status?from=header", atGitHub = () => {}) {
       await page.goto(at(back));
-      if (!base) await page.locator("header").getByRole("link", { name: "Sign in", exact: true }).click();
-      await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+      if (!base) {
+        const link = await hydrated(signInLink(page));
+        await link.click();
+      }
+      const submit = await oneVisible(page.getByRole("button", { name: "Sign in with GitHub" }));
+      await submit.click();
       const approve = page.getByRole("link", { name: `Sign in as @${who.handle}` });
       await approve.waitFor();
       atGitHub();
       await approve.click();
       await page.waitForLoadState("load");
+      if (!base) await oneVisible(page.locator("header"));
     }
 
-    const header = (page: Page) => page.locator("header").innerText();
+    const header = async (page: Page) => (await oneVisible(page.locator("header"))).innerText();
     const accountButton = (page: Page, name = /^Account for @/) =>
       page.locator("header").getByRole("button", { name });
 
@@ -968,6 +977,7 @@ export function signingIn(
       const panel = fleet.locator("[aria-labelledby=latency-title]");
       const name = "macbook-pro-14-m3-max-nov-2023";
       const row = panel.getByRole("button", { name: new RegExp(name) });
+      await hydrated(row);
       expect(await panel.locator("li").count()).toBe(23);
       // 720 CSS pixels is the 1440-wide window at 200% zoom.
       expect(await panel.locator("svg text").allTextContents()).toEqual(["0", "20", "40", "60", "80 s"]);
@@ -1005,7 +1015,8 @@ export function signingIn(
       }, showChart);
       await page.setViewportSize({ width: 1023, height: 900 });
       await timeline.locator("svg text").filter({ hasText: "12:00" }).waitFor();
-      await timeline.getByRole("button", { name: "Table" }).click();
+      const table = await hydrated(timeline.getByRole("button", { name: "Table" }));
+      await table.click();
       await timeline.locator("table").waitFor();
       await page.setViewportSize({ width: 320, height: 900 });
       expect(await axisFits(true)).toBe(true);
@@ -1034,7 +1045,7 @@ export function signingIn(
           if (width === 1440) expect(track!.x).toBeGreaterThan(box!.x);
         }
       }
-      await row.press("Enter");
+      await press(row);
       await panel.locator(".recharts-line-curve").first().waitFor();
       expect(await panel.locator("dd").count()).toBe(5);
       expect(await panel.locator("dd").last().textContent()).toBe("1500");
@@ -1056,21 +1067,20 @@ export function signingIn(
         await page.evaluate(() => window.dispatchEvent(new Event("change-mac")));
       };
       await update(changed);
-      await panel.locator("dd").filter({ hasText: /^1501$/ }).waitFor();
+      await oneVisible(panel.locator("dd").filter({ hasText: /^1501$/ }));
       expect(await panel.locator("dd").nth(2).textContent()).toContain("42 s");
       await update(changed.filter(m => m.name !== name));
-      await panel.getByRole("list", { name: "Boot latency by Mac" }).waitFor();
+      await oneVisible(panel.getByRole("list", { name: "Boot latency by Mac" }));
       expect(await panel.locator("li").count()).toBe(22);
       expect(await panel.locator("h2").evaluate(el => el === document.activeElement)).toBe(true);
       await update(history.macs);
-      await row.waitFor();
-      await row.press("Enter");
-      await panel.getByRole("button", { name: /Every Mac/ }).press("Enter");
+      await press(row);
+      await press(panel.getByRole("button", { name: /Every Mac/ }));
       expect(await row.evaluate(el => el === document.activeElement)).toBe(true);
-      await panel.getByRole("button", { name: "Table" }).click();
-      await panel.getByRole("button", { name }).click();
+      await click(panel.getByRole("button", { name: "Table" }));
+      await click(panel.getByRole("button", { name }));
       expect(await panel.locator("tbody tr").count()).toBe(50);
-      await panel.getByRole("button", { name: /more boots/ }).click();
+      await click(panel.getByRole("button", { name: /more boots/ }));
       expect(await panel.locator("tbody tr").count()).toBe(100);
       expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     });
@@ -1195,7 +1205,7 @@ export function signingIn(
           expect(failures).toEqual([]);
         };
         await check();
-        const profile = accountButton(page);
+        const profile = await hydrated(accountButton(page));
         await profile.focus();
         await page.keyboard.press("Enter");
         await bar.getByText("Sign out").waitFor();
@@ -1209,7 +1219,7 @@ export function signingIn(
         await page.keyboard.press("Escape");
         expect(await profile.evaluate((el) => el === document.activeElement)).toBe(true);
         await page.setViewportSize({ width: 360, height: 760 });
-        await bar.getByRole("button", { name: "Sections" }).press("Enter");
+        await press(bar.getByRole("button", { name: "Sections" }));
         await page.getByRole("dialog").getByText("Fleet").waitFor();
         await check();
         expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -1234,6 +1244,7 @@ export function signingIn(
         expect(role.ok).toBe(true);
         await page.setViewportSize({ width: 1600, height: 900 });
         await page.reload();
+        await oneVisible(accountButton(page));
         expect(await accountButton(page, /^Account for @grace · M team member · /).count()).toBe(1);
         expect(await header(page)).toContain("Fleet");
         expect((await page.request.get(at("/people"))).status()).toBe(404);
@@ -1241,11 +1252,12 @@ export function signingIn(
         expect((await page.request.get(at("/relay/api/people"))).status()).toBe(404);
         const docsMiss = await page.goto(at("/docs/%73earch"));
         expect(docsMiss?.status()).toBe(404);
+        await readyMain(page);
         expect(await page.locator("main a").first().getAttribute("href")).toBe("/next/docs");
         await page.goto(at("/status"));
-        await accountButton(page).click();
+        await click(accountButton(page));
         await page.getByRole("button", { name: "Sign out" }).click();
-        await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
+        await oneVisible(page.getByRole("button", { name: "Sign in with GitHub" }));
         expect(sessionsOf(grace.account)).toEqual([]);
         expect(await labdTakes(grace.account, session)).toBe(false);
       });
@@ -1281,11 +1293,12 @@ export function signingIn(
       // The header stays as the browser moves between pages; its link
       // follows the page.
       await page.goto(at("/status?from=header"));
-      const link = page.locator("header").getByRole("link", { name: "Sign in", exact: true });
+      const link = await hydrated(signInLink(page));
       expect(await link.getAttribute("href")).toBe(`${base}/sign-in?return=${encodeURIComponent("/status?from=header")}`);
       // Marked, so that a page loaded anew would show.
       await page.evaluate(() => Object.assign(window, { sameDocument: true }));
-      await page.locator("header").getByRole("link", { name: "Omarchy Mac Lab" }).click();
+      const home = await hydrated(page.locator("header").getByRole("link", { name: "Omarchy Mac Lab" }));
+      await home.click();
       await page.waitForURL((url) => url.pathname === (base || "/"));
       await expect.poll(() => link.getAttribute("href")).toBe(`${base}/sign-in?return=${encodeURIComponent("/")}`);
       expect(await page.evaluate(() => (window as { sameDocument?: boolean }).sameDocument)).toBe(true);
@@ -1314,9 +1327,10 @@ export function signingIn(
 
       const [session] = sessionsOf(grace.account);
       expect(await labdTakes(grace.account, session)).toBe(true);
-      await accountButton(page).click();
+      await click(accountButton(page));
       await page.getByRole("button", { name: "Sign out" }).click();
       await page.waitForLoadState("load");
+      await oneVisible(page.locator("header").getByRole("link", { name: "Sign in", exact: true }));
       expect(await header(page)).toMatch(/Sign in/);
       expect(await accountButton(page).count()).toBe(0);
       expect(sessionsOf(grace.account)).toEqual([]);
@@ -1383,6 +1397,7 @@ export function signingIn(
       if (!browser) t.skip();
       const page = await newBrowser();
       await page.goto(at(`/sign-in?return=${encodeURIComponent("https://evil.example/")}`));
+      await oneVisible(page.locator('form:has(input[name="return"])'));
       expect(await page.locator('input[name="return"]').inputValue()).toBe("/");
       const answer = await page.request.post(at("/auth/sign-in/social"), {
         form: { return: "https://evil.example/" },
@@ -1445,7 +1460,8 @@ export function signingIn(
       // sees the header signed out.
       expect(await accountButton(two, /^Account for @grace · /).count()).toBe(1);
       await two.evaluate(() => Object.assign(window, { sameDocument: true }));
-      await two.locator("header").getByRole("link", { name: "Omarchy Mac Lab" }).click();
+      const home = await hydrated(two.locator("header").getByRole("link", { name: "Omarchy Mac Lab" }));
+      await home.click();
       await two.waitForURL((url) => url.pathname === (base || "/"));
       await expect.poll(() => header(two)).toMatch(/Sign in/);
       expect(await header(two)).not.toMatch(/@grace|Sign out/);
@@ -1482,6 +1498,7 @@ export function signingIn(
       expect(userOf(hedy.account)?.id).toBe(newHedy?.id);
       expect(sessionsOf(hedy.account)).toHaveLength(1);
       await back.goto(at("/status"));
+      await oneVisible(accountButton(back));
       expect(await accountButton(back, /^Account for @hedy · /).count()).toBe(1);
 
       // Signing in again makes a new person, and the poll after the sign-in
@@ -1496,6 +1513,7 @@ export function signingIn(
       expect(userOf(grace.account)?.id).toBe(newGrace?.id);
       expect(sessionsOf(grace.account)).toHaveLength(1);
       await after.goto(at("/status"));
+      await oneVisible(accountButton(after));
       expect(await accountButton(after, /^Account for @grace · /).count()).toBe(1);
     });
 
@@ -1506,7 +1524,7 @@ export function signingIn(
       const check = async (path: string, status = 200, viewer = page) => {
         const response = await viewer.goto(at(path));
         expect(response?.status(), path).toBe(status);
-        await viewer.locator("main h1").first().waitFor();
+        await readyMain(viewer);
         await viewer.evaluate(axe.source);
         await accessible(viewer, path);
       };
@@ -1523,7 +1541,7 @@ export function signingIn(
           const owner = await newBrowser();
           await signIn(owner, admin);
           await owner.goto(at("/people?open=" + params.id));
-          await owner.getByRole("button", { name: "Remove Maintainer" }).waitFor();
+          await oneVisible(owner.getByRole("button", { name: "Remove Maintainer" }));
           continue;
         }
         await check("/people", role === "Maintainer" ? 200 : 404);
@@ -1536,11 +1554,13 @@ export function signingIn(
       await finishLending(lender, at, labd);
       await check("/people?open=424242", 404);
       await check("/me");
-      await page.locator("#sessions li").filter({ hasText: "Another browser" }).getByRole("button").click();
+      const otherSession = await hydrated(page.locator("#sessions li").filter({ hasText: "Another browser" }).getByRole("button"));
+      await otherSession.click();
       await page.getByRole("button", { name: "Sign out of that browser" }).click();
       await expect.poll(() => labdTakes(linus.account, second)).toBe(false);
       expect(await labdTakes(linus.account, first)).toBe(true);
-      await page.getByRole("button", { name: "Sign out everywhere", exact: true }).click();
+      const everywhere = await hydrated(page.getByRole("button", { name: "Sign out everywhere", exact: true }));
+      await everywhere.click();
       await page.getByRole("button", { name: /^Sign out everywhere:/ }).click();
       await expect.poll(() => labdTakes(linus.account, first)).toBe(false);
     });
@@ -1553,9 +1573,10 @@ export function signingIn(
       await signIn(page, admin);
       const ticket = await labd.macSignIn();
       await page.goto(at(ticket.path));
+      const approve = await hydrated(page.getByRole("button", { name: "Approve", exact: true }));
       await accessible(page, "Approve Mac sign-in");
       await fits(page, "Approve Mac sign-in");
-      await Promise.all([page.getByRole("button", { name: "Approve", exact: true }).click(), ticket.answer()]);
+      await Promise.all([approve.click(), ticket.answer()]);
       await records(labd)("Approve Mac sign-in", async () => await ticket.state() === "done");
       await page.getByText("Signed in", { exact: true }).first().waitFor();
       await labd.checkIn();
@@ -1564,6 +1585,7 @@ export function signingIn(
       const id = job.data.id;
       await records(labd)("the simulated Mac started staging", "SELECT state='staging' FROM jobs WHERE id=?", id);
       await page.goto(at("/jobs/" + id));
+      await readyMain(page);
       await page.getByRole("status", { name: "Live", exact: true }).waitFor();
       await page.getByText("staging", { exact: true }).first().waitFor({ timeout: 5000 });
       const start = await page.evaluate(() => performance.timeOrigin);

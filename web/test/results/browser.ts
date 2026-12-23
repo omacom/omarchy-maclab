@@ -1,4 +1,4 @@
-import { hydrated } from "../ready";
+import { detached, hydrated, oneVisible, readyMain } from "../ready";
 import { records } from "../recorded";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -66,14 +66,15 @@ export function resultAccount(who: typeof admin) {
 export async function resultWrites(page: Page, guest: Page, at: (path: string) => string, labd: Labd) {
   const recorded = records(labd);
   const confirm = async (label: string, go: string) => {
-    await page.getByRole("button", { name: label, exact: true }).click();
+    const first = await hydrated(page.getByRole("button", { name: label, exact: true }));
+    await first.click();
     await page.getByRole("button", { name: go, exact: true }).click();
   };
   await confirm("Publish Compare c-private", "Publish it");
   await recorded("Publish Compare", "SELECT json_extract(data,'$.result.compare.published') IS NOT NULL FROM jobs WHERE id='c-private'");
   // The first press removes the button. Only the refreshed page has labd's publication time.
-  await page.locator("main").getByText(/^Published /).waitFor();
-  await page.locator('[data-step="Publish"]').waitFor({ state: "detached" });
+  await oneVisible(page.locator("main").getByText(/^Published /));
+  await detached(page.locator('[data-step="Publish"]'));
   expect((await guest.goto(at("/compares/c-private")))?.status()).toBe(200);
   await page.goto(at("/results/reports"));
   for (const [act, go, status] of [["Hide", "Hide it", 404], ["Show", "Show it again", 200], ["Delete", "Delete for good", 404]] as const) {
@@ -81,15 +82,18 @@ export async function resultWrites(page: Page, guest: Page, at: (path: string) =
     const check = act === "Delete" ? "NOT EXISTS(SELECT 1 FROM published.reports WHERE public_id=?)"
       : "SELECT (hidden_at IS NOT NULL)=" + Number(act === "Hide") + " FROM published.reports WHERE public_id=?";
     await recorded(act + " report", check, report);
-    await page.locator(`#report-${report}`).waitFor({ state: status === 200 ? "visible" : "detached" });
+    const row = page.locator(`#report-${report}`);
+    if (status === 200) await oneVisible(row);
+    else await detached(row);
     expect((await guest.goto(at(`/r/${report}`)))?.status()).toBe(status);
   }
   expect((await page.goto(at("/results/reports/" + report)))?.status()).toBe(404);
+  await readyMain(page);
 }
 
 // Exercise the real page without changing the reports the other readers see.
 export async function matrixWidths(page: Page, look: "heatmap" | "table") {
-  const table = page.locator(`#matrix table[data-look="${look}"]`);
+  const table = await oneVisible(page.locator(`#matrix table[data-look="${look}"]`));
   await hydrated(table.locator("[data-cell]").first());
   await table.evaluate(async (node: HTMLTableElement) => {
     const head = node.tHead!.rows[0];
