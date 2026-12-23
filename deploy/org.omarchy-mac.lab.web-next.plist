@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The lab's web on the mini: the preview, which serves the Lab
-     address's pages under /next until the clean-up after the switch to the
-     web drops it from the Lab release.
+<!-- The preview stays until the clean-up. It answers Deploy at /next
+     on its socket, with no tunnel route and sign-in off.
      It runs as the web's own account, on the Node the Lab release carries,
      from the build Deploy switched to, and serves on its socket in
      /var/lab-web/web, which the tunnel's account may enter and nobody else.

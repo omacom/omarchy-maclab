@@ -290,7 +290,7 @@ export function signingIn(
       restart = () => serve(port, {
         LAB_WEB_URL: lab,
         LAB_DOCS_DIR: join(repo, "web/test/fixtures/docs"),
-        LAB_WEB_SIGN_IN: "on",
+        ...(base ? { LAB_WEB_SIGN_IN: "on" } : {}),
         LAB_WEB_GITHUB_URL: github.url,
         LAB_WEB_SECRETS: dir,
         LAB_WEB_AUTH_DB: store,

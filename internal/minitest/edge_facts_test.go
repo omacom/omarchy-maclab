@@ -27,7 +27,7 @@ func edgeMini(t *testing.T) *mini {
 	t.Helper()
 	m := newMini(t)
 	write(t, filepath.Join(m.tree, "deploy", labdLabel+".plist"), read(t, filepath.Join(repo(t), "deploy", labdLabel+".plist")), 0o644)
-	write(t, m.path("usr/local/lab/current/deploy/cloudflared.yml"), read(t, filepath.Join(repo(t), "deploy", labdRoutes)), 0o644)
+	write(t, m.path("usr/local/lab/current/deploy/cloudflared.yml"), read(t, filepath.Join(repo(t), labdRoutes)), 0o644)
 	m.socket("var/lab/run/labd.sock", 0o600, -1)
 	return m
 }
@@ -341,7 +341,7 @@ func TestEdgeFactsCountsTheWebRoutesBySocket(t *testing.T) {
 	m := edgeMini(t)
 	m.set("lsof.-sTCP:LISTEN", listening+"node 14 _labweb 9u IPv4 0x1 0t0 TCP *:7770 (LISTEN)\n")
 	file := m.path("usr/local/lab/current/deploy/cloudflared.yml")
-	config := read(t, filepath.Join(repo(t), "deploy", webRoutes))
+	config := read(t, filepath.Join(repo(t), sideRoutes))
 	write(t, file, config, 0644)
 	out := m.ok("edge-facts", "origin")
 	if !strings.HasPrefix(out, "tunnel_origin=socket\n") || !strings.Contains(out, "labd_routes=2\nweb_next_routes=1\nweb_routes=1\nlab_listeners=4\nbeyond_loopback=1\nbeyond_loopback_ports=node:7770\n") {
@@ -358,7 +358,7 @@ func TestEdgeFactsCountsTheWebRoutesBySocket(t *testing.T) {
 func TestEdgeFactsChecksTheTunnelRulesInOrder(t *testing.T) {
 	m := edgeMini(t)
 	file := m.path("usr/local/lab/current/deploy/cloudflared.yml")
-	config := read(t, filepath.Join(repo(t), "deploy", webRoutes))
+	config := read(t, filepath.Join(repo(t), sideRoutes))
 	parts := strings.Split(config, "\n  - ")
 	if len(parts) != 6 {
 		t.Fatal("want five rules")
@@ -386,5 +386,16 @@ func TestEdgeFactsChecksTheTunnelRulesInOrder(t *testing.T) {
 				t.Errorf("misplaced route: %s", out)
 			}
 		})
+	}
+}
+
+func TestEdgeFactsRefusesDriftAfterTheSwitch(t *testing.T) {
+	m := edgeMini(t)
+	config := read(t, filepath.Join(repo(t), switchRoutes))
+	for _, bad := range []string{strings.TrimPrefix(labdPaths, "^"), strings.Replace(labdPaths, "join", "auth/.*", 1), strings.Replace(labdPaths, "[^/]+", ".*", 1)} {
+		write(t, m.path("usr/local/lab/current/deploy/cloudflared.yml"), strings.Replace(config, labdPaths, bad, 1), 0644)
+		if out := m.ok("edge-facts", "origin"); !strings.HasPrefix(out, "tunnel_origin=other\n") {
+			t.Errorf("accepted %s: %s", bad, out)
+		}
 	}
 }

@@ -14,7 +14,7 @@ export function signInOn(): boolean {
   const asked = process.env.LAB_WEB_SIGN_IN;
   if (asked === "on") return true;
   if (asked === "off") return false;
-  return basePath === "/next";
+  return basePath === "";
 }
 
 // The name each cookie of the sign-in's starts with: the preview's are its

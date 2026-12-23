@@ -16,3 +16,13 @@ test("an address at the root build's", async () => {
   const { withBase } = await import("./base-path");
   expect(withBase("/jobs")).toBe("/jobs");
 });
+
+test("only the root build signs people in after the switch", async () => {
+  vi.stubEnv("LAB_WEB_SIGN_IN", undefined);
+  for (const path of ["", "/next"]) {
+    vi.resetModules();
+    vi.stubEnv("LAB_WEB_BASE_PATH", path);
+    const { signInOn } = await import("./auth/settings");
+    expect(signInOn()).toBe(path === "");
+  }
+});

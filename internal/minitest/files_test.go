@@ -243,7 +243,9 @@ func TestLabdsLaunchDaemon(t *testing.T) {
 		if !strings.HasPrefix(args[i], "--") {
 			t.Fatalf("argument %q is no flag", args[i])
 		}
-		if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
+		if name, value, ok := strings.Cut(args[i], "="); ok {
+			flags[name] = value
+		} else if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
 			flags[args[i]] = args[i+1]
 			i++
 		} else {
@@ -255,6 +257,7 @@ func TestLabdsLaunchDaemon(t *testing.T) {
 	// it there. Its socket for the web is in the folder that only the
 	// set-up for the web makes: a Deploy of this file alone opens none.
 	for flag, want := range map[string]string{
+		"--pages":      "false",
 		"--listen":     shell(t, "LABD_LISTEN"),
 		"--socket":     "/var/lab/run/labd.sock",
 		"--web-socket": "/var/lab-web/run/labd.sock",

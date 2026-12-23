@@ -3,14 +3,13 @@ import { headers } from "next/headers";
 import { sessionStore } from "@/lib/labd/sessions";
 import { callLabd } from "@/lib/labd/client";
 import { currentViewer, signedOut, type Viewer } from "@/lib/labd/viewer";
-import { basePath } from "@/lib/base-path";
 import { shellHeader, summary } from "./summary";
 
 // The layout and its not-found boundary share one read per request.
 export const shellData = cache(async () => {
   const from = await headers();
   const viewer = await currentViewer();
-  const forwarded = basePath === "/next" && viewer.signedIn && from.get(shellHeader);
+  const forwarded = from.get(shellHeader);
   const { checkTerms, ...bar } = forwarded
     ? (JSON.parse(Buffer.from(forwarded, "base64url").toString()) as ReturnType<typeof summary>)
     : await readSummary(viewer, from);

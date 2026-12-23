@@ -407,6 +407,7 @@ var asTheyAre = []string{
 var ofTheBrowserSignIn = []string{
 	"TestABrowsersWriteMustComeFromTheLabsOwnPages",
 	"TestNothingRenderedForASessionIsEverKept",
+	"TestSwitchLeavesLabTokensAndRefusesOldBrowserSessions",
 }
 
 func TestTokensJoinCommandsAndLendingWithBrowserSignInOff(t *testing.T) {

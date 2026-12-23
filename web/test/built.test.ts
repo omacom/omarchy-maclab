@@ -48,6 +48,7 @@ function environment(extra: Record<string, string> = {}) {
   const env: Record<string, string | undefined> = { ...process.env, NEXT_TELEMETRY_DISABLED: "1" };
   delete env.NODE_ENV;
   delete env.LAB_WEB_BASE_PATH;
+  delete env.LAB_WEB_SIGN_IN;
   delete env.LAB_WEB_FIXTURE_VIEWER;
   delete env.LAB_WEB_FIXTURE_STATE;
   delete env.NODE_PATH;
@@ -296,7 +297,7 @@ describe("a build made to be served under /next", { timeout: minute }, () => {
     dir = socketDir();
     socket = join(dir, "web.sock");
     // Nothing tells the server the base path: it is the build's.
-    server = serve("--socket", socket);
+    server = run(["server.mjs", "--socket", socket], { LAB_WEB_SIGN_IN: "on" });
     await server.listening;
   }, 10 * minute);
 
@@ -334,6 +335,18 @@ describe("a build made to be served under /next", { timeout: minute }, () => {
 
   signingIn("/next", (port, env) => run(["server.mjs", "--port", String(port)], env), "wire");
   signingIn("/next", (port, env) => run(["server.mjs", "--port", String(port)], env));
+
+  test("after the switch the preview still answers Deploy but cannot sign anyone in", async () => {
+    const at = join(dir, "idle.sock");
+    const idle = forTest(serve("--socket", at));
+    await idle.listening;
+    const home = await get(at, "/next");
+    expect(home.status).toBe(200);
+    expect(home.text).not.toContain("Sign in with GitHub");
+    expect((await fetched(at, home)).stylesheets.length).toBeGreaterThan(0);
+    expect((await get(at, "/next/sign-in")).status).toBe(404);
+    expect((await get(at, "/next/auth/callback/github")).status).toBe(404);
+  });
 
   test("shows only sign-in even when sign-in cannot start here", async () => {
     // The health check at the base path gets the sign-in page.
@@ -376,7 +389,8 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     await build("");
     dir = socketDir();
     socket = join(dir, "web.sock");
-    server = serve("--socket", socket);
+    // Exercise the standalone build without sign-in or labd.
+    server = run(["server.mjs", "--socket", socket], { LAB_WEB_SIGN_IN: "off" });
     await server.listening;
     page = await get(socket, "/theme");
   }, 10 * minute);
@@ -446,7 +460,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     }
   });
 
-  test("signs nobody in: the process under /next does, one at a time", async () => {
+  test("signs nobody in when started with sign-in off", async () => {
     expect((await get(socket, "/sign-in")).status).toBe(404);
     expect((await get(socket, "/auth/callback/github?code=a&state=b")).status).toBe(404);
     expect(page.text).not.toMatch(/Sign in|Sign out/);
@@ -1065,6 +1079,16 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     afterAll(async () => {
       await docsServer?.stop();
       if (docsDir) rmSync(docsDir, { recursive: true, force: true });
+    });
+
+    test("the same build serves the Lab address and signs people in there", async () => {
+      const host = "lab.omarchy-mac.org";
+      const home = await page("/", host);
+      expect(home.status).toBe(200);
+      expect(home.text).toContain("/install/lab");
+      const signIn = await page("/sign-in", host);
+      expect(signIn.status).toBe(200);
+      expect(signIn.text).toContain('action="/auth/sign-in/social"');
     });
 
     test("shows a page at its root, in the docs shell", async () => {

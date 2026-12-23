@@ -63,7 +63,13 @@ func webRelease(t *testing.T, k key, dir, tag string, c carry) {
 		}
 	}
 	if c.routes != "" {
-		more["deploy/cloudflared.yml"] = read(t, filepath.Join(repo(t), "deploy", c.routes))
+		name := "deploy/" + labdLabel + ".plist"
+		daemon := read(t, filepath.Join(repo(t), name))
+		if c.routes != switchRoutes {
+			daemon = strings.Replace(daemon, "<string>--pages=false</string>", "", 1)
+		}
+		more[name] = daemon
+		more["deploy/cloudflared.yml"] = read(t, filepath.Join(repo(t), c.routes))
 	}
 	page := "// the web's server\n"
 	if c.unwell {
