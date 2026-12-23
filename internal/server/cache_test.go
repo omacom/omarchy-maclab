@@ -132,7 +132,7 @@ func (l *cacheLab) publicPaths() []string {
 	return paths
 }
 
-func TestPublicPagesAndExportsAreKeptAtTheEdgeForAVisitorWithNoSession(t *testing.T) {
+func TestLabdSendsTheHeaderPairOnAnonymousPagesAndExports(t *testing.T) {
 	for _, preview := range []bool{false, true} {
 		l := newCacheLab(t, func(c *Config) { c.Preview = preview })
 		for _, target := range l.publicPaths() {
@@ -329,11 +329,7 @@ func TestAnAnswerThatSetsACookieIsNeverKept(t *testing.T) {
 	}
 }
 
-// labd and the edge's cache rules name the same paths: the pages and
-// exports labd lets the edge keep are the ones the first rule makes
-// cacheable, and the exports are the only paths under /api/ the second
-// rule does not bypass. The third bypasses cache for any request labd
-// never lets the edge keep: one with a Lab token or the session cookie.
+// Only exports and install scripts remain eligible beside static files.
 func TestTheEdgesCacheRulesNameThePathsLabdKeeps(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "scripts", "cloud", "edge.json"))
 	if err != nil {
@@ -360,11 +356,11 @@ func TestTheEdgesCacheRulesNameThePathsLabdKeeps(t *testing.T) {
 		}
 	}
 	if public == "" {
-		t.Fatal("edge.json has no three cache rules: the public paths, the bypass under /api/, then the bypass for a Lab token or the session cookie")
+		t.Fatal("edge.json has no three cache rules: exports and install scripts, the bypass, then the bypass for a Lab token")
 	}
 	const token = `any(lower(http.request.headers.names[*])[*] eq "authorization")`
-	if guard != `(`+token+` or http.cookie contains "lab_session=")` {
-		t.Errorf("the last cache rule is not a request with a Lab token or the session cookie: %s", guard)
+	if guard != `(`+token+`)` {
+		t.Errorf("the last cache rule is not a request with a Lab token: %s", guard)
 	}
 	set := func(x string) []string {
 		m := regexp.MustCompile(`http\.request\.uri\.path in \{([^}]*)\}`).FindStringSubmatch(x)
@@ -378,35 +374,14 @@ func TestTheEdgesCacheRulesNameThePathsLabdKeeps(t *testing.T) {
 		sort.Strings(out)
 		return out
 	}
-	var prefixes []string
-	for _, m := range regexp.MustCompile(`starts_with\(http\.request\.uri\.path, "([^"]*)"\)`).FindAllStringSubmatch(public, -1) {
-		prefixes = append(prefixes, m[1])
-	}
-	sort.Strings(prefixes)
-	exact := append([]string{}, keptPaths...)
+	exact := append([]string{"/install", "/install/lab"}, exportPaths...)
 	sort.Strings(exact)
-	under := append([]string{}, keptUnder...)
-	sort.Strings(under)
-	if got := set(public); !reflect.DeepEqual(got, exact) {
-		t.Errorf("the edge's rule names the paths\n%q\nlabd keeps\n%q", got, exact)
-	}
-	if !reflect.DeepEqual(prefixes, under) {
-		t.Errorf("the edge's rule names the prefixes %q; labd keeps %q", prefixes, under)
-	}
-	for _, guard := range []string{`not http.cookie contains "lab_session="`, `not ` + token, `not ends_with(http.request.uri.path, "` + neverKeptEnd + `")`} {
-		if !strings.Contains(public, guard) {
-			t.Errorf("the edge's rule for public paths lacks %s", guard)
+	for _, rule := range []string{public, bypass} {
+		if got := set(rule); !reflect.DeepEqual(got, exact) {
+			t.Errorf("the edge names %q, want %q", got, exact)
 		}
 	}
-	exports := append([]string{}, exportPaths...)
-	sort.Strings(exports)
-	if got := set(bypass); !reflect.DeepEqual(got, exports) {
-		t.Errorf("the bypass under /api/ leaves out\n%q\nthe exports are\n%q", got, exports)
-	}
-	if !strings.Contains(bypass, `starts_with(http.request.uri.path, "/api/")`) || !strings.Contains(bypass, `http.cookie contains "lab_session="`) {
-		t.Errorf("the bypass is not everything under /api/ but an export asked for without the session cookie: %s", bypass)
-	}
-	for _, p := range exports {
+	for _, p := range exportPaths {
 		if !edgeKeeps(p) {
 			t.Errorf("labd does not keep the export %s", p)
 		}

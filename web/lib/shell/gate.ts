@@ -24,6 +24,8 @@ export async function gate(request: NextRequest, headers: Headers): Promise<Deci
   const read = request.method === "GET" || request.method === "HEAD";
   if (read && path.startsWith("/_next/static/")) return;
   if (onDocsAddress(request.headers.get("host"))) return preview ? refuse() : undefined;
+  // After the switch only Deploy asks the preview for its home page.
+  if (preview && !signInOn() && read && path === "/") return;
   if (read && (path === "/sign-in" || path === "/auth/callback/github")) return;
   if (
     request.method === "POST" &&
@@ -65,10 +67,8 @@ export async function gate(request: NextRequest, headers: Headers): Promise<Deci
     }
     if (!me.ok) return preview ? refuse("The lab could not confirm access.") : undefined;
   }
-  if (preview) {
-    if (!previewAllowed(me.data)) return refuse();
-    if (read) headers.set(shellHeader, Buffer.from(JSON.stringify(summary(me.data))).toString("base64url"));
-  }
+  if (preview && !previewAllowed(me.data)) return refuse();
+  if (read) headers.set(shellHeader, Buffer.from(JSON.stringify(summary(me.data))).toString("base64url"));
   if (read && page === "/my-macs" && previewAllowed(me.data)) {
     const mine = /^\/my-macs(?:\/([a-z0-9][a-z0-9-]{0,30}))?$/.exec(path);
     if (!mine) return "missing";

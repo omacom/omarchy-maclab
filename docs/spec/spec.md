@@ -373,7 +373,7 @@ None can be turned into another, with one exception once the web runs: it turns 
 
 **Signed-out pages.** After sign-in the person returns only to a path on the Lab address. There is no browser upload form; reports come only from `lab test` (and `omarchy-m-test`, until it goes). The old site's browser gate (406 to older browsers) is not carried over. ("The remaining screens"; "Hardening inside the lab")
 
-- **labd's own signed-out pages**, the Lab address's until the switch to the web, carry nothing per visitor: no cookie, no token, no flash line. (The token in the report-deletion page's form is its link's, the same for whoever opens it.) Sign in is a plain link to a `no-store` address that sets a short-lived state cookie; the single-use OAuth state is its protection. Who is signed in is rendered by the server, with no script: a browser that sends the session cookie never gets the cached copy. Such a page loads script only from the lab's own files, and carries none inline.
+- **labd's own signed-out pages**, the Lab address's until the switch to the web, carry nothing per visitor: no cookie, no token, no flash line. (The token in the report-deletion page's form is its link's, the same for whoever opens it.) Sign in is a plain link to a `no-store` address that sets a short-lived state cookie; the single-use OAuth state is its protection. Who is signed in is rendered by the server, with no script. Such a page loads script only from the lab's own files, and carries none inline.
 - **The web's pages** (ADR 0007) are the Docs address's, those at `/next` while side by side, and the Lab address's from the switch to the web. They may run script, signed out or in, for anything they show, who is signed in included. None is cached at the edge (section 6, "Cache"): each is rendered on request, under a Content Security Policy with a nonce of its own. Sign in is the web's. The Docs address takes no sign-in and never sees a session: the web's cookie is host-only on the Lab address.
 
 **The port's fixed points.** Upload is an 11-step pipeline with fixed order and status codes; signatures are SSHSIG ed25519 over canonical JSON; the client address is `CF-Connecting-IP`; the content security policy is host- or hash-based. That is the policy of labd's own pages. The web's pages carry one with a nonce made for each request (`docs/plans/lab-web.md`, step 2.1), so the Lab address's pages change from the one to the other at the switch to the web. ("Site parity inventory"; "The front door"; ADR 0007)
@@ -432,14 +432,14 @@ All set, and checked on every run, by the zone script, which fails if one drifts
 - The server states a policy on every response; the default is `no-store`.
 - Fingerprinted assets: public, one year, shipped inside the binary already compressed at the highest Brotli level.
 - `/install`: public, 5 minutes.
-- Public pages and exports, `/terms` among them, for visitors with no session: cached at the edge, fresh for 60 s, then served stale while the edge refreshes, for up to a day, and stale on error for a day (`stale-if-error`). Browsers always revalidate. The edge's cache is purged at the lab's opening (section 16, step 25), and by the owner after a Block or a forgetting (`scripts/cloud/purge-cache.sh --apply`), so that no kept page shows the person's handle as a Mac's; nothing else is purged.
-- The guard: the cache rule matches only public paths on requests without the session cookie or a Lab token; anything rendered for a session says `private, no-store`.
-- `/api/*`: one rule bypasses cache. Artifacts send `Cache-Control: private` themselves.
-- A request with a Lab token (`Authorization`) or the session cookie: one rule, the last, bypasses cache on every path.
+- Exports for visitors with no session: cached at the edge, fresh for 60 s, then served stale while the edge refreshes, for up to a day, and stale on error for a day (`stale-if-error`). Browsers always revalidate. The edge's cache is purged at the lab's opening (section 16, step 25), and by the owner after a Block or a forgetting (`scripts/cloud/purge-cache.sh --apply`), so that no kept export shows the person's handle as a Mac's; nothing else is purged.
+- Only the listed exports and the two install scripts are made cacheable, and only without a session cookie or a Lab token. Static files keep their own policy. Anything rendered for a session says `private, no-store`.
+- Under `/api/` the edge bypasses everything except those exports. Artifacts send `Cache-Control: private` themselves.
+- A request with a Lab token (`Authorization`): one rule, the last, bypasses cache on every path.
 - Never a "cache everything" rule or a forced edge lifetime.
 - Left to the build: the exact header pair; the edge lifetime goes in the CDN-only header.
 
-**The page cache ends before the switch to the web** (ADR 0007). The plan turns it off as its last step before the switch (section 2; `docs/plans/lab-web.md`, step 5.2): the edge's page-cache rules in `scripts/cloud/edge.json` go, with the rule that bypasses the cache for labd's session cookie, and the change is checked. Until that step the points above hold as they stand. From it on no page is cached at the edge, signed out or in, and none is served stale. The web's pages are never cached there: each is rendered on request, and what the web relays to a browser of labd's answers says `private, no-store`. Fingerprinted assets, labd's and the web's, stay cached for a year. Left to that step: what the edge keeps of the exports and of `/install`.
+**Pages** (ADR 0007). From step 5.2, before the switch, the edge bypasses every page, signed out or in, even while labd still sends its old headers. The web renders each page on request and relays labd's answers to a browser with `private, no-store`. Fingerprinted assets of both stay cached for a year.
 
 ("The front door"; "Operations leftovers"; "Terms and privacy"; "Tunnel spike"; ADR 0007)
 
@@ -462,12 +462,12 @@ All set, and checked on every run, by the zone script, which fails if one drifts
 
 Recorded in the acceptance run, measured without a script in the page. ("The front door")
 
-1. Signed-out public page: edge HIT, first byte under 100 ms at the visitor's Cloudflare site.
+1. Public matrix export (`/api/v1/matrix.json`): edge HIT, first byte under 100 ms at the visitor's Cloudflare site.
 2. Any page rendered by the server: under 100 ms at the 95th percentile.
 3. Transfers through the tunnel: at least 80% of the slower end's link speed.
 4. `cloudflared` under one core at full rate.
 
-These were recorded for labd's pages. Target 1 goes with the page cache ("Cache"), and ADR 0007 sets no target for the web's pages.
+The original run measured target 1 on a signed-out page. From step 5.2 the same check uses the matrix export. ADR 0007 sets no target for the web's pages.
 
 ### The accounts
 
@@ -479,7 +479,7 @@ These were recorded for labd's pages. Target 1 goes with the page cache ("Cache"
 ### While Dark
 
 - No second way in. When Cloudflare, the tunnel or the home link is gone, the lab is Dark for everyone, Maintainers included. Macs keep retrying and report when it returns. ("The front door")
-- Visitors get Cloudflare's stock error page, or a stale copy of a signed-out public page for up to a day. The stale copy goes with the page cache ("Cache"): from then on it is the stock error page alone. No Worker, no hosted status page. ("Operations leftovers"; ADR 0007)
+- Visitors get Cloudflare's stock error page. No Worker, no hosted status page. ("Operations leftovers"; ADR 0007)
 - Testing a Mac does not need the lab: a test runs in full on any Mac, Joined or not; only the upload waits. ("Operations leftovers")
 
 ### The Alias
@@ -552,7 +552,7 @@ These were recorded for labd's pages. Target 1 goes with the page cache ("Cache"
 - A report is Published, Hidden or deleted. Hide and Show: Maintainers. Delete for good: a Maintainer, the Mac's Volunteer (from My Macs), or anyone holding the deletion link; an M team member asks a Maintainer.
 - The deletion link opens a confirmation and deletes only when that is sent; the page is `no-store` and sends no referrer.
 - The job then says who deleted its report and when; the lab never publishes that job again by itself. Public pages say nothing.
-- A Hidden or deleted report, or a changed verdict line, may stay visible from the edge for up to a day.
+- A Hidden or deleted report, or a changed verdict line, may stay visible in a cached export for up to a day.
 
 ("Publishing, Releases and verdicts"; "Hardening inside the lab"; "Operations leftovers")
 
@@ -799,7 +799,7 @@ From "Hardening inside the lab":
 16. Whoever holds the owner's GitHub account or an `omacom` owner's can sign a Lab release, `lab-agent` included.
 17. Nothing on a Mac refuses an Installed run; only the server does.
 
-From other tickets: the Free plan's large-file clause has no stated threshold; signed-out visitors can see a page up to a minute old; when Cloudflare is Dark, so is the lab ("The front door"). A standing Cloudflare API token with no expiry sits in Bitwarden (decision S8). The Homebrew tools' versions follow Homebrew, so the gate tests do not bind tool versions and a rebuilt mini gets newer ones (decision S14). Root on one Lab-owned Mac renaming it to another's hostname can draw the other's resets while the other is not sighted ("Out-of-band wiring"). One person can fill the Lab group with request lines until Blocked ("Volunteering a Mac"). The Alias exists at the will of `omarchy.org`'s side and is Dark whenever the lab is ("Serving maclab.omarchy.org"). The accepted costs of "Terms and privacy" are in section 14.
+From other tickets: the Free plan's large-file clause has no stated threshold; when Cloudflare is Dark, so is the lab ("The front door"). A standing Cloudflare API token with no expiry sits in Bitwarden (decision S8). The Homebrew tools' versions follow Homebrew, so the gate tests do not bind tool versions and a rebuilt mini gets newer ones (decision S14). Root on one Lab-owned Mac renaming it to another's hostname can draw the other's resets while the other is not sighted ("Out-of-band wiring"). One person can fill the Lab group with request lines until Blocked ("Volunteering a Mac"). The Alias exists at the will of `omarchy.org`'s side and is Dark whenever the lab is ("Serving maclab.omarchy.org"). The accepted costs of "Terms and privacy" are in section 14.
 
 ## 13. Operations
 
@@ -931,7 +931,7 @@ This Mac is for testing: the lab may install anything on it and run any test, an
 ### Accepted costs
 
 - If the GDPR or the UK GDPR reaches the lab, a representative in the EU or the UK is formally owed, and the lab has none.
-- Every lab Mac's handle is public, and a page the edge keeps can show a Blocked or Forgotten person's handle until the owner purges the cache.
+- Every lab Mac's handle is public, and an export the edge keeps can show a Blocked or Forgotten person's handle until the owner purges the cache.
 - A Volunteer who lends a Mac that is not a Test machine has broken the terms; nothing stops them.
 - A change of terms, however small, quiets every Volunteer's Mac until its Volunteer accepts.
 - A stolen browser session can accept changed terms for a Volunteer.
@@ -1009,7 +1009,7 @@ The Release candidate carries: streamed `lab exec`, numbered-part upload, its ow
 | 16 | Each Lab-owned Mac shows a Configuration after its baseline, from the table or its kernel log | owner |
 | 17 | Each Lab-owned Mac's Machine key is signed in at the old site, if it is not already | owner |
 | 17a | The owner enters payment details on Cloudflare; the Alias rehearsal runs on a throwaway subdomain of `omarchy-m-testing.org`, while that name is still on Porkbun's nameservers. Not a gate for Ready or the day; it gates the ask ("Serving maclab.omarchy.org") | owner, then scripts |
-| 17b | Recorded, not gates: what a signed-out visitor gets for a cached public page with `cloudflared` stopped, then labd alone stopped ("Operations leftovers"); that a signed-out page load sets no cookie, Cloudflare's included ("Terms and privacy") | scripts |
+| 17b | Recorded, not gates: what a signed-out visitor gets for a public page with `cloudflared` stopped, then labd alone stopped ("Operations leftovers"); that a signed-out page load sets no cookie, Cloudflare's included ("Terms and privacy") | scripts |
 
 The Alias rehearsal: the certificate is issued with nothing but the CNAME in place; a page request gets the forward, path and query kept; an API request is refused with the plain line and `lab` pointed at the name stores nothing; no answer carries a cookie; a third name still gets 404 at the tunnel; the Front door's cache test is still green on the Lab address; the record is removed, the hostname is seen to lapse and the alert reaches "Agents"; the throwaway hostname and record are deleted. ("Serving maclab.omarchy.org")
 
@@ -1028,7 +1028,7 @@ All green, with dated output committed under `docs/acceptance/`:
    - 10: origin closed: nothing answers on the LAN or tailnet; the router has no forwards, UPnP off.
    - 11: a cut job wait leaves its job untouched.
    - 12: the eleventh bad credential gets 429; a valid one from the same address passes.
-   - 13: cache: `/api/*` and signed-in HTML never HIT; a fingerprinted asset and a signed-out public page do, and the page is served stale while refreshed.
+   - 13: cache: each public page comes from the lab twice. Signed-in HTML and private API reads never HIT. A fingerprinted asset and public exports HIT, and the matrix export is served stale while refreshed.
    - 15: QUIC against HTTP/2 on the tunnel: 1 GB each way, CPU recorded.
    - 16: the four performance targets.
 2. **Out-of-band wiring's eight tests.** ("Out-of-band wiring")
@@ -1304,7 +1304,7 @@ ADR 0007 (the lab's web is a Next.js app beside labd) came after every ticket an
 | A new credential, the Web pass, and with it the web's own pass, which names no person and is good only for the web's own calls. Whoever controls the web can sign a pass for anyone, Admin included: accepted, with the web under its own account and its key readable by that account alone. Section 12's accepted risks do not list it yet | Data and identity; Hardening inside the lab | the plan's step 1.7 |
 | `lab sign-in <mac>`'s browser step is an approval by a signed-in person (was: a GitHub round trip of labd's own that made no session) | ADR 0006 | the switch to the web |
 | Pages may run script for anything they show, who is signed in included (was: labd's pages load script only from the lab's own files, and show who is signed in from the server, with no script; the targets were measured without a script in the page) | The remaining screens; The front door | the web's own pages from its first; the Lab address's at the switch to the web |
-| No page is cached at the edge, no stale copy is served while the lab is Dark, and a signed-out visitor no longer sees a page up to a minute old (was: public pages cached for 60 s and served stale for up to a day). Section 12's accepted risks still state the earlier one | The front door; Operations leftovers | the plan's step 5.2, the last before the switch to the web |
+| No page is cached at the edge, no stale copy is served while the lab is Dark, and a signed-out visitor no longer sees a page up to a minute old (was: public pages cached for 60 s and served stale for up to a day). | The front door; Operations leftovers | the plan's step 5.2, the last before the switch to the web |
 | The web's pages carry a Content Security Policy with a nonce made for each request (was: host- or hash-based, which labd's own pages keep) | Site parity inventory | the web's own pages from its first; the Lab address's at the switch to the web |
 | The interface is rebuilt around tasks in a new design, dark only, every capability kept (was: Console, a header of two rows). Other sections still name labd's pages where they say what a page shows; the plan's step 5.4 brings section 9, "What a visitor sees", up to date | Interface shell and People screen; The remaining screens | the switch to the web |
 | A Lab release carries the web and the Node it runs on; a Deploy switches labd and the web together, once the mini is set up for the web; and a macOS runner starts the shipped web once (was: the macOS runner builds the reset tool and the benchmark programs alone) | Repository layout and release pipeline | the plan's step 2.2 |

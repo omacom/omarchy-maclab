@@ -167,7 +167,7 @@ func TestADryRunOfAStreamOrEdgeTestSendsNothing(t *testing.T) {
 		"fd10-origin-closed":   {"edge-facts origin", "7770 7780 20241 80 443 8080", "UPnP", "--no-forwards", "front-door-10.md"},
 		"fd11-cut-job-wait":    {"lab run m1-pro --script wait-a-minute.sh --no-wait", "kill it after 3 s", "it was not canceled", "front-door-11.md"},
 		"fd12-limiter":         {"eleven times", "401 ten times, then 429", "15 minutes", "front-door-12.md"},
-		"fd13-cache":           {"cf-cache-status is HIT", "private, no-store", "UPDATING", "/api/auth", "front-door-13.md"},
+		"fd13-cache":           {"each signed-out public page twice", "/results/models", "/results/reports", "/_next/static/", "/install/lab", "__Secure-lab.session_token", "DYNAMIC or BYPASS", "cf-cache-status is HIT", "private, no-store", "UPDATING", "/api/auth", "front-door-13.md"},
 	} {
 		out, code := run(t, env, "", frontDoor(t, name))
 		if code != 0 || !strings.Contains(out, "Nothing was sent.") {
@@ -556,4 +556,68 @@ func TestFD13TheCachePolicyOfEachKindOfAnswer(t *testing.T) {
 		`/install says "public, max-age=300"`, `an export asked with the session cookie says "private, no-store"`, "/api/auth, /api/status and an API read say no-store",
 		"/api/devices under the saved login", "/api/v1/reports.json with a Lab token")
 	fails(t, "public-cache", "fd13-cache", `FAIL: /api/v1/reports.json asked with the session cookie says Cache-Control: public, max-age=60, not "private, no-store"`)
+}
+
+// The switched site, with a short-lived copy of the matrix export. Only
+// the web sets the longer private policy and names a fingerprinted chunk.
+func TestFD13SwitchedSite(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"lab":              "exit 0",
+		"front-door-probe": "echo status=200; echo cache_control=no-store; echo cache_status=BYPASS",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var mu sync.Mutex
+	reads := map[string]int{}
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		path := r.URL.Path
+		reads[path]++
+		policy, status := "public, max-age=0", "HIT"
+		switch path {
+		case "/api/v1/matrix.json":
+			w.Header().Set("Age", "65")
+			if reads[path] == 3 {
+				status = "UPDATING"
+			}
+			if reads[path] == 4 {
+				w.Header().Set("Age", "2")
+			}
+		case "/api/v1/reports.json":
+		case "/install", "/install/lab":
+			policy = "public, max-age=300"
+		case "/_next/static/chunks/0hsx75muv30q.js":
+			policy = "public, max-age=31536000, immutable"
+		case "/api/status", "/api/auth":
+			policy, status = "no-store", "BYPASS"
+		case "/matrix", "/reports", "/data":
+			w.WriteHeader(307)
+			return
+		default:
+			policy, status = "private, no-cache, no-store, max-age=0, must-revalidate", "DYNAMIC"
+			if _, err := r.Cookie("__Secure-lab.session_token"); err == nil {
+				reads["cookie"]++
+			}
+		}
+		w.Header().Set("Cache-Control", policy)
+		w.Header().Set("CF-Cache-Status", status)
+		fmt.Fprint(w, `<script src="/_next/static/chunks/0hsx75muv30q.js"></script>`)
+	}))
+	defer site.Close()
+	env := []string{"LAB_ADDRESS=" + site.URL, "LAB_COMMAND=" + filepath.Join(dir, "lab")}
+	out, code := run(t, env, "", frontDoor(t, "fd13-cache"), "--lab", "--bin", dir, "--records", t.TempDir())
+	if code != 0 || !strings.Contains(out, "UPDATING") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for path, n := range map[string]int{"/": 5, "cookie": 3, "/status": 2, "/results": 2, "/results/aurora": 2, "/results/reports": 2, "/install": 1, "/install/lab": 1, "/_next/static/chunks/0hsx75muv30q.js": 1, "/api/v1/matrix.json": 4} {
+		if reads[path] != n {
+			t.Errorf("%s asked %d times, want %d", path, reads[path], n)
+		}
+	}
 }

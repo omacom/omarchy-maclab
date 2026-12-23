@@ -348,7 +348,6 @@ var asTheyAre = []string{
 	"TestARequestToLendAndItsConfirmationWorkEndToEndAsJSON",
 	"TestARevokedTokenStopsOnItsNextRequestAndItsStreamsEnd",
 	"TestAgentRoutesRefuseMaintainerTokens",
-	"TestAnAnswerThatSetsACookieIsNeverKept",
 	"TestAnExpiredLabTokenIsRenewedAsJSON",
 	"TestBothInstallLinesServeTheReleaseCandidateInPreviewAndTheLatestAfter",
 	"TestBuilderRoutesRefuseMaintainerTokens",
@@ -407,6 +406,7 @@ var asTheyAre = []string{
 var ofTheBrowserSignIn = []string{
 	"TestABrowsersWriteMustComeFromTheLabsOwnPages",
 	"TestNothingRenderedForASessionIsEverKept",
+	"TestSwitchLeavesLabTokensAndRefusesOldBrowserSessions",
 }
 
 func TestTokensJoinCommandsAndLendingWithBrowserSignInOff(t *testing.T) {

@@ -12,7 +12,7 @@ test("a job refusal is missing, an outage reaches the page, an ended session ret
   const deleted = vi.fn();
   setSessionStore({ active: async () => true, deleteSession: deleted, applyCut: async () => {} });
   const ask = (refusal: object) => {
-    read.mockResolvedValueOnce({ ok: true, data: { signed_in: true } }).mockResolvedValueOnce({ ok: false, refusal });
+    read.mockResolvedValueOnce({ ok: true, data: { signed_in: true, marks: {} } }).mockResolvedValueOnce({ ok: false, refusal });
     return gate(new NextRequest("https://lab.omarchy-mac.org/jobs/j-test"), new Headers());
   };
   try {

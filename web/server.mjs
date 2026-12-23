@@ -291,6 +291,21 @@ try {
       carrying.set(connection, carrying.get(connection) - 1);
       settle(connection);
     });
+    // Retire preview links before the framework normalizes slashes. Keep
+    // the raw path and query after a fixed origin, even for a // suffix.
+    if (
+      !built.config.basePath &&
+      (req.method === "GET" || req.method === "HEAD") &&
+      /^lab\.omarchy-mac\.org\.?(?::\d+)?$/i.test(req.headers.host ?? "") &&
+      /^\/next(?:[/?]|$)/.test(req.url)
+    ) {
+      const rest = req.url.slice("/next".length);
+      res.writeHead(307, {
+        Location: "https://lab.omarchy-mac.org" + (rest.startsWith("/") ? rest : "/" + rest),
+        "Cache-Control": "private, no-store",
+      });
+      return res.end();
+    }
     // Even a small comment must reach the browser as soon as labd flushes it.
     if (req.url?.split("?", 1)[0] === `${built.config.basePath}/live`) {
       if (stopping) return res.destroy();

@@ -28,9 +28,12 @@ if (( ${#REST[@]} )); then
   other="${REST[1]}"
 fi
 
+WEB_CHECK="the lines \"Agents\" gets for a people change, a new Lab token and a cut"
 if [[ $MODE == dry ]]; then
   cat <<PLAN
-$ME: dry run. Through $ADDRESS, as the owner's browser (the session cookie typed at a hidden prompt), it would:
+$ME: dry run. After the switch, the browser steps stop before asking for a cookie.
+Their replacement is the web's end-to-end check of $WEB_CHECK.
+Only if labd still serves the pages at $ADDRESS, as the owner's browser (the session cookie typed at a hidden prompt), it would:
   1. make the Lab token h08-... on $ADDRESS/me, then revoke it there
      expects: "Agents" gets: <you> made the Lab token "h08-...", which expires on ...
   2. mark ${other:-HANDLE} as M team on People; before anything, it stops if People shows ${other:-HANDLE} on the M team already
@@ -172,7 +175,6 @@ if playing; then
   [[ -n $me && "$(lower "$(marked_by member "$(account_of member)")")" == "$(lower "$me")" ]] || fail "People's record does not show @member marked by @${me:-the owner}: the test would not know its own mark"
   rec "People's record shows @$me marked @member"
 else
-  WEB_CHECK="the lines \"Agents\" gets for a people change, a new Lab token and a cut"
   owner_session
   if [[ -n $other ]]; then
     # The test marks the person and takes the mark off again: someone who

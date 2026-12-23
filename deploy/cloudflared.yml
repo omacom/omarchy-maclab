@@ -1,11 +1,11 @@
 # The routes of the lab's one tunnel. cloudflared on the mini reads this file
 # from the Deployed build (/usr/local/lab/current/deploy/cloudflared.yml).
 #
-# /next on the Lab address goes to the web's preview, the Docs address to the
-# web, and the rest of the Lab address and the Alias to labd; any other name
+# Both addresses go to the root web build except for labd's paths on the
+# Lab address. The Alias stays wholly with labd. Any other name
 # gets 404 from cloudflared itself. The first rule that matches wins. labd's
 # Unix socket is the one place labd believes CF-Connecting-IP; the web reads
-# it on each of its two sockets. cloudflared speaks HTTP/1.1 there.
+# it on its socket. cloudflared speaks HTTP/1.1 there.
 #
 # Neither the tunnel's id nor its credential is here: both are in the file
 # the LaunchDaemon names with --token-file, which only lab reads.
@@ -24,12 +24,12 @@ originRequest:
 
 ingress:
   - hostname: lab.omarchy-mac.org
-    path: ^/next(/.*)?$
-    service: unix:/var/lab-web/web/web-next.sock
+    path: ^/(api/.*|join|install(/.*)?|healthz|reports/[^/]+/deletion)$
+    service: unix:/var/lab/run/labd.sock
   - hostname: docs.omarchy-mac.org
     service: unix:/var/lab-web/web/web.sock
   - hostname: lab.omarchy-mac.org
-    service: unix:/var/lab/run/labd.sock
+    service: unix:/var/lab-web/web/web.sock
   - hostname: maclab.omarchy.org
     service: unix:/var/lab/run/labd.sock
   - service: http_status:404

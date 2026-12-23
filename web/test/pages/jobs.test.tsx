@@ -293,7 +293,7 @@ describe("without fixtures", () => {
   // Without sign-in the web plays nobody. The signed-in cases use labd
   // in fleet-labd.test.tsx.
   test.each(["", "0", "true"])("LAB_WEB_FIXTURES=%j: the Jobs list and a job's page are not found, whoever is named", async (on) => {
-    vi.stubEnv("LAB_WEB_SIGN_IN", "");
+    vi.stubEnv("LAB_WEB_SIGN_IN", "off");
     vi.stubEnv("LAB_WEB_FIXTURES", on);
     vi.stubEnv("LAB_WEB_FIXTURE_VIEWER", "admin");
     await expect(list()).rejects.toBeInstanceOf(NotFound);

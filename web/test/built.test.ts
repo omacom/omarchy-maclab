@@ -48,6 +48,7 @@ function environment(extra: Record<string, string> = {}) {
   const env: Record<string, string | undefined> = { ...process.env, NEXT_TELEMETRY_DISABLED: "1" };
   delete env.NODE_ENV;
   delete env.LAB_WEB_BASE_PATH;
+  delete env.LAB_WEB_SIGN_IN;
   delete env.LAB_WEB_FIXTURE_VIEWER;
   delete env.LAB_WEB_FIXTURE_STATE;
   delete env.NODE_PATH;
@@ -151,9 +152,9 @@ async function closedPort() {
 
 type Answer = { status: number; headers: IncomingHttpHeaders; body: Buffer; text: string };
 
-function get(socketPath: string, path: string, host = "lab.test"): Promise<Answer> {
+function get(socketPath: string, path: string, host = "lab.test", method = "GET"): Promise<Answer> {
   return new Promise((resolve, reject) => {
-    const asked = request({ socketPath, path, headers: { host } }, (res) => {
+    const asked = request({ socketPath, path, method, headers: { host } }, (res) => {
       const parts: Buffer[] = [];
       res.on("data", (part: Buffer) => parts.push(part));
       res.on("end", () => {
@@ -296,7 +297,7 @@ describe("a build made to be served under /next", { timeout: minute }, () => {
     dir = socketDir();
     socket = join(dir, "web.sock");
     // Nothing tells the server the base path: it is the build's.
-    server = serve("--socket", socket);
+    server = run(["server.mjs", "--socket", socket], { LAB_WEB_SIGN_IN: "on" });
     await server.listening;
   }, 10 * minute);
 
@@ -334,6 +335,19 @@ describe("a build made to be served under /next", { timeout: minute }, () => {
 
   signingIn("/next", (port, env) => run(["server.mjs", "--port", String(port)], env), "wire");
   signingIn("/next", (port, env) => run(["server.mjs", "--port", String(port)], env));
+
+  test("after the switch the preview still answers Deploy but cannot sign anyone in", async () => {
+    const at = join(dir, "idle.sock");
+    const idle = forTest(serve("--socket", at));
+    await idle.listening;
+    const home = await get(at, "/next");
+    expect((await get(at, "/next", "lab.omarchy-mac.org")).status).toBe(200);
+    expect(home.status).toBe(200);
+    expect(home.text).not.toContain("Sign in with GitHub");
+    expect((await fetched(at, home)).stylesheets.length).toBeGreaterThan(0);
+    expect((await get(at, "/next/sign-in")).status).toBe(404);
+    expect((await get(at, "/next/auth/callback/github")).status).toBe(404);
+  });
 
   test("shows only sign-in even when sign-in cannot start here", async () => {
     // The health check at the base path gets the sign-in page.
@@ -376,7 +390,8 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     await build("");
     dir = socketDir();
     socket = join(dir, "web.sock");
-    server = serve("--socket", socket);
+    // Exercise the standalone build without sign-in or labd.
+    server = run(["server.mjs", "--socket", socket], { LAB_WEB_SIGN_IN: "off" });
     await server.listening;
     page = await get(socket, "/theme");
   }, 10 * minute);
@@ -384,6 +399,22 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
   afterAll(async () => {
     await server?.stop();
     if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  test.each(["GET", "HEAD"])("retired preview links on the Lab address (%s)", async method => {
+    const host = "lab.omarchy-mac.org";
+    for (const path of ["", "/", "/results/models/j416c", "//elsewhere.example", "/\\elsewhere.example", "/%2f%2Felsewhere.example", "/%5Celsewhere.example"]) {
+      const query = "?back=%2Fnext&x=1&x=2";
+      const answer = await get(socket, "/next" + path + query, host, method);
+      expect(answer.status, path).toBe(307);
+      expect(answer.headers.location).toBe("https://" + host + (path || "/") + query);
+      expect(answer.headers["cache-control"]).toBe("private, no-store");
+    }
+    for (const other of ["docs.omarchy-mac.org", "elsewhere.example"]) {
+      expect((await get(socket, "/next/results", other, method)).headers.location).toBeUndefined();
+    }
+    expect((await get(socket, "/nextdoor", host, method)).headers.location).toBeUndefined();
+    expect((await get(socket, "/next/results", host, "POST")).headers.location).toBeUndefined();
   });
 
   test("old Results links can return to the old site after a switch back", async () => {
@@ -446,7 +477,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     }
   });
 
-  test("signs nobody in: the process under /next does, one at a time", async () => {
+  test("signs nobody in when started with sign-in off", async () => {
     expect((await get(socket, "/sign-in")).status).toBe(404);
     expect((await get(socket, "/auth/callback/github?code=a&state=b")).status).toBe(404);
     expect(page.text).not.toMatch(/Sign in|Sign out/);
@@ -1065,6 +1096,16 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     afterAll(async () => {
       await docsServer?.stop();
       if (docsDir) rmSync(docsDir, { recursive: true, force: true });
+    });
+
+    test("the same build serves the Lab address and signs people in there", async () => {
+      const host = "lab.omarchy-mac.org";
+      const home = await page("/", host);
+      expect(home.status).toBe(200);
+      expect(home.text).toContain("/install/lab");
+      const signIn = await page("/sign-in", host);
+      expect(signIn.status).toBe(200);
+      expect(signIn.text).toContain('action="/auth/sign-in/social"');
     });
 
     test("shows a page at its root, in the docs shell", async () => {

@@ -154,19 +154,20 @@ second way in.
   later: omarchy-m-test --upload `<path>`".
 - The Macs' agents keep retrying and report when the lab returns. A Lab boot comes back to the Known-good kernel by
   itself, lab or no lab.
-- A visitor gets a stale copy of a public page for up to a day, or the edge's own error page.
+- A visitor gets the edge's own error page.
 
 ## What may be cached
 
 labd states a policy on every response; the default is `no-store`.
 
-- A public page or export, for a visitor with no session: cached at the edge, fresh for 60 s, then served stale while the
+- The edge never keeps a page, signed out or in.
+- An export, for a visitor with no session: cached at the edge, fresh for 60 s, then served stale while the
   edge refreshes, for up to a day. A browser always revalidates.
 - Anything rendered for a session: `private, no-store`.
 - `/install` and `/install/lab`: public, 5 minutes, the same for whoever asks. In Preview both serve the Release
   candidate the mini runs; after the opening, the latest Lab release. Fingerprinted assets: public, one year.
 - `/api/*` is never cached, the exports under `/api/v1/` excepted. Artifacts say `private` themselves.
-- A request with a Lab token or the session cookie is never answered from the edge's cache, whatever the path.
+- A request with a Lab token is never answered from the edge's cache, whatever the path.
 - The edge passes labd's `max-age` to the browser as it is (Browser Cache TTL: Respect Existing Headers).
 
 ## A labd of your own

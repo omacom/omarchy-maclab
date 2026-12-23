@@ -10,7 +10,7 @@
 # told apart by name.
 #
 #   tunnel_origin=socket|other  routes to labd's tunnel socket and optionally
-#                               both web builds, then 404
+#                               the root web build or both builds, then 404
 #   labd_routes=N               routes to labd's tunnel socket
 #   web_next_routes=N           routes to the preview
 #   web_routes=N                routes to the root build
@@ -136,9 +136,12 @@ origin() {
       } else bad = 1
     }
     END {
-      opened = n == 5 && rule(1, lab, "^/next(/.*)?$", preview) && rule(2, docs, "", root)
-      ok = ingress == 1 && !bad && alias != "" && (n == 3 || opened) &&
-           rule(n-2, lab, "", tunnel) && rule(n-1, alias, "", tunnel) &&
+      before = n == 3 && rule(1, lab, "", tunnel)
+      beside = rule(1, lab, "^/next(/.*)?$", preview) && rule(3, lab, "", tunnel)
+      switched = rule(1, lab, "^/(api/.*|join|install(/.*)?|healthz|reports/[^/]+/deletion)$", tunnel) && rule(3, lab, "", root)
+      web = n == 5 && rule(2, docs, "", root) && (beside || switched)
+      ok = ingress == 1 && !bad && alias != "" && (before || web) &&
+           rule(n-1, alias, "", tunnel) &&
            rule(n, "", "", "http_status:404")
       print (ok ? "socket" : "other"), count[tunnel]+0, count[preview]+0, count[root]+0
     }' "$routes")

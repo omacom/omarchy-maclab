@@ -85,8 +85,8 @@ func TestTheRehearsalsAndTheRecordingsDryRunsSendNothing(t *testing.T) {
 			"alias.sh --apply --remove", "rehearsal-alias deployed", "alias-rehearsal.md",
 		}},
 		"dark-recordings": {nil, []string{
-			"the name of every cookie an answer sets, Cloudflare's included", "until cf-cache-status says HIT", "hold cloudflared 150", "hold labd 150",
-			labURL + "/status (never cached)", "its number and ray id", "dark-recordings.md", "as seen",
+			"the name of every cookie an answer sets, Cloudflare's included", "twice and record cf-cache-status", "hold cloudflared 150", "hold labd 150",
+			"/results/reports /results /terms /results/data", labURL + "/status (never cached)", "its number and ray id", "dark-recordings.md", "as seen",
 		}},
 	} {
 		out, code := run(t, env, "", cutover(t, name), c.args...)

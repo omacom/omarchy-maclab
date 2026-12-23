@@ -44,8 +44,8 @@ import (
 	"strings"
 )
 
-// The cache policy. A public page or an export, asked for with no session,
-// may be kept at the edge: fresh for a minute, then served stale while the
+// labd still sends the pair on public pages, but the edge bypasses them.
+// An anonymous export stays fresh for a minute, then is served stale while the
 // edge fetches it again, for up to a day, and for a day while labd fails.
 // The edge's lifetime goes in the header only Cloudflare reads, which it
 // takes in place of Cache-Control and does not pass on; s-maxage,
@@ -60,9 +60,9 @@ const (
 	cacheEdge       = "max-age=60, stale-while-revalidate=86400, stale-if-error=86400"
 )
 
-// keptPaths and keptUnder are the paths whose answer the edge may keep,
+// keptPaths and keptUnder select labd's headers,
 // under labd's prefix: the public pages, /install and the exports. The
-// first cache rule of scripts/cloud/edge.json names the same ones, and a
+// first cache rule of scripts/cloud/edge.json names only the scripts and exports. A
 // path ending in neverKeptEnd is none of them. A public page that must
 // never be kept, as /status, stays out of both.
 var (
