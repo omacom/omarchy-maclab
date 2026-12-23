@@ -194,7 +194,7 @@ func TestADryRunSaysTheStepsAndSendsNothing(t *testing.T) {
 	for name, wants := range map[string][]string{
 		"fd04-upload-resume": {"lab upload FILE", "resuming: labd holds N of 32 parts", "1073741824", "front-door-04.md"},
 		"fd15-transport":     {"transport quic|http2", "transport deployed", "within 10% QUIC stays", "front-door-15.md"},
-		"fd16-performance":   {"cf-cache-status HIT", "page-times", "80%", "under one core", "front-door-16.md"},
+		"fd16-performance":   {"/api/v1/matrix.json twenty times", "cf-cache-status HIT", "page-times", "80%", "under one core", "front-door-16.md"},
 	} {
 		out, code := run(t, env, "", frontDoor(t, name))
 		if code != 0 || !strings.Contains(out, "Nothing was sent.") {

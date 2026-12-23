@@ -1,6 +1,6 @@
 #!/bin/bash
-# The Front door's test 13: the cache. /api/* and signed-in HTML never HIT;
-# a fingerprinted asset and a signed-out public page do, and the page is
+# The Front door's test 13: the cache. Pages always come from the lab.
+# A fingerprinted asset and public exports HIT, and an export is
 # served stale while refreshed (spec section 16, Ready item 1; section 6,
 # "Cache"; docs/acceptance/cache-policy.md).
 #
@@ -9,15 +9,15 @@
 # Everything is asked with curl and judged by what the edge says it did
 # (cf-cache-status) and by labd's own cache policy on the answer.
 #
-#   kept      every signed-out public page, two exports and one of the
+#   kept      two exports and one of the
 #             interface's fingerprinted files: asked until the edge answers
 #             from its copy (HIT), each with the policy labd states for it
-#   never     the same page with the session cookie's name in the request;
+#   never     a page with the session cookie's name in the request;
 #             /api/auth with no credential; an API read under the saved
 #             login; /status: asked three times each, never a HIT, and the
 #             page for a session says private, no-store
-#   stale     /terms, once its copy is over 60 s old: the edge must answer
-#             from the stale copy while it fetches the page again (UPDATING),
+#   stale     the matrix export, once its copy is over 60 s old: the edge must answer
+#             from the stale copy while it fetches it again (UPDATING),
 #             and from the new copy on the next request
 #
 #   --session   also fetch a page as a person signed in: it asks, at a
@@ -59,7 +59,7 @@ EDGE="max-age=60, stale-while-revalidate=86400, stale-if-error=86400"
 SESSION="private, no-store"
 ASSET="public, max-age=31536000, immutable"
 INSTALL="public, max-age=300"
-STALE_PAGE=/terms
+STALE_EXPORT=/api/v1/matrix.json
 
 # What "never" asks in place of a page, at a labd that serves none.
 SIGNED_PATH=/
@@ -72,13 +72,14 @@ fi
 if [[ $MODE == dry ]]; then
   cat <<PLAN
 $ME: dry run. Through $ADDRESS it would, with curl:
-  1. ask each signed-out public page ($PAGES), two exports ($EXPORTS) and one fingerprinted file under /assets/
+  1. ask each signed-out public page twice ($PAGES), wanting HTTP 200 and DYNAMIC or BYPASS both times
+     ask two exports ($EXPORTS) and one fingerprinted file under /assets/
      until cf-cache-status is HIT, and want labd's policy on each ("$BROWSER" for a page or an export)
   2. ask / with the session cookie's name, /api/auth, an API read under the saved login (the probe) and /status,
      three times each, and want never a HIT, and "$SESSION" on the page for a session
      (with --local, whose labd serves no page: the pages and a file under /assets/ answer 404 with no page, and
      /api/v1/reports.json with the cookie's name, /api/status and an export with a Lab token stand in for /, /status and / with a token)
-  3. wait until the edge's copy of $STALE_PAGE is over 60 s old, ask again and want UPDATING (served stale while refreshed), then HIT
+  3. wait until the edge's copy of $STALE_EXPORT is over 60 s old, ask again and want UPDATING (served stale while refreshed), then HIT
   4. write docs/acceptance/$(TZ=Australia/Brisbane date +%Y-%m-%d)-front-door-13.md
 Nothing was sent.
 PLAN
@@ -132,7 +133,7 @@ never() {
   NEVER="$NEVER; $what (HTTP $STATUS: $seen)"
 }
 
-# 1. Kept.
+# 1. Pages, exports and static files.
 KEPT=""
 i=0
 if [[ $MODE == local ]]; then
@@ -149,10 +150,19 @@ if [[ $MODE == local ]]; then
 else
   for path in $PAGES; do
     i=$((i + 1))
-    kept "page.$i" "$path" "$BROWSER"
+    seen=""
+    for _ in 1 2; do
+      ask "page.$i" "$ADDRESS$path"
+      cs="$(cache_status "page.$i")"
+      seen="${seen:+$seen }${cs:-none}"
+      if [[ $STATUS != 200 || ( $cs != DYNAMIC && $cs != BYPASS ) || "$(policy "page.$i")" != "$BROWSER" ]]; then
+        flunk "$path: HTTP $STATUS, cf-cache-status $seen, Cache-Control: $(policy "page.$i")"
+      fi
+    done
+    rec "$path: $seen"
   done
   through="$(header page.1 cloudflare-cdn-cache-control)"
-  (( bad )) || rec "each of the $i signed-out public pages says \"$BROWSER\" and was answered from the copy the edge keeps:$KEPT"
+  (( bad )) || rec "each of the $i signed-out public pages says \"$BROWSER\" and came from the lab both times"
   rec "the header meant for the edge alone reaches the browser: ${through:-no}"
 fi
 KEPT=""
@@ -167,7 +177,7 @@ if [[ $MODE == local ]]; then
   [[ $through == "$EDGE" ]] || flunk "an export says $through for the edge's own header, not \"$EDGE\""
   (( bad > was )) || rec "each of the $i exports says \"$BROWSER\" to the browser and \"$EDGE\" to the edge"
 else
-  (( bad > was )) || rec "the exports are kept the same way:${KEPT:- $EXPORTS}"
+  (( bad > was )) || rec "the edge keeps the exports:${KEPT:- $EXPORTS}"
   asset="$(grep -oE '/assets/[A-Za-z0-9._/-]+' "$WORK/page.1.body" | head -n 1 || true)"
   if [[ -n $asset ]]; then
     KEPT=""
@@ -237,27 +247,27 @@ if [[ $MODE == lab ]]; then
   for _ in 1 2; do
     cs=""
     for _ in 1 2 3 4 5 6; do
-      ask stale "$ADDRESS$STALE_PAGE"
+      ask stale "$ADDRESS$STALE_EXPORT"
       cs="$(cache_status stale)"
       [[ $cs != HIT ]] || break
       sleep 1
     done
-    [[ $cs == HIT ]] || { flunk "$STALE_PAGE was not answered from the edge's copy before the wait: $cs"; break; }
+    [[ $cs == HIT ]] || { flunk "$STALE_EXPORT was not answered from the edge's copy before the wait: $cs"; break; }
     age="$(header stale age | tr -cd '0-9')"
     pause=$((65 - ${age:-0}))
-    (( pause < 1 )) || { say "waiting $pause s for the edge's copy of $STALE_PAGE to pass 60 s"; sleep "$pause"; }
-    ask stale "$ADDRESS$STALE_PAGE"
+    (( pause < 1 )) || { say "waiting $pause s for the edge's copy of $STALE_EXPORT to pass 60 s"; sleep "$pause"; }
+    ask stale "$ADDRESS$STALE_EXPORT"
     cs="$(cache_status stale)"
     stale="${stale:+$stale, then }$cs"
     if [[ $cs == UPDATING || $cs == STALE ]]; then
       sleep 3
-      ask fresh "$ADDRESS$STALE_PAGE"
-      rec "$STALE_PAGE, its copy over 60 s old, was answered from the stale copy while the edge fetched it again ($cs); three seconds later: $(cache_status fresh), age $(header fresh age | tr -cd '0-9') s"
+      ask fresh "$ADDRESS$STALE_EXPORT"
+      rec "$STALE_EXPORT, its copy over 60 s old, was answered from the stale copy while the edge fetched it again ($cs); three seconds later: $(cache_status fresh), age $(header fresh age | tr -cd '0-9') s"
       stale=ok
       break
     fi
   done
-  [[ $stale == ok ]] || flunk "$STALE_PAGE, its copy over 60 s old, was not served stale while refreshed: the edge said $stale. The header pair is what to change (docs/acceptance/cache-policy.md)"
+  [[ $stale == ok ]] || flunk "$STALE_EXPORT, its copy over 60 s old, was not served stale while refreshed: the edge said $stale. The header pair is what to change (docs/acceptance/cache-policy.md)"
 else
   rec "local: no edge here, so nothing is served stale; the policy that asks for it is the edge's header above"
 fi

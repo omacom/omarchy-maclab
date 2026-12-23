@@ -167,7 +167,7 @@ func TestADryRunOfAStreamOrEdgeTestSendsNothing(t *testing.T) {
 		"fd10-origin-closed":   {"edge-facts origin", "7770 7780 20241 80 443 8080", "UPnP", "--no-forwards", "front-door-10.md"},
 		"fd11-cut-job-wait":    {"lab run m1-pro --script wait-a-minute.sh --no-wait", "kill it after 3 s", "it was not canceled", "front-door-11.md"},
 		"fd12-limiter":         {"eleven times", "401 ten times, then 429", "15 minutes", "front-door-12.md"},
-		"fd13-cache":           {"cf-cache-status is HIT", "private, no-store", "UPDATING", "/api/auth", "front-door-13.md"},
+		"fd13-cache":           {"each signed-out public page twice", "DYNAMIC or BYPASS", "cf-cache-status is HIT", "private, no-store", "UPDATING", "/api/auth", "front-door-13.md"},
 	} {
 		out, code := run(t, env, "", frontDoor(t, name))
 		if code != 0 || !strings.Contains(out, "Nothing was sent.") {

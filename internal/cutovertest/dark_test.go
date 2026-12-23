@@ -221,7 +221,7 @@ func TestTheDarkRecordingsWriteDownAnEdgeThatServesItsCopy(t *testing.T) {
 	for _, want := range []string{
 		"# The Dark recordings", "Recorded, not gates", "through " + labURL,
 		"- cookies: a signed-out load of 7 public pages (/ /reports /matrix /terms /data /install /status) set no cookie, the edge's own included",
-		"- the cached page: / was an edge HIT at request ",
+		"- the page: / answered 200, cf-cache-status HIT",
 		"- cloudflared stopped, labd running, for ", "- labd alone stopped, cloudflared running, for ",
 		"answers: status 200, cf-cache-status STALE, age ",
 		"/status, never cached: ", "answers: status 530 (Cloudflare error 1033, ray id " + edgeRay + ")",
@@ -264,7 +264,7 @@ func TestTheDarkRecordingsWriteDownAnEdgeThatGivesItsErrorPage(t *testing.T) {
 	}
 	for _, want := range []string{
 		"- cookies: of 7 public pages loaded signed out: /reports (200) set __cf_bm",
-		"the cached page /: ", "answers: status 530 (Cloudflare error 1033, ray id " + edgeRay + ")",
+		"the page /: ", "answers: status 530 (Cloudflare error 1033, ray id " + edgeRay + ")",
 		"so: a signed-out visitor got no page for the whole ",
 		"Result: recorded",
 	} {
@@ -360,7 +360,7 @@ func TestTheDarkRecordingsRunAgainstALocalLabd(t *testing.T) {
 	}
 	for _, want := range []string{
 		"cookies: a signed-out load of 6 public reads (/api/home /api/v1/reports.json /api/matrix /api/data /install /api/status) set no cookie. These are labd's own answers, with its pages off",
-		"the cached page: /api/v1/matrix.json answered 200. There is no edge here, so nothing is cached: labd says Cache-Control \"public, max-age=0\" and Cloudflare-CDN-Cache-Control \"max-age=60, stale-while-revalidate=86400, stale-if-error=86400\"",
+		"the page: /api/v1/matrix.json answered 200. There is no edge here, so nothing is cached: labd says Cache-Control \"public, max-age=0\" and Cloudflare-CDN-Cache-Control \"max-age=60, stale-while-revalidate=86400, stale-if-error=86400\"",
 		"labd stopped (there is no tunnel and no edge here), for ", "answers: status 000 (nothing answered)",
 		"so: a signed-out visitor got no page for the whole ", "after: /api/status answered 200 again ", ": recorded",
 	} {
