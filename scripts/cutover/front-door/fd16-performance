@@ -7,8 +7,8 @@
 #   fd16-performance --lab --mini USER@HOST [--job ID] --link-up MBIT --link-down MBIT [--size BYTES]
 #   fd16-performance --local [--size BYTES]
 #
-#   1. A signed-out public page is an edge HIT and its first byte comes in
-#      under 100 ms. Twenty requests for / with curl; the time is from the
+#   1. The public matrix export is an edge HIT and its first byte comes in
+#      under 100 ms. Twenty requests for the export with curl; the time is from the
 #      request sent to the first byte, at the 95th percentile; the first two
 #      requests may fill the cache and are not counted.
 #   2. What a page asks of the server takes under 100 ms at the 95th
@@ -39,7 +39,7 @@ set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 usage() { sed -n '2,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-LOCAL_FIRST=/api/v1/matrix.json
+first_path=/api/v1/matrix.json
 fd_options "$@"
 link_up=""
 link_down=""
@@ -59,7 +59,7 @@ done
 if [[ $MODE == dry ]]; then
   cat <<PLAN
 $ME: dry run. Through $ADDRESS, under the saved login, it would:
-  1. curl $ADDRESS/ twenty times, signed out: cf-cache-status HIT and the first byte under 100 ms (95th percentile)
+  1. curl $ADDRESS$first_path twenty times, signed out: cf-cache-status HIT and the first byte under 100 ms (95th percentile)
   2. ssh -t MINI sudo -u lab $MINI_SCRIPTS/page-times: labd's own times for the reads the pages are made of, under 100 ms (95th percentile)
   3. lab upload FILE (${SIZE:-$GIB} bytes) and lab logs JOB $JOB_FILE (as many): each at least 80% of --link-up and --link-down
   4. ssh MINI curl $TUNNEL_METRICS around each transfer: cloudflared under one core
@@ -70,9 +70,7 @@ PLAN
 fi
 
 workspace
-first_path=/
 if [[ $MODE == local ]]; then
-  first_path="$LOCAL_FIRST"
   [[ -n $SIZE ]] || SIZE=$((48 << 20))
   JOB_FILE_BYTES=$((8 << 20))
   local_lab
@@ -99,7 +97,7 @@ target() {
 # p95: the 95th percentile of the numbers on stdin.
 p95() { sort -n | awk '{ v[NR] = $1 } END { if (NR) { i = int(NR * 0.95); if (i < NR * 0.95) i++; print v[i] } }'; }
 
-# 1. The signed-out public page (locally, an export: labd serves no page).
+# 1. The public matrix export.
 : > "$WORK/first-bytes"
 hits=0
 answered=200

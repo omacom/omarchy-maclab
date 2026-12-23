@@ -537,15 +537,15 @@ func TestFD16JudgesEachOfTheFourTargets(t *testing.T) {
 	job := l.transferJob()
 	target, _ := url.Parse(l.url)
 	proxy := httputil.NewSingleHostReverseProxy(target)
-	// front is the Lab address: the web answers the home page, from the
+	// front is the Lab address: the matrix export comes from the
 	// edge's copy (a HIT) when hit, and labd everything else.
 	front := func(hit bool) *httptest.Server {
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/" {
+			if r.URL.Path == "/api/v1/matrix.json" {
 				if hit {
 					w.Header().Set("CF-Cache-Status", "HIT")
 				}
-				io.WriteString(w, "<!doctype html><title>Omarchy Mac Lab</title>")
+				io.WriteString(w, "{}")
 				return
 			}
 			r.Host = target.Host
@@ -589,7 +589,7 @@ func TestFD16JudgesEachOfTheFourTargets(t *testing.T) {
 		t.Errorf("sudo's prompt is in the record:\n%s", record)
 	}
 
-	// No edge in front: the page is no HIT.
+	// No edge in front: the export is no HIT.
 	if out, record, code := fd16(noEdge.URL, nil, "--link-up", "1", "--link-down", "1"); code != 1 || verdicts(record) != "1FAIL 2pass 3pass 4pass" || !strings.Contains(record, "0 of 18 were an edge HIT") || !strings.Contains(record, "Result: fail") {
 		t.Errorf("with no edge: exit %d\n%s\n%s", code, out, record)
 	}

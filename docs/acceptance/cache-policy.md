@@ -1,5 +1,7 @@
 # The cache policy and its header pair (spec, section 6 "Cache")
 
+From step 5.2 the edge bypasses pages despite labd's headers. FD 13 asks each page twice and checks stale serving on the matrix export. The original policy and measurements follow.
+
 Chosen 2026-11-15 (Brisbane). The spec leaves the exact pair to the build and asks that the edge's lifetime go in the CDN-only header. This is what labd sends; FD 13 proves it at the edge and its output goes below.
 
 ## What labd says, on every answer
