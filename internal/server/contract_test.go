@@ -39,11 +39,9 @@ const (
 
 // labdSays is what labd says of itself, which the contract is written from.
 type labdSays struct {
-	routes []route     // its route table
-	web    []webRoute  // the routes marked for the web
-	pages  []pageRoute // its page table
-	today  []pageToday // what takes each page route's place
-	tokens []string    // the routes a Lab token reaches
+	routes []route    // its route table
+	web    []webRoute // the routes marked for the web
+	tokens []string   // the routes a Lab token reaches
 	// answers are what labd answered in the contract's lab, by route: the
 	// shape of a seen answer is told from them.
 	answers map[string][]labdAnswer
@@ -86,7 +84,7 @@ var credentials = []struct {
 }{
 	{withNothing, "No credential: anyone may call."},
 	{withLabToken, "A Lab token, and no Web pass."},
-	{withWebPass, "A Web pass, which the lab's web makes for a signed-in person, and never a Lab token. What only a browser session reaches today is reached this way: making a Lab token, approving a request to lend, marking a person and the like. So is every route that joins this contract, but one that `lab` or MCP is to call too. It goes in the " + webpass.Header + " header, on the web's socket only. A pass labd does not take is answered with " + passRefusedHeader + ": `pass` (401: that pass was not taken, and a new one may be), `session` (401: the session has ended) or `blocked` (403: the person is Blocked). A pass refused as `pass` or `session` counts as a refused credential from the browser's address: past the limit, labd answers such a pass 429 with no " + passRefusedHeader + " until the limit lifts. A Blocked person's pass is answered 403 all the same."},
+	{withWebPass, "A Web pass, which the lab's web makes for a signed-in person, and never a Lab token. The web uses it for personal actions such as making a Lab token, approving a request to lend or marking a person. It goes in the " + webpass.Header + " header, on the web's socket only. A pass labd does not take is answered with " + passRefusedHeader + ": `pass` (401: that pass was not taken, and a new one may be), `session` (401: the session has ended) or `blocked` (403: the person is Blocked). A pass refused as `pass` or `session` counts as a refused credential from the browser's address: past the limit, labd answers such a pass 429 with no " + passRefusedHeader + " until the limit lifts. A Blocked person's pass is answered 403 all the same."},
 	{withEither, "A Lab token or a Web pass."},
 	{withWebOwn, "The web's own pass, which names no person, for the web's own calls under /api/web/ alone: the Web pass's form with the type " + webpass.OwnType + ", sub `" + webpass.OwnSubject + "` and no sid or auth_time, in the same header, on the web's socket only. Its refusals are a Web pass's."},
 }
@@ -94,9 +92,7 @@ var credentials = []struct {
 // tokenRoutes are the routes of the contract that a Lab token reaches
 // today. Any other that is not open to anyone is called with a Web pass and
 // never a Lab token, and the contract's lab holds labd to refusing one
-// there: what only a browser session reaches today stays out of a Lab
-// token's reach. A later route joins this list only when `lab` or MCP is to
-// call it too.
+// there. A route joins this list only when `lab` or MCP is to call it too.
 var tokenRoutes = []string{
 	"GET /api/devices",
 	"GET /api/devices/{name}",
@@ -145,117 +141,8 @@ var tokenRoutes = []string{
 	"GET /api/devices/{name}/logs",
 }
 
-// notPages are labd's routes outside /api/ that are no page: programs read
-// them, and labd keeps them.
-var notPages = []string{"GET /healthz", "GET /install", "GET /install/lab", "GET /join"}
-
-type pageRoute struct {
-	pattern string
-	who     roles.Access
-}
-
 func saysOf(s *Server) labdSays {
-	// The pre-switch inventory pins the rights of the replacement JSON routes.
-	pages := []pageRoute{
-		{"GET /lend/confirm", roles.SignedIn},
-		{"POST /lend/confirm", roles.SignedIn},
-		{"POST /lend/confirm/approve", roles.SignedIn},
-		{"POST /lend/confirm/cancel", roles.SignedIn},
-		{"POST /my-macs/{name}/pause", roles.SignedIn},
-		{"POST /my-macs/{name}/resume", roles.SignedIn},
-		{"POST /my-macs/{name}/limit", roles.SignedIn},
-		{"POST /my-macs/{name}/remove-limit", roles.SignedIn},
-		{"POST /my-macs/{name}/leave", roles.SignedIn},
-		{"POST /my-macs/{name}/window", roles.SignedIn},
-		{"POST /people/{id}/enrollments/{mac}/end", roles.Maintainers},
-		{"POST /macs/{name}/handle", roles.Maintainers},
-		{"POST /me/macs/{signin}/sign-out", roles.SignedIn},
-		{"POST /people/{id}/macs/{signin}/sign-out", roles.Maintainers},
-		{"POST /macs/{name}/macos/at-mac", roles.SignedIn},
-		{"GET /boot", roles.MTeamUp},
-		{"POST /boot", roles.MTeamUp},
-		{"GET /builds", roles.Maintainers},
-		{"GET /builds/{id}", roles.Maintainers},
-		{"POST /builds/{id}/cancel", roles.Maintainers},
-		{"GET /candidates", roles.Anyone},
-		{"GET /candidates/{set}", roles.Anyone},
-		{"GET /compares", roles.Maintainers},
-		{"GET /compares/{id}", roles.Anyone},
-		{"POST /compares/{id}/publish", roles.Maintainers},
-		{"POST /compares/{id}/done", roles.SignedIn},
-		{"GET /data", roles.Anyone},
-		{"GET /features", roles.Anyone},
-		{"GET /features/{id}", roles.Anyone},
-		{"POST /me/forget", roles.SignedIn},
-		{"POST /people/{id}/forget", roles.Maintainers},
-		{"GET /gaps", roles.Anyone},
-		{"GET /aurora", roles.Anyone},
-		{"GET /{$}", roles.Anyone},
-		{"GET /matrix", roles.Anyone},
-		{"GET /jobs", roles.MTeamUp},
-		{"GET /jobs/{id}", roles.SignedIn},
-		{"POST /jobs/{id}/cancel", roles.MTeamUp},
-		{"POST /jobs/{id}/retry", roles.MTeamUp},
-		{"POST /jobs/{id}/publish", roles.MTeamUp},
-		{"GET /lend", roles.Anyone},
-		{"POST /lend/request", roles.SignedIn},
-		{"POST /lend/request/withdraw", roles.SignedIn},
-		{"POST /people/{id}/request/approve", roles.Maintainers},
-		{"POST /people/{id}/request/decline", roles.Maintainers},
-		{"POST /people/{id}/cap", roles.Maintainers},
-		{"GET /macs/{name}", roles.SignedIn},
-		{"POST /macs/{name}/hard-reset", roles.MTeamUp},
-		{"POST /macs/{name}/window", roles.Admins},
-		{"POST /my-macs/{name}/macos", roles.SignedIn},
-		{"GET /macs", roles.MTeamUp},
-		{"POST /macs/{name}/lease", roles.MTeamUp},
-		{"POST /macs/{name}/renew", roles.MTeamUp},
-		{"POST /macs/{name}/release", roles.MTeamUp},
-		{"GET /me", roles.SignedIn},
-		{"POST /me/tokens", roles.SignedIn},
-		{"POST /me/tokens/{token}/revoke", roles.SignedIn},
-		{"POST /me/tokens/{token}/renew", roles.SignedIn},
-		{"POST /me/sign-out-everywhere", roles.SignedIn},
-		{"POST /me/end-all-access", roles.SignedIn},
-		{"POST /people/{account}/tokens/{token}/revoke", roles.Maintainers},
-		{"POST /people/{account}/end-all-access", roles.Maintainers},
-		{"GET /models", roles.Anyone},
-		{"GET /models/{board}", roles.Anyone},
-		{"GET /my-macs", roles.SignedIn},
-		{"GET /my-macs/{name}", roles.SignedIn},
-		{"POST /my-macs/{name}/reports/{id}/delete", roles.SignedIn},
-		{"GET /people", roles.Maintainers},
-		{"POST /people/mark", roles.Maintainers},
-		{"POST /people/{id}/m-team", roles.Maintainers},
-		{"POST /people/{id}/m-team/remove", roles.Maintainers},
-		{"POST /people/{id}/maintainer", roles.Admins},
-		{"POST /people/{id}/maintainer/remove", roles.Admins},
-		{"POST /people/{id}/block", roles.Maintainers},
-		{"POST /people/{id}/unblock", roles.Maintainers},
-		{"POST /people/{id}/leases/{mac}/end", roles.Maintainers},
-		{"GET /performance", roles.Anyone},
-		{"GET /performance/{board}/{cores}", roles.Anyone},
-		{"GET /benchmarks", roles.Anyone},
-		{"GET /releases", roles.MTeamUp},
-		{"POST /releases/{release}/verdict", roles.MTeamUp},
-		{"POST /releases/{release}/macs/{mac}/promote", roles.Maintainers},
-		{"GET /reports", roles.Anyone},
-		{"POST /reports/{id}/hide", roles.Maintainers},
-		{"POST /reports/{id}/show", roles.Maintainers},
-		{"POST /reports/{id}/delete", roles.Maintainers},
-		{"GET /builds/sets", roles.Maintainers},
-		{"GET /builds/sets/{name}", roles.Maintainers},
-		{"GET /status", roles.Anyone},
-		{"POST /my-macs/accept-terms", roles.SignedIn},
-		{"GET /terms", roles.Anyone},
-		{"POST /macs/{name}/counted", roles.Maintainers},
-		{"GET /reports/{id}", roles.Anyone},
-		{"GET /sign-in", roles.Anyone},
-		{"GET /auth/github/callback", roles.Anyone},
-		{"GET /sign-in/mac/{id}", roles.Anyone},
-		{"POST /sign-out", roles.Anyone},
-	}
-	return labdSays{routes: s.apiRoutes(), web: slices.Clone(webRoutes), pages: pages, today: slices.Clone(pagesToday), tokens: slices.Clone(tokenRoutes)}
+	return labdSays{routes: s.apiRoutes(), web: slices.Clone(webRoutes), tokens: slices.Clone(tokenRoutes)}
 }
 
 func whatLabdSays(t *testing.T) labdSays {
@@ -298,21 +185,6 @@ func viewersOf(r reach) []string {
 		return kindsFrom(roles.Maintainer)
 	}
 	return nil
-}
-
-// accessWords are the page table's words for who may open a page, by which
-// of the six kinds each lets in.
-var accessWords = map[string]string{
-	"111111": "Anyone", "011111": "SignedIn", "010000": "NoRoleOnly", "001000": "Volunteers",
-	"000111": "MTeamUp", "000011": "Maintainers", "000001": "Admins",
-}
-
-func accessWord(who roles.Access) string {
-	var in strings.Builder
-	for _, k := range roles.Kinds {
-		in.WriteString(map[bool]string{true: "1", false: "0"}[who.Allows(k)])
-	}
-	return accessWords[in.String()]
 }
 
 // inFile is a route as the contract's file has it: a path of OpenAPI has no
@@ -384,7 +256,12 @@ func (l labdSays) write() (*written, error) {
 			return nil, fmt.Errorf("a Lab token is to reach %s (tokenRoutes), which is not marked for the web", route)
 		}
 	}
-	pages, err := l.pagesList(reaches, w.with)
+	for _, call := range webPassOnly {
+		if w.with[call] != withWebPass {
+			return nil, fmt.Errorf("%s requires a Web pass", call)
+		}
+	}
+	pages, err := l.pagesList()
 	if err != nil {
 		return nil, err
 	}
@@ -398,7 +275,7 @@ func (l labdSays) write() (*written, error) {
 		"info", contract.Map(
 			"title", "labd, as the lab's web calls it",
 			"version", "1",
-			"description", "Every route of labd that the lab's web calls, with what it takes and what it answers. It is written from labd and held to it by a test: change labd, then write this file again with `"+writeItAgain+"`. Each route says which kinds of viewer may call it (x-lab-viewers), with which credential (x-lab-credential), and whether the web's read relay passes it on for a browser (x-lab-relay). The shapes are those of labd's Go types. Where labd writes JSON from no Go type, as it does the exports of the public results, the shape is the one its answers have in that test, which asks for each in every form it takes: a member every answer had is required, and the shape stays open to more. A body's shape is what labd reads: a required member is one that `lab` always sends, labd reads a missing one as empty, and it may still refuse a value the shape allows, saying why. x-lab-pages is every page route labd serves today, each with who may reach it (access), the routes of this contract that take its place (json), the tickets that bring what those do not give yet (tickets) and the web page or control that replaces it, or what labd keeps (page). What only a browser session reaches today says so (credential): what takes its place is called with a Web pass and never a Lab token, but for the routes it names under either.",
+			"description", "Every route of labd that the lab's web calls, with what it takes and what it answers. It is written from labd and held to it by a test: change labd, then write this file again with `"+writeItAgain+"`. Each route says which kinds of viewer may call it (x-lab-viewers), with which credential (x-lab-credential), and whether the web's read relay passes it on for a browser (x-lab-relay). The shapes are those of labd's Go types. Where labd writes JSON from no Go type, as it does the exports of the public results, the shape is the one its answers have in that test, which asks for each in every form it takes: a member every answer had is required, and the shape stays open to more. A body's shape is what labd reads: a required member is one that `lab` always sends, labd reads a missing one as empty, and it may still refuse a value the shape allows, saying why. x-lab-pages lists the page routes labd serves and who may reach them.",
 		),
 		"x-lab-viewers", contract.Flow(kindsFrom(roles.SignedOut)...),
 		"x-lab-credentials", means,
@@ -543,78 +420,6 @@ func (l labdSays) operation(m webRoute, r reach, shapes *contract.Shapes, w *wri
 	return op, nil
 }
 
-// pagesList is the contract's list of today's page routes: every page
-// route of labd, with who may reach it today and what takes its place.
-func (l labdSays) pagesList(reaches map[string]reach, withOf map[string]credential) (*contract.Node, error) {
-	access := map[string]string{}
-	for _, p := range l.pages {
-		access[p.pattern] = accessWord(p.who)
-		if access[p.pattern] == "" {
-			return nil, fmt.Errorf("the page route %s is for a set of viewers the page table has no word for", p.pattern)
-		}
-	}
-	listed := map[string]bool{}
-	list := contract.List()
-	for _, p := range l.today {
-		who, served := access[p.route]
-		if r, ok := reaches[p.route]; !served && ok && r == anyone {
-			who, served = "Anyone", true
-		}
-		switch {
-		case !served:
-			return nil, fmt.Errorf("the list of today's page routes has %s, which labd does not serve as a page", p.route)
-		case listed[p.route]:
-			return nil, fmt.Errorf("the list of today's page routes has %s twice", p.route)
-		case len(p.calls) == 0 && len(p.tickets) == 0 && p.note == "":
-			return nil, fmt.Errorf("the list of today's page routes says nothing of what takes the place of %s", p.route)
-		case len(p.either) > 0 && !p.browserOnly:
-			return nil, fmt.Errorf("the list of today's page routes names what a Lab token reaches too of %s, which is not browser-only", p.route)
-		}
-		listed[p.route] = true
-		row := contract.Map("route", p.route, "access", who)
-		for _, call := range p.calls {
-			with, marked := withOf[call]
-			switch {
-			case !marked:
-				return nil, fmt.Errorf("%s is to take the place of %s, and is not marked for the web", call, p.route)
-			case p.browserOnly && with != withWebPass && !slices.Contains(p.either, call):
-				return nil, fmt.Errorf("only a browser session reaches %s today, so what takes its place is called with a Web pass and never a Lab token: %s is called with %q", p.route, call, with)
-			}
-		}
-		if len(p.calls) > 0 {
-			row.Set("json", p.calls)
-		}
-		if len(p.tickets) > 0 {
-			row.Set("tickets", contract.Flow(p.tickets...))
-		}
-		if p.browserOnly {
-			row.Set("credential", string(withWebPass))
-		}
-		if len(p.either) > 0 {
-			row.Set("either", contract.Flow(p.either...))
-		}
-		if p.note != "" {
-			row.Set("note", p.note)
-		}
-		if strings.TrimSpace(p.page) == "" {
-			return nil, fmt.Errorf("%s has no web page, control or note that labd keeps it", p.route)
-		}
-		list.Add(row.Set("page", p.page))
-	}
-	for _, p := range l.pages {
-		if !listed[p.pattern] {
-			return nil, fmt.Errorf("labd serves the page route %s, and the list of today's page routes (pagesToday) does not have it", p.pattern)
-		}
-	}
-	for _, rt := range l.routes {
-		_, path, _ := strings.Cut(rt.pattern, " ")
-		if !strings.HasPrefix(path, "/api/") && !listed[rt.pattern] && !slices.Contains(notPages, rt.pattern) {
-			return nil, fmt.Errorf("labd serves %s outside /api/, and the list of today's page routes (pagesToday) does not have it", rt.pattern)
-		}
-	}
-	return list, nil
-}
-
 // parts are what the contract's file is read back for: its routes, the
 // shapes it tells by name and the page routes it lists. The file is kept
 // to the one way contract.Node writes it, so it is read line by line.
@@ -669,11 +474,14 @@ func disagreements(file string, l labdSays) []string {
 			out = append(out, fmt.Sprintf("api/openapi.yaml has %s, which labd does not serve", r))
 		}
 	}
-	for _, p := range l.pages {
-		served[p.pattern] = true
+	pages := map[string]bool{}
+	for _, rt := range l.routes {
+		if isPageRoute(rt.pattern) {
+			pages[rt.pattern] = true
+		}
 	}
 	for _, p := range has.pages {
-		if !served[p] {
+		if !pages[p] {
 			out = append(out, fmt.Sprintf("api/openapi.yaml lists the page route %s, which labd does not serve", p))
 		}
 	}
@@ -767,9 +575,6 @@ func TestTheContractTellsEachWayItPartsFromLabd(t *testing.T) {
 		Name   string `json:"name"`
 		Pixels int    `json:"pixels"`
 	}
-	row := func(l *labdSays, route string) *pageToday {
-		return &l.today[slices.IndexFunc(l.today, func(p pageToday) bool { return p.route == route })]
-	}
 	const inTheLab = ": its answers in the contract's lab (theContractsLab): "
 	for _, c := range []struct {
 		when   string
@@ -828,31 +633,24 @@ func TestTheContractTellsEachWayItPartsFromLabd(t *testing.T) {
 		{"a mark names a route labd does not serve", func(l *labdSays, _ *string) {
 			l.web = append(l.web, webRoute{route: "GET /api/nothing", area: inFleet, says: "Nothing.", gives: plainText})
 		}, "GET /api/nothing is marked for the web, and labd does not serve it"},
-		{"labd serves a new page route", func(l *labdSays, _ *string) {
-			l.pages = append(l.pages, pageRoute{pattern: "GET /new-page", who: l.pages[0].who})
-		}, "labd serves the page route GET /new-page, and the list of today's page routes (pagesToday) does not have it"},
-		{"labd serves a new page outside its page table", func(l *labdSays, _ *string) {
+		{"labd registers a new page", func(l *labdSays, _ *string) {
 			l.routes = append(l.routes, route{pattern: "GET /new-page", reach: anyone})
-		}, "labd serves GET /new-page outside /api/, and the list of today's page routes (pagesToday) does not have it"},
+		}, "labd serves the page route GET /new-page, and api/openapi.yaml's list of today's page routes does not have it"},
 		{"the file loses a page route", func(_ *labdSays, file *string) {
-			*file = strings.Replace(*file, "  - route: \"GET /macs\"\n", "  - route: \"GET /gone\"\n", 1)
-		}, "labd serves the page route GET /macs, and api/openapi.yaml's list of today's page routes does not have it"},
-		{"the list keeps a page route labd no longer serves", func(l *labdSays, _ *string) {
-			l.pages = slices.DeleteFunc(l.pages, func(p pageRoute) bool { return p.pattern == "GET /macs" })
-		}, "api/openapi.yaml lists the page route GET /macs, which labd does not serve"},
-		{"what takes a browser-only page's place takes a Lab token", func(l *labdSays, _ *string) {
-			*row(l, "POST /me/tokens") = browserOnly("POST /me/tokens", 137, "POST /api/jobs")
-		}, `only a browser session reaches POST /me/tokens today, so what takes its place is called with a Web pass and never a Lab token: POST /api/jobs is called with "either"`},
-		{"what takes the lab sign-in approval's place takes a Lab token", func(l *labdSays, _ *string) {
-			row(l, "GET /sign-in/mac/{id}").calls = []string{"GET /api/devices/{name}"}
-		}, `only a browser session reaches GET /sign-in/mac/{id} today, so what takes its place is called with a Web pass and never a Lab token: GET /api/devices/{name} is called with "either"`},
-		{"what takes the account page's place takes a Lab token, and is not the route that may", func(l *labdSays, _ *string) {
-			me := row(l, "GET /me")
-			me.either, me.calls = []string{"GET /api/devices"}, []string{"GET /api/devices", "GET /api/jobs"}
-		}, `only a browser session reaches GET /me today, so what takes its place is called with a Web pass and never a Lab token: GET /api/jobs is called with "either"`},
-		{"a page that is not browser-only names what a Lab token reaches too", func(l *labdSays, _ *string) {
-			row(l, "GET /jobs").either = []string{"GET /api/jobs"}
-		}, "the list of today's page routes names what a Lab token reaches too of GET /jobs, which is not browser-only"},
+			*file = strings.Replace(*file, "  - route: \"GET /reports/{id}/deletion\"\n", "", 1)
+		}, "labd serves the page route GET /reports/{id}/deletion, and api/openapi.yaml's list of today's page routes does not have it"},
+		{"labd drops a page still in the file", func(l *labdSays, _ *string) {
+			l.routes = slices.DeleteFunc(l.routes, func(r route) bool { return r.pattern == "POST /reports/{id}" })
+		}, "api/openapi.yaml lists the page route POST /reports/{id}, which labd does not serve"},
+		{"a Lab token reaches a personal action", func(l *labdSays, _ *string) {
+			l.tokens = append(l.tokens, "POST /api/me/tokens")
+		}, "POST /api/me/tokens requires a Web pass"},
+		{"a Lab token approves a Mac sign-in", func(l *labdSays, _ *string) {
+			l.tokens = append(l.tokens, "POST /api/sign-in/mac/{id}/approve")
+		}, "POST /api/sign-in/mac/{id}/approve requires a Web pass"},
+		{"a Lab token reads the account", func(l *labdSays, _ *string) {
+			l.tokens = append(l.tokens, "GET /api/me/account")
+		}, "GET /api/me/account requires a Web pass"},
 		{"a Lab token is to reach a route that is not marked for the web", func(l *labdSays, _ *string) {
 			l.tokens = append(l.tokens, "GET /api/jobs/{id}/wait")
 		}, "a Lab token is to reach GET /api/jobs/{id}/wait (tokenRoutes), which is not marked for the web"},
@@ -900,7 +698,7 @@ func answering(t *testing.T, answers []labdAnswer, change func(map[string]any) a
 }
 
 func saysOfCopy(l labdSays) labdSays {
-	return labdSays{slices.Clone(l.routes), slices.Clone(l.web), slices.Clone(l.pages), slices.Clone(l.today), slices.Clone(l.tokens), maps.Clone(l.answers)}
+	return labdSays{slices.Clone(l.routes), slices.Clone(l.web), slices.Clone(l.tokens), maps.Clone(l.answers)}
 }
 
 // labdAnswer is one answer of labd to a call of a route of the contract,

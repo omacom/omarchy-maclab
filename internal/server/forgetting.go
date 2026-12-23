@@ -571,10 +571,11 @@ func (f forgetting) job(j *api.Job) {
 // the handle until each line is 12 months old, the web's cut list the
 // account id until the web has erased the account and acknowledged it, and
 // the sessions reported ended are ids the web made, which name nobody: one
-// that held a handle by chance must still be refused. labd's own browser
-// sessions of the person are ended, and the rest are others'. Fleet intervals
-// hold only enrollment ids, times and fixed states such as busy, which can
-// also be a handle.
+// that held a handle by chance must still be refused. Every start empties
+// labd's retired browser sessions, even after rollback. This release adds
+// none, so cuts have nothing to delete there. Fleet intervals hold only
+// enrollment ids, times and fixed states such as busy, which can also be
+// a handle.
 var unscrubbed = map[string]bool{"exec_record": true, "web_cuts": true, "web_sessions_ended": true, "browser_sessions": true, "fleet_intervals": true}
 
 // forget erases the person's record, or for a Blocked person keeps only the

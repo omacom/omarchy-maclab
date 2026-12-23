@@ -17,7 +17,7 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/githubtest"
 )
 
-// The header pair of a public page for a visitor with no session: the
+// The header pair of a public export for a visitor with no session: the
 // browser's own, and the edge's in the header only Cloudflare reads.
 const (
 	wantBrowser = "public, max-age=0"
@@ -142,7 +142,7 @@ func TestOnlyAGoodAnswerToAReadIsKept(t *testing.T) {
 	l := newCacheLab(t, nil)
 	report := pathOf(t, l.reportsLab.upload("m2-max-image2").ReportURL)
 	for target, want := range map[string]int{
-		"/api/results/reports/nothing-here": 404, "/models/nothing-here": 404, "/features/nothing-here": 404, "/candidates/nothing-here": 404,
+		"/api/results/reports/nothing-here": 404, "/api/models/nothing-here": 404, "/api/features/nothing-here": 404, "/api/candidates/nothing-here": 404,
 		"/nothing": 404, "/api/v1/nothing": 404,
 	} {
 		w := l.do("GET", target, "")
@@ -154,8 +154,8 @@ func TestOnlyAGoodAnswerToAReadIsKept(t *testing.T) {
 	neverKept(t, "a deletion link", l.do("GET", report+"/deletion?token=nothing", ""), "no-store")
 	neverKept(t, "a deletion sent", l.do("POST", report, "_method=delete&token=nothing", "Content-Type", "application/x-www-form-urlencoded"), "no-store")
 	neverKept(t, "an upload", l.do("POST", "/api/v1/reports", "{}"), "no-store")
-	neverKept(t, "the sign-in link", l.do("GET", "/sign-in", ""), "no-store")
-	neverKept(t, "/status", l.do("GET", "/status", ""), "no-store")
+	neverKept(t, "/api/me", l.do("GET", "/api/me", ""), "no-store")
+	neverKept(t, "/api/status", l.do("GET", "/api/status", ""), "no-store")
 	neverKept(t, "/healthz", l.do("GET", "/healthz", ""), "no-store")
 	// The reports' store gone: an error is never kept, so the edge goes on
 	// serving the copy it has.
@@ -198,12 +198,12 @@ func TestAFileThatIsNotThereStillStatesAPolicy(t *testing.T) {
 	neverKept(t, "a job file that is not there", w, "no-store")
 }
 
-// /install and the interface's files are the same for everyone and state
+// The two install scripts are the same for everyone and state
 // their own policy, signed in or out.
 func TestInstallAndTheFilesKeepTheirOwnPolicy(t *testing.T) {
 	l := newCacheLab(t, nil)
 	b := l.signedIn()
-	for target, want := range map[string]string{"/install": "public, max-age=300"} {
+	for target, want := range map[string]string{"/install": "public, max-age=300", "/install/lab": "public, max-age=300"} {
 		for who, w := range map[string]*httptest.ResponseRecorder{"signed out": l.do("GET", target, ""), "signed in": b.do("GET", target, "")} {
 			if w.Code != http.StatusOK {
 				t.Errorf("GET %s %s: %d", target, who, w.Code)
@@ -349,7 +349,7 @@ func TestTheEdgesCacheRulesNameThePathsLabdKeeps(t *testing.T) {
 			t.Errorf("labd does not keep the export %s", p)
 		}
 	}
-	for _, p := range []string{"/api/", "/api/auth", "/api/devices", "/api/v1/tester_requests", "/api/v1/reports/x", "/status", "/me", "/sign-in", "/healthz", "/reports/x/deletion", "/installer", "/assets/app.css", "/join"} {
+	for _, p := range []string{"/api/", "/api/auth", "/api/devices", "/api/v1/tester_requests", "/api/v1/reports/x", "/api/status", "/api/me", "/api/sign-in/mac/x", "/healthz", "/reports/x/deletion", "/installer", "/_next/static/chunks/app.js", "/join"} {
 		if edgeKeeps(p) {
 			t.Errorf("labd keeps %s", p)
 		}

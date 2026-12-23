@@ -401,7 +401,7 @@ func TestWhatEachCutDoesToTokensJoinCommandsAndLending(t *testing.T) {
 	}
 }
 
-// Only the one-time cleanup and the exclusion from forgetting may
+// Only the cleanup at startup and the exclusion from forgetting may
 // name the retired table in production code.
 func TestNothingUsesRetiredBrowserSessions(t *testing.T) {
 	root := filepath.Join("..", "..")

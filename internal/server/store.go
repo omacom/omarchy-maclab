@@ -45,24 +45,10 @@ func migrateStore(db *sqlitedb.DB) error {
 	if err != nil {
 		return err
 	}
-	// The switch release no longer accepts browser cookies. Keep its schema
-	// for rollback, erasing the old credentials and marking completion atomically.
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	result, err := tx.Exec(`INSERT OR IGNORE INTO retired_sessions(done) VALUES (1)`)
-	if err != nil {
-		return err
-	}
-	if n, err := result.RowsAffected(); err != nil || n == 0 {
-		return err
-	}
-	if _, err = tx.Exec(`DELETE FROM browser_sessions`); err != nil {
-		return err
-	}
-	return tx.Commit()
+	// The previous release can write sessions again during a rollback.
+	// Keep its table and empty it each time this release starts.
+	_, err = db.Exec("DELETE FROM browser_sessions")
+	return err
 }
 
 // fromMaclab gives a labd.db from before numbered migrations the columns its

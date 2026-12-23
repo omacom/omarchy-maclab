@@ -1,13 +1,12 @@
 package server
 
 // A page's form as JSON, for the lab's web. The route is the form's own
-// address under /api, and the page's own handler does the work, so each
-// keeps its form's rule of who may, its ask-twice step and its refusals.
+// address under /api. The handler checks who may act, asks twice where
+// needed and gives the reason for a refusal.
 // The body is JSON with the form's fields; confirm is the second press of
 // a button that asks twice. Without it the answer is the sentence to
 // confirm and nothing changes; with it, done. A refusal is its sentence as
-// text, with the form's status. What only a browser session reaches today
-// stays a person's: a Lab token is refused.
+// text, with the form's status. These calls require a person's Web pass.
 
 import (
 	"bytes"

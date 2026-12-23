@@ -89,15 +89,14 @@ func TestSwitchLeavesLabTokensAndRefusesOldBrowserSessions(t *testing.T) {
 	}
 	check()
 	// Reproduce the data left by the last release that took browser cookies.
-	if _, err := l.s.store.db.Exec(`DELETE FROM retired_sessions;
- INSERT INTO browser_sessions(hash,account_id,created,last_used) VALUES ('obsolete',1,1,1)`); err != nil {
+	if _, err := l.s.store.db.Exec(`INSERT INTO browser_sessions(hash,account_id,created,last_used) VALUES ('obsolete',1,1,1)`); err != nil {
 		t.Fatal(err)
 	}
 	cfg := l.s.cfg
 	stopLabd(t, l.s)
 	l.s = labServer(t, labAddress, func(c *Config) { *c = cfg })
 	l.h = l.s.Handler()
-	if l.count("SELECT count(*) FROM browser_sessions") != 0 || l.count("SELECT count(*) FROM retired_sessions") != 1 {
+	if l.count("SELECT count(*) FROM browser_sessions") != 0 {
 		t.Fatal("the old sessions were not retired")
 	}
 	check()

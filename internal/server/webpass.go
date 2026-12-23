@@ -240,9 +240,9 @@ func (s *Server) refusePass(w http.ResponseWriter, r *http.Request, what passRef
 // not knowing them: neither the pass nor the session is at fault.
 const personUnread = "labd could not read the person the Web pass names: try again"
 
-// passRequest finds the person r's Web pass names and passes them on, as
-// browserSession does a browser's (see signedInOf), or marks the web's own
-// call. It is for the web's socket: there labd reads no browser's cookie,
+// passRequest finds the person r's Web pass names and makes them available
+// to signedInOf, or marks the web's own call. On the web's socket
+// labd reads no browser's cookie,
 // and a call with no pass is a signed-out viewer's, or a Lab token's.
 // Otherwise it answers w and reports false. done is called once r has been
 // served: a write under a pass holds its session's lock until then, so that

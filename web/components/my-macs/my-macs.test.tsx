@@ -54,6 +54,16 @@ describe("a Volunteer's own Macs", () => {
     await passesAxe();
   });
 
+  test("a refused Notice topic is explained on that Mac alone", () => {
+    const data = fixture("volunteer");
+    data.mine.cards![0].topic_refused = "the address is private";
+    render(<MyMacsView data={data} actions={labd()} />);
+    const warning = card("study-air").querySelector('[role="alert"]');
+    expect(warning?.textContent).toContain("Your own topic is refused: the address is private");
+    expect(warning?.textContent).toContain("Its Notices are dropped until the Mac reports a topic at a public https address");
+    expect(text(card("spare-pro"))).not.toContain("Your own topic is refused");
+  });
+
   test("each control names its own Mac to labd", async () => {
     const lab = labd();
     render(<MyMacsView data={fixture("volunteer")} actions={lab} />);

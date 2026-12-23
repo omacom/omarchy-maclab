@@ -572,6 +572,7 @@ func TestFD13SwitchedSite(t *testing.T) {
 	}
 	var mu sync.Mutex
 	reads := map[string]int{}
+	pageStatus := "BYPASS"
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -592,6 +593,8 @@ func TestFD13SwitchedSite(t *testing.T) {
 			policy = "public, max-age=300"
 		case "/_next/static/chunks/0hsx75muv30q.js":
 			policy = "public, max-age=31536000, immutable"
+		case "/results":
+			policy, status = "private, no-store", pageStatus
 		case "/api/status", "/api/auth":
 			policy, status = "no-store", "BYPASS"
 		case "/matrix", "/reports", "/data":
@@ -614,10 +617,16 @@ func TestFD13SwitchedSite(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, out)
 	}
 	mu.Lock()
-	defer mu.Unlock()
 	for path, n := range map[string]int{"/": 5, "cookie": 3, "/status": 2, "/results": 2, "/results/aurora": 2, "/results/reports": 2, "/install": 1, "/install/lab": 1, "/_next/static/chunks/0hsx75muv30q.js": 1, "/api/v1/matrix.json": 4} {
 		if reads[path] != n {
 			t.Errorf("%s asked %d times, want %d", path, reads[path], n)
 		}
+	}
+	clear(reads)
+	pageStatus = "HIT"
+	mu.Unlock()
+	out, code = run(t, env, "", frontDoor(t, "fd13-cache"), "--lab", "--bin", dir, "--records", t.TempDir())
+	if code == 0 || !strings.Contains(out, "/results: HTTP 200, cf-cache-status HIT") {
+		t.Fatalf("a page HIT: exit %d: %s", code, out)
 	}
 }

@@ -1140,11 +1140,11 @@ the mini: one line a port, no root, no tool.
 **Hardening's fourteen tests** (Ready item 8, spec section 12) are
 `scripts/cutover/hardening/h01-console` to `h14-volunteers-mac`, with `run`
 around them, in the same three ways. `--local` starts a labd on loopback
-with a stand-in for GitHub that signs in an Admin, two M team members, a
-Volunteer and a person with no role, and simulated Macs, one of them lent
-with `lab lend`. `--lab` runs through the Lab address under the
-saved login; where a test acts as the owner's browser, the session cookie
-is typed at a prompt that shows nothing. Each writes
+with a stand-in for GitHub and simulated Macs, one of them lent with
+`lab lend`. The probe signs in an Admin, two M team members, a Volunteer
+and a person with no role as the web does and asks with Web passes.
+`--lab` uses the saved login. Steps that depended on labd's browser
+forms stop and name the web check that covers them. Each test writes
 `docs/acceptance/YYYY-MM-DD-hardening-NN.md` and its line in
 `docs/acceptance/hardening.results`; `run --results` is green when all
 fourteen say pass. Test 14 runs once, while the M2 Max is the owner's own

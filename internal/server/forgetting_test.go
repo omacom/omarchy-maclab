@@ -306,7 +306,7 @@ func TestForgettingDoesWhatEachRowOfTheTableSays(t *testing.T) {
 			t.Error("her unused Join command still enrolls a Mac")
 		}
 	})
-	t.Run("browser sessions and Lab tokens are erased and stop at once", func(t *testing.T) {
+	t.Run("the retired table stays empty and Lab tokens stop at once", func(t *testing.T) {
 		if n := l.count(`SELECT count(*) FROM browser_sessions WHERE account_id = ?`, wenID) + l.count(`SELECT count(*) FROM lab_tokens WHERE account_id = ?`, wenID); n != 0 {
 			t.Errorf("%d sessions and tokens kept", n)
 		}
