@@ -1,6 +1,6 @@
 # The lab's new web and the Docs address
 
-This plan replaces the lab's web pages with a Next.js app, adds the Docs address (`docs.omarchy-mac.org`), and retires what is left of the Rails site. ADR 0007 records the decision; `docs/design/DESIGN.md` is the design. Nothing here is built yet; each ticket is its own pull request ("Tickets", below).
+This plan replaces the lab's web pages with a Next.js app, adds the Docs address (`docs.omarchy-mac.org`), and retires what is left of the Rails site. ADR 0007 records the decision; `docs/design/DESIGN.md` is the design. **Done on 2026-12-23.** The switch was v0.2.101 (`docs/acceptance/2026-12-23-the-switch.md`), and the Go pages left in v0.2.102. The side-by-side week (5.1) was cut short by the owner. Each ticket was its own pull request ("Tickets", below).
 
 ## What the owner decided (2026-12-13 to 2026-12-19)
 
