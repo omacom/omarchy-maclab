@@ -568,51 +568,41 @@ func TestDeployGoesBackWhenTheTunnelDoesNotRestartOnNewRoutes(t *testing.T) {
 	}
 }
 
-func TestDeployOpensAndRollsBackTheWebRoutes(t *testing.T) {
-	testWebRoutes(t, labdRoutes, sideRoutes)
-}
-
-func TestDeploySwitchAndRollback(t *testing.T) {
-	testWebRoutes(t, sideRoutes, switchRoutes)
-}
-
-func testWebRoutes(t *testing.T, from, to string) {
+func TestDeployRetiresPreviewAndRollbackRestoresIt(t *testing.T) {
 	m, k, r := webDeployed(t)
 	m.ops()
 	write(t, filepath.Join(m.tree, "deploy", labdLabel+".plist"), read(t, filepath.Join(repo(t), "deploy", labdLabel+".plist")), 0644)
 	m.frontDoor()
 	m.installTunnel(true)
 	old, next := "v0.2.0-rc.1", "v0.2.0-rc.2"
-	webRelease(t, k, r.dir, old, carry{web: true, preview: true, routes: from})
-	webRelease(t, k, r.dir, next, carry{web: true, preview: true, routes: to})
+	webRelease(t, k, r.dir, old, carry{web: true, preview: true, routes: switchRoutes})
+	webRelease(t, k, r.dir, next, carry{web: true, routes: switchRoutes})
 	m.ok("deploy", "--from", r.from(old), old)
 	m.runsTheWeb(webLabel, webNextLabel)
-	check := func(routes string, args ...string) {
+	check := func(previous bool, args ...string) {
 		t.Helper()
 		os.Remove(m.log)
 		m.installedOK(args...)
-		want := read(t, filepath.Join(repo(t), routes))
-		switched := routes == switchRoutes
+		want := read(t, filepath.Join(repo(t), switchRoutes))
 		file := m.path("Library/LaunchDaemons/" + labdLabel + ".plist")
-		if strings.Contains(read(t, file), "<string>--pages=false</string>") != switched {
-			t.Errorf("%v: wrong labd page setting", args)
+		if strings.Contains(read(t, file), "--pages=false") != previous {
+			t.Errorf("%v: wrong release's labd flags", args)
 		}
-		counts := "web_next_routes=1\nweb_routes=1"
-		if switched {
-			counts = "web_next_routes=0\nweb_routes=2"
-		} else if routes == labdRoutes {
-			counts = "web_next_routes=0\nweb_routes=0"
-		}
+		counts := "web_routes=2"
 		if out := m.ok("edge-facts", "origin"); !strings.Contains(out, "tunnel_origin=socket\n") || !strings.Contains(out, "labd_routes=2\n"+counts+"\n") {
 			t.Errorf("%v: %s", args, out)
 		}
-		m.runsTheWeb(webLabel, webNextLabel)
-		if read(t, m.path(strings.TrimPrefix(routeFile, "/"))) != want || !strings.Contains(m.calls(), "launchctl kickstart -k system/"+cloudflaredLabel) {
+		if previous {
+			m.runsTheWeb(webLabel, webNextLabel)
+		} else {
+			m.runsTheWeb(webLabel)
+		}
+		if read(t, m.path(strings.TrimPrefix(routeFile, "/"))) != want {
 			t.Errorf("%v did not restart the tunnel with the expected routes", args)
 		}
 	}
-	check(to, "--from", r.from(next), next)
-	check(from, "--rollback", old)
+	check(false, "--from", r.from(next), next)
+	check(true, "--rollback", old)
 	if !strings.Contains(m.holds(), next) {
 		t.Error("the auto-deploy could take the release with the web routes again")
 	}

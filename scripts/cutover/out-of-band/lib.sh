@@ -458,7 +458,7 @@ fake_resets() { curl -fsS --max-time 20 "$FAKE/resets" | grep -c '^rid=' || true
 
 # start_labd PORT: labd on loopback, on PORT (0: one picked here), as after
 # the switch to the lab's web: no page of its own and no browser sign-in of
-# its own (--pages=false), and the web's socket, which takes Web passes
+# its own , and the web's socket, which takes Web passes
 # signed with the test key the probe made (the made-up mini's Volunteer
 # signs in there). Its Lab address is its loopback address, so the port is
 # picked here, below the range the system hands out for outgoing
@@ -471,7 +471,7 @@ start_labd() {
     : > "$WORK/labd.log"
     "$BIN/labd" --listen="127.0.0.1:$want" --data="$LOCAL_DATA" --sign-in="$WORK/mini/sign-in" --github-url="$GITHUB" \
       --machine-id-key="$WORK/machine-id-key" --oobd="$CONTROLLER" --oobd-token-file="$WORK/mini/oobd.token" --omt=false --boot-timeout=30s \
-      --pages=false --public-url="http://127.0.0.1:$want" --web-socket="$LAB_WEB_SOCKET" --web-pass-keys="$WORK/mini/web-pass.pub" >> "$WORK/labd.log" 2>&1 &
+      --public-url="http://127.0.0.1:$want" --web-socket="$LAB_WEB_SOCKET" --web-pass-keys="$WORK/mini/web-pass.pub" >> "$WORK/labd.log" 2>&1 &
     LABD_PID=$!
     for n in $(seq 200); do
       port="$(sed -n 's/.*labd listening on http:\/\/127\.0\.0\.1:\([0-9]*\).*/\1/p' "$WORK/labd.log" | head -n 1)"
@@ -496,7 +496,7 @@ pages_off() {
   for path in / /sign-in; do
     code="$(curl -s -o "$WORK/pages-off.body" -w '%{http_code}' --max-time 10 "$ADDRESS$path" || true)"
     if [[ $code != 404 ]] || grep -qiE '<!doctype|<html|<body' "$WORK/pages-off.body"; then
-      fail "the labd started here serves its own pages or sign-in ($path answered $code): it is started with --pages=false"
+      fail "the labd started here serves its own pages or sign-in ($path answered $code)"
     fi
   done
   PAGES_OFF=1

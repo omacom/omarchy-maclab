@@ -42,7 +42,27 @@ func migrateStore(db *sqlitedb.DB) error {
 	if err == nil {
 		err = db.Migrate(migrations)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	// The switch release no longer accepts browser cookies. Keep its schema
+	// for rollback, erasing the old credentials and marking completion atomically.
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.Exec(`INSERT OR IGNORE INTO retired_sessions(done) VALUES (1)`)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	if _, err = tx.Exec(`DELETE FROM browser_sessions`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // fromMaclab gives a labd.db from before numbered migrations the columns its
@@ -545,19 +565,6 @@ func (s *store) jobs(device string, limit int, unfinished bool) ([]*api.Job, err
 	}
 	q += ` ORDER BY created DESC LIMIT ?`
 	return scanJobs(s.db.Query(q, device, device, limit))
-}
-
-// jobsOn lists the newest jobs on the Macs named, up to limit.
-func (s *store) jobsOn(devices []string, limit int) ([]*api.Job, error) {
-	if len(devices) == 0 {
-		return nil, nil
-	}
-	args := make([]any, 0, len(devices)+1)
-	for _, d := range devices {
-		args = append(args, d)
-	}
-	q := `SELECT data FROM jobs WHERE device IN (?` + strings.Repeat(",?", len(devices)-1) + `) ORDER BY created DESC LIMIT ?`
-	return scanJobs(s.db.Query(q, append(args, limit)...))
 }
 
 // jobsOfEnrollments lists the newest jobs submitted for the enrollments

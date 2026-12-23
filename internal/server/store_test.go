@@ -143,7 +143,7 @@ func TestAMaclabDatabaseMigratesOnce(t *testing.T) {
 	}
 	st.db.Close()
 	first := snap(t, path)
-	if first.rows != maclab.rows {
+	if strings.Replace(first.rows, "retired_sessions: [[1]]\n", "", 1) != maclab.rows {
 		t.Errorf("the migrations changed what maclab stored:\n%s\nwas:\n%s", first.rows, maclab.rows)
 	}
 

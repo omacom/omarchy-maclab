@@ -153,17 +153,6 @@ func (s *Server) seenEnrollments(c caller, name string) []string {
 	return ids
 }
 
-// seenMacs names the Macs c sees.
-func (s *Server) seenMacs(c caller) []string {
-	var names []string
-	for _, v := range s.allDevs() {
-		if s.sees(c, v.d.Name) {
-			names = append(names, v.d.Name)
-		}
-	}
-	return names
-}
-
 // reach is who may reach a route.
 type reach int
 

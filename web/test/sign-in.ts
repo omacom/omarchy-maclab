@@ -235,19 +235,17 @@ async function chrome(): Promise<Browser | undefined> {
   }
 }
 
-// The preview and root use separate sessions in one browser process.
 let shared: Promise<Browser | undefined> | undefined;
 afterAll(async () => { await (await shared)?.close(); });
 
 const people = ["", admin.handle, maintainer.handle, team.handle, volunteer.handle, noRole.handle];
 export function signingIn(
-  base: string,
   serve: (port: number, env: Record<string, string>) => Served,
   mode: "browser" | "wire" | "hardening" = "browser",
 ) {
   const wire = mode === "wire";
   const hardening = mode === "hardening";
-  const title = hardening ? "Hardening 10" : wire ? "live through the web" : `signing in with GitHub, in a browser, at ${base || "the root"}`;
+  const title = hardening ? "Hardening 10" : wire ? "live through the web" : `signing in with GitHub, in a browser, at the root`;
   describe(title, { timeout: 3 * minute }, () => {
     let dir: string;
     let labd: Labd;
@@ -273,11 +271,11 @@ export function signingIn(
         if (!browser) throw new Error("no Chrome to drive: CI runs these in one");
       }
       dir = mkdtempSync("/tmp/lab-sign-in-");
-      labd = base && !wire ? await startLabd() : await startLabd((data, ready) => {
-        seedPages(data, ready, mode === "browser" && !base);
+      labd = await startLabd((data, ready) => {
+        seedPages(data, ready, mode === "browser");
         if (mode === "browser") seedWrites(data, ready);
       }, "m1-pro", mode === "browser");
-      if (!base) seedResults(labd);
+      seedResults(labd);
       github = await startGitHub(dir);
       secret = randomBytes(32).toString("base64");
       writeFileSync(join(dir, "auth-secret"), `${secret}\n`);
@@ -290,7 +288,6 @@ export function signingIn(
       restart = () => serve(port, {
         LAB_WEB_URL: lab,
         LAB_DOCS_DIR: join(repo, "web/test/fixtures/docs"),
-        ...(base ? { LAB_WEB_SIGN_IN: "on" } : {}),
         LAB_WEB_GITHUB_URL: github.url,
         LAB_WEB_SECRETS: dir,
         LAB_WEB_AUTH_DB: store,
@@ -332,7 +329,7 @@ export function signingIn(
       if (dir) rmSync(dir, { recursive: true, force: true });
     });
 
-    const at = (path: string) => `${lab}${base}${path}`;
+    const at = (path: string) => `${lab}${path}`;
 
     if (hardening) {
       test("the web refuses a cross-site post before labd and keeps the return address at the lab", async (t) => {
@@ -389,10 +386,8 @@ export function signingIn(
 
     async function signIn(page: Page, who: { handle: string }, back = "/status?from=header", atGitHub = () => {}) {
       await page.goto(at(back));
-      if (!base) {
-        const link = await hydrated(signInLink(page));
-        await link.click();
-      }
+      const link = await hydrated(signInLink(page));
+      await link.click();
       const submit = await oneVisible(page.getByRole("button", { name: "Sign in with GitHub" }));
       await submit.click();
       const approve = page.getByRole("link", { name: `Sign in as @${who.handle}` });
@@ -400,7 +395,7 @@ export function signingIn(
       atGitHub();
       await approve.click();
       await page.waitForLoadState("load");
-      if (!base) await oneVisible(page.locator("header"));
+      await oneVisible(page.locator("header"));
     }
 
     const header = async (page: Page) => (await oneVisible(page.locator("header"))).innerText();
@@ -441,7 +436,7 @@ export function signingIn(
       return answer.status === 200 && JSON.parse(answer.body).signed_in === true;
     }
 
-    if (!base && !wire) {
+    if (!wire) {
       for (const look of ["heatmap", "table"] as const) {
         test("The compatibility matrix fits the window as a " + look, async t => {
           if (!browser) t.skip();
@@ -522,7 +517,7 @@ export function signingIn(
       async function cookieFor(handle: string) {
         const webURL = await web.listening;
         const address = addressOfBrowser();
-        const start = await fetch(webURL + base + "/auth/sign-in/social", {
+        const start = await fetch(webURL + "/auth/sign-in/social", {
           method: "POST", redirect: "manual", headers: { origin: lab, ...address },
           body: new URLSearchParams({ return: "/status" }),
         });
@@ -541,7 +536,7 @@ export function signingIn(
         return cookies(signedIn);
       }
 
-      if (!base) {
+      {
         test("Results and Performance share a lab before anyone signs in", async () => {
           for (const path of ["/api/results/reports", "/api/performance?set=bench-1"]) {
             expect((await ask(labd.socket, path)).status, path).toBe(200);
@@ -596,14 +591,14 @@ export function signingIn(
 
       test.each([
         ["signed out", null, 307],
-        ["no role", linus, base ? 403 : 404],
-        ["Volunteer", volunteer, base ? 403 : 200],
+        ["no role", linus, 404],
+        ["Volunteer", volunteer, 200],
         ["M team", team, 303],
         ["Maintainer", maintainer, 303],
         ["Admin", admin, 303],
       ] as const)("My Macs links for %s", async (_, person, status) => {
         const cookie = person ? await cookieFor(person.handle) : "";
-        const url = await web.listening + base;
+        const url = await web.listening
         for (const suffix of ["", "/lent-mac"]) {
           const path = "/my-macs" + suffix + "?sort=-name&show=leased&state=ready";
           const page = await fetch(url + path, { headers: { cookie }, redirect: "manual" });
@@ -611,11 +606,11 @@ export function signingIn(
           expect(page.status).toBe(notice ? 303 : status);
           const location = page.headers.get("location");
           if (status === 303) {
-            expect(location).toBe(lab + base + "/fleet?sort=-name&show=mine&state=ready" + (suffix ? "#mac-lent-mac" : ""));
+            expect(location).toBe(lab + "/fleet?sort=-name&show=mine&state=ready" + (suffix ? "#mac-lent-mac" : ""));
             expect(page.headers.get("cache-control")).toBe("private, no-store");
           } else if (status === 307) {
             const signIn = new URL(location!, lab);
-            expect(signIn.pathname).toBe(base + "/sign-in");
+            expect(signIn.pathname).toBe("/sign-in");
             expect(signIn.searchParams.get("return")).toBe(path);
           } else if (notice) {
             expect(page.headers.get("cache-control")).toBe("private, no-store");
@@ -632,100 +627,6 @@ export function signingIn(
         }
       });
 
-      if (base) {
-        test("every built route checks the preview before pages, prefetches and actions", async () => {
-          const routes = Object.values(JSON.parse(readFileSync(join(repo, "web/.next/app-path-routes-manifest.json"), "utf8"))) as string[];
-          expect(routes).toEqual(expect.arrayContaining(["/", "/live", "/status", "/docs/search"]));
-          const url = await web.listening + base;
-          const address = addressOfBrowser();
-          const check = async (cookie = "") => {
-            for (const route of [...routes, "/relay/api/devices", "/docs", "/auth/viewer"]) {
-              const path = route.replace(/\[+[^/]+?\]+/g, "x");
-              const requests: Record<string, string>[] = [{}, { RSC: "1", "Next-Router-Prefetch": "1" }, { "Next-Action": "0123abcd", Origin: lab }];
-              for (const headers of requests) {
-                const action = "Next-Action" in headers;
-                const target = url + (path === "/" ? "" : path);
-                const ask = (at: string) => fetch(at, {
-                  method: action ? "POST" : "GET",
-                  headers: { ...address, cookie, ...headers },
-                  redirect: "manual",
-                });
-                let answer = await ask(target);
-                // A prefetch can be redirected to its cache key before the proxy.
-                const to = new URL(answer.headers.get("location") ?? "", target);
-                if (headers.RSC && answer.status === 307 && to.searchParams.has("_rsc")) {
-                  expect(to.origin + to.pathname).toBe(target);
-                  await answer.body?.cancel();
-                  answer = await ask(to.href);
-                }
-                if (path === "/" && !cookie && !action && answer.status === 200) {
-                  expect(await answer.text()).toContain(headers.RSC ? '"s":"sign-in"' : "Sign in with GitHub");
-                } else if (path === "/sign-in" && !action) {
-                  expect([200, 307]).toContain(answer.status);
-                } else if (answer.status === 307) {
-                  expect(new URL(answer.headers.get("location")!, lab).pathname, path).toBe("/next/sign-in");
-                } else {
-                  expect(answer.status, path).toBe(403);
-                }
-                if (!answer.bodyUsed) await answer.body?.cancel();
-              }
-            }
-          };
-          await check();
-          const cookie = await cookieFor(grace.handle);
-          await check(cookie);
-          const forged = Buffer.from(JSON.stringify({
-            preview: true, role: "Admin", handle: admin.handle, sections: [],
-          })).toString("base64url");
-          const signIn = await fetch(url + "/sign-in", { headers: { cookie, "X-Lab-Shell": forged }, redirect: "manual" });
-          expect(await signIn.text()).not.toContain("Account for @" + admin.handle);
-          const headers = { cookie, "X-Lab-Shell": forged };
-          for (const [method, path] of [
-            ["HEAD", "/status"], ["OPTIONS", "/status"], ["GET", "/status"],
-            ["GET", "//status"], ["GET", "/status/"], ["GET", "/STATUS"], ["GET", "/%73tatus"],
-          ]) {
-            let answer = await fetch(url + path, { method, headers, redirect: "manual" });
-            if (answer.status === 308) {
-              const to = new URL(answer.headers.get("location")!, url);
-              expect(to.pathname).toBe(base + "/status");
-              await answer.body?.cancel();
-              answer = await fetch(url + "/status", { method, headers, redirect: "manual" });
-            }
-            expect(answer.status, method + " " + path).toBe(403);
-            expect(answer.headers.get("cache-control")).toBe("private, no-store");
-            await answer.body?.cancel();
-          }
-          const role = await callLabd(adminViewer, "POST /api/people/{id}/m-team", { params: { id: String(grace.account) } });
-          expect(role.ok).toBe(true);
-          const asTeam = (path: string) => fetch(url + path, { headers, redirect: "manual" });
-          gate.disconnectMe(true);
-          try {
-            const down = await asTeam("/status");
-            expect(down.status).toBe(403);
-            expect(await down.text()).toBe("The lab could not confirm access.\n");
-          } finally {
-            gate.disconnectMe(false);
-          }
-          const before = gate.identities();
-          const status = await asTeam("/status");
-          expect(status.status).toBe(200);
-          const html = await status.text();
-          expect(html).toContain("M team member");
-          expect(html).not.toContain("Account for @" + admin.handle);
-          expect([...status.headers.keys()].some((key) => key.includes("x-lab-shell"))).toBe(false);
-          expect(gate.identities() - before).toBe(1);
-          expect((await asTeam("/people")).status).toBe(404);
-          expect((await asTeam("/relay/api/devices")).status).toBe(200);
-          expect((await asTeam("/relay/api/people")).status).toBe(404);
-          expect((await asTeam("/docs/%73earch")).status).toBe(404);
-          const removed = await callLabd(adminViewer, "POST /api/people/{id}/m-team/remove", {
-            params: { id: String(grace.account) }, body: { confirm: true },
-          });
-          expect(removed.ok).toBe(true);
-          expect((await asTeam("/status")).status).toBe(403);
-        });
-        return;
-      }
 
       test("the root sends a signed-out person back to the requested section after sign-in", async () => {
         const url = await web.listening;
@@ -910,7 +811,7 @@ export function signingIn(
       return;
     }
 
-    if (!base) test("Docs search and Results filters wait for submission", async t => {
+    test("Docs search and Results filters wait for submission", async t => {
       if (!browser) t.skip();
       const page = await newBrowser();
       await signIn(page, admin);
@@ -953,7 +854,7 @@ export function signingIn(
       page.on("request", req => {
         const headers = req.headers();
         if (headers["next-router-prefetch"] || headers["next-router-segment-prefetch"] || headers.purpose === "prefetch") preloads.push(req.url());
-        else if (headers.rsc && new URL(req.url()).pathname === base + "/fleet") refreshes++;
+        else if (headers.rsc && new URL(req.url()).pathname === "/fleet") refreshes++;
       });
       await page.setViewportSize({ width: 1440, height: 6000 });
       await page.goto(at("/fleet"));
@@ -963,7 +864,7 @@ export function signingIn(
       const note = fleet.getByRole("note", { name: "Macs waiting for a person" });
       await oneVisible(note);
       expect(await note.locator("a").evaluateAll(links => links.map(a => a.getAttribute("href"))))
-        .toEqual(needs_hands.map(mac => base + "/macs/" + mac.name));
+        .toEqual(needs_hands.map(mac => "/macs/" + mac.name));
       await page.evaluate(async () => {
         for (let i = 0; i < 20; i++) {
           window.dispatchEvent(new Event("change-mac"));
@@ -1074,7 +975,7 @@ export function signingIn(
       expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     });
 
-    if (!base) for (const person of [admin, maintainer, team, volunteer]) test("Fleet follows a Mac, reconnects and refreshes for " + person.handle, async t => {
+    for (const person of [admin, maintainer, team, volunteer]) test("Fleet follows a Mac, reconnects and refreshes for " + person.handle, async t => {
       if (!browser) t.skip();
       const page = await newBrowser();
       await signIn(page, person);
@@ -1109,7 +1010,7 @@ export function signingIn(
       expect(await page.evaluate(() => performance.timeOrigin)).toBe(start);
     });
 
-    if (!base) for (const person of [volunteer, team, maintainer]) test("Status follows a device and reconnects for " + person.handle, async (t) => {
+    for (const person of [volunteer, team, maintainer]) test("Status follows a device and reconnects for " + person.handle, async (t) => {
       if (!browser) t.skip();
       const page = await newBrowser();
       await records(labd)("vol-air still enrolled and resumed before Status", "SELECT json_extract(data,'$.site_pause') IS NULL FROM devices WHERE name='vol-air'");
@@ -1217,41 +1118,6 @@ export function signingIn(
       }
     });
 
-    if (base) {
-      test("a first sign-in returns to the refusal until the person joins the M team", async (t) => {
-        if (!browser) t.skip();
-        const page = await newBrowser();
-        await signIn(page, grace);
-        expect(new URL(page.url()).search).toBe("?from=header");
-        expect(await page.locator("body").innerText()).toContain("M team");
-        const [session] = sessionsOf(grace.account);
-        expect(await labdTakes(grace.account, session)).toBe(true);
-        expect((await page.context().cookies()).filter(c => c.name.includes("session_token"))).toMatchObject([
-          { name: "lab-next.session_token", domain: "lab.localhost", path: "/", httpOnly: true, sameSite: "Lax" },
-        ]);
-        const role = await callLabd(adminViewer, "POST /api/people/{id}/m-team", { params: { id: String(grace.account) } });
-        expect(role.ok).toBe(true);
-        await page.setViewportSize({ width: 1600, height: 900 });
-        await page.reload();
-        await oneVisible(accountButton(page));
-        expect(await accountButton(page, /^Account for @grace · M team member · /).count()).toBe(1);
-        expect(await header(page)).toContain("Fleet");
-        expect((await page.request.get(at("/people"))).status()).toBe(404);
-        expect((await page.request.get(at("/relay/api/devices"))).status()).toBe(200);
-        expect((await page.request.get(at("/relay/api/people"))).status()).toBe(404);
-        const docsMiss = await page.goto(at("/docs/%73earch"));
-        expect(docsMiss?.status()).toBe(404);
-        await readyMain(page);
-        expect(await page.locator("main a").first().getAttribute("href")).toBe("/next/docs");
-        await page.goto(at("/status"));
-        await click(accountButton(page));
-        await page.getByRole("button", { name: "Sign out" }).click();
-        await oneVisible(page.getByRole("button", { name: "Sign in with GitHub" }));
-        expect(sessionsOf(grace.account)).toEqual([]);
-        expect(await labdTakes(grace.account, session)).toBe(false);
-      });
-      return;
-    }
 
     test("a signed-out Status sees the lab go Dark within a minute without a stream", async (t) => {
       if (!browser) t.skip();
@@ -1283,13 +1149,13 @@ export function signingIn(
       // follows the page.
       await page.goto(at("/status?from=header"));
       const link = await hydrated(signInLink(page));
-      expect(await link.getAttribute("href")).toBe(`${base}/sign-in?return=${encodeURIComponent("/status?from=header")}`);
+      expect(await link.getAttribute("href")).toBe(`/sign-in?return=${encodeURIComponent("/status?from=header")}`);
       // Marked, so that a page loaded anew would show.
       await page.evaluate(() => Object.assign(window, { sameDocument: true }));
       const home = await hydrated(page.locator("header").getByRole("link", { name: "Omarchy Mac Lab" }));
       await home.click();
-      await page.waitForURL((url) => url.pathname === (base || "/"));
-      await expect.poll(() => link.getAttribute("href")).toBe(`${base}/sign-in?return=${encodeURIComponent("/")}`);
+      await page.waitForURL((url) => url.pathname === "/");
+      await expect.poll(() => link.getAttribute("href")).toBe(`/sign-in?return=${encodeURIComponent("/")}`);
       expect(await page.evaluate(() => (window as { sameDocument?: boolean }).sameDocument)).toBe(true);
 
       await page.clock.install();
@@ -1302,13 +1168,13 @@ export function signingIn(
       await page.clock.fastForward(60_000);
       await expect.poll(gate.statuses).toBe(before + 1);
       const back = new URL(page.url());
-      expect(`${back.pathname}${back.search}`).toBe(`${base}/status?from=header`);
+      expect(`${back.pathname}${back.search}`).toBe(`/status?from=header`);
       expect(await accountButton(page, /^Account for @grace · Signed in, no role · /).count()).toBe(1);
 
       await page.locator("main[data-live=refresh-only]").waitFor();
       expect(gate.attempts()).toBe(attempts);
       const cookies = await page.context().cookies();
-      const name = base === "/next" ? "lab-next.session_token" : "lab.session_token";
+      const name = "lab.session_token";
       const cookie = cookies.find((c) => c.name === name);
       // Host-only on the Lab address, kept from script, sent within the site.
       expect(cookie).toMatchObject({ domain: "lab.localhost", path: "/", httpOnly: true, sameSite: "Lax" });
@@ -1413,7 +1279,7 @@ export function signingIn(
       const had = sessionsOf(bob.account).map((s) => s.id);
       const again = await newBrowser();
       await signIn(again, bob);
-      expect(new URL(again.url()).pathname).toBe(`${base}/sign-in`);
+      expect(new URL(again.url()).pathname).toBe(`/sign-in`);
       // labd's sentence, word for word (internal/reports/signin.go).
       await expect
         .poll(() => again.getByRole("alert").filter({ hasText: "blocked" }).innerText())
@@ -1451,7 +1317,7 @@ export function signingIn(
       await two.evaluate(() => Object.assign(window, { sameDocument: true }));
       const home = await hydrated(two.locator("header").getByRole("link", { name: "Omarchy Mac Lab" }));
       await home.click();
-      await two.waitForURL((url) => url.pathname === (base || "/"));
+      await two.waitForURL((url) => url.pathname === "/");
       await expect.poll(() => header(two)).toMatch(/Sign in/);
       expect(await header(two)).not.toMatch(/@grace|Sign out/);
       expect(await accountButton(two).count()).toBe(0);

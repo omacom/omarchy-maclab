@@ -295,7 +295,7 @@ func TestACompareIsPrivateUntilPublished(t *testing.T) {
 	if r, _ := l.as(m.Token, "GET", "/api/jobs/"+j.ID, nil); r.StatusCode != 404 {
 		t.Errorf("an M team member reads an unpublished Compare: %s", r.Status)
 	}
-	if r, _ := l.as("", "GET", "/compares/"+j.ID, nil); r.StatusCode != 404 {
+	if r, _ := l.as("", "GET", "/api/compares/"+j.ID, nil); r.StatusCode != 404 {
 		t.Errorf("the public page of an unpublished Compare: %s", r.Status)
 	}
 	if r, body := l.as(m.Token, "POST", "/api/compares/"+j.ID+"/publish", nil); r.StatusCode != 403 {
@@ -312,7 +312,7 @@ func TestACompareIsPrivateUntilPublished(t *testing.T) {
 	if r, _ := l.as(m.Token, "GET", "/api/jobs/"+j.ID, nil); r.StatusCode != 200 {
 		t.Errorf("an M team member reads a published Compare: %s", r.Status)
 	}
-	r, page := l.as("", "GET", "/compares/"+j.ID, nil)
+	r, page := l.as("", "GET", "/api/compares/"+j.ID, nil)
 	if r.StatusCode != 200 || !strings.Contains(page, "speedometer") || !strings.Contains(page, "25.0%") || !strings.Contains(page, "better") {
 		t.Errorf("public page: %s\n%s", r.Status, page)
 	}

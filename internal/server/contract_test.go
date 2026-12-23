@@ -149,12 +149,112 @@ var tokenRoutes = []string{
 // them, and labd keeps them.
 var notPages = []string{"GET /healthz", "GET /install", "GET /install/lab", "GET /join"}
 
+type pageRoute struct {
+	pattern string
+	who     roles.Access
+}
+
 func saysOf(s *Server) labdSays {
-	// Two pages are registered by labd's own tests alone (pages_test.go): no
-	// labd that ships serves them, so the contract does not list them.
-	pages := slices.DeleteFunc(slices.Clone(pageRoutes), func(p pageRoute) bool {
-		return strings.Contains(p.pattern, " /test-only/")
-	})
+	// The pre-switch inventory pins the rights of the replacement JSON routes.
+	pages := []pageRoute{
+		{"GET /lend/confirm", roles.SignedIn},
+		{"POST /lend/confirm", roles.SignedIn},
+		{"POST /lend/confirm/approve", roles.SignedIn},
+		{"POST /lend/confirm/cancel", roles.SignedIn},
+		{"POST /my-macs/{name}/pause", roles.SignedIn},
+		{"POST /my-macs/{name}/resume", roles.SignedIn},
+		{"POST /my-macs/{name}/limit", roles.SignedIn},
+		{"POST /my-macs/{name}/remove-limit", roles.SignedIn},
+		{"POST /my-macs/{name}/leave", roles.SignedIn},
+		{"POST /my-macs/{name}/window", roles.SignedIn},
+		{"POST /people/{id}/enrollments/{mac}/end", roles.Maintainers},
+		{"POST /macs/{name}/handle", roles.Maintainers},
+		{"POST /me/macs/{signin}/sign-out", roles.SignedIn},
+		{"POST /people/{id}/macs/{signin}/sign-out", roles.Maintainers},
+		{"POST /macs/{name}/macos/at-mac", roles.SignedIn},
+		{"GET /boot", roles.MTeamUp},
+		{"POST /boot", roles.MTeamUp},
+		{"GET /builds", roles.Maintainers},
+		{"GET /builds/{id}", roles.Maintainers},
+		{"POST /builds/{id}/cancel", roles.Maintainers},
+		{"GET /candidates", roles.Anyone},
+		{"GET /candidates/{set}", roles.Anyone},
+		{"GET /compares", roles.Maintainers},
+		{"GET /compares/{id}", roles.Anyone},
+		{"POST /compares/{id}/publish", roles.Maintainers},
+		{"POST /compares/{id}/done", roles.SignedIn},
+		{"GET /data", roles.Anyone},
+		{"GET /features", roles.Anyone},
+		{"GET /features/{id}", roles.Anyone},
+		{"POST /me/forget", roles.SignedIn},
+		{"POST /people/{id}/forget", roles.Maintainers},
+		{"GET /gaps", roles.Anyone},
+		{"GET /aurora", roles.Anyone},
+		{"GET /{$}", roles.Anyone},
+		{"GET /matrix", roles.Anyone},
+		{"GET /jobs", roles.MTeamUp},
+		{"GET /jobs/{id}", roles.SignedIn},
+		{"POST /jobs/{id}/cancel", roles.MTeamUp},
+		{"POST /jobs/{id}/retry", roles.MTeamUp},
+		{"POST /jobs/{id}/publish", roles.MTeamUp},
+		{"GET /lend", roles.Anyone},
+		{"POST /lend/request", roles.SignedIn},
+		{"POST /lend/request/withdraw", roles.SignedIn},
+		{"POST /people/{id}/request/approve", roles.Maintainers},
+		{"POST /people/{id}/request/decline", roles.Maintainers},
+		{"POST /people/{id}/cap", roles.Maintainers},
+		{"GET /macs/{name}", roles.SignedIn},
+		{"POST /macs/{name}/hard-reset", roles.MTeamUp},
+		{"POST /macs/{name}/window", roles.Admins},
+		{"POST /my-macs/{name}/macos", roles.SignedIn},
+		{"GET /macs", roles.MTeamUp},
+		{"POST /macs/{name}/lease", roles.MTeamUp},
+		{"POST /macs/{name}/renew", roles.MTeamUp},
+		{"POST /macs/{name}/release", roles.MTeamUp},
+		{"GET /me", roles.SignedIn},
+		{"POST /me/tokens", roles.SignedIn},
+		{"POST /me/tokens/{token}/revoke", roles.SignedIn},
+		{"POST /me/tokens/{token}/renew", roles.SignedIn},
+		{"POST /me/sign-out-everywhere", roles.SignedIn},
+		{"POST /me/end-all-access", roles.SignedIn},
+		{"POST /people/{account}/tokens/{token}/revoke", roles.Maintainers},
+		{"POST /people/{account}/end-all-access", roles.Maintainers},
+		{"GET /models", roles.Anyone},
+		{"GET /models/{board}", roles.Anyone},
+		{"GET /my-macs", roles.SignedIn},
+		{"GET /my-macs/{name}", roles.SignedIn},
+		{"POST /my-macs/{name}/reports/{id}/delete", roles.SignedIn},
+		{"GET /people", roles.Maintainers},
+		{"POST /people/mark", roles.Maintainers},
+		{"POST /people/{id}/m-team", roles.Maintainers},
+		{"POST /people/{id}/m-team/remove", roles.Maintainers},
+		{"POST /people/{id}/maintainer", roles.Admins},
+		{"POST /people/{id}/maintainer/remove", roles.Admins},
+		{"POST /people/{id}/block", roles.Maintainers},
+		{"POST /people/{id}/unblock", roles.Maintainers},
+		{"POST /people/{id}/leases/{mac}/end", roles.Maintainers},
+		{"GET /performance", roles.Anyone},
+		{"GET /performance/{board}/{cores}", roles.Anyone},
+		{"GET /benchmarks", roles.Anyone},
+		{"GET /releases", roles.MTeamUp},
+		{"POST /releases/{release}/verdict", roles.MTeamUp},
+		{"POST /releases/{release}/macs/{mac}/promote", roles.Maintainers},
+		{"GET /reports", roles.Anyone},
+		{"POST /reports/{id}/hide", roles.Maintainers},
+		{"POST /reports/{id}/show", roles.Maintainers},
+		{"POST /reports/{id}/delete", roles.Maintainers},
+		{"GET /builds/sets", roles.Maintainers},
+		{"GET /builds/sets/{name}", roles.Maintainers},
+		{"GET /status", roles.Anyone},
+		{"POST /my-macs/accept-terms", roles.SignedIn},
+		{"GET /terms", roles.Anyone},
+		{"POST /macs/{name}/counted", roles.Maintainers},
+		{"GET /reports/{id}", roles.Anyone},
+		{"GET /sign-in", roles.Anyone},
+		{"GET /auth/github/callback", roles.Anyone},
+		{"GET /sign-in/mac/{id}", roles.Anyone},
+		{"POST /sign-out", roles.Anyone},
+	}
 	return labdSays{routes: s.apiRoutes(), web: slices.Clone(webRoutes), pages: pages, today: slices.Clone(pagesToday), tokens: slices.Clone(tokenRoutes)}
 }
 
@@ -1257,7 +1357,9 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	p.mustMacSignIn("graces-mac", graceID)
 	twice(ravi, fmt.Sprintf("/api/people/%d/macs/%d/sign-out", grace, p.macSignIns(graceID)[0].ID), "{}")
 	p.lrMac("lab-air", "j314s", nil)
-	p.signedIn(graceID).did("/macs/lab-air/lease", "hours", "1")
+	if w := p.signedIn(graceID).write("POST", "/api/devices/lab-air/lease", `{"holder":"grace","ttl_sec":3600}`); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
 	twice(ravi, fmt.Sprintf("/api/people/%d/leases/lab-air/end", grace), `{"why":"the Mac is needed"}`)
 
 	p.lrMac("linus-mac", "j314s", func(d *api.Device) {

@@ -19,12 +19,7 @@ import (
 
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/reports"
-	"github.com/omacom/omarchy-maclab/internal/roles"
 )
-
-func init() {
-	addPage("POST /macs/{name}/handle", roles.Maintainers, (*Server).pMacHandle)
-}
 
 // defaultHandle is the handle a Mac starts with: its Volunteer's, or for a
 // Lab-owned Mac the lab's first Admin's; none when the lab does not know
@@ -363,21 +358,4 @@ func (st *store) renamed(accountID int64, handle string) error {
 		return nil
 	}
 	return err
-}
-
-// pMacHandle is the Mac page's handle field, for Maintainers: assign,
-// replace or refresh.
-func (s *Server) pMacHandle(w http.ResponseWriter, r *http.Request) {
-	v := s.macOr404(w, r)
-	if v == nil {
-		return
-	}
-	var err error
-	switch r.PostFormValue("do") {
-	case "refresh":
-		err = s.refreshHandle(r.Context(), v)
-	default:
-		err = s.assignHandle(r, v, r.PostFormValue("handle"), r.PostFormValue("replace") == "on")
-	}
-	s.backToMacs(w, r, err)
 }

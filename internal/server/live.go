@@ -73,16 +73,6 @@ func (h *hub) unsubscribe(s *sub) {
 	h.mu.Unlock()
 }
 
-// streamsTo is whether an event of this kind about the Mac called device
-// goes to who. A caller gets only the events of the Macs they see (see
-// sees), and the fleet's own (builds) only as a Maintainer. Serial lines
-// carry the console, so only Maintainers get them, as with the stored
-// serial log. A Mac's kernel events and new screens are its live views: a
-// person of the M team gets them only where they may watch, under their own
-// Lease, and Admin also on a free Mac, which the Lab group is told of.
-func (s *Server) streamsTo(who actor, kind, device string) bool {
-	return s.streamsToViewer(who, kind, device, false)
-}
 func (s *Server) streamsToViewer(who actor, kind, device string, web bool) bool {
 	c := who.as
 	switch {

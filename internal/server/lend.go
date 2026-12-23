@@ -324,16 +324,15 @@ func scanJoinCommand(scan func(...any) error) (*joinCommand, error) {
 // stored; tests cut its asker there.
 var beforeJoinCommandStored func()
 
-// asker is the credential a request came with: a browser session's hash,
+// asker is the credential a request came with:
 // a Lab token's id or the web's session a Web pass named, all zero for
 // none. ending is whether that session's end is under way (webPasses);
 // admin whether its person is an Admin, which labd's configuration says.
 type asker struct {
-	session string
-	token   int64
-	web     *webSession
-	ending  func() bool
-	admin   bool
+	token  int64
+	web    *webSession
+	ending func() bool
+	admin  bool
 }
 
 func (s *Server) askerOf(r *http.Request) (by asker) {
@@ -345,13 +344,11 @@ func (s *Server) askerOf(r *http.Request) (by asker) {
 	} else if si := signedInOf(r); si != nil && si.web != nil {
 		ws := *si.web
 		by.web, by.ending = &ws, func() bool { return s.passes.isEnding(ws.id) }
-	} else if si != nil {
-		by.session = si.hash
 	}
 	return by
 }
 
-func (by asker) asks() bool { return by.session != "" || by.token != 0 || by.web != nil }
+func (by asker) asks() bool { return by.token != 0 || by.web != nil }
 
 // standsIn reports, in tx, whether by still stands for the account, so
 // that the write tx guards is done only while it does: its person not
@@ -370,15 +367,12 @@ func (by asker) standsIn(tx *sql.Tx, accountID int64) (bool, error) {
 		}
 		counts, blocked, err := webSessionCountsIn(tx, accountID, by.web.id, by.web.began)
 		return counts && !blocked, err
-	case by.session == "" && by.token == 0:
+	case by.token == 0:
 		return true, nil
 	}
 	var blocked bool
 	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM people WHERE account_id = ? AND blocked_at IS NOT NULL)`, accountID).Scan(&blocked); err != nil || blocked {
 		return false, err
-	}
-	if by.session != "" {
-		return browserSessionIs(tx, by.session, accountID)
 	}
 	var is bool
 	err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM lab_tokens WHERE id = ? AND account_id = ?)`, by.token, accountID).Scan(&is)

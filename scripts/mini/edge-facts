@@ -10,9 +10,8 @@
 # told apart by name.
 #
 #   tunnel_origin=socket|other  routes to labd's tunnel socket and optionally
-#                               the root web build or both builds, then 404
+#                               the web, then 404
 #   labd_routes=N               routes to labd's tunnel socket
-#   web_next_routes=N           routes to the preview
 #   web_routes=N                routes to the root build
 #   tunnel_socket=ok|missing|open
 #                               labd's socket for the tunnel is there, the
@@ -53,7 +52,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/mini/lib.sh
 . "$here/lib.sh"
 
-usage() { sed -n '2,49p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,48p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 # The lab's daemons as lsof names them: what the lab and web accounts run,
 # and the two that run as root and listen.
@@ -104,19 +103,18 @@ origin() {
   local routes="$LAB_CURRENT/deploy/cloudflared.yml" socket="${LABD_SOCKET#"$SYSROOT"}" others listening total=0 beyond=0 names="" command user name port
   need_root
   [[ -f $routes ]] || fail "no route file at $routes: the first Deploy brings it"
-  local preview root alias_host="" labd next web verdict
+  local root alias_host="" labd web verdict
   local plist="$here/../../deploy/$LABD_LABEL.plist"
   if [[ -f $plist ]]; then
     alias_host="$(awk -F'[<>]' '/<string>--alias<\/string>/ { print $7; exit }' "$plist")"
   fi
-  preview="$(web_socket "$WEB_NEXT_LABEL")"
   root="$(web_socket "$WEB_LABEL")"
 
   # First match wins. Read the release files' short form of ingress and
   # count the sockets even when a rule is out of place.
-  read -r verdict labd next web < <(awk \
+  read -r verdict labd web < <(awk \
     -v lab="$LAB_HOST" -v docs="docs.${LAB_HOST#*.}" -v alias="$alias_host" \
-    -v tunnel="unix:$socket" -v preview="unix:${preview#"$SYSROOT"}" -v root="unix:${root#"$SYSROOT"}" '
+    -v tunnel="unix:$socket" -v root="unix:${root#"$SYSROOT"}" '
     function rule(i, h, p, s) {
       return host[i] == h && path[i] == p && service[i] == s
     }
@@ -137,13 +135,12 @@ origin() {
     }
     END {
       before = n == 3 && rule(1, lab, "", tunnel)
-      beside = rule(1, lab, "^/next(/.*)?$", preview) && rule(3, lab, "", tunnel)
       switched = rule(1, lab, "^/(api/.*|join|install(/.*)?|healthz|reports/[^/]+/deletion)$", tunnel) && rule(3, lab, "", root)
-      web = n == 5 && rule(2, docs, "", root) && (beside || switched)
+      web = n == 5 && rule(2, docs, "", root) && switched
       ok = ingress == 1 && !bad && alias != "" && (before || web) &&
            rule(n-1, alias, "", tunnel) &&
            rule(n, "", "", "http_status:404")
-      print (ok ? "socket" : "other"), count[tunnel]+0, count[preview]+0, count[root]+0
+      print (ok ? "socket" : "other"), count[tunnel]+0, count[root]+0
     }' "$routes")
   echo "tunnel_origin=$verdict"
 
@@ -160,7 +157,6 @@ origin() {
   echo "web_socket=$(labd_web_socket)"
 
   echo "labd_routes=$labd"
-  echo "web_next_routes=$next"
   echo "web_routes=$web"
 
   listening="$(sys lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null | awk 'NR > 1 { print $1, $3, $9 }' | sort -u || true)"

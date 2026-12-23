@@ -145,7 +145,7 @@ func (l *stoppedLabd) own(method, target, body string) (int, string) {
 // It is the connection, to close.
 func (l *stoppedLabd) slowWrite(account int64, session string, began time.Time) *slowConn {
 	l.t.Helper()
-	target := "/lend/confirm"
+	target := "/api/lend/confirm"
 	now := time.Now()
 	pass := webpass.Mint(l.key, webpass.Pass{ID: passID(), Account: account, Session: session, SessionBegan: began,
 		Method: "POST", Path: target, Made: now, Expires: now.Add(30 * time.Second)})
@@ -155,7 +155,7 @@ func (l *stoppedLabd) slowWrite(account int64, session string, began time.Time) 
 	}
 	// With Expect: 100-continue labd says Continue only once the handler
 	// reads the body, which is after the write took its session's lock.
-	fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: labd\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 1000\r\nExpect: 100-continue\r\n%s: %s\r\n\r\n", target, webpass.Header, pass)
+	fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: labd\r\nContent-Type: application/json\r\nContent-Length: 1000\r\nExpect: 100-continue\r\n%s: %s\r\n\r\n", target, webpass.Header, pass)
 	w := &slowConn{Conn: c, r: bufio.NewReader(c)}
 	c.SetReadDeadline(time.Now().Add(10 * time.Second))
 	line, err := w.r.ReadString('\n')

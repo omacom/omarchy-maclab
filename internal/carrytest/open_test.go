@@ -41,8 +41,8 @@ func openingOn(t *testing.T, m *mini, marked int) *server.Server {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	s, err := server.New(ctx, server.Config{DataDir: m.path("var/lab/data"), Preview: true, MachineIDKey: machineIDKey(), Release: "v0.2.0-rc.9", PagesOff: true,
-		GitHub: &server.GitHubApp{ClientID: "id", ClientSecret: "secret", WebURL: "http://127.0.0.1:1", APIURL: "http://127.0.0.1:1"}}, log.New(io.Discard, "", 0))
+	s, err := server.New(ctx, server.Config{DataDir: m.path("var/lab/data"), Preview: true, MachineIDKey: machineIDKey(), Release: "v0.2.0-rc.9",
+		GitHub: &server.GitHubApp{ClientID: "id", ClientSecret: "secret", APIURL: "http://127.0.0.1:1"}}, log.New(io.Discard, "", 0))
 	if err != nil {
 		t.Fatal(err)
 	}

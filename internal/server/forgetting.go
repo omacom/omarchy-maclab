@@ -575,7 +575,7 @@ func (f forgetting) job(j *api.Job) {
 // sessions of the person are ended, and the rest are others'. Fleet intervals
 // hold only enrollment ids, times and fixed states such as busy, which can
 // also be a handle.
-var unscrubbed = map[string]bool{"exec_record": true, "web_cuts": true, "web_sessions_ended": true, browserSessionsTable: true, "fleet_intervals": true}
+var unscrubbed = map[string]bool{"exec_record": true, "web_cuts": true, "web_sessions_ended": true, "browser_sessions": true, "fleet_intervals": true}
 
 // forget erases the person's record, or for a Blocked person keeps only the
 // Blocked state, and takes their handle and account id off every other
@@ -612,12 +612,7 @@ func (st *store) forget(f forgetting) error {
 			_, err = tx.Exec(q, args...)
 		}
 	}
-	err = endBrowserSessionsOf(tx, f.id)
-	if err == nil {
-		// The web erases the account, made before now, with its sessions,
-		// if it has it.
-		err = st.cutWebSessions(tx, f.id, true)
-	}
+	err = st.cutWebSessions(tx, f.id, true)
 	var blocked bool
 	if err == nil {
 		// After a write: no Block commits between this read and the rest.

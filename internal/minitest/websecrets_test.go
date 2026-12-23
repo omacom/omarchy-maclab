@@ -374,7 +374,7 @@ func TestTheWebFactsSayWhatTheSetUpForTheWebLeftAndNoSecret(t *testing.T) {
 	m.web()
 
 	out := m.ok("web-facts")
-	want := "set_up=yes\nlab_listed_by_web=no\nweb_secrets=ok\nlabd_key=web\nlabd_keys_read=1\ngithub_copy=same\njob_web=runs\nanswers_web=yes\njob_web_next=not_carried\n"
+	want := "set_up=yes\nlab_listed_by_web=no\nweb_secrets=ok\nlabd_key=web\nlabd_keys_read=1\ngithub_copy=same\njob_web=runs\nanswers_web=yes\n"
 	if out != want {
 		t.Errorf("web-facts says:\n%s\nwant:\n%s", out, want)
 	}

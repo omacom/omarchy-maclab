@@ -11,7 +11,6 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -127,34 +126,13 @@ type (
 	}
 )
 
-type formJSONKey struct{}
-
-// asJSONForm is whether r is a form asked as JSON.
-func asJSONForm(r *http.Request) bool {
-	on, _ := r.Context().Value(formJSONKey{}).(bool)
-	return on
-}
-
-// pageOf is the page route registered as pattern.
-func pageOf(pattern string) pageRoute {
-	for _, p := range pageRoutes {
-		if p.pattern == pattern {
-			return p
-		}
-	}
-	panic("no page route " + pattern)
-}
-
-// formAsJSON answers the page form page as JSON. body is the type of what
-// it takes, nil for a form with no field.
-func (s *Server) formAsJSON(page string, body any) http.HandlerFunc {
-	p := pageOf(page)
+func (s *Server) formAsJSON(who roles.Access, body any, handle func(*Server, http.ResponseWriter, *http.Request)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.personAsks(w, r) {
 			return
 		}
-		if !p.who.Allows(s.viewerOf(r).Kind) {
-			httpErr(w, http.StatusForbidden, "%s", formRefusal(p.who))
+		if !who.Allows(viewerKind(r)) {
+			httpErr(w, http.StatusForbidden, "%s", formRefusal(who))
 			return
 		}
 		fields, err := jsonFormFields(http.MaxBytesReader(w, r.Body, formMax), body)
@@ -163,8 +141,7 @@ func (s *Server) formAsJSON(page string, body any) http.HandlerFunc {
 			return
 		}
 		r.PostForm, r.Form = fields, fields
-		a := &formAnswer{ResponseWriter: w}
-		p.h(s, a, r.WithContext(context.WithValue(r.Context(), formJSONKey{}, true)))
+		handle(s, w, r)
 	}
 }
 
@@ -226,105 +203,81 @@ func jsonFormFields(body io.Reader, of any) (map[string][]string, error) {
 	return fields, nil
 }
 
-// formAnswer is the writer of a form asked as JSON: the form's way back to
-// its page is the answer that it is done.
-type formAnswer struct {
-	http.ResponseWriter
-	moved bool
-}
-
-func (a *formAnswer) WriteHeader(code int) {
-	if code != http.StatusSeeOther && code != http.StatusFound {
-		a.ResponseWriter.WriteHeader(code)
-		return
-	}
-	a.moved = true
-	a.Header().Del("Location")
-	writeJSON(a.ResponseWriter, formDone{Done: true})
-}
-
-func (a *formAnswer) Write(b []byte) (int, error) {
-	if a.moved {
-		return len(b), nil
-	}
-	return a.ResponseWriter.Write(b)
-}
-
-// formRefused answers a form asked as JSON with err, its refusal, and
-// reports whether it did.
-func formRefused(w http.ResponseWriter, r *http.Request, status int, refused string) bool {
-	if !asJSONForm(r) {
-		return false
-	}
-	httpErr(w, status, "%s", refused)
-	return true
-}
-
 // jsonRoutes are the JSON routes of what only a page gives today: People,
 // a Volunteer's own Macs, the Maintainers' actions on reports, Macs by Chip,
 // Status, a person's own account, lending a Mac and changed terms. A form's
 // route is its page's address under /api.
 func (s *Server) jsonRoutes() []route {
-	form := func(page string, reach reach, body any) route {
-		method, path, _ := strings.Cut(page, " ")
-		return route{method + " /api" + path, reach, s.formAsJSON(page, body)}
+	form := func(path string, reach reach, body any, who roles.Access, handle func(*Server, http.ResponseWriter, *http.Request)) route {
+		return route{"POST /api" + path, reach, s.formAsJSON(who, body, handle)}
 	}
 	return []route{
+		form("/macs/{name}/window", maintainers, macWindowBody{}, roles.Admins, (*Server).pMacWindow),
 		{"GET /api/people", maintainers, s.hPeople},
 		{"GET /api/people/{id}", maintainers, s.hPerson},
-		form("POST /people/mark", maintainers, markBody{}),
-		form("POST /people/{id}/m-team", maintainers, nil),
-		form("POST /people/{id}/m-team/remove", maintainers, nil),
-		form("POST /people/{id}/maintainer", maintainers, nil),
-		form("POST /people/{id}/maintainer/remove", maintainers, nil),
-		form("POST /people/{id}/request/approve", maintainers, nil),
-		form("POST /people/{id}/request/decline", maintainers, reasonBody{}),
-		form("POST /people/{id}/cap", maintainers, capBody{}),
-		form("POST /people/{id}/block", maintainers, reasonBody{}),
-		form("POST /people/{id}/unblock", maintainers, nil),
-		form("POST /people/{id}/forget", maintainers, nil),
-		form("POST /people/{account}/end-all-access", maintainers, nil),
-		form("POST /people/{account}/tokens/{token}/revoke", maintainers, nil),
-		form("POST /people/{id}/macs/{signin}/sign-out", maintainers, nil),
-		form("POST /people/{id}/leases/{mac}/end", maintainers, whyBody{}),
-		form("POST /people/{id}/enrollments/{mac}/end", maintainers, enrollmentBody{}),
+		form("/people/mark", maintainers, markBody{}, roles.Maintainers, (*Server).pMarkHandle),
+		form("/people/{id}/m-team", maintainers, nil, roles.Maintainers, onPerson((*Server).markMTeam)),
+		form("/people/{id}/m-team/remove", maintainers, nil, roles.Maintainers, (*Server).pUnmarkMTeam),
+		form("/people/{id}/maintainer", maintainers, nil, roles.Admins, onPerson((*Server).makeMaintainer)),
+		form("/people/{id}/maintainer/remove", maintainers, nil, roles.Admins, (*Server).pRemoveMaintainer),
+		form("/people/{id}/request/approve", maintainers, nil, roles.Maintainers, onPerson(func(s *Server, r *http.Request, k knownPerson) error {
+			return s.answerRequest(r, k, true, "")
+		})),
+		form("/people/{id}/request/decline", maintainers, reasonBody{}, roles.Maintainers, onPerson(func(s *Server, r *http.Request, k knownPerson) error {
+			return s.answerRequest(r, k, false, r.PostFormValue("reason"))
+		})),
+		form("/people/{id}/cap", maintainers, capBody{}, roles.Maintainers, onPerson(func(s *Server, r *http.Request, k knownPerson) error {
+			macs, err := strconv.Atoi(r.PostFormValue("macs"))
+			if err != nil {
+				return refuse(http.StatusUnprocessableEntity, "A cap is a number of Macs.")
+			}
+			return s.raiseCap(r, k, macs)
+		})),
+		form("/people/{id}/block", maintainers, reasonBody{}, roles.Maintainers, (*Server).pBlock),
+		form("/people/{id}/unblock", maintainers, nil, roles.Maintainers, onPerson((*Server).unblock)),
+		form("/people/{id}/forget", maintainers, nil, roles.Maintainers, (*Server).pForget),
+		form("/people/{account}/end-all-access", maintainers, nil, roles.Maintainers, (*Server).pEndAccess),
+		form("/people/{account}/tokens/{token}/revoke", maintainers, nil, roles.Maintainers, (*Server).pRevokeToken),
+		form("/people/{id}/macs/{signin}/sign-out", maintainers, nil, roles.Maintainers, (*Server).pSignMacOut),
+		form("/people/{id}/leases/{mac}/end", maintainers, whyBody{}, roles.Maintainers, (*Server).pEndLease),
+		form("/people/{id}/enrollments/{mac}/end", maintainers, enrollmentBody{}, roles.Maintainers, (*Server).pEndEnrollment),
 
 		{"GET /api/my-macs", personal, s.hMyMacs},
-		form("POST /my-macs/{name}/pause", macNamed, pauseBody{}),
-		form("POST /my-macs/{name}/resume", macNamed, nil),
-		form("POST /my-macs/{name}/limit", macNamed, nil),
-		form("POST /my-macs/{name}/remove-limit", macNamed, nil),
-		form("POST /my-macs/{name}/window", macNamed, availabilityBody{}),
-		form("POST /my-macs/{name}/leave", macNamed, enrollmentBody{}),
-		form("POST /my-macs/{name}/macos", macNamed, nil),
-		form("POST /my-macs/{name}/reports/{id}/delete", macNamed, nil),
+		form("/my-macs/{name}/pause", macNamed, pauseBody{}, roles.SignedIn, (*Server).pPauseMac),
+		form("/my-macs/{name}/resume", macNamed, nil, roles.SignedIn, controlOf((*Server).resumeMac)),
+		form("/my-macs/{name}/limit", macNamed, nil, roles.SignedIn, (*Server).pLimitMac),
+		form("/my-macs/{name}/remove-limit", macNamed, nil, roles.SignedIn, controlOf((*Server).unlimitMac)),
+		form("/my-macs/{name}/window", macNamed, availabilityBody{}, roles.SignedIn, (*Server).pWindowMac),
+		form("/my-macs/{name}/leave", macNamed, enrollmentBody{}, roles.SignedIn, (*Server).pLeaveMac),
+		form("/my-macs/{name}/macos", macNamed, nil, roles.SignedIn, (*Server).pSetUpMacOS),
+		form("/my-macs/{name}/reports/{id}/delete", macNamed, nil, roles.SignedIn, (*Server).pDeleteMyReport),
 
 		{"GET /api/macs", team, s.hMacs},
 		{"GET /api/fleet-own", scoped, s.hMyMacs},
-		form("POST /macs/{name}/hard-reset", team, formAsked{}),
+		form("/macs/{name}/hard-reset", team, formAsked{}, roles.MTeamUp, (*Server).pMacHardReset),
 		{"GET /api/jobs/{id}/log", jobNamed, s.hJobLog},
 		{"GET /api/job-list", team, s.hJobList},
 		{"GET /api/jobs/{id}/view", jobNamed, s.hJobView},
 		{"GET /api/status", anyone, s.hStatus},
 		{"GET /api/reports", maintainers, s.hEveryReport},
 		{"GET /api/reports/{id}", anyone, s.hReportJSON},
-		form("POST /reports/{id}/hide", maintainers, nil),
-		form("POST /reports/{id}/show", maintainers, nil),
-		form("POST /reports/{id}/delete", maintainers, nil),
+		form("/reports/{id}/hide", maintainers, nil, roles.Maintainers, (*Server).pHideReport),
+		form("/reports/{id}/show", maintainers, nil, roles.Maintainers, (*Server).pShowReport),
+		form("/reports/{id}/delete", maintainers, nil, roles.Maintainers, (*Server).pDeleteReport),
 
-		form("POST /me/tokens", personal, tokenBody{}),
-		form("POST /me/tokens/{token}/renew", personal, nil),
-		form("POST /me/tokens/{token}/revoke", personal, nil),
-		form("POST /me/macs/{signin}/sign-out", personal, nil),
-		form("POST /me/sign-out-everywhere", personal, nil),
-		form("POST /me/end-all-access", personal, nil),
-		form("POST /me/forget", personal, nil),
+		form("/me/tokens", personal, tokenBody{}, roles.SignedIn, (*Server).pMakeToken),
+		form("/me/tokens/{token}/renew", personal, nil, roles.SignedIn, (*Server).pRenewToken),
+		form("/me/tokens/{token}/revoke", personal, nil, roles.SignedIn, (*Server).pRevokeOwnToken),
+		form("/me/macs/{signin}/sign-out", personal, nil, roles.SignedIn, (*Server).pSignOwnMacOut),
+		form("/me/sign-out-everywhere", personal, nil, roles.SignedIn, (*Server).pSignOutEverywhere),
+		form("/me/end-all-access", personal, nil, roles.SignedIn, (*Server).pEndOwnAccess),
+		form("/me/forget", personal, nil, roles.SignedIn, (*Server).pAskToBeForgotten),
 
-		form("POST /lend/request", personal, lendRequestBody{}),
-		form("POST /lend/request/withdraw", personal, nil),
-		form("POST /lend/confirm", personal, lendCodeBody{}),
-		form("POST /lend/confirm/approve", personal, lendApproveBody{}),
-		form("POST /lend/confirm/cancel", personal, lendCodeBody{}),
-		form("POST /my-macs/accept-terms", personal, acceptTermsBody{}),
+		form("/lend/request", personal, lendRequestBody{}, roles.SignedIn, (*Server).pRequestToLend),
+		form("/lend/request/withdraw", personal, nil, roles.SignedIn, (*Server).pWithdrawRequest),
+		form("/lend/confirm", personal, lendCodeBody{}, roles.SignedIn, (*Server).pLendConfirmLookup),
+		form("/lend/confirm/approve", personal, lendApproveBody{}, roles.SignedIn, (*Server).pLendConfirmApprove),
+		form("/lend/confirm/cancel", personal, lendCodeBody{}, roles.SignedIn, (*Server).pLendConfirmCancel),
+		form("/my-macs/accept-terms", personal, acceptTermsBody{}, roles.SignedIn, (*Server).pAcceptTerms),
 	}
 }

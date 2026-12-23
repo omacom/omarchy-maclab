@@ -40,13 +40,13 @@ func TestLabLendAtomicEnrollmentAndMacSignIn(t *testing.T) {
 	}
 	lookupW := edith.post("/lend/confirm", "code", strings.ToLower(strings.ReplaceAll(start.Code, "-", "")))
 	lookupBody := lookupW.Body.String()
-	if lookupW.Code != http.StatusOK || !strings.Contains(lookupBody, lendModelName) || !strings.Contains(lookupBody, "Qualification") || !strings.Contains(lookupBody, "restarts the Mac twice") {
+	if lookupW.Code != http.StatusOK || !strings.Contains(lookupBody, lendModelName) || !strings.Contains(lookupBody, `"code":"`+start.Code+`"`) {
 		t.Fatalf("code lookup missing model/permissions/baseline note: %d %s", lookupW.Code, refusalIn(lookupBody))
 	}
 	// Missing terms checkbox is refused without ending the session.
 	edith.refused("accept the terms", "/lend/confirm/approve", "code", start.Code, "name", "edith-m1")
 	w := edith.post("/lend/confirm/approve", "code", start.Code, "name", "edith-m1", "accept_terms", termsSum())
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `id="lend-done"`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"done":"Confirmed`) {
 		t.Fatalf("approve failed: %d %s", w.Code, refusalIn(w.Body.String()))
 	}
 	st := l.pollLend(start.ID)
@@ -123,7 +123,7 @@ func TestLabLendAtomicEnrollmentAndMacSignIn(t *testing.T) {
 	// 2. External volunteer lends a brand-new uncatalogued board: falls back to raw board id, arrives not_on_team.
 	start2, proof2 := l.startLend([]string{"apple,j999s", "apple,arm-platform"}, false)
 	lookup2 := grace.post("/lend/confirm", "code", start2.Code).Body.String()
-	if !strings.Contains(lookup2, "apple,j999s") || !strings.Contains(lookup2, `value="apple-j999s"`) {
+	if !strings.Contains(lookup2, "apple,j999s") || !strings.Contains(lookup2, `"model_id":"apple-j999s"`) {
 		t.Fatalf("uncatalogued board fallback missing:\n%s", lookup2)
 	}
 	if w := grace.post("/lend/confirm/approve", "code", start2.Code, "name", "", "accept_terms", termsSum()); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Confirmed for apple-j999s.") {
@@ -165,7 +165,7 @@ func TestLabLendRequestToLendInlineAndUncataloguedBoard(t *testing.T) {
 
 	start, _ := l.startLend([]string{"apple,j888c", "apple,arm-platform"}, true)
 	w := linus.post("/lend/confirm", "code", start.Code)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `action="/lend/request"`) || !strings.Contains(w.Body.String(), `value="apple-j888c"`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"request":`) || !strings.Contains(w.Body.String(), `"model_id":"apple-j888c"`) {
 		t.Fatalf("inline request form missing: %d %s", w.Code, w.Body.String())
 	}
 	// Terminal immediately learns RequestNeeded and exits cleanly.
@@ -175,8 +175,8 @@ func TestLabLendRequestToLendInlineAndUncataloguedBoard(t *testing.T) {
 	}
 	// Submitting the pre-filled uncatalogued board model succeeds.
 	linus.did("/lend/request", "model", "apple-j888c", "note", "brand new M6 test box")
-	page := linus.do("GET", "/lend", "").Body.String()
-	if !strings.Contains(page, "apple,j888c") || !strings.Contains(page, "Waiting since") {
+	page := linus.do("GET", "/api/lend", "").Body.String()
+	if !strings.Contains(page, "apple,j888c") || !strings.Contains(page, `"waiting":{`) {
 		t.Fatalf("waiting request page missing model:\n%s", page)
 	}
 }
@@ -204,11 +204,11 @@ func TestLabLendReplacesExistingMacSignInWithBoundConsentAndRollback(t *testing.
 
 	start, proof := l.startLendWithKey([]string{"apple," + lendModelID}, true, priv, pubStr)
 	lookup := edith.post("/lend/confirm", "code", start.Code).Body.String()
-	if !strings.Contains(lookup, "replace_signin") || !strings.Contains(lookup, "@grace") {
+	if !strings.Contains(lookup, "replacing_handle") || !strings.Contains(lookup, "grace") {
 		t.Fatalf("expected replacement warning/checkbox for @grace:\n%s", lookup)
 	}
-	acctMatch := regexp.MustCompile(`name="replace_account_id" value="([0-9]+)"`).FindStringSubmatch(lookup)
-	atMatch := regexp.MustCompile(`name="replace_signed_at" value="([0-9]+)"`).FindStringSubmatch(lookup)
+	acctMatch := regexp.MustCompile(`"replacing_account_id":([0-9]+)`).FindStringSubmatch(lookup)
+	atMatch := regexp.MustCompile(`"replacing_signed_at":([0-9]+)`).FindStringSubmatch(lookup)
 	if acctMatch == nil || atMatch == nil || acctMatch[1] != strconv.Itoa(graceID) {
 		t.Fatalf("missing bound replacement fields in confirm page:\n%s", lookup)
 	}
@@ -220,7 +220,7 @@ func TestLabLendReplacesExistingMacSignInWithBoundConsentAndRollback(t *testing.
 
 	// With exact bound consent, approval succeeds.
 	if w := edith.post("/lend/confirm/approve", "code", start.Code, "name", "reassigned-mac", "accept_terms", termsSum(),
-		"replace_signin", "yes", "replace_account_id", acctMatch[1], "replace_signed_at", atMatch[1]); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `id="lend-done"`) {
+		"replace_signin", "yes", "replace_account_id", acctMatch[1], "replace_signed_at", atMatch[1]); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"done":"Confirmed`) {
 		t.Fatalf("approve replacement: %d %s", w.Code, refusalIn(w.Body.String()))
 	}
 	st := l.pollLend(start.ID)
@@ -242,13 +242,13 @@ func TestLabLendReplacesExistingMacSignInWithBoundConsentAndRollback(t *testing.
 	// Fresh session replacing @linus succeeds and audits the actual replacement.
 	start2, proof2 := l.startLendWithKey([]string{"apple," + lendModelID}, true, priv, pubStr)
 	lookup2 := edith.post("/lend/confirm", "code", start2.Code).Body.String()
-	acct2 := regexp.MustCompile(`name="replace_account_id" value="([0-9]+)"`).FindStringSubmatch(lookup2)
-	at2 := regexp.MustCompile(`name="replace_signed_at" value="([0-9]+)"`).FindStringSubmatch(lookup2)
+	acct2 := regexp.MustCompile(`"replacing_account_id":([0-9]+)`).FindStringSubmatch(lookup2)
+	at2 := regexp.MustCompile(`"replacing_signed_at":([0-9]+)`).FindStringSubmatch(lookup2)
 	if acct2 == nil || at2 == nil || acct2[1] != strconv.Itoa(linusID) {
 		t.Fatalf("expected bound @linus replacement fields:\n%s", lookup2)
 	}
 	if w := edith.post("/lend/confirm/approve", "code", start2.Code, "name", "reassigned-mac", "accept_terms", termsSum(),
-		"replace_signin", "yes", "replace_account_id", acct2[1], "replace_signed_at", at2[1]); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `id="lend-done"`) {
+		"replace_signin", "yes", "replace_account_id", acct2[1], "replace_signed_at", at2[1]); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"done":"Confirmed`) {
 		t.Fatalf("approve second replacement: %d %s", w.Code, refusalIn(w.Body.String()))
 	}
 	st2 := l.pollLend(start2.ID)
@@ -268,7 +268,7 @@ func TestLabLendCancelExpiryPreviewAndNoURLSecret(t *testing.T) {
 	ravi := l.signedIn(maintainerID)
 
 	// GET /lend/confirm never prefills ?code= from URL.
-	if w := ravi.do("GET", "/lend/confirm?code=ABCD-2345", ""); strings.Contains(w.Body.String(), "ABCD-2345") && strings.Contains(w.Body.String(), `value="ABCD-2345"`) {
+	if w := ravi.do("GET", "/api/lend/confirm?code=ABCD-2345", ""); strings.Contains(w.Body.String(), "ABCD-2345") && strings.Contains(w.Body.String(), `value="ABCD-2345"`) {
 		t.Error("GET /lend/confirm must not prefill code from URL query")
 	}
 
@@ -315,7 +315,7 @@ func TestLabLendCrashReconciliationAndWithdrawnRequest(t *testing.T) {
 	linus.did("/lend/request/withdraw", "sure", "yes")
 	startW, _ := l.startLend([]string{"apple," + lendModelID}, true)
 	w := linus.post("/lend/confirm", "code", startW.Code)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `action="/lend/request"`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"request":`) {
 		t.Fatalf("withdrawn request confirm page: %d %s", w.Code, w.Body.String())
 	}
 	if st := l.pollLend(startW.ID); st.State != api.LendStateRequestNeeded {
@@ -401,7 +401,7 @@ func TestLabLendMigration19To20Upgrade(t *testing.T) {
 	// lend_enrolled) all upgrade cleanly to the latest without duplicate-column
 	// or missing-table errors. Each has the jobs and people tables and the Exec record
 	// a real one has, which later migrations change.
-	const people = `CREATE TABLE people (account_id INTEGER PRIMARY KEY, handle TEXT NOT NULL); `
+	const people = `CREATE TABLE browser_sessions(id INTEGER PRIMARY KEY); CREATE TABLE people (account_id INTEGER PRIMARY KEY, handle TEXT NOT NULL); `
 	schemas := map[string]string{
 		"v19-orig-11col": people + `CREATE TABLE lend_grants (
 			token_hash TEXT PRIMARY KEY, challenge TEXT NOT NULL, pub_key TEXT NOT NULL,
@@ -543,13 +543,13 @@ func TestMyMacsReplaceAlwaysWindow(t *testing.T) {
 	v.mu.Unlock()
 
 	// My Macs renders the unified Always / Custom / Closed availability editor.
-	page := grace.do("GET", "/my-macs", "").Body.String()
-	if !strings.Contains(page, `name="mode" value="custom"`) {
+	page := grace.do("GET", "/api/my-macs", "").Body.String()
+	if !strings.Contains(page, `"availability":`) {
 		t.Fatalf("My Macs missing availability editor when Mac has always:\n%s", page)
 	}
 	// Narrowing with replace_always=yes replaces `always` with the requested hours in one click.
-	w := grace.post("/my-macs/grace-m1/window", "days", "mon-fri", "from", "19:00", "to", "07:00", "replace_always", "yes")
-	if w.Code != http.StatusSeeOther {
+	w := grace.post("/my-macs/grace-m1/window", "mode", "custom", "day", "mon", "day", "tue", "day", "wed", "day", "thu", "day", "fri", "from", "19:00", "to", "07:00")
+	if w.Code != http.StatusOK {
 		t.Fatalf("replace_always post: %d %s", w.Code, w.Body)
 	}
 	d := v.snapshot()
@@ -564,8 +564,8 @@ func TestMyMacsReplaceAlwaysWindow(t *testing.T) {
 	v.d.Window = &window.Settings{Rules: []window.Rule{window.Always, monFri}}
 	v.d.WindowWanted = nil
 	v.mu.Unlock()
-	w2 := grace.post("/my-macs/grace-m1/window", "days", "mon-fri", "from", "19:00", "to", "07:00", "replace_always", "yes")
-	if w2.Code != http.StatusSeeOther {
+	w2 := grace.post("/my-macs/grace-m1/window", "mode", "custom", "day", "mon", "day", "tue", "day", "wed", "day", "thu", "day", "fri", "from", "19:00", "to", "07:00")
+	if w2.Code != http.StatusOK {
 		t.Fatalf("replace_always with existing rule: %d %s", w2.Code, w2.Body)
 	}
 	d2 := v.snapshot()
@@ -625,12 +625,12 @@ func TestLabLendApprovedSessionAdmissionBoundAndSupersede(t *testing.T) {
 	// Volunteer supersedes and immediately frees the first Approved session.
 	s1, _ := l.startLend([]string{"apple," + lendModelID}, true)
 	r1 := edith.post("/lend/confirm/approve", "code", s1.Code, "name", "edith-first", "accept_terms", termsSum())
-	if r1.Code != http.StatusOK || !strings.Contains(r1.Body.String(), `id="lend-done"`) {
+	if r1.Code != http.StatusOK || !strings.Contains(r1.Body.String(), `"done":"Confirmed`) {
 		t.Fatalf("approve 1: %d %s", r1.Code, refusalIn(r1.Body.String()))
 	}
 	s2, _ := l.startLend([]string{"apple," + lendModelID}, true)
 	r2 := edith.post("/lend/confirm/approve", "code", s2.Code, "name", "edith-second", "accept_terms", termsSum())
-	if r2.Code != http.StatusOK || !strings.Contains(r2.Body.String(), `id="lend-done"`) {
+	if r2.Code != http.StatusOK || !strings.Contains(r2.Body.String(), `"done":"Confirmed`) {
 		t.Fatalf("approve 2: %d %s", r2.Code, refusalIn(r2.Body.String()))
 	}
 	if got := l.s.lendSessions.bySessionID(s1.ID, l.clock.Now()); got != nil {

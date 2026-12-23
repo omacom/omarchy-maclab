@@ -24,21 +24,8 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/reports"
 	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 	"github.com/omacom/omarchy-maclab/internal/window"
 )
-
-func init() {
-	addPage("GET /my-macs", roles.SignedIn, (*Server).pMyMacs)
-	addPage("GET /my-macs/{name}", roles.SignedIn, (*Server).pMyMac)
-	addPage("POST /my-macs/{name}/reports/{id}/delete", roles.SignedIn, (*Server).pDeleteMyReport)
-}
-
-type myMacsPage struct {
-	// Flash is a refusal of one of a card's buttons.
-	Flash string
-	Mine  *myMacs
-}
 
 // myMacs is what a person lends, as both pages show it.
 type myMacs struct {
@@ -122,10 +109,8 @@ type macCard struct {
 	UpdateLine string `json:"update_line"`
 	// AgentChange is the last change of lab-agent on the Mac and how it ended.
 	AgentChange string `json:"agent_change"`
-	// MacOS is its macOS side in words; MacOSLine the runner's one-time
-	// line, on the answer to Set up macOS only.
-	MacOS     string     `json:"macos"`
-	MacOSLine *macOSLine `json:"-"`
+	// MacOS is its macOS side in words.
+	MacOS string `json:"macos"`
 	// MacOSWait is until when its macOS run waits for its Volunteer at
 	// the Mac, "" when it waits for nobody.
 	MacOSWait     string            `json:"macos_wait"`
@@ -176,9 +161,6 @@ type leftMac struct {
 	Name string `json:"name"`
 	When string `json:"when"`
 	Who  string `json:"who"`
-	// Anchor is the place the link of a Notice opens, unless a Mac enrolled
-	// under the name since has it.
-	Anchor string `json:"-"`
 }
 
 // How many jobs and how many lines of each record a card shows; the rest is
@@ -245,11 +227,9 @@ func (s *Server) myMacsOf(p Person) (*myMacs, error) {
 		return nil, err
 	}
 	m := &myMacs{Terms: s.changedTermsFor(p), Leave: p.MayLend(), Lends: len(l.Macs), Cap: l.Cap, AtCap: l.Cap != 0 && len(l.Macs) >= l.Cap}
-	enrolled := map[string]bool{}
 	for _, name := range l.Macs {
 		if v := s.dev(name); v != nil && s.lends(v, p) == nil {
 			m.Cards = append(m.Cards, s.macCard(v, p))
-			enrolled[name] = true
 		}
 	}
 	left, err := s.store.retiredMacsOf(p.AccountID, leftMacsShown)
@@ -264,24 +244,10 @@ func (s *Server) myMacsOf(p Person) (*myMacs, error) {
 		case leftBlocked:
 			row.Who = "its enrollment ended when you were Blocked"
 		}
-		if !enrolled[r.Name] {
-			row.Anchor, enrolled[r.Name] = "mac-"+r.Name, true
-		}
 		m.Left = append(m.Left, row)
 	}
 	return m, nil
 }
-
-// show puts each line on its Mac's card.
-func (m *myMacs) show(lines map[string]*macOSLine) {
-	for i := range m.Cards {
-		m.Cards[i].MacOSLine = lines[m.Cards[i].Name]
-	}
-}
-
-// empty is whether there is nothing of the person's to show: no Mac and none
-// that left.
-func (m *myMacs) empty() bool { return len(m.Cards) == 0 && len(m.Left) == 0 }
 
 // macCard is the card of v for p, its Volunteer.
 func (s *Server) macCard(v *dev, p Person) macCard {
@@ -319,7 +285,7 @@ func (s *Server) macCard(v *dev, p Person) macCard {
 	c.Schedule, c.Zone, c.Window, c.PausedHere = s.cardWindow(v)
 	c.Rules, c.Pending = cardRules(d.Device)
 	c.HasAlways = slices.Contains(c.Rules, "always")
-	c.Availability = availabilityEditorFor("my-"+d.Name, "/my-macs/"+url.PathEscape(d.Name)+"/window", "", "", d.Device)
+	c.Availability = availabilityEditorFor("my-"+d.Name, "/my-macs/"+url.PathEscape(d.Name)+"/window", "", d.Device)
 
 	jobs, err := s.store.jobs(d.Name, 1000, false)
 	if err != nil {
@@ -421,69 +387,11 @@ func cardRules(d api.Device) (rules []string, pending string) {
 	return rules, pending
 }
 
-func (s *Server) pMyMacs(w http.ResponseWriter, r *http.Request) {
-	if p := leaser(r); roles.MTeamUp.Allows(p.Role()) {
-		http.Redirect(w, r, s.basePath()+myMacsPath(p), http.StatusSeeOther)
-		return
-	}
-	s.renderMyMacs(w, r, nil)
-}
-
 // renderMyMacs writes the cards of the person signed in on r, where they
 // have them; with a refusal of one of a card's buttons, it is said above
 // them under its own status.
 func (s *Server) renderMyMacs(w http.ResponseWriter, r *http.Request, refused error) {
-	s.renderMyMacsWith(w, r, refused, nil)
-}
-
-// renderMyMacsWith is renderMyMacs with the macOS runner's lines just made,
-// by Mac, each shown on its card.
-func (s *Server) renderMyMacsWith(w http.ResponseWriter, r *http.Request, refused error, lines map[string]*macOSLine) {
-	if refused != nil && formRefused(w, r, statusOf(refused), refused.Error()) {
-		return
-	}
-	p := leaser(r)
-	if roles.MTeamUp.Allows(p.Role()) {
-		s.renderMacsWith(w, r, showMine, refused, lines)
-		return
-	}
-	mine, err := s.myMacsOf(p)
-	if err != nil {
-		s.pageFailed(w, err)
-		return
-	}
-	mine.show(lines)
-	// Row 2 gives My Macs to who lends a Mac. It is also there for who lent
-	// one, or has a Join command on its way to one.
-	if mine.empty() && refused == nil {
-		s.notFound(w, r)
-		return
-	}
-	page := web.Page{Title: "My Macs", Nav: "my-macs"}
-	data := myMacsPage{Mine: mine}
-	if refused != nil {
-		data.Flash, page.Status = refused.Error(), statusOf(refused)
-	}
-	page.Data = data
-	s.render(w, r, "my_macs", page)
-}
-
-// pMyMac is the link of a Notice: it leads to the Mac's card. It says
-// nothing of whether a Mac of that name is there.
-func (s *Server) pMyMac(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	p := leaser(r)
-	if !reName.MatchString(name) {
-		s.notFound(w, r)
-		return
-	}
-	if !roles.MTeamUp.Allows(p.Role()) {
-		if mine, err := s.myMacsOf(p); err != nil || mine.empty() {
-			s.notFound(w, r)
-			return
-		}
-	}
-	http.Redirect(w, r, s.basePath()+myMacsPath(p)+"#mac-"+name, http.StatusSeeOther)
+	httpErr(w, statusOf(refused), "%s", refused.Error())
 }
 
 // pDeleteMyReport is Delete beside a report on a card: the Mac's Volunteer
@@ -514,7 +422,7 @@ func (s *Server) pDeleteMyReport(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	if !s.sure(w, r, "Delete this report and its evidence for good", myMacsPath(p)) {
+	if !s.sure(w, r, "Delete this report and its evidence for good") {
 		return
 	}
 	report, err := s.reports.Report(id)
@@ -533,7 +441,7 @@ func (s *Server) pDeleteMyReport(w http.ResponseWriter, r *http.Request) {
 	if err := s.record(r, fmt.Sprintf("deleted the report %s, which the lab published from job %s on their Mac %s", id, from, d.Name), nil); err != nil {
 		s.log.Printf("My Macs, %s: %v", r.URL.Path, err)
 	}
-	http.Redirect(w, r, s.basePath()+myMacsPath(p)+"#mac-"+d.Name, http.StatusSeeOther)
+	writeJSON(w, formDone{Done: true})
 }
 
 // hMyMacs is My Macs as JSON: the cards of the Macs the person lends, and

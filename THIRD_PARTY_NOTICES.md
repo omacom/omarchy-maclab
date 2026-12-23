@@ -4,16 +4,6 @@ Omarchy Mac Lab's own code is MIT licensed (see LICENSE). It began as
 [maclab](https://github.com/chriskearney/maclab) by Chris Kearney and as
 omarchy-m-testing; both are MIT and their histories are kept in this repository.
 
-## The lab's interface
-
-The interface under `internal/web/static` bundles these third-party files, which keep their own licenses.
-
-| Files | What | License |
-|---|---|---|
-| `JetBrainsMono-*.woff2` | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | SIL OFL 1.1, see `JetBrainsMono-OFL.txt` beside them |
-| `Inter-*.woff2` | [Inter](https://github.com/rsms/inter) 4.1 | SIL OFL 1.1, see `Inter-OFL.txt` beside them |
-| `omarchy-logo.svg`, `icon.png`, `icon.svg` | The Omarchy logo from [Omarchy](https://github.com/basecamp/omarchy) | MIT, below |
-
 ## The lab's web
 
 The web under `web/` holds these third-party files, which keep their own licenses.

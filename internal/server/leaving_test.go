@@ -557,13 +557,13 @@ func TestLeavingFromMyMacsRetiresTheRecordAtOnce(t *testing.T) {
 	grace.refused("your cap", "/lend/confirm/approve", "code", start.Code, "name", "one-more", "accept_terms", termsSum())
 
 	// Leave asks twice: the first press changes nothing.
-	if w := grace.post("/my-macs/shelf-mac/leave"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "shelf-mac leaves the lab now") || !strings.Contains(w.Body.String(), `name="sure" value="yes"`) {
+	if w := grace.post("/my-macs/shelf-mac/leave", "device_id", id); w.Code != 200 || !strings.Contains(w.Body.String(), "shelf-mac leaves the lab now") {
 		t.Fatalf("Leave, pressed once: %d\n%.600s", w.Code, w.Body)
 	}
 	if l.s.dev("shelf-mac") == nil || len(l.retiredNow(ravi)) != 0 {
 		t.Fatal("one press of Leave ended the enrollment")
 	}
-	if w := grace.post("/my-macs/shelf-mac/leave", "device_id", v.snapshot().ID, "sure", "yes"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/my-macs" {
+	if w := grace.post("/my-macs/shelf-mac/leave", "device_id", id, "sure", "yes"); w.Code != 200 {
 		t.Fatalf("Leave, pressed twice: %d to %q", w.Code, w.Header().Get("Location"))
 	}
 
@@ -690,7 +690,7 @@ func TestAMaintainerAndABlockEndEnrollmentsTheSameWay(t *testing.T) {
 	// "End enrollment" on People does the same, asking twice.
 	four, _ := grace.lent("shelf-four")
 	end := personPath(graceID, "enrollments/shelf-four/end")
-	if page := ravi.do("GET", "/people?open=8", "").Body.String(); !strings.Contains(page, `action="`+end+`"`) || !strings.Contains(page, "End enrollment") {
+	if page := ravi.page("/api/people/8"); !strings.Contains(page, "shelf-four") || !strings.Contains(page, four.snapshot().ID) {
 		t.Error("People has no End enrollment beside the person's Mac")
 	}
 	if w := ravi.post(end); w.Code != http.StatusOK || l.s.dev("shelf-four") == nil {
@@ -704,7 +704,7 @@ func TestAMaintainerAndABlockEndEnrollmentsTheSameWay(t *testing.T) {
 		t.Errorf("the Mac's record: %q", got)
 	}
 	ravi.refused("lends no Mac called shelf-two", personPath(maintainerID, "enrollments/shelf-two/end"), "sure", "yes")
-	if w := grace.post(personPath(graceID, "enrollments/shelf-two/end"), "sure", "yes"); w.Code != http.StatusNotFound || l.s.dev("shelf-two") == nil {
+	if w := grace.post(personPath(graceID, "enrollments/shelf-two/end"), "sure", "yes"); w.Code != http.StatusForbidden || l.s.dev("shelf-two") == nil {
 		t.Errorf("a Volunteer pressing People's End enrollment: %d", w.Code)
 	}
 
@@ -836,7 +836,7 @@ func TestLeavingEndsAJobThatWaitedForAWindow(t *testing.T) {
 	l.checkin(secret, api.Checkin{AccessLevel: api.AccessQualification})
 	jobSaid(t, l.s, first, "no Availability window")
 
-	if w := grace.post("/my-macs/shelf-mac/leave", "device_id", v.snapshot().ID, "sure", "yes"); w.Code != http.StatusSeeOther {
+	if w := grace.post("/my-macs/shelf-mac/leave", "device_id", v.snapshot().ID, "sure", "yes"); w.Code != http.StatusOK {
 		t.Fatalf("Leave: %d %s", w.Code, w.Body)
 	}
 	waiting := func() bool {
@@ -893,7 +893,7 @@ func TestALeavingThatCannotBeWrittenChangesNothing(t *testing.T) {
 	if _, err := l.s.store.db.Exec(`DROP TRIGGER full_disk`); err != nil {
 		t.Fatal(err)
 	}
-	if w := grace.post("/my-macs/shelf-mac/leave", "device_id", v.snapshot().ID, "sure", "yes"); w.Code != http.StatusSeeOther {
+	if w := grace.post("/my-macs/shelf-mac/leave", "device_id", v.snapshot().ID, "sure", "yes"); w.Code != http.StatusOK {
 		t.Fatalf("leaving again: %d", w.Code)
 	}
 	if l.s.dev("shelf-mac") != nil {

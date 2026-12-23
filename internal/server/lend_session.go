@@ -43,9 +43,7 @@ import (
 
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/reports"
-	"github.com/omacom/omarchy-maclab/internal/roles"
 	"github.com/omacom/omarchy-maclab/internal/terms"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
 
 const (
@@ -65,13 +63,6 @@ const (
 )
 
 var errLendExpired = errors.New("lend session expired")
-
-func init() {
-	addPage("GET /lend/confirm", roles.SignedIn, (*Server).pLendConfirm)
-	addPage("POST /lend/confirm", roles.SignedIn, (*Server).pLendConfirmLookup)
-	addPage("POST /lend/confirm/approve", roles.SignedIn, (*Server).pLendConfirmApprove)
-	addPage("POST /lend/confirm/cancel", roles.SignedIn, (*Server).pLendConfirmCancel)
-}
 
 type lendSession struct {
 	id            string
@@ -740,20 +731,13 @@ type (
 
 func (s *Server) pLendConfirm(w http.ResponseWriter, r *http.Request) {
 	page := lendConfirmPage{Terms: s.termsText(), Preview: s.Preview()}
-	if asPageJSON(r) {
-		writePageJSON(w, 0, lendConfirmOpened{Terms: termsShown(page.Terms), Handle: PersonOf(r).Handle, Address: s.publicBase(r), Preview: page.Preview})
-		return
-	}
-	s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Data: page})
+	writePageJSON(w, 0, lendConfirmOpened{Terms: termsShown(page.Terms), Handle: PersonOf(r).Handle, Address: s.publicBase(r), Preview: page.Preview})
 }
 
 // confirmAnswer answers an action on the confirmation page with page, and
 // status: the page itself, or as JSON for a form asked so.
 func (s *Server) confirmAnswer(w http.ResponseWriter, r *http.Request, status int, page lendConfirmPage) {
-	if !asJSONForm(r) {
-		s.render(w, r, "lend_confirm", web.Page{Title: "Confirm lending a Mac", Nav: "lend", Status: status, Data: page})
-		return
-	}
+
 	switch {
 	case status >= http.StatusBadRequest:
 		refused := page.Refused
@@ -871,7 +855,7 @@ func (s *Server) renderConfirmForSession(w http.ResponseWriter, r *http.Request,
 		// The page shows the Request to lend in place of the Mac; asked as
 		// JSON, an approval that finds no leave is refused with its status.
 		shown := http.StatusOK
-		if asJSONForm(r) && status >= http.StatusBadRequest {
+		if status >= http.StatusBadRequest {
 			shown = status
 		}
 		s.confirmAnswer(w, r, shown, page)

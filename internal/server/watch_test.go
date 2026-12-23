@@ -746,7 +746,7 @@ func (o *opsLab) state(name string) string {
 // loopback port.
 func (o *opsLab) page() (int, string) {
 	o.t.Helper()
-	r := httptest.NewRequest("GET", "http://127.0.0.1/status", nil)
+	r := httptest.NewRequest("GET", "http://127.0.0.1/api/status", nil)
 	w := httptest.NewRecorder()
 	o.s.Handler().ServeHTTP(w, r)
 	return w.Code, w.Body.String()
@@ -787,7 +787,7 @@ func TestStatusShowsTheLabsSevenParts(t *testing.T) {
 			t.Errorf("the page lacks %q with %q", w.name, w.text)
 		}
 	}
-	if !strings.Contains(body, "Looked at Sat 14 Nov 14:00 AEST") {
+	if !strings.Contains(body, "Sat 14 Nov 14:00 AEST") {
 		t.Errorf("the page does not say when labd last looked:\n%s", body)
 	}
 }

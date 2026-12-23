@@ -30,7 +30,7 @@ func TestACheckInJustBeforeAMacLeftEndsNoMacOSRunOfTheMacThatTookItsName(t *test
 	var edithsMac *dev
 	beforeMacOSNotTaken = func() {
 		beforeMacOSNotTaken = nil
-		if w := grace.post("/my-macs/shelf-mac/leave", "device_id", old.snapshot().ID, "sure", "yes"); w.Code != http.StatusSeeOther {
+		if w := grace.post("/my-macs/shelf-mac/leave", "device_id", old.snapshot().ID, "sure", "yes"); w.Code != http.StatusOK {
 			t.Errorf("Leave: %d %s", w.Code, refusalIn(w.Body.String()))
 		}
 		edithsMac, _ = edith.lent("shelf-mac")
@@ -93,7 +93,7 @@ func TestALendApprovedWhileTheLastMacUnderTheCapEnrollsIsRefused(t *testing.T) {
 	default:
 		t.Fatal("the sixth lend was never approved")
 	}
-	if strings.Contains(w.Body.String(), `id="lend-done"`) {
+	if strings.Contains(w.Body.String(), `"done":"Confirmed`) {
 		st := l.pollLend(sixth.ID)
 		t.Fatalf("a sixth Mac past the cap was told %s; it enrolls: %v", st.State, l.enrolls(st.Token, sixthProof))
 	} else if !strings.Contains(refusalIn(w.Body.String()), "your cap") {
@@ -233,7 +233,7 @@ func TestALendRefusedAtTheCapWhenSavedIsRefusedToTheMac(t *testing.T) {
 	}
 	t.Cleanup(func() { beforeJoinCommandStored = nil })
 	w := ravi.post("/lend/confirm/approve", "code", start.Code, "name", "sixth-mac", "accept_terms", termsSum())
-	if strings.Contains(w.Body.String(), `id="lend-done"`) {
+	if strings.Contains(w.Body.String(), `"done":"Confirmed`) {
 		t.Fatalf("a sixth Mac was lent past the cap")
 	}
 	if st := l.macReadsNow(start.ID); st.State != api.LendStateRefused || !strings.Contains(st.Message, "your cap") {

@@ -6,9 +6,8 @@ upload and the status also run against that labd, started here on a loopback
 port with an empty data directory and a throwaway machine-id key. With
 OMARCHY_M_TEST_FAKE_GITHUB naming a built tools/fake-github as well, so does
 the whole of sign-in: the device flow, the sign-in, a Verified upload and the
-sign-out. labd runs with its own pages switched off (--pages=false), as at the
-switch to the lab's web: the tool's report is read from labd's JSON, and that a
-browser sees it is the web's end-to-end tests' to prove.
+sign-out. The test reads the report from labd's JSON. The web's end-to-end
+tests check what a browser sees.
 """
 
 from __future__ import annotations
@@ -224,7 +223,7 @@ class LabdTest(unittest.TestCase):
         log = open(os.path.join(work, "labd.log"), "w", encoding="utf-8")
         self.addCleanup(log.close)
         process = subprocess.Popen([LABD, f"--listen=127.0.0.1:{port}", f"--data={work}/data", f"--machine-id-key={key}",
-                                    "--pages=false", *flags], stdout=log, stderr=subprocess.STDOUT)
+                                     *flags], stdout=log, stderr=subprocess.STDOUT)
         self.addCleanup(process.wait)
         self.addCleanup(process.terminate)
         url = f"http://127.0.0.1:{port}"

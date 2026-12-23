@@ -47,9 +47,12 @@ saved_dir=/var/lib/maclab-h09
 save_settings="sudo sh -c 'set -e; mkdir -m 700 $saved_dir; for f in ntfy-topic ntfy-jobs; do [ ! -e $agent_dir/\$f ] || cp -p $agent_dir/\$f $saved_dir/; done'"
 put_back="sudo sh -c 'set -e; cd $saved_dir; for f in ntfy-topic ntfy-jobs; do if [ -e \$f ]; then cp -p \$f $agent_dir/; else rm -f $agent_dir/\$f; fi; done; cd /; rm -r $saved_dir'"
 
+WEB_CHECK="a Volunteer's card on My Macs"
 if [[ $MODE == dry ]]; then
   cat <<PLAN
-$ME: dry run. Through $ADDRESS, with the Volunteer of ${volunteers:-NAME} at the Mac and the owner's browser (the session cookie typed at a hidden prompt), it would:
+$ME: dry run. After the switch, the browser steps stop before asking for a cookie.
+Their replacement is the web's end-to-end check of $WEB_CHECK.
+Only if labd still serves the pages at $ADDRESS, with the Volunteer of ${volunteers:-NAME} at the Mac and the owner's browser (the session cookie typed at a hidden prompt), it would:
   1. read ${volunteers:-NAME}'s card on My Macs: the topic and the job Notices it shows, kept in the run's folder and never shown
   2. STOP, by hand: at ${volunteers:-NAME}, copy its Notice settings aside, as root: $save_settings
   3. STOP, by hand: at ${volunteers:-NAME}, run: sudo lab-agent notify --topic https://192.168.0.1/h09
@@ -198,7 +201,6 @@ undo_job() {
   done
 }
 
-WEB_CHECK="a Volunteer's card on My Macs"
 owner_session
 notices > "$WORK/notices.before"
 [[ "$(wc -l < "$WORK/notices.before" | tr -d ' ')" == 2 ]] || give_up "$volunteers's card on My Macs does not show its topic and job Notices: the test could not see them put back"

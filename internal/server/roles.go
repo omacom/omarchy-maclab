@@ -201,9 +201,6 @@ func (st *store) block(accountID, by int64, reason string, now time.Time) error 
 	if n, _ := res.RowsAffected(); n == 0 {
 		return sql.ErrNoRows
 	}
-	if err := endBrowserSessionsOf(tx, accountID); err != nil {
-		return err
-	}
 	if err := st.cutWebSessions(tx, accountID, false); err != nil {
 		return err
 	}

@@ -345,7 +345,7 @@ func (s *Server) passRequest(w http.ResponseWriter, r *http.Request) (_ *http.Re
 		done()
 		return r, func() {}, false
 	}
-	si := &signedIn{Person: person, hash: webSessionConnKey(ws.id), web: &ws}
+	si := &signedIn{Person: person, web: &ws}
 	noteCaller(r, "person:"+person.Handle)
 	noteSession(r, ws.id)
 	if ws.writes {

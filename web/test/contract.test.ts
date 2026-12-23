@@ -129,7 +129,7 @@ beforeAll(() => {
   const bar = view("Account menu", "LabHeader lab-header", "Shell shell/bar");
   expect(source("app/auth/[...all]/route.ts")).toContain("export const POST = answer");
   expect(source("lib/auth/handler.ts")).toContain('case "POST /sign-out":');
-  add("/sign-out", { ...bar, text: bar.text.split('action={withBase("/auth/sign-out")}')[1]?.split("</form>")[0] ?? "" });
+  add("/sign-out", { ...bar, text: bar.text.split('action={"/auth/sign-out"}')[1]?.split("</form>")[0] ?? "" });
 
   const reports = view("/results/reports", "ReportActions results/report-actions");
   const report = action("results/actions", "actOnReport");

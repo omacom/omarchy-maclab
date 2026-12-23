@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -46,7 +45,6 @@ func webOnlyLab(t *testing.T) (*passLab, *fakeWeb) {
 		t.Fatal(err)
 	}
 	pl.signInLab = newSignInLab(t, func(c *Config) {
-		c.browserSignInOff = true
 		c.WebPassKeys = pl.keyFile
 		c.AgentBinary = bin
 		c.MachineIDKey = testMachineIDKey()
@@ -76,11 +74,7 @@ func (fw *fakeWeb) signedInAtWeb(id int64, handle string) string {
 // form posts a form under a pass of the session.
 func (fw *fakeWeb) form(session, target string, fields ...string) passAnswer {
 	fw.pl.t.Helper()
-	v := url.Values{}
-	for i := 0; i+1 < len(fields); i += 2 {
-		v.Set(fields[i], fields[i+1])
-	}
-	return fw.pl.web("POST", target, fw.pass(session, "POST", target), v.Encode(), "Content-Type", formType)
+	return fw.json(session, "POST", "/api"+target, actionBody(fields...))
 }
 
 // json sends a JSON body under a pass of the session.
@@ -207,7 +201,7 @@ func TestUnderAPassALabTokenIsMadeWithTheSameLimits(t *testing.T) {
 	if a := wl.own("POST", "/api/web/sessions/ended", `{"session":"`+wl.lena+`"}`); a.status != http.StatusOK {
 		t.Fatalf("the session's end: %d %s", a.status, a.body)
 	}
-	if a := wl.fw.form(wl.lenaLater, "/me/sign-out-everywhere", "sure", "yes"); a.status != http.StatusSeeOther {
+	if a := wl.fw.form(wl.lenaLater, "/me/sign-out-everywhere", "sure", "yes"); a.status != http.StatusOK {
 		t.Fatalf("Sign out everywhere: %d %s", a.status, a.body)
 	}
 	if a := wl.withLabToken(secret, "GET", "/api/auth"); a.status != http.StatusOK {
@@ -259,16 +253,16 @@ var webCutCases = []webCutCase{
 	}, http.StatusOK, http.StatusUnauthorized, "session"},
 	{"Sign out everywhere", func(wl *webLending, _ int64, _, later string) passAnswer {
 		return wl.fw.form(later, "/me/sign-out-everywhere", "sure", "yes")
-	}, http.StatusSeeOther, http.StatusUnauthorized, "session"},
+	}, http.StatusOK, http.StatusUnauthorized, "session"},
 	{"End all access", func(wl *webLending, account int64, _, _ string) passAnswer {
 		return wl.fw.form(wl.owner, personPath(account, "end-all-access"), "sure", "yes")
-	}, http.StatusSeeOther, http.StatusUnauthorized, "session"},
+	}, http.StatusOK, http.StatusUnauthorized, "session"},
 	{"a Block", func(wl *webLending, account int64, _, _ string) passAnswer {
 		return wl.fw.form(wl.owner, "/people/"+strconv.FormatInt(account, 10)+"/block", "reason", "spam", "sure", "yes")
-	}, http.StatusSeeOther, http.StatusForbidden, "blocked"},
+	}, http.StatusOK, http.StatusForbidden, "blocked"},
 	{"Forgotten", func(wl *webLending, account int64, _, _ string) passAnswer {
 		return wl.fw.form(wl.owner, "/people/"+strconv.FormatInt(account, 10)+"/forget", "sure", "yes")
-	}, http.StatusSeeOther, http.StatusUnauthorized, "session"},
+	}, http.StatusOK, http.StatusUnauthorized, "session"},
 }
 
 // A cut that lands once a write under a pass was let in and its body read,
@@ -365,7 +359,7 @@ func TestWhatEachCutDoesToTokensJoinCommandsAndLending(t *testing.T) {
 	}
 	roleChange := webCutCase{"the Maintainer role taken away", func(wl *webLending, account int64, _, _ string) passAnswer {
 		return wl.fw.form(wl.owner, "/people/"+strconv.FormatInt(account, 10)+"/maintainer/remove", "sure", "yes")
-	}, http.StatusSeeOther, 0, ""}
+	}, http.StatusOK, 0, ""}
 	want := map[string]after{
 		"a single sign-out":              {token: true, labOwned: true, lent: true, session: "session"},
 		"Sign out everywhere":            {token: true, labOwned: true, lent: true, session: "session"},
@@ -407,10 +401,9 @@ func TestWhatEachCutDoesToTokensJoinCommandsAndLending(t *testing.T) {
 	}
 }
 
-// No query outside labd's own browser sign-in (people.go) names the table
-// of labd's browser sessions: nothing else leans on it, so the clean-up
-// after the switch to the web empties it and nothing reads it again.
-func TestOnlyLabdsOwnBrowserSignInNamesTheSessionsTable(t *testing.T) {
+// Only the one-time cleanup and the exclusion from forgetting may
+// name the retired table in production code.
+func TestNothingUsesRetiredBrowserSessions(t *testing.T) {
 	root := filepath.Join("..", "..")
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -419,15 +412,21 @@ func TestOnlyLabdsOwnBrowserSignInNamesTheSessionsTable(t *testing.T) {
 		if d.IsDir() && (d.Name() == ".git" || d.Name() == "node_modules") {
 			return filepath.SkipDir
 		}
-		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || path == filepath.Join(root, "internal", "server", "people.go") {
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
 		b, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
+		switch filepath.ToSlash(path) {
+		case "../../internal/server/store.go":
+			b = bytes.Replace(b, []byte("DELETE FROM browser_sessions"), nil, 1)
+		case "../../internal/server/forgetting.go":
+			b = bytes.Replace(b, []byte(`"browser_sessions": true`), nil, 1)
+		}
 		if bytes.Contains(b, []byte("browser_sessions")) {
-			t.Errorf("%s names browser_sessions: only labd's own browser sign-in, in people.go, does", path)
+			t.Errorf("%s names browser_sessions: the table is retired", path)
 		}
 		return nil
 	})
@@ -444,7 +443,7 @@ func TestTheMaintainerRoleTakenAwayBeforeAJoinCommandIsStoredWins(t *testing.T) 
 	var once sync.Once
 	beforeJoinCommandStored = func() {
 		once.Do(func() {
-			if a := wl.fw.form(wl.owner, "/people/"+strconv.Itoa(maintainerID)+"/maintainer/remove", "sure", "yes"); a.status != http.StatusSeeOther {
+			if a := wl.fw.form(wl.owner, "/people/"+strconv.Itoa(maintainerID)+"/maintainer/remove", "sure", "yes"); a.status != http.StatusOK {
 				t.Errorf("the removal: %d %s", a.status, a.body)
 			}
 		})
@@ -470,7 +469,7 @@ func TestTheMaintainerRoleTakenAwayBeforeAJoinCommandIsStoredWins(t *testing.T) 
 func TestWhatEachCutDoesToAWaitingRequestToLend(t *testing.T) {
 	roleChange := webCutCase{"made M team", func(wl *webLending, account int64, _, _ string) passAnswer {
 		return wl.fw.form(wl.owner, "/people/"+strconv.FormatInt(account, 10)+"/m-team", "sure", "yes")
-	}, http.StatusSeeOther, 0, ""}
+	}, http.StatusOK, 0, ""}
 	want := map[string]string{
 		"a single sign-out":   "waiting",
 		"Sign out everywhere": "waiting",
@@ -484,7 +483,7 @@ func TestWhatEachCutDoesToAWaitingRequestToLend(t *testing.T) {
 			wl := newWebLending(t)
 			petra := wl.fw.signedInAtWeb(petraID, petraHandle)
 			later := wl.fw.signedInAtWeb(petraID, petraHandle)
-			if a := wl.fw.form(petra, "/lend/request", "model", lendModelID, "note", "a Mac on the desk"); a.status != http.StatusSeeOther {
+			if a := wl.fw.form(petra, "/lend/request", "model", lendModelID, "note", "a Mac on the desk"); a.status != http.StatusOK {
 				t.Fatalf("the Request to lend: %d %s", a.status, noSecrets(a.body))
 			}
 			if a := c.cut(wl, petraID, petra, later); a.status != c.ok {

@@ -6,7 +6,6 @@ import { useRefresh } from "@/lib/live";
 import { capture, endLease, hardReset, takeLease } from "@/app/(lab)/fleet/actions";
 import { useCommand } from "@/components/shell/commands";
 import { useLiveState } from "@/lib/live";
-import { withBase } from "@/lib/base-path";
 import { Button } from "@/components/ui/button";
 import type { LiveData, LiveFence } from "@/lib/fleet/types";
 import { Ask } from "./ask";
@@ -231,7 +230,7 @@ export function LiveJournal({ name, live }: { name: string; live: LiveData }) {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const url = withBase("/relay/api/devices/" + encodeURIComponent(name) + "/logs?source=" + encodeURIComponent(live.Logs) + "&lines=500");
+    const url = "/relay/api/devices/" + encodeURIComponent(name) + "/logs?source=" + encodeURIComponent(live.Logs) + "&lines=500";
     fetch(url, { signal, cache: "no-store" })
       .then(async (res) => {
         const text = await res.text();

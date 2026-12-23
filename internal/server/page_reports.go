@@ -11,15 +11,7 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/reports"
 	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("GET /reports", roles.Anyone, (*Server).pReports)
-	addPage("POST /reports/{id}/hide", roles.Maintainers, (*Server).pHideReport)
-	addPage("POST /reports/{id}/show", roles.Maintainers, (*Server).pShowReport)
-	addPage("POST /reports/{id}/delete", roles.Maintainers, (*Server).pDeleteReport)
-}
 
 type reportsPage struct {
 	Bar     filterBarView
@@ -79,7 +71,7 @@ func (s *Server) arrived(report *reports.Report) arrivedView {
 // maintains reports whether r comes from a Maintainer, who hides, shows and
 // deletes reports, reads the Hidden ones and sees how each arrived.
 func (s *Server) maintains(r *http.Request) bool {
-	return roles.Maintainers.Allows(s.viewerOf(r).Kind)
+	return roles.Maintainers.Allows(viewerKind(r))
 }
 
 // everyReport is the Maintainers' list, newest first.
@@ -124,7 +116,7 @@ func (s *Server) pReports(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.render(w, r, "reports/index", web.Page{Title: "Reports", Nav: "reports", Data: page})
+	writePageJSON(w, 0, page)
 }
 
 // A Maintainer's three actions on a report. Hide takes it off everything
@@ -133,26 +125,26 @@ func (s *Server) pReports(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) pHideReport(w http.ResponseWriter, r *http.Request) {
 	if report := s.reportAt(w, r); report != nil {
-		s.reportChanged(w, r, report, !report.Hidden, s.reports.Hide(report.PublicID, s.now()), "hid the report %s", "/reports#admin-report-"+report.PublicID)
+		s.reportChanged(w, r, report, !report.Hidden, s.reports.Hide(report.PublicID, s.now()), "hid the report %s")
 	}
 }
 
 func (s *Server) pShowReport(w http.ResponseWriter, r *http.Request) {
 	if report := s.reportAt(w, r); report != nil {
-		s.reportChanged(w, r, report, report.Hidden, s.reports.Show(report.PublicID, s.now()), "showed the report %s again", "/reports#admin-report-"+report.PublicID)
+		s.reportChanged(w, r, report, report.Hidden, s.reports.Show(report.PublicID, s.now()), "showed the report %s again")
 	}
 }
 
 func (s *Server) pDeleteReport(w http.ResponseWriter, r *http.Request) {
 	report := s.reportAt(w, r)
-	if report == nil || !s.sure(w, r, "Delete this report and its evidence for good", "/reports#admin-report-"+report.PublicID) {
+	if report == nil || !s.sure(w, r, "Delete this report and its evidence for good") {
 		return
 	}
 	err := s.reports.Delete(report.PublicID)
 	if p := PersonOf(r); err == nil && p != nil {
 		s.reportDeleted(report, "@"+p.Handle, p.AccountID)
 	}
-	s.reportChanged(w, r, report, true, err, "deleted the report %s", "/reports#all-reports")
+	s.reportChanged(w, r, report, true, err, "deleted the report %s")
 }
 
 // reportAt is the report an action's address names, Hidden or not; nil when
@@ -174,7 +166,7 @@ func (s *Server) reportAt(w http.ResponseWriter, r *http.Request) *reports.Repor
 // err: an action that changed something writes its record line, did with
 // the report's id and Mac in place of %s, and the Maintainer goes back to
 // the list at to.
-func (s *Server) reportChanged(w http.ResponseWriter, r *http.Request, report *reports.Report, changed bool, err error, did, to string) {
+func (s *Server) reportChanged(w http.ResponseWriter, r *http.Request, report *reports.Report, changed bool, err error, did string) {
 	switch {
 	case errors.Is(err, reports.ErrNoReport):
 		s.notFound(w, r)
@@ -189,7 +181,7 @@ func (s *Server) reportChanged(w http.ResponseWriter, r *http.Request, report *r
 			s.log.Printf("Reports, %s: %v", r.URL.Path, err)
 		}
 	}
-	http.Redirect(w, r, s.basePath()+to, http.StatusSeeOther)
+	writeJSON(w, formDone{Done: true})
 }
 
 // issueView is a Maintainer's prefilled GitHub issue, opened in a new tab.
@@ -202,7 +194,7 @@ func issueOf(draft *reports.IssueDraft) *issueView {
 // issues drafts issues for a Maintainer; nil for anyone else, who sees no
 // issue link.
 func (s *Server) issues(r *http.Request, p *reports.Published) *reports.Issues {
-	if r == nil || !roles.Maintainers.Allows(s.viewerOf(r).Kind) {
+	if r == nil || !roles.Maintainers.Allows(viewerKind(r)) {
 		return nil
 	}
 	from := s.publicBase(r)

@@ -65,7 +65,7 @@ func TestChangedTermsHoldAVolunteersMacsUntilTheyAcceptOnMyMacs(t *testing.T) {
 	l, ntfy := termsLab(t)
 	ravi, grace, linus := l.signedIn(maintainerID), l.signedIn(graceID), l.signedIn(linusID)
 	lease := grace.mustLease("vol-air", "grace@desk", time.Hour)
-	if page := linus.myMacs(); page.count(t, "#terms-changed") != 0 {
+	if !strings.Contains(linus.page("/my-macs"), `"terms":null`) {
 		t.Fatal("the banner shows before the terms changed")
 	}
 
@@ -108,19 +108,17 @@ func TestChangedTermsHoldAVolunteersMacsUntilTheyAcceptOnMyMacs(t *testing.T) {
 	}
 
 	// My Macs: the banner with Accept, for Linus alone.
-	banner := linus.myMacs().sole(t, "#terms-changed")
-	if !strings.Contains(banner.words(), "2026-12-01") || banner.sole(t, "form").attr("action") != "/my-macs/accept-terms" ||
-		banner.sole(t, `form input[name=csrf_token]`).attr("value") == "" {
-		t.Fatalf("the banner: %q", banner.words())
+	if body := linus.page("/my-macs"); !strings.Contains(body, "2026-12-01") || !strings.Contains(body, newTerms.SHA256) {
+		t.Error(body)
 	}
-	if n := grace.mine().count(t, "#terms-changed"); n != 0 {
+	if !strings.Contains(grace.page("/my-macs"), `"terms":null`) {
 		t.Error("an M team member is asked to accept the terms")
 	}
 
 	// Accepting, once for both Macs, is recorded as at Join.
 	before := l.s.now()
-	w := linus.post("/my-macs/accept-terms")
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/my-macs" {
+	w := linus.post("/my-macs/accept-terms", "accept_terms", newTerms.SHA256)
+	if w.Code != 200 {
 		t.Fatalf("Accept: %d %s", w.Code, w.Body)
 	}
 	for _, mac := range []string{"vol-air", "vol-pro"} {
@@ -133,13 +131,13 @@ func TestChangedTermsHoldAVolunteersMacsUntilTheyAcceptOnMyMacs(t *testing.T) {
 			t.Errorf("%s's record: %q", mac, rec)
 		}
 	}
-	if linus.myMacs().count(t, "#terms-changed") != 0 {
+	if !strings.Contains(linus.page("/my-macs"), `"terms":null`) {
 		t.Error("the banner stays after Accept")
 	}
 	if code, _, body := grace.lease("vol-air", "grace@desk", time.Hour); code != http.StatusOK {
 		t.Errorf("a Lease after Accept: %d %s", code, body)
 	}
-	linus.refused("None of your Macs is waiting", "/my-macs/accept-terms")
+	linus.refused("None of your Macs is waiting", "/my-macs/accept-terms", "accept_terms", newTerms.SHA256)
 	time.Sleep(200 * time.Millisecond)
 	if got := termsNotices(ntfy.all()); len(got) != 2 {
 		t.Errorf("%d terms Notices in all, want 2: %+v", len(got), got)
@@ -173,7 +171,7 @@ func TestAMaintainersMacAndAnMTeamMembersAreAskedToAcceptNothing(t *testing.T) {
 	if l.s.changedTermsFor(Person{AccountID: maintainerID}) != nil || l.s.changedTermsFor(Person{AccountID: graceID}) != nil {
 		t.Error("the M team or a Maintainer is shown the banner")
 	}
-	if n := ravi.mine().count(t, "#terms-changed"); n != 0 {
+	if !strings.Contains(ravi.page("/my-macs"), `"terms":null`) {
 		t.Error("a Maintainer is asked to accept the terms")
 	}
 	if l.s.changedTermsFor(Person{AccountID: linusID}) == nil {
@@ -244,12 +242,15 @@ func TestARefusedTopicShowsOnMyMacs(t *testing.T) {
 	v.mu.Lock()
 	v.d.NtfyOwnURL, v.d.NoticeTopicRefused = "http://ntfy.example.org/mine", "it is not an https address"
 	v.mu.Unlock()
-	facts := factsOf(t, l.signedIn(linusID).myMacs().sole(t, "#mac-vol-air"))
-	if !strings.Contains(facts, "Your own topic is refused: it is not an https address.") {
-		t.Errorf("the card says: %s", facts)
+	var mine myMacs
+	decodeAnswer(t, l.signedIn(linusID).page("/my-macs"), &mine)
+	if len(mine.Cards) != 2 {
+		t.Fatal(mine)
 	}
-	if facts := factsOf(t, l.signedIn(linusID).myMacs().sole(t, "#mac-vol-pro")); strings.Contains(facts, "refused") {
-		t.Errorf("another card says its topic is refused: %s", facts)
+	for _, card := range mine.Cards {
+		if (card.Name == "vol-air") != (card.TopicRefused == "it is not an https address") {
+			t.Error(card)
+		}
 	}
 }
 
@@ -346,7 +347,7 @@ func TestAnAcceptanceIsLoggedWithNoHandle(t *testing.T) {
 	logs := &lockedBuffer{b: &bytes.Buffer{}}
 	l.s.log.SetOutput(logs)
 	deploy(l)
-	if w := l.signedIn(linusID).post("/my-macs/accept-terms"); w.Code != http.StatusSeeOther {
+	if w := l.signedIn(linusID).post("/my-macs/accept-terms", "accept_terms", newTerms.SHA256); w.Code != http.StatusOK {
 		t.Fatalf("Accept: %d %s", w.Code, w.Body)
 	}
 	got := logs.String()

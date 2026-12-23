@@ -1,16 +1,16 @@
-import pic0 from "../../../internal/web/macpics/air-13.svg";
-import pic1 from "../../../internal/web/macpics/air-15.svg";
-import pic2 from "../../../internal/web/macpics/air-m1.svg";
-import pic3 from "../../../internal/web/macpics/imac.svg";
-import pic4 from "../../../internal/web/macpics/mini-cube.svg";
-import pic5 from "../../../internal/web/macpics/mini-flat.svg";
-import pic6 from "../../../internal/web/macpics/neo.svg";
-import pic7 from "../../../internal/web/macpics/pro-13.svg";
-import pic8 from "../../../internal/web/macpics/pro-14.svg";
-import pic9 from "../../../internal/web/macpics/pro-16.svg";
-import pic10 from "../../../internal/web/macpics/pro-tower.svg";
-import pic11 from "../../../internal/web/macpics/studio.svg";
-import pic12 from "../../../internal/web/macpics/unknown.svg";
+import pic0 from "./macpics/air-13.svg";
+import pic1 from "./macpics/air-15.svg";
+import pic2 from "./macpics/air-m1.svg";
+import pic3 from "./macpics/imac.svg";
+import pic4 from "./macpics/mini-cube.svg";
+import pic5 from "./macpics/mini-flat.svg";
+import pic6 from "./macpics/neo.svg";
+import pic7 from "./macpics/pro-13.svg";
+import pic8 from "./macpics/pro-14.svg";
+import pic9 from "./macpics/pro-16.svg";
+import pic10 from "./macpics/pro-tower.svg";
+import pic11 from "./macpics/studio.svg";
+import pic12 from "./macpics/unknown.svg";
 const pictures: Record<string, string | { src: string }> = {
   "air-13": pic0,
   "air-15": pic1,

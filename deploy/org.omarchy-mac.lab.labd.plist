@@ -37,7 +37,6 @@
     <string>--public-url</string><string>https://lab.omarchy-mac.org</string>
     <string>--alias</string><string>maclab.omarchy.org</string>
     <string>--preview</string>
-    <string>--pages=false</string>
     <string>--data</string><string>/var/lab/data</string>
     <string>--parts-at-once</string><string>4</string>
     <string>--sign-in</string><string>/var/lab/secrets</string>

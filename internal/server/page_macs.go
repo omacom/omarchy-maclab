@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -20,15 +19,7 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/reports"
 	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("GET /macs", roles.MTeamUp, (*Server).pMacs)
-	addPage("POST /macs/{name}/lease", roles.MTeamUp, (*Server).pMacsLease)
-	addPage("POST /macs/{name}/renew", roles.MTeamUp, (*Server).pMacsRenew)
-	addPage("POST /macs/{name}/release", roles.MTeamUp, (*Server).pMacsRelease)
-}
 
 // macsShow are the filters of Macs.
 const (
@@ -157,40 +148,6 @@ func macsPath(show string) string {
 	return "/macs?show=" + show
 }
 
-func (s *Server) pMacs(w http.ResponseWriter, r *http.Request) {
-	s.renderMacs(w, r, showOf(r.URL.Query().Get("show")), nil)
-}
-
-// renderMacs writes Macs; with a refusal, it is said above the table under
-// its own status.
-func (s *Server) renderMacs(w http.ResponseWriter, r *http.Request, show string, refused error) {
-	s.renderMacsWith(w, r, show, refused, nil)
-}
-
-func (s *Server) renderMacsWith(w http.ResponseWriter, r *http.Request, show string, refused error, lines map[string]*macOSLine) {
-	p := leaser(r)
-	data := macsData{Show: show, Maintainer: p.isMaintainer(), MayLend: p.MayLend() && !p.isMaintainer()}
-	page := web.Page{Title: "Macs", Nav: "macs"}
-	if refused != nil {
-		data.Flash, page.Status = refused.Error(), statusOf(refused)
-	}
-	if show == showMine {
-		mine, err := s.myMacsOf(p)
-		if err != nil {
-			s.pageFailed(w, err)
-			return
-		}
-		mine.show(lines)
-		data.Mine = mine
-		page.Data = data
-		s.render(w, r, "macs", page)
-		return
-	}
-	s.macsOf(p, show, &data)
-	page.Data = data
-	s.render(w, r, "macs", page)
-}
-
 // macsOf fills in data the Macs under the filter show, all or leased, as p
 // sees them.
 func (s *Server) macsOf(p Person, show string, data *macsData) {
@@ -274,7 +231,7 @@ func (s *Server) macRow(v *dev, d DeviceView, p Person, mine bool) macRow {
 		if holder, err := s.person(l.AccountID); err == nil {
 			// Who is an Admin is on no screen: here an Admin is a Maintainer.
 			kind := min(holder.Role(), roles.Maintainer)
-			row.Holder, row.HolderKind, row.HolderClass = holder.Handle, web.Badge(kind), web.BadgeClass(kind)
+			row.Holder, row.HolderKind, row.HolderClass = holder.Handle, badge(kind), badgeClass(kind)
 		}
 	}
 	if mine {
@@ -420,101 +377,6 @@ func (s *Server) macOr404(w http.ResponseWriter, r *http.Request) *dev {
 		return nil
 	}
 	return v
-}
-
-// macTabPressed is the tab of a Mac's own page a button was pressed on, for
-// a button that was: the Lease's buttons are on Macs and on a Mac's page.
-func macTabPressed(r *http.Request) (tab string, ok bool) {
-	switch r.PostFormValue("back") {
-	case "mac":
-		return tabOverview, true
-	case tabLive:
-		return tabLive, true
-	}
-	return "", false
-}
-
-// backToMacs answers a button of Macs or of a Mac's page: back to the page
-// it was pressed on, Macs under its filter, or that page saying why the lab
-// refused.
-func (s *Server) backToMacs(w http.ResponseWriter, r *http.Request, err error) {
-	show, to := showOf(r.PostFormValue("show")), ""
-	if tab, ok := macTabPressed(r); ok {
-		if v := s.dev(r.PathValue("name")); v != nil {
-			if err != nil {
-				s.renderMac(w, r, v, tab, err)
-				return
-			}
-			to = macPagePath(v.snapshot().Name, tab)
-		}
-	}
-	if to == "" {
-		if err != nil {
-			s.renderMacs(w, r, show, err)
-			return
-		}
-		to = macsPath(show)
-	}
-	w.Header().Set("Location", s.basePath()+to)
-	w.WriteHeader(http.StatusSeeOther)
-}
-
-func (s *Server) pMacsLease(w http.ResponseWriter, r *http.Request) {
-	v := s.macOr404(w, r)
-	if v == nil {
-		return
-	}
-	p := leaser(r)
-	var ttl time.Duration
-	if raw := r.PostFormValue("hours"); raw != "" {
-		hours, err := strconv.Atoi(raw)
-		if err != nil || hours < 1 {
-			s.backToMacs(w, r, refuse(400, "a Lease's length is a number of hours"))
-			return
-		}
-		ttl = time.Duration(hours) * time.Hour
-	}
-	// A Lease taken on the site has the person's handle as its label.
-	_, err := s.takeLease(v, p, p.Handle, ttl, r)
-	s.backToMacs(w, r, err)
-}
-
-func (s *Server) pMacsRenew(w http.ResponseWriter, r *http.Request) {
-	v := s.macOr404(w, r)
-	if v == nil {
-		return
-	}
-	p := leaser(r)
-	v.mu.Lock()
-	l := v.liveLeaseLocked()
-	v.mu.Unlock()
-	if err := s.may(actorFor(p), v, toRenew(l)); err != nil {
-		s.backToMacs(w, r, err)
-		return
-	}
-	_, err := s.takeLease(v, p, l.Holder, 0, r)
-	s.backToMacs(w, r, err)
-}
-
-func (s *Server) pMacsRelease(w http.ResponseWriter, r *http.Request) {
-	v := s.macOr404(w, r)
-	if v == nil {
-		return
-	}
-	name := v.snapshot().Name
-	back := macsPath(showOf(r.PostFormValue("show")))
-	if tab, ok := macTabPressed(r); ok {
-		back = macPagePath(name, tab)
-	}
-	if !s.sure(w, r, "Release: your Lease on "+name+" ends now", back) {
-		return
-	}
-	p := leaser(r)
-	if err := s.may(actorFor(p), v, toRelease); err != nil {
-		s.backToMacs(w, r, err)
-		return
-	}
-	s.backToMacs(w, r, s.releaseLease(v, p, "", false, ""))
 }
 
 // macsShown is Macs by Chip: the Macs under a filter, all or the ones the

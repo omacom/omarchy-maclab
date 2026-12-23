@@ -68,8 +68,7 @@ var (
 <p>This permanently removes the {{.Model}} report uploaded {{.Uploaded}}, with all its evidence. It can't be undone.</p>
 <form method="post" action="{{.Action}}">
 <input type="hidden" name="token" value="{{.Token}}">
-{{if .CSRF}}<input type="hidden" name="csrf_token" value="{{.CSRF}}">
-{{end}}<button type="submit">Delete report</button>
+<button type="submit">Delete report</button>
 </form>
 `)
 	deleted = page("Report deleted", `<h1>Report deleted</h1>
@@ -93,9 +92,6 @@ type Deletion struct {
 	Model, Uploaded string
 	// Token is the link's secret.
 	Token string
-	// CSRF is the token of the viewer's browser session with labd, which a
-	// signed-in browser's form must carry; "" signed out.
-	CSRF string
 }
 
 // Ask writes the question a deletion link opens.

@@ -93,7 +93,7 @@ func TestASignedInPersonApprovesALabSignInInTheWeb(t *testing.T) {
 	if code, _, body := readSignIn(l, key, maintainerID, ticket.ID); code != http.StatusNotFound || !strings.Contains(body, stale) {
 		t.Errorf("reading an approved sign-in: %d %s", code, body)
 	}
-	if w := l.browser().do("GET", strings.TrimPrefix(ticket.URL, labAddress), ""); w.Code != http.StatusBadRequest {
+	if w := l.browser().do("GET", strings.TrimPrefix(ticket.URL, labAddress), ""); w.Code != http.StatusNotFound {
 		t.Errorf("labd's own step after the approval: %d %s", w.Code, w.Body)
 	}
 	if n := len(mac.commands()); n != 1 {
@@ -165,7 +165,7 @@ func TestALabSignInApprovalIsRefusedOnceTheSignInNoLongerCounts(t *testing.T) {
 	ravi.mustLease("m2-max", "ravi@desk", 0)
 
 	ticket = ravi.mustStartSignIn("m2-max", true)
-	if w := ravi.form(fmt.Sprintf("/me/tokens/%d/revoke", l.tokenID(maintainerID, "laptop")), "sure", "yes"); w.Code != http.StatusSeeOther {
+	if w := ravi.form(fmt.Sprintf("/me/tokens/%d/revoke", l.tokenID(maintainerID, "laptop")), "sure", "yes"); w.Code != http.StatusOK {
 		t.Fatalf("revoke: %d %s", w.Code, w.Body)
 	}
 	if code, _, body := approveSignIn(l, key, maintainerID, ticket.ID); code != http.StatusConflict || !strings.Contains(body, "the Lab token that asked was revoked while its request was on the way, and what it sent was not done. Nothing was changed.") {

@@ -9,7 +9,7 @@ allows, and what each program does to fit inside it.
 - The Lab address reaches the mini through one Cloudflare tunnel. `cloudflared` on the mini dials out; no port is open at
   home, and the home address is never published.
 - There is no second path for Macs or for big files, and nothing needs Tailscale. The lab's own sign-in is the only gate.
-- Everyone dials labd: browsers, `lab`, the agents on the Macs, the Builder. Macs make outbound requests only (check-in
+- The web serves browsers. labd serves deletion links, `lab`, the agents on the Macs, the Builder. Macs make outbound requests only (check-in
   long polls, reports, uploads, downloads with resume); nothing connects *to* a Mac. labd dials the Out-of-band
   controller on the mini itself, which never crosses the tunnel.
 - The edge sets two limits that everything below works inside: a response with no body byte for 125 s is cut (headers do
@@ -73,8 +73,7 @@ Nothing stays silent through the tunnel.
 - A person is their GitHub sign-in on the site, or a Lab token in `lab`. A Mac is its device secret; the Builder has a
   token of its own; a Join command carries a one-time enrollment token. A forwarded header or a source address is never
   who a request is from.
-- labd refuses any request but GET, HEAD and OPTIONS whose `Origin` names another host, and every form carries a token
-  of the session, so another site's page cannot act for a signed-in person.
+- labd refuses any request but GET, HEAD and OPTIONS whose `Origin` names another host, including the report-deletion form. The web checks the origin of browser writes.
 - Every request is logged with its address, the person or Mac, and the edge's ray id. The caller log is kept 30 days. The
   secret in a report's deletion link never appears in it.
 - Refused credentials are counted by address: past 10 in 10 minutes, further bad ones get 429 for 15 minutes and the
@@ -154,19 +153,20 @@ second way in.
   later: omarchy-m-test --upload `<path>`".
 - The Macs' agents keep retrying and report when the lab returns. A Lab boot comes back to the Known-good kernel by
   itself, lab or no lab.
-- A visitor gets a stale copy of a public page for up to a day, or the edge's own error page.
+- A visitor gets the edge's own error page.
 
 ## What may be cached
 
 labd states a policy on every response; the default is `no-store`.
 
-- A public page or export, for a visitor with no session: cached at the edge, fresh for 60 s, then served stale while the
+- The edge never keeps a page, signed out or in.
+- An export, for a visitor with no session: cached at the edge, fresh for 60 s, then served stale while the
   edge refreshes, for up to a day. A browser always revalidates.
 - Anything rendered for a session: `private, no-store`.
 - `/install` and `/install/lab`: public, 5 minutes, the same for whoever asks. In Preview both serve the Release
   candidate the mini runs; after the opening, the latest Lab release. Fingerprinted assets: public, one year.
 - `/api/*` is never cached, the exports under `/api/v1/` excepted. Artifacts say `private` themselves.
-- A request with a Lab token or the session cookie is never answered from the edge's cache, whatever the path.
+- A request with a Lab token is never answered from the edge's cache, whatever the path.
 - The edge passes labd's `max-age` to the browser as it is (Browser Cache TTL: Respect Existing Headers).
 
 ## A labd of your own

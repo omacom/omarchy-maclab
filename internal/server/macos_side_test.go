@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -423,20 +422,11 @@ func TestAnAttendedMacsRunBootsMacOSOnlyOnceAPersonIsAtTheMac(t *testing.T) {
 		}
 	}
 
-	ada, err := l.s.person(testAccount(harnessMaintainer))
-	if err != nil {
-		t.Fatal(err)
-	}
-	at := map[string]string{"name": l.name}
-	page := l.pageAs(ada, (*Server).pMac, "/macs/"+l.name, at)
-	if !strings.Contains(page.Body.String(), `id="macos-at-mac"`) || !strings.Contains(page.Body.String(), "I am at the Mac") {
-		t.Fatalf("the Mac's page has no button for a person at the Mac: %s", page.Body)
-	}
 	if booted != 0 {
 		t.Fatal("macOS booted before anyone was at the Mac")
 	}
-	if w := l.pageAs(ada, (*Server).pMacOSAtMac, "/macs/"+l.name+"/macos/at-mac", at); w.Code != http.StatusSeeOther {
-		t.Fatalf("at the Mac: %d %s", w.Code, w.Body)
+	if w, _ := l.as(harnessToken, "POST", "/api/devices/"+l.name+"/macos/at-mac", nil); w.StatusCode != 200 {
+		t.Fatal(w.Status)
 	}
 	run = l.s.macOS().run(l.s.dev(l.name).snapshot().ID)
 	if run.AtMac == nil || run.AtMacBy != harnessMaintainer {

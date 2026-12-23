@@ -13,13 +13,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/reports"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
 
 // The upload and the report's two old links, through labd's own front: the
@@ -254,57 +252,6 @@ func TestUploadsAreCountedOnCFConnectingIP(t *testing.T) {
 	}
 }
 
-func TestAReportsOldLinkShowsTheMachineAndEachCheck(t *testing.T) {
-	l := newReportsLab(t, nil)
-	got := l.upload("m2-max-image2")
-	w := l.do("GET", pathOf(t, got.ReportURL), "")
-	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
-		t.Fatalf("%d %s", w.Code, w.Header().Get("Content-Type"))
-	}
-	page := w.Body.String()
-	offersToCopy(t, page, "the report id", got.ID)
-	for _, want := range []string{
-		`<h1>Apple MacBook Pro (16-inch, M2 Max, 2023)</h1>`,
-		`<dd>M2 Max (t6021, board j416c)</dd>`,
-		`<dd>7.1.12-2-2-ARCH</dd>`,
-		`<li class="check check-pass" id="check-system.identity">`,
-		`<span class="status status-pass">PASS</span>`,
-		`kernel: 7.1.12-2-2-ARCH`,
-		`<span class="badge badge-works outcome outcome-works">works</span>`,
-		`<span class="feature">Device tree, asahi layer</span>`,
-		`<dd>feature catalogue v19</dd>`,
-	} {
-		if !strings.Contains(page, want) {
-			t.Errorf("the report's page lacks %q", want)
-		}
-	}
-	if strings.Contains(page, "CC BY") {
-		t.Error("the report's page credits Asahi")
-	}
-	if strings.Contains(page, `id="unattended"`) {
-		t.Error("an attended report says unattended")
-	}
-	if strings.Contains(page, got.token(t)) || strings.Contains(page, "deletion") {
-		t.Error("the report's page carries its deletion link")
-	}
-	if key := signedKey(t, "m2-max-image2"); strings.Contains(page, key) || strings.Contains(page, "SSH SIGNATURE") {
-		t.Error("the report's page shows its Mac's key or signature")
-	}
-	if c := w.Header().Get("Set-Cookie"); c != "" {
-		t.Errorf("the page sets a cookie: %s", c)
-	}
-	for _, missing := range []string{"/reports/1111111111111111aaaaaaaa", "/reports/" + got.ID + "x", "/reports/" + got.ID + "/nothing"} {
-		if w := l.do("GET", missing, ""); w.Code != http.StatusNotFound {
-			t.Errorf("%s: %d", missing, w.Code)
-		}
-	}
-	// A Hidden report is not found, and its page says nothing of it.
-	l.hide(got.ID)
-	if w := l.do("GET", pathOf(t, got.ReportURL), ""); w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "MacBook") {
-		t.Errorf("a hidden report: %d %s", w.Code, w.Body)
-	}
-}
-
 func reportOf(t *testing.T, change func(map[string]any)) *reports.Report {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "..", "schema", "golden", "m2-max-image2.json"))
@@ -321,65 +268,6 @@ func reportOf(t *testing.T, change func(map[string]any)) *reports.Report {
 		t.Fatal(err)
 	}
 	return &reports.Report{PublicID: "8c1f02ab", Body: text, CreatedAt: time.Date(2026, 9, 26, 3, 4, 5, 0, time.UTC)}
-}
-
-func TestTheReportPageExplainsEachResultInPlainWords(t *testing.T) {
-	l := newReportsLab(t, nil)
-	page := func(change func(map[string]any)) string {
-		t.Helper()
-		out := httptest.NewRecorder()
-		published := reports.NewPublished(l.s.catalogue, []*reports.Report{reportOf(t, change)})
-		if err := l.s.site.Render(out, "reports/show", web.Request{}, web.Page{Data: l.s.reportPage(nil, published, published.Runs()[0])}); err != nil {
-			t.Fatal(err)
-		}
-		return out.Body.String()
-	}
-	firstCheck := func(body map[string]any) map[string]any {
-		return body["checks"].([]any)[0].(map[string]any)
-	}
-
-	unattended := page(func(body map[string]any) { body["unattended"] = true })
-	if !regexp.MustCompile(`<dd id="unattended">[^<]*nobody was at the Mac[^<]*</dd>`).MatchString(unattended) {
-		t.Error("an unattended report does not say nobody was at the Mac")
-	}
-	if !strings.Contains(unattended, "<dd>2026-09-26 03:04 UTC</dd>") {
-		t.Error("the page does not say when the report was uploaded")
-	}
-
-	failed := page(func(body map[string]any) {
-		check := firstCheck(body)
-		check["status"] = "fail"
-		check["classification"].(map[string]any)["outcome"] = "not-in-aurora"
-	})
-	for _, want := range []string{
-		`<span class="badge badge-missing outcome outcome-not-in-aurora">not yet supported by Aurora</span>`,
-		`<li class="check check-gap" id="check-system.identity">`,
-		`<span class="status status-gap">GAP</span>`,
-	} {
-		if !strings.Contains(failed, want) {
-			t.Errorf("a failure the catalogue expects lacks %q", want)
-		}
-	}
-	if !strings.Contains(page(func(body map[string]any) {
-		check := firstCheck(body)
-		check["status"] = "fail"
-		check["classification"].(map[string]any)["outcome"] = "not-applicable"
-	}), `<span class="status status-gap">N/A</span>`) {
-		t.Error("hardware this Mac does not have is not N/A")
-	}
-	if !strings.Contains(page(func(body map[string]any) { firstCheck(body)["answered_by_default"] = true }),
-		`<span class="badge badge-unconfirmed outcome outcome-works answered-by-default"`) {
-		t.Error("an answer given by a bare Enter is not shown as unconfirmed")
-	}
-
-	// Whatever a report says is text on its page, never markup.
-	hostile := page(func(body map[string]any) {
-		body["machine"].(map[string]any)["model"] = `<script>alert(1)</script>`
-		firstCheck(body)["evidence"] = []any{`</pre><img src=x onerror=alert(1)>`}
-	})
-	if strings.Contains(hostile, "<script>") || strings.Contains(hostile, "<img src=x") || strings.Contains(hostile, "onerror=alert(1)>") {
-		t.Error("a report's words reached its page as markup")
-	}
 }
 
 // The deletion link opens a confirmation and deletes only when that is sent;
@@ -488,7 +376,7 @@ func TestTheDeletionLinkAsksBeforeDeleting(t *testing.T) {
 	if l.stored() != 1 {
 		t.Fatalf("%d reports after the deletion, want the other one", l.stored())
 	}
-	for name, target := range map[string]string{"the report": report, "its deletion link": link} {
+	for name, target := range map[string]string{"the report": "/api/results" + report, "its deletion link": link} {
 		if w := l.do("GET", target, ""); w.Code != http.StatusNotFound {
 			t.Errorf("%s after the deletion: %d", name, w.Code)
 		}
@@ -496,7 +384,7 @@ func TestTheDeletionLinkAsksBeforeDeleting(t *testing.T) {
 	if w := l.do("POST", report, form("_method", "delete", "token", token), urlencoded...); w.Code != http.StatusNotFound {
 		t.Errorf("sending the confirmation twice: %d", w.Code)
 	}
-	if w := l.do("GET", pathOf(t, other.ReportURL), ""); w.Code != http.StatusOK {
+	if w := l.do("GET", "/api/results"+pathOf(t, other.ReportURL), ""); w.Code != http.StatusOK {
 		t.Errorf("the other report: %d", w.Code)
 	}
 }
@@ -525,7 +413,7 @@ func TestTheOldSitesLinksWorkWithOnlyTheHostChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	here := func(old string) string { return strings.TrimPrefix(old, "https://omarchy-m-testing.org") }
-	if w := l.do("GET", here(oldReport), ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<dd>2026-09-26 03:04 UTC</dd>") {
+	if w := l.do("GET", "/api/results"+here(oldReport), ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "2026-09-26 03:04 UTC") {
 		t.Errorf("the old report link: %d", w.Code)
 	}
 	if w := l.do("GET", here(oldDeletion), ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Delete this report?") {
@@ -565,7 +453,7 @@ func TestTheDeletionSecretLabdIssuedIsInNoLog(t *testing.T) {
 	got := l.upload("m2-max-image2")
 	token := got.token(t)
 	l.do("GET", pathOf(t, got.DeletionURL), "", "Referer", got.DeletionURL)
-	l.do("GET", pathOf(t, got.ReportURL)+"/deletion?token=wrong", "")
+	l.do("GET", "/api/results"+pathOf(t, got.ReportURL)+"/deletion?token=wrong", "")
 	l.do("POST", pathOf(t, got.ReportURL), url.Values{"_method": {"delete"}, "token": {"wrong"}}.Encode(), "Content-Type", "application/x-www-form-urlencoded")
 	l.do("POST", pathOf(t, got.ReportURL), url.Values{"_method": {"delete"}, "token": {token}}.Encode(), "Content-Type", "application/x-www-form-urlencoded", "Referer", got.DeletionURL)
 	if l.stored() != 0 {
@@ -587,45 +475,6 @@ func TestTheDeletionSecretLabdIssuedIsInNoLog(t *testing.T) {
 		if !strings.Contains(raw, want) {
 			t.Errorf("the caller log lacks %s:\n%s", want, raw)
 		}
-	}
-}
-
-// A signed-in person's confirmation carries their session's token, as every
-// write of a signed-in browser must.
-func TestASignedInPersonDeletesByTheLinkToo(t *testing.T) {
-	sl := newSignInLab(t, func(c *Config) { c.MachineIDKey = testMachineIDKey() })
-	b := sl.browser()
-	b.mustSignIn(ownerID)
-	w := sl.browser().do("POST", "/api/v1/reports", signedGolden(t, "m2-max-image2"))
-	var got links
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusCreated {
-		t.Fatalf("upload: %d %s", w.Code, w.Body)
-	}
-	page := b.do("GET", pathOf(t, got.DeletionURL), "")
-	field := `<input type="hidden" name="csrf_token" value="` + b.csrf() + `">`
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), field) {
-		t.Fatalf("the confirmation of a signed-in person: %d, without their token", page.Code)
-	}
-	if cc := page.Header().Get("Cache-Control"); cc != "private, no-store" {
-		t.Errorf("Cache-Control %q", cc)
-	}
-	send := func(values url.Values, site string) int {
-		return b.do("POST", pathOf(t, got.ReportURL), values.Encode(), "Content-Type", "application/x-www-form-urlencoded", "Origin", "null", "Sec-Fetch-Site", site).Code
-	}
-	whole := url.Values{"_method": {"delete"}, "token": {got.token(t)}, "csrf_token": {b.csrf()}}
-	if code := send(url.Values{"_method": {"delete"}, "token": {got.token(t)}}, "same-origin"); code != http.StatusForbidden {
-		t.Errorf("without the session's token: %d", code)
-	}
-	for _, site := range []string{"cross-site", "same-site", "none", ""} {
-		if code := send(whole, site); code != http.StatusForbidden {
-			t.Errorf("with the session's token, a null Origin and Sec-Fetch-Site %q: %d", site, code)
-		}
-	}
-	if code := send(whole, "same-origin"); code != http.StatusOK {
-		t.Errorf("with the session's token, as a browser sends the page's form: %d", code)
-	}
-	if w := b.do("GET", pathOf(t, got.ReportURL), ""); w.Code != http.StatusNotFound {
-		t.Errorf("the report after the deletion: %d", w.Code)
 	}
 }
 
@@ -659,7 +508,7 @@ func TestPreviewStillServesAndDeletesWhatItHolds(t *testing.T) {
 	got := first.upload("m2-max-image2")
 	// The same data, as the lab in Preview holds the rehearsal copy.
 	l := newReportsLab(t, func(c *Config) { c.DataDir = dir; c.Preview = true })
-	if w := l.do("GET", pathOf(t, got.ReportURL), ""); w.Code != http.StatusOK || w.Header().Get("X-Robots-Tag") != "noindex" {
+	if w := l.do("GET", "/api/results"+pathOf(t, got.ReportURL), ""); w.Code != http.StatusOK || w.Header().Get("X-Robots-Tag") != "noindex" {
 		t.Errorf("a report's page in Preview: %d, X-Robots-Tag %q", w.Code, w.Header().Get("X-Robots-Tag"))
 	}
 	if w := l.do("GET", pathOf(t, got.DeletionURL), ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), previewBanner) {
@@ -688,7 +537,7 @@ func TestALabWithoutItsMachineIDKeyTakesNoReports(t *testing.T) {
 	if l.stored() != 1 {
 		t.Errorf("%d reports stored", l.stored())
 	}
-	if w := l.do("GET", pathOf(t, got.ReportURL), ""); w.Code != http.StatusOK {
+	if w := l.do("GET", "/api/results"+pathOf(t, got.ReportURL), ""); w.Code != http.StatusOK {
 		t.Errorf("a report's page: %d", w.Code)
 	}
 	if _, err := newWith("ada", "lab_adm_secret", t.Context(), Config{DataDir: t.TempDir(), MachineIDKey: []byte("short")}, log.New(io.Discard, "", 0)); err == nil {
@@ -704,7 +553,7 @@ func TestThereIsNoBrowserUploadForm(t *testing.T) {
 		t.Errorf("a form post: %d", w.Code)
 	}
 	for _, target := range []string{"/reports/new", "/upload", "/reports/upload"} {
-		if w := l.do("GET", target, ""); w.Code != http.StatusNotFound {
+		if w := l.do("GET", target, ""); w.Code != http.StatusNotFound && w.Code != 405 {
 			t.Errorf("GET %s: %d", target, w.Code)
 		}
 	}

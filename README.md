@@ -437,14 +437,7 @@ are accepted, Preview's banner and `noindex` are gone, the home page says for
 30 days that `omarchy-m-testing.org` is now here, and the install lines serve
 the latest Lab release. labd keeps the opening in `labd.db`: an open lab stays
 open whatever `--preview` says, and nothing closes it again. `labd stage
---data DIR` says whether a data directory's lab has opened. The day around
-that step is `scripts/cutover/day`, on the owner's Mac: with no option it
-says every step in order and asks nothing; `--run` checks what must be true
-before each step, does the script's part and stops at each step that is the
-owner's with the words to type or click. `scripts/cutover/back` is the way
-back before the opening, `scripts/cutover/confirmed` the checklist after it,
-`scripts/cutover/ready` the list of which gate tests have a green record
-under `docs/acceptance/`.
+--data DIR` says whether a data directory's lab has opened. The cutover closed on 2026-11-21. Its record stays under `docs/acceptance/`.
 
 To run a lab of your own while developing:
 
@@ -951,12 +944,12 @@ A Mac's runs are Verified runs while its Machine key is signed in as a
 member of the Omarchy M team. Sign a lab Mac in from your own computer:
 
 ```sh
-lab sign-in m1air             # opens GitHub in your browser; sign in as yourself
+lab sign-in m1air             # approve the Mac and account in your browser
 lab sign-in m1air --replace   # the Mac's handle is someone else's: make it yours
 ```
 
 labd gives an address that `lab` opens in your browser, good once for 10
-minutes. Once GitHub says it is you, labd asks the Mac's lab-agent to sign
+minutes. Once you approve the Mac with the account that owns your Lab token, labd asks the Mac's lab-agent to sign
 a challenge with the Machine key of its desktop user, the one
 `lab test` signs reports with, and signs that key in as you. Nothing is
 typed at the Mac and no token reaches it. A Lab-owned Mac is signed in by
@@ -1795,7 +1788,7 @@ calls and big files cross it, and what a client checks.
 - **Other sites' pages** cannot act for you: labd refuses (403) any request
   but GET, HEAD and OPTIONS whose `Origin` names another host than the one it
   was sent to, or that comes marked cross-site with no matching `Origin`, and
-  every form carries a token of your session.
+  the web checks the origin of browser writes.
 - **While Dark** (the tunnel, Cloudflare or the home link gone) the lab is out
   of reach for everyone, Maintainers included. `lab` and `lab test` say
   "Omarchy Mac Lab cannot be reached right now." and never print an error

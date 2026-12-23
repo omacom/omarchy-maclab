@@ -28,7 +28,6 @@ import { Attendance } from "@/components/fleet/attendance";
 import { JobActions } from "./job-actions";
 import { LiveLog } from "./live-log";
 import { By, Mac, State, toneText } from "./parts";
-import { withBase } from "@/lib/base-path";
 
 function Fact({ term, children }: { term: string; children: React.ReactNode }) {
   return (
@@ -368,7 +367,7 @@ export function JobView({
             {files.map((f) => (
               <li key={f}>
                 <a
-                  href={withBase(`/relay/api/jobs/${encodeURIComponent(job.id)}/files/${f.split("/").map(encodeURIComponent).join("/")}`)}
+                  href={`/relay/api/jobs/${encodeURIComponent(job.id)}/files/${f.split("/").map(encodeURIComponent).join("/")}`}
                   className="font-mono text-id text-link underline hover:text-link-hover"
                 >
                   {f}

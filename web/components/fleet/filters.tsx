@@ -2,7 +2,6 @@
 
 import { useRouter } from "next/navigation";
 import type * as React from "react";
-import { withBase } from "@/lib/base-path";
 import { query, readView, type View } from "@/lib/fleet/list";
 
 const select =
@@ -20,7 +19,7 @@ export function FleetFilters({ view, states, leased }: { view: View; states: [st
   const submit = (e: React.ChangeEvent<HTMLSelectElement>) => e.currentTarget.form?.requestSubmit();
   const keep = view.state && !states.some(([s]) => s === view.state) ? [...states, [view.state, view.state] as [string, string]] : states;
   return (
-    <form method="get" action={withBase("/fleet")} onSubmit={onSubmit} className="flex flex-wrap items-end gap-3" aria-label="Filter Macs">
+    <form method="get" action={"/fleet"} onSubmit={onSubmit} className="flex flex-wrap items-end gap-3" aria-label="Filter Macs">
       {view.sort ? <input type="hidden" name="sort" value={`${view.desc ? "-" : ""}${view.sort}`} /> : null}
       {view.mac ? <input type="hidden" name="mac" value={view.mac} /> : null}
       <label className="grid gap-1 text-caption text-ink-secondary">

@@ -17,7 +17,6 @@ import (
 
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/reports"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
 
 // published reads the published reports for one request; nil when it has
@@ -301,9 +300,9 @@ type chipView struct{ Key, Words, Href string }
 // the exports with the same filters.
 type filterBarView struct {
 	Action      string
-	Hidden      []web.Field
+	Hidden      []Field
 	Selects     []selectView
-	Dates       []web.Field
+	Dates       []Field
 	HasCheck    bool
 	Confirmed   bool
 	Count       int
@@ -336,14 +335,14 @@ func (s *Server) filterBar(filter *reports.Filter, options *reports.Options, pat
 	kept := url.Values{}
 	for i := 0; i+1 < len(extra); i += 2 {
 		if extra[i+1] != "" {
-			v.Hidden = append(v.Hidden, web.Field{Name: extra[i], Value: extra[i+1]})
+			v.Hidden = append(v.Hidden, Field{Name: extra[i], Value: extra[i+1]})
 			kept.Set(extra[i], extra[i+1])
 		}
 	}
 	for _, key := range keys {
 		switch key {
 		case "from", "to":
-			v.Dates = append(v.Dates, web.Field{Name: key, Value: filter.Get(key)})
+			v.Dates = append(v.Dates, Field{Name: key, Value: filter.Get(key)})
 			continue
 		case "confirmed":
 			continue

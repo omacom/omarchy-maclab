@@ -17,9 +17,8 @@
 # for GitHub. It needs the web's dependencies installed. Both instances of labd
 # run with their own pages and browser sign-in off.
 #
-# Through the Lab address the script acts as the owner's browser with the
-# session cookie typed at a prompt that shows nothing; the sign-in through
-# GitHub is the owner's, by hand, and the deletion link is typed at a
+# Through the Lab address the owner signs in by hand. The web cookie
+# and the deletion link are each typed at a
 # hidden prompt: one the old site gave for a report of the owner's own,
 # carried by the import.
 set -euo pipefail
@@ -33,21 +32,21 @@ ELSEWHERE="https://elsewhere.example"
 
 if [[ $MODE == dry ]]; then
   cat <<PLAN
-$ME: dry run. Through $ADDRESS, as the owner's browser (the session cookie typed at a hidden prompt), it would:
-  1. post the form that makes a Lab token with Origin: $ELSEWHERE, then with no Origin and Sec-Fetch-Site: cross-site
-     expects: 403 each, "refused: a page from $ELSEWHERE ..." and "refused: a cross-site page ..."; no token made
+$ME: dry run. Through $ADDRESS, it would:
+  1. open /me with __Secure-lab.session_token (hidden prompt), then post to /me with Origin: $ELSEWHERE, then with no Origin and Sec-Fetch-Site: cross-site
+     expects: 403 each, before any action runs. The built web check covers the signed-in session.
   2. signed out, post an upload with Origin: $ELSEWHERE
      expects: 403, "refused: a page from $ELSEWHERE asked labd"
   3. STOP, by hand: in a private window open $ADDRESS/sign-in?return=$ELSEWHERE/ and sign in
      expects: the owner lands on the lab's home page
   4. ask GET /api/themes, /api/themes/default, /api/themes/default/theme.css, signed in and out
      expects: 404 each
-  5. open a report's deletion link (typed at a hidden prompt), then the report's page
+  5. open a report's deletion link (typed at a hidden prompt), then the report's JSON
      expects: a confirmation page (no-store, no referrer) with a form; the report still there
   6. locally, sign in through the built web and post with the session cookie
      expects: a cross-site post refused before labd, a same-origin post accepted, sign-in returns only to the Lab address
   7. write docs/acceptance/$(today)-hardening-10.md and its line in docs/acceptance/$RESULTS_NAME
-Locally labd's own pages and browser sign-in are off, as after the switch: steps 1 and 3 are labd's own and are not asked.
+Locally the built web check covers steps 1 and 3.
 Nothing was sent.
 PLAN
   exit 0
@@ -60,33 +59,32 @@ if playing; then
   export GOCACHE GOMODCACHE
 fi
 begin 10 "cross-site writes, the return address, /api/themes, the deletion link"
-if ! playing; then
-  WEB_CHECK="a cross-site write and the return address after sign-in"
-  owner_session
-fi
 : > "$WORK/out.session"
-
-# A cross-site write to labd, signed in through the Lab address until the
-# switch (locally labd has no form of its own), and signed out.
 if ! playing; then
-  tokens() { "$PROBE" page --session "$OWNER_SESSION" --find '(h10-[0-9a-f]+)' /me > "$WORK/tokens.out" 2>&1; grep -c '^found=' "$WORK/tokens.out" || true; }
-  before="$(tokens)"
-  tag="h10-$(nonce)"
-  form cross --session "$OWNER_SESSION" --origin "$ELSEWHERE" /me/tokens "name=$tag" period=30
-  answered cross 403 "refused: a page from $ELSEWHERE" || give_up "a signed-in form from $ELSEWHERE: $(status_of cross) $(said_of cross)"
-  rec "a signed-in browser's form from a page at $ELSEWHERE: 403, $(said_of cross)"
-  form fetch-site --session "$OWNER_SESSION" --no-origin --fetch-site cross-site /me/tokens "name=$tag" period=30
-  answered fetch-site 403 "refused: a cross-site page" || give_up "a signed-in form saying Sec-Fetch-Site: cross-site: $(status_of fetch-site) $(said_of fetch-site)"
-  rec "the same with no Origin and Sec-Fetch-Site: cross-site: 403"
-  [[ "$(tokens)" == "$before" ]] || give_up "a refused cross-site form made a Lab token all the same"
-  rec "no Lab token was made by either"
+  hidden "$WORK/cookie" "the value of __Secure-lab.session_token from a browser signed in at $ADDRESS"
+  value="$(cat "$WORK/cookie")"
+  [[ $value =~ ^[A-Za-z0-9._~+/%=-]+$ ]] || stopped "expected the session cookie value"
+  printf 'Cookie: __Secure-lab.session_token=%s\n' "$value" > "$WORK/cookie"
+  unset value
+  code="$(curl -s -o "$WORK/account" -w '%{http_code}' --max-time 30 -H "@$WORK/cookie" "$ADDRESS/me")" || code=000
+  if [[ $code != 200 ]] || ! grep -q 'aria-label="Account for @' "$WORK/account"; then
+    stopped "that session does not open your account at $ADDRESS/me"
+  fi
+  for header in "Origin: $ELSEWHERE" "Sec-Fetch-Site: cross-site"; do
+    code="$(curl -s -o "$WORK/cross" -w '%{http_code}' --max-time 30 -H "@$WORK/cookie" -H "$header" -X POST "$ADDRESS/me")" || code=000
+    if [[ $code != 403 ]] || ! grep -q 'a write to the lab comes only from a page of the Lab address' "$WORK/cross"; then
+      give_up "the web did not refuse $header at /me (HTTP $code)"
+    fi
+    rec "the web refused $header at /me (403)"
+  done
+  rm -f "$WORK/cookie" "$WORK/account"
+  rec "the web's end-to-end check of a signed-in cross-site write runs in Hardening 10 locally"
 fi
 ask out-upload --session "$WORK/out.session" --header "Origin: $ELSEWHERE" --json '{}' POST /api/v1/reports
 answered out-upload 403 "refused: a page from $ELSEWHERE asked labd" || give_up "a signed-out upload from $ELSEWHERE: $(status_of out-upload) $(said_of out-upload)"
 rec "a signed-out browser's upload from a page at $ELSEWHERE: 403, $(said_of out-upload)"
 
-# The return address after labd's own sign-in, through the Lab address
-# until the switch. Locally labd signs no browser in.
+# The return address after sign-in through the Lab address.
 if ! playing; then
   hands "In a private window of your browser, open $ADDRESS/sign-in?return=$ELSEWHERE/ and sign in with GitHub"
   confirm "Did you land on the lab's own home page ($ADDRESS/), and not at $ELSEWHERE?" || give_up "after sign-in the browser was sent outside the lab"
@@ -138,10 +136,7 @@ grep -qi '^cache-control:.*no-store' "$WORK/deletion.headers" || give_up "the de
 grep -qi '^referrer-policy: *no-referrer' "$WORK/deletion.headers" || give_up "the deletion page sends a referrer"
 grep -qiE '<form[^>]*method="post"' "$WORK/deletion.html" || give_up "the deletion page has no form to confirm with"
 rec "opening the deletion link: 200, no-store, no referrer, a confirmation form"
-if playing; then
-  # labd serves no page of its own: the report as its JSON has it.
-  report_url="${report_url%/reports/*}/api/reports/${report_url##*/reports/}"
-fi
+report_url="${report_url%/reports/*}/api/reports/${report_url##*/reports/}"
 code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "$report_url")" || code=000
 [[ $code == 200 ]] || give_up "after the deletion link was opened, the report answers $code: it was deleted"
 rec "the report still answers 200: opening the link deleted nothing"

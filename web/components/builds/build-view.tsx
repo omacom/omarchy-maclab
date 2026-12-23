@@ -13,9 +13,8 @@ import { isSet, megabytes, open, rowOf, short, whenDay } from "./words";
 
 const link = "text-link underline underline-offset-2 hover:text-link-hover";
 
-// The read relay of the web (ticket 143) passes these on from labd. An <a>
-// takes no base path of its own: the build's, /next in the preview, is added.
-const relayed = (path: string) => `${process.env.__NEXT_ROUTER_BASEPATH ?? ""}/relay${path}`;
+// Download build files through the web's read relay.
+const relayed = (path: string) => `/relay${path}`;
 
 // One build: what it is, who asked, its files and its log, followed live
 // while it runs; Cancel, asked twice, while it is open.

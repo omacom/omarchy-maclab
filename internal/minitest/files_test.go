@@ -71,7 +71,7 @@ func TestNoLaunchDaemonFileHoldsASecretOrIsHomebrewsOwn(t *testing.T) {
 			t.Errorf("%s is a service file of Homebrew's or of tailscaled's own", base)
 		}
 		// The web's jobs alone are told where the docs pages are, a folder.
-		web := label == webLabel || label == webNextLabel
+		web := label == webLabel
 		if strings.Contains(text, "EnvironmentVariables") && !(web && strings.Count(text, "EnvironmentVariables") == 1 && strings.Contains(text, "\n"+webEnvironment+"\n")) {
 			t.Errorf("%s sets an environment: a secret is in a file the daemon is told the name of", base)
 		}
@@ -105,8 +105,8 @@ func TestNoLaunchDaemonFileHoldsASecretOrIsHomebrewsOwn(t *testing.T) {
 		}
 		want[label] = account
 	}
-	if len(want) != 14 {
-		t.Errorf("scripts/mini/lib.sh knows %d daemons, want twelve and the web's two: %v", len(want), want)
+	if len(want) != 13 {
+		t.Errorf("scripts/mini/lib.sh knows %d daemons, want twelve and the web: %v", len(want), want)
 	}
 	for label, account := range want {
 		if labels[label] != account {
@@ -122,7 +122,7 @@ func TestNoLaunchDaemonFileHoldsASecretOrIsHomebrewsOwn(t *testing.T) {
 	for label, account := range map[string]string{
 		labdLabel: "lab", litestreamLabel: "lab", backupLabel: "lab", deadManLabel: "lab", cloudflaredLabel: "lab",
 		oobdLabel: "root", builderLabel: "root", tailscaledLabel: "root", containerLabel: "root", autoDeployLabel: "root",
-		webLabel: "_labweb", webNextLabel: "_labweb",
+		webLabel: "_labweb",
 	} {
 		if want[label] != account {
 			t.Errorf("scripts/mini/lib.sh has %s as %q; the spec's table says %s", label, want[label], account)
@@ -257,7 +257,6 @@ func TestLabdsLaunchDaemon(t *testing.T) {
 	// it there. Its socket for the web is in the folder that only the
 	// set-up for the web makes: a Deploy of this file alone opens none.
 	for flag, want := range map[string]string{
-		"--pages":      "false",
 		"--listen":     shell(t, "LABD_LISTEN"),
 		"--socket":     "/var/lab/run/labd.sock",
 		"--web-socket": "/var/lab-web/run/labd.sock",

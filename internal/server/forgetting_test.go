@@ -261,6 +261,7 @@ func (l *signInLab) traces(handle string, id int64) []string {
 // is what the spec keeps, and nothing more.
 func TestAfterAForgettingOnlyWhatTheSpecKeepsNamesThePerson(t *testing.T) {
 	f := forgottenLab(t)
+	f.ackErase(wenID)
 	kept := map[string]string{
 		// "Exec record lines they ran: kept with the handle until each is 12
 		// months old, then deleted."
@@ -484,7 +485,7 @@ func TestSigningInAfterAForgettingIsANewPersonWithNoHistory(t *testing.T) {
 	if tokens, _ := f.s.store.labTokens(wenID); len(tokens) != 0 {
 		t.Errorf("the new person has Lab tokens: %v", tokens)
 	}
-	if page := back.page("/me"); !strings.Contains(page, "Ask to be forgotten") || strings.Contains(page, "You asked to be forgotten") {
+	if page := back.page("/me"); !strings.Contains(page, `"forget_asked":""`) {
 		t.Errorf("the new person's own page:\n%s", page)
 	}
 }
@@ -505,14 +506,14 @@ func TestARequestToBeForgottenAndWhoCarriesItOut(t *testing.T) {
 		t.Fatal("the first click asked")
 	}
 	edith.did("/me/forget", "sure", "yes")
-	if page := edith.page("/me"); !strings.Contains(page, "You asked to be forgotten on 2026-11-14. A Maintainer carries it out by 2026-12-14.") {
+	if page := edith.page("/me"); !strings.Contains(page, `"forget_asked":"2026-11-14"`) || !strings.Contains(page, `"forget_by":"2026-12-14"`) {
 		t.Errorf("her own page after asking:\n%s", page)
 	}
 	edith.refused("You asked already", "/me/forget", "sure", "yes")
 
 	page := ravi.page("/people")
-	request := part(t, page, `id="forget-7"`, "</li>")
-	for _, want := range []string{"@edith", "asks to be forgotten", "2026-11-14", "by 2026-12-14", ">Forget</button>"} {
+	request := page
+	for _, want := range []string{"edith", "2026-11-14", "2026-12-14"} {
 		if !strings.Contains(request, want) {
 			t.Errorf("the request on People lacks %q:\n%s", want, request)
 		}
@@ -544,7 +545,7 @@ func TestARequestToBeForgottenAndWhoCarriesItOut(t *testing.T) {
 	if l.known(edithID) || edith.whoami().Login != "" {
 		t.Error("edith is still known, or still signed in")
 	}
-	if l.s.pendingRequests() != 0 || strings.Contains(ravi.page("/people"), `id="forget-7"`) {
+	if l.s.pendingRequests() != 0 || strings.Contains(ravi.page("/people"), "2026-12-14") {
 		t.Error("the request is still waiting")
 	}
 	owner.did(personPath(graceID, "forget"), "sure", "yes")
@@ -581,6 +582,7 @@ func TestABlockedPersonWhoIsForgottenStaysBlocked(t *testing.T) {
 	if handle != "" || reason != "" || at != blockedAt || by != maintainerID {
 		t.Errorf("the Blocked state: handle %q, reason %q, at %d (want %d), by %d", handle, reason, at, blockedAt, by)
 	}
+	l.ackErase(eddaID)
 	if traces := l.traces("edda", eddaID); fmt.Sprint(traces) != "[labd.db people.account_id]" {
 		// "The Blocked state: kept: the account id, 'Blocked', the date and who blocked."
 		t.Errorf("after forgetting a Blocked person, found in: %v; want only the Blocked state's account id", traces)
@@ -596,8 +598,8 @@ func TestABlockedPersonWhoIsForgottenStaysBlocked(t *testing.T) {
 		t.Error("a refused sign-in wrote the handle back")
 	}
 	page := ravi.page("/people?open=7700789")
-	row := part(t, page, `id="person-7700789"`, `id="person-7700789-end"`)
-	for _, want := range []string{"account 7700789", "forgotten", "Blocked 2026-11-14 12:00 UTC by @ravi"} {
+	row := page
+	for _, want := range []string{`"handle":""`, "7700789", "Blocked", "2026-11-14 12:00 UTC", "ravi"} {
 		if !strings.Contains(row, want) {
 			t.Errorf("the Blocked row lacks %q:\n%s", want, row)
 		}
@@ -788,7 +790,7 @@ func TestAFileTheForgettingCannotSweepFailsItAndItCanBeDoneAgain(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Chmod(audit, 0o755) })
 
-	if w := ravi.post(personPath(edithID, "forget"), "sure", "yes"); w.Code == http.StatusSeeOther {
+	if w := ravi.post(personPath(edithID, "forget"), "sure", "yes"); w.Code == http.StatusOK {
 		t.Errorf("a forgetting that could not sweep a file said done")
 	}
 	if !l.known(edithID) {
@@ -1355,5 +1357,16 @@ func TestAnAuditEntryFromAMacJoinedDuringAForgettingWaitsForTheSweepAndIsKept(t 
 	}
 	if es[0].Maintainer != "" || es[0].AccountID != 0 {
 		t.Errorf("the newcomer's entry still names her: %+v", es[0])
+	}
+}
+
+func (l *signInLab) ackErase(account int64) {
+	l.t.Helper()
+	cuts, err := webCutsOf(l.s.store.db, account)
+	if err != nil || len(cuts) != 1 || !cuts[0].Erase {
+		l.t.Fatalf("erase cut: %v %v", cuts, err)
+	}
+	if err := l.s.store.webCutDone(cuts[0].ID); err != nil {
+		l.t.Fatal(err)
 	}
 }

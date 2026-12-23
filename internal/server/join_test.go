@@ -38,10 +38,6 @@ func newJoinLab(t *testing.T) *joinLab {
 	ctx, cancel := context.WithCancel(context.Background())
 	j := &joinLab{t: t, logs: &strings.Builder{}}
 	cfg := Config{DataDir: t.TempDir(), PublicURL: pub, AgentBinary: agentBin}
-	if webSignInOnly {
-		cfg.browserSignInOff = true
-		offLabs++
-	}
 	s, err := newWith("ada", "lab_adm_secret", ctx, cfg, log.New(lockedWriter{j}, "", 0))
 	if err != nil {
 		cancel()

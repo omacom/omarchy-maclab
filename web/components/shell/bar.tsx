@@ -8,7 +8,6 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LabFooter } from "@/components/lab-footer";
 import { LiveProvider } from "@/components/live/provider";
 import { HeaderSignInLink } from "@/components/sign-in/header-sign-in-link";
-import { withBase } from "@/lib/base-path";
 import { docsHost } from "@/lib/docs/address";
 import { useRefresh, useLiveState } from "@/lib/live";
 import { TermsChanged } from "@/components/my-macs/terms-changed";
@@ -207,7 +206,7 @@ function Bar({ path, data, signIn }: { path: string; data: ShellData; signIn: bo
                       {p.label}
                     </Link>
                   ))}
-                <form method="post" action={withBase("/auth/sign-out")}>
+                <form method="post" action={"/auth/sign-out"}>
                   <button className={item + " w-full text-left"}>Sign out</button>
                 </form>
               </>

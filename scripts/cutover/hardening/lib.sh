@@ -9,7 +9,7 @@
 #   --local                  against a labd it starts on this machine's
 #                            loopback with its own pages and browser
 #                            sign-in off, as after the switch to the lab's
-#                            web (labd --pages=false), a stand-in for
+#                            web, a stand-in for
 #                            GitHub (tools/fake-github), and simulated Macs
 #                            (lab-agent sim). The people a test needs sign
 #                            in as the lab's web signs them in, and each of
@@ -226,7 +226,7 @@ record_start() {
     else
       echo "Run $(TZ=Australia/Brisbane date '+%Y-%m-%d %H:%M') (Brisbane) by \`scripts/cutover/hardening/$ME --local\`, against a labd on this machine's loopback with a stand-in for GitHub and simulated Macs. It proves the script and the lab's rules, not the mini."
       echo
-      echo "labd ran with its own pages and browser sign-in off, as after the switch to the lab's web (labd --pages=false): people signed in as the web signs them in, and asked with the Web passes the probe minted for them."
+      echo "labd ran with its own pages and browser sign-in off, as after the switch to the lab's web: people signed in as the web signs them in, and asked with the Web passes the probe minted for them."
     fi
     echo
   } > "$RECORD"
@@ -372,6 +372,17 @@ wait_until() {
   done
 }
 
+# The switch can be rolled back. Only the old site serves /matrix itself.
+web_pages() {
+  local code
+  code="$(curl -s -o /dev/null --max-time 20 -w '%{http_code}' "$ADDRESS/matrix")" || code=000
+  case "$code" in
+    307) return 0 ;;
+    200) return 1 ;;
+    *) stopped "could not identify the site at /matrix (HTTP $code)" ;;
+  esac
+}
+
 # owner_session: a file with the owner's browser session. Locally it is the
 # owner's of this run; through the Lab address the owner types the value of
 # the session cookie of a browser signed in at the lab (__Host-lab_session,
@@ -384,7 +395,9 @@ owner_session() {
     sign_in owner "$OWNER_ID"
     return 0
   fi
-  [[ -z $WEB_CHECK ]] || rec "the browser's steps go to labd's own pages, under the session cookie the owner types, until the switch to the lab's web; from the switch the web's end-to-end check of $WEB_CHECK takes their place"
+  if web_pages; then
+    stopped "labd's browser forms have retired. Use the web's end-to-end check of $WEB_CHECK"
+  fi
   hidden "$OWNER_SESSION" "the value of the __Host-lab_session cookie of your browser, signed in at $ADDRESS"
   { "$PROBE" page --session "$OWNER_SESSION" /me > "$WORK/me.out" 2>&1 && grep -qx 'status=200' "$WORK/me.out"; } \
     || stopped "that session does not open your page at $ADDRESS/me"
@@ -450,7 +463,7 @@ start_labd() {
   for try in 1 2 3 4 5 6 7 8; do
     [[ $1 != 0 ]] || want=$(( 20000 + RANDOM % 9000 ))
     : > "$WORK/labd.log"
-    web=(--pages=false --public-url="http://127.0.0.1:$want" --web-socket="$LAB_WEB_SOCKET" --web-pass-keys="$WORK/sign-in/web-pass.pub")
+    web=(--public-url="http://127.0.0.1:$want" --web-socket="$LAB_WEB_SOCKET" --web-pass-keys="$WORK/sign-in/web-pass.pub")
     clean ${LABD_ENV[@]+"${LABD_ENV[@]}"} "${LABD_BIN:-$BIN/labd}" --listen="127.0.0.1:$want" --data="$LOCAL_DATA" --sign-in="$WORK/sign-in" --github-url="$GITHUB" \
       --machine-id-key="$WORK/machine-id-key" --oobd=http://127.0.0.1:1 --omt=false \
       ${web[@]+"${web[@]}"} ${LOCAL_FLAGS[@]+"${LOCAL_FLAGS[@]}"} >> "$WORK/labd.log" 2>&1 &
@@ -479,7 +492,7 @@ pages_off() {
   for path in / /sign-in; do
     code="$(curl -s -o "$WORK/pages-off.body" -w '%{http_code}' --max-time 10 "$ADDRESS$path" || true)"
     if [[ $code != 404 ]] || grep -qiE '<!doctype|<html|<body' "$WORK/pages-off.body"; then
-      fail "the labd started here serves its own pages or signs browsers in ($path answered $code): it was started with --pages=false"
+      fail "the labd started here serves its own pages or signs browsers in ($path answered $code)"
     fi
   done
 }

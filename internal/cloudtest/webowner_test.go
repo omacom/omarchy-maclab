@@ -23,10 +23,10 @@ import (
 // mini.
 
 const (
-	docsHost     = "docs.omarchy-mac.org"
-	nextCallback = "https://lab.omarchy-mac.org/next/auth/callback/github"
-	docsHookURL  = "https://lab.omarchy-mac.org/api/docs/hook"
-	tunnelID     = "11111111-2222-4333-8444-555555555555"
+	docsHost    = "docs.omarchy-mac.org"
+	webCallback = "https://lab.omarchy-mac.org/auth/callback/github"
+	docsHookURL = "https://lab.omarchy-mac.org/api/docs/hook"
+	tunnelID    = "11111111-2222-4333-8444-555555555555"
 )
 
 // ownerSSH plays the mini: only the three things web-owner asks of it, in
@@ -317,7 +317,7 @@ func TestWebOwnerDryRunSaysEachStepAndTouchesNothing(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
-	for _, want := range []string{"1/4", "4/4", nextCallback, "https://lab.omarchy-mac.org/auth/github/callback", docsHookURL,
+	for _, want := range []string{"1/4", "4/4", webCallback, "issues/177", docsHookURL,
 		"you: scripts/cutover/web-owner secret", "you: scripts/cutover/web-owner hook", "scripts/cloud/tunnel.sh --apply", "/var/lab/secrets/docs-hook-secret"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the dry run does not say %q:\n%s", want, out)
@@ -385,8 +385,8 @@ func TestWebOwnerWalksTheOwnersPartAndResumes(t *testing.T) {
 	s := o.start(args...)
 	s.expect("Ready to start?")
 	s.answer("")
-	s.expect("Add a second one: " + nextCallback)
-	s.expect("Is the second callback URL saved? [y/N]")
+	s.expect("Check the callback URL: " + webCallback)
+	s.expect("Is the web callback URL saved? [y/N]")
 	s.answer("y")
 	s.expect("Press Enter for the next step.")
 	s.answer("")
@@ -425,7 +425,7 @@ func TestWebOwnerWalksTheOwnersPartAndResumes(t *testing.T) {
 	if o.sentSecret() != secret {
 		t.Error("GitHub's webhook was not given the mini's secret")
 	}
-	if rec := o.recorded(); !strings.Contains(rec, "callback ") || !strings.Contains(rec, "secret ") || strings.Contains(rec, "dns ") || strings.Contains(rec, "hook ") {
+	if rec := o.recorded(); !strings.Contains(rec, "web-callback ") || !strings.Contains(rec, "secret ") || strings.Contains(rec, "dns ") || strings.Contains(rec, "hook ") {
 		t.Errorf("the record is:\n%s", rec)
 	}
 	if !strings.Contains(o.calls(), "open https://github.com/settings/developers") {
@@ -480,7 +480,7 @@ func TestWebOwnerWalksTheOwnersPartAndResumes(t *testing.T) {
 	if o.sentSecret() != secret {
 		t.Error("the webhook's secret is not the mini's")
 	}
-	for _, step := range []string{"callback ", "dns ", "secret ", "hook "} {
+	for _, step := range []string{"web-callback ", "dns ", "secret ", "hook "} {
 		if !strings.Contains(o.recorded(), step) {
 			t.Errorf("the record has no %s:\n%s", step, o.recorded())
 		}
@@ -514,7 +514,7 @@ func TestWebOwnerWalksTheOwnersPartAndResumes(t *testing.T) {
 func TestWebOwnerSaysWhenTheWebhooksSecretIsNotTheMinis(t *testing.T) {
 	o := newOwner(t, newFake(t))
 	o.types("secret")
-	os.WriteFile(o.rec, []byte("callback 2026-12-20T00:00Z\ndns 2026-12-20T00:00Z\nsecret 2026-12-20T00:00Z\n"), 0o600)
+	os.WriteFile(o.rec, []byte("web-callback 2026-12-20T00:00Z\ndns 2026-12-20T00:00Z\nsecret 2026-12-20T00:00Z\n"), 0o600)
 	os.WriteFile(filepath.Join(o.gh, "hooks.json"), []byte(`[{"id":7,"active":true,"events":["push"],"config":{"url":"`+docsHookURL+`","content_type":"json","secret":"********"}}]`), 0o644)
 	os.WriteFile(filepath.Join(o.gh, "deliveries.json"), []byte(`[{"id":1,"status_code":403,"event":"push"}]`), 0o644)
 	out, code := o.run("\n\n\n\n\nn\n", "--run", "--state", o.rec)

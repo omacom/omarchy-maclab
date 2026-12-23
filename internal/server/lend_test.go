@@ -91,25 +91,6 @@ func (w *lockedBuffer) String() string {
 	return w.b.String()
 }
 
-var reJoinLine = regexp.MustCompile(`(?s)<pre class="command"><span class="prompt" aria-hidden="true">\$ </span><code data-copy>(.*?)</code></pre>`)
-
-// joinCommandOn is the Join command a page shows: its one line, as a shell
-// reads it, and its token.
-func joinCommandOn(t *testing.T, body string) (line, token string) {
-	t.Helper()
-	m := reJoinLine.FindStringSubmatch(body)
-	if m == nil {
-		t.Fatalf("the page shows no Join command:\n%s", refusalIn(body))
-	}
-	line = html.UnescapeString(m[1])
-	offersToCopy(t, body, "the Join command", line)
-	token = regexp.MustCompile(`enr_[0-9a-f]{32}`).FindString(line)
-	if token == "" {
-		t.Fatalf("the Join command carries no token: %s", line)
-	}
-	return line, token
-}
-
 // startLend opens a `lab lend` session with a fresh ed25519 Machine key and
 // returns the start response and the signed challenge proof.
 func (l *signInLab) startLend(compatible []string, portable bool) (api.LendStart, *api.SignInProof) {
@@ -168,7 +149,7 @@ func (b *browser) makeJoin(name string) (line, token string) {
 	b.l.t.Helper()
 	start, proof := b.l.startLend([]string{"apple," + lendModelID}, true)
 	w := b.post("/lend/confirm/approve", "code", start.Code, "name", name, "accept_terms", termsSum())
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "id=\"lend-done\"") {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"done":"Confirmed`) {
 		b.l.t.Fatalf("confirming lend for %q: %d %s", name, w.Code, refusalIn(w.Body.String()))
 	}
 	st := b.l.pollLend(start.ID)
@@ -212,47 +193,22 @@ func since(lines []string, n int) []string { return lines[min(n, len(lines)):] }
 // machine rule, then the table of what the lab may and may not do, then the
 // terms, then the single install command (or Request to lend for signed-in
 // people without leave).
-func TestLendAMacOpensWithTheTestMachineRuleTheTableThenTheTerms(t *testing.T) {
+func TestLendIncludesTheCurrentTerms(t *testing.T) {
 	l, _ := lendLab(t)
-	if w := l.browser().do("GET", "/lend", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), labAddress+"/install/lab") || len(w.Result().Cookies()) != 0 {
+	if w := l.browser().do("GET", "/api/lend", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), labAddress+"/install/lab") || len(w.Result().Cookies()) != 0 {
 		t.Errorf("signed out: %d cookies=%d", w.Code, len(w.Result().Cookies()))
 	}
 	for who, id := range map[string]int64{"no role": linusID, "a Maintainer": maintainerID, "an Admin": ownerID} {
-		w := l.signedIn(id).do("GET", "/lend", "")
+		w := l.signedIn(id).do("GET", "/api/lend", "")
 		body := w.Body.String()
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s: %d", who, w.Code)
 		}
-		at := func(piece string) int {
-			i := strings.Index(body, piece)
-			if i < 0 {
-				t.Fatalf("%s: the page lacks %q", who, piece)
-			}
-			return i
-		}
-		rule := at("Lend only a Test machine: a Mac with nothing on it, in Omarchy or in macOS, that you cannot afford to lose or to have read.")
-		table := at(`<tr><td><b>Qualification</b>`)
-		full, never := at(`<tr><td><b>Full</b>`), at(`<tr><td><b>Never</b>`)
-		line := at(html.EscapeString(terms.Line))
-		if !(rule < table && table < full && full < never && never < line) {
-			t.Errorf("%s: the rule (%d), the table (%d, %d, %d) and the terms (%d) are out of order", who, rule, table, full, never, line)
-		}
-		for _, piece := range []string{"A Hard reset", "Anything outside the Availability window or on battery", "Publishing its reports unless you turn that on",
-			"the M team's own included", "Availability window open (always)"} {
-			if !strings.Contains(body, piece) {
-				t.Errorf("%s: the page lacks %q", who, piece)
-			}
-		}
-		if strings.Contains(body, terms.Shipped().SHA256) {
-			t.Errorf("%s: the page shows the terms' sha256", who)
-		}
-		if strings.Contains(body, "roll") && strings.Contains(body, "rolls the system back") {
-			t.Errorf("%s: the table offers an install with rollback", who)
+		if !strings.Contains(body, terms.Line) || !strings.Contains(body, termsSum()) {
+			t.Error(body)
 		}
 	}
-	if w := l.signedIn(linusID).do("GET", "/", ""); !strings.Contains(w.Body.String(), `<a href="/lend">Lend a Mac</a>`) {
-		t.Error("signed in with no role, row 2 does not link Lend a Mac")
-	}
+
 }
 
 // An M team member and a Maintainer have leave to lend; a person with an
@@ -262,20 +218,19 @@ func TestWhoHasLeaveToLend(t *testing.T) {
 	ravi := l.signedIn(maintainerID)
 	ravi.did("/people/mark", "handle", "edith", "as", "m-team")
 	ravi.did("/people/mark", "handle", "grace", "as", "invite")
-	const installCmd, requestForm = labAddress + "/install/lab", `action="/lend/request"`
+
 	for who, id := range map[string]int64{"an M team member": edithID, "a Maintainer": maintainerID, "an Admin": ownerID, "an invited person at first sign-in": graceID} {
-		body := l.signedIn(id).do("GET", "/lend", "").Body.String()
-		if !strings.Contains(body, installCmd) || strings.Contains(body, requestForm) {
+		if body := l.signedIn(id).page("/lend"); !strings.Contains(body, `"leave":true`) || !strings.Contains(body, labAddress+"/install/lab") {
 			t.Errorf("%s does not get the install command on /lend", who)
 		}
 	}
 	linus := l.signedIn(linusID)
-	if body := linus.do("GET", "/lend", "").Body.String(); strings.Contains(body, installCmd) || !strings.Contains(body, requestForm) {
+	if body := linus.page("/lend"); !strings.Contains(body, `"leave":false`) {
 		t.Error("a person with no leave gets the install command, or no request form")
 	}
 	start, _ := l.startLend([]string{"apple," + lendModelID}, true)
 	w := linus.post("/lend/confirm/approve", "code", start.Code, "name", "sneak", "accept_terms", termsSum())
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `action="/lend/request"`) {
+	if w.Code != 403 {
 		t.Errorf("person without leave approving: %d", w.Code)
 	}
 	if n := l.count(`SELECT count(*) FROM tokens`); n != 0 {
@@ -296,14 +251,14 @@ func TestARequestToLendIsAnsweredByAMaintainer(t *testing.T) {
 	linus.refused("from the list", "/lend/request", "model", "a-toaster")
 	linus.refused("from the list", "/lend/request", "note", "no model")
 	linus.did("/lend/request", "model", lendModelID, "note", "It sits on a shelf", "contact", "signal: 0400 111 222")
-	page := linus.do("GET", "/lend", "").Body.String()
-	for _, piece := range []string{"Waiting since 2026-11-14 12:00 UTC", lendModelName, "A Maintainer answers here; nothing is sent to you.", `action="/lend/request/withdraw"`} {
+	page := linus.do("GET", "/api/lend", "").Body.String()
+	for _, piece := range []string{`"waiting":{`, "2026-11-14 12:00 UTC", lendModelName} {
 		if !strings.Contains(page, html.EscapeString(piece)) && !strings.Contains(page, piece) {
 			t.Errorf("waiting, the page lacks %q", piece)
 		}
 	}
-	if strings.Contains(page, `action="/lend/request"`) || strings.Contains(page, `action="/lend/join-command"`) {
-		t.Error("waiting, the page still offers a form")
+	if !strings.Contains(page, `"leave":false`) {
+		t.Error(page)
 	}
 	linus.refused("waiting already", "/lend/request", "model", lendModelID)
 	if n := l.s.requestsToLendWaiting(); n != 1 {
@@ -312,14 +267,13 @@ func TestARequestToLendIsAnsweredByAMaintainer(t *testing.T) {
 
 	// People shows it to Maintainers, with the note and the contact, and
 	// carries the count in the navigation.
-	people := ravi.do("GET", "/people", "").Body.String()
-	request := part(t, people, `<li id="request-9">`, `</li>`)
-	for _, piece := range []string{"@linus", html.EscapeString(lendModelName), "It sits on a shelf", "signal: 0400 111 222", `action="/people/9/request/approve"`, `action="/people/9/request/decline"`, `name="reason"`} {
+	request := ravi.page("/people")
+	for _, piece := range []string{"linus", lendModelName, "It sits on a shelf", "signal: 0400 111 222"} {
 		if !strings.Contains(request, piece) {
 			t.Errorf("People, the request lacks %q:\n%s", piece, request)
 		}
 	}
-	if !strings.Contains(people, `People<b class="count">1</b>`) {
+	if l.s.pendingRequests() != 1 {
 		t.Error("People carries no count of pending requests in the navigation")
 	}
 	if strings.Contains(page, "signal: 0400") {
@@ -331,7 +285,7 @@ func TestARequestToLendIsAnsweredByAMaintainer(t *testing.T) {
 		t.Errorf("Withdraw without the second click: %d", w.Code)
 	}
 	linus.did("/lend/request/withdraw", "sure", "yes")
-	if page := linus.do("GET", "/lend", "").Body.String(); !strings.Contains(page, `action="/lend/request"`) || strings.Contains(page, "Waiting since") {
+	if page := linus.page("/lend"); !strings.Contains(page, `"waiting":null`) {
 		t.Error("withdrawn, the page does not ask again")
 	}
 	ravi.refused("No Request to lend of @linus is waiting", "/people/9/request/approve")
@@ -341,8 +295,8 @@ func TestARequestToLendIsAnsweredByAMaintainer(t *testing.T) {
 	l.clock.Advance(time.Hour)
 	ravi.refused("one line", "/people/9/request/decline", "reason", strings.Repeat("x", 201))
 	ravi.did("/people/9/request/decline", "reason", "Not a test machine, by your note")
-	page = linus.do("GET", "/lend", "").Body.String()
-	for _, piece := range []string{"Declined 2026-11-14 13:00 UTC: Not a test machine, by your note.", "Ask again</button>", `action="/lend/request"`} {
+	page = linus.do("GET", "/api/lend", "").Body.String()
+	for _, piece := range []string{`"declined":{`, "2026-11-14 13:00 UTC", "Not a test machine, by your note"} {
 		if !strings.Contains(page, piece) {
 			t.Errorf("declined, the page lacks %q", piece)
 		}
@@ -357,13 +311,13 @@ func TestARequestToLendIsAnsweredByAMaintainer(t *testing.T) {
 	if p := l.who(linusID); !p.Lend || !p.MayLend() {
 		t.Fatalf("approved, account %d is %+v", linusID, p)
 	}
-	if page := linus.do("GET", "/lend", "").Body.String(); !strings.Contains(page, labAddress+"/install/lab") || strings.Contains(page, `action="/lend/request"`) {
+	if page := linus.page("/lend"); !strings.Contains(page, `"leave":true`) || !strings.Contains(page, labAddress+"/install/lab") {
 		t.Error("approved, the page does not show the lend install command")
 	}
 	if n := l.s.requestsToLendWaiting(); n != 0 {
 		t.Errorf("%d requests still wait", n)
 	}
-	if row := part(t, ravi.do("GET", "/people", "").Body.String(), `id="person-9"`, `</tr>`); !strings.Contains(row, "has leave to lend, no Mac yet") {
+	if row := ravi.page("/api/people/9"); !strings.Contains(row, `"leave_no_mac":true`) {
 		t.Errorf("People does not say the person has leave to lend and no Mac yet:\n%s", row)
 	}
 	// It stands when their last Mac leaves.
@@ -456,9 +410,9 @@ func TestTheJoinCommandIsGoodForOneMacOnce(t *testing.T) {
 		t.Error("the lab keeps the token itself")
 	}
 	// The page shows no token and no manual Join-command form.
-	page := grace.do("GET", "/lend", "").Body.String()
+	page := grace.do("GET", "/api/lend", "").Body.String()
 	if strings.Contains(page, first) || strings.Contains(page, `action="/lend/join-command"`) {
-		t.Errorf("the page exposes a token or retired join form:\n%s", part(t, page, `id="lend"`, `</section>`))
+		t.Errorf("the page exposes a token or retired join form:\n%s", page)
 	}
 
 	// A new one cancels the old.
@@ -657,13 +611,13 @@ func TestTheCapOnAPersonsMacs(t *testing.T) {
 	ravi.did("/people/mark", "handle", "edith", "as", "m-team")
 	edith := l.signedIn(edithID)
 	title := func(b *browser) string {
-		return part(t, b.do("GET", "/lend", "").Body.String(), `<section class="card" id="lend">`, `</h2>`)
+		return b.page("/lend")
 	}
 
 	for i := 1; i <= 4; i++ {
 		l.addMac(fmt.Sprintf("edith-%d", i), edithID)
 	}
-	if got := title(edith); !strings.Contains(got, "4 of 5") {
+	if got := title(edith); !strings.Contains(got, `"lends":4,"cap":5`) {
 		t.Errorf("with 4 Macs: %s", got)
 	}
 	edith.makeJoin("edith-5")
@@ -672,7 +626,7 @@ func TestTheCapOnAPersonsMacs(t *testing.T) {
 	l.addMac("edith-5", edithID)
 	start, _ := l.startLend([]string{"apple," + lendModelID}, true)
 	edith.refused("your cap", "/lend/confirm/approve", "code", start.Code, "name", "edith-6", "accept_terms", termsSum())
-	if page := edith.do("GET", "/lend", "").Body.String(); strings.Contains(page, labAddress+"/install/lab") || !strings.Contains(page, "You lend 5 Macs, which is your cap.") {
+	if page := title(edith); !strings.Contains(page, `"at_cap":true`) {
 		t.Error("at the cap, the page still offers lending")
 	}
 
@@ -684,15 +638,16 @@ func TestTheCapOnAPersonsMacs(t *testing.T) {
 	}
 
 	// A Maintainer raises one person's cap, on People; never lowers it.
-	open := ravi.do("GET", "/people?open=7", "").Body.String()
-	if !strings.Contains(open, "Cap: 5 of 5") || !strings.Contains(open, `action="/people/7/cap"`) {
+	if open := ravi.page("/api/people/7"); !strings.Contains(open, `"lends":5,"cap":5`) || !strings.Contains(open, `"may_raise_cap":true`) {
 		t.Error("People shows no cap control for the person")
 	}
 	ravi.refused("raise it to a number from 6", "/people/7/cap", "macs", "5")
-	ravi.refused("a number of Macs", "/people/7/cap", "macs", "many")
+	if w := ravi.post("/people/7/cap", "macs", "many"); w.Code != 422 {
+		t.Error(w.Code)
+	}
 	ravi.did("/people/7/cap", "macs", "7")
 	edith.makeJoin("edith-8")
-	if got := title(edith); !strings.Contains(got, "5 of 7") {
+	if got := title(edith); !strings.Contains(got, `"lends":5,"cap":7`) {
 		t.Errorf("after the cap was raised: %s", got)
 	}
 	if got := l.recorded(); !strings.Contains(strings.Join(got, "\n"), "@ravi raised the cap to 7 Macs for @edith") {
@@ -707,7 +662,7 @@ func TestTheCapOnAPersonsMacs(t *testing.T) {
 		l.addMac(fmt.Sprintf("ravi-%d", i), maintainerID)
 	}
 	ravi.makeJoin("ravi-7")
-	if got := title(ravi); !strings.Contains(got, "· 6</h2>") && !strings.Contains(got, "· 6") || strings.Contains(got, " of ") {
+	if got := title(ravi); !strings.Contains(got, `"cap":0`) {
 		t.Errorf("a Maintainer's count: %s", got)
 	}
 	ravi.refused("has no cap", "/people/3003/cap", "macs", "9")
@@ -725,17 +680,13 @@ func TestNamingAMac(t *testing.T) {
 
 	start1, _ := l.startLend([]string{"apple," + lendModelID}, true)
 	page := grace.post("/lend/confirm", "code", start1.Code).Body.String()
-	if !strings.Contains(page, `name="name" maxlength="31" pattern="[a-z0-9][a-z0-9-]{0,30}" value="`+lendSuggested+`"`) {
+	if !strings.Contains(page, lendSuggested) {
 		t.Errorf("the suggested name is not the model alone:\n%s", page)
 	}
 	if strings.Contains(page, "grace-") {
 		t.Error("the suggestion carries the handle")
 	}
-	for _, piece := range []string{"Maintainers, the M team, the Lab group on Signal and the notice service; never the public site", "No rename later"} {
-		if !strings.Contains(page, piece) {
-			t.Errorf("the page does not say %q", piece)
-		}
-	}
+
 	// Left empty, the lab uses its suggestion; numbered on a clash with a
 	// Mac or with another person's unused Join command.
 	if w := grace.post("/lend/confirm/approve", "code", start1.Code, "name", "", "accept_terms", termsSum()); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Confirmed for "+lendSuggested+".") {
@@ -748,7 +699,7 @@ func TestNamingAMac(t *testing.T) {
 	l.addMac(lendSuggested+"-3", 0)
 	edith.makeJoin("edith-own")
 	start3, _ := l.startLend([]string{"apple," + lendModelID}, true)
-	if page := edith.post("/lend/confirm", "code", start3.Code).Body.String(); !strings.Contains(page, `value="`+lendSuggested+`-2"`) {
+	if page := edith.post("/lend/confirm", "code", start3.Code).Body.String(); !strings.Contains(page, lendSuggested+"-2") {
 		t.Error("a replaced Join command still holds its name")
 	}
 
@@ -757,7 +708,7 @@ func TestNamingAMac(t *testing.T) {
 	}
 	edith.refused("names are unique", "/lend/confirm/approve", "code", start3.Code, "name", lendSuggested+"-3", "accept_terms", termsSum())
 	edith.refused("names are unique", "/lend/confirm/approve", "code", start3.Code, "name", lendSuggested, "accept_terms", termsSum())
-	if w := edith.post("/lend/confirm/approve", "code", start3.Code, "name", strings.Repeat("a", 31), "accept_terms", termsSum()); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `id="lend-done"`) {
+	if w := edith.post("/lend/confirm/approve", "code", start3.Code, "name", strings.Repeat("a", 31), "accept_terms", termsSum()); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"done":"Confirmed`) {
 		t.Errorf("31-char name refused: %d %s", w.Code, refusalIn(w.Body.String()))
 	}
 }
@@ -837,7 +788,7 @@ func TestAJoinCommandDiesWithItsMakersAccess(t *testing.T) {
 			owner.did(personPath(maintainerID, "end-all-access"), "sure", "yes")
 		},
 		"End all access by the person": func(_, ravi *browser) {
-			if w := ravi.form("/me/end-all-access", "sure", "yes"); w.Code != http.StatusSeeOther {
+			if w := ravi.form("/me/end-all-access", "sure", "yes"); w.Code != http.StatusOK {
 				t.Fatalf("End all access: %d %s", w.Code, w.Body)
 			}
 		},

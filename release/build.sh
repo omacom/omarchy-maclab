@@ -30,10 +30,10 @@
 # keeps the tree's number.
 #
 # LAB_WEB is the folder release/web.sh made: the Node release/node-pin pins,
-# as nodejs.org serves it, and the web's two builds. The bundle carries
-# node/ (bin/node and its LICENSE), web/ and web-next/ (release/lib.sh). A
-# Node that is not the pinned one, a build that is missing, built for the
-# other's path, holding a development dependency or a link out of itself, or
+# as nodejs.org serves it, and the web's build. The bundle carries
+# node/ (bin/node and its LICENSE), web/ (release/lib.sh). A
+# Node that is not the pinned one, a build that is missing, built for a
+# different path, holding a development dependency or a link out of itself, or
 # larger than RELEASE_WEB_BOUND, is refused before anything is built.
 # Without it the bundle has no web: the release workflow always gives one.
 #
@@ -184,9 +184,8 @@ if [[ -n $web ]]; then
   macho_arm64 "$stage/${node_file%.tar.gz}/bin/node" || die "$node_file holds no program for macOS on arm64"
   install -D -m 0755 "$stage/${node_file%.tar.gz}/bin/node" "$server/node/bin/node"
   install -m 0644 "$stage/${node_file%.tar.gz}/LICENSE" "$server/node/LICENSE"
-  cp -R --preserve=links "$web/web" "$web/web-next" "$server/"
-  chmod -R u=rwX,go=rX "$server/web" "$server/web-next"
-  web_links "$server"
+  cp -R --preserve=links "$web/web" "$server/"
+  chmod -R u=rwX,go=rX "$server/web"
   for b in "${RELEASE_WEB_BUILDS[@]}"; do
     why="$(web_refused "$server/$b" "$b")"
     [[ -z $why ]] || die "the bundle's $why"

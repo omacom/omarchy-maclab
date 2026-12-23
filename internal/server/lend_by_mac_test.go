@@ -17,7 +17,7 @@ func TestALateMacOSStartAndAtMacCannotTakeAnotherMacsRun(t *testing.T) {
 	// The agent and the page have both been admitted for the first Mac.
 	req := httptest.NewRequest("POST", "/api/agent/macos-started", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, old))
-	if w := grace.post("/my-macs/shelf-mac/leave", "device_id", old.snapshot().ID, "sure", "yes"); w.Code != 303 {
+	if w := grace.post("/my-macs/shelf-mac/leave", "device_id", old.snapshot().ID, "sure", "yes"); w.Code != 200 {
 		t.Fatal(w.Code)
 	}
 	_, next := edith.lent("shelf-mac")
@@ -46,8 +46,8 @@ func TestConfirmingLeaveOrEndEnrollmentAfterTheNameWasReused(t *testing.T) {
 			who, path, page = ravi, personPath(graceID, "enrollments/shelf-mac/end"), "/people?open=8"
 		}
 		id := old.snapshot().ID
-		field := `name="device_id" value="` + id + `"`
-		if !strings.Contains(who.do("GET", page, "").Body.String(), field) {
+		field := `"device_id":"` + id + `"`
+		if !strings.Contains(who.page(page), field) {
 			t.Errorf("%s does not show the enrollment", page)
 		}
 		if w := who.post(path, "device_id", id); w.Code != 200 || !strings.Contains(w.Body.String(), field) {

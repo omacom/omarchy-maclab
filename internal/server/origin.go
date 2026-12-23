@@ -44,18 +44,6 @@ func (s *Server) sameOriginOK(w http.ResponseWriter, r *http.Request, origin str
 	return true
 }
 
-// ownPage reports whether a browser says r comes from a page at origin: by
-// Origin, or by Sec-Fetch-Site when Origin names nothing. That is no Origin
-// at all, and "null", which a browser sends with a form from a page that
-// sends no referrer, as the deletion confirmation is, and from any page
-// that hides where it is.
-func ownPage(r *http.Request, origin string) bool {
-	if o := r.Header.Get("Origin"); o != "" && o != "null" {
-		return sameOriginAs(o, origin)
-	}
-	return r.Header.Get("Sec-Fetch-Site") == "same-origin"
-}
-
 // loopbackName reports whether host, a request's Host header, names this
 // machine as a caller on it does: localhost or a loopback address.
 func loopbackName(host string) bool {

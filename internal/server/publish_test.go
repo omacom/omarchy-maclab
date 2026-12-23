@@ -303,7 +303,7 @@ func TestTheOneSignatureIsTheMachineKeyAndTheMachineIDIsOnTheLabRecord(t *testin
 	if kept != want {
 		t.Errorf("the stored record has the machine id %q", kept)
 	}
-	for _, target := range []string{"/api/devices/m2-max", "/api/devices", "/macs/m2-max", "/macs", "/jobs/j1", "/api/jobs/j1"} {
+	for _, target := range []string{"/api/devices/m2-max", "/api/devices", "/api/macs/m2-max", "/api/macs", "/api/jobs/j1/view", "/api/jobs/j1"} {
 		if w := ravi.do("GET", target, ""); w.Code != http.StatusOK || strings.Contains(w.Body.String(), want) || strings.Contains(w.Body.String(), "machine_id") {
 			t.Errorf("%s: %d, and it shows the machine id: %v", target, w.Code, strings.Contains(w.Body.String(), want))
 		}
@@ -494,7 +494,7 @@ func TestTheVolunteersSwitchIsCheckedAtTheMomentOfPublishing(t *testing.T) {
 	l.ran("j-off-again", "vol-air", 0, nil, nil)
 	ravi.notPublished("j-off-again", http.StatusConflict, "publishing is off on vol-air")
 	for _, id := range []string{id, second} {
-		if w := l.browser().do("GET", "/reports/"+id, ""); w.Code != http.StatusOK {
+		if w := l.browser().do("GET", "/api/results/reports/"+id, ""); w.Code != http.StatusOK {
 			t.Errorf("turning the switch off took the published report %s down: %d", id, w.Code)
 		}
 	}
@@ -611,12 +611,8 @@ func TestVerifiedOrCommunityFollowsTheMacsSignInAtUpload(t *testing.T) {
 		if report.Verified != c.verified || report.Handle != c.handle {
 			t.Errorf("a lab run on %s: Verified %v, stamped %q; want %v, %q", mac, report.Verified, report.Handle, c.verified, c.handle)
 		}
-		want := "Community run"
-		if c.verified {
-			want = "Verified run"
-		}
-		if page := l.browser().page("/reports/" + id); !strings.Contains(page, want) {
-			t.Errorf("the page of the run on %s does not say %q", mac, want)
+		if page := l.browser().page("/reports/" + id); !strings.Contains(page, fmt.Sprintf(`"Verified":%t`, c.verified)) {
+			t.Error(page)
 		}
 	}
 	// Stamped then, never recomputed.
@@ -697,19 +693,16 @@ func TestHowAReportArrivedIsOnReportsAndThePublicPageSaysRunByTheLab(t *testing.
 	l.ran("j-by-hand", "m2-max", edithID, nil, nil)
 	byHand := edith.published("j-by-hand")
 
-	list := parseHTML(t, ravi.page("/reports"))
-	for id, want := range map[string]string{
-		byTool:   "the Mac's own tool",
-		byItself: "the lab by itself, from m2-max's job j-itself queued by @ravi",
-		byHand:   "the lab, from m2-max's job j-by-hand queued by @edith, asked by @edith",
-	} {
-		row := list.sole(t, `tr[id="admin-report-`+id+`"]`)
-		if got := row.sole(t, "td.arrived").words(); got != want {
-			t.Errorf("Reports says the report %s arrived by %q, want %q", id, got, want)
-		}
+	var list reportsPage
+	decodeAnswer(t, ravi.page("/reports"), &list)
+	arrived := map[string]arrivedView{}
+	for _, row := range list.Every.Rows {
+		arrived[row.PublicID] = row.Arrived
 	}
-	if got := list.sole(t, `tr[id="admin-report-`+byItself+`"] td.arrived a`).attr("href"); got != "/jobs/j-itself" {
-		t.Errorf("the job's link on Reports: %q", got)
+	for id, want := range map[string]arrivedView{byTool: {}, byItself: {Job: "j-itself", JobHref: "/jobs/j-itself", Mac: "m2-max", Queued: "@ravi"}, byHand: {Job: "j-by-hand", JobHref: "/jobs/j-by-hand", Mac: "m2-max", Queued: "@edith", Asked: "@edith"}} {
+		if got, ok := arrived[id]; !ok || got != want {
+			t.Errorf("%s arrived %+v, want %+v", id, got, want)
+		}
 	}
 	// Nobody else is told: not the M team, not a visitor.
 	for who, b := range map[string]*browser{"an M team member": edith, "a visitor": l.browser()} {
@@ -721,12 +714,8 @@ func TestHowAReportArrivedIsOnReportsAndThePublicPageSaysRunByTheLab(t *testing.
 
 	visitor := l.browser()
 	for id, lab := range map[string]bool{byTool: false, byItself: true, byHand: true} {
-		page := parseHTML(t, visitor.page("/reports/"+id))
-		if got := page.count(t, "#run-by-the-lab"); (got == 1) != lab {
-			t.Errorf("the page of %s: %d lines saying run by the lab, by the lab %v", id, got, lab)
-		}
-		if lab && page.sole(t, "#run-by-the-lab").words() != "run by the lab" {
-			t.Errorf("the line reads %q", page.sole(t, "#run-by-the-lab").words())
+		if !strings.Contains(visitor.page("/reports/"+id), fmt.Sprintf(`"ByLab":%t`, lab)) {
+			t.Error(id)
 		}
 		text := visitor.page("/reports/" + id)
 		for _, name := range []string{"edith", "ravi", "j-by-hand", "j-itself", "asked by"} {
@@ -736,15 +725,11 @@ func TestHowAReportArrivedIsOnReportsAndThePublicPageSaysRunByTheLab(t *testing.
 		}
 	}
 	// Beside "unattended": the line after it among the machine's facts.
-	if !regexp.MustCompile(`<dd id="unattended">[^<]*nobody was at the Mac[^<]*</dd>\s*<dt>run</dt><dd id="run-by-the-lab">run by the lab</dd>`).MatchString(visitor.page("/reports/" + byItself)) {
-		t.Error("run by the lab is not beside unattended")
+	if !strings.Contains(visitor.page("/reports/"+byItself), `"Unattended":true`) || !strings.Contains(visitor.page("/reports/"+byHand), `"Unattended":false`) {
+		t.Error("wrong attendance")
 	}
-	if page := visitor.page("/reports/" + byHand); strings.Contains(page, `id="unattended"`) || !strings.Contains(page, `<dt>run</dt><dd id="run-by-the-lab">run by the lab</dd>`) {
-		t.Error("an attended lab run's line")
-	}
-	// A Maintainer's own view of the page names nobody either.
-	if text := ravi.page("/reports/" + byHand); !strings.Contains(text, "run by the lab") || strings.Contains(text, "asked by") {
-		t.Error("a Maintainer's view of a lab run's page")
+	if text := ravi.page("/reports/" + byHand); !strings.Contains(text, `"ByLab":true`) || strings.Contains(text, "@edith") {
+		t.Error(text)
 	}
 }
 
@@ -828,7 +813,7 @@ func TestAJobSaysWhatBecameOfItsReport(t *testing.T) {
 		t.Errorf("the deleted report came back from another job: %v", err)
 	}
 	// Public pages say nothing.
-	if w := l.browser().do("GET", "/reports/"+id, ""); w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "ravi") {
+	if w := l.browser().do("GET", "/api/results/reports/"+id, ""); w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "ravi") {
 		t.Errorf("the deleted report's page: %d", w.Code)
 	}
 
@@ -892,14 +877,12 @@ func TestAJobsPageShowsItsReportsStateAndPublish(t *testing.T) {
 	l.s.dev("vol-air").d.Publish = true
 	ravi, edith, linus := l.lrMaintainer(), l.lrMember(edithID), l.signedIn(linusID)
 	l.lrMember(graceID)
-	report := func(b *browser, job string) *node {
-		t.Helper()
-		return parseHTML(t, b.page("/jobs/"+job)).sole(t, "#report")
+	view := func(b *browser, job string) (v jobShown) {
+		decodeAnswer(t, b.page("/api/jobs/"+job+"/view"), &v)
+		return
 	}
-	publishes := func(b *browser, job string) bool {
-		t.Helper()
-		return parseHTML(t, b.page("/jobs/"+job)).count(t, `form[action="/jobs/`+job+`/publish"] button`) == 1
-	}
+	report := func(b *browser, job string) *webChecks { return view(b, job).Job.Result.OMT }
+	publishes := func(b *browser, job string) bool { return view(b, job).Acts.Publish }
 
 	l.ran("j-ediths", "m2-max", edithID, nil, nil)
 	l.ran("j-graces", "m2-max", graceID, nil, nil)
@@ -909,10 +892,10 @@ func TestAJobsPageShowsItsReportsStateAndPublish(t *testing.T) {
 	})
 	l.pjJob("j-no-test", "m2-max", 0, "", l.s.now(), nil)
 
-	if got := report(edith, "j-ediths").words(); got != "Report: not published" {
+	if got := report(edith, "j-ediths").ReportState; got != api.ReportNotPublished {
 		t.Errorf("an unpublished job's page says %q", got)
 	}
-	if strings.Contains(edith.page("/jobs/j-no-test"), `id="report"`) {
+	if report(edith, "j-no-test") != nil {
 		t.Error("a job with no omarchy-m-test run says something of a report")
 	}
 	// Publish: a member on their own job, a Maintainer on any; never on a test-kernel run, never for the Volunteer.
@@ -941,10 +924,10 @@ func TestAJobsPageShowsItsReportsStateAndPublish(t *testing.T) {
 	if w := linus.form("/jobs/j-vol/publish"); w.Code != http.StatusNotFound && w.Code != http.StatusForbidden {
 		t.Errorf("the Volunteer publishing from the page: %d", w.Code)
 	}
-	if w := edith.form("/jobs/j-test-kernel/publish"); w.Code != http.StatusConflict || !strings.Contains(refusalIn(w.Body.String()), "Not published: ran on test kernel 7.2.0-lab1") {
+	if w := edith.form("/jobs/j-test-kernel/publish"); w.Code != http.StatusConflict || !strings.Contains(refusalIn(w.Body.String()), "not published: ran on test kernel 7.2.0-lab1") {
 		t.Errorf("a test-kernel run published from the page: %d %s", w.Code, refusalIn(w.Body.String()))
 	}
-	if got := report(edith, "j-test-kernel").words(); !strings.HasPrefix(got, "Report: not published ran on test kernel 7.2.0-lab1") {
+	if got := report(edith, "j-test-kernel").PublishNote; !strings.Contains(got, "ran on test kernel 7.2.0-lab1") {
 		t.Errorf("the page of a run that was refused says %q", got)
 	}
 	if n := len(l.everyReport()); n != 0 {
@@ -952,7 +935,7 @@ func TestAJobsPageShowsItsReportsStateAndPublish(t *testing.T) {
 	}
 
 	w := edith.form("/jobs/j-ediths/publish")
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/jobs/j-ediths" {
+	if w.Code != 200 {
 		t.Fatalf("Publish: %d to %q", w.Code, w.Header().Get("Location"))
 	}
 	id := l.everyReport()[0].PublicID
@@ -960,29 +943,28 @@ func TestAJobsPageShowsItsReportsStateAndPublish(t *testing.T) {
 		t.Errorf("published from the page: %+v", r)
 	}
 	line := report(edith, "j-ediths")
-	if line.words() != "Report: published the report" || line.sole(t, "a").attr("href") != "/reports/"+id || line.sole(t, ".badge").attr("class") != "badge job-ok" || publishes(edith, "j-ediths") {
-		t.Errorf("a published job's page says %q", line.words())
+	if line.ReportState != api.ReportPublished || line.ReportID != id || publishes(edith, "j-ediths") {
+		t.Error(line)
 	}
-
 	ravi.did("/reports/" + id + "/hide")
-	if line := report(edith, "j-ediths"); line.words() != "Report: hidden" || line.count(t, "a") != 0 {
-		t.Errorf("a member reads a hidden report's job as %q", line.words())
-	}
-	if line := report(ravi, "j-ediths"); line.words() != "Report: hidden the report" || line.sole(t, "a").attr("href") != "/reports/"+id {
-		t.Errorf("a Maintainer reads a hidden report's job as %q", line.words())
-	}
-	ravi.did("/reports/"+id+"/delete", "sure", "yes")
-	want := "Report: deleted by @ravi, " + whenDay(l.s.now())
-	for who, b := range map[string]*browser{"its member": edith, "a Maintainer": ravi} {
-		if line := report(b, "j-ediths"); line.words() != want || line.count(t, "a") != 0 || publishes(b, "j-ediths") {
-			t.Errorf("%s reads the job of a deleted report as %q, want %q", who, line.words(), want)
+	for _, b := range []*browser{edith, ravi} {
+		if got := report(b, "j-ediths"); got.ReportState != api.ReportHidden {
+			t.Error(got)
+		}
+		w := b.do("GET", "/api/results/reports/"+id, "")
+		if (w.Code == 200) != (b == ravi) {
+			t.Error(w.Code)
 		}
 	}
-
-	// The Volunteer reads their Mac's job, the state with it, and the Volunteer's own delete is told too.
+	ravi.did("/reports/"+id+"/delete", "sure", "yes")
+	for _, b := range []*browser{edith, ravi} {
+		if got := report(b, "j-ediths"); got.ReportState != api.ReportIsDeleted || got.ReportDeleted == nil || got.ReportDeleted.By != "@ravi" || !got.ReportDeleted.Time.Equal(l.s.now()) || publishes(b, "j-ediths") {
+			t.Error(got)
+		}
+	}
 	ravi.published("j-vol")
-	if got := report(linus, "j-vol").words(); got != "Report: published the report" {
-		t.Errorf("the Volunteer reads %q", got)
+	if got := report(linus, "j-vol"); got.ReportState != api.ReportPublished {
+		t.Error(got)
 	}
 }
 

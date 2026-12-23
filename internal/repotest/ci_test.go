@@ -316,7 +316,7 @@ func TestAPullRequestRunsWhatItsFilesCanBreak(t *testing.T) {
 	git(t, repo, "commit", "--quiet", "--allow-empty", "-m", "the base")
 	for _, c := range []struct{ file, needs string }{
 		{"internal/server/server.go", "go other"},
-		{"internal/web/web.go", "go other"},
+		{"internal/server/edge.go", "go other"},
 		{"internal/oldsite/pg/pg.go", "go import other"},
 		{"internal/oldsite/oldsitetest/oldsitetest.go", "go import other"},
 		{"schema/golden/production/reports.json", "go import other"},
@@ -382,7 +382,7 @@ func TestAPullRequestRunsWhatItsFilesCanBreak(t *testing.T) {
 		{"moving Go code into docs/site", [][]string{{"mv", "internal/server/server.go", "docs/site/kernels/server.html"}}, "go docs other"},
 		{"moving a docs page out of docs/site", [][]string{{"mv", "docs/site/index.html", "docs/index.html"}}, "docs other"},
 		{"deleting a docs page", [][]string{{"rm", "--quiet", "docs/site/nav.json"}}, "docs"},
-		{"deleting Go code", [][]string{{"rm", "--quiet", "internal/web/web.go"}}, "go other"},
+		{"deleting Go code", [][]string{{"rm", "--quiet", "internal/server/edge.go"}}, "go other"},
 		{"making a docs page executable", [][]string{{"update-index", "--chmod=+x", "docs/site/kernels/boot-twice.html"}}, "docs"},
 		{"a docs page and Go code at once", [][]string{{"mv", "docs/site/kernels/boot-twice.html", "docs/site/kernels/boot-once.html"}, {"rm", "--quiet", "go.sum"}}, "go scripts import docs other"},
 	} {

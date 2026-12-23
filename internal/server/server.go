@@ -39,7 +39,6 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/oob"
 	"github.com/omacom/omarchy-maclab/internal/reports"
 	"github.com/omacom/omarchy-maclab/internal/terms"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
 
 type Config struct {
@@ -161,17 +160,6 @@ type Config struct {
 	// GitHub is the OAuth app people sign in through with a browser; nil
 	// leaves sign-in off (see ReadSignIn).
 	GitHub *GitHubApp
-	// PagesOff switches labd's own pages off, as the switch to the lab's
-	// web does (--pages=false, the plan's step 5.3): labd serves no page of
-	// its own but the deletion link's two, and only the API, the Mac and
-	// install paths and the health check remain beside them. Its own
-	// browser sign-in is off with them (browserSignInOff).
-	PagesOff bool
-	// browserSignInOff, for tests alone, turns labd's own browser sign-in
-	// off as the switch to the web is to (the plan's step 5.3): no browser
-	// session is made and no session cookie is read, while GitHub still
-	// signs Macs in.
-	browserSignInOff bool
 	// Admins are the GitHub account ids of the lab's Admins: Maintainers
 	// who may also add and remove Maintainers. They are named here and on
 	// no screen.
@@ -261,10 +249,8 @@ type Server struct {
 	serialMu     sync.Mutex
 	fleetSaveMu  sync.Mutex
 	callers      *callerLog
-	signIns      signInStates
 	labSignIns   labSignIns
 	lendSessions lendSessions
-	site         *web.Site
 	// lines is the record of what the two Signal groups are told; labGroup
 	// and agents hold a function for each event (lines_lab.go, lines_agents.go).
 	lines    *groupLines
@@ -686,9 +672,6 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	if cfg.StageTimeout == 0 {
 		cfg.StageTimeout = 20 * time.Minute
 	}
-	if cfg.PagesOff {
-		cfg.browserSignInOff = true
-	}
 	if cfg.TestGrace == 0 {
 		cfg.TestGrace = 2 * time.Minute
 	}
@@ -817,9 +800,6 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 		}
 		s.macSignIns = reports.NewMacSignIns(rep, rules, s.now, github, macSignInPeople{s})
 		s.macSignIns.OnReplaced = s.handleReplaced
-	}
-	if s.site, err = web.New(s.basePath()); err != nil {
-		return nil, err
 	}
 	if _, err := os.Stat(filepath.Join(cfg.DataDir, "admin.token")); err == nil {
 		logger.Printf("%s is ignored: the admin token is retired, and the file can be deleted", filepath.Join(cfg.DataDir, "admin.token"))
@@ -1157,36 +1137,10 @@ func hashSecret(s string) string {
 func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
 	for _, rt := range s.apiRoutes() {
-		if s.cfg.PagesOff && aPage(rt.pattern) {
-			continue
-		}
 		s.register(m, rt)
 	}
-	if s.cfg.PagesOff {
-		return bodyDeadlines(s.edge(s.answerCuts(s.capBodies(m))))
-	}
-	// The interface's own files and pages: each page says who may open it.
-	s.site.Register(m)
-	for _, p := range pageRoutes {
-		m.HandleFunc(p.pattern, s.pageHandler(p))
-	}
-	return bodyDeadlines(s.edge(s.answerCuts(s.capBodies(s.withPages(m)))))
+	return bodyDeadlines(s.edge(s.answerCuts(s.capBodies(m))))
 }
-
-// withoutPages are the routes outside /api/ that labd serves with its pages
-// off (Config.PagesOff): the Mac and install paths, the deletion link's
-// pages, the deletion as the old page sent it, and the health check.
-var withoutPages = []string{"GET /install", "GET /install/lab", "GET /join", "GET /healthz",
-	"GET /reports/{id}/deletion", "POST /reports/{id}/deletion", "POST /reports/{id}"}
-
-// aPage is whether the route pattern is one of labd's own pages, or of its
-// own browser sign-in, which it serves only with its pages on.
-func aPage(pattern string) bool {
-	_, path, _ := strings.Cut(pattern, " ")
-	return !strings.HasPrefix(path, "/api/") && !slices.Contains(withoutPages, pattern)
-}
-
-// apiRoutes is labd's whole route table, the pages' own aside.
 func (s *Server) apiRoutes() []route {
 	return slices.Concat(s.routes(), s.jsonRoutes(), s.exportRoutes(), s.macosRoutes(), s.compareRoutes(), s.perfRoutes(), s.perfPublishRoutes(), s.perfRunRoutes(), s.pageJSONRoutes(), s.meRoutes())
 }
@@ -1373,17 +1327,11 @@ func (s *Server) routes() []route {
 		{"GET /api/agent/published", ownMac, s.hAgentPublished},
 
 		{"GET /api/auth", anyone, s.hAuth},
-		{"GET /sign-in", anyone, s.hSignIn},
-		{"GET /auth/github/callback", anyone, s.hSignInCallback},
-		// `lab sign-in <mac>` (lab_signin.go): the person's browser signs
-		// in with GitHub at the address the first gives.
-		{"GET /sign-in/mac/{id}", anyone, s.hLabSignInBrowser},
 		// `lab lend` (lend_session.go): starts a short-lived lend session,
 		// proves the Machine key, and waits for browser confirmation at /lend/confirm.
 		{"POST /api/lend/start", anyone, s.hLendStart},
 		{"POST /api/lend/session/proof", anyone, s.hLendSessionProof},
 		{"GET /api/lend/session", anyone, s.hLendSessionWait},
-		{"POST /sign-out", anyone, s.hSignOut},
 		// Reports from omarchy-m-test, and the two links each is answered
 		// with (reports.go): the deletion link's secret is its credential.
 		{"POST /api/v1/reports", anyone, s.hUploadReport},
@@ -1393,7 +1341,6 @@ func (s *Server) routes() []route {
 		{"POST /api/v1/tester_requests", anyone, s.hMacRequest},
 		{"GET /install", anyone, s.hInstall},
 		{"GET /install/lab", anyone, s.hInstallLab},
-		{"GET /reports/{id}", anyone, s.hReportPage},
 		{"GET /reports/{id}/deletion", anyone, s.hReportDeletion},
 		{"POST /reports/{id}/deletion", anyone, s.hReportDelete},
 		{"POST /reports/{id}", anyone, s.hReportDeleteOldWay},

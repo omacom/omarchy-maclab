@@ -80,24 +80,21 @@ web_copy() {
     if [[ $had == "${value}x" ]] && web_secret_ok "$WEB_SECRETS/$name"; then
       say "the web's $WEB_SECRETS/$name is labd's already"
     else
-      # Record both jobs before the first write, even if the copy stops halfway.
-      for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
-        : > "$LAB_ROOT/restart-$label"
-      done
+      : > "$LAB_ROOT/restart-$WEB_LABEL"
       printf '%s' "$value" | web_file "$WEB_SECRETS/$name"
       say "copied $dir/$name to $WEB_SECRETS/$name"
     fi
   done
   value="" had="" shaped=""
-  for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
-    pending="$LAB_ROOT/restart-$label"
-    [[ -f $pending ]] || continue
+  label="$WEB_LABEL"
+  pending="$LAB_ROOT/restart-$label"
+  if [[ -f $pending ]]; then
     if loaded "$label"; then
       change "restart $label to read them" restart_web "$label"
     else
       rm -f "$pending"
     fi
-  done
+  fi
   [[ -z $unrestarted ]] || fail "not restarted, so running with the copy each read before:$unrestarted. sudo launchctl kickstart -k system/LABEL restarts each"
 }
 

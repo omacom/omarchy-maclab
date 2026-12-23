@@ -4,25 +4,11 @@
 
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { basePath } from "@/lib/base-path";
 
-// Whether this process signs people in. One process of the web does at a
-// time, so that one sign-in store is in use and one process asks labd for
-// cuts: the preview under /next until the switch to the web, and the root
-// build after it. LAB_WEB_SIGN_IN=on or off says otherwise, for a test.
-export function signInOn(): boolean {
-  const asked = process.env.LAB_WEB_SIGN_IN;
-  if (asked === "on") return true;
-  if (asked === "off") return false;
-  return basePath === "";
-}
-
-// The name each cookie of the sign-in's starts with: the preview's are its
-// own, so that they never meet the root build's or labd's.
-export const cookiePrefix = () => (basePath === "/next" ? "lab-next" : "lab");
-
-// Where Better Auth's routes are, under the build's base path.
-export const authPath = () => `${basePath}/auth`;
+// Tests can run the web without the sign-in store.
+export const signInOn = () => process.env.LAB_WEB_SIGN_IN !== "off";
+export const cookiePrefix = () => "lab";
+export const authPath = () => "/auth";
 
 // The sign-in store: SQLite, the web's own, not backed up.
 export const storeFile = () => process.env.LAB_WEB_AUTH_DB || "/var/lab-web/data/auth.db";
