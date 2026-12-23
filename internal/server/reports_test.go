@@ -577,8 +577,27 @@ func TestPublicReportShowsChecksWithoutUploadCredentials(t *testing.T) {
 		}
 	}
 	p := decodeInto[reportPage](t, body)
+	if p.CatalogueVersion != "19" || p.Model != "Apple MacBook Pro (16-inch, M2 Max, 2023)" || p.Stack != "converged 4.0.0-alpha" {
+		t.Errorf("report: %s %s catalogue %s", p.Model, p.Stack, p.CatalogueVersion)
+	}
+	if p.Build == nil {
+		t.Fatal("missing report build")
+	}
+	same(t, "report packages", p.Build.Extras, []string{"linux-aurora 7.1.12.aurora2-2", "omarchy-mac-boot 20260925-3", "tool 0.2.0"})
 	if p.PublicID != got.ID || p.Board != "j416c" || p.Chip != "M2 Max" || p.SoC != "t6021" || p.Kernel != "7.1.12-2-2-ARCH" || p.Unattended {
 		t.Error("wrong report identity or attendance")
+	}
+	if p.Verified || p.Distro != "omarchy" || p.BootLoader != "limine" || p.Encryption != "on" ||
+		p.ToolName != "omarchy-m-test" || p.ModelHref != "/models/j416c" || len(p.Packages) != 13 || len(p.Sections) != 25 ||
+		p.Inventory == nil {
+		t.Error("wrong system, package or section details")
+	}
+	for _, id := range []string{"sep.attach", "touch-id.ready", "touch-id.unlock"} {
+		same(t, id, reportCheckByID(t, p, id).StatusLabel, "SKIP")
+	}
+	if failed := reportCheckByID(t, p, "setup.first-boot-hardware"); failed.StatusLabel != "FAIL" ||
+		failed.OutcomeWords != "doesn't work, but should on this Mac" {
+		t.Errorf("setup: %+v", failed)
 	}
 	c := reportCheckByID(t, p, "system.identity")
 	if c.StatusLabel != "PASS" || c.OutcomeWords != "works" || c.Feature != "Device tree" || c.Layer != "asahi" || !strings.Contains(c.Evidence, "kernel: "+p.Kernel) {

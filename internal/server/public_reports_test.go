@@ -607,16 +607,14 @@ func TestMatrixJSONTakesTheFiltersAndTheGrouping(t *testing.T) {
 
 func TestTheDataPageLinksEveryExport(t *testing.T) {
 	l := newPublicLab(t, nil)
-	_, page, _ := l.get("/api/data")
-	for _, path := range []string{"/api/v1/reports.json", "/api/v1/reports.csv", "/api/v1/checks.csv", "/api/v1/matrix.json", "/api/v1/benchmarks.json", "/api/v1/aurora.json"} {
-		if !strings.Contains(page, "creativecommons.org/publicdomain/zero/1.0/") {
-			t.Fatal(page)
-		}
+	page := decodeInto[dataPage](t, l.export("/api/data"))
+	same(t, "Data", page, dataPage{LicenseURL: "https://creativecommons.org/publicdomain/zero/1.0/", Schema: 1, UploadsPerHour: 30})
+	// The web checks the links in results/parity.test.ts. Each must resolve here.
+	for _, path := range []string{"/api/v1/reports.json", "/api/v1/reports.csv", "/api/v1/checks.csv", "/api/v1/matrix.json", "/api/v1/benchmarks.json", "/api/v1/aurora.json", "/api/v1/performance.json"} {
 		if code, _, _ := l.get(path); code != http.StatusOK {
 			t.Errorf("%s: %d", path, code)
 		}
 	}
-
 }
 
 func TestEveryRunFilterNarrowsTheReportsListAndTheCountSaysHowManyMatch(t *testing.T) {
@@ -702,6 +700,14 @@ func TestARunOnAnImageNamingItsSetShowsTheImageRecordAndCountsForTheSet(t *testi
 	if page.Build == nil || page.Build.Label != imageSet || page.Build.SetPage != "/candidates/"+imageSet || page.Build.Words != words || page.CandidateSet != imageSet {
 		t.Errorf("image build: %+v", page.Build)
 	}
+	model := decodeInto[modelPage](t, l.export("/api/models/j416c"))
+	if len(model.Reports) != 1 || model.Reports[0].Build == nil || model.Reports[0].Build.Words != words ||
+		model.Reports[0].Build.Label != imageSet {
+		t.Error("model lost image build")
+	}
+	if page.CandidateHref != "/candidates/apple-test-1937418f520b-20260926" {
+		t.Errorf("candidate: %q", page.CandidateHref)
+	}
 	if want := "format 1, platform apple-silicon, candidate_set " + imageSet + ", candidate_source_commit 1937418f520b, builder_commit c6fedc32c111, " +
 		"builder_tree_clean true, image_profile test, package_set_sha256 abababababab, built 2026-09-28T03:04:05Z"; page.Image != want {
 		t.Errorf("the image: %q", page.Image)
@@ -747,8 +753,18 @@ func TestReportFiltersCountsAndBuild(t *testing.T) {
 		}
 	}
 	p := decodeInto[reportPage](t, l.export("/api/results/reports/"+m3ID))
+	same(t, "M1 exports", list("?gen=m1").Bar.Exports, []linkView{
+		{"reports.json", "/api/v1/reports.json?gen=m1"}, {"reports.csv", "/api/v1/reports.csv?gen=m1"}, {"checks.csv", "/api/v1/checks.csv?gen=m1"},
+	})
+	var versions []string
+	for _, pkg := range p.Packages {
+		versions = append(versions, pkg.Version)
+	}
+	if !p.Verified || len(versions) != 13 || !contains(versions, "4.0.0.alpha.quattro.r1790450903.gf60e1ba4c476-1.2026092602") {
+		t.Errorf("M3 Verified %t, packages %v", p.Verified, versions)
+	}
 	if p.Build == nil || p.Build.Label != m3Build || p.Image != "" || p.Counts.Gap == 0 {
-		t.Errorf("M3 build: %+v", p.Build)
+		t.Fatalf("M3 build: %+v", p.Build)
 	}
 	same(t, "build details", p.Build.Extras, []string{"linux-aurora 7.1.12.aurora2-11", "omarchy-mac-boot 20260926-1", "tool 0.1.8"})
 	for _, id := range []string{"gpu.driver", "gpu.opengl", "benchmark.opengl", "benchmark.vulkan"} {
@@ -791,5 +807,52 @@ func TestReportInventoryCountsAndKernelOptions(t *testing.T) {
 	delete(body, "inventory")
 	if inventory(body) != nil {
 		t.Error("invented an inventory")
+	}
+}
+
+func TestReportsListBuildsAndCountsNewestFirst(t *testing.T) {
+	l := newPublicLab(t, nil)
+	first := l.add(goldenDoc(t, "m1-pro-mx-mac"), "a")
+	second := l.add(goldenDoc(t, "m2-max-image2"), "a")
+	p := decodeInto[reportsPage](t, l.export("/api/results/reports"))
+	if len(p.Reports) != 2 || p.Count != "2 reports" {
+		t.Fatalf("list: %s (%d rows)", p.Count, len(p.Reports))
+	}
+	newest, older := p.Reports[0], p.Reports[1]
+	if newest.PublicID != second || older.PublicID != first || newest.Verified || older.Verified || older.Build == nil ||
+		older.Build.Href != "/reports?build=aae2586" {
+		t.Errorf("order or build link: %+v %+v", p.Reports, older.Build)
+	}
+	if newest.BuildID != "99ace40.361571887310001" || newest.Label != "converged 4.0.0-alpha" {
+		t.Errorf("M2 build: %+v", newest)
+	}
+	same(t, "M2 checks", newest.Counts, reports.Counts{Pass: 37, Fail: 2, Gap: 2, Skip: 48})
+}
+
+func TestReportRegressionLinksItsVerifiedPass(t *testing.T) {
+	l := newPublicLab(t, nil)
+	fail := func() doc { return goldenWith(t, "m2-max-image2", "gpu.driver", "fails", "gpu.vulkan", "fails") }
+	check := func(id string) *regressionView {
+		return reportCheckByID(t, decodeInto[reportPage](t, l.export("/api/results/reports/"+id)), "gpu.driver").Regression
+	}
+	gaps := func() []regressionRow { return decodeInto[gapsPage](t, l.export("/api/gaps")).Regressions }
+	l.add(goldenDoc(t, "m2-max-image2"), "b")
+	earlier := l.add(fail(), "a")
+	if check(earlier) != nil || len(gaps()) != 0 {
+		t.Error("Community pass counted")
+	}
+	pass := l.add(goldenDoc(t, "m2-max-image2"), "verified:t")
+	later := l.add(setPackage(t, fail(), "omarchy", "4.1.0-1"), "a")
+	if r := check(later); r == nil || r.Href != "/reports/"+pass || check(earlier) != nil {
+		t.Errorf("regression: %+v", r)
+	}
+	if g := gaps(); len(g) != 1 || g[0].Board != "j416c" || g[0].Feature != "gpu" || g[0].Stack != "converged" ||
+		g[0].On != "converged 4.1.0" || g[0].PassHref != "/reports/"+pass || len(g[0].Runs.Links) != 1 ||
+		g[0].Runs.Links[0].Href != "/reports/"+later {
+		t.Errorf("open regressions: %+v", g)
+	}
+	l.hideReport(pass)
+	if check(later) != nil || len(gaps()) != 0 {
+		t.Error("hidden pass counted")
 	}
 }

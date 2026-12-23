@@ -249,8 +249,138 @@ func TestACardOfAMacLentAlwaysSaysAlways(t *testing.T) {
 	v.d.State, v.d.StateReason, v.d.Action = api.StateNeedsHands, action.Why, &action
 	v.mu.Unlock()
 	h := get().Hands
-	if h == nil || h.Title != action.Title || h.Why != action.Why || h.LastLog != action.LastLog {
+	if h == nil || h.Title != "vol-air needs a power cycle" || h.Why != "Test kernel did not return" || h.LastLog != "I/O timeout" {
 		t.Fatalf("Needs hands: %+v", h)
 	}
-	same(t, "steps", h.Steps, action.Steps)
+	same(t, "steps", h.Steps, []string{"Find vol-air", "Open the lid"})
+}
+
+func TestACardShowsEverythingItsVolunteerMaySeeAndDo(t *testing.T) {
+	l := myMacsLab(t, func(c *Config) { c.LabAgent = "0.13.0" })
+	windowEnd := l.s.now().Add(6 * time.Hour)
+	v := l.lentMac("vol-air", linusID, api.AccessFull, windowEnd)
+	v.mu.Lock()
+	v.d.Publish, v.d.SnapshotEligible, v.d.JobNotices = true, true, true
+	v.d.NtfyOwnURL, v.d.Facts.AgentVersion = "https://ntfy.example/linus-own-topic", "0.2.0"
+	id := v.d.ID
+	v.mu.Unlock()
+	linus := l.signedIn(linusID)
+	grace := l.lrMember(graceID)
+	at := l.s.now().Add(-time.Hour)
+	l.macJob("vol-air", "j-air", "ravi", at)
+	failed := &api.Job{ID: "j-first", Spec: api.JobSpec{Device: "vol-air", Baseline: true}, DeviceID: id,
+		State: api.JobDone, Outcome: api.OutcomeTestsFailed, Created: at.Add(-time.Hour), Updated: at}
+	earlier := &api.Job{ID: "j-earlier", Spec: api.JobSpec{Device: "vol-air", Baseline: true}, DeviceID: "d-another-enrollment",
+		State: api.JobDone, Outcome: api.OutcomePass, Created: at.Add(-48 * time.Hour), Updated: at, Maintainer: "edith"}
+	for _, j := range []*api.Job{failed, earlier} {
+		if err := l.s.store.saveJob(j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v.copyAudit([]api.AuditEntry{{Time: at, Maintainer: "ravi", Job: "j-air", Action: "boot linux-aurora 7.2", End: 10}})
+	if _, err := l.s.store.addExec(id, api.ExecEvent{Time: at, Mac: "vol-air", AccountID: graceID, Handle: "grace", Command: "uname -a", State: api.ExecRefused, Why: "no Lease"}); err != nil {
+		t.Fatal(err)
+	}
+	l.s.macSaid("vol-air", id, macJoined, "Joined as a Volunteer's Mac, at Qualification with publishing off")
+	grace.mustLease("vol-air", "grace@desk", 0)
+
+	card := func() macCard {
+		t.Helper()
+		cards := decodeInto[myMacs](t, linus.page("/api/my-macs")).Cards
+		if len(cards) != 1 || cards[0].Name != "vol-air" {
+			t.Fatalf("expected only vol-air, got %d cards", len(cards))
+		}
+		return cards[0]
+	}
+	c := card()
+	if c.Configuration != "j313, core counts unknown" || c.State != "Leased" || c.AccessLevel != "Full" || !c.Publishing ||
+		!c.Eligible || !c.JobNotices || c.Topic != "https://ntfy.example/linus-own-topic" {
+		t.Errorf("card: %s %s %s publishing %t eligible %t notices %t %q", c.Configuration, c.State, c.AccessLevel, c.Publishing, c.Eligible, c.JobNotices, c.Topic)
+	}
+	if c.Zone != "Australia/Brisbane" || c.Schedule != "mon-fri 19:00-07:00" ||
+		c.Window != "open until Sun 15 Nov 04:00 AEST" || c.Holder != "grace" || c.HolderKind != "M team" ||
+		c.Until != "Sun 02:00 AEST" {
+		t.Errorf("window and Lease: %q %q %q %q %q %q", c.Zone, c.Schedule, c.Window, c.Holder, c.HolderKind, c.Until)
+	}
+	if c.Agent != "0.2.0" || c.LabAgent != "0.13.0" || c.UpdateLine != "sudo lab-agent update" {
+		t.Errorf("agent: %s %s %s", c.Agent, c.LabAgent, c.UpdateLine)
+	}
+	if len(c.Jobs) != 2 || c.Jobs[0].ID != "j-air" || c.Jobs[0].By != "ravi" || c.Jobs[0].State != "Passed" ||
+		c.Jobs[1].ID != "j-first" || c.Jobs[1].What != "Baseline" || c.Jobs[1].By != "" || c.Jobs[1].State != "Tests failed" {
+		t.Errorf("jobs of this enrollment: %+v", c.Jobs)
+	}
+	if len(c.Record) == 0 ||
+		!strings.Contains(c.Record[0].Line, "Joined as a Volunteer's Mac, at Qualification with publishing off") ||
+		len(c.Audit) != 1 || c.Audit[0].Line != "@ravi · job j-air · boot linux-aurora 7.2" || len(c.Exec) != 1 ||
+		c.Exec[0].Line != "@grace on vol-air: uname -a (refused: no Lease)" {
+		t.Errorf("records: %+v %+v %+v", c.Record, c.Audit, c.Exec)
+	}
+	if c.LeaveSentence != "Leave: vol-air leaves the lab now, any job on it stops, and the lab is removed from it when it next reaches the lab" {
+		t.Errorf("Leave: %q", c.LeaveSentence)
+	}
+	var commands []string
+	for _, cmd := range c.Commands {
+		commands = append(commands, cmd.Line)
+	}
+	same(t, "at the Mac", commands, []string{
+		"sudo lab-agent window add mon-fri 19:00-07:00",
+		"sudo lab-agent open --until 23:00",
+		"sudo lab-agent access full",
+		"sudo lab-agent publish on",
+		"sudo lab-agent performance on",
+		"sudo lab-agent notify --topic https://ntfy.sh/a-topic-of-yours",
+		"sudo lab-agent notify --jobs on",
+		"sudo lab-agent notify --reboot-warning off",
+		"sudo lab-agent update",
+		"sudo lab-agent leave",
+	})
+	linus.did("/my-macs/vol-air/pause", "sure", "yes")
+	linus.did("/my-macs/vol-air/limit", "sure", "yes")
+	paused := card()
+	if paused.Window != "Paused here until you Resume" || paused.State != "Paused" || !paused.PausedHere ||
+		!paused.Limited || paused.Holder != "" || paused.AccessLevel != "Qualification here, by your Limit; Full on the Mac" {
+		t.Errorf("after Pause and Limit: %s %t %t %q %q", paused.State, paused.PausedHere, paused.Limited, paused.Holder, paused.AccessLevel)
+	}
+	linus.did("/my-macs/vol-air/resume")
+	v.mu.Lock()
+	v.d.AccessLevel, v.d.Publish, v.d.SnapshotEligible, v.d.JobNotices, v.d.NtfyOwnURL = api.AccessQualification, false, false, false, ""
+	v.d.Window = nil
+	v.d.Facts.AgentVersion = "0.13.0"
+	v.mu.Unlock()
+	linus.did("/my-macs/vol-air/remove-limit")
+	off := card()
+	if off.Limited || off.PausedHere || off.Schedule != "" || off.Window != "The Mac takes nothing until it has one." ||
+		off.AccessLevel != "Qualification" || off.Publishing || off.Eligible || off.JobNotices || off.Agent != "0.13.0" ||
+		off.LabAgent != "" || off.UpdateLine != "" {
+		t.Errorf("after Resume and Remove limit: %q %q %q %q %q", off.Window, off.AccessLevel, off.Agent, off.LabAgent, off.UpdateLine)
+	}
+}
+
+func TestMyMacsSaysWhoEndedAnEnrollment(t *testing.T) {
+	l := myMacsLab(t)
+	ravi := l.signedIn(maintainerID)
+	ravi.did("/people/mark", "handle", "grace", "as", "invite")
+	ravi.did("/people/mark", "handle", "edith", "as", "invite")
+	grace, edith := l.signedIn(graceID), l.signedIn(edithID)
+	grace.lent("shelf-mac")
+	grace.lent("desk-mac")
+	edith.lent("ediths-mac")
+
+	mine := func() myMacs { return decodeInto[myMacs](t, grace.page("/api/my-macs")) }
+	if m := mine(); m.Lends != 2 || m.Cap != 5 || m.AtCap || !m.Leave || m.Terms != nil || len(m.Cards) != 2 {
+		t.Errorf("lending %d of %d, %d cards", m.Lends, m.Cap, len(m.Cards))
+	}
+	grace.did("/my-macs/desk-mac/leave", "device_id", l.s.dev("desk-mac").snapshot().ID, "sure", "yes")
+	l.clock.Advance(time.Hour)
+	ravi.did(personPath(graceID, "enrollments/shelf-mac/end"), "device_id", l.s.dev("shelf-mac").snapshot().ID, "sure", "yes")
+	ravi.did(personPath(edithID, "enrollments/ediths-mac/end"), "device_id", l.s.dev("ediths-mac").snapshot().ID, "sure", "yes")
+
+	m := mine()
+	if len(m.Cards) != 0 || m.Lends != 0 {
+		t.Error("ended enrollments still have cards")
+	}
+	same(t, "ended enrollments", m.Left, []leftMac{
+		{Name: "shelf-mac", When: "2026-11-14 23:00 AEST", Who: "a Maintainer ended its enrollment"},
+		{Name: "desk-mac", When: "2026-11-14 22:00 AEST", Who: "you left with it"},
+	})
 }

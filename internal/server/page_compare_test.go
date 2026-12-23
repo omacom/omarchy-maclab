@@ -106,7 +106,7 @@ func TestCompares(t *testing.T) {
 		t.Fatalf("got %d Compares", len(rows))
 	}
 	if rows[0].ID != "j-running" || !rows[0].Hands || rows[0].State != "testing" ||
-		rows[1].ID != "j-private" || rows[1].Href != "" || rows[1].Published != "" || rows[1].Verdicts != "1 better, 1 worse, 1 not compared; omarchy-m-test 1 regressed, 0 fixed" ||
+		rows[1].Tier != "default" || rows[0].Tier != "default" || rows[2].Published == "" || rows[1].ID != "j-private" || rows[1].Href != "" || rows[1].Published != "" || rows[1].Verdicts != "1 better, 1 worse, 1 not compared; omarchy-m-test 1 regressed, 0 fixed" ||
 		rows[2].ID != "j-published" || rows[2].Href != "/compares/j-published" || !rows[2].MacOS || rows[2].Tier != "extended" {
 		t.Fatalf("Compare rows: %+v", rows)
 	}
@@ -115,7 +115,39 @@ func TestCompares(t *testing.T) {
 			t.Errorf("wrong sets: %+v", r)
 		}
 	}
+	running := decodeInto[jobShown](t, ravi.page("/api/jobs/j-running/view"))
+	same(t, "waiting for a person", running.Job.Spec.Compare, &webCompare{Before: "current", After: "kernel-aurora16", Tier: "default", Hands: true})
 	if w := grace.do("GET", "/api/compares", ""); w.Code != 403 {
 		t.Errorf("member listing Compares: %d", w.Code)
+	}
+}
+
+func TestCompareJobView(t *testing.T) {
+	l := leaseLab(t)
+	l.lrMac("m1-pro", "j316s", nil)
+	ravi := l.lrMaintainer()
+	_, after := l.pcSets()
+	at := l.s.now().Add(-3 * time.Hour)
+	l.pcCompare("j-cmp", at, api.CompareSpec{Before: api.CompareCurrent, After: "kernel-aurora16", AfterSet: after, Tier: api.TierDefault, MacOS: true}, func(j *api.Job) {
+		published := at.Add(2*time.Hour + 13*time.Minute)
+		j.Result.Compare.Published, j.Result.Compare.PublishedBy = &published, "ravi"
+		j.Updated = published
+	})
+
+	member := decodeInto[jobShown](t, l.lrMember(lrGrace).page("/api/jobs/j-cmp/view"))
+	if member.Acts.Retry || member.Acts.Cancel || member.Acts.PublishCompare != "" {
+		t.Errorf("member: %+v", member.Acts)
+	}
+	view := decodeInto[jobShown](t, ravi.page("/api/jobs/j-cmp/view"))
+	j := view.Job
+	same(t, "Compare", j.Spec.Compare, &webCompare{Before: "current", After: "kernel-aurora16", Tier: "default", MacOS: true, Hands: false})
+	if j.Kind != "compare" || j.What != "Compare current and kernel-aurora16" || j.Spec.Kernel != "" || len(j.Spec.Tests) != 0 ||
+		!view.Acts.Retry || view.Acts.Cancel || view.Acts.PublishCompare != "" {
+		t.Errorf("Compare spec or actions: %+v %+v", j.Spec, view.Acts)
+	}
+	// The web measures to the done event, even after publication moves Updated.
+	if len(j.Events) != 2 || j.Events[1].Msg != "done: pass: Compare current and kernel-aurora16: 1 better, 1 worse" ||
+		!j.Created.Equal(at) || j.Events[1].Time.Sub(at) != 20*time.Minute || j.Updated.Sub(at) != 133*time.Minute {
+		t.Errorf("created %s, events %+v, updated %s", j.Created, j.Events, j.Updated)
 	}
 }

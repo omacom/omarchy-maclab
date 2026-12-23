@@ -295,6 +295,14 @@ func TestRunAndModelScores(t *testing.T) {
 	if score == nil || *score != (scoreView{"1,792", "points", "glmark2 2023.01", "1", "/models/j314s#benchmarks"}) {
 		t.Errorf("score: %+v", score)
 	}
+	// The storage run adds a fifth score. The original benchmark run has four.
+	scored := newPublicLab(t, nil)
+	scored.add(goldenDoc(t, benchmarkGolden), "a")
+	m2 := decodeInto[modelPage](t, scored.export("/api/models/j416c"))
+	same(t, "M2 scores", len(m2.Scores), 4)
+	empty := newPublicLab(t, nil)
+	empty.add(goldenDoc(t, "m2-max-image2"), "a")
+	same(t, "M2 without scores", len(decodeInto[modelPage](t, empty.export("/api/models/j416c")).Scores), 0)
 	m := decodeInto[modelPage](t, l.export("/api/models/j314s"))
 	if len(m.Scores) != 4 || m.Scores[0].Score != "1,792" || m.Scores[0].Share != "60.0" || m.Scores[0].ScoreHref != "/reports/"+id {
 		t.Errorf("model scores: %+v", m.Scores)
@@ -333,10 +341,19 @@ func TestCandidateVerdictsCountOnlyVerifiedResults(t *testing.T) {
 		}
 		return c
 	}
-	l.add(onSet(working(t, "m2-max-image2"), "edge-1"), "a")
-	verdict("edge-1", "waiting", "Waiting")
+	id := l.add(onSet(working(t, "m2-max-image2"), "edge-1"), "a")
+	if c := verdict("edge-1", "waiting", "Waiting"); c.Tested || len(c.Matrix.Groups) != 0 || len(c.Reports) != 1 ||
+		c.Reports[0].PublicID != id {
+		t.Error("Community run counted in candidate matrix")
+	}
+	if p := decodeInto[reportPage](t, l.export("/api/results/reports/"+id)); p.CandidateHref != "/candidates/edge-1" {
+		t.Errorf("set link: %q", p.CandidateHref)
+	}
 	l.add(onSet(working(t, "m2-max-image2"), "edge-1"), "verified:t")
-	verdict("edge-1", "ready", "Passing: Verified runs on 1 model, nothing failing")
+	if p := verdict("edge-1", "ready", "Passing: Verified runs on 1 model, nothing failing"); !p.Tested ||
+		len(p.Matrix.Groups) != 1 || p.Matrix.Groups[0].Row.Board != "j416c" || len(p.Reports) != 2 {
+		t.Error("missing Verified M2 candidate result")
+	}
 	l.add(onSet(working(t, "m1-pro-converged"), "edge-1"), "verified:u")
 	verdict("edge-1", "ready", "Passing: Verified runs on 2 models, nothing failing")
 	l.add(working(t, "m2-max-image2"), "verified:t")
@@ -361,16 +378,19 @@ func TestPackageMatchesDoNotCountAsNamedRuns(t *testing.T) {
 	l.production()
 	const set = "apple-test-0052582276d9-20260927"
 	list := decodeInto[candidatesPage](t, l.export("/api/candidates"))
-	matches, runtimes := 0, 0
+	matches, runtimes, unknown := 0, 0, 0
 	for _, b := range list.Builds {
-		if b.Set == set && b.SetSource == "packages" {
+		if b.BuildID == m3Build && b.Set == "" && b.SetSource == "" {
+			unknown++
+		}
+		if b.BuildID == m1AirBuild && b.Set == set && b.SetSource == "packages" {
 			matches++
 		}
 		if b.BuildID == "1937418.362376005140001" {
 			runtimes++
 		}
 	}
-	if len(list.Sets) != 0 || matches == 0 || runtimes != 3 || l.status("/api/candidates/"+set) != 404 {
+	if len(list.Sets) != 0 || matches != 1 || unknown != 1 || runtimes != 3 || l.status("/api/candidates/"+set) != 404 {
 		t.Errorf("builds: %+v", list.Builds)
 	}
 	for _, entry := range productionReports(t) {
@@ -378,9 +398,17 @@ func TestPackageMatchesDoNotCountAsNamedRuns(t *testing.T) {
 			delete(entry.Report, "signature")
 			named := l.add(onSet(entry.Report, set), "verified:t")
 			c := decodeInto[candidatePage](t, l.export("/api/candidates/"+set))
-			if len(c.Matched) != 4 || len(c.Reports) != 1 || c.Reports[0].PublicID != named || c.VerifiedRuns != "1 Verified run" {
+			if len(c.Matched) != 4 || len(c.Reports) != 1 || c.Reports[0].PublicID != named || c.Runs != "1 run" ||
+				c.VerifiedRuns != "1 Verified run" {
 				t.Errorf("matched %d, named %d, %s", len(c.Matched), len(c.Reports), c.VerifiedRuns)
 			}
+			for _, m := range c.Matched {
+				if m.PublicID == named {
+					t.Error("named run among package matches")
+				}
+			}
+			l.hideReport(named)
+			same(t, "hidden candidate", l.status("/api/candidates/"+set), 404)
 			return
 		}
 	}
@@ -415,4 +443,32 @@ func TestGapInventoryAndReportedOutcomes(t *testing.T) {
 		}
 	}
 	same(t, "reported gaps", counts, map[string]int{"not-in-aurora/aop": 1, "not-in-asahi/main-display": 1, "unknown-hardware/battery-info": 1, "not-in-aurora/hardware-drivers": 2})
+}
+
+func TestAuroraRowsLinkVerifiedSources(t *testing.T) {
+	l := newPublicLab(t, nil)
+	l.add(goldenDoc(t, "m1-pro-mx-mac"), "verified:b")
+	id := l.add(goldenDoc(t, "m2-max-image2"), "verified:a")
+	p := decodeInto[auroraPage](t, l.export("/api/aurora"))
+	if p.Empty || len(p.Chips) != 1 || !strings.Contains(p.Untested, "M1 Pro/Max/Ultra") {
+		t.Fatalf("Aurora: %d chips, untested %q", len(p.Chips), p.Untested)
+	}
+	chip := p.Chips[0]
+	if chip.Name != "M2 Pro/Max/Ultra" ||
+		!strings.Contains(chip.Line, "1 Verified machine, 1 run: MacBook Pro (16-inch, M2 Max, 2023)") ||
+		!strings.Contains(chip.Line, "Aurora 7.1.12.aurora2-2") {
+		t.Errorf("M2: %s %s", chip.Name, chip.Line)
+	}
+	rows := map[string]auroraRowView{}
+	for _, r := range chip.Rows {
+		rows[r.Feature] = r
+	}
+	if rows["aop"].Feature == "" || rows["first-boot-hardware-setup"].Feature != "" {
+		t.Error("expected kernel features only")
+	}
+	gpu := rows["gpu"]
+	if gpu.State != "works" || gpu.Aurora.Words != "asahi" || len(gpu.Runs.Links) != 1 ||
+		gpu.Runs.Links[0].Href != "/reports/"+id || !strings.Contains(gpu.Versions, "7.1.12.aurora2-2") {
+		t.Errorf("GPU: %+v", gpu)
+	}
 }

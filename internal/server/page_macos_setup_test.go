@@ -36,12 +36,35 @@ func TestSetUpMacOSOnMyMacsGivesTheVolunteerTheRunnersLine(t *testing.T) {
 		t.Fatal("expected exactly one setup line")
 	}
 	line := decodeInto[macOSLine](t, got[4:])
-	m := regexp.MustCompile(`^echo (mos_enr_[0-9a-f]{32}) \| sudo /usr/local/lab/bin/lab-macos-runner enroll --server \S+ --token-stdin$`).FindStringSubmatch(line.Line)
+	runner := regexp.MustCompile(`^echo (mos_enr_[0-9a-f]{32}) \| sudo /usr/local/lab/bin/lab-macos-runner enroll --server \S+ --token-stdin$`)
+	m := runner.FindStringSubmatch(line.Line)
 	if m == nil {
 		t.Fatal("unexpected runner command")
 	}
 	card()
+	l.lentMac("graces-air", graceID, api.AccessFull, open)
+	l.lrMember(graceID)
+	mine := as(graceID, "GET", "/api/my-macs", nil)
+	if !strings.HasPrefix(mine, "200 ") {
+		t.Fatal("M team member cannot see Mine")
+	}
+	cards := decodeInto[myMacs](t, mine[4:]).Cards
+	if len(cards) != 1 || cards[0].Name != "graces-air" {
+		t.Fatal("wrong Macs under Mine")
+	}
+	own := as(graceID, "POST", "/api/my-macs/graces-air/macos", nil)
+	if !strings.HasPrefix(own, "200 ") {
+		t.Fatal("M team member cannot set up their Mac")
+	}
+	token := runner.FindStringSubmatch(decodeInto[macOSLine](t, own[4:]).Line)
+	if token == nil {
+		t.Fatal("missing runner command for M team member")
+	}
 	const enroll = "/api/macos/runner/enroll"
+	if w := l.withToken(token[1], "POST", enroll, ""); w.Code != 200 ||
+		decodeInto[api.MacOSEnrolled](t, w.Body.String()).Mac != "graces-air" {
+		t.Errorf("enrolling graces-air: %d", w.Code)
+	}
 	w := l.withToken(m[1], "POST", enroll, "")
 	if w.Code != 200 || decodeInto[api.MacOSEnrolled](t, w.Body.String()).Mac != "linus-air" {
 		t.Fatalf("enrolling linus-air: %d", w.Code)

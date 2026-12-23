@@ -261,7 +261,7 @@ func TestCarriedResultKeepsItsSourceKernelDateAndLink(t *testing.T) {
 }
 
 func TestPublicResultsWithLabDatabaseAbsent(t *testing.T) {
-	l := newPublicLab(t, nil)
+	l, _ := perfPagesLab(t)
 	l.production()
 	if err := l.s.store.db.Close(); err != nil {
 		t.Fatal(err)
@@ -275,9 +275,183 @@ func TestPublicResultsWithLabDatabaseAbsent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, path := range []string{"home", "matrix", "matrix?group=build", "matrix?group=release&gen=m1", "models", "models/j613", "features", "features/gpu", "results/reports", "results/reports/" + m3ID, "gaps", "aurora", "candidates", "performance", "data"} {
-		if page := l.exported("/api/" + path); len(page) == 0 {
-			t.Errorf("%s returned no data", path)
+
+	home := decodeInto[homePage](t, l.export("/api/home"))
+	if home.Empty || len(home.Matrix.Groups) != 5 || home.Matrix.Groups[0].Row.Meta != "converged · latest results · 2 reports" {
+		t.Error("missing home results")
+	}
+	for _, tc := range []struct {
+		query, group   string
+		rows, runs     int
+		build, version string
+	}{
+		{"", "model", 5, 11, "", ""},
+		{"?group=build", "build", 7, 11, "0052582.362956774610001", "4.0.0-alpha"},
+		{"?group=release&gen=m1", "release", 2, 6, "", "4.0.0-alpha"},
+	} {
+		p := decodeInto[matrixPage](t, l.export("/api/matrix"+tc.query))
+		if p.Group != tc.group || p.Bar.Count != tc.runs || len(p.Matrix.Groups) != tc.rows {
+			t.Errorf("%s: %d runs, %d rows", tc.query, p.Bar.Count, len(p.Matrix.Groups))
+			continue
+		}
+		r := p.Matrix.Groups[0].Row
+		if r.Board != "j313" || r.Stack != "converged" || r.BuildID != tc.build || r.Version != tc.version ||
+			len(r.Cells) == 0 || r.Cells[0].State != "unconfirmed" {
+			t.Errorf("wrong Air result for %s", tc.group)
 		}
 	}
+	models := decodeInto[modelsPage](t, l.export("/api/models"))
+	if models.Tested != 5 || len(models.Models) != 5 || models.Models[0].Href != "/models/j313" ||
+		models.Models[0].Reports != 2 ||
+		!strings.Contains(models.Models[0].Labels, "converged 4.0.0-alpha · build 0052582.362956774610001") {
+		t.Error("missing tested models or Air builds")
+	}
+	model := decodeInto[modelPage](t, l.export("/api/models/j613"))
+	if model.Name != "MacBook Air (13-inch, M3, 2024)" || model.SoC != "t8122" || len(model.Reports) != 1 ||
+		model.Reports[0].PublicID != m3ID || model.Reports[0].BuildID != m3Build {
+		t.Error("M3 report missing from model")
+	}
+	if len(model.Features) == 0 || model.Features[0].ID != "dcp" || len(model.Features[0].Expected) != 3 ||
+		model.Features[0].Expected[0].Words != "wip" || len(model.Features[0].Cells) != 1 ||
+		model.Features[0].Cells[0].Link != "/reports/"+m3ID {
+		t.Error("missing M3 display expectations or source")
+	}
+	features := decodeInto[featuresPage](t, l.export("/api/features"))
+	if len(features.Layers) != 3 || len(features.Layers[0].Features) == 0 {
+		t.Fatal("missing catalogue layers")
+	}
+	dcp := features.Layers[0].Features[0]
+	if dcp.ID != "dcp" || dcp.Checks != "2" || len(dcp.Results) == 0 || dcp.Results[0].Href != "/models/j313#feature-dcp" ||
+		dcp.Results[0].BuildID != m1AirBuild {
+		t.Error("missing display results")
+	}
+	gpu := decodeInto[featurePage](t, l.export("/api/features/gpu"))
+	if gpu.Name != "GPU" || len(gpu.Results) != 5 || gpu.Results[0].Board != "j313" ||
+		gpu.Results[0].Cell.State != "works" || gpu.Results[0].Words != "2 machines works" || len(gpu.Results[0].Builds) != 1 ||
+		gpu.Results[0].Builds[0].BuildID != m1AirBuild {
+		t.Error("missing GPU results")
+	}
+	if len(gpu.Chips) == 0 || gpu.Chips[0].Key != "m1" || len(gpu.Chips[0].Expected) != 3 ||
+		gpu.Chips[0].Expected[0].Words != "linux-asahi" {
+		t.Error("missing M1 GPU expectation")
+	}
+	list := decodeInto[reportsPage](t, l.export("/api/results/reports"))
+	if len(list.Reports) != 11 || list.Reports[0].PublicID != m3ID {
+		t.Error("missing newest report")
+	}
+	filtered := decodeInto[reportsPage](t, l.export("/api/results/reports?gen=m1&confirmed=1"))
+	if !filtered.Bar.Confirmed || len(filtered.Reports) != 6 || filtered.Reports[0].BuildID != m1AirBuild {
+		t.Error("wrong confirmed M1 reports")
+	}
+	report := decodeInto[reportPage](t, l.export("/api/results/reports/"+m3ID))
+	if report.Board != "j613" || report.Kernel != "7.1.12-2-11-ARCH" || report.CatalogueVersion != "11" ||
+		report.Build == nil || report.Build.Label != m3Build {
+		t.Error("missing M3 report details")
+	}
+	gaps := decodeInto[gapsPage](t, l.export("/api/gaps"))
+	if len(gaps.Reported) != 3 || len(gaps.Reported[0].Gaps) == 0 ||
+		gaps.Reported[0].Gaps[0].Feature != "hardware-drivers" || len(gaps.Unclaimed) != 5 {
+		t.Error("missing reported gaps or hardware")
+	}
+	aurora := decodeInto[auroraPage](t, l.export("/api/aurora"))
+	if !aurora.Empty || len(aurora.Chips) != 0 || aurora.Package != "linux-aurora" ||
+		aurora.SourceURL != "https://github.com/omacom/linux" || aurora.Version != 19 {
+		t.Error("expected Aurora sources without Verified runs")
+	}
+	candidates := decodeInto[candidatesPage](t, l.export("/api/candidates"))
+	if len(candidates.Builds) != 6 || candidates.Builds[0].BuildID != m3Build || candidates.Builds[0].Kernel != "7.1.12.aurora2-11" {
+		t.Error("missing candidate builds")
+	}
+	perf := decodeInto[perfPage](t, l.export("/api/performance"))
+	if perf.Release == nil || perf.Release.Kernel != "6.18.1-1" || len(perf.Gaps) == 0 || perf.Gaps[0].Figure.Text != "72%" {
+		t.Error("missing Performance figures")
+	}
+	same(t, "Data without labd.db", decodeInto[dataPage](t, l.export("/api/data")), dataPage{LicenseURL: "https://creativecommons.org/publicdomain/zero/1.0/", Schema: 1, UploadsPerHour: 30})
+}
+
+func TestFeatureResultsFollowTheModelAndBuild(t *testing.T) {
+	l := newPublicLab(t, nil)
+	if p := decodeInto[homePage](t, l.export("/api/home")); !p.Empty || len(p.Matrix.Groups) != 0 ||
+		p.InstallURL != "https://lab.omarchy-mac.org/install/lab" {
+		t.Error("wrong empty home")
+	}
+	l.production()
+	const q = "?model=j313&build=0052582.362956774610001"
+	p := decodeInto[featuresPage](t, l.export("/api/features"+q))
+	if p.Bar.Count != 2 || p.Bar.Clear != "/features" || len(p.Bar.Chips) != 2 ||
+		p.Bar.Chips[0].Href != "/features?build=0052582.362956774610001" || p.Bar.Chips[1].Href != "/features?model=j313" {
+		t.Errorf("feature filters: %+v", p.Bar.Chips)
+	}
+	var layers []string
+	var gpu featureRow
+	for _, layer := range p.Layers {
+		layers = append(layers, layer.Title)
+		for _, f := range layer.Features {
+			if f.ID == "gpu" {
+				gpu = f
+			}
+			for _, box := range f.Results {
+				if box.Board != "j313" || box.BuildID != m1AirBuild {
+					t.Errorf("unfiltered %s: %+v", f.ID, box)
+				}
+			}
+		}
+	}
+	same(t, "layers", layers, []string{"asahi hardware", "aurora addition", "omarchy integration"})
+	if gpu.Href != "/features/gpu?build=0052582.362956774610001&model=j313" || len(gpu.Results) != 1 ||
+		gpu.Results[0].Href != "/models/j313#feature-gpu" ||
+		!strings.Contains(gpu.Results[0].Details, "linux-aurora 7.1.12.aurora2-11") {
+		t.Errorf("GPU: %+v", gpu)
+	}
+	detail := decodeInto[featurePage](t, l.export("/api/features/gpu"+q))
+	if len(detail.Results) != 1 || detail.Results[0].Board != "j313" || len(detail.Results[0].Builds) != 1 ||
+		detail.Results[0].Builds[0].BuildID != m1AirBuild || !contains(detail.Checks, "gpu.mlx") {
+		t.Error("GPU lost the selected build or compute check")
+	}
+	for _, path := range []string{"/api/features/warp-drive", "/api/models/j999"} {
+		same(t, path, l.status(path), 404)
+	}
+}
+
+func TestFeatureResultsAndExpectedSupport(t *testing.T) {
+	l := newPublicLab(t, nil)
+	l.add(goldenDoc(t, "m2-max-image2"), "a")
+	l.add(goldenDoc(t, "m2-max-image2"), "b")
+	l.add(goldenDoc(t, "m1-pro-mx-mac"), "a")
+	feature := func(id string) featurePage { return decodeInto[featurePage](t, l.export("/api/features/"+id)) }
+	p := feature("first-boot-hardware-setup")
+	if p.Name != "First-boot hardware setup" || len(p.Results) != 2 || p.Results[0].Cell.State != "unconfirmed" ||
+		p.Results[1].Board != "j416c" || p.Results[1].Cell.State != "partial" || p.Results[1].Words != "2 machines partial" ||
+		len(p.Results[1].Builds) != 1 || p.Results[1].Builds[0].Cell.State != "partial" {
+		t.Error("wrong setup results")
+	}
+	var words []string
+	for _, chip := range p.Chips {
+		if chip.Key == "m2-pro-max-ultra" {
+			for _, e := range chip.Expected {
+				words = append(words, e.Words)
+			}
+		}
+	}
+	same(t, "M2 setup", words, []string{"–", "supported 7.1.12", "supported"})
+	same(t, "setup checks", p.Checks, []string{"packages.hardware", "setup.first-boot-hardware"})
+	same(t, "ProRes checks", len(feature("prores-codec").Checks), 0)
+	touch := feature("touch-id")
+	same(t, "Touch ID", touch.Checks, []string{"touch-id.ready", "touch-id.unlock"})
+	same(t, "Touch ID results", len(touch.Results), 0)
+	if checks := feature("neural-engine").Checks; !contains(checks, "ane.enabled") || !contains(checks, "ane.works") {
+		t.Errorf("Neural Engine: %v", checks)
+	}
+	m := decodeInto[modelPage](t, l.export("/api/models/j416c"))
+	if len(m.Reports) != 2 || len(m.Configurations) != 1 ||
+		!strings.Contains(m.Configurations[0].Label, "converged 4.0.0-alpha · build 99ace40.361571887310001") {
+		t.Errorf("model: %+v", m.Configurations)
+	}
+	for _, r := range m.Reports {
+		if r.Verified || r.BuildID != "99ace40.361571887310001" || r.Counts != (reports.Counts{Pass: 37, Fail: 2, Gap: 2, Skip: 48}) {
+			t.Errorf("model report: %+v", r)
+		}
+	}
+	l.exec("UPDATE reports SET hidden_at = created_at")
+	same(t, "hidden model", l.status("/api/models/j416c"), 404)
 }
