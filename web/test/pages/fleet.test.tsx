@@ -17,7 +17,7 @@ import { LatencyChart, TimelineChart } from "@/components/fleet/charts";
 import { Inspector } from "@/components/fleet/inspector";
 import { timelineTicks } from "@/lib/fleet/charts";
 import { forget, labdWhen } from "@/lib/fleet/played";
-import type { BootLatency } from "@/lib/fleet/types";
+import type { BootLatency, TimelineState } from "@/lib/fleet/types";
 import latency from "@/test/fixtures/fleet/latency.json";
 import type { Job } from "@/lib/jobs/types";
 import jobs from "@/test/fixtures/jobs/jobs.json";
@@ -517,6 +517,88 @@ describe("the charts", () => {
       Reflect.deleteProperty(SVGElement.prototype, "getComputedTextLength");
     };
   }
+
+  describe("24 hours in 320 px", () => {
+    beforeEach(() => measureAxis(() => 320));
+
+    async function track(parts: [TimelineState, number, number][]) {
+      const at = (minute: number) => new Date(Date.UTC(2026, 11, 21) + minute * 60_000).toISOString();
+      const intervals = parts.map(([state, start, end]) => ({ state, start: at(start), end: at(end) }));
+      const timeline = { from: at(0), to: at(1440), macs: [{ name: "m1-mini", intervals }] };
+      const root = await render(<TimelineChart timeline={timeline} />);
+      const svg = root.querySelector("svg[role=group]")!;
+      const paint = [...svg.querySelectorAll("rect")].filter(r => r.getAttribute("fill") !== "transparent");
+      return { root, svg, paint };
+    }
+
+    test("three minutes busy in every ten keep their share of four hours under one contour", async () => {
+      const parts: [TimelineState, number, number][] = [];
+      for (let t = 0; t < 240; t += 10) parts.push(["busy", t, t + 3], ["idle", t + 3, t + 10]);
+      const { paint, svg } = await track(parts);
+      expect(paint.filter(r => r.getAttribute("stroke") === "var(--status-idle)")).toHaveLength(1);
+      expect(paint.slice(1)).toHaveLength(24);
+      paint.slice(1).forEach((r, i) => {
+        expect(r.getAttribute("fill")).toBe("var(--status-leased)");
+        expect(Number(r.getAttribute("x"))).toBe(i * 10);
+        expect(Number(r.getAttribute("width"))).toBe(3);
+      });
+      expect(svg.querySelectorAll("rect[tabindex='0'] title")).toHaveLength(48);
+    });
+
+    test("one minute of Needs hands shows above both busy stretches and keeps its times", async () => {
+      const { paint, root, svg } = await track([["busy", 0, 60], ["needs_hands", 60, 61], ["busy", 61, 120]]);
+      expect(paint.at(-1)!.getAttribute("fill")).toBe("var(--status-needs-hands)");
+      expect(Number(paint.at(-1)!.getAttribute("width"))).toBe(4.5);
+      const mark = svg.querySelectorAll("rect[tabindex='0']")[1];
+      expect(mark.getAttribute("width")).toBe("1");
+      expect(text(mark.querySelector("title"))).toBe("m1-mini: Needs hands from Dec 21, 11:00 to Dec 21, 11:01");
+      await click(enabled(root, "Table"));
+      expect([...root.querySelectorAll("tbody tr")][1].textContent).toContain("Needs handsDec 21, 11:00Dec 21, 11:01");
+    });
+
+    test("neighbouring minute marks paint in severity order and focus in time order", async () => {
+      const { paint, svg } = await track([
+        ["idle", 0, 59], ["needs_hands", 59, 60], ["recovering", 60, 61], ["busy", 61, 62], ["idle", 62, 1440],
+      ]);
+      expect(paint.slice(1).map(r => r.getAttribute("fill"))).toEqual([
+        "var(--status-leased)", "var(--status-recovering)", "var(--status-needs-hands)",
+      ]);
+      expect(paint.slice(1).map(r => Number(r.getAttribute("width")))).toEqual([4.5, 4.5, 4.5]);
+      expect([...svg.querySelectorAll("rect[tabindex='0']")].map(r => r.getAttribute("x"))).toEqual(["0", "59", "60", "61", "62"]);
+    });
+
+    test("six seconds of silence cannot put busy over a minute of Needs hands", async () => {
+      const { paint, root } = await track([["needs_hands", 60, 61], ["busy", 61.1, 120]]);
+      expect(paint.at(-1)!.getAttribute("fill")).toBe("var(--status-needs-hands)");
+      await click(enabled(root, "Table"));
+      expect(root.querySelectorAll("tbody tr")).toHaveLength(5);
+    });
+
+    test("a minute of idle between gaps still has a wash", async () => {
+      const { paint } = await track([["idle", 60, 61]]);
+      expect(paint).toHaveLength(1);
+      expect(paint[0].getAttribute("fill")).toBe("var(--status-idle)");
+    });
+
+    test("a wide gap stays clear up to both edges", async () => {
+      const { paint } = await track([["idle", 0, 59], ["busy", 59, 60], ["recovering", 120, 121], ["idle", 121, 180]]);
+      expect(paint.filter(r => r.getAttribute("stroke") === "var(--status-idle)")).toHaveLength(2);
+      for (const r of paint) {
+        const x = Number(r.getAttribute("x"));
+        const w = Number(r.getAttribute("width"));
+        const edge = r.getAttribute("stroke") === "var(--status-idle)" ? 2.25 : 0;
+        expect(x + w + edge <= 60 || x - edge >= 120).toBe(true);
+        expect(w).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+
+    test("a day idle keeps its mint wash and contour", async () => {
+      const { paint } = await track([["idle", 0, 1440]]);
+      expect(paint).toHaveLength(1);
+      expect(paint[0].getAttribute("fill-opacity")).toBe("0.3");
+      expect(paint[0].getAttribute("stroke")).toBe("var(--status-idle)");
+    });
+  });
 
   test("returning from Table fits the new track before any resize notification", async ({ onTestFinished }) => {
     let width = 120;

@@ -283,6 +283,43 @@ function Swatch({ state }: { state: Span["state"] }) {
   );
 }
 
+// One contour per stretch the lab heard the Mac. Paint in order of
+// severity so a widened mark can never hide a more serious neighbour.
+function TrackPaint({ intervals, from, pixel }: { intervals: Span[]; from: number; pixel: number }) {
+  const runs: Span[][] = [];
+  for (const span of intervals) {
+    if (span.state === "unknown") continue;
+    const last = runs.at(-1);
+    if (last && span.start - last.at(-1)!.end < pixel) last.push(span);
+    else runs.push([span]);
+  }
+  const x = (time: number) => (time - from) / 60_000;
+  return runs.map(run => {
+    const left = run[0].start;
+    const right = run.at(-1)!.end;
+    const inset = right - left > pixel ? pixel / 2 : 0;
+    return (
+      <g key={left} aria-hidden="true" pointerEvents="none">
+        <rect x={x(left + inset)} y={0.5} width={(right - left - 2 * inset) / 60_000} height={9}
+          fill={fills.idle} fillOpacity={0.3} stroke={inset ? fills.idle : "none"} vectorEffect="non-scaling-stroke" />
+        {(["busy", "recovering", "needs_hands"] as const).map(state => {
+          const marks = run.filter(s => s.state === state);
+          return marks.map((s, i) => {
+            // Keep the true duty cycle when short marks repeat within two pixels.
+            const before = marks[i - 1];
+            const after = marks[i + 1];
+            const repeated = (before && s.start - before.end <= 2 * pixel) || (after && after.start - s.end <= 2 * pixel);
+            const width = Math.max(s.end - s.start, repeated ? 0 : pixel);
+            const centered = (s.start + s.end - width) / 2;
+            const start = width > right - left ? centered : Math.max(left, Math.min(right - width, centered));
+            return <rect key={s.start} x={x(start)} width={width / 60_000} height={10} fill={fills[state]} />;
+          });
+        })}
+      </g>
+    );
+  });
+}
+
 // The fleet timeline: a 10 px track per Mac over the last 24 hours, busy, Needs hands
 // and recovering over the idle wash, which has a full mint contour so its
 // edges read; a gap is time the lab did not hear the Mac. Each interval
@@ -299,7 +336,7 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
   const rows = timeline.macs.map((m) => ({ name: m.name, spans: spans(timeline, m.intervals) }));
   const now = useRef<SVGTextElement>(null);
   const [width, setWidth] = useState(36);
-  const measuredWidth = useRef(width);
+  const [pixels, setPixels] = useState(320);
   useLayoutEffect(() => {
     const label = now.current;
     const axis = label?.ownerSVGElement;
@@ -307,10 +344,10 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
     const measure = () => {
       const ch = label.getComputedTextLength() / 3;
       if (ch <= 0) return;
-      const next = axis.getBoundingClientRect().width / ch;
-      if (next === measuredWidth.current) return;
-      measuredWidth.current = next;
-      setWidth(next);
+      const pixels = axis.getBoundingClientRect().width;
+      if (pixels <= 0) return;
+      setPixels(pixels);
+      setWidth(pixels / ch);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -380,6 +417,7 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
                     const x = (t - from) / 60_000;
                     return <line key={t} x1={x} x2={x} y1="-4" y2="14" stroke="var(--rule-grid)" vectorEffect="non-scaling-stroke" aria-hidden="true" />;
                   })}
+                  <TrackPaint intervals={r.spans} from={from} pixel={length / pixels} />
                   {r.spans.map((s) => {
                     const x = (s.start - from) / 60_000;
                     const w = (s.end - s.start) / 60_000;
@@ -391,10 +429,8 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
                         y={0}
                         width={w}
                         height={10}
-                        fill={fills[s.state]}
-                        fillOpacity={s.state === "idle" ? 0.3 : 1}
-                        stroke={s.state === "idle" ? fills.idle : "none"}
-                        strokeWidth={1}
+                        fill="transparent"
+                        stroke="none"
                         vectorEffect="non-scaling-stroke"
                         tabIndex={0}
                         aria-label={say(r.name, s)}
