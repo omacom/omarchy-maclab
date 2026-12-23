@@ -33,7 +33,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The read behind each signed-out page: Home, Matrix, Models, Features,
 # Gaps, Aurora, Performance, Candidate sets, Reports, Data, the terms and
 # Status.
-PAGES="/api/home /api/matrix /api/models /api/features /api/gaps /api/v1/aurora.json /api/performance /api/candidates /api/v1/reports.json /api/data /api/terms /api/status"
+PAGES="/api/home /api/matrix /api/models /api/features /api/gaps /api/aurora /api/performance /api/candidates /api/results/reports /api/data /api/terms /api/status"
 TRIES=20
 log_dir="$LAB_DATA/callers"
 [[ -r $log_dir ]] || fail "the caller log ($log_dir) is not readable: run it as the lab account"

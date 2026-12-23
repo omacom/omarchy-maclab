@@ -26,9 +26,8 @@ var deletionPath, reportPath = regexp.MustCompile(`^/reports/[^/]+/deletion$`), 
 
 // darkEdge plays the edge in front of a real labd for the Dark recordings,
 // labd with its pages off as after the switch: the pages are the lab's
-// web's, played here, which states the cache policy labd stated for them
-// and answers nothing while labd is held. It keeps a copy of a public page
-// as the edge does, and while the mini
+// web's, played here. A misconfigured edge can still keep a page.
+// While the mini
 // holds a daemon (a file the stand-in for ssh makes) it answers in one of
 // two ways, since which one Cloudflare takes is what the recording is for:
 // serving the copy it has, or its own error page.
@@ -41,7 +40,7 @@ type darkEdge struct {
 	kept   map[string]time.Time
 	stale  bool   // serve the copy while the origin is gone
 	cookie string // a path whose answer carries a cookie of the edge's
-	waits  string // a daemon: while it is held, an ask for a page the edge has a copy of waits for it
+	waits  string // a daemon: while it is held, an ask for the home page waits for it
 	waited int    // the asks that waited for it
 	date   string // a stand-in for date, when the test keeps the clock
 }
@@ -53,8 +52,8 @@ func newDarkEdge(t *testing.T, stale bool) *darkEdge {
 	origin, _ := url.Parse(labd)
 	proxy := httputil.NewSingleHostReverseProxy(origin)
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/status" {
-			w.Header().Set("Cache-Control", "no-store")
+		if !stale || r.URL.Path == "/status" {
+			w.Header().Set("Cache-Control", "private, no-store")
 		} else {
 			w.Header().Set("Cache-Control", "public, max-age=0")
 			w.Header().Set("Cloudflare-CDN-Cache-Control", "max-age=60, stale-while-revalidate=86400, stale-if-error=86400")
@@ -100,15 +99,14 @@ func newDarkEdge(t *testing.T, stale bool) *darkEdge {
 		}
 		r.URL.Path, r.Host = "/"+rest, origin.Host
 		e.mu.Lock()
-		_, have := e.copies[r.URL.Path]
 		waits := e.waits
 		e.mu.Unlock()
-		if have && waits != "" && e.held(waits) {
+		if r.URL.Path == "/" && waits != "" && e.held(waits) {
 			e.mu.Lock()
 			e.waited++
 			e.mu.Unlock()
 		}
-		for have && waits != "" && e.held(waits) {
+		for r.URL.Path == "/" && waits != "" && e.held(waits) {
 			time.Sleep(20 * time.Millisecond)
 		}
 		down := e.held("cloudflared") || e.held("labd")
@@ -220,7 +218,7 @@ func TestTheDarkRecordingsWriteDownAnEdgeThatServesItsCopy(t *testing.T) {
 	}
 	for _, want := range []string{
 		"# The Dark recordings", "Recorded, not gates", "through " + labURL,
-		"- cookies: a signed-out load of 7 public pages (/ /reports /matrix /terms /data /install /status) set no cookie, the edge's own included",
+		"- cookies: a signed-out load of 7 public pages (/ /results/reports /results /terms /results/data /install /status) set no cookie, the edge's own included",
 		"- the page: / answered 200, cf-cache-status HIT",
 		"- cloudflared stopped, labd running, for ", "- labd alone stopped, cloudflared running, for ",
 		"answers: status 200, cf-cache-status STALE, age ",
@@ -257,14 +255,14 @@ func TestTheDarkRecordingsWriteDownAnEdgeThatServesItsCopy(t *testing.T) {
 // the cookie by name only.
 func TestTheDarkRecordingsWriteDownAnEdgeThatGivesItsErrorPage(t *testing.T) {
 	e := newDarkEdge(t, false)
-	e.cookie = "/reports"
+	e.cookie = "/results/reports"
 	out, code, record := e.record("")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
 	for _, want := range []string{
-		"- cookies: of 7 public pages loaded signed out: /reports (200) set __cf_bm",
-		"the page /: ", "answers: status 530 (Cloudflare error 1033, ray id " + edgeRay + ")",
+		"- cookies: of 7 public pages loaded signed out: /results/reports (200) set __cf_bm",
+		"the page: / answered 200, cf-cache-status DYNAMIC", "the page /: ", "answers: status 530 (Cloudflare error 1033, ray id " + edgeRay + ")",
 		"so: a signed-out visitor got no page for the whole ",
 		"Result: recorded",
 	} {

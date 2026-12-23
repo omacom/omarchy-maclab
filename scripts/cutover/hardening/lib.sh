@@ -372,6 +372,17 @@ wait_until() {
   done
 }
 
+# The switch can be rolled back. Only the old site serves /matrix itself.
+web_pages() {
+  local code
+  code="$(curl -s -o /dev/null --max-time 20 -w '%{http_code}' "$ADDRESS/matrix")" || code=000
+  case "$code" in
+    307) return 0 ;;
+    200) return 1 ;;
+    *) stopped "could not identify the site at /matrix (HTTP $code)" ;;
+  esac
+}
+
 # owner_session: a file with the owner's browser session. Locally it is the
 # owner's of this run; through the Lab address the owner types the value of
 # the session cookie of a browser signed in at the lab (__Host-lab_session,
@@ -384,7 +395,9 @@ owner_session() {
     sign_in owner "$OWNER_ID"
     return 0
   fi
-  [[ -z $WEB_CHECK ]] || rec "the browser's steps go to labd's own pages, under the session cookie the owner types, until the switch to the lab's web; from the switch the web's end-to-end check of $WEB_CHECK takes their place"
+  if web_pages; then
+    stopped "labd's browser forms have retired. Use the web's end-to-end check of $WEB_CHECK"
+  fi
   hidden "$OWNER_SESSION" "the value of the __Host-lab_session cookie of your browser, signed in at $ADDRESS"
   { "$PROBE" page --session "$OWNER_SESSION" /me > "$WORK/me.out" 2>&1 && grep -qx 'status=200' "$WORK/me.out"; } \
     || stopped "that session does not open your page at $ADDRESS/me"

@@ -541,6 +541,11 @@ func TestFD16JudgesEachOfTheFourTargets(t *testing.T) {
 	// edge's copy (a HIT) when hit, and labd everything else.
 	front := func(hit bool) *httptest.Server {
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/" {
+				w.Header().Set("CF-Cache-Status", "DYNAMIC")
+				io.WriteString(w, "<!doctype html>")
+				return
+			}
 			if r.URL.Path == "/api/v1/matrix.json" {
 				if hit {
 					w.Header().Set("CF-Cache-Status", "HIT")
@@ -580,7 +585,7 @@ func TestFD16JudgesEachOfTheFourTargets(t *testing.T) {
 	if code != 0 || verdicts(record) != "1pass 2pass 3pass 4pass" || !strings.Contains(record, "Result: pass") {
 		t.Fatalf("exit %d\n%s\n%s", code, out, record)
 	}
-	for _, re := range []string{`18 of 18 were an edge HIT`, `labd took \d+ ms at the 95th percentile over 2\d\d requests for the 1\d reads the signed-out pages are made of`, `up [0-9.]+ Mbit/s, \d+% of a 1 Mbit/s link`, `cloudflared used 0\.\d+ of a core while uploading and 0\.\d+ while downloading`} {
+	for _, re := range []string{`18 of 18 were an edge HIT`, `web home page.*18 of 18`, `labd took \d+ ms at the 95th percentile over 2\d\d requests for the 1\d reads the signed-out pages are made of`, `up [0-9.]+ Mbit/s, \d+% of a 1 Mbit/s link`, `cloudflared used 0\.\d+ of a core while uploading and 0\.\d+ while downloading`} {
 		if !regexp.MustCompile(re).MatchString(record) {
 			t.Errorf("the record lacks %s:\n%s", re, record)
 		}

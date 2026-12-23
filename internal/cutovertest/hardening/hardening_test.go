@@ -197,6 +197,15 @@ func TestEveryDryRunSaysItsStepsAndSendsNothing(t *testing.T) {
 					t.Errorf("%s's dry run does not say %q:\n%s", name, want, out)
 				}
 			}
+			switch name {
+			case "h07-cuts", "h08-agents-lines", "h09-notice-topic", "h14-volunteers-mac":
+				if !strings.Contains(out, "web's end-to-end check") {
+					t.Errorf("%s does not name the replacement browser check", name)
+				}
+			}
+			if name == "h10-browser" && !strings.Contains(out, "__Secure-lab.session_token") {
+				t.Error("Hardening 10 must check a signed-in browser of the web")
+			}
 			if n := strings.Count(out, "STOP, by hand:"); n != byHand[name] {
 				t.Errorf("%s's dry run names %d steps by hand, want %d:\n%s", name, n, byHand[name], out)
 			}
@@ -463,7 +472,7 @@ func labCommand(t *testing.T, name, lab, probe, stdin string, env []string, args
 	if lab == "" {
 		lab = `case "$1" in status) echo "NAME STATE" ;; *) exit 9 ;; esac`
 	}
-	dir, _ := stubs(t, map[string]string{"lab": lab, "hardening-probe": probeArgs + probe})
+	dir, _ := stubs(t, map[string]string{"lab": lab, "curl": "echo 200", "hardening-probe": probeArgs + probe})
 	records := t.TempDir()
 	cmd := exec.Command(script(t, name), append([]string{"--lab", "--bin", dir, "--records", records}, args...)...)
 	cmd.Env = append(append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "LAB_ADDRESS=https://lab.example"), env...)
@@ -845,6 +854,7 @@ func TestARunThatStartsTakesItsOldPassOutOfTheResults(t *testing.T) {
 	dir, calls := stubs(t, map[string]string{
 		"lab":             `case "$1" in status) echo "NAME STATE" ;; *) exit 9 ;; esac`,
 		"hardening-probe": "exec sleep 30",
+		"curl":            "echo 200",
 	})
 	records := t.TempDir()
 	results := filepath.Join(records, "hardening.results")
@@ -1121,7 +1131,7 @@ func TestSecretsSeenFailsWhereItWouldReadNothing(t *testing.T) {
 // nobody there the test ends as stopped, exit 3, and asked for nothing.
 func TestAStepForTheOwnerWithNobodyThereStopsTheTest(t *testing.T) {
 	bin := bins(t)
-	dir, calls := stubs(t, map[string]string{"lab": `case "$1" in status) echo "NAME STATE" ;; *) exit 9 ;; esac`})
+	dir, calls := stubs(t, map[string]string{"curl": "echo 200", "lab": `case "$1" in status) echo "NAME STATE" ;; *) exit 9 ;; esac`})
 	records := t.TempDir()
 	out, code := run(t, []string{"PATH=" + dir + ":" + os.Getenv("PATH"), "LAB_ADDRESS=https://lab.example"}, script(t, "h07-cuts"),
 		"--lab", "--bin", bin, "--records", records)
@@ -1141,7 +1151,7 @@ func TestAStepForTheOwnerWithNobodyThereStopsTheTest(t *testing.T) {
 	if !strings.HasPrefix(read(t, filepath.Join(records, "hardening.results")), "07 stopped ") {
 		t.Errorf("the stop was not written in the results")
 	}
-	if asked := read(t, calls); strings.TrimSpace(asked) != "lab status" {
+	if asked := read(t, calls); strings.TrimSpace(asked) != "lab status\ncurl -s -o /dev/null --max-time 20 -w %{http_code} https://lab.example/matrix" {
 		t.Errorf("the calls:\n%s", asked)
 	}
 }
@@ -1260,5 +1270,18 @@ done
 	}
 	if strings.Contains(out, "eyJ") {
 		t.Errorf("a pass was printed:\n%s", out)
+	}
+}
+
+func TestSwitchedBrowserDoesNotAskForLabdsCookie(t *testing.T) {
+	for _, name := range []string{"h07-cuts", "h08-agents-lines"} {
+		l := labCommand(t, name, "", "exit 9", "", nil)
+		if err := os.WriteFile(filepath.Join(l.stubs, "curl"), []byte("#!/bin/sh\necho 307\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		out, err := l.cmd.CombinedOutput()
+		if err == nil || l.cmd.ProcessState.ExitCode() != 3 || !strings.Contains(l.record(), "web's end-to-end check") || strings.Contains(l.record(), "lab_session") || strings.Contains(l.calls(), "hardening-probe page") {
+			t.Errorf("%s: %v\n%s\n%s", name, err, out, l.record())
+		}
 	}
 }

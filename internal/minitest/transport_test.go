@@ -241,6 +241,8 @@ func TestPageTimesReadsLabdsOwnTimesAndPrintsNumbersOnly(t *testing.T) {
 			if failing {
 				status = 404
 			}
+		case "/api/v1/aurora.json", "/api/v1/reports.json":
+			t.Errorf("asked an export instead of the page read: %s", r.URL.Path)
 		case "/api/matrix":
 			ms = 40
 		}
