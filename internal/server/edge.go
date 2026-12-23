@@ -44,7 +44,6 @@ import (
 	"strings"
 )
 
-// labd still sends the pair on public pages, but the edge bypasses them.
 // An anonymous export stays fresh for a minute, then is served stale while the
 // edge fetches it again, for up to a day, and for a day while labd fails.
 // The edge's lifetime goes in the header only Cloudflare reads, which it
@@ -54,53 +53,21 @@ import (
 // docs/acceptance/cache-policy.md has the pair and what it rests on.
 const (
 	cacheNever      = "no-store"
-	cacheSession    = "private, no-store"
 	cacheBrowser    = "public, max-age=0"
 	cacheEdgeHeader = "Cloudflare-CDN-Cache-Control"
 	cacheEdge       = "max-age=60, stale-while-revalidate=86400, stale-if-error=86400"
 )
 
-// keptPaths and keptUnder select labd's headers,
-// under labd's prefix: the public pages, /install and the exports. The
-// first cache rule of scripts/cloud/edge.json names only the scripts and exports. A
-// path ending in neverKeptEnd is none of them. A public page that must
-// never be kept, as /status, stays out of both.
-var (
-	keptPaths = []string{
-		"/", "/matrix", "/models", "/features", "/gaps", "/aurora", "/performance", "/candidates", "/reports", "/data", "/install", "/install/lab", "/terms",
-		"/api/v1/reports", "/api/v1/reports.json", "/api/v1/reports.csv", "/api/v1/checks", "/api/v1/checks.csv",
-		"/api/v1/matrix", "/api/v1/matrix.json", "/api/v1/benchmarks", "/api/v1/benchmarks.json", "/api/v1/aurora", "/api/v1/aurora.json", "/api/v1/performance.json",
-	}
-	keptUnder = []string{"/models/", "/features/", "/performance/", "/candidates/", "/reports/"}
-)
-
-const neverKeptEnd = "/deletion"
-
-// sessionCookieText is how the edge's rule knows a request that carries the
-// session cookie, by either of its names.
-const sessionCookieText = "lab_session="
-
-func edgeKeeps(path string) bool {
-	if strings.HasSuffix(path, neverKeptEnd) {
-		return false
-	}
-	return slices.Contains(keptPaths, path) || slices.ContainsFunc(keptUnder, func(under string) bool { return strings.HasPrefix(path, under) })
+// The two install scripts and public exports match scripts/cloud/edge.json.
+var keptPaths = []string{
+	"/install", "/install/lab",
+	"/api/v1/reports", "/api/v1/reports.json", "/api/v1/reports.csv", "/api/v1/checks", "/api/v1/checks.csv",
+	"/api/v1/matrix", "/api/v1/matrix.json", "/api/v1/benchmarks", "/api/v1/benchmarks.json", "/api/v1/aurora", "/api/v1/aurora.json", "/api/v1/performance.json",
 }
 
-// carriesSession reports whether r carries the session cookie, as the
-// edge's rule reads it: known to labd or not.
-func carriesSession(r *http.Request) bool {
-	return slices.ContainsFunc(r.Header.Values("Cookie"), func(c string) bool { return strings.Contains(c, sessionCookieText) })
-}
+func edgeKeeps(path string) bool { return slices.Contains(keptPaths, path) }
 
-// statePolicy states the cache policy of the answer to r, whose path under
-// labd's prefix is path, as its headers go. A handler that stated its own
-// keeps it: the interface's files, /install, an artifact, a page rendered
-// for a session. Anything else asked for with the session cookie is that
-// session's alone. The edge may keep only a good answer to a read of a
-// path it keeps, asked for with no credential and setting no cookie.
-// Everything else is no-store: any error, so that the edge goes on serving
-// the copy it has.
+// Only a successful, anonymous read of an export may be cached.
 func statePolicy(hdr http.Header, r *http.Request, path string, status int) {
 	switch hdr.Get("Cache-Control") {
 	case "":
@@ -112,8 +79,8 @@ func statePolicy(hdr http.Header, r *http.Request, path string, status int) {
 	}
 	read := r.Method == http.MethodGet || r.Method == http.MethodHead
 	switch {
-	case carriesSession(r):
-		hdr.Set("Cache-Control", cacheSession)
+	case len(r.Header.Values("Cookie")) != 0:
+		hdr.Set("Cache-Control", "private, no-store")
 	case read && status == http.StatusOK && r.Header.Get("Authorization") == "" && len(hdr.Values("Set-Cookie")) == 0 && edgeKeeps(path):
 		hdr.Set("Cache-Control", cacheBrowser)
 		hdr.Set(cacheEdgeHeader, cacheEdge)
@@ -333,16 +300,14 @@ func (s *Server) edge(h http.Handler) http.Handler {
 			if !s.sameOriginOK(w, r, origin) {
 				return
 			}
-			var ok bool
 			if viaWeb(r) {
 				var done func()
+				var ok bool
 				r, done, ok = s.passRequest(w, r)
 				defer done()
-			} else {
-				r, ok = s.browserSession(w, r, origin)
-			}
-			if !ok {
-				return
+				if !ok {
+					return
+				}
 			}
 			r = s.labTokenRequest(r)
 			h.ServeHTTP(w, r)

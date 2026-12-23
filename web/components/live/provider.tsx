@@ -1,7 +1,6 @@
 "use client";
 
 import { type ReactNode, useEffect, useState } from "react";
-import { withBase } from "@/lib/base-path";
 import { Connection, Interests, LiveRequest, type LiveKey, type LiveState, touches, useLiveQueue } from "@/lib/live";
 
 // One EventSource for the shell. Only labd decides what it carries.
@@ -21,7 +20,7 @@ export function LiveProvider({ role, children }: { role?: string; children: Reac
     let source: EventSource;
     let recovering = false;
     function connect() {
-      source = new EventSource(withBase("/live"));
+      source = new EventSource("/live");
       source.addEventListener("open", () => {
         stable = setTimeout(() => { ceiling = 2000; }, 30_000);
         setState("connected");
@@ -40,7 +39,7 @@ export function LiveProvider({ role, children }: { role?: string; children: Reac
           if (closed) {
             // EventSource hides the HTTP status. Check capacity without
             // opening another relay or disturbing a different tab.
-            const check = await fetch(withBase("/live?capacity"), {
+            const check = await fetch("/live?capacity", {
               signal: stop.signal,
             }).catch(() => undefined);
             if (stop.signal.aborted) return;

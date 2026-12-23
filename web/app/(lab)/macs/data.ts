@@ -1,7 +1,6 @@
 import { callLabd } from "@/lib/labd/client";
 import { connected, pageData, reading } from "@/lib/fleet/read";
 import { type Answer, answerOf } from "@/lib/answer";
-import { withBase } from "@/lib/base-path";
 import { fixturesOn, fixtureState } from "@/lib/fixtures";
 import { journalOf, macPageOf, played } from "@/lib/fleet/played";
 import type { MacActs, MacPageData } from "@/lib/fleet/types";
@@ -22,7 +21,7 @@ export type MacPage = {
 export function screenSrc(screen: string): string {
   if (!screen || screen.startsWith("data:image/")) return screen;
   const at = screen.indexOf("/api/devices/");
-  return at < 0 ? "" : withBase(`/relay${screen.slice(at)}`);
+  return at < 0 ? "" : `/relay${screen.slice(at)}`;
 }
 
 export async function load(

@@ -10,12 +10,7 @@
 //                               ended, then it is deleted
 //   GET  /auth/viewer           who is signed in, for the header after a
 //                               move between pages
-//
-// Next strips the build's base path (/next for the preview) from the path a
-// route handler sees; Better Auth's own base path holds it, so it is put
-// back in front of what Better Auth is handed.
 
-import { basePath } from "@/lib/base-path";
 import { labURL } from "@/lib/lab-url";
 import { signOut } from "@/lib/labd/sessions";
 import { auth } from "./auth";
@@ -56,7 +51,7 @@ export function returnPath(asked: unknown): string | undefined {
 // path still on it, with the body given.
 async function toBetterAuth(request: Request, path: string, init: { method: string; body?: string; type?: string }) {
   const url = new URL(request.url);
-  url.pathname = `${basePath}/auth${path}`;
+  url.pathname = `/auth${path}`;
   const headers = new Headers(request.headers);
   headers.delete("content-length");
   if (init.type) headers.set("content-type", init.type);
@@ -78,7 +73,7 @@ function onTo(location: string, from?: Response): Response {
   return new Response(null, { status: 303, headers });
 }
 
-const page = (path: string) => `${labURL().origin}${basePath}${path}`;
+const page = (path: string) => `${labURL().origin}${path}`;
 
 async function signInWithGitHub(request: Request): Promise<Response> {
   const form = await request.formData().catch(() => undefined);

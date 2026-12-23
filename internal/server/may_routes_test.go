@@ -34,9 +34,6 @@ func routeReaches(s *Server) map[string]any {
 	for _, rt := range s.apiRoutes() {
 		reaches[rt.pattern] = rt.reach
 	}
-	for _, p := range pageRoutes {
-		reaches[p.pattern] = p.who
-	}
 	return reaches
 }
 
@@ -65,14 +62,14 @@ var noActOnAMac = map[string]string{
 		GET /api/devices/{name}/audit, GET /api/devices/{name}/execs, GET /api/devices/{name}/macos, GET /api/devices/{name}/macos-runs,
 		GET /api/devices/{name}/sign-in/{id}, GET /api/jobs, GET /api/jobs/{id}, GET /api/jobs/{id}/wait, GET /api/jobs/{id}/log, GET /api/jobs/{id}/files/{name...},
 		GET /api/recovery, GET /api/mesa, GET /api/retired, GET /api/gate/{kernel}, GET /api/installed, GET /api/installed/{release},
-		GET /jobs, GET /compares, GET /compares/{id}, GET /api/compares, GET /api/compares/{id}, GET /api/me`,
+		GET /api/compares, GET /api/compares/{id}, GET /api/me`,
 	"it only reads: the Macs it lists, and what it offers of each, are asked of may Mac by Mac": `
 		GET /api/macs, GET /api/fleet-own, GET /api/job-list, GET /api/my-macs`,
 	"its reach is the whole decision: a Maintainer's to do on any Mac, with or without a Lease": `
-		PATCH /api/devices/{name}, DELETE /api/devices/{name}, POST /api/devices/{name}/end-enrollment, POST /people/{id}/enrollments/{mac}/end,
-		POST /api/devices/{name}/artifact-grants, POST /macs/{name}/handle, POST /api/macos/enroll-tokens,
+		PATCH /api/devices/{name}, DELETE /api/devices/{name}, POST /api/devices/{name}/end-enrollment,
+		POST /api/devices/{name}/artifact-grants, POST /api/macos/enroll-tokens,
 		POST /api/jobs/{id}/exclude, DELETE /api/jobs/{id}/exclude,
-		POST /api/compares/{id}/publish, POST /compares/{id}/publish, POST /api/people/{id}/enrollments/{mac}/end`,
+		POST /api/compares/{id}/publish, POST /api/people/{id}/enrollments/{mac}/end`,
 	"the Mac's own agent, its macOS runner, the Builder or a Mac that is joining asks, by its own secret": `
 		POST /api/agent/enroll, POST /api/agent/checkin, POST /api/agent/report, GET /api/agent/enrollment, POST /api/agent/left,
 		GET /api/agent/artifacts/{sha}, POST /api/agent/leave, GET /api/agent/published, POST /api/agent/screen,
@@ -87,30 +84,19 @@ var noActOnAMac = map[string]string{
 	"the serial console, out of the lab: 410 to everyone": `
 		GET /api/devices/{name}/serial, GET /api/devices/{name}/console, POST /api/devices/{name}/console, POST /api/devices/{name}/console/arm`,
 	"it asks nothing of a Mac of the lab": `
-		GET /api/auth, GET /sign-in, GET /sign-in/mac/{id}, GET /api/sign-in/mac/{id}, POST /sign-out, GET /healthz, GET /install, GET /install/lab, GET /join,
+		GET /api/auth, GET /api/sign-in/mac/{id}, GET /healthz, GET /install, GET /install/lab, GET /join,
 		POST /api/volunteer, GET /api/volunteer/lab-agent, GET /api/maintainers, POST /api/maintainers, DELETE /api/maintainers/{name},
 		POST /api/docs/hook, POST /api/docs/sync,
-		POST /api/v1/reports, POST /api/v1/tester_bindings, POST /api/v1/tester_requests, GET /reports/{id}, GET /reports/{id}/deletion, POST /reports/{id}/deletion, POST /reports/{id},
+		POST /api/v1/reports, POST /api/v1/tester_bindings, POST /api/v1/tester_requests, GET /reports/{id}/deletion, POST /reports/{id}/deletion, POST /reports/{id},
 		GET /api/v1/reports, GET /api/v1/reports.json, GET /api/v1/reports.csv, GET /api/v1/checks, GET /api/v1/checks.csv,
 		GET /api/v1/matrix, GET /api/v1/matrix.json, GET /api/v1/benchmarks, GET /api/v1/benchmarks.json,
 		GET /api/v1/aurora, GET /api/v1/aurora.json, GET /api/v1/performance.json,
 		GET /api/controllers, POST /api/controllers, DELETE /api/controllers/{name}, POST /api/enroll-tokens, DELETE /api/enroll-tokens/{name},
 		GET /api/builds, GET /api/builds/{id}, GET /api/builds/{id}/log, GET /api/builds/{id}/files/{name}, POST /api/builds/{id}/cancel,
 		GET /api/builders, POST /api/builders, DELETE /api/builders/{name}, POST /api/sets, POST /api/sets/capture, GET /api/sets, GET /api/sets/{name},
-		POST /api/installed/{release}/verdict, POST /releases/{release}/verdict,
-		GET /{$}, GET /status, GET /terms, GET /data, GET /features, GET /features/{id}, GET /gaps, GET /aurora, GET /matrix,
-		GET /models, GET /models/{board}, GET /performance, GET /performance/{board}/{cores}, GET /benchmarks, GET /candidates, GET /candidates/{set},
+		POST /api/installed/{release}/verdict,
 		GET /api/aurora, GET /api/results/reports, GET /api/results/reports/{id}, GET /api/home, GET /api/matrix, GET /api/gaps, GET /api/features, GET /api/features/{id}, GET /api/models, GET /api/models/{board},
 		GET /api/candidates, GET /api/candidates/{set}, GET /api/performance, GET /api/performance/{board}/{cores}, GET /api/data,
-		GET /reports, POST /reports/{id}/hide, POST /reports/{id}/show, POST /reports/{id}/delete,
-		GET /builds, GET /builds/{id}, POST /builds/{id}/cancel, GET /builds/sets, GET /builds/sets/{name},
-		GET /lend, POST /lend/request, POST /lend/request/withdraw, GET /lend/confirm, POST /lend/confirm, POST /lend/confirm/approve, POST /lend/confirm/cancel,
-		POST /my-macs/accept-terms, GET /me, POST /me/tokens, POST /me/tokens/{token}/revoke, POST /me/tokens/{token}/renew,
-		POST /me/sign-out-everywhere, POST /me/end-all-access, POST /me/forget, POST /me/macs/{signin}/sign-out,
-		GET /people, POST /people/mark, POST /people/{id}/m-team, POST /people/{id}/m-team/remove, POST /people/{id}/maintainer, POST /people/{id}/maintainer/remove,
-		POST /people/{id}/block, POST /people/{id}/unblock, POST /people/{id}/forget, POST /people/{id}/cap,
-		POST /people/{id}/request/approve, POST /people/{id}/request/decline, POST /people/{id}/macs/{signin}/sign-out,
-		POST /people/{account}/tokens/{token}/revoke, POST /people/{account}/end-all-access,
 		GET /api/people, GET /api/people/{id}, POST /api/people/mark, POST /api/people/{id}/m-team, POST /api/people/{id}/m-team/remove,
 		POST /api/people/{id}/maintainer, POST /api/people/{id}/maintainer/remove, POST /api/people/{id}/block, POST /api/people/{id}/unblock,
 		POST /api/people/{id}/forget, POST /api/people/{id}/cap, POST /api/people/{id}/request/approve, POST /api/people/{id}/request/decline,
@@ -360,7 +346,7 @@ func (h *wmHeard) hear(l *signInLab) {
 			defer h.mu.Unlock()
 			// A page, or its JSON, is drawn for whoever may open it; what
 			// acts on a Mac, or shows it live, is let through only by may.
-			page := r.Method == "GET" && (!strings.HasPrefix(r.URL.Path, "/api/") || slices.ContainsFunc(pagesAsJSON, func(p pageAsJSONRow) bool { return p.route == pattern }))
+			page := pattern == "GET /api/macs/{name}" || pattern == "GET /api/boot" || pattern == "GET /api/releases"
 			if kind, acts := macActs[pattern]; acts && !page && !h.now[kind] && letThrough(l.t, w) {
 				h.skipped = append(h.skipped, fmt.Sprintf("%s did what %s asked without asking may about %q", pattern, r.URL.Path, kind))
 			}
@@ -404,7 +390,6 @@ func (h *wmHeard) did(pattern string, kind actKind) bool {
 // does not ask through, and the test that shows each asks may.
 var askedElsewhere = map[string]string{
 	"GET /api/stream":                    "TestTheStreamAsksMayBeforeItShowsAMacLive",
-	"GET /auth/github/callback":          "TestTheEndOfALabSignInAsksMay",
 	"POST /api/sign-in/mac/{id}/approve": "TestTheApprovalOfALabSignInAsksMay",
 	"POST /api/agent/upload":             "TestAMacAddingFilesToItsJobAsksMay",
 }
@@ -479,23 +464,6 @@ func TestTheStreamAsksMayBeforeItShowsAMacLive(t *testing.T) {
 			t.Fatal("the stream sent an M team member a Mac's new screen, or held it back, without asking may")
 		}
 		l.s.hub.publish("screen", "m1-pro", map[string]any{"device": "m1-pro"})
-	}
-}
-
-func TestTheEndOfALabSignInAsksMay(t *testing.T) {
-	l := publishLab(t, nil)
-	ravi := l.lrMaintainer()
-	v := l.lrMac("m2-max", "j416c", nil)
-	l.answersSignIn(v, "m2-max")
-	heard := &wmHeard{}
-	heard.hear(l)
-	heard.about(v)
-
-	ravi.mustLease("m2-max", "ravi@laptop", 0)
-	ticket := ravi.mustStartSignIn("m2-max", false)
-	l.browser().gitHubAt(ticket.URL, maintainerID)
-	if !heard.did("GET /auth/github/callback", signInAct) {
-		t.Error("a lab sign-in ended in the browser without asking may")
 	}
 }
 
@@ -737,23 +705,22 @@ var readsWhoAsks = map[string]string{
 		scope.go callerOfCtx 1, scope.go jobInScope 1, scope.go reads 2, scope.go register 1, scope.go sees 2, scope.go seesJob 1, scope.go viewFor 2,
 		access.go hAudit 2, live.go hStream 1, live.go streamsToViewer 1`,
 	"who may open a page, by the route's reach, and who the page is drawn for": `
-		pages.go pageHandler 2, pages.go viewerOf 1, form_json.go formAsJSON 1, pages.go render 2, page_reports.go issues 1, page_reports.go maintains 1,
-		page_json.go pageAsJSON 2, page_compare.go pCompare 1`,
+		page_json.go viewerKind 1, form_json.go formAsJSON 1, page_reports.go issues 1, page_reports.go maintains 1,
+		page_json.go pageJSONRoutes 2, page_compare.go pCompare 1`,
 	"who the person is and which pages they may open, told to them: what they may do on a Mac is may's own answer (/api/me)": `
 		me_json.go whoIsAsking 4`,
 	"whose name goes with a command or a line of the log": `
 		agent_software.go updateAgent 1, builders.go askedBy 4, device.go sendIf 2`,
 	"a page's words, links and tabs for the role: what it offers of a Mac asks may": `
-		page_boot.go renderBoot 2, page_jobs.go pJobs 1, page_jobs.go renderJob 3, page_mac.go renderMac 4, page_macs.go hMacs 2,
+		page_boot.go renderBoot 2, page_mac.go renderMac 4, page_macs.go hMacs 2,
  fleet_web.go mayPublishCompare 1, fleet_web.go compareControls 1,
-		page_macs.go renderMacsWith 2, page_macs.go macRow 1, page_my_macs.go myMacsPath 2, page_my_macs.go pMyMac 2, page_my_macs.go pMyMacs 2,
-		page_my_macs.go renderMyMacsWith 2`,
+		page_macs.go macRow 1, page_my_macs.go myMacsPath 2`,
 	"a Release's verdict and a Verified run: of no Mac": `
 		releases.go verdict 3, page_releases.go openRelease 1, mac_signin.go onMTeam 2`,
 	"people, what they lend and the terms: of no Mac": `
 		forgetting.go mayForget 2, lend.go lendsOf 1, lend.go mayEnroll 1, lend.go raiseCap 1, terms.go acceptsNoTerms 1,
 		page_me.go me 1, page_me.go pEndAccess 2, page_people.go openPerson 3, page_people.go peopleOf 5, people_json.go hPerson 5, page_people.go kindID 1,
-		labtokens.go tokenCut 2, signin.go sessionCut 2, webpass.go passCut 2,
+		labtokens.go tokenCut 2, webpass.go passCut 2,
 		leaving.go lenderRole 1, lend.go askerOf 1`,
 	"the docs pages, which only an Admin syncs by hand: of no Mac": `
 		docs.go hDocsSync 1`,

@@ -26,11 +26,11 @@ func TestALateFirstCheckInOfAMacThatLeftSpendsNoLendOfItsName(t *testing.T) {
 	ravi.did("/people/mark", "handle", "edith", "as", "m-team")
 	grace, edith := l.signedIn(graceID), l.signedIn(edithID)
 	old, _ := grace.lent("shelf-mac")
-	if w := grace.post("/my-macs/shelf-mac/leave", "device_id", old.snapshot().ID, "sure", "yes"); w.Code != http.StatusSeeOther || l.s.dev("shelf-mac") != nil {
+	if w := grace.post("/my-macs/shelf-mac/leave", "device_id", old.snapshot().ID, "sure", "yes"); w.Code != http.StatusOK || l.s.dev("shelf-mac") != nil {
 		t.Fatalf("Leave: %d %s", w.Code, refusalIn(w.Body.String()))
 	}
 	start, proof := l.startLend([]string{"apple," + lendModelID}, true)
-	if w := edith.post("/lend/confirm/approve", "code", start.Code, "name", "shelf-mac", "accept_terms", termsSum()); !strings.Contains(w.Body.String(), `id="lend-done"`) {
+	if w := edith.post("/lend/confirm/approve", "code", start.Code, "name", "shelf-mac", "accept_terms", termsSum()); !strings.Contains(w.Body.String(), `"done":"Confirmed`) {
 		t.Fatalf("lending a Mac under the freed name: %d %s", w.Code, refusalIn(w.Body.String()))
 	}
 	told := l.pollLend(start.ID)
@@ -73,7 +73,7 @@ func enrollingVolunteer(t *testing.T, mac string) (l *signInLab, grace *browser,
 		t.Fatal(err)
 	}
 	start, proof := l.startLendWithKey([]string{"apple," + lendModelID}, true, priv, pubStr)
-	if w := grace.post("/lend/confirm/approve", "code", start.Code, "name", mac, "accept_terms", termsSum()); !strings.Contains(w.Body.String(), `id="lend-done"`) {
+	if w := grace.post("/lend/confirm/approve", "code", start.Code, "name", mac, "accept_terms", termsSum()); !strings.Contains(w.Body.String(), `"done":"Confirmed`) {
 		t.Fatalf("the approval: %d %s", w.Code, refusalIn(w.Body.String()))
 	}
 	told = l.pollLend(start.ID)
@@ -129,7 +129,7 @@ func TestAJoinCommandWhoseEnrollmentFailsAfterActivationIsSpent(t *testing.T) {
 			}
 			select {
 			case w := <-answers:
-				if !strings.Contains(w.Body.String(), `id="lend-done"`) {
+				if !strings.Contains(w.Body.String(), `"done":"Confirmed`) {
 					t.Fatalf("the second approval: %d %s", w.Code, refusalIn(w.Body.String()))
 				}
 			default:

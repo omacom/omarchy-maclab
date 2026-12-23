@@ -87,8 +87,8 @@ export async function proxy(request: NextRequest) {
   if (missing) headers.set(notFoundOf, missing);
   const response = missing
     ? NextResponse.rewrite(noPage(request), { request: { headers } })
-    : docs || access === "sign-in"
-      ? NextResponse.rewrite(to(request, docs ?? "/sign-in"), { request: { headers } })
+    : docs
+      ? NextResponse.rewrite(to(request, docs), { request: { headers } })
       : NextResponse.next({ request: { headers } });
   response.headers.set("Content-Security-Policy", policy);
   if (refreshes(request)) {
@@ -124,7 +124,7 @@ function to(request: NextRequest, pathname: string) {
   return url;
 }
 
-// Keep the query, the preview prefix and the destination's own access check.
+// Keep the query, the destination's own access check.
 // Match only page shapes, never a deletion link or an old form submission.
 function oldPage(path: string) {
   if (path === "/macs") return "/fleet";

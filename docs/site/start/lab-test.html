@@ -27,7 +27,7 @@
 <h2>Verified runs and Community runs</h2>
 <p>A published report is a Verified run when its Mac was signed in as a member of the Omarchy M team when it was uploaded; any other published report is a Community run. Sign a Mac in one of two ways:</p>
 <ul>
-  <li>A Mac in the lab, from your own computer: <code>lab sign-in &lt;mac&gt;</code> opens GitHub in your browser, and the Mac's <code>lab-agent</code> signs the lab's challenge with its Machine key. Nothing is typed at the Mac. See <a href="the-lab-command.html#signing-a-mac-in">The lab command</a>.</li>
+  <li>A Mac in the lab, from your own computer: <code>lab sign-in &lt;mac&gt;</code> opens the approval page in your browser. Approve the Mac as the owner of the Lab token, and the Mac's <code>lab-agent</code> signs the lab's challenge with its Machine key. Nothing is typed at the Mac. See <a href="the-lab-command.html#signing-a-mac-in">The lab command</a>.</li>
   <li>Any Mac, at the Mac, with GitHub's device flow:
     <lab-code prompt="$">lab test --sign-in</lab-code>
     <code>--status</code> says who the Mac is signed in as, and <code>--sign-out</code> signs it out.</li>

@@ -67,7 +67,7 @@ export function ask(
   });
 }
 
-export async function startLabd(seed?: (data: string, ready: boolean) => void, cable?: string, lending = false, pages = false, bootTimeout?: string): Promise<Labd> {
+export async function startLabd(seed?: (data: string, ready: boolean) => void, cable?: string, lending = false, bootTimeout?: string): Promise<Labd> {
   // A short path: a socket's path holds about a hundred bytes.
   const dir = mkdtempSync("/tmp/lab-labd-");
   const bin = join(dir, "labd");
@@ -196,7 +196,6 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
       "--public-url=https://lab.omarchy-mac.org",
       `--data=${data}`,
       `--sign-in=${join(dir, "sign-in")}`,
-      `--pages=${pages}`,
       "--agent-rollout=false",
       ...(bootTimeout ? [`--boot-timeout=${bootTimeout}`] : []),
       ...controller,

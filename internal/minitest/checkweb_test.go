@@ -227,3 +227,30 @@ func TestTheCheckShowsTheWebsKeysAndSecrets(t *testing.T) {
 		t.Errorf("the check does not fail a /var/lab the web's account lists:\n%s", out)
 	}
 }
+
+func TestCheckReportsLeftoverPreview(t *testing.T) {
+	w := wholeMini(t)
+	w.carriesTheWeb("v0.2.0-rc.1")
+	w.ok("setup", w.flags...)
+	w.running()
+	w.ok("setup", "--web")
+	w.runsWeb()
+	w.web()
+	plist := w.path("Library/LaunchDaemons/" + webNextLabel + ".plist")
+	loaded := filepath.Join(filepath.Dir(w.root), "state", "loaded."+webNextLabel)
+	for _, path := range []string{plist, loaded} {
+		write(t, path, "", 0644)
+		if out, code := w.run("check"); code == 0 || !strings.Contains(out, "FAIL  "+webNextLabel+" is installed or loaded") {
+			t.Errorf("missed leftover %s", filepath.Base(path))
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, w.path("usr/local/lab/current/deploy/"+webNextLabel+".plist"), "", 0644)
+	write(t, plist, "", 0644)
+	write(t, loaded, "", 0644)
+	if out := w.ok("check"); strings.Contains(out, webNextLabel) {
+		t.Errorf("check named the previous build's preview: %s", out)
+	}
+}

@@ -19,7 +19,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { betterAuth, type BetterAuthOptions, type BetterAuthPlugin, type DBAdapter } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
-import { basePath } from "@/lib/base-path";
 import { labURL } from "@/lib/lab-url";
 import { setSessionStore } from "@/lib/labd/sessions";
 import { githubProvider } from "./github";
@@ -72,7 +71,7 @@ export function authOptions(db: DatabaseSync, secret: string) {
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
     },
     // Where a sign-in that went wrong ends: the sign-in page, which says why.
-    onAPIError: { errorURL: `${labURL().origin}${basePath}/sign-in` },
+    onAPIError: { errorURL: `${labURL().origin}/sign-in` },
     databaseHooks: {
       // No browser name and no address is kept for a session.
       session: { create: { before: async (session) => ({ data: { ...session, ipAddress: null, userAgent: null } }) } },

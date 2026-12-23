@@ -5,12 +5,12 @@ beforeEach(() => vi.stubEnv("LAB_WEB_FIXTURES", "1"));
 afterEach(() => vi.unstubAllEnvs());
 
 const asked = (name: string) =>
-  GET(new Request(`http://lab.test/next/my-macs/${name}`), { params: Promise.resolve({ name }) } as RouteContext<"/my-macs/[name]">);
+  GET(new Request(`http://lab.test/my-macs/${name}`), { params: Promise.resolve({ name }) } as RouteContext<"/my-macs/[name]">);
 
 test("a Notice's link leads to the Mac's place on My Macs", async () => {
   const answer = await asked("study-air");
   expect(answer.status).toBe(303);
-  expect(answer.headers.get("location")).toBe("http://lab.test/next/my-macs#mac-study-air");
+  expect(answer.headers.get("location")).toBe("http://lab.test/my-macs#mac-study-air");
 });
 
 test("a link with no Mac's name in it is not found", async () => {

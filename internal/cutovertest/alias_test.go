@@ -240,7 +240,7 @@ func newPlayed(t *testing.T, bin string) *played {
 	t.Cleanup(func() { os.RemoveAll(sockets) })
 	socket := filepath.Join(sockets, "labd.sock")
 	start(t, regexp127, filepath.Join(bin, "labd"), "--listen=127.0.0.1:0", "--socket="+socket, "--data="+filepath.Join(t.TempDir(), "data"),
-		"--public-url="+labURL, "--alias="+rehearsal, "--omt=false", "--pages=false")
+		"--public-url="+labURL, "--alias="+rehearsal, "--omt=false")
 
 	// The edge and the tunnel: a name is asked at /NAME/...; the tunnel
 	// routes the Lab address and, once the mini was told, the rehearsal's

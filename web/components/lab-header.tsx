@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { signInOn } from "@/lib/auth/settings";
-import { basePath } from "@/lib/base-path";
 import { currentViewer } from "@/lib/labd/viewer";
 import { shellData } from "@/lib/shell/data";
 import { Shell } from "./shell/bar";
@@ -14,8 +13,6 @@ export async function LabHeader({ children, missing }: { children: ReactNode; mi
       </Shell>
     );
   const data = await shellData();
-  // A signed-out preview renders the sign-in form alone.
-  if (basePath === "/next" && !data.preview) return children;
   return (
     <Shell data={data} signIn={signInOn()}>
       {children}

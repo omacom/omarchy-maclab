@@ -7,14 +7,7 @@ package server
 import (
 	"errors"
 	"net/http"
-
-	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("POST /my-macs/accept-terms", roles.SignedIn, (*Server).pAcceptTerms)
-}
 
 func (s *Server) pAcceptTerms(w http.ResponseWriter, r *http.Request) {
 	p := PersonOf(r)
@@ -23,13 +16,13 @@ func (s *Server) pAcceptTerms(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	shown := r.PostFormValue("accept_terms")
-	if asJSONForm(r) && shown == "" {
+	if shown == "" {
 		httpErr(w, http.StatusBadRequest, "The body is not what this takes: accept_terms must name the sha256 shown")
 		return
 	}
 	_, err := s.acceptTerms(*p, shown)
 	if err == nil {
-		http.Redirect(w, r, s.basePath()+myMacsPath(*p), http.StatusSeeOther)
+		writeJSON(w, formDone{Done: true})
 		return
 	}
 	code, said := http.StatusInternalServerError, "The lab couldn't do that."
@@ -39,8 +32,6 @@ func (s *Server) pAcceptTerms(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.log.Printf("My Macs, accepting the terms: %v", err)
 	}
-	if formRefused(w, r, code, said) {
-		return
-	}
-	s.render(w, r, "terms_accept", web.Page{Title: "My Macs", Nav: "my-macs", Status: code, Data: said})
+	httpErr(w, code, "%s", said)
+
 }

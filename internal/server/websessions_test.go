@@ -274,12 +274,12 @@ func TestACutHoldsAtOnceWithTheWebStopped(t *testing.T) {
 			pl.signedIn(maintainerID).did("/people/"+strconv.Itoa(petraID)+"/end-all-access", "sure", "yes")
 		}},
 		{"End all access by the person", func(pl *passLab) {
-			if a := pl.as(petraID, "POST", "/me/end-all-access", "sure=yes", "Content-Type", "application/x-www-form-urlencoded"); a.status != http.StatusSeeOther {
+			if a := pl.as(petraID, "POST", "/api/me/end-all-access", `{"confirm":true}`, "Content-Type", "application/json"); a.status != http.StatusOK {
 				pl.t.Fatalf("End all access: %d %s", a.status, a.body)
 			}
 		}},
 		{"Sign out everywhere", func(pl *passLab) {
-			if a := pl.as(petraID, "POST", "/me/sign-out-everywhere", "sure=yes", "Content-Type", "application/x-www-form-urlencoded"); a.status != http.StatusSeeOther {
+			if a := pl.as(petraID, "POST", "/api/me/sign-out-everywhere", `{"confirm":true}`, "Content-Type", "application/json"); a.status != http.StatusOK {
 				pl.t.Fatalf("Sign out everywhere: %d %s", a.status, a.body)
 			}
 		}},
@@ -584,7 +584,7 @@ func TestAWriteRacingASingleSignOut(t *testing.T) {
 			pl.s.passes.hook.Store(&hook)
 			wrote := make(chan passAnswer, 1)
 			go func() {
-				wrote <- pl.web("POST", "/people/mark", fw.pass(session, "POST", "/people/mark"), "handle=linus&as=m-team", "Content-Type", "application/x-www-form-urlencoded")
+				wrote <- pl.web("POST", "/api/people/mark", fw.pass(session, "POST", "/api/people/mark"), `{"handle":"linus","as":"m-team"}`, "Content-Type", "application/json")
 			}()
 			within(t, at[stop], "the write on its way")
 			reported := make(chan passAnswer, 1)
@@ -611,7 +611,7 @@ func TestAWriteRacingASingleSignOut(t *testing.T) {
 			case <-time.After(200 * time.Millisecond):
 			}
 			close(goOn)
-			if a := within(t, wrote, "the write"); a.status != http.StatusSeeOther {
+			if a := within(t, wrote, "the write"); a.status != http.StatusOK {
 				t.Errorf("the write let in before the report: %d %s", a.status, a.body)
 			}
 			if !pl.who(linusID).MTeam {
@@ -623,7 +623,7 @@ func TestAWriteRacingASingleSignOut(t *testing.T) {
 				}
 			}
 			pl.s.passes.hook.Store(nil)
-			if a := pl.web("POST", "/people/mark", fw.pass(session, "POST", "/people/mark"), "handle=edith&as=m-team", "Content-Type", "application/x-www-form-urlencoded"); a.status != http.StatusUnauthorized || a.refused != "session" {
+			if a := pl.web("POST", "/api/people/mark", fw.pass(session, "POST", "/api/people/mark"), `{"handle":"edith","as":"m-team"}`, "Content-Type", "application/json"); a.status != http.StatusUnauthorized || a.refused != "session" {
 				t.Errorf("the next pass of the session: %d %q", a.status, a.refused)
 			}
 		})
@@ -638,6 +638,9 @@ func TestWithNoWebNoCutIsListed(t *testing.T) {
 	ravi := l.signedIn(maintainerID)
 	l.signedIn(graceID)
 	l.signedIn(linusID)
+	if _, err := l.s.store.db.Exec("UPDATE people SET web_signed_in=0"); err != nil {
+		t.Fatal(err)
+	}
 	ravi.did(personPath(graceID, "end-all-access"), "sure", "yes")
 	ravi.did(personPath(linusID, "block"), "reason", "spam", "sure", "yes")
 	ravi.did(personPath(linusID, "forget"), "sure", "yes")
@@ -761,7 +764,7 @@ func TestASingleSignOutRefusesAtOnceAndKeepsTheEndOnlyAfterAWriteLetInBefore(t *
 	defer release()
 	wrote := make(chan passAnswer, 1)
 	go func() {
-		wrote <- pl.web("POST", "/people/mark", fw.pass(session, "POST", "/people/mark"), "handle=linus&as=m-team", "Content-Type", "application/x-www-form-urlencoded")
+		wrote <- pl.web("POST", "/api/people/mark", fw.pass(session, "POST", "/api/people/mark"), `{"handle":"linus","as":"m-team"}`, "Content-Type", "application/json")
 	}()
 	within(t, reached, "the write on its way")
 	reported := make(chan passAnswer, 1)
@@ -797,7 +800,7 @@ func TestASingleSignOutRefusesAtOnceAndKeepsTheEndOnlyAfterAWriteLetInBefore(t *
 	}
 	again := make(chan passAnswer, 1)
 	go func() {
-		again <- pl.web("POST", "/people/mark", fw.pass(session, "POST", "/people/mark"), "handle=edith&as=m-team", "Content-Type", "application/x-www-form-urlencoded")
+		again <- pl.web("POST", "/api/people/mark", fw.pass(session, "POST", "/api/people/mark"), `{"handle":"edith","as":"m-team"}`, "Content-Type", "application/json")
 	}()
 	if a := within(t, again, "a new write under the ending session"); a.status != http.StatusUnauthorized || a.refused != "session" {
 		t.Errorf("a new write under the ending session, the old one still going: %d %q", a.status, a.refused)
@@ -1051,7 +1054,7 @@ func TestACutHoldsToTheMillisecond(t *testing.T) {
 	pl := newPassLab(t)
 	fw := newFakeWeb(pl)
 	fw.signIn(petraID, petraHandle)
-	if a := pl.as(petraID, "POST", "/me/sign-out-everywhere", "sure=yes", "Content-Type", "application/x-www-form-urlencoded"); a.status != http.StatusSeeOther {
+	if a := pl.as(petraID, "POST", "/api/me/sign-out-everywhere", `{"confirm":true}`, "Content-Type", "application/json"); a.status != http.StatusOK {
 		t.Fatalf("Sign out everywhere: %d %s", a.status, a.body)
 	}
 	var from int64

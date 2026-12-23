@@ -9,12 +9,7 @@ import (
 	"net/http"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
-	"github.com/omacom/omarchy-maclab/internal/roles"
 )
-
-func init() {
-	addPage("POST /my-macs/{name}/macos", roles.SignedIn, (*Server).pSetUpMacOS)
-}
 
 // macOSLine is the one-time line a card shows once.
 type macOSLine struct {
@@ -46,10 +41,6 @@ func (s *Server) pSetUpMacOS(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Printf("the Volunteer of %s made its macOS runner's line", t.Mac)
 	line := &macOSLine{Line: t.Line, Expires: utcMinute(t.Expires)}
-	if asJSONForm(r) {
-		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, line)
-		return
-	}
-	s.renderMyMacsWith(w, r, nil, map[string]*macOSLine{t.Mac: line})
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, line)
 }

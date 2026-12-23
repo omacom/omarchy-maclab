@@ -49,7 +49,7 @@ export function offers(me: Schemas["MeAnswer"], path: string) {
 }
 
 // Fleet's list is the M team and up page. A Volunteer's My Macs is separate.
-export const previewAllowed = (me: Schemas["MeAnswer"]) => me.signed_in && offers(me, "/macs");
+export const hasFleet = (me: Schemas["MeAnswer"]) => me.signed_in && offers(me, "/macs");
 
 const routes = Object.entries(pages)
   .map(([page, [, href]]) => ({ page, href: href ?? page }))

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +17,7 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/githubtest"
 )
 
-// The header pair of a public page for a visitor with no session: the
+// The header pair of a public export for a visitor with no session: the
 // browser's own, and the edge's in the header only Cloudflare reads.
 const (
 	wantBrowser = "public, max-age=0"
@@ -27,7 +28,8 @@ const (
 // cacheLab is a lab with reports and sign-in, behind the tunnel.
 type cacheLab struct {
 	*publicLab
-	gh *githubtest.Server
+	gh  *githubtest.Server
+	key ed25519.PrivateKey
 }
 
 func newCacheLab(t *testing.T, config func(*Config)) *cacheLab {
@@ -36,13 +38,16 @@ func newCacheLab(t *testing.T, config func(*Config)) *cacheLab {
 	fake := httptest.NewServer(gh)
 	t.Cleanup(fake.Close)
 	gh.AddUser(ownerID, "owner")
+	var key ed25519.PrivateKey
 	l := &cacheLab{gh: gh, publicLab: newPublicLab(t, func(c *Config) {
-		c.GitHub = &GitHubApp{ClientID: gh.ClientID, ClientSecret: gh.ClientSecret, WebURL: fake.URL, APIURL: fake.URL}
+		key = webKeyFor(t, c)
+		c.GitHub = &GitHubApp{ClientID: gh.ClientID, ClientSecret: gh.ClientSecret, APIURL: fake.URL}
 		c.Admins = []int64{ownerID}
 		if config != nil {
 			config(c)
 		}
 	})}
+	l.key = key
 	l.production()
 	return l
 }
@@ -50,7 +55,7 @@ func newCacheLab(t *testing.T, config func(*Config)) *cacheLab {
 // signedIn is a browser signed in as the Admin.
 func (l *cacheLab) signedIn() *browser {
 	l.t.Helper()
-	b := (&signInLab{t: l.t, s: l.s, h: l.h, gh: l.gh}).browser()
+	b := (&signInLab{t: l.t, s: l.s, h: l.h, gh: l.gh, webKey: l.key}).browser()
 	b.mustSignIn(ownerID)
 	return b
 }
@@ -102,16 +107,6 @@ func neverKept(t *testing.T, what string, w *httptest.ResponseRecorder, want ...
 	t.Errorf("%s (%d): Cache-Control %q, want one of %q", what, w.Code, cc, want)
 }
 
-// firstLink is the first address under prefix a page links to.
-func firstLink(t *testing.T, body, prefix string) string {
-	t.Helper()
-	m := regexp.MustCompile(`href="(` + regexp.QuoteMeta(prefix) + `[^"?#]+)`).FindStringSubmatch(body)
-	if m == nil {
-		t.Fatalf("the page links nothing under %s", prefix)
-	}
-	return m[1]
-}
-
 var exportPaths = []string{
 	"/api/v1/reports", "/api/v1/reports.json", "/api/v1/reports.csv", "/api/v1/checks", "/api/v1/checks.csv",
 	"/api/v1/matrix", "/api/v1/matrix.json", "/api/v1/benchmarks", "/api/v1/benchmarks.json", "/api/v1/aurora", "/api/v1/aurora.json", "/api/v1/performance.json",
@@ -121,18 +116,12 @@ var exportPaths = []string{
 // plain ones, and one of each kind that names something.
 func (l *cacheLab) publicPaths() []string {
 	l.t.Helper()
-	paths := []string{"/", "/matrix", "/models", "/features", "/gaps", "/aurora", "/performance", "/candidates", "/reports", "/data", "/terms",
-		"/matrix?group=soc", "/reports?page=1"}
-	paths = append(paths, exportPaths...)
-	paths = append(paths, "/api/v1/matrix.json?group=soc")
-	for from, prefix := range map[string]string{"/models": "/models/", "/features": "/features/", "/reports": "/reports/"} {
-		paths = append(paths, firstLink(l.t, l.do("GET", from, "").Body.String(), prefix))
-	}
+	paths := append([]string{"/api/v1/matrix.json?group=soc"}, exportPaths...)
 	sort.Strings(paths)
 	return paths
 }
 
-func TestLabdSendsTheHeaderPairOnAnonymousPagesAndExports(t *testing.T) {
+func TestExportsAreKeptAtTheEdgeForAVisitorWithNoSession(t *testing.T) {
 	for _, preview := range []bool{false, true} {
 		l := newCacheLab(t, func(c *Config) { c.Preview = preview })
 		for _, target := range l.publicPaths() {
@@ -149,38 +138,11 @@ func TestLabdSendsTheHeaderPairOnAnonymousPagesAndExports(t *testing.T) {
 	}
 }
 
-// The guard: nothing rendered for a session is ever kept, and neither is
-// an answer to a request that carries a session cookie labd does not know,
-// which the edge's rule cannot tell from one it does.
-func TestNothingRenderedForASessionIsEverKept(t *testing.T) {
-	l := newCacheLab(t, nil)
-	b := l.signedIn()
-	for _, target := range l.publicPaths() {
-		w := b.do("GET", target, "")
-		if w.Code != http.StatusOK {
-			t.Errorf("GET %s signed in: %d", target, w.Code)
-		}
-		neverKept(t, "GET "+target+" signed in", w, "private, no-store")
-		for _, cookie := range []string{"__Host-lab_session=0000", "lab_session=0000", "other=1; __Host-lab_session=0000"} {
-			neverKept(t, "GET "+target+" with the cookie "+cookie, l.do("GET", target, "", "Cookie", cookie), "private, no-store")
-		}
-		neverKept(t, "GET "+target+" with a Lab token", l.do("GET", target, "", "Authorization", "Bearer lab_adm_secret"), "private, no-store", "no-store")
-	}
-	for _, target := range []string{"/me", "/macs", "/people"} {
-		w := b.do("GET", target, "")
-		if w.Code != http.StatusOK {
-			t.Errorf("GET %s signed in: %d", target, w.Code)
-		}
-		neverKept(t, "GET "+target+" signed in", w, "private, no-store")
-	}
-	neverKept(t, "the API for a session", b.do("GET", "/api/auth", ""), "private, no-store")
-}
-
 func TestOnlyAGoodAnswerToAReadIsKept(t *testing.T) {
 	l := newCacheLab(t, nil)
-	report := firstLink(t, l.do("GET", "/reports", "").Body.String(), "/reports/")
+	report := pathOf(t, l.reportsLab.upload("m2-max-image2").ReportURL)
 	for target, want := range map[string]int{
-		"/reports/nothing-here": 404, "/models/nothing-here": 404, "/features/nothing-here": 404, "/candidates/nothing-here": 404,
+		"/api/results/reports/nothing-here": 404, "/api/models/nothing-here": 404, "/api/features/nothing-here": 404, "/api/candidates/nothing-here": 404,
 		"/nothing": 404, "/api/v1/nothing": 404,
 	} {
 		w := l.do("GET", target, "")
@@ -192,14 +154,14 @@ func TestOnlyAGoodAnswerToAReadIsKept(t *testing.T) {
 	neverKept(t, "a deletion link", l.do("GET", report+"/deletion?token=nothing", ""), "no-store")
 	neverKept(t, "a deletion sent", l.do("POST", report, "_method=delete&token=nothing", "Content-Type", "application/x-www-form-urlencoded"), "no-store")
 	neverKept(t, "an upload", l.do("POST", "/api/v1/reports", "{}"), "no-store")
-	neverKept(t, "the sign-in link", l.do("GET", "/sign-in", ""), "no-store")
-	neverKept(t, "/status", l.do("GET", "/status", ""), "no-store")
+	neverKept(t, "/api/me", l.do("GET", "/api/me", ""), "no-store")
+	neverKept(t, "/api/status", l.do("GET", "/api/status", ""), "no-store")
 	neverKept(t, "/healthz", l.do("GET", "/healthz", ""), "no-store")
 	// The reports' store gone: an error is never kept, so the edge goes on
 	// serving the copy it has.
 	l.db.Close()
 	l.s.reports.Close()
-	w := l.do("GET", report, "")
+	w := l.do("GET", "/api/results"+report, "")
 	if w.Code != http.StatusInternalServerError {
 		t.Errorf("GET %s with the store closed: %d, want 500", report, w.Code)
 	}
@@ -216,9 +178,7 @@ func TestADeletionLinkIsNeverKept(t *testing.T) {
 		t.Fatalf("the deletion link: %d %s", w.Code, w.Body)
 	}
 	neverKept(t, "the deletion link", w, "no-store")
-	if !kept(t, "the report", l.do("GET", pathOf(t, got.ReportURL), "")) {
-		t.Error("the report's own page may not be kept")
-	}
+	neverKept(t, "report JSON", l.do("GET", "/api/results"+pathOf(t, got.ReportURL), ""), "no-store")
 	body := url.Values{"_method": {"delete"}, "token": {got.token(t)}}.Encode()
 	w = l.do("POST", pathOf(t, got.ReportURL), body, "Content-Type", "application/x-www-form-urlencoded")
 	if w.Code != http.StatusOK {
@@ -238,13 +198,12 @@ func TestAFileThatIsNotThereStillStatesAPolicy(t *testing.T) {
 	neverKept(t, "a job file that is not there", w, "no-store")
 }
 
-// /install and the interface's files are the same for everyone and state
+// The two install scripts are the same for everyone and state
 // their own policy, signed in or out.
 func TestInstallAndTheFilesKeepTheirOwnPolicy(t *testing.T) {
 	l := newCacheLab(t, nil)
 	b := l.signedIn()
-	file := pageFile(t, l.h, labHost, "/", ".css")
-	for target, want := range map[string]string{"/install": "public, max-age=300", file: "public, max-age=31536000, immutable"} {
+	for target, want := range map[string]string{"/install": "public, max-age=300", "/install/lab": "public, max-age=300"} {
 		for who, w := range map[string]*httptest.ResponseRecorder{"signed out": l.do("GET", target, ""), "signed in": b.do("GET", target, "")} {
 			if w.Code != http.StatusOK {
 				t.Errorf("GET %s %s: %d", target, who, w.Code)
@@ -278,7 +237,7 @@ func TestTheAPIIsNeverCacheable(t *testing.T) {
 		neverKept(t, rt.pattern+" with no credential", l.do(method, target, "{}"), "no-store")
 		neverKept(t, rt.pattern+" as a Maintainer", l.do(method, target, "{}", "Authorization", "Bearer lab_adm_secret", "User-Agent", "lab/0.2.0"), "no-store", "private")
 		if method == "GET" {
-			neverKept(t, rt.pattern+" for a session", b.do(method, target, ""), "private, no-store", "private")
+			neverKept(t, rt.pattern+" for a session", b.do(method, target, ""), "no-store", "private, no-store", "private")
 		}
 	}
 	if n < 80 {
@@ -305,7 +264,7 @@ func TestAForwardOnTheAliasIsNeverCacheable(t *testing.T) {
 // A lab under a prefix keeps the same pages, by their path under it.
 func TestThePolicyFollowsThePrefix(t *testing.T) {
 	h := edgeServer(t)
-	for _, target := range []string{"/maclab/", "/maclab/matrix", "/maclab/terms", "/maclab/api/v1/matrix.json"} {
+	for _, target := range []string{"/maclab/api/v1/matrix.json"} {
 		w := edgeDo(h, "GET", target, viaProxy, fromIngress)
 		if w.Code != http.StatusOK || !kept(t, "GET "+target, w) {
 			t.Errorf("GET %s: %d, Cache-Control %q", target, w.Code, w.Header().Get("Cache-Control"))
@@ -316,20 +275,24 @@ func TestThePolicyFollowsThePrefix(t *testing.T) {
 
 // An answer that sets a cookie is somebody's own, whatever its path.
 func TestAnAnswerThatSetsACookieIsNeverKept(t *testing.T) {
-	r := httptest.NewRequest("GET", "http://"+labHost+"/matrix", nil)
+	r := httptest.NewRequest("GET", "http://"+labHost+"/api/v1/matrix.json", nil)
 	hdr := http.Header{"Cache-Control": {"no-store"}}
-	statePolicy(hdr, r, "/matrix", http.StatusOK)
+	statePolicy(hdr, r, "/api/v1/matrix.json", http.StatusOK)
 	if hdr.Get(edgeOnly) != wantEdge {
-		t.Fatalf("a public page: %v", hdr)
+		t.Fatalf("a public export: %v", hdr)
 	}
 	hdr = http.Header{"Cache-Control": {"no-store"}, "Set-Cookie": {"a=b"}}
-	statePolicy(hdr, r, "/matrix", http.StatusOK)
+	statePolicy(hdr, r, "/api/v1/matrix.json", http.StatusOK)
 	if hdr.Get(edgeOnly) != "" || hdr.Get("Cache-Control") != "no-store" {
-		t.Errorf("a public page that sets a cookie: %v", hdr)
+		t.Errorf("a public export that sets a cookie: %v", hdr)
 	}
 }
 
-// Only exports and install scripts remain eligible beside static files.
+// labd and the edge's cache rules name the same paths: the pages and
+// exports labd lets the edge keep are the ones the first rule makes
+// cacheable, and the exports are the only paths under /api/ the second
+// rule does not bypass. The third bypasses cache for any request labd
+// never lets the edge keep: one with a Lab token or the session cookie.
 func TestTheEdgesCacheRulesNameThePathsLabdKeeps(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "scripts", "cloud", "edge.json"))
 	if err != nil {
@@ -386,7 +349,7 @@ func TestTheEdgesCacheRulesNameThePathsLabdKeeps(t *testing.T) {
 			t.Errorf("labd does not keep the export %s", p)
 		}
 	}
-	for _, p := range []string{"/api/", "/api/auth", "/api/devices", "/api/v1/tester_requests", "/api/v1/reports/x", "/status", "/me", "/sign-in", "/healthz", "/reports/x/deletion", "/installer", "/assets/app.css", "/join"} {
+	for _, p := range []string{"/api/", "/api/auth", "/api/devices", "/api/v1/tester_requests", "/api/v1/reports/x", "/api/status", "/api/me", "/api/sign-in/mac/x", "/healthz", "/reports/x/deletion", "/installer", "/_next/static/chunks/app.js", "/join"} {
 		if edgeKeeps(p) {
 			t.Errorf("labd keeps %s", p)
 		}

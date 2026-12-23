@@ -12,15 +12,7 @@ import (
 
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("GET /compares", roles.Maintainers, (*Server).pCompares)
-	addPage("GET /compares/{id}", roles.Anyone, (*Server).pCompare)
-	addPage("POST /compares/{id}/publish", roles.Maintainers, (*Server).pComparePublish)
-	addPage("POST /compares/{id}/done", roles.SignedIn, (*Server).pCompareDone)
-}
 
 type compareView struct {
 	ID, Before, After, Tier, Bench string
@@ -132,8 +124,8 @@ type comparesPage struct{ Compares []comparesRow }
 
 func (s *Server) pCompare(w http.ResponseWriter, r *http.Request) {
 	j, err := s.store.job(r.PathValue("id"))
-	maintains := roles.Maintainers.Allows(s.viewerOf(r).Kind)
-	if err != nil || j.Spec.Compare == nil || j.Result.Compare == nil || (comparePrivate(j) && !(asPageJSON(r) && maintains)) {
+	maintains := roles.Maintainers.Allows(viewerKind(r))
+	if err != nil || j.Spec.Compare == nil || j.Result.Compare == nil || (comparePrivate(j) && !(maintains)) {
 		s.notFound(w, r)
 		return
 	}
@@ -147,38 +139,7 @@ func (s *Server) pCompare(w http.ResponseWriter, r *http.Request) {
 			cv.Sides[i].Journal = ""
 		}
 	}
-	s.render(w, r, "compare", web.Page{Title: "Compare " + j.Spec.Compare.Before + " and " + j.Spec.Compare.After, Data: comparePage{j.Spec.Device, cv}})
-}
-
-func (s *Server) pComparePublish(w http.ResponseWriter, r *http.Request) {
-	j, p := s.jobOr404(w, r)
-	if j == nil {
-		return
-	}
-	if _, err := s.publishCompare(j.ID, p); err != nil {
-		s.renderJob(w, r, j, p, err)
-		return
-	}
-	s.toJob(w, j.ID)
-}
-
-// pCompareDone is the Done button, on the Mac's page, of a Compare waiting
-// for a person: a Maintainer's, or the Mac's own Volunteer's.
-func (s *Server) pCompareDone(w http.ResponseWriter, r *http.Request) {
-	p := leaser(r)
-	j, err := s.store.job(r.PathValue("id"))
-	if err != nil || j.Spec.Compare == nil || s.may(actorFor(p), s.dev(j.Spec.Device), toPressDone(j)) != nil {
-		s.notFound(w, r)
-		return
-	}
-	if err := s.compareDone(j.ID, p); err != nil {
-		if v := s.dev(j.Spec.Device); v != nil {
-			s.renderMac(w, r, v, tabOverview, err)
-			return
-		}
-	}
-	w.Header().Set("Location", s.basePath()+"/macs/"+j.Spec.Device)
-	w.WriteHeader(http.StatusSeeOther)
+	writePageJSON(w, 0, comparePage{j.Spec.Device, cv})
 }
 
 type comparesRow struct {
@@ -235,5 +196,5 @@ func (s *Server) pCompares(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, row)
 	}
-	s.render(w, r, "compares", web.Page{Title: "Compares", Nav: "compares", Data: comparesPage{rows}})
+	writePageJSON(w, 0, comparesPage{rows})
 }

@@ -1,42 +1,29 @@
 package server
 
-// A page as JSON, for the lab's web: what the page shows its viewer, made
-// by the page's own handler, at the page's address under /api. So each
-// keeps its page's rule of who may open it and of what it shows to whom,
-// and the web decides neither. A page a Lab token opens only as a signed-out
-// visitor today is opened with a Web pass, or not at all.
-
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 
 	"github.com/omacom/omarchy-maclab/internal/roles"
 )
 
-type pageJSONKey struct{}
+type Field struct{ Name, Value string }
 
-// asPageJSON is whether r asks for a page as JSON.
-func asPageJSON(r *http.Request) bool {
-	on, _ := r.Context().Value(pageJSONKey{}).(bool)
-	return on
+func viewerKind(r *http.Request) roles.Kind {
+	if p := PersonOf(r); p != nil {
+		return p.Role()
+	}
+	return roles.SignedOut
 }
 
-// pageAsJSON answers the page route page with what the page shows, as JSON.
-func (s *Server) pageAsJSON(page string) http.HandlerFunc {
-	p := pageOf(page)
-	public := p.who.Allows(roles.SignedOut)
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !public && !s.personAsks(w, r) {
-			return
-		}
-		if !p.who.Allows(s.viewerOf(r).Kind) {
-			httpErr(w, http.StatusNotFound, "Not found.")
-			return
-		}
-		ctx := context.WithValue(context.WithValue(r.Context(), pageJSONKey{}, true), publicPageKey{}, public)
-		p.h(s, w, r.WithContext(ctx))
+func (s *Server) notFound(w http.ResponseWriter, r *http.Request) { httpErr(w, 404, "Not found.") }
+
+func (s *Server) sure(w http.ResponseWriter, r *http.Request, sentence string) bool {
+	if r.PostFormValue("sure") == "yes" {
+		return true
 	}
+	writeJSON(w, formAsked{Confirm: sentence})
+	return false
 }
 
 // writePageJSON writes data, a page's own, as the page's JSON answer.
@@ -50,50 +37,49 @@ func writePageJSON(w http.ResponseWriter, status int, data any) {
 	json.NewEncoder(w).Encode(data)
 }
 
-type pageAsJSONRow struct {
-	page, route string
-	reach       reach
-}
-
-// pagesAsJSON are the page routes the lab's web reads as JSON, each at its
-// address under /api: what no other JSON route gives of them.
-var pagesAsJSON = []pageAsJSONRow{
-	{"GET /{$}", "GET /api/home", anyone},
-	{"GET /aurora", "GET /api/aurora", anyone},
-	{"GET /reports", "GET /api/results/reports", anyone},
-	{"GET /matrix", "GET /api/matrix", anyone},
-	{"GET /gaps", "GET /api/gaps", anyone},
-	{"GET /features", "GET /api/features", anyone},
-	{"GET /features/{id}", "GET /api/features/{id}", anyone},
-	{"GET /models", "GET /api/models", anyone},
-	{"GET /models/{board}", "GET /api/models/{board}", anyone},
-	{"GET /candidates", "GET /api/candidates", anyone},
-	{"GET /candidates/{set}", "GET /api/candidates/{set}", anyone},
-	{"GET /performance", "GET /api/performance", anyone},
-	{"GET /performance/{board}/{cores}", "GET /api/performance/{board}/{cores}", anyone},
-	{"GET /data", "GET /api/data", anyone},
-	{"GET /compares/{id}", "GET /api/compares/{id}", anyone},
-	{"GET /compares", "GET /api/compares", maintainers},
-	{"GET /boot", "GET /api/boot", team},
-	{"GET /releases", "GET /api/releases", team},
-	{"GET /macs/{name}", "GET /api/macs/{name}", macNamed},
-	{"GET /me", "GET /api/me/account", personal},
-	{"GET /terms", "GET /api/terms", anyone},
-	{"GET /lend", "GET /api/lend", anyone},
-	{"GET /lend/confirm", "GET /api/lend/confirm", personal},
-}
-
-// pageJSONRoutes are the routes of pagesAsJSON, and the Admin's window
-// form of a Mac's page: lab's own window route changes it as a Volunteer
-// does, without the enrollment the page showed.
 func (s *Server) pageJSONRoutes() []route {
-	var out []route
-	for _, p := range pagesAsJSON {
-		out = append(out, route{p.route, p.reach, s.pageAsJSON(p.page)})
+	read := func(pattern string, reach reach, who roles.Access, h http.HandlerFunc) route {
+		return route{pattern, reach, func(w http.ResponseWriter, r *http.Request) {
+			if !who.Allows(roles.SignedOut) && !s.personAsks(w, r) {
+				return
+			}
+			if !who.Allows(viewerKind(r)) {
+				s.notFound(w, r)
+				return
+			}
+			h(w, r)
+		}}
 	}
-	// The report itself is served outside the page table, beside its deletion link.
-	out = append(out, route{"GET /api/results/reports/{id}", anyone, func(w http.ResponseWriter, r *http.Request) {
-		s.hReportPage(w, r.WithContext(context.WithValue(r.Context(), pageJSONKey{}, true)))
-	}})
-	return append(out, route{"POST /api/macs/{name}/window", maintainers, s.formAsJSON("POST /macs/{name}/window", macWindowBody{})})
+	return []route{
+		read("GET /api/home", anyone, roles.Anyone, s.pHome),
+		read("GET /api/aurora", anyone, roles.Anyone, s.pAurora),
+		read("GET /api/results/reports", anyone, roles.Anyone, s.pReports),
+		read("GET /api/matrix", anyone, roles.Anyone, s.pMatrix),
+		read("GET /api/gaps", anyone, roles.Anyone, s.pGaps),
+		read("GET /api/features", anyone, roles.Anyone, s.pFeatures),
+		read("GET /api/features/{id}", anyone, roles.Anyone, s.pFeature),
+		read("GET /api/models", anyone, roles.Anyone, s.pModels),
+		read("GET /api/models/{board}", anyone, roles.Anyone, s.pModel),
+		read("GET /api/candidates", anyone, roles.Anyone, s.pCandidates),
+		read("GET /api/candidates/{set}", anyone, roles.Anyone, s.pCandidate),
+		read("GET /api/performance", anyone, roles.Anyone, s.pPerformance),
+		read("GET /api/performance/{board}/{cores}", anyone, roles.Anyone, s.pPerformanceConfiguration),
+		read("GET /api/data", anyone, roles.Anyone, s.pData),
+		read("GET /api/compares/{id}", anyone, roles.Anyone, s.pCompare),
+		read("GET /api/compares", maintainers, roles.Maintainers, s.pCompares),
+		read("GET /api/boot", team, roles.MTeamUp, s.pBoot),
+		read("GET /api/releases", team, roles.MTeamUp, s.pReleases),
+		read("GET /api/macs/{name}", macNamed, roles.SignedIn, s.pMac),
+		read("GET /api/me/account", personal, roles.SignedIn, s.pMe),
+		read("GET /api/terms", anyone, roles.Anyone, s.pTerms),
+		read("GET /api/lend", anyone, roles.Anyone, s.pLend),
+		read("GET /api/lend/confirm", personal, roles.SignedIn, s.pLendConfirm),
+		{"GET /api/results/reports/{id}", anyone, s.hReportPage},
+	}
+}
+func badge(k roles.Kind) string {
+	return [...]string{"", "no role", "External volunteer", "M team", "Maintainer", "Admin"}[k]
+}
+func badgeClass(k roles.Kind) string {
+	return [...]string{"", "kind-none", "kind-external", "kind-mteam", "kind-maintainer", "kind-admin"}[k]
 }

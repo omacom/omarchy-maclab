@@ -109,7 +109,7 @@ if [[ $MODE == local ]]; then
   start_labd() {
     local n port=""
     : > "$WORK/labd.log"
-    "$BIN/labd" --listen="$1" --data="$WORK/data" --omt=false --pages=false >> "$WORK/labd.log" 2>&1 &
+    "$BIN/labd" --listen="$1" --data="$WORK/data" --omt=false >> "$WORK/labd.log" 2>&1 &
     LABD_PID=$!
     for n in $(seq 100); do
       port="$(sed -n 's/.*labd listening on http:\/\/127\.0\.0\.1:\([0-9]*\).*/\1/p' "$WORK/labd.log" | head -n 1)"

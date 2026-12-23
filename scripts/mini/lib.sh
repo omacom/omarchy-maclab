@@ -113,14 +113,12 @@ LABD_LOG="$LAB_HOME/log/labd.log"
 # the web.
 LAB_WEB="$SYSROOT/var/lab-web"
 WEB_LABD_SOCKET="$LAB_WEB/run/labd.sock"
-# The lab's web: two jobs, each run by launchd as the web's account from the
-# build Deploy switched to, and each serving on its own socket in web/, which
-# the tunnel's account may enter. The root build is the Docs address's and,
-# after the switch, the Lab address's; the preview serves /next until the
-# clean-up. What only the web reads, its secrets and its sign-in store, is
+# The web serves the Lab and Docs addresses on one socket.
+# What only the web reads, its secrets and its sign-in store, is
 # in data/ and secrets/, which no other account may enter: the backups run
 # as the lab account and carry none of it. Each job's log is in data/.
 WEB_LABEL="org.omarchy-mac.lab.web"
+# Deploy alone must still retire or restore the preceding release’s job.
 WEB_NEXT_LABEL="org.omarchy-mac.lab.web-next"
 WEB_DATA="$LAB_WEB/data"
 WEB_SECRETS="$LAB_WEB/secrets"
@@ -215,9 +213,8 @@ SSHD_KEYS_ONLY="$SYSROOT/etc/ssh/sshd_config.d/000-lab.conf"
 UPDATE_PREFS="$SYSROOT/Library/Preferences/com.apple.SoftwareUpdate"
 # Every daemon of the lab and the account it runs as (the spec's table).
 LAB_DAEMONS="$LABD_LABEL:lab $LITESTREAM_LABEL:lab $BACKUP_LABEL:lab $DRILL_LABEL:lab $DEAD_MAN_LABEL:lab $CLOUDFLARED_LABEL:lab $SIGNAL_LABEL:lab $OOBD_LABEL:root $CONTAINER_LABEL:root $BUILDER_LABEL:root $TAILSCALED_LABEL:root $AUTO_DEPLOY_LABEL:root"
-# The web's two daemons, on a mini set up for the web, as a build carries
-# them (web_jobs), and the account they run as.
-WEB_DAEMONS="$WEB_LABEL:_labweb $WEB_NEXT_LABEL:_labweb"
+# The web's current daemon and account.
+WEB_DAEMONS="$WEB_LABEL:_labweb"
 
 umask 022
 ME="$(basename "$0")"

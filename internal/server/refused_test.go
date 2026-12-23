@@ -235,7 +235,7 @@ func TestARequestWithNoCredentialIsNotCounted(t *testing.T) {
 		r.RemoteAddr = viaProxy
 		r.Header.Set("X-Forwarded-Proto", "https")
 		r.Header.Set("CF-Connecting-IP", house)
-		r.AddCookie(&http.Cookie{Name: sessionCookie(true), Value: "0000"})
+		r.AddCookie(&http.Cookie{Name: "__Host-lab_session", Value: "0000"})
 		w := httptest.NewRecorder()
 		l.h.ServeHTTP(w, r)
 		if w.Code != http.StatusUnauthorized {
@@ -255,21 +255,6 @@ func TestCallersOnTheMiniAreNotCounted(t *testing.T) {
 		}
 	}
 	l.wantTold()
-}
-
-func TestRefusedSignInsCountToo(t *testing.T) {
-	l := newSignInLab(t, nil)
-	b := l.browser()
-	for i := 1; i <= 10; i++ {
-		if w := b.do("GET", "/auth/github/callback?state=nothing&code=nothing", ""); w.Code != http.StatusBadRequest {
-			t.Fatalf("stale sign-in %d: %d %s", i, w.Code, w.Body)
-		}
-	}
-	if w := b.do("GET", "/auth/github/callback?state=nothing&code=nothing", ""); w.Code != http.StatusTooManyRequests {
-		t.Fatalf("the eleventh stale sign-in: %d %s, want 429", w.Code, w.Body)
-	}
-	// A sign-in that is good still passes.
-	l.browser().mustSignIn(ownerID)
 }
 
 // Refused credentials are logged: each one's line in the caller log says

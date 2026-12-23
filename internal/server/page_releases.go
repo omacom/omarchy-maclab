@@ -14,7 +14,6 @@ package server
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -23,15 +22,7 @@ import (
 
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/reports"
-	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("GET /releases", roles.MTeamUp, (*Server).pReleases)
-	addPage("POST /releases/{release}/verdict", roles.MTeamUp, (*Server).pVerdict)
-	addPage("POST /releases/{release}/macs/{mac}/promote", roles.Maintainers, (*Server).pPromote)
-}
 
 type releaseSet struct{ Name, Path string }
 
@@ -69,7 +60,7 @@ type verdictLine struct {
 // lab would confirm, as the button that confirms it.
 type releaseAsking struct {
 	Action, Sentence, Back string
-	Fields                 []web.Field
+	Fields                 []Field
 }
 
 // releaseOpen is the inside of an opened row.
@@ -187,7 +178,7 @@ func (s *Server) showReleases(w http.ResponseWriter, r *http.Request, status int
 		}
 		page.Rows = append(page.Rows, row)
 	}
-	s.render(w, r, "releases", web.Page{Title: "Releases", Nav: "releases", Status: status, Data: page})
+	writePageJSON(w, status, page)
 }
 
 func (s *Server) openRelease(me *Person, rel *api.Release) *releaseOpen {
@@ -225,84 +216,6 @@ func (s *Server) openRelease(me *Person, rel *api.Release) *releaseOpen {
 		o.Told = "Only a Maintainer records a verdict again after a revoke."
 	}
 	return o
-}
-
-// formFields are the fields of r's form that the second time of asking
-// sends again.
-func formFields(r *http.Request, names ...string) []web.Field {
-	var fields []web.Field
-	for _, name := range names {
-		fields = append(fields, web.Field{Name: name, Value: r.PostFormValue(name)})
-	}
-	return fields
-}
-
-// releaseDone answers an action on Releases: back to the page with the
-// Release open, or the page itself saying why the lab refused.
-func (s *Server) releaseDone(w http.ResponseWriter, r *http.Request, release string, err error) {
-	var no *refusal
-	switch {
-	case err == nil:
-		http.Redirect(w, r, s.basePath()+releasePath(release), http.StatusSeeOther)
-	case errors.As(err, &no) && no.code == http.StatusNotFound:
-		s.notFound(w, r)
-	case errors.As(err, &no):
-		s.showReleases(w, r, no.code, release, no.msg, nil)
-	default:
-		s.log.Printf("Releases, %s: %v", r.URL.Path, err)
-		s.showReleases(w, r, http.StatusInternalServerError, release, "The lab couldn't do that.", nil)
-	}
-}
-
-// pVerdict records a verdict on a Release: Record, Change and Revoke.
-func (s *Server) pVerdict(w http.ResponseWriter, r *http.Request) {
-	release := r.PathValue("release")
-	req := api.VerdictRequest{State: r.PostFormValue("state"), Note: r.PostFormValue("note"), Confirm: r.PostFormValue("sure") == "yes"}
-	a, err := s.verdict(*PersonOf(r), release, req)
-	if err == nil && !req.Confirm {
-		s.showReleases(w, r, http.StatusOK, release, "", &releaseAsking{Action: "/releases/" + url.PathEscape(release) + "/verdict",
-			Sentence: a.Confirm, Back: releasePath(release), Fields: formFields(r, "state", "note")})
-		return
-	}
-	s.releaseDone(w, r, release, err)
-}
-
-// pPromote is Promote on a Mac's row: the Mac's latest passed Installed run
-// of the Release becomes its reference and Known-good.
-func (s *Server) pPromote(w http.ResponseWriter, r *http.Request) {
-	release, mac := r.PathValue("release"), r.PathValue("mac")
-	rel, err := s.releaseNow(release)
-	if err != nil {
-		s.releaseDone(w, r, release, err)
-		return
-	}
-	var of *api.ReleaseMac
-	for i := range rel.Macs {
-		if rel.Macs[i].Mac == mac {
-			of = &rel.Macs[i]
-		}
-	}
-	if of == nil {
-		s.notFound(w, r)
-		return
-	}
-	if v := s.dev(mac); of.PassedRun == "" && (v == nil || !v.snapshot().IsVolunteer()) {
-		s.releaseDone(w, r, release, refuse(http.StatusConflict, "%s has no passed Installed run of Release %s: a Promotion needs one.", mac, release))
-		return
-	}
-	req := promoteReq{Device: mac, Job: of.PassedRun, Confirm: r.PostFormValue("sure") == "yes"}
-	out, err := s.promotion(r.Context(), *PersonOf(r), release, req)
-	// The Release and its Mac are there: what the Promotion lacks is said
-	// on the page, never as a page that is not found.
-	if no := (*refusal)(nil); errors.As(err, &no) && no.code == http.StatusNotFound {
-		err = refuse(http.StatusConflict, "%s", no.msg)
-	}
-	if asked, _ := out.(promotionAsked); err == nil && !req.Confirm {
-		s.showReleases(w, r, http.StatusOK, release, "", &releaseAsking{Action: "/releases/" + url.PathEscape(release) + "/macs/" + url.PathEscape(mac) + "/promote",
-			Sentence: asked.Confirm, Back: releasePath(release)})
-		return
-	}
-	s.releaseDone(w, r, release, err)
 }
 
 // judgedReleases are the Releases that have a verdict, each with its

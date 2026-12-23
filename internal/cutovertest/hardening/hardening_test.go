@@ -329,7 +329,7 @@ func TestTheFourteenRunLocally(t *testing.T) {
 
 // pagesOff is what a local run's record says of the labd it ran against:
 // its own pages and browser sign-in off, as after the switch to the web.
-const pagesOff = "labd ran with its own pages and browser sign-in off, as after the switch to the lab's web (labd --pages=false): people signed in as the web signs them in, and asked with the Web passes the probe minted for them."
+const pagesOff = "labd ran with its own pages and browser sign-in off, as after the switch to the lab's web: people signed in as the web signs them in, and asked with the Web passes the probe minted for them."
 
 // Play the first stream and the next read against a real local revocation.
 func TestH07TimesFromTheCut(t *testing.T) {

@@ -4,9 +4,6 @@
 //   node server.mjs --socket PATH
 //   node server.mjs --port N
 //
-// It serves the build in .next beside it as that build was made. The path the
-// web is served under is the build's (LAB_WEB_BASE_PATH when it was built) and
-// never a setting of the server.
 //
 // Beside a socket at PATH the server keeps a folder for its user alone,
 // PATH.turns, where the same socket has a second name, the number of its
@@ -294,7 +291,6 @@ try {
     // Retire preview links before the framework normalizes slashes. Keep
     // the raw path and query after a fixed origin, even for a // suffix.
     if (
-      !built.config.basePath &&
       (req.method === "GET" || req.method === "HEAD") &&
       /^lab\.omarchy-mac\.org\.?(?::\d+)?$/i.test(req.headers.host ?? "") &&
       /^\/next(?:[/?]|$)/.test(req.url)
@@ -307,7 +303,7 @@ try {
       return res.end();
     }
     // Even a small comment must reach the browser as soon as labd flushes it.
-    if (req.url?.split("?", 1)[0] === `${built.config.basePath}/live`) {
+    if (req.url?.split("?", 1)[0] === "/live") {
       if (stopping) return res.destroy();
       delete req.headers["accept-encoding"];
       live.add(res);

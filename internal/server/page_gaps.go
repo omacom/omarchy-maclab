@@ -5,14 +5,7 @@ import (
 	"strings"
 
 	"github.com/omacom/omarchy-maclab/internal/reports"
-	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("GET /gaps", roles.Anyone, (*Server).pGaps)
-	addPage("GET /aurora", roles.Anyone, (*Server).pAurora)
-}
 
 type runLink struct{ Name, Href, Title string }
 
@@ -155,7 +148,7 @@ func (s *Server) pGaps(w http.ResponseWriter, r *http.Request) {
 	}
 	page.Missing = s.catalogueGaps(r, issues, gaps.MissingInAurora(), true)
 	page.Unverified = s.catalogueGaps(r, issues, gaps.UnverifiedInAurora(), false)
-	s.render(w, r, "gaps", web.Page{Title: "Kernel gaps", Nav: "gaps", Data: page})
+	writePageJSON(w, 0, page)
 }
 
 type auroraRowView struct {
@@ -219,5 +212,5 @@ func (s *Server) pAurora(w http.ResponseWriter, r *http.Request) {
 		untested = append(untested, cat.ChipName(key))
 	}
 	page.Untested = strings.Join(untested, ", ")
-	s.render(w, r, "aurora", web.Page{Title: "Aurora feature support", Nav: "aurora", Data: page})
+	writePageJSON(w, 0, page)
 }

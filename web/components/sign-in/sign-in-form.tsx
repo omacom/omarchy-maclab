@@ -1,6 +1,5 @@
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { withBase } from "@/lib/base-path";
 
 // The sign-in page: one button, a form that works without script, and why the
 // last sign-in made no session, when one did not.
@@ -16,7 +15,7 @@ export function SignInForm({ back, said }: { back: string; said?: string }) {
           <AlertDescription>{said}</AlertDescription>
         </Alert>
       )}
-      <form method="post" action={withBase("/auth/sign-in/social")}>
+      <form method="post" action={"/auth/sign-in/social"}>
         <input type="hidden" name="return" value={back} />
         <Button type="submit">Sign in with GitHub</Button>
       </form>

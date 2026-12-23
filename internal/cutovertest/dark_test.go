@@ -48,7 +48,7 @@ type darkEdge struct {
 func newDarkEdge(t *testing.T, stale bool) *darkEdge {
 	t.Helper()
 	e := &darkEdge{t: t, state: t.TempDir(), copies: map[string][]byte{}, kept: map[string]time.Time{}, stale: stale}
-	labd := start(t, regexp.MustCompile(`labd listening on (http://127\.0\.0\.1:\d+)`), filepath.Join(bins(t), "labd"), "--listen=127.0.0.1:0", "--data="+filepath.Join(t.TempDir(), "data"), "--omt=false", "--pages=false")
+	labd := start(t, regexp.MustCompile(`labd listening on (http://127\.0\.0\.1:\d+)`), filepath.Join(bins(t), "labd"), "--listen=127.0.0.1:0", "--data="+filepath.Join(t.TempDir(), "data"), "--omt=false")
 	origin, _ := url.Parse(labd)
 	proxy := httputil.NewSingleHostReverseProxy(origin)
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

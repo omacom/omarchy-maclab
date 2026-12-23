@@ -9,7 +9,7 @@
 #   --local                  against a labd it starts on this machine's
 #                            loopback with its own pages and browser
 #                            sign-in off, as after the switch to the lab's
-#                            web (labd --pages=false), a stand-in for
+#                            web, a stand-in for
 #                            GitHub (tools/fake-github), and simulated Macs
 #                            (lab-agent sim). The people a test needs sign
 #                            in as the lab's web signs them in, and each of
@@ -32,10 +32,8 @@
 # A test never prints a token, a session or a pass. What the probe or curl
 # answers is printed as one plain line, an error page as its status alone.
 #
-# Through the Lab address a test acts as the owner's browser on labd's own
-# pages, with the session cookie the owner types, until the switch to the
-# lab's web; at that step it names the web's end-to-end check that takes
-# its place (WEB_CHECK).
+# At the Lab address, steps that used labd's forms stop and name the
+# web check that covers them. Only a rollback can serve those forms.
 # shellcheck shell=bash disable=SC2034
 
 HD_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -226,7 +224,7 @@ record_start() {
     else
       echo "Run $(TZ=Australia/Brisbane date '+%Y-%m-%d %H:%M') (Brisbane) by \`scripts/cutover/hardening/$ME --local\`, against a labd on this machine's loopback with a stand-in for GitHub and simulated Macs. It proves the script and the lab's rules, not the mini."
       echo
-      echo "labd ran with its own pages and browser sign-in off, as after the switch to the lab's web (labd --pages=false): people signed in as the web signs them in, and asked with the Web passes the probe minted for them."
+      echo "labd ran with its own pages and browser sign-in off, as after the switch to the lab's web: people signed in as the web signs them in, and asked with the Web passes the probe minted for them."
     fi
     echo
   } > "$RECORD"
@@ -383,10 +381,8 @@ web_pages() {
   esac
 }
 
-# owner_session: a file with the owner's browser session. Locally it is the
-# owner's of this run; through the Lab address the owner types the value of
-# the session cookie of a browser signed in at the lab (__Host-lab_session,
-# from the browser's developer tools), once, at a prompt that shows nothing.
+# owner_session signs in the owner locally. The current site never asks
+# for a cookie. Keep the prompt only for a rollback to labd's forms.
 OWNER_SESSION=""
 owner_session() {
   if [[ -n $OWNER_SESSION ]]; then return 0; fi
@@ -463,7 +459,7 @@ start_labd() {
   for try in 1 2 3 4 5 6 7 8; do
     [[ $1 != 0 ]] || want=$(( 20000 + RANDOM % 9000 ))
     : > "$WORK/labd.log"
-    web=(--pages=false --public-url="http://127.0.0.1:$want" --web-socket="$LAB_WEB_SOCKET" --web-pass-keys="$WORK/sign-in/web-pass.pub")
+    web=(--public-url="http://127.0.0.1:$want" --web-socket="$LAB_WEB_SOCKET" --web-pass-keys="$WORK/sign-in/web-pass.pub")
     clean ${LABD_ENV[@]+"${LABD_ENV[@]}"} "${LABD_BIN:-$BIN/labd}" --listen="127.0.0.1:$want" --data="$LOCAL_DATA" --sign-in="$WORK/sign-in" --github-url="$GITHUB" \
       --machine-id-key="$WORK/machine-id-key" --oobd=http://127.0.0.1:1 --omt=false \
       ${web[@]+"${web[@]}"} ${LOCAL_FLAGS[@]+"${LOCAL_FLAGS[@]}"} >> "$WORK/labd.log" 2>&1 &
@@ -492,7 +488,7 @@ pages_off() {
   for path in / /sign-in; do
     code="$(curl -s -o "$WORK/pages-off.body" -w '%{http_code}' --max-time 10 "$ADDRESS$path" || true)"
     if [[ $code != 404 ]] || grep -qiE '<!doctype|<html|<body' "$WORK/pages-off.body"; then
-      fail "the labd started here serves its own pages or signs browsers in ($path answered $code): it was started with --pages=false"
+      fail "the labd started here serves its own pages or signs browsers in ($path answered $code)"
     fi
   done
 }

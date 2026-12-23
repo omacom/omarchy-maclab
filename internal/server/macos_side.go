@@ -21,7 +21,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -29,12 +28,7 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/agent/tests/bench/sets"
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/perf"
-	"github.com/omacom/omarchy-maclab/internal/roles"
 )
-
-func init() {
-	addPage("POST /macs/{name}/macos/at-mac", roles.SignedIn, (*Server).pMacOSAtMac)
-}
 
 // macosScheduled labels the macOS runs labd queues itself.
 const macosScheduled = "maclab-macos"
@@ -360,27 +354,6 @@ func (s *Server) hMacOSAtMac(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, run)
-}
-
-// pMacOSAtMac is "I am at the Mac", on the Mac's page and on My Macs. A
-// refusal is shown on the Mac's page to whoever sees the Mac.
-func (s *Server) pMacOSAtMac(w http.ResponseWriter, r *http.Request) {
-	v := s.dev(r.PathValue("name"))
-	p := leaser(r)
-	if v == nil || !s.sees(callerAs(p), r.PathValue("name")) {
-		s.notFound(w, r)
-		return
-	}
-	if _, err := s.atTheMac(v, p); err != nil {
-		s.renderMac(w, r, v, tabOverview, err)
-		return
-	}
-	to := "/macs/" + url.PathEscape(v.snapshot().Name)
-	if r.FormValue("back") == "my-macs" {
-		to = "/my-macs"
-	}
-	w.Header().Set("Location", s.basePath()+to)
-	w.WriteHeader(http.StatusSeeOther)
 }
 
 // macOSWaitWords is when the Mac's macOS run stops waiting for p at the

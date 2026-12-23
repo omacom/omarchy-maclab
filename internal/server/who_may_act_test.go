@@ -43,6 +43,7 @@ type wmWho struct {
 
 // wmCell is one question: this caller, this Mac, in this state.
 type wmCell struct {
+	web   bool
 	l     *wmLab
 	who   wmWho
 	other wmWho
@@ -113,37 +114,6 @@ func heldAnswer(t testing.TB, w *httptest.ResponseRecorder) (last api.HeldLine, 
 	return last, true
 }
 
-// shows is whether a page of the lab shows the caller this.
-func (c *wmCell) shows(path, what string) string {
-	c.l.t.Helper()
-	w := c.who.b.do("GET", strings.ReplaceAll(path, "{mac}", c.mac), "")
-	switch {
-	case w.Code != 200:
-		return c.said(w)
-	case strings.Contains(w.Body.String(), strings.ReplaceAll(what, "{mac}", c.mac)):
-		return "200 with it"
-	}
-	return "200 without it"
-}
-
-// offers is what a page of the lab offers the caller: the buttons of this
-// piece of it, or of all of it.
-func (c *wmCell) offers(path string, piece func(page string) string) string {
-	c.l.t.Helper()
-	w := c.who.b.do("GET", strings.ReplaceAll(path, "{mac}", c.mac), "")
-	if w.Code != 200 {
-		return c.said(w)
-	}
-	page := w.Body.String()
-	if m := wmMain.FindStringSubmatch(page); m != nil {
-		page = m[1]
-	}
-	if piece != nil {
-		page = piece(page)
-	}
-	return c.plain("200 offering: " + buttons(page))
-}
-
 func (c *wmCell) plain(s string) string {
 	s = strings.ReplaceAll(s, c.mac, "MAC")
 	s = strings.ReplaceAll(s, c.l.dir, "DATA")
@@ -154,6 +124,9 @@ func (c *wmCell) plain(s string) string {
 // api asks an API route as the cell's caller; {mac} in the path is the
 // cell's Mac.
 func (c *wmCell) api(method, path string, body any) string {
+	if c.web {
+		return c.said(c.json(method, path, body))
+	}
 	c.l.t.Helper()
 	var sent []byte
 	if body != nil {
@@ -196,12 +169,6 @@ func (c *wmCell) jsonLists(path, what string) string {
 		return "200 with it"
 	}
 	return "200 without it"
-}
-
-// form posts a form of the lab's own pages as the cell's caller.
-func (c *wmCell) form(path string, fields ...string) string {
-	c.l.t.Helper()
-	return c.said(c.who.b.form(strings.ReplaceAll(path, "{mac}", c.mac), append(fields, "sure", "yes")...))
 }
 
 func wmAPI(name, method, path string, body func(c *wmCell) any) wmAct {
@@ -252,16 +219,6 @@ func wmOnJob(name, method, path string, own, done bool, body any) wmAct {
 	}}
 }
 
-func wmPage(name, path string, fields func(c *wmCell) []string) wmAct {
-	return wmAct{name: name, ask: func(c *wmCell) string {
-		var f []string
-		if fields != nil {
-			f = fields(c)
-		}
-		return c.form(path, f...)
-	}}
-}
-
 var wmActs = []wmAct{
 	// What needs the caller's own Lease.
 	wmAPI("lab exec", "POST", "/api/devices/{mac}/exec", func(*wmCell) any { return api.ExecArgs{Command: "true"} }),
@@ -297,26 +254,14 @@ var wmActs = []wmAct{
 		as: "a job the lab queued", lab: func(c *wmCell) string { return c.starts(wmWho{}) }},
 	wmOnJob("a retry of their own job", "POST", "/api/jobs/{id}/retry", true, true, nil),
 	wmOnJob("a retry of another person's job", "POST", "/api/jobs/{id}/retry", false, true, nil),
-	wmPage("the boot flow", "/boot", func(c *wmCell) []string { return []string{"mac", c.mac, "kernel", kernelCurrent} }),
-	{name: "the boot flow's form", ask: func(c *wmCell) string { return c.offers("/boot?mac={mac}", nil) }},
-	{name: "the build from source, on the boot flow's form", ask: func(c *wmCell) string {
-		return c.shows("/boot?mac={mac}", `name="kernel" value="source"`)
-	}},
-	wmPage("the boot flow's Crash test", "/boot", func(c *wmCell) []string { return []string{"mac", c.mac, "crash", "1"} }),
 	wmAct{name: "a Hard reset, as JSON", ask: func(c *wmCell) string {
 		return c.said(c.json("POST", "/api/macs/{mac}/hard-reset", formAsked{Confirm: hardResetSentence(c.mac)}))
 	}},
 	wmAPI("a Hard reset", "POST", "/api/devices/{mac}/reset", nil),
-	wmPage("a Hard reset on the Mac's page", "/macs/{mac}/hard-reset", nil),
 	wmAPI("a Proving reset", "POST", "/api/devices/{mac}/reset?prove=left", nil),
 	wmAPI("Promotion", "POST", "/api/installed/9.9/promote", func(c *wmCell) any {
 		return map[string]string{"job": c.job(c.who, true), "device": c.mac}
 	}),
-	wmPage("Promotion on the Releases page", "/releases/9.9/macs/{mac}/promote", nil),
-	{name: "Promotion on the Releases page, from a passed run", ask: func(c *wmCell) string {
-		c.released()
-		return c.form("/releases/" + c.release() + "/macs/{mac}/promote")
-	}},
 	wmAPI("lab sign-in", "POST", "/api/devices/{mac}/sign-in", func(*wmCell) any { return api.MacSignInRequest{} }),
 	wmAPI("a screenshot", "POST", "/api/devices/{mac}/screenshot", nil),
 	wmAPI("the journal", "GET", "/api/devices/{mac}/logs", nil),
@@ -414,14 +359,8 @@ var wmActs = []wmAct{
 	wmAPI("a Lease", "POST", "/api/devices/{mac}/lease", func(c *wmCell) any {
 		return api.LeaseRequest{Holder: c.who.handle, TTLSec: 3600}
 	}),
-	wmPage("a Lease on the Macs page", "/macs/{mac}/lease", func(*wmCell) []string { return []string{"hours", "1"} }),
-	wmPage("a longer Lease on the Macs page", "/macs/{mac}/renew", nil),
 	wmAPI("the end of a Lease", "DELETE", "/api/devices/{mac}/lease", nil),
 	wmAPI("the end of a Lease, forced", "DELETE", "/api/devices/{mac}/lease?force=1", nil),
-	wmPage("the end of a Lease on the Macs page", "/macs/{mac}/release", nil),
-	{name: "the end of another person's Lease on the People page", ask: func(c *wmCell) string {
-		return c.form(fmt.Sprintf("/people/%d/leases/{mac}/end", c.other.id), "why", "the Mac is needed")
-	}},
 	wmOnJob("the cancel of their own job", "POST", "/api/jobs/{id}/cancel", true, false, nil),
 	wmOnJob("the cancel of another person's job", "POST", "/api/jobs/{id}/cancel", false, false, nil),
 	wmOnJob("the report of their own job, published", "POST", "/api/jobs/{id}/publish", true, true, nil),
@@ -448,50 +387,9 @@ var wmActs = []wmAct{
 	wmAPI("the Mac's handle, refreshed", "PATCH", "/api/devices/{mac}", func(*wmCell) any { return api.DevicePatch{Refresh: true} }),
 	wmAPI("whether the Mac's results count", "POST", "/api/devices/{mac}/counted", func(*wmCell) any { yes := true; return api.CountedRequest{Counted: &yes} }),
 
-	// What the lab's pages offer and take.
-	{name: "the Macs page", ask: func(c *wmCell) string {
-		return c.offers("/macs", func(page string) string { rows, _ := macRows(page); return rows[c.mac] })
-	}},
-	{name: "the Mac's page", ask: func(c *wmCell) string { return c.offers("/macs/{mac}?tab=live", nil) }},
-	{name: "the Mac's page, its Overview", ask: func(c *wmCell) string { return c.offers("/macs/{mac}", nil) }},
-	{name: "the command that updates the Mac's lab-agent, on the Mac's page", mac: func(d *api.Device) { d.Facts.AgentVersion = "0.0.1" },
-		ask: func(c *wmCell) string { return c.shows("/macs/{mac}", "lab agent-update {mac}") }},
-	{name: "the page of their own job", ask: func(c *wmCell) string { return c.offers("/jobs/"+c.job(c.who, true), nil) }},
-	{name: "the page of another person's job", ask: func(c *wmCell) string { return c.offers("/jobs/"+c.job(c.other, true), nil) }},
-	{name: "the page of another person's queued job", ask: func(c *wmCell) string { return c.offers("/jobs/"+c.job(c.other, false), nil) }},
-	{name: "My Macs", ask: func(c *wmCell) string { return c.offers("/my-macs", nil) }},
-	{name: "My Macs, by the Mac's name", ask: func(c *wmCell) string { return c.offers("/my-macs/{mac}", nil) }},
-	{name: "the Releases page", ask: func(c *wmCell) string {
-		c.released()
-		return c.offers("/releases?open="+c.release(), func(page string) string {
-			return regexp.MustCompile(`(?s)<tr class="release-mac" id="release-` + c.release() + `-mac-` + c.mac + `">.*?</tr>`).FindString(page)
-		})
-	}},
-	{name: "the cancel of another person's job on its page", ask: func(c *wmCell) string { return c.form("/jobs/" + c.job(c.other, false) + "/cancel") }},
-	{name: "a retry of another person's job on its page", ask: func(c *wmCell) string { return c.form("/jobs/" + c.job(c.other, true) + "/retry") }},
-	{name: "the report of another person's job, published on its page", ask: func(c *wmCell) string { return c.form("/jobs/" + c.job(c.other, true) + "/publish") }},
-	{name: "Done on the Compare's page", ask: func(c *wmCell) string {
-		return c.form("/compares/" + c.job(c.other, false, func(j *api.Job) { j.Spec.Compare = &api.CompareSpec{} }) + "/done")
-	}},
 	{name: "the end of the Mac's enrollment on the People page", ask: func(c *wmCell) string {
-		return c.form(fmt.Sprintf("/people/%d/enrollments/{mac}/end", lrLinus), "device_id", c.v.snapshot().ID)
+		return c.said(c.json("POST", fmt.Sprintf("/api/people/%d/enrollments/{mac}/end", lrLinus), enrollmentBody{DeviceID: c.v.snapshot().ID, Confirm: true}))
 	}},
-	wmPage("the at-the-Mac macOS run on the Mac's page", "/macs/{mac}/macos/at-mac", nil),
-	wmPage("the Mac's Availability window on the Mac's page", "/macs/{mac}/window", func(c *wmCell) []string { return []string{"device_id", c.v.snapshot().ID, "resume", "1"} }),
-	wmPage("whether the Mac's results count, on the Mac's page", "/macs/{mac}/counted", func(*wmCell) []string { return []string{"counted", "on"} }),
-	wmPage("the Mac's handle", "/macs/{mac}/handle", func(*wmCell) []string { return []string{"do", "refresh"} }),
-
-	// A Volunteer's own Mac.
-	wmPage("a Pause", "/my-macs/{mac}/pause", nil),
-	wmPage("the end of a Pause", "/my-macs/{mac}/resume", nil),
-	wmPage("a Limit", "/my-macs/{mac}/limit", nil),
-	wmPage("the end of a Limit", "/my-macs/{mac}/remove-limit", nil),
-	wmPage("the Mac's Availability window on My Macs", "/my-macs/{mac}/window", func(*wmCell) []string { return []string{"always", "1"} }),
-	wmPage("the Mac's macOS set-up", "/my-macs/{mac}/macos", nil),
-	wmPage("the Mac leaving the lab", "/my-macs/{mac}/leave", func(c *wmCell) []string { return []string{"device_id", c.v.snapshot().ID} }),
-	wmPage("a report of the Mac's, deleted on My Macs", "/my-macs/{mac}/reports/r1/delete", nil),
-
-	// The same, as JSON for the lab's web.
 	wmJSON("a Pause, as JSON", "POST", "/api/my-macs/{mac}/pause", confirmBody{Confirm: true}),
 	wmJSON("the end of a Pause, as JSON", "POST", "/api/my-macs/{mac}/resume", nil),
 	wmJSON("a Limit, as JSON", "POST", "/api/my-macs/{mac}/limit", confirmBody{Confirm: true}),

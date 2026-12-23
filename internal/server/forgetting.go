@@ -571,11 +571,12 @@ func (f forgetting) job(j *api.Job) {
 // the handle until each line is 12 months old, the web's cut list the
 // account id until the web has erased the account and acknowledged it, and
 // the sessions reported ended are ids the web made, which name nobody: one
-// that held a handle by chance must still be refused. labd's own browser
-// sessions of the person are ended, and the rest are others'. Fleet intervals
-// hold only enrollment ids, times and fixed states such as busy, which can
-// also be a handle.
-var unscrubbed = map[string]bool{"exec_record": true, "web_cuts": true, "web_sessions_ended": true, browserSessionsTable: true, "fleet_intervals": true}
+// that held a handle by chance must still be refused. Every start empties
+// labd's retired browser sessions, even after rollback. This release adds
+// none, so cuts have nothing to delete there. Fleet intervals hold only
+// enrollment ids, times and fixed states such as busy, which can also be
+// a handle.
+var unscrubbed = map[string]bool{"exec_record": true, "web_cuts": true, "web_sessions_ended": true, "browser_sessions": true, "fleet_intervals": true}
 
 // forget erases the person's record, or for a Blocked person keeps only the
 // Blocked state, and takes their handle and account id off every other
@@ -612,12 +613,7 @@ func (st *store) forget(f forgetting) error {
 			_, err = tx.Exec(q, args...)
 		}
 	}
-	err = endBrowserSessionsOf(tx, f.id)
-	if err == nil {
-		// The web erases the account, made before now, with its sessions,
-		// if it has it.
-		err = st.cutWebSessions(tx, f.id, true)
-	}
+	err = st.cutWebSessions(tx, f.id, true)
 	var blocked bool
 	if err == nil {
 		// After a write: no Block commits between this read and the rest.

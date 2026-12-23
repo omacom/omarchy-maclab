@@ -59,7 +59,7 @@ test("Performance queues and the simulated Mac stages a job after Proving reset,
 }, 120_000);
 
 test("Proving reset leaves study-pro unplaced if it keeps its boot or another Mac restarts too", async () => {
-  const labd = await startLabd(seedFleet, "m1-pro", true, false, "1s");
+  const labd = await startLabd(seedFleet, "m1-pro", true, "1s");
   try {
     vi.stubEnv("LAB_WEB_LABD_SOCKET", labd.socket);
     vi.stubEnv("LAB_WEB_PASS_KEY", labd.keyFile);

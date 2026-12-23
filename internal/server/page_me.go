@@ -12,23 +12,10 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("GET /me", roles.SignedIn, (*Server).pMe)
-	addPage("POST /me/tokens", roles.SignedIn, (*Server).pMakeToken)
-	addPage("POST /me/tokens/{token}/revoke", roles.SignedIn, (*Server).pRevokeOwnToken)
-	addPage("POST /me/tokens/{token}/renew", roles.SignedIn, (*Server).pRenewToken)
-	addPage("POST /me/sign-out-everywhere", roles.SignedIn, (*Server).pSignOutEverywhere)
-	addPage("POST /me/end-all-access", roles.SignedIn, (*Server).pEndOwnAccess)
-	addPage("POST /people/{account}/tokens/{token}/revoke", roles.Maintainers, (*Server).pRevokeToken)
-	addPage("POST /people/{account}/end-all-access", roles.Maintainers, (*Server).pEndAccess)
-}
 
 // kindAllows is what each kind of person may do, in a sentence.
 var kindAllows = map[roles.Kind]string{
@@ -52,24 +39,15 @@ type mePage struct {
 	Count   int           `json:"count"`
 	Cap     int           `json:"cap"`
 	Periods []mePeriod    `json:"periods"`
-	// Browsers counts labd's own browser sessions: none under a Web pass,
-	// whose sessions are the web's.
-	Browsers string `json:"-"`
-	EndAll   string `json:"end_all"`
+	EndAll  string        `json:"end_all"`
 	// Macs are the Macs signed in as the person, and Counted whether their
 	// runs are Verified runs: the person is on the M team.
 	Macs    []macSignedIn `json:"macs"`
 	Counted bool          `json:"counted"`
-	// Shown is a token just made: its secret is on this one answer only.
-	Shown *meShown `json:"-"`
-	// Refused says why no token was made.
-	Refused string `json:"-"`
 	// ForgetAsked is the day the person asked to be forgotten, "" if they
-	// did not, and ForgetBy the day it is carried out by. ForgetRefused
-	// says why asking again was refused.
-	ForgetAsked   string `json:"forget_asked"`
-	ForgetBy      string `json:"forget_by"`
-	ForgetRefused string `json:"-"`
+	// did not, and ForgetBy the day it is carried out by.
+	ForgetAsked string `json:"forget_asked"`
+	ForgetBy    string `json:"forget_by"`
 }
 
 type meToken struct {
@@ -89,8 +67,6 @@ type mePeriod struct {
 	Label   string `json:"label"`
 	Default bool   `json:"default"`
 }
-
-type meShown struct{ Name, Secret, Expires string }
 
 // tokenMade is a Lab token just made, as JSON: its secret is in this one
 // answer and nowhere else, and Expires says when it lapses unused.
@@ -144,24 +120,14 @@ func (s *Server) me(r *http.Request) (*mePage, error) {
 	if err != nil {
 		return nil, err
 	}
-	// labd counts only its own browser sessions, for a browser signed in
-	// with labd: under a Web pass the web counts its own.
-	browsers := 0
-	if signedInOf(r).web == nil {
-		if browsers, err = s.store.countSessions(p.AccountID, now); err != nil {
-			return nil, err
-		}
-	}
 	macs, err := s.macsSignedInAs(p.AccountID)
 	if err != nil {
 		return nil, err
 	}
-	kind := s.viewerOf(r).Kind
+	kind := viewerKind(r)
 	page := &mePage{Macs: macs, Counted: p.OnMTeam(), Handle: p.Handle, Kind: kind.String(), Allows: kindAllows[kind], Terms: s.changedTermsFor(*p), Tokens: tokenRows(tokens, now), Count: len(tokens), Cap: labTokenCap,
 		EndAll: endAllSentence(len(tokens))}
-	if signedInOf(r).web == nil {
-		page.Browsers = counted(browsers, "browser", "browsers")
-	}
+
 	if asked, err := s.store.forgetAsked(p.AccountID); err != nil {
 		return nil, err
 	} else if !asked.IsZero() {
@@ -183,19 +149,14 @@ func endAllSentence(tokens int) string {
 // is pressed again.
 const signOutEverywhereSentence = "Sign out everywhere: every browser session, this one too, is signed out now"
 
-func (s *Server) renderMe(w http.ResponseWriter, r *http.Request, status int, change func(*mePage)) {
+func (s *Server) pMe(w http.ResponseWriter, r *http.Request) {
 	page, err := s.me(r)
 	if err != nil {
 		s.pageFailed(w, err)
 		return
 	}
-	if change != nil {
-		change(page)
-	}
-	s.render(w, r, "me", web.Page{Title: "@" + page.Handle, Status: status, Data: page})
+	writePageJSON(w, 0, page)
 }
-
-func (s *Server) pMe(w http.ResponseWriter, r *http.Request) { s.renderMe(w, r, 0, nil) }
 
 // labTokenPeriod is the period a form names: 30, 90, 365 or never, and the
 // default for none.
@@ -215,10 +176,7 @@ func labTokenPeriod(value string) (days int, ok bool) {
 func (s *Server) pMakeToken(w http.ResponseWriter, r *http.Request) {
 	p := PersonOf(r)
 	refuse := func(status int, why string) {
-		if formRefused(w, r, status, why) {
-			return
-		}
-		s.renderMe(w, r, status, func(page *mePage) { page.Refused = why })
+		httpErr(w, status, "%s", why)
 	}
 	name, ok := labTokenName(r.PostFormValue("name"))
 	if !ok {
@@ -246,32 +204,22 @@ func (s *Server) pMakeToken(w http.ResponseWriter, r *http.Request) {
 		s.log.Printf("the People record: %v", err)
 	}
 	s.agents.LabTokenMade(p.Handle, t.Name, t.Expires)
-	shown := &meShown{Name: t.Name, Secret: secret, Expires: "never expires"}
+	shown := tokenMade{Name: t.Name, Secret: secret, Expires: "never expires"}
 	if !t.Expires.IsZero() {
 		shown.Expires = "expires on " + t.Expires.UTC().Format(pageDate) + " if it is not used"
 	}
-	if asJSONForm(r) {
-		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, tokenMade{Name: shown.Name, Secret: shown.Secret, Expires: shown.Expires})
-		return
-	}
-	s.renderMe(w, r, 0, func(page *mePage) { page.Shown = shown })
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, shown)
 }
 
 // askerCut answers a write whose credential was cut, or whose person was
-// Blocked, while its request was on the way: nothing was done. A Web pass
-// is told in the form the web acts on; a browser of labd's own is sent to
-// sign in, as a signed-out browser is on this route.
+// Blocked, while its request was on the way: nothing was done. The web acts on the refusal.
 func (s *Server) askerCut(w http.ResponseWriter, r *http.Request) {
 	if si := signedInOf(r); si != nil && si.web != nil {
 		s.answerPassCut(w, r, si, passSessionEnded)
 		return
 	}
-	if formRefused(w, r, http.StatusUnauthorized, "refused: the session has ended, and what it sent was not done") {
-		return
-	}
-	w.Header().Set("Location", "/sign-in")
-	w.WriteHeader(http.StatusSeeOther)
+	s.refuse(w, r, http.StatusUnauthorized, "refused: the session has ended, and what it sent was not done")
 }
 
 // tokenNamed is the token of the person account that r's path names; it
@@ -295,7 +243,7 @@ func (s *Server) tokenNamed(w http.ResponseWriter, r *http.Request, account int6
 func (s *Server) pRevokeOwnToken(w http.ResponseWriter, r *http.Request) {
 	p := PersonOf(r)
 	t, ok := s.tokenNamed(w, r, p.AccountID)
-	if !ok || !s.sure(w, r, fmt.Sprintf("Revoke “%s”: whatever uses it stops now", t.Name), web.OwnPage) {
+	if !ok || !s.sure(w, r, fmt.Sprintf("Revoke “%s”: whatever uses it stops now", t.Name)) {
 		return
 	}
 	if err := s.revokeLabToken(t); err != nil {
@@ -305,7 +253,7 @@ func (s *Server) pRevokeOwnToken(w http.ResponseWriter, r *http.Request) {
 	if err := s.record(r, fmt.Sprintf("revoked their Lab token %q", t.Name), nil); err != nil {
 		s.log.Printf("the People record: %v", err)
 	}
-	http.Redirect(w, r, web.OwnPage, http.StatusSeeOther)
+	writeJSON(w, formDone{Done: true})
 }
 
 func (s *Server) pRenewToken(w http.ResponseWriter, r *http.Request) {
@@ -328,26 +276,12 @@ func (s *Server) pRenewToken(w http.ResponseWriter, r *http.Request) {
 			s.log.Printf("the People record: %v", err)
 		}
 	}
-	http.Redirect(w, r, web.OwnPage, http.StatusSeeOther)
-}
-
-// signedOutHere takes the session's cookie from r's browser and sends it to
-// the home page.
-func (s *Server) signedOutHere(w http.ResponseWriter, r *http.Request) {
-	if asJSONForm(r) {
-		// The lab's web ends its own sessions, as the cut it is told of.
-		writeJSON(w, formDone{Done: true})
-		return
-	}
-	origin, _ := s.externalOrigin(r)
-	secure := strings.HasPrefix(origin, "https://")
-	setCookie(w, sessionCookie(secure), "", secure, -1)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	writeJSON(w, formDone{Done: true})
 }
 
 func (s *Server) pSignOutEverywhere(w http.ResponseWriter, r *http.Request) {
 	p := PersonOf(r)
-	if !s.sure(w, r, signOutEverywhereSentence, web.OwnPage) {
+	if !s.sure(w, r, signOutEverywhereSentence) {
 		return
 	}
 	if err := s.record(r, "signed out everywhere", nil); err != nil {
@@ -357,7 +291,7 @@ func (s *Server) pSignOutEverywhere(w http.ResponseWriter, r *http.Request) {
 		s.pageFailed(w, err)
 		return
 	}
-	s.signedOutHere(w, r)
+	writeJSON(w, formDone{Done: true})
 }
 
 func (s *Server) pEndOwnAccess(w http.ResponseWriter, r *http.Request) {
@@ -367,7 +301,7 @@ func (s *Server) pEndOwnAccess(w http.ResponseWriter, r *http.Request) {
 		s.pageFailed(w, err)
 		return
 	}
-	if !s.sure(w, r, page.EndAll, web.OwnPage) {
+	if !s.sure(w, r, page.EndAll) {
 		return
 	}
 	if err := s.record(r, `used "End all access"`, nil); err != nil {
@@ -377,7 +311,7 @@ func (s *Server) pEndOwnAccess(w http.ResponseWriter, r *http.Request) {
 		s.pageFailed(w, err)
 		return
 	}
-	s.signedOutHere(w, r)
+	writeJSON(w, formDone{Done: true})
 }
 
 // personNamed is the person r's path names by account id; it answers 404
@@ -398,8 +332,6 @@ func (s *Server) personNamed(w http.ResponseWriter, r *http.Request) (Person, bo
 	return Person{}, false
 }
 
-const peoplePage = "/people"
-
 // pRevokeToken is the first cut made by a Maintainer: any Maintainer
 // revokes any person's token.
 func (s *Server) pRevokeToken(w http.ResponseWriter, r *http.Request) {
@@ -409,7 +341,7 @@ func (s *Server) pRevokeToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, ok := s.tokenNamed(w, r, p.AccountID)
-	if !ok || !s.sure(w, r, fmt.Sprintf("Revoke “%s” of @%s: whatever uses it stops now", t.Name, p.Handle), peoplePage) {
+	if !ok || !s.sure(w, r, fmt.Sprintf("Revoke “%s” of @%s: whatever uses it stops now", t.Name, p.Handle)) {
 		return
 	}
 	if err := s.revokeLabToken(t); err != nil {
@@ -422,7 +354,7 @@ func (s *Server) pRevokeToken(w http.ResponseWriter, r *http.Request) {
 	if by.AccountID != p.AccountID {
 		s.agents.LabTokenRevoked(by.Handle, p.Handle, t.Name)
 	}
-	http.Redirect(w, r, peoplePage, http.StatusSeeOther)
+	writeJSON(w, formDone{Done: true})
 }
 
 // pEndAccess is "End all access" used by a Maintainer for a person, by an
@@ -442,7 +374,7 @@ func (s *Server) pEndAccess(w http.ResponseWriter, r *http.Request) {
 		s.pageFailed(w, err)
 		return
 	}
-	if !s.sure(w, r, fmt.Sprintf("%s for @%s; they can sign in again", endAllSentence(len(tokens)), p.Handle), peoplePage) {
+	if !s.sure(w, r, fmt.Sprintf("%s for @%s; they can sign in again", endAllSentence(len(tokens)), p.Handle)) {
 		return
 	}
 	if err := s.record(r, `used "End all access" on`, &p); err != nil {
@@ -455,5 +387,5 @@ func (s *Server) pEndAccess(w http.ResponseWriter, r *http.Request) {
 	if by.AccountID != p.AccountID {
 		s.agents.EndedAllAccess(by.Handle, p.Handle)
 	}
-	http.Redirect(w, r, peoplePage, http.StatusSeeOther)
+	writeJSON(w, formDone{Done: true})
 }

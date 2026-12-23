@@ -42,6 +42,12 @@ func migrateStore(db *sqlitedb.DB) error {
 	if err == nil {
 		err = db.Migrate(migrations)
 	}
+	if err != nil {
+		return err
+	}
+	// The previous release can write sessions again during a rollback.
+	// Keep its table and empty it each time this release starts.
+	_, err = db.Exec("DELETE FROM browser_sessions")
 	return err
 }
 
@@ -545,19 +551,6 @@ func (s *store) jobs(device string, limit int, unfinished bool) ([]*api.Job, err
 	}
 	q += ` ORDER BY created DESC LIMIT ?`
 	return scanJobs(s.db.Query(q, device, device, limit))
-}
-
-// jobsOn lists the newest jobs on the Macs named, up to limit.
-func (s *store) jobsOn(devices []string, limit int) ([]*api.Job, error) {
-	if len(devices) == 0 {
-		return nil, nil
-	}
-	args := make([]any, 0, len(devices)+1)
-	for _, d := range devices {
-		args = append(args, d)
-	}
-	q := `SELECT data FROM jobs WHERE device IN (?` + strings.Repeat(",?", len(devices)-1) + `) ORDER BY created DESC LIMIT ?`
-	return scanJobs(s.db.Query(q, append(args, limit)...))
 }
 
 // jobsOfEnrollments lists the newest jobs submitted for the enrollments

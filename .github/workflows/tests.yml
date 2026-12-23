@@ -284,9 +284,9 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: brew install gnu-tar coreutils
-      - name: The web's two builds, on the pinned Node, with their production dependencies alone
+      - name: The web's build, on the pinned Node, with its production dependencies alone
         run: release/web.sh "$RUNNER_TEMP/web"
-      - name: Every file of a Lab release that carries them, and the shipped web started
+      - name: Every file of a Lab release that carries it, and the shipped web started
         run: LAB_WEB="$RUNNER_TEMP/web" release/check.sh
 
   import:
@@ -325,7 +325,7 @@ jobs:
 
   web:
     # The lab's web (web/): its types, its lint, its unit tests, and the app
-    # built and asked over a Unix socket, at the root and under /next, against
+    # built and asked over a Unix socket, at the root, against
     # a labd built from this checkout, so for a change to Go code too; and the
     # docs pages, read by the web as it is now.
     name: The lab's web
@@ -352,6 +352,7 @@ jobs:
       - run: corepack pnpm --filter web lint
       - run: corepack pnpm --filter web test
       - run: corepack pnpm --filter web build
+      - run: . release/lib.sh && smoke_web
       - run: corepack pnpm --filter web docs-check
 
   docs:

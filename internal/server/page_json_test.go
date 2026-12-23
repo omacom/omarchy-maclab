@@ -61,17 +61,11 @@ func TestEachPagesJSONAnswersWhomItsPageDoes(t *testing.T) {
 			} else {
 				code = l.withPass(l.key, l.id[kind], "GET", c.target, "").Code
 			}
-			page := http.StatusOK
-			if b := l.as[kind]; b != nil {
-				page = b.do("GET", c.page, "").Code
-			} else if !c.opens[kind] {
-				page = http.StatusForbidden
-			}
 			switch {
-			case c.opens[kind] && (code != http.StatusOK || page != http.StatusOK):
-				t.Errorf("%s: %s is answered %d and its page %d", c.target, kind, code, page)
+			case c.opens[kind] && code != http.StatusOK:
+				t.Errorf("%s: %s is answered %d", c.target, kind, code)
 			case !c.opens[kind] && code != keptOut(kind, c.target):
-				t.Errorf("%s answers %s %d, whom %s keeps out (%d): want %d", c.target, kind, code, c.page, page, keptOut(kind, c.target))
+				t.Errorf("%s answers %s %d, whom %s keeps out: want %d", c.target, kind, code, c.page, keptOut(kind, c.target))
 			}
 		}
 	}
@@ -189,7 +183,6 @@ func TestAPublicCompareShowsNoJournalLine(t *testing.T) {
 		return false
 	}
 	for target, w := range map[string]*httptest.ResponseRecorder{
-		"the page":         l.withToken("", "GET", "/compares/c-pub", ""),
 		"its JSON":         l.withToken("", "GET", "/api/compares/c-pub", ""),
 		"an M team member": l.withPass(l.key, lrGrace, "GET", "/api/compares/c-pub", ""),
 	} {

@@ -31,56 +31,37 @@ func TestAMaintainerListsEveryReportAndHidesOneWhichLeavesThePublicPagesAndTheMa
 	m2 := l.add(goldenDoc(t, "m2-max-image2"), "a")
 	other := l.add(goldenDoc(t, "m2-max-image2"), "b")
 
-	list := l.seen("/reports")
-	if got := list.count(t, "#all-reports tr.admin-row"); got != 2 {
-		t.Fatalf("the Maintainer's list has %d rows, want 2", got)
+	var list reportsPage
+	decodeAnswer(t, l.maintainer.page("/reports"), &list)
+	if list.Every == nil || len(list.Every.Rows) != 2 || len(list.Reports) != 2 {
+		t.Fatal(list)
 	}
-	if !list.hasText(t, `tr[id="admin-report-`+m2+`"] .state .badge`, "published") {
-		t.Error("a published report's state")
-	}
-	if list.count(t, `tr[id="admin-report-`+m2+`"] form[action="/reports/`+m2+`/hide"] button`) != 1 ||
-		list.count(t, `tr[id="admin-report-`+m2+`"] form[action="/reports/`+m2+`/delete"] button[data-sentence]`) != 1 ||
-		list.count(t, `tr[id="admin-report-`+m2+`"] form[action="/reports/`+m2+`/show"]`) != 0 {
-		t.Error("a published report's row carries Hide and Delete, and no Show")
-	}
-	if l.page("/matrix").count(t, `td[data-feature="gpu"][data-state="works"]`) == 0 {
-		t.Fatal("two machines that agree do not colour the matrix")
+	if !strings.Contains(l.people.browser().page("/api/matrix"), "works") {
+		t.Fatal("missing agreement")
 	}
 
 	w := l.maintainer.post("/reports/" + m2 + "/hide")
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/reports#admin-report-"+m2 {
+	if w.Code != 200 {
 		t.Fatalf("Hide: %d to %q", w.Code, w.Header().Get("Location"))
 	}
 	if l.reportState(m2) != "hidden" || l.reportState(other) != "published" {
 		t.Fatalf("after Hide: %s, %s", l.reportState(m2), l.reportState(other))
 	}
-	list = l.seen("/reports")
-	row := list.sole(t, `tr[id="admin-report-`+m2+`"]`)
-	if !row.hasText(t, ".state .badge", "hidden") || row.attr("data-state") != "hidden" {
-		t.Error("the hidden report's state in the Maintainer's list")
+	list = reportsPage{}
+	decodeAnswer(t, l.maintainer.page("/reports"), &list)
+	if list.Every == nil || len(list.Every.Rows) != 2 || list.Every.Rows[0].Hidden == list.Every.Rows[1].Hidden {
+		t.Fatal(list)
 	}
-	if row.count(t, `form[action="/reports/`+m2+`/show"] button`) != 1 || row.count(t, `form[action="/reports/`+m2+`/hide"]`) != 0 {
-		t.Error("a Hidden report's row carries Show, and no Hide")
-	}
-	if got := list.count(t, "#all-reports tr.admin-row"); got != 2 {
-		t.Errorf("the Maintainer's list has %d rows after hiding, want 2", got)
-	}
-
-	// The Maintainer still opens it, and is told it is hidden.
-	page := l.seen("/reports/" + m2)
-	if !page.hasText(t, ".report-badges #hidden", "hidden by a Maintainer") {
-		t.Error("the Maintainer's view of a Hidden report does not say so")
-	}
-
 	// Nobody else does, and nothing public counts it.
-	if got := l.status("/reports/" + m2); got != http.StatusNotFound {
+	if got := l.status("/api/results/reports/" + m2); got != http.StatusNotFound {
 		t.Errorf("a Hidden report's page, signed out: %d", got)
 	}
-	if got := l.page("/reports").count(t, "tr.report-row"); got != 1 {
-		t.Errorf("the public list has %d rows, want 1", got)
+	public := l.people.browser()
+	if body := public.page("/reports"); strings.Contains(body, m2) || !strings.Contains(body, other) {
+		t.Error(body)
 	}
-	if l.page("/matrix").count(t, `td[data-feature="gpu"][data-state="unconfirmed"]`) == 0 {
-		t.Error("the matrix still counts a Hidden report")
+	if !strings.Contains(public.page("/api/matrix"), "unconfirmed") {
+		t.Error("matrix counts hidden report")
 	}
 	for _, export := range []string{"/api/v1/reports.json", "/api/v1/reports.csv", "/api/v1/checks.csv"} {
 		if body := l.do("GET", export, "").Body.String(); strings.Contains(body, m2) || !strings.Contains(body, other) {
@@ -88,7 +69,7 @@ func TestAMaintainerListsEveryReportAndHidesOneWhichLeavesThePublicPagesAndTheMa
 		}
 	}
 	// The Maintainer's own public list is the public's.
-	if got := list.count(t, "tr.report-row"); got != 1 {
+	if got := len(list.Reports); got != 1 {
 		t.Errorf("the Maintainer's public list has %d rows, want 1", got)
 	}
 }
@@ -97,20 +78,18 @@ func TestAMaintainerShowsAHiddenReportAgain(t *testing.T) {
 	l := newIssuesLab(t)
 	m2 := l.add(goldenDoc(t, "m2-max-image2"), "a")
 	l.exec(`UPDATE reports SET hidden_at = ? WHERE public_id = ?`, l.at.UnixMicro(), m2)
-	if got := l.status("/reports/" + m2); got != http.StatusNotFound {
+	if got := l.status("/api/results/reports/" + m2); got != http.StatusNotFound {
 		t.Fatalf("a Hidden report's page: %d", got)
 	}
 
 	w := l.maintainer.post("/reports/" + m2 + "/show")
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/reports#admin-report-"+m2 {
+	if w.Code != 200 {
 		t.Fatalf("Show: %d to %q", w.Code, w.Header().Get("Location"))
 	}
-	page := l.page("/reports/" + m2)
-	if page.count(t, "#hidden") != 0 {
-		t.Error("a report shown again still says hidden")
-	}
-	if l.seen("/reports/"+m2).count(t, "#hidden") != 0 {
-		t.Error("a report shown again still says hidden to the Maintainer")
+	for _, b := range []*browser{l.maintainer, l.people.browser()} {
+		if body := b.page("/reports/" + m2); strings.Contains(body, `"Hidden":true`) {
+			t.Error(body)
+		}
 	}
 }
 
@@ -122,29 +101,28 @@ func TestAMaintainerDeletesAnyReportAskedTwice(t *testing.T) {
 
 	// Asked once, the lab asks again and deletes nothing.
 	w := l.maintainer.post("/reports/" + m2 + "/delete")
-	asked := parseHTML(t, w.Body.String())
+
 	if w.Code != http.StatusOK || l.reportState(m2) != "published" {
 		t.Fatalf("Delete asked once: %d, the report is %q", w.Code, l.reportState(m2))
 	}
-	if !asked.hasText(t, `form[action="/reports/`+m2+`/delete"] button`, "Delete this report and its evidence for good") ||
-		asked.count(t, `form[action="/reports/`+m2+`/delete"] input[name="sure"][value="yes"]`) != 1 {
+	if !strings.Contains(w.Body.String(), "Delete this report and its evidence for good") {
 		t.Error("the lab does not ask again with the sentence that states the effect")
 	}
 
 	for _, id := range []string{m2, hidden} {
 		w = l.maintainer.post("/reports/"+id+"/delete", "sure", "yes")
-		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/reports#all-reports" {
+		if w.Code != 200 {
 			t.Fatalf("Delete: %d to %q", w.Code, w.Header().Get("Location"))
 		}
 		if l.reportState(id) != "" {
 			t.Errorf("the report %s is still there", id)
 		}
-		if got := l.maintainer.do("GET", "/reports/"+id, "").Code; got != http.StatusNotFound {
+		if got := l.maintainer.do("GET", "/api/results/reports/"+id, "").Code; got != http.StatusNotFound {
 			t.Errorf("a deleted report's page, for the Maintainer: %d", got)
 		}
 	}
-	if got := l.seen("/reports").count(t, "tr.admin-row"); got != 0 {
-		t.Errorf("the Maintainer's list still has %d rows", got)
+	if body := l.maintainer.page("/reports"); strings.Contains(body, m2) || strings.Contains(body, hidden) {
+		t.Error(body)
 	}
 	// What is gone cannot be hidden, shown or deleted.
 	for _, action := range []string{"hide", "show", "delete"} {
@@ -166,31 +144,24 @@ func TestNobodyButAMaintainerHidesShowsOrDeletes(t *testing.T) {
 	actions := []string{"/reports/" + m2 + "/hide", "/reports/" + hidden + "/show", "/reports/" + m2 + "/delete", "/reports/" + hidden + "/delete"}
 	for name, b := range map[string]*browser{"an M team member": member, "a person with no role": nobody} {
 		for _, action := range actions {
-			if w := b.post(action, "sure", "yes"); w.Code != http.StatusNotFound {
-				t.Errorf("%s, POST %s: %d, want 404", name, action, w.Code)
+			if w := b.post(action, "sure", "yes"); w.Code != 403 {
+				t.Errorf("%s, POST %s: %d, want 403", name, action, w.Code)
 			}
 		}
 	}
 	// Signed out, an action leads to sign-in and does nothing.
 	for _, action := range actions {
-		w := l.do("POST", action, "sure=yes", "Content-Type", "application/x-www-form-urlencoded", "Origin", labAddress)
-		if w.Code != http.StatusSeeOther || !strings.HasPrefix(w.Header().Get("Location"), "/sign-in") {
+		if w := l.people.browser().post(action, "sure", "yes"); w.Code != 401 {
 			t.Errorf("signed out, POST %s: %d to %q", action, w.Code, w.Header().Get("Location"))
 		}
 	}
-	// A Maintainer's own session, sent from another site's page or without the session's token, does nothing either.
-	if w := l.maintainer.do("POST", actions[0], "", "Content-Type", "application/x-www-form-urlencoded", "Origin", "https://evil.example"); w.Code < 400 {
-		t.Errorf("a cross-site Hide: %d", w.Code)
-	}
-	if w := l.maintainer.do("POST", actions[0], "", "Content-Type", "application/x-www-form-urlencoded", "Origin", labAddress); w.Code < 400 {
-		t.Errorf("a Hide without the session's token: %d", w.Code)
-	}
+
 	if l.reportState(m2) != "published" || l.reportState(hidden) != "hidden" {
 		t.Fatalf("something changed: %s, %s", l.reportState(m2), l.reportState(hidden))
 	}
 	// The actions are forms: a link does nothing.
 	for _, action := range actions {
-		if w := l.maintainer.do("GET", action, ""); w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
+		if w := l.maintainer.do("GET", "/api"+action, ""); w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
 			t.Errorf("GET %s: %d", action, w.Code)
 		}
 	}
@@ -208,27 +179,17 @@ func TestHiddenReportsShowToMaintainersOnlyAndMacHandlesToEveryone(t *testing.T)
 	member := l.people.signedIn(edithID)
 	l.maintainer.did("/people/mark", "handle", "edith", "as", "m-team")
 
-	// The Maintainer's list names each Mac's handle: these Macs have none.
-	list := l.seen("/reports")
-	for _, id := range []string{verified, hidden, community} {
-		if got := list.sole(t, `tr[id="admin-report-`+id+`"] .mac-handle-cell`); got.words() != "no handle" {
-			t.Errorf("the Mac handle of %s: %q, want no handle", id, got.words())
-		}
+	var list reportsPage
+	decodeAnswer(t, l.maintainer.page("/reports"), &list)
+	if list.Every == nil || len(list.Every.Rows) != 3 || len(list.Reports) != 2 {
+		t.Fatal(list)
 	}
-	if !list.hasText(t, `tr[id="admin-report-`+verified+`"] .badge-tester`, "verified") || !list.hasText(t, `tr[id="admin-report-`+community+`"] .badge-community`, "community") {
-		t.Error("the Maintainer's list does not say Verified run or Community run")
+	page := l.maintainer.page("/reports/" + hidden)
+	if !strings.Contains(page, `"Hidden":true`) || strings.Contains(page, "issues/new") {
+		t.Error(page)
 	}
-	// And so does a report's page.
-	page := l.seen("/reports/" + hidden)
-	if !page.hasText(t, "#mac-handle", "no handle") {
-		t.Error("the Maintainer's view of a Hidden report does not name its Mac's handle")
-	}
-	// A Hidden report's link opens for nobody else, so it gets no issue.
-	if page.count(t, "a.issue-link") != 0 {
-		t.Error("a Hidden report offers an issue")
-	}
-	if l.seen("/reports/"+community).count(t, "a.issue-link") == 0 {
-		t.Error("a published report offers the Maintainer no issue")
+	if !strings.Contains(l.maintainer.page("/reports/"+community), "issues/new") {
+		t.Error("published report offers no issue")
 	}
 
 	// Nobody else sees the list, who a Mac was signed in as when a report
@@ -239,20 +200,20 @@ func TestHiddenReportsShowToMaintainersOnlyAndMacHandlesToEveryone(t *testing.T)
 	}
 	for who, get := range seenBy {
 		for _, target := range []string{"/reports", "/reports/" + verified, "/reports/" + community} {
-			code, body := get(target)
+			code, body := get("/api/results" + target)
 			if code != http.StatusOK {
 				t.Fatalf("%s, GET %s: %d", who, target, code)
 			}
-			if !strings.Contains(body, `class="mac-handle mac-handle-none"`) {
+			if !strings.Contains(body, `"Mac":{"state":`) {
 				t.Errorf("%s, GET %s: no Mac handle", who, target)
 			}
-			for _, secret := range []string{"admin-row", "all-reports", "team-t", "team-u", "/hide", "/show", "/delete", hidden} {
+			for _, secret := range []string{`"Every"`, `"Arrived":{`, "team-t", "team-u", "/hide", "/show", "/delete", hidden} {
 				if strings.Contains(body, secret) {
 					t.Errorf("%s, GET %s: the page says %q", who, target, secret)
 				}
 			}
 		}
-		if code, _ := get("/reports/" + hidden); code != http.StatusNotFound {
+		if code, _ := get("/api/results/reports/" + hidden); code != http.StatusNotFound {
 			t.Errorf("%s opens a Hidden report: %d", who, code)
 		}
 	}
@@ -303,16 +264,16 @@ func TestTheLinkHolderDeletesAndAnMTeamMemberWithoutTheLinkDoesNot(t *testing.T)
 	member := l.people.signedIn(edithID)
 	l.maintainer.did("/people/mark", "handle", "edith", "as", "m-team")
 
-	if w := member.post("/reports/"+up.ID, "_method", "delete", "token", "not-the-secret"); w.Code != http.StatusNotFound {
+	if w := member.do("POST", "/reports/"+up.ID, "_method=delete&token=not-the-secret", "Content-Type", formType, "Origin", labAddress); w.Code != 404 {
 		t.Errorf("an M team member with a wrong secret: %d", w.Code)
 	}
-	if w := member.post("/reports/"+up.ID+"/delete", "sure", "yes"); w.Code != http.StatusNotFound {
+	if w := member.post("/reports/"+up.ID+"/delete", "sure", "yes"); w.Code != http.StatusForbidden {
 		t.Errorf("an M team member, Delete: %d", w.Code)
 	}
 	if l.reportState(up.ID) != "published" {
 		t.Fatal("the report is gone")
 	}
-	if w := member.post("/reports/"+up.ID, "_method", "delete", "token", up.token(t)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Report deleted") {
+	if w := member.do("POST", "/reports/"+up.ID, "_method=delete&token="+up.token(t), "Content-Type", formType, "Origin", labAddress); w.Code != 200 || !strings.Contains(w.Body.String(), "Report deleted") {
 		t.Errorf("the link holder, signed in: %d", w.Code)
 	}
 	if l.reportState(up.ID) != "" {

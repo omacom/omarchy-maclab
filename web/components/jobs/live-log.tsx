@@ -2,7 +2,6 @@
 
 import { Copy, Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { withBase } from "@/lib/base-path";
 import type { Schemas } from "@/lib/labd/contract";
 import { Button } from "@/components/ui/button";
 import { type LineTone, lineTone } from "@/lib/jobs/job";
@@ -39,7 +38,7 @@ export function LiveLog({ events: initial, live, id, start: first = 0, next }: L
       try {
         while (!signal.aborted) {
           const start = cursor.current;
-          const res = await fetch(withBase("/relay/api/jobs/" + encodeURIComponent(job) + "/view?offset=" + start), {
+          const res = await fetch("/relay/api/jobs/" + encodeURIComponent(job) + "/view?offset=" + start, {
             cache: "no-store",
             signal,
           });
@@ -82,7 +81,7 @@ export function LiveLog({ events: initial, live, id, start: first = 0, next }: L
   const shown = held ?? events;
   const end = held ? pausedAt : offset;
   const earlier = held ? heldStart : tail.start;
-  const log = id ? withBase("/relay/api/jobs/" + encodeURIComponent(id)) : "";
+  const log = id ? "/relay/api/jobs/" + encodeURIComponent(id) : "";
   async function older() {
     setLoading(true);
     setFailure("");

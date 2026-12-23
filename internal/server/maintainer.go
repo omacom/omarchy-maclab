@@ -10,8 +10,6 @@ import (
 	"context"
 	"net/http"
 	"sync"
-
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
 
 type maintainerKey struct{}
@@ -198,5 +196,5 @@ func maintainerOf(ctx context.Context) string {
 // hMaintainersGone answers maclab's three Maintainer routes, which made and
 // removed named Maintainers with a token each.
 func (s *Server) hMaintainersGone(w http.ResponseWriter, r *http.Request) {
-	httpErr(w, http.StatusGone, "Maintainers are people now, and have no token of their own kind: an Admin makes a Maintainer on People, and each person makes their Lab tokens on their own page, %s", s.publicBase(r)+web.OwnPage)
+	httpErr(w, http.StatusGone, "Maintainers are people now, and have no token of their own kind: an Admin makes a Maintainer on People, and each person makes their Lab tokens on their own page, %s", s.publicBase(r)+"/me")
 }

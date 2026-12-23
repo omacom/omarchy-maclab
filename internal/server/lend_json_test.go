@@ -221,7 +221,7 @@ func TestAcceptingChangedTermsAsJSONLiftsTheHoldAsTheFormDoes(t *testing.T) {
 	}
 	before := l.s.now()
 	wantSaid(t, "Accept the text shown", accept(account.Terms.SHA256), `200 {"done":true}`)
-	if w := edith.post("/my-macs/accept-terms"); w.Code != http.StatusSeeOther {
+	if w := edith.post("/my-macs/accept-terms", "accept_terms", account.Terms.SHA256); w.Code != http.StatusOK {
 		t.Fatalf("Accept on My Macs: %d %s", w.Code, w.Body)
 	}
 	lines := map[string]string{}

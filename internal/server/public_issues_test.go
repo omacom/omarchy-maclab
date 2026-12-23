@@ -2,7 +2,6 @@ package server
 
 import (
 	"database/sql"
-	"net/http"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -38,56 +37,64 @@ func newIssuesLabWith(t *testing.T, config func(*Config)) *issuesLab {
 		people: people, maintainer: people.signedIn(maintainerID)}
 }
 
-// seen is a page as the Maintainer sees it.
-func (l *issuesLab) seen(target string) *node {
-	l.t.Helper()
-	w := l.maintainer.do("GET", target, "")
-	if w.Code != http.StatusOK {
-		l.t.Fatalf("GET %s: %d", target, w.Code)
-	}
-	return parseHTML(l.t, w.Body.String())
-}
-
-// issue is an issue link's target repository, title and body.
-func issue(t *testing.T, link *node) (repo, title, body string) {
-	t.Helper()
-	u, err := url.Parse(link.attr("href"))
-	if err != nil || u.Scheme != "https" || u.Host != "github.com" || !strings.HasSuffix(u.Path, "/issues/new") {
-		t.Fatalf("the issue link %q: %v", link.attr("href"), err)
-	}
-	if link.attr("target") != "_blank" || link.attr("rel") != "noopener noreferrer" || link.attr("data-repo") == "" {
-		t.Errorf("the issue link's attributes: %v", link.attrs)
-	}
-	return strings.Trim(strings.TrimSuffix(u.Path, "/issues/new"), "/"), u.Query().Get("title"), u.Query().Get("body")
-}
-
 func TestOnlyAMaintainerSeesIssueLinks(t *testing.T) {
 	l := newIssuesLab(t)
 	id := l.add(goldenWith(t, "m2-max-image2", "gpu.driver", "fails"), "a")
-	for _, target := range []string{"/reports/" + id, "/gaps"} {
-		if l.page(target).count(t, "a.issue-link") != 0 {
-			t.Errorf("%s: a visitor sees an issue link", target)
-		}
-		if l.seen(target).count(t, "a.issue-link") == 0 {
-			t.Errorf("%s: a Maintainer sees no issue link", target)
-		}
-	}
-	// An M team member is not a Maintainer.
 	member := l.people.signedIn(edithID)
 	l.maintainer.did("/people/mark", "handle", "edith", "as", "m-team")
-	for _, target := range []string{"/reports/" + id, "/gaps"} {
-		w := member.do("GET", target, "")
-		if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "issue-link") {
-			t.Errorf("%s: an M team member sees an issue link (%d)", target, w.Code)
+	for _, target := range []string{"/api/results/reports/" + id, "/api/gaps"} {
+		check := func(who string, code int, body string, want bool) {
+			t.Helper()
+			if code != 200 || strings.Contains(body, "/issues/new") != want {
+				t.Errorf("%s as %s: status %d, want issue links %v", target, who, code, want)
+			}
+		}
+		code, body, _ := l.get(target)
+		check("visitor", code, body, false)
+		for _, b := range []*browser{member, l.maintainer} {
+			w := b.do("GET", target, "")
+			check("signed in", w.Code, w.Body.String(), b == l.maintainer)
 		}
 	}
 }
 
+func reportCheckByID(t *testing.T, page reportPage, id string) reportCheck {
+	t.Helper()
+	for _, s := range page.Sections {
+		for _, c := range s.Checks {
+			if c.ID == id {
+				return c
+			}
+		}
+	}
+	t.Fatalf("missing check %s", id)
+	return reportCheck{}
+}
+func (l *issuesLab) checkIssue(id, check string) *issueView {
+	l.t.Helper()
+	w := l.maintainer.do("GET", "/api/results/reports/"+id, "")
+	return reportCheckByID(l.t, decodeInto[reportPage](l.t, w.Body.String()), check).Issue
+}
+func (l *issuesLab) gaps() gapsPage {
+	l.t.Helper()
+	return decodeInto[gapsPage](l.t, l.maintainer.do("GET", "/api/gaps", "").Body.String())
+}
+func issue(t *testing.T, link *issueView) (repo, title, body string) {
+	t.Helper()
+	if link == nil {
+		t.Fatal("missing issue")
+	}
+	u, err := url.Parse(link.URL)
+	if err != nil || u.Scheme != "https" || u.Host != "github.com" || u.Path != "/"+link.Repo+"/issues/new" || u.Query().Get("title") != link.Title {
+		t.Fatalf("invalid issue: %v", link)
+	}
+	return link.Repo, link.Title, u.Query().Get("body")
+}
 func TestAFailingChecksIssueGoesToItsLayersProjectWithTheReportTheMacAndTheEvidence(t *testing.T) {
 	l := newIssuesLab(t)
 	id := l.add(goldenWith(t, "m2-max-image2", "gpu.driver", "fails"), "a")
-	page := l.seen("/reports/" + id)
-	repo, title, body := issue(t, page.sole(t, `li[id="check-setup.first-boot-hardware"] a.issue-link`))
+
+	repo, title, body := issue(t, l.checkIssue(id, "setup.first-boot-hardware"))
 	if repo != "omacom/omarchy-mac" || title != "First-boot hardware setup: doesn't work, but should on this Mac · MacBook Pro (16-inch, M2 Max, 2023), converged 4.0.0-alpha" {
 		t.Errorf("the issue: %s %q", repo, title)
 	}
@@ -99,11 +106,11 @@ func TestAFailingChecksIssueGoesToItsLayersProjectWithTheReportTheMacAndTheEvide
 			t.Errorf("the body lacks %q:\n%s", want, body)
 		}
 	}
-	repo, title, _ = issue(t, page.sole(t, `li[id="check-gpu.driver"] a.issue-link`))
+	repo, title, _ = issue(t, l.checkIssue(id, "gpu.driver"))
 	if repo != "omacom/linux" || !strings.HasPrefix(title, "GPU: ") {
 		t.Errorf("the Asahi hardware layer goes to the Aurora kernel: %s %q", repo, title)
 	}
-	if page.count(t, `li[id="check-gpu.vulkan"] a.issue-link`) != 0 {
+	if l.checkIssue(id, "gpu.vulkan") != nil {
 		t.Error("an issue for what works")
 	}
 }
@@ -113,11 +120,15 @@ func TestARegressionsIssueSaysSoAndLinksTheLastVerifiedPass(t *testing.T) {
 	pass := l.add(goldenDoc(t, "m2-max-image2"), "verified:t")
 	failing := l.add(goldenWith(t, "m2-max-image2", "gpu.driver", "fails", "gpu.vulkan", "fails"), "a")
 	const title = "Regression: GPU · MacBook Pro (16-inch, M2 Max, 2023), converged 4.0.0-alpha"
-	repo, got, body := issue(t, l.seen("/reports/"+failing).sole(t, `li[id="check-gpu.driver"] a.issue-link`))
+	repo, got, body := issue(t, l.checkIssue(failing, "gpu.driver"))
 	if repo != "omacom/linux" || got != title || !strings.Contains(body, "Last verified pass on the same model and stack: "+labAddress+"/reports/"+pass) || !strings.Contains(body, "(a regression)") {
 		t.Errorf("the check's issue: %s %q\n%s", repo, got, body)
 	}
-	repo, got, body = issue(t, l.seen("/gaps").sole(t, `#regressions tr.regression-row[data-feature="gpu"] a.issue-link`))
+	regressions := l.gaps().Regressions
+	if len(regressions) != 1 || regressions[0].Feature != "gpu" || regressions[0].PassHref != "/reports/"+pass {
+		t.Fatalf("regressions: %+v", regressions)
+	}
+	repo, got, body = issue(t, regressions[0].Issue)
 	if repo != "omacom/linux" || got != title || !strings.Contains(body, "Last verified pass: "+labAddress+"/reports/"+pass) ||
 		!strings.Contains(body, "Runs with the regression:\n- "+labAddress+"/reports/"+failing+" (converged 4.0.0-alpha, 2026-10-04)") {
 		t.Errorf("the open regression's issue: %s %q\n%s", repo, got, body)
@@ -130,22 +141,35 @@ func TestARegressionsIssueSaysSoAndLinksTheLastVerifiedPass(t *testing.T) {
 func TestEveryGapOnTheKernelGapPageHasAnIssue(t *testing.T) {
 	l := newIssuesLab(t)
 	id := l.add(goldenWith(t, "m2-max-image2", "input.ambient-light", "not-in-aurora"), "a")
-	page := l.seen("/gaps")
+	page := l.gaps()
+	var reported, hardware *issueView
+	for _, group := range page.Reported {
+		for _, g := range group.Gaps {
+			if g.Feature == "aop" && g.Outcome == "not-in-aurora" {
+				reported = g.Issue
+			}
+		}
+	}
+	for _, u := range page.Unclaimed {
+		if u.Compatible == "apple,t6020-avd" {
+			hardware = u.Issue
+		}
+	}
 	link := labAddress + "/reports/" + id
-	repo, title, body := issue(t, page.sole(t, `tr.gap-row[data-outcome="not-in-aurora"][data-feature="aop"] a.issue-link`))
+	repo, title, body := issue(t, reported)
 	if repo != "omacom/linux" || title != "Always-on processor (AOP: ambient light sensor, lid angle): not yet supported by Aurora on M2 Max" || !strings.Contains(body, "Reports:\n- "+link) ||
 		!strings.Contains(body, "found by 1 machine: MacBook Pro (16-inch, M2 Max, 2023).") {
 		t.Errorf("the reported gap's issue: %s %q\n%s", repo, title, body)
 	}
-	repo, title, body = issue(t, page.sole(t, `tr.unclaimed-row[data-compatible="apple,t6020-avd"] a.issue-link`))
+	repo, title, body = issue(t, hardware)
 	if repo != "omacom/linux" || title != "No driver claims apple,t6020-avd on M2 Max" || !strings.Contains(body, link) || !strings.Contains(body, "Feature catalogue: Video decoder: ") {
 		t.Errorf("the unclaimed hardware's issue: %s %q\n%s", repo, title, body)
 	}
-	gaps := page.all(t, "#unverified-in-aurora tr.gap-row")
+	gaps := page.Unverified.Gaps
 	if len(gaps) == 0 {
 		t.Fatal("no catalogue gap")
 	}
-	repo, title, body = issue(t, gaps[0].sole(t, "a.issue-link"))
+	repo, title, body = issue(t, gaps[0].Issue)
 	if repo != "omacom/linux" || !strings.Contains(title, ": verify Aurora on ") || !strings.Contains(body, "Feature page: "+labAddress+"/features/") {
 		t.Errorf("the catalogue gap's issue: %s %q\n%s", repo, title, body)
 	}
@@ -160,11 +184,12 @@ func TestLongEvidenceIsCutShortWithItsFenceClosed(t *testing.T) {
 	}
 	checkOf(t, long, "setup.first-boot-hardware")["evidence"] = evidence
 	id := l.add(long, "a")
-	link := l.seen("/reports/"+id).sole(t, `li[id="check-setup.first-boot-hardware"] a.issue-link`)
-	if len(link.attr("href")) > reports.IssueMaxURL {
-		t.Errorf("the link is %d bytes: percent-encoded, it must still fit in a GitHub link", len(link.attr("href")))
-	}
+	link := l.checkIssue(id, "setup.first-boot-hardware")
 	_, _, body := issue(t, link)
+	if len(link.URL) > reports.IssueMaxURL {
+		t.Errorf("the link is %d bytes: percent-encoded, it must still fit in a GitHub link", len(link.URL))
+	}
+
 	if len([]rune(body)) >= reports.IssueMaxBody+100 || !strings.Contains(body, "Report: "+labAddress+"/reports/"+id) ||
 		strings.Count(body, "```")%2 != 0 || !strings.Contains(body, "cut short") {
 		t.Errorf("the body, %d characters:\n%s", len([]rune(body)), body[:min(len(body), 600)])

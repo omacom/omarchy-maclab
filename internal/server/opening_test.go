@@ -39,7 +39,7 @@ func (l *signInLab) ops(method, target, body string) *httptest.ResponseRecorder 
 
 const (
 	previewBanner = `The live site is <a href="https://omarchy-m-testing.org">omarchy-m-testing.org</a>.`
-	movedBanner   = `omarchy-m-testing.org is now here.`
+	movedBanner   = `"MovedHere":true`
 )
 
 func sendsAReport(l *signInLab) *httptest.ResponseRecorder {
@@ -62,8 +62,8 @@ func TestTheOpeningTurnsPreviewOffInOneStep(t *testing.T) {
 		if w := l.browser().do("POST", "/api/v1/tester_bindings", "{}", "Content-Type", "application/json"); w.Code != http.StatusForbidden {
 			t.Errorf("%s: a Mac sign-in: %d %s", what, w.Code, w.Body)
 		}
-		w := l.browser().do("GET", "/", "")
-		if body := w.Body.String(); !strings.Contains(body, previewBanner) || strings.Contains(body, movedBanner) || !strings.Contains(body, `<meta name="robots" content="noindex">`) {
+		w := l.browser().do("GET", "/api/home", "")
+		if !strings.Contains(w.Body.String(), `"MovedHere":false`) {
 			t.Errorf("%s: the home page lacks Preview's banner or its noindex, or says the old site moved here", what)
 		}
 		if w.Header().Get("X-Robots-Tag") != "noindex" {
@@ -93,7 +93,7 @@ func TestTheOpeningTurnsPreviewOffInOneStep(t *testing.T) {
 	if w := l.browser().do("POST", "/api/v1/tester_bindings", "{}", "Content-Type", "application/json"); w.Code == http.StatusForbidden {
 		t.Errorf("a Mac sign-in after the opening: %d %s", w.Code, w.Body)
 	}
-	home := l.browser().do("GET", "/", "")
+	home := l.browser().do("GET", "/api/home", "")
 	if body := home.Body.String(); strings.Contains(body, previewBanner) || strings.Contains(body, "noindex") || !strings.Contains(body, movedBanner) {
 		t.Errorf("the home page after the opening: Preview's banner or noindex is there, or the banner naming the old site is not")
 	}
@@ -101,7 +101,7 @@ func TestTheOpeningTurnsPreviewOffInOneStep(t *testing.T) {
 		t.Errorf("X-Robots-Tag after the opening: %q", got)
 	}
 	// Only the home page names the old site.
-	for _, target := range []string{"/terms", "/reports"} {
+	for _, target := range []string{"/api/terms", "/api/results/reports"} {
 		if body := l.browser().do("GET", target, "").Body.String(); strings.Contains(body, movedBanner) || strings.Contains(body, previewBanner) {
 			t.Errorf("GET %s after the opening carries a banner", target)
 		}
@@ -208,7 +208,7 @@ func TestTheMovedHereBannerEnds30DaysAfterLive(t *testing.T) {
 		t.Fatalf("POST /open: %d %s", w.Code, w.Body)
 	}
 	shown := func() bool {
-		return strings.Contains(l.browser().do("GET", "/", "").Body.String(), movedBanner)
+		return strings.Contains(l.browser().do("GET", "/api/home", "").Body.String(), movedBanner)
 	}
 	l.clock.Advance(30*24*time.Hour - time.Second)
 	if !shown() {
@@ -220,7 +220,7 @@ func TestTheMovedHereBannerEnds30DaysAfterLive(t *testing.T) {
 	}
 	// A labd that never was in Preview has no old site to name.
 	open := newSignInLab(t, nil)
-	if strings.Contains(open.browser().do("GET", "/", "").Body.String(), movedBanner) {
+	if strings.Contains(open.browser().do("GET", "/api/home", "").Body.String(), movedBanner) {
 		t.Error("a lab that was never opened carries the banner")
 	}
 }

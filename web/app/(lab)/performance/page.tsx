@@ -1,4 +1,3 @@
-import { withBase } from "@/lib/base-path";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { LiveRefresh } from "@/components/live-refresh";
@@ -99,7 +98,7 @@ export default async function PerformancePage({ searchParams }: PageProps<"/perf
         too. A Configuration&apos;s figure is its Lab-owned and Counted Macs&apos;; where it has only Volunteers&apos;
         Macs, theirs, marked. A row that fell back, has no build or no driver, no comparable sensor or was not run is
         kept out of every mean and listed on its Configuration&apos;s page.{" "}
-        <a href={withBase(`/relay${page.DataHref}`)} className="text-link underline underline-offset-2 hover:text-link-hover">
+        <a href={`/relay${page.DataHref}`} className="text-link underline underline-offset-2 hover:text-link-hover">
           performance.json
         </a>{" "}
         (CC0).

@@ -217,13 +217,13 @@ func TestCountedChangesOnlyTheKindItsValuesCarry(t *testing.T) {
 	if got := l.kindOf("vera-macbook"); got != reports.PerfVolunteer {
 		t.Fatalf("before any mark: %s", got)
 	}
-	if page := ravi.macPage("vera-macbook", ""); !strings.Contains(page, "not Counted") || !strings.Contains(page, "Mark Counted") {
-		t.Errorf("the Mac's page has no Counted mark to give: %s", part(t, page, "<dl class=\"facts\">", "</dl>"))
+	if page := ravi.macPage("vera-macbook", ""); !strings.Contains(page, "not Counted") || !strings.Contains(page, `"MayCount":true`) {
+		t.Errorf("the Mac's page has no Counted mark to give: %s", page)
 	}
 
 	// A Maintainer's mark, on the Mac's page: its values from before are
 	// Counted, and those after.
-	if w := ravi.post("/macs/vera-macbook/counted", "counted", "on", "back", "mac"); w.Code != http.StatusSeeOther {
+	if w := ravi.post("/macs/vera-macbook/counted", "counted", "on", "back", "mac"); w.Code != http.StatusOK {
 		t.Fatalf("Mark Counted: %d %s", w.Code, refusalIn(w.Body.String()))
 	}
 	if got := l.kindOf("vera-macbook"); got != reports.PerfCounted {
@@ -234,13 +234,13 @@ func TestCountedChangesOnlyTheKindItsValuesCarry(t *testing.T) {
 	if got := kinds(l.published()); got != "counted:2 lab_owned:1 volunteer:1" {
 		t.Fatalf("a value after the mark: %s", got)
 	}
-	if page := ravi.macPage("vera-macbook", ""); !strings.Contains(page, "Counted: a Maintainer marked it") || !strings.Contains(page, "Take the Counted mark away") {
-		t.Errorf("the page of a marked Mac: %s", part(t, page, "<dl class=\"facts\">", "</dl>"))
+	if page := ravi.macPage("vera-macbook", ""); !strings.Contains(page, "Counted: a Maintainer marked it") || !strings.Contains(page, `"Marked":true`) {
+		t.Errorf("the page of a marked Mac: %s", page)
 	}
 	if page := ravi.macPage("vera-macbook", tabRecords); !strings.Contains(page, "@ravi marked it Counted") {
 		t.Error("the mark is not in the Mac's record")
 	}
-	if w := grace.post("/macs/vera-macbook/counted", "counted", "off", "back", "mac"); w.Code == http.StatusSeeOther {
+	if w := grace.post("/macs/vera-macbook/counted", "counted", "off", "back", "mac"); w.Code == http.StatusOK {
 		t.Error("an M team member took the mark away")
 	}
 

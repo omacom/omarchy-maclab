@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/omacom/omarchy-maclab/internal/roles"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -311,7 +312,7 @@ func TestMacOSSetupLineIsNotStored(t *testing.T) {
 	r = r.WithContext(withPerson(r.Context(), &signedIn{Person: l.who(linusID)}))
 	w := httptest.NewRecorder()
 	// Check the form's own answer before the edge sets its default policy.
-	l.s.formAsJSON("POST /my-macs/{name}/macos", nil)(w, r)
+	l.s.formAsJSON(roles.SignedIn, nil, (*Server).pSetUpMacOS)(w, r)
 	if got := w.Result().Header.Get("Cache-Control"); w.Code != http.StatusOK || got != "no-store" {
 		t.Errorf("Set up macOS: status %d, Cache-Control %q", w.Code, got)
 	}

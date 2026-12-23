@@ -56,7 +56,7 @@ jobs:
         run: release/bench.sh darwin "$RUNNER_TEMP/bench/darwin-arm64"
       - name: One file, so the modes survive
         run: tar -cf "$RUNNER_TEMP/bench-darwin.tar" -C "$RUNNER_TEMP/bench" darwin-arm64
-      - name: Build the web's two builds on the pinned Node, with their production dependencies alone
+      - name: Build the web on the pinned Node with production dependencies alone
         run: release/web.sh "$RUNNER_TEMP/web"
       - name: One file, so the modes and links survive, without the metadata macOS keeps
         run: tar --no-xattrs --no-mac-metadata -cf "$RUNNER_TEMP/web.tar" -C "$RUNNER_TEMP" web
@@ -162,10 +162,10 @@ jobs:
             p="${p%-*-arm64.tar.gz}"
             tar -tzf "dist/$a" | grep -qx "bench-$p/bin/$p"
           done
-      - name: The bundle carries the Node and both builds of the web
+      - name: The bundle carries the pinned Node and the web
         run: |
           tar -tzf dist/lab-server-darwin-arm64.tar.gz > "$RUNNER_TEMP/bundle-files"
-          for f in node/bin/node web/server.mjs web/.next/BUILD_ID web-next/server.mjs web-next/.next/BUILD_ID; do
+          for f in node/bin/node web/server.mjs web/.next/BUILD_ID; do
             grep -qx "lab-server/$f" "$RUNNER_TEMP/bundle-files"
           done
       - name: The macOS runner carries its install script and LaunchDaemon

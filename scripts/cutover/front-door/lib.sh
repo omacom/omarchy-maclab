@@ -5,7 +5,7 @@
 #
 #   (no option), --dry-run   says what it would do; sends nothing, needs no login
 #   --local                  against a labd it starts on this machine's loopback
-#                            with its pages off (--pages=false), as after the
+#                            with its pages off, as after the
 #                            switch to the lab's web, with a simulated Mac, a
 #                            login made for the run and small files; nothing
 #                            leaves this machine
@@ -176,7 +176,7 @@ local_lab() {
   # The log is made before labd starts: a background job opens its redirect
   # only once it runs, and the first read below can come before.
   : > "$WORK/labd.log"
-  "$BIN/labd" --listen=127.0.0.1:0 --data="$LOCAL_DATA" --sign-in="$WORK/sign-in" --omt=false --pages=false >> "$WORK/labd.log" 2>&1 &
+  "$BIN/labd" --listen=127.0.0.1:0 --data="$LOCAL_DATA" --sign-in="$WORK/sign-in" --omt=false >> "$WORK/labd.log" 2>&1 &
   LABD_PID=$!
   port=""
   for n in $(seq 100); do
@@ -194,12 +194,12 @@ local_lab() {
 }
 
 # pages_off: the labd started here serves no page of its own, as after the
-# switch to the lab's web (--pages=false): / answers 404, and no page.
+# switch to the lab's web: / answers 404, and no page.
 pages_off() {
   local code
   code="$(curl -s -o "$WORK/pages-off.body" -w '%{http_code}' --max-time 10 "http://$LOCAL_LISTEN/" || true)"
   if [[ $code != 404 ]] || grep -qiE '<!doctype|<html|<body' "$WORK/pages-off.body"; then
-    fail "the labd started here serves its own pages (/ answered $code): it was started with --pages=false"
+    fail "the labd started here serves its own pages (/ answered $code)"
   fi
 }
 

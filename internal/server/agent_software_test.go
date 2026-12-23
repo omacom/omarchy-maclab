@@ -714,40 +714,19 @@ func TestMacsShowsAnAgentOlderThanTheLabsAndWhoUpdatesIt(t *testing.T) {
 	l.lrLend("vol-air", lrLinus)
 	grace, ravi, linus, owner := l.lrMember(lrGrace), l.lrMaintainer(), l.signedIn(lrLinus), l.signedIn(ownerID)
 
-	rows, _ := macRows(ravi.macsPage(""))
-	behind := "lab-agent 0.2.0, older than the lab's " + agent.Version
-	for _, mac := range []string{"m1-pro", "vol-air"} {
-		if !strings.Contains(rowText(rows[mac]), behind) {
-			t.Errorf("Macs does not show %s's older agent: %s", mac, rowText(rows[mac]))
+	fleet := ravi.page("/api/macs")
+	if strings.Count(fleet, `"old_agent":"0.2.0"`) != 2 || !strings.Contains(fleet, agent.Version) {
+		t.Error(fleet)
+	}
+	for _, test := range []struct {
+		b        *browser
+		mac      string
+		old, may bool
+	}{{owner, "m1-pro", true, true}, {ravi, "m1-pro", true, false}, {grace, "m1-pro", true, false}, {ravi, "vol-air", true, false}, {linus, "vol-air", true, false}, {ravi, "m2-air", false, false}} {
+		body := test.b.macPage(test.mac, "")
+		if strings.Contains(body, `"MayUpdate":true`) != test.may || strings.Contains(body, "0.2.0") != test.old {
+			t.Errorf("update on %s: %s", test.mac, body)
 		}
-	}
-	if strings.Contains(rowText(rows["m2-air"]), "lab-agent") {
-		t.Errorf("Macs says something of an agent that is the lab's: %s", rowText(rows["m2-air"]))
-	}
-
-	facts := func(b *browser, mac string) string {
-		return rowText(part(t, b.macPage(mac, ""), `id="mac-facts"`, "</section>"))
-	}
-	if got := facts(owner, "m1-pro"); !strings.Contains(got, "lab-agent 0.2.0 older than the lab's "+agent.Version) || !strings.Contains(got, "lab agent-update m1-pro") {
-		t.Errorf("Admin's page of a Lab-owned Mac: %s", got)
-	}
-	if got := facts(ravi, "m1-pro"); !strings.Contains(got, "older than the lab's") || strings.Contains(got, "agent-update") {
-		t.Errorf("a Maintainer's page of a Lab-owned Mac: %s", got)
-	}
-	if got := facts(grace, "m1-pro"); !strings.Contains(got, "older than the lab's") || strings.Contains(got, "agent-update") {
-		t.Errorf("an M team member's page of a Lab-owned Mac: %s", got)
-	}
-	if got := facts(ravi, "vol-air"); !strings.Contains(got, "older than the lab's") || strings.Contains(got, "agent-update") || !strings.Contains(got, "its Volunteer updates it at the Mac") {
-		t.Errorf("a Maintainer's page of a Volunteer's Mac: %s", got)
-	}
-	own := part(t, linus.macPage("vol-air", ""), `id="mac-facts"`, "</section>")
-	if !strings.Contains(own, "<code data-copy>sudo lab-agent update</code>") || strings.Count(own, "lab-agent update") != 1 {
-		t.Errorf("the Volunteer's own page does not give the one line: %s", rowText(own))
-	}
-	offersToCopy(t, own, "the update command", "sudo lab-agent update")
-	offersToCopy(t, part(t, owner.macPage("m1-pro", ""), `id="mac-facts"`, "</section>"), "the update command", "lab agent-update m1-pro")
-	if got := facts(ravi, "m2-air"); strings.Contains(got, "older than") || strings.Contains(got, "agent-update") {
-		t.Errorf("a Mac on the lab's agent: %s", got)
 	}
 
 	// What My Macs puts on a card (slice 38).

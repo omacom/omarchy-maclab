@@ -31,7 +31,7 @@
 # --local: no edge, so no cf-cache-status. What is proved is the policy
 # labd states for each kind of answer, through the stand-in for the tunnel.
 # Its labd serves no page of its own, as after the switch to the lab's web
-# (--pages=false): the pages and their files are looked for and must not be
+# : the pages and their files are looked for and must not be
 # there; "never" asks an export with the session cookie's name, /api/status
 # and an export with a Lab token in place of /, /status and / with a token.
 set -euo pipefail

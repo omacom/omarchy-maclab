@@ -20,20 +20,7 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/agent/tests/bench/sets"
 	"github.com/omacom/omarchy-maclab/internal/detect"
 	"github.com/omacom/omarchy-maclab/internal/reports"
-	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("GET /performance", roles.Anyone, (*Server).pPerformance)
-	addPage("GET /performance/{board}/{cores}", roles.Anyone, (*Server).pPerformanceConfiguration)
-	addPage("GET /benchmarks", roles.Anyone, (*Server).pBenchmarksMoved)
-}
-
-// pBenchmarksMoved sends the old Benchmarks page's visitors to Performance.
-func (s *Server) pBenchmarksMoved(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, s.href("/performance"), http.StatusMovedPermanently)
-}
 
 // perfOpen are the categories whose section a Configuration's page opens.
 var perfOpen = []string{"CPU", "GPU", "AI"}
@@ -370,9 +357,7 @@ func (s *Server) pPerformance(w http.ResponseWriter, r *http.Request) {
 	}
 	f, key := a.figures, a.releaseKey()
 	page := perfPage{Picker: s.perfPicker(a, "/performance"), Release: a.release, Categories: reports.PerfCategories, Span: len(reports.PerfCategories) + 1, DataHref: a.link(s, "/api/v1/performance.json", false)}
-	if asPageJSON(r) {
-		page.Charts = f.Charts(s.now())
-	}
+	page.Charts = f.Charts(s.now())
 	gaps := f.Gaps(key)
 	for i, g := range gaps {
 		if i == perfGapsShown {
@@ -401,7 +386,7 @@ func (s *Server) pPerformance(w http.ResponseWriter, r *http.Request) {
 		v.Count = reports.Plural(len(v.Rows), "Configuration") + " · " + strconv.Itoa(fam.WithRuns) + " with runs"
 		page.Families = append(page.Families, v)
 	}
-	s.render(w, r, "performance/index", web.Page{Title: "Performance", Nav: "performance", Wide: true, Data: page})
+	writePageJSON(w, 0, page)
 }
 
 // perfMedianColour colours a family's median as a figure with no tolerance
@@ -637,11 +622,9 @@ func (s *Server) pPerformanceConfiguration(w http.ResponseWriter, r *http.Reques
 		BackHref: a.link(s, "/performance", false), ModelHref: s.href("/models/" + c.Board), Picker: s.perfPicker(a, path),
 		Kinds: perfKinds(c), SSD: perfCapacities(c.Capacities), VolunteerHeadline: c.VolunteerHeadline, VolunteersHidden: !a.volunteers,
 		Release: a.release, DataHref: a.link(s, "/api/v1/performance.json", false)}
-	if asPageJSON(r) {
-		one := *a.figures
-		one.Configurations = []*reports.PerfConfiguration{c}
-		page.Charts = one.Charts(s.now())
-	}
+	one := *a.figures
+	one.Configurations = []*reports.PerfConfiguration{c}
+	page.Charts = one.Charts(s.now())
 	for _, a := range c.Added {
 		line := perfAddedLine{Name: a.Metric.Name, Unit: a.Metric.Unit + " · " + perfDirection(a.Metric.HigherIsBetter()),
 			Release: a.Release.Kernel, Adds: strings.ReplaceAll(a.Adds, "+", ", "), Macs: a.Macs, Omarchy: "–", MacOS: "–", Ratio: "–"}
@@ -664,7 +647,7 @@ func (s *Server) pPerformanceConfiguration(w http.ResponseWriter, r *http.Reques
 	}
 	cohort := c.Comparison()
 	if cohort == nil {
-		s.render(w, r, "performance/show", web.Page{Title: c.Name + " performance", Nav: "performance", Wide: true, Data: page})
+		writePageJSON(w, 0, page)
 		return
 	}
 	page.MacOS = "macOS " + cohort.MacOSVersion
@@ -874,7 +857,7 @@ func (s *Server) pPerformanceConfiguration(w http.ResponseWriter, r *http.Reques
 			page.OmarchyOnly = append(page.OmarchyOnly, line)
 		}
 	}
-	s.render(w, r, "performance/show", web.Page{Title: c.Name + " performance", Nav: "performance", Wide: true, Data: page})
+	writePageJSON(w, 0, page)
 }
 
 // perfStackChanges are the packages col booted at other versions than

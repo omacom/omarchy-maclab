@@ -281,11 +281,11 @@ describe("a job's page", () => {
     }
   });
 
-  test("links its files under the build's base path", async () => {
+  test("links its files through the read relay", async () => {
     as("maintainer");
     const root = await page("1045");
     const file = root.querySelector<HTMLAnchorElement>('a[href$="/files/omt/report.json"]')!;
-    expect(file.getAttribute("href")).toBe(`${process.env.LAB_WEB_BASE_PATH ?? ""}/relay/api/jobs/1045/files/omt/report.json`);
+    expect(file.getAttribute("href")).toBe(`/relay/api/jobs/1045/files/omt/report.json`);
   });
 });
 

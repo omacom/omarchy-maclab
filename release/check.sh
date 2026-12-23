@@ -32,12 +32,11 @@
 #     is refused before anything is built; and a release that leaves some
 #     out verifies only under LAB_RELEASE_WITHOUT, which names nothing else;
 #   - the server bundle carries the Node release/node-pin pins (fetched from
-#     nodejs.org and checked against its pin) and the web's two builds it was
-#     given, file for file and link for link, readable by all and the files
-#     they share packed once; a Node that does not match its pin, a missing
-#     build or one built for the other's path, a development dependency, a
+#     nodejs.org and checked against its pin) and the web's build it was
+#     given, file for file and link for link, readable by all; a Node that does not match its pin, a missing
+#     build or one built for a different path, a development dependency, a
 #     link out of a build, or a build over RELEASE_WEB_BOUND is refused
-#     before anything is built. The builds stand in for the web's unless
+#     before anything is built. A fixture stands in for the web unless
 #     LAB_WEB names what release/web.sh built: then, on macOS on arm64, the
 #     shipped web is started from the unpacked bundle on its own Node and
 #     asked over a Unix socket.
@@ -122,7 +121,7 @@ if LAB_RELEASE_WITHOUT="lab-linux-amd64" LAB_RELEASE="$tag" "$repo/release/build
 [[ ! -e $t/refused/lab-linux-arm64 ]] || fail "a refused LAB_RELEASE_WITHOUT still built something"
 
 # The web: the pinned Node, from LAB_WEB or else from nodejs.org, checked
-# against its pin, and two builds that stand in for the web's (only macOS on
+# against its pin, and a build that stands in for the web's (only macOS on
 # arm64 builds the web: release/web.sh), each with what a build holds and its
 # production dependencies as pnpm lays them out, linked from node_modules.
 node_file="$(pinned node | cut -d' ' -f2)"
@@ -134,28 +133,28 @@ else
 fi
 why="$(refused_pin node "$t/node/$node_file")"
 [[ -z $why ]] || fail "the Node to build with: $why"
-standin_web() { # standin_web DIR: stand-ins for the web's two builds, and the pinned Node
+standin_web() { # standin_web DIR: stand-ins for the web's build, and the pinned Node
   mkdir -p "$1"
   cp "$t/node/$node_file" "$1/"
   python3 - "$1" "$repo/web/package.json" "$repo/web/server.mjs" <<'PY'
 import json, os, shutil, sys
 out, package, server = sys.argv[1:]
 deps = json.load(open(package))["dependencies"]
-for build, base in (("web", ""), ("web-next", "/next")):
-    d = os.path.join(out, build)
-    os.makedirs(os.path.join(d, ".next", "static", "chunks"))
-    open(os.path.join(d, ".next", "static", "chunks", "page.js"), "w").write(f"stands in for a script of {build}\n")
-    shutil.copy(server, d)
-    json.dump({"name": "web", "dependencies": deps, "devDependencies": {}}, open(os.path.join(d, "package.json"), "w"))
-    open(os.path.join(d, ".next", "BUILD_ID"), "w").write(f"stands in for the build of {build}\n")
-    json.dump({"config": {"basePath": base}}, open(os.path.join(d, ".next", "required-server-files.json"), "w"))
-    for name in deps:
-        real = os.path.join(d, "node_modules", ".pnpm", name.replace("/", "+") + "@0.0.0", "node_modules", name)
-        os.makedirs(real)
-        json.dump({"name": name}, open(os.path.join(real, "package.json"), "w"))
-        link = os.path.join(d, "node_modules", name)
-        os.makedirs(os.path.dirname(link), exist_ok=True)
-        os.symlink(os.path.relpath(real, os.path.dirname(link)), link)
+build, base = "web", ""
+d = os.path.join(out, build)
+os.makedirs(os.path.join(d, ".next", "static", "chunks"))
+open(os.path.join(d, ".next", "static", "chunks", "page.js"), "w").write(f"stands in for a script of {build}\n")
+shutil.copy(server, d)
+json.dump({"name": "web", "dependencies": deps, "devDependencies": {}}, open(os.path.join(d, "package.json"), "w"))
+open(os.path.join(d, ".next", "BUILD_ID"), "w").write(f"stands in for the build of {build}\n")
+json.dump({"config": {"basePath": base}}, open(os.path.join(d, ".next", "required-server-files.json"), "w"))
+for name in deps:
+    real = os.path.join(d, "node_modules", ".pnpm", name.replace("/", "+") + "@0.0.0", "node_modules", name)
+    os.makedirs(real)
+    json.dump({"name": name}, open(os.path.join(real, "package.json"), "w"))
+    link = os.path.join(d, "node_modules", name)
+    os.makedirs(os.path.dirname(link), exist_ok=True)
+    os.symlink(os.path.relpath(real, os.path.dirname(link)), link)
 PY
 }
 standin_web "$t/web"
@@ -170,8 +169,8 @@ rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
 mv "$t/bad/$node_file" "$t/bad/${node_file/darwin-arm64/linux-arm64}"
 refused_web "with a Node other than the pinned one"
 rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
-rm -rf "$t/bad/web-next"
-refused_web "without the web's build for /next"
+rm -rf "$t/bad/web"
+refused_web "without the web"
 rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
 rm "$t/bad/web/.next/BUILD_ID"
 refused_web "a build of the web that was never built"
@@ -179,14 +178,14 @@ rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
 rm "$t/bad/web/server.mjs"
 refused_web "a build of the web without its server"
 rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
-rm -rf "$t/bad/web-next/.next/static"
+rm -rf "$t/bad/web/.next/static"
 refused_web "a build of the web without its static files"
 rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
-cp "$t/bad/web/.next/required-server-files.json" "$t/bad/web-next/.next/required-server-files.json"
-refused_web "a build for the root as the build for /next"
+printf '%s\n' '{"config":{"basePath":"/other"}}' > "$t/bad/web/.next/required-server-files.json"
+refused_web "a build served under a prefix"
 dev="$(python3 -c 'import json, sys; print(next(iter(json.load(open(sys.argv[1]))["devDependencies"])))' "$repo/web/package.json")"
 rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
-mkdir -p "$t/bad/web-next/node_modules/$dev" && printf '{}\n' > "$t/bad/web-next/node_modules/$dev/package.json"
+mkdir -p "$t/bad/web/node_modules/$dev" && printf '{}\n' > "$t/bad/web/node_modules/$dev/package.json"
 refused_web "a build that holds the development dependency $dev"
 rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
 mkdir -p "$t/bad/web/node_modules/.pnpm/${dev//\//+}@1.0.0"
@@ -204,7 +203,7 @@ rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
 ln -s ../../web/server.mjs "$t/bad/web/node_modules/server.mjs"
 refused_web "a build of the web with a link that leaves it and comes back"
 rm -rf "$t/bad" && cp -R "$t/web" "$t/bad"
-mkfifo "$t/bad/web-next/.next/fifo"
+mkfifo "$t/bad/web/.next/fifo"
 refused_web "a build of the web with something that is not a file, a folder or a link"
 web="${given_web:-$t/web}"
 
@@ -331,10 +330,8 @@ bundle_check() { # bundle_check DIR: the unpacked bundle under DIR
   for f in LICENSE THIRD_PARTY_NOTICES.md; do
     cmp -s "$repo/$f" "$s/$f" || fail "the bundle's $f is missing or different"
   done
-  for f in terms.txt; do
-    cmp -s "$repo/internal/terms/$f" "$s/texts/$f" || fail "the bundle's texts/$f is missing or different"
-    python3 -c 'import sys; sys.exit(open(sys.argv[2], "rb").read() not in open(sys.argv[1], "rb").read())' "$s/bin/labd" "$s/texts/$f" || fail "labd does not carry the shipped texts/$f"
-  done
+  cmp -s "$repo/internal/terms/terms.txt" "$s/texts/terms.txt" || fail "the bundle's texts/terms.txt is missing or different"
+  python3 -c 'import sys; sys.exit(open(sys.argv[2], "rb").read() not in open(sys.argv[1], "rb").read())' "$s/bin/labd" "$s/texts/terms.txt" || fail "labd does not carry the shipped texts/terms.txt"
   bundled=0
   while read -r f; do
     cmp -s "$repo/$f" "$s/$f" || fail "the bundle's $f is missing or different"
@@ -348,7 +345,8 @@ bundle_check() { # bundle_check DIR: the unpacked bundle under DIR
     [[ -z "$(find "$s" -name "$p*")" ]] || fail "the bundle ships $p"
   done
   [[ -z "$(find "$s" -name '__pycache__' -o -name '*.pyc' -o -name '.DS_Store')" ]] || fail "the bundle holds build leftovers"
-  # The web: the pinned Node's own program and licence, and the two builds
+  [[ ! -e $s/web-next && ! -L $s/web-next ]] || fail "the bundle carries the retired preview"
+  # The web: the pinned Node's own program and licence, and the web build
   # it was given, file for file and link for link, which pass what a build
   # must, readable by all and written by the owner alone.
   [[ -x $s/node/bin/node && "$(platform "$s/node/bin/node")" == "darwin arm64" ]] || fail "the bundle has no executable node for macOS on arm64"
@@ -359,8 +357,7 @@ bundle_check() { # bundle_check DIR: the unpacked bundle under DIR
     [[ -z $why ]] || fail "the bundle's $why"
     [[ "$(tree_of "$s/$p")" == "$(tree_of "$web/$p")" ]] || fail "the bundle's $p is not the build it was given"
   done
-  [[ -z "$(find "$s/node" "$s/web" "$s/web-next" ! -type l \( ! -perm -0444 -o -perm -0020 -o -perm -0002 \))" ]] || fail "the bundle's web has a file others cannot read or may write"
-  [[ "$(find "$s/web-next" -type f -links 1 | wc -l)" -lt "$(find "$s/web-next" -type f | wc -l)" ]] || fail "the bundle carries the files its two builds share twice"
+  [[ -z "$(find "$s/node" "$s/web" ! -type l \( ! -perm -0444 -o -perm -0020 -o -perm -0002 \))" ]] || fail "the bundle's web has a file others cannot read or may write"
 }
 
 # tree_of DIR: each file, folder and link under DIR, with its content or target.
@@ -537,4 +534,4 @@ LAB_RELEASE_WITHOUT="$partial" "$repo/release/sign.sh" "$t/partial" "$t/key" >/d
 LAB_RELEASE_WITHOUT="$partial" "$repo/release/verify.sh" "$t/partial" "$t/allowed_signers" "$tag" >/dev/null || fail "a release that leaves out $partial doesn't verify under LAB_RELEASE_WITHOUT"
 refused "a release without $partial, as a whole one" "$t/partial"
 
-echo "release ok: $tag; the test tool ($(ls "$pkg"/*.py | wc -l | tr -d ' ') modules, catalogue, Asahi kernel config and $vendored vendored, test card and GPU source/data files), lab for three machines, the server bundle ($bundled builder, deploy and mini files), ${#RELEASE_BENCH[@]} benchmark programs; ${#RELEASE_FILES[@]} files signed, verified and refused when changed; the pinned Node and both builds of the web in the bundle, $started"
+echo "release ok: $tag; the test tool ($(ls "$pkg"/*.py | wc -l | tr -d ' ') modules, catalogue, Asahi kernel config and $vendored vendored, test card and GPU source/data files), lab for three machines, the server bundle ($bundled builder, deploy and mini files), ${#RELEASE_BENCH[@]} benchmark programs; ${#RELEASE_FILES[@]} files signed, verified and refused when changed; the pinned Node and the web in the bundle, $started"

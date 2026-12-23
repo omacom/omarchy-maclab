@@ -87,7 +87,7 @@ bad=0
 if [[ $MODE == local ]]; then
   edge_lab
   record_start 10 "the origin is closed: nothing answers beyond loopback"
-  "$BIN/labd" --listen=0.0.0.0:0 --data="$WORK/other" --omt=false --pages=false > "$WORK/open.log" 2>&1 &
+  "$BIN/labd" --listen=0.0.0.0:0 --data="$WORK/other" --omt=false > "$WORK/open.log" 2>&1 &
   open_pid=$!
   for _ in $(seq 50); do
     kill -0 "$open_pid" 2>/dev/null || break

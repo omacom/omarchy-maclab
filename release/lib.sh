@@ -47,9 +47,8 @@ RELEASE_TAG='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'
 #   lab-server/node/      the Node release/node-pin pins: bin/node and its LICENSE
 #   lab-server/web/       the web at the root: the Docs address, and the Lab
 #                         address after the switch
-#   lab-server/web-next/  the web under /next, for the side-by-side week
 # Each build is its .next, its server.mjs and its production dependencies.
-RELEASE_WEB_BUILDS=(web web-next)
+RELEASE_WEB_BUILDS=(web)
 # The most a build may hold, unpacked: 512 MiB. One of 2026-12 held 368 MiB,
 # 360 of them its dependencies (Next alone 190, its compiler 90).
 RELEASE_WEB_BOUND=$((512 * 1024 * 1024))
@@ -130,17 +129,14 @@ refused_pin() {
   fi
 }
 
-# web_base BUILD: the path the web's BUILD is served under; nothing at the root.
-web_base() { if [[ $1 == web-next ]]; then echo /next; fi; }
-
 # web_refused DIR BUILD: why DIR may not ship as the web's BUILD, or nothing
-# when it may. It is built to be served where BUILD is (web_base), with
+# when it may. It is built to be served where BUILD is at the root, with
 # server.mjs beside its .next; holds every production dependency of
 # web/package.json and none of its development ones; holds none of the
 # web's tests, and so none of the fixtures its pages play; holds files, folders
 # and links to within itself alone; and is no larger than RELEASE_WEB_BOUND.
 web_refused() {
-  python3 - "$1" "$2" "$(web_base "$2")" "$RELEASE_WEB_BOUND" "$RELEASE_DIR/../web/package.json" <<'PY'
+  python3 - "$1" "$2" "" "$RELEASE_WEB_BOUND" "$RELEASE_DIR/../web/package.json" <<'PY'
 import json, os, stat, sys
 top, build, base, bound, package = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
 def no(why):
@@ -218,40 +214,17 @@ if size > bound:
 PY
 }
 
-# web_links DIR: each file of DIR/web-next that is DIR/web's at the same
-# place, byte for byte and mode for mode, made a second name of it, so that
-# the bundle carries it once (tar packs a second name as a link).
-web_links() {
-  python3 - "$1/web" "$1/web-next" <<'PY'
-import filecmp, os, stat, sys
-web, other = sys.argv[1], sys.argv[2]
-for folder, dirs, files in os.walk(other):
-    for name in files:
-        there = os.path.join(folder, name)
-        here = os.path.join(web, os.path.relpath(there, other))
-        if not os.path.lexists(here):
-            continue
-        a, b = os.lstat(there), os.lstat(here)
-        if not stat.S_ISREG(a.st_mode) or not stat.S_ISREG(b.st_mode) or (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino):
-            continue
-        if a.st_mode == b.st_mode and filecmp.cmp(here, there, shallow=False):
-            os.unlink(there)
-            os.link(here, there)
-PY
-}
-
 # web_answers NODE DIR: each build of the web in DIR, started on NODE on a
 # Unix socket as the mini starts it, from another folder and with nothing of
 # this environment, answers its page and the stylesheet the page names under
-# the path it is served under, and nothing under the other build's. Fails,
+# the path it is served under, and nothing under the retired preview. Fails,
 # saying why and what the server said, otherwise. Each server is stopped.
 web_answers() {
   local node="$1" dir="$2" run b base other sock pid n why
   # Short: a socket's path holds about a hundred bytes, and TMPDIR can be longer.
   run="$(mktemp -d /tmp/lab-web.XXXXXX)"
   for b in "${RELEASE_WEB_BUILDS[@]}"; do
-    base="$(web_base "$b")" other=/next
-    [[ -z $base ]] || other=/
+    base="" other=/next
     sock="$run/$b.sock"
     (cd / && exec env -i PATH=/usr/bin:/bin HOME="$run" "$node" "$dir/$b/server.mjs" --socket "$sock") > "$run/$b.log" 2>&1 &
     pid=$!
@@ -266,7 +239,7 @@ web_answers() {
     elif [[ "$(web_asked "$sock" "${base:-/}" "$run/page")" != 200 ]]; then
       why="does not answer ${base:-/} with its page"
     elif [[ "$(web_asked "$sock" "$other" "$run/other")" != 404 ]]; then
-      why="answers $other, which is the other build's"
+      why="answers $other, which is the retired preview"
     else
       why="$(web_fetched "$sock" "$base" "$run")"
     fi
@@ -289,6 +262,7 @@ web_answers() {
 web_fetched() {
   local sock="$1" base="$2" run="$3" f u n=0 css=0 js=0 fonts=0
   while read -r f; do
+    [[ -n $f ]] || continue
     [[ $f == "$base/_next/"* ]] || { echo "names $f, outside $base/_next/"; return; }
     [[ "$(web_asked "$sock" "$f" "$run/fetched")" == 200 ]] || { echo "does not answer $f, which its page names"; return; }
     n=$((n + 1))
@@ -297,16 +271,29 @@ web_fetched() {
       *.css)
         css=$((css + 1))
         while read -r u; do
+          [[ -n $u ]] || continue
           u="$(python3 -c 'import posixpath, sys; print(posixpath.normpath(posixpath.join(posixpath.dirname(sys.argv[1]), sys.argv[2])))' "$f" "$u")"
           [[ "$(web_asked "$sock" "$u" "$run/font")" == 200 ]] || { echo "does not answer $u, which $f names"; return; }
           fonts=$((fonts + 1))
-        done < <(grep -oE 'url\([^)]+\)' "$run/fetched" | sed -E 's/^url\(["'"'"']?//; s/["'"'"']?\)$//' | grep -v '^data:' | sort -u)
+        done <<<"$(grep -oE 'url\([^)]+\)' "$run/fetched" | sed -E 's/^url\(["'"'"']?//; s/["'"'"']?\)$//' | grep -v '^data:' | sort -u)"
         ;;
     esac
-  done < <(grep -oE '(src|href)="[^"]*/_next/[^"]+"' "$run/page" | cut -d'"' -f2 | sort -u)
+  done <<<"$(grep -oE '(src|href)="[^"]*/_next/[^"]+"' "$run/page" | cut -d'"' -f2 | sort -u)"
   (( js > 0 && css > 0 && fonts > 0 )) || echo "fetches $js scripts, $css stylesheets and $fonts fonts, and a page of the web fetches each"
 }
 
 # web_asked SOCKET PATH FILE: the status the web on SOCKET answers PATH with,
 # its answer in FILE.
 web_asked() { curl -s -o "$3" -w '%{http_code}' --max-time 30 --unix-socket "$1" "http://lab$2" || true; }
+
+# The Go-only jobs have the sources. The web job and a local build also
+# exercise the server and fetch the assets its HTML and stylesheets name.
+smoke_web() {
+  local repo="$RELEASE_DIR/.." file
+  for file in '(lab)/page.tsx' '(lab)/status/page.tsx' globals.css fonts/Geist-Variable.woff2 fonts/GeistMono-Variable.woff2; do
+    [[ -s "$repo/web/app/$file" ]] || { echo "missing web/app/$file" >&2; return 1; }
+  done
+  if [[ -f $repo/web/.next/BUILD_ID ]]; then
+    web_answers "$(command -v node)" "$repo"
+  fi
+}

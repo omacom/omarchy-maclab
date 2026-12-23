@@ -31,7 +31,7 @@ func TestAMaintainerAssignsAMacHandle(t *testing.T) {
 	v := l.lrMac("m2-max", "j416c", nil)
 	agents := l.toldAgents()
 
-	if w := ravi.form("/macs/m2-max/handle", "handle", "@grace", "back", "mac"); w.Code != http.StatusSeeOther {
+	if w := ravi.form("/macs/m2-max/handle", "handle", "@grace", "back", "mac"); w.Code != http.StatusOK {
 		t.Fatalf("assign @grace: %d %s", w.Code, refusalIn(w.Body.String()))
 	}
 	l.handleIs(v, "grace", reports.HandleNotValidated)
@@ -49,14 +49,14 @@ func TestAMaintainerAssignsAMacHandle(t *testing.T) {
 	}
 	l.mustMacSignIn("m2-max", graceID)
 	l.handleIs(v, "grace", reports.HandleNotOnTeam)
-	if page := l.browser().page("/reports"); !strings.Contains(page, `<span class="mac-handle-name">@grace</span> <span class="mac-handle-state">not on M team</span>`) {
+	if page := l.browser().page("/reports"); !strings.Contains(page, `"handle":"grace"`) || !strings.Contains(page, reports.HandleNotOnTeam) {
 		t.Error("the public reports list does not show the Mac's handle")
 	}
 	if w := ravi.form("/macs/m2-max/handle", "handle", "edith", "back", "mac"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "signed in as @grace from the Mac") {
 		t.Errorf("assigning over a sign-in: %d %s", w.Code, refusalIn(w.Body.String()))
 	}
 	l.handleIs(v, "grace", reports.HandleNotOnTeam)
-	if w := ravi.form("/macs/m2-max/handle", "handle", "edith", "replace", "on", "back", "mac"); w.Code != http.StatusSeeOther {
+	if w := ravi.form("/macs/m2-max/handle", "handle", "edith", "replace", "on", "back", "mac"); w.Code != http.StatusOK {
 		t.Fatalf("replace with @edith: %d %s", w.Code, refusalIn(w.Body.String()))
 	}
 	l.handleIs(v, "edith", reports.HandleNotValidated)
@@ -77,7 +77,7 @@ func TestAMaintainerAssignsAMacHandle(t *testing.T) {
 
 	// Nobody else assigns a handle.
 	edith := l.signedIn(edithID)
-	if w := edith.form("/macs/m2-max/handle", "handle", "grace", "back", "mac"); w.Code == http.StatusSeeOther {
+	if w := edith.form("/macs/m2-max/handle", "handle", "grace", "back", "mac"); w.Code == http.StatusOK {
 		t.Error("an M team member assigned a handle")
 	}
 	l.handleIs(v, "edith", reports.HandleValidated)
@@ -111,7 +111,7 @@ func TestBlockedAndRetiredHandles(t *testing.T) {
 	l.signedIn(edithID)
 	blocked, retired := l.lrMac("m2-max", "j416c", nil), l.lrMac("m1-pro", "j316s", nil)
 	for mac, handle := range map[string]string{"m2-max": "grace", "m1-pro": "edith"} {
-		if w := ravi.form("/macs/"+mac+"/handle", "handle", handle, "back", "mac"); w.Code != http.StatusSeeOther {
+		if w := ravi.form("/macs/"+mac+"/handle", "handle", handle, "back", "mac"); w.Code != http.StatusOK {
 			t.Fatalf("assign @%s to %s: %d %s", handle, mac, w.Code, refusalIn(w.Body.String()))
 		}
 	}
@@ -159,7 +159,7 @@ func TestASignInFromTheMacReplacesItsHandle(t *testing.T) {
 	ravi := l.lrMaintainer()
 	l.signedIn(graceID)
 	v := l.lrMac("m2-max", "j416c", nil)
-	if w := ravi.form("/macs/m2-max/handle", "handle", "grace", "back", "mac"); w.Code != http.StatusSeeOther {
+	if w := ravi.form("/macs/m2-max/handle", "handle", "grace", "back", "mac"); w.Code != http.StatusOK {
 		t.Fatalf("assign @grace: %d", w.Code)
 	}
 	if _, err := l.s.omtPublish(l.ran("j-base", "m2-max", 0, nil, func(j *api.Job) { j.Spec.Baseline, j.DeviceID = true, "d-m2-max" }), Person{}); err != nil {
@@ -183,7 +183,7 @@ func TestAHandleChangeIsNotMadeWithoutItsRecord(t *testing.T) {
 	if _, err := l.s.store.db.Exec(`ALTER TABLE people_record RENAME TO people_record_away`); err != nil {
 		t.Fatal(err)
 	}
-	if w := ravi.form("/macs/m2-max/handle", "handle", "grace", "back", "mac"); w.Code == http.StatusSeeOther {
+	if w := ravi.form("/macs/m2-max/handle", "handle", "grace", "back", "mac"); w.Code == http.StatusOK {
 		t.Fatal("the handle was assigned with no record")
 	}
 	l.handleIs(v, "", reports.HandleNone)
@@ -193,7 +193,7 @@ func TestAHandleChangeIsNotMadeWithoutItsRecord(t *testing.T) {
 	if _, err := l.s.store.db.Exec(`ALTER TABLE people_record_away RENAME TO people_record`); err != nil {
 		t.Fatal(err)
 	}
-	if w := ravi.form("/macs/m2-max/handle", "handle", "grace", "back", "mac"); w.Code != http.StatusSeeOther {
+	if w := ravi.form("/macs/m2-max/handle", "handle", "grace", "back", "mac"); w.Code != http.StatusOK {
 		t.Fatalf("the retry: %d %s", w.Code, refusalIn(w.Body.String()))
 	}
 	l.handleIs(v, "grace", reports.HandleNotValidated)

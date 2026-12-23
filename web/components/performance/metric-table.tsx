@@ -6,7 +6,6 @@ import { type PerfAsk, askQuery } from "@/lib/performance/ask";
 import { metricAcross, rowKey, signed, value } from "@/lib/performance/shape";
 import type { PerfExport, PerfExportMetric } from "@/lib/performance/types";
 import { Bar, Change } from "./parts";
-import { withBase } from "@/lib/base-path";
 
 const select =
   "h-8 max-w-full rounded-md border border-input bg-card px-2 text-ui text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring";
@@ -46,7 +45,7 @@ export function MetricTable({
           from the Base, the first Release measured, where it is on the same Macs and the same macOS build.
         </p>
       </div>
-      <form method="get" action={withBase(path)} onSubmit={(e) => e.preventDefault()}>
+      <form method="get" action={path} onSubmit={(e) => e.preventDefault()}>
         {ask.older && <input type="hidden" name="older" value="1" />}
         {ask.set ? <input type="hidden" name="set" value={ask.set} /> : null}
         {ask.release ? <input type="hidden" name="release" value={ask.release} /> : null}

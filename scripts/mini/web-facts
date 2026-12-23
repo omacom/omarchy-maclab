@@ -93,11 +93,11 @@ done
 echo "github_copy=$copy"
 
 jobs="$(web_jobs "$LAB_CURRENT")"
-for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
+label="$WEB_LABEL"
   name="$(web_build "$label" | tr - _)"
   if ! grep -qx "$label" <<<"$jobs"; then
     echo "job_$name=not_carried"
-    continue
+    exit 0
   fi
   if out="$(launchctl print "system/$label" 2>/dev/null)" && [[ -n "$(awk '$1 == "pid" && $2 == "=" { print $3; exit }' <<<"$out")" ]]; then
     echo "job_$name=runs"
@@ -105,4 +105,3 @@ for label in "$WEB_LABEL" "$WEB_NEXT_LABEL"; do
     echo "job_$name=stopped"
   fi
   if web_answers "$label"; then echo "answers_$name=yes"; else echo "answers_$name=no"; fi
-done

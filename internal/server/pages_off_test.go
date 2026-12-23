@@ -7,15 +7,9 @@ import (
 	"testing"
 )
 
-// With its pages switched off (--pages=false, Config.PagesOff), as at the
-// switch to the lab's web, labd serves no page of its own but the deletion
-// link's two: only the API, the Mac and install paths, those two and the
-// health check remain, and a page path is a plain 404, never an error page.
-// Its own browser sign-in is off with them.
-func TestWithItsPagesOffLabdServesNoPageButTheDeletionOnes(t *testing.T) {
+func TestLabdServesNoPageButTheDeletionOnes(t *testing.T) {
 	l := newDeletionLab(t, func(c *Config) {
-		c.PagesOff = true
-		c.GitHub = &GitHubApp{ClientID: "the-client-id", ClientSecret: "the-client-secret", WebURL: "http://127.0.0.1:1", APIURL: "http://127.0.0.1:1"}
+		c.GitHub = &GitHubApp{ClientID: "the-client-id", ClientSecret: "the-client-secret", APIURL: "http://127.0.0.1:1"}
 	})
 	id, token, link := l.upload("m2-max-image2")
 	otherID, otherToken, _ := l.upload("m2-max-image2-awkward-kernel")
@@ -28,48 +22,34 @@ func TestWithItsPagesOffLabdServesNoPageButTheDeletionOnes(t *testing.T) {
 		// it, and nothing else.
 		notServed := w.code == http.StatusNotFound || (target == "/reports/"+id && w.code == http.StatusMethodNotAllowed)
 		if !notServed || isPage(w.body) {
-			t.Errorf("GET %s with labd's pages off: %d %q", target, w.code, w.body)
+			t.Errorf("GET %s: %d %q", target, w.code, w.body)
 		}
 	}
 	for _, target := range []string{"/sign-out", "/people/mark", "/me/tokens", "/reports/" + id + "/hide"} {
 		w := l.ask("POST", target, "", "Content-Type", "application/x-www-form-urlencoded", "Origin", "https://"+labHost)
 		if w.code != http.StatusNotFound || isPage(w.body) {
-			t.Errorf("POST %s with labd's pages off: %d %q", target, w.code, w.body)
+			t.Errorf("POST %s: %d %q", target, w.code, w.body)
 		}
 	}
 	for target, want := range map[string]int{"/healthz": 200, "/install": 200, "/install/lab": 200, "/api/v1/reports.json": 200} {
 		if w := l.ask("GET", target, ""); w.code != want {
-			t.Errorf("GET %s with labd's pages off: %d, want %d", target, w.code, want)
+			t.Errorf("GET %s: %d, want %d", target, w.code, want)
 		}
 	}
 
 	page := l.ask("GET", link, "")
 	if page.code != http.StatusOK || !strings.Contains(page.body, "<h1>Delete this report?</h1>") {
-		t.Fatalf("the deletion link with labd's pages off: %d %s", page.code, page.body)
+		t.Fatalf("the deletion link: %d %s", page.code, page.body)
 	}
 	if done := l.ask("POST", "/reports/"+id+"/deletion", secretForm(token), asTheForm...); done.code != http.StatusOK || !strings.Contains(done.body, "<h1>Report deleted</h1>") {
-		t.Fatalf("the deletion with labd's pages off: %d %s", done.code, done.body)
+		t.Fatalf("the deletion: %d %s", done.code, done.body)
 	}
 	old := url.Values{"token": {otherToken}, "_method": {"delete"}}.Encode()
 	if done := l.ask("POST", "/reports/"+otherID, old, asTheForm...); done.code != http.StatusOK || !strings.Contains(done.body, "<h1>Report deleted</h1>") {
-		t.Fatalf("the deletion as the old page sent it, with labd's pages off: %d %s", done.code, done.body)
+		t.Fatalf("the deletion as the old page sent it,: %d %s", done.code, done.body)
 	}
 	if n := l.lab.stored(); n != 0 {
 		t.Fatalf("%d reports left after both deletions", n)
-	}
-}
-
-// With its pages on, as until the switch, labd serves them: the switch
-// changes nothing until it is turned.
-func TestUntilTheSwitchLabdServesItsPages(t *testing.T) {
-	l := newDeletionLab(t, nil)
-	for _, target := range []string{"/", "/status", "/robots.txt"} {
-		if w := l.ask("GET", target, ""); w.code != http.StatusOK {
-			t.Errorf("GET %s: %d", target, w.code)
-		}
-	}
-	if w := l.ask("GET", "/a-made-up-page", ""); w.code != http.StatusNotFound || !isPage(w.body) {
-		t.Errorf("a made-up page: %d, a page %v", w.code, isPage(w.body))
 	}
 }
 
@@ -79,7 +59,7 @@ func isPage(body string) bool {
 }
 
 // Restart against the same database, with a signed-in browser and a Lab
-// token issued before the switch. Going back restores the earlier sign-in.
+// token issued before the switch. A Web pass still works, a cookie cannot sign in.
 func TestSwitchLeavesLabTokensAndRefusesOldBrowserSessions(t *testing.T) {
 	l := newSignInLab(t, func(c *Config) { c.Alias = aliasHost })
 	b := l.browser()
@@ -87,10 +67,10 @@ func TestSwitchLeavesLabTokensAndRefusesOldBrowserSessions(t *testing.T) {
 	token := b.labToken()
 	l.addMac("study", 0)
 	testBuilder(t, l.s)
-	check := func(pages bool) {
+	check := func() {
 		t.Helper()
-		if me := meOf(t, b.do("GET", "/api/me", "")); me.SignedIn != pages {
-			t.Errorf("pages %v: old browser signed in %v", pages, me.SignedIn)
+		if me := meOf(t, b.do("GET", "/api/me", "")); !me.SignedIn {
+			t.Errorf("Web pass signed in %v", me.SignedIn)
 		}
 		if me := meOf(t, l.meWith(token)); !me.SignedIn || me.Person == nil || me.Person.AccountID != ownerID {
 			t.Error("lost the owner's Lab token")
@@ -107,15 +87,20 @@ func TestSwitchLeavesLabTokensAndRefusesOldBrowserSessions(t *testing.T) {
 			}
 		}
 	}
-	check(true)
+	check()
+	// Reproduce the data left by the last release that took browser cookies.
+	if _, err := l.s.store.db.Exec(`INSERT INTO browser_sessions(hash,account_id,created,last_used) VALUES ('obsolete',1,1,1)`); err != nil {
+		t.Fatal(err)
+	}
 	cfg := l.s.cfg
-	for _, off := range []bool{true, false} {
-		stopLabd(t, l.s)
-		l.s = labServer(t, labAddress, func(c *Config) {
-			*c = cfg
-			c.PagesOff = off
-		})
-		l.h = l.s.Handler()
-		check(!off)
+	stopLabd(t, l.s)
+	l.s = labServer(t, labAddress, func(c *Config) { *c = cfg })
+	l.h = l.s.Handler()
+	if l.count("SELECT count(*) FROM browser_sessions") != 0 {
+		t.Fatal("the old sessions were not retired")
+	}
+	check()
+	if meOf(t, l.browser().do("GET", "/api/me", "", "Cookie", "__Host-lab_session=obsolete")).SignedIn {
+		t.Error("retired cookie signed in")
 	}
 }

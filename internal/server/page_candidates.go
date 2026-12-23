@@ -7,14 +7,7 @@ import (
 	"strings"
 
 	"github.com/omacom/omarchy-maclab/internal/reports"
-	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("GET /candidates", roles.Anyone, (*Server).pCandidates)
-	addPage("GET /candidates/{set}", roles.Anyone, (*Server).pCandidate)
-}
 
 type candidateRow struct {
 	Name, Href, Verdict, Words string
@@ -92,7 +85,7 @@ func (s *Server) pCandidates(w http.ResponseWriter, r *http.Request) {
 		}
 		page.Builds = append(page.Builds, row)
 	}
-	s.render(w, r, "candidates/index", web.Page{Title: "Candidate sets", Nav: "candidates", Data: page})
+	writePageJSON(w, 0, page)
 }
 
 type findingView struct {
@@ -161,5 +154,5 @@ func (s *Server) pCandidate(w http.ResponseWriter, r *http.Request) {
 	if page.Tested {
 		page.Matrix = s.matrixOf(set.Matrix().Features(), tested)
 	}
-	s.render(w, r, "candidates/show", web.Page{Title: "Candidate set " + set.Name, Nav: "candidates", Data: page})
+	writePageJSON(w, 0, page)
 }

@@ -1,5 +1,4 @@
 import { webHref } from "@/lib/results/href";
-import { withBase } from "@/lib/base-path";
 import type { Metadata } from "next";
 import Link from "@/components/link";
 import { notFound } from "next/navigation";
@@ -246,7 +245,7 @@ export default async function ConfigurationPage({ params, searchParams }: PagePr
         </section>
       ) : null}
       <p className="text-caption text-muted-foreground">
-        <a href={withBase(`/relay${page.DataHref}`)} className="text-link underline underline-offset-2 hover:text-link-hover">
+        <a href={`/relay${page.DataHref}`} className="text-link underline underline-offset-2 hover:text-link-hover">
           performance.json
         </a>{" "}
         (CC0).

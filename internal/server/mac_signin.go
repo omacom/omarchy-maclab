@@ -20,14 +20,7 @@ import (
 	"strconv"
 
 	"github.com/omacom/omarchy-maclab/internal/reports"
-	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("POST /me/macs/{signin}/sign-out", roles.SignedIn, (*Server).pSignOwnMacOut)
-	addPage("POST /people/{id}/macs/{signin}/sign-out", roles.Maintainers, (*Server).pSignMacOut)
-}
 
 // macSignInGitHub is the lab's OAuth app, as Mac sign-in asks it.
 type macSignInGitHub struct{ app *GitHubApp }
@@ -100,14 +93,6 @@ func (s *Server) macSignIn(w http.ResponseWriter, r *http.Request, answer func()
 	}
 }
 
-// endMacSignInsOf signs every Mac out that is signed in as the person:
-// their later reports are stamped with nobody.
-func (s *Server) endMacSignInsOf(accountID int64) {
-	if _, err := s.reports.EndSignInsOf(accountID); err != nil {
-		s.log.Printf("ending the Mac sign-ins of account %d: %v", accountID, err)
-	}
-}
-
 // macSignedIn is a Mac signed in as a person, as a page shows it. The lab
 // knows such a Mac by its Machine key alone, and shows the key to nobody:
 // the row says what the Mac's reports say of it.
@@ -172,7 +157,7 @@ func (s *Server) hasMacSignIn(w http.ResponseWriter, r *http.Request, accountID 
 
 func (s *Server) pSignOwnMacOut(w http.ResponseWriter, r *http.Request) {
 	p := PersonOf(r)
-	if !s.hasMacSignIn(w, r, p.AccountID) || !s.sure(w, r, "Sign out: this Mac's runs are Community runs from now on", web.OwnPage) {
+	if !s.hasMacSignIn(w, r, p.AccountID) || !s.sure(w, r, "Sign out: this Mac's runs are Community runs from now on") {
 		return
 	}
 	if !s.signMacOut(w, r, p.AccountID) {
@@ -181,7 +166,7 @@ func (s *Server) pSignOwnMacOut(w http.ResponseWriter, r *http.Request) {
 	if err := s.record(r, "signed a Mac out", nil); err != nil {
 		s.log.Printf("the People record: %v", err)
 	}
-	http.Redirect(w, r, web.OwnPage, http.StatusSeeOther)
+	writeJSON(w, formDone{Done: true})
 }
 
 // pSignMacOut is a Maintainer ending a person's Mac sign-in from People.
@@ -192,7 +177,7 @@ func (s *Server) pSignMacOut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.hasMacSignIn(w, r, k.AccountID) ||
-		!s.sure(w, r, fmt.Sprintf("Sign this Mac of @%s out: its runs are Community runs from now on", k.Handle), "/people?open="+r.PathValue("id")) {
+		!s.sure(w, r, fmt.Sprintf("Sign this Mac of @%s out: its runs are Community runs from now on", k.Handle)) {
 		return
 	}
 	if !s.signMacOut(w, r, k.AccountID) {

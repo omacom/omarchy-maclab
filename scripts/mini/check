@@ -261,6 +261,11 @@ web() {
   done
   jobs="$(web_jobs "$LAB_CURRENT")"
   [[ -n $jobs ]] || note "the Deployed build carries no web: none of its jobs runs"
+  # A rollback can still carry the preview. Otherwise even an unloaded
+  # file or a job whose file has gone is a leftover.
+  if ! grep -qxF "$WEB_NEXT_LABEL" <<<"$jobs" && { [[ -f $LAUNCHD_DIR/$WEB_NEXT_LABEL.plist ]] || loaded "$WEB_NEXT_LABEL"; }; then
+    bad "$WEB_NEXT_LABEL is installed or loaded, and the Deployed build does not carry it"
+  fi
   for pair in $WEB_DAEMONS; do
     label="${pair%%:*}"
     if ! grep -qx "$label" <<<"$jobs"; then
