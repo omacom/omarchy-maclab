@@ -348,7 +348,6 @@ var asTheyAre = []string{
 	"TestARequestToLendAndItsConfirmationWorkEndToEndAsJSON",
 	"TestARevokedTokenStopsOnItsNextRequestAndItsStreamsEnd",
 	"TestAgentRoutesRefuseMaintainerTokens",
-	"TestAnAnswerThatSetsACookieIsNeverKept",
 	"TestAnExpiredLabTokenIsRenewedAsJSON",
 	"TestBothInstallLinesServeTheReleaseCandidateInPreviewAndTheLatestAfter",
 	"TestBuilderRoutesRefuseMaintainerTokens",

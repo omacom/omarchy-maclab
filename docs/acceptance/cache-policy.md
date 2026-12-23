@@ -1,6 +1,6 @@
 # The cache policy and its header pair (spec, section 6 "Cache")
 
-From step 5.2 the edge bypasses pages despite labd's headers. FD 13 asks each page twice and checks stale serving on the matrix export. The original policy and measurements follow.
+From step 5.2 of `docs/plans/lab-web.md` the edge bypasses pages despite labd's headers. The first cache rule names only the anonymous exports and the two install scripts, the second bypasses everything else but fingerprinted files, and the last bypasses any request with a Lab token. FD 13 asks each page twice and checks stale serving on the matrix export. The rest of this record is the policy as it was chosen and measured before that step.
 
 Chosen 2026-11-15 (Brisbane). The spec leaves the exact pair to the build and asks that the edge's lifetime go in the CDN-only header. This is what labd sends; FD 13 proves it at the edge and its output goes below.
 
