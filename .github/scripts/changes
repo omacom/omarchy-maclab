@@ -4,7 +4,8 @@
 # main, a tag, the nightly run) everything runs. A draft pull request's run
 # does not ask: it runs once the pull request is ready.
 #
-#   go       anything but cli/, docs/ and Markdown
+#   go       anything but cli/, docs/ and Markdown; the lab's web runs for it too,
+#            as its tests ask a labd built from the change
 #   scripts  scripts/, deploy/, tools/, release/, cmd/ (the suites build their
 #            binaries), the suites themselves, go.mod or this workflow
 #   import   internal/oldsite/, the golden reports its corpus is made of,

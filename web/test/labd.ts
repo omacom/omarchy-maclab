@@ -128,6 +128,9 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
   let resets = 0;
   let proofs = 0;
   let resetFault: ResetFault | undefined;
+  // As oobd answers: the first request takes a turn and resets nothing, the
+  // second spends it, once, on the same port.
+  let turn: { rid: string; id: string } | undefined;
   const ports = httpServer((req, res) => {
     if (lending && req.url === "/users/edith") {
       res.setHeader("Content-Type", "application/json");
@@ -140,16 +143,28 @@ export async function startLabd(seed?: (data: string, ready: boolean) => void, c
       res.end(JSON.stringify(rid === 1 || (lending && rid === 0)
         ? { rid, name: rid === 1 ? cable : "", connected: true, product_id: 29448, plug_count: 1 }
         : { rid, connected: false }));
-    } else if (req.method === "POST" && req.url === "/v1/ports/1/reset") {
+      return;
+    }
+    const ask = req.url?.match(/^\/v2\/ports\/([01])\/(?:reset|send\/([A-Z2-7]+))$/);
+    if (req.method !== "POST" || !ask || (ask[1] === "0" && !lending)) {
+      res.writeHead(404).end();
+    } else if (!ask[2]) {
+      turn = { rid: ask[1], id: randomBytes(13).toString("hex").toUpperCase().replace(/[0189]/g, "Z") };
+      res.end(turn.id);
+    } else if (turn?.rid !== ask[1] || turn.id !== ask[2]) {
+      res.writeHead(410).end();
+    } else if (ask[1] === "1") {
+      turn = undefined;
       resets++;
       res.end("{}");
-    } else if (lending && req.method === "POST" && req.url === "/v1/ports/0/reset") {
+    } else {
+      turn = undefined;
       if (resetFault !== "same boot") heartbeat.boot_id = randomBytes(16).toString("hex");
       if (resetFault === "peer restarted") peers[0].boot_id = randomBytes(16).toString("hex");
       resetFault = undefined;
       proofs++;
       res.end("{}");
-    } else res.writeHead(404).end();
+    }
   });
   if (cable) {
     const file = join(dir, "oobd.token");
