@@ -122,8 +122,10 @@ test("Models keeps each board's states and report totals", async () => {
       if (t.Verified) expect(rows[i].textContent).toContain(`${t.Verified} verified`);
     }
   });
-  for (const m of data.Models ?? [])
+  for (const m of data.Models ?? []) {
+    expect(root.querySelector(`#model-${m.Board} a`)?.getAttribute("href")).toBe(resultTarget(m.Href));
     expect(root.querySelector(`#model-${m.Board} td:last-child`)?.textContent).toBe(String(m.Reports));
+  }
 });
 
 function squares(row: Element, cells: { Tip: Schemas["TipView"]; Glyph: string; Link: string }[]) {
@@ -140,6 +142,35 @@ function squares(row: Element, cells: { Tip: Schemas["TipView"]; Glyph: string; 
   });
 }
 
+function checkRuns(root: Element, runs: Schemas["RunView"][]) {
+  expect([...root.querySelectorAll("tr[id^=report-]")].map(row => row.id)).toEqual(runs.map(r => "report-" + r.PublicID));
+  for (const run of runs) {
+    const selector = "#report-" + run.PublicID;
+    const row = root.querySelector(selector)!;
+    const { Build: b, Counts: c, Mac: mac } = run;
+    const build = b ? [b.Release && "image " + b.Release, b.Label, b.SetPage && "set page",
+      b.Runtime && "runtime " + b.Runtime, b.MatchedSet && "set " + b.MatchedSet, ...b.Extras ?? []]
+      .filter(Boolean).join(" · ") : "–";
+    expect([...row.querySelectorAll("td")].map(td => td.textContent)).toEqual([
+      run.Uploaded, run.Model, run.Label, build, run.Kernel,
+      `${c.Pass} pass ${c.Fail} fail ` + (c.Gap ? c.Gap + " gap " : "") + c.Skip + " skip",
+      run.Verified ? "verified" : "community", mac ? (mac.handle ? "@" + mac.handle : "") + mac.words : "",
+    ]);
+    expect([...row.querySelectorAll("a")].map(a => a.getAttribute("href"))).toEqual(
+      [run.Href, b?.Href, b?.SetPage, b?.SetHref].filter(Boolean).map(href => resultTarget(href!)));
+    if (b) expect(row.querySelector("td:nth-child(4) a")?.getAttribute("title")).toBe(b.Words);
+    if (run.Mac) expect(root.querySelector(selector + ` [data-handle-state="${run.Mac.state}"] svg`)).toBeTruthy();
+  }
+}
+
+test("Reports keeps every published run and distinguishes an empty filter", async () => {
+  const { root, data } = await compare<"ReportsPage">("results/reports", Reports);
+  expect(data.Reports).toHaveLength(2);
+  checkRuns(root, data.Reports!);
+  const empty = await compare<"ReportsPage">("results/reports?model=j999", Reports, {}, { model: "j999" });
+  expect(empty.root.querySelector("#published")?.textContent).toContain("No reports match these filters yet.");
+});
+
 test("a model keeps every expectation, result and run count", async () => {
   const { root, data } = await compare<"ModelPage">("models/j416c", Model, { board: "j416c" });
   for (const f of data.Features ?? []) {
@@ -147,6 +178,7 @@ test("a model keeps every expectation, result and run count", async () => {
     squares(row, f.Cells ?? []);
     for (const e of f.Expected ?? []) expect(row.textContent).toContain(e.Words);
   }
+  checkRuns(root, data.Reports!);
   for (const r of data.Reports ?? [])
     for (const [key, n] of Object.entries(r.Counts))
       if (key !== "Gap" || n) expect(root.querySelector(`#report-${r.PublicID}`)?.textContent).toContain(n + " " + key.toLowerCase());
@@ -158,6 +190,7 @@ test("Features keeps the check counts and each result, including a feature's bui
   expect(root.textContent).toContain("Feature catalogue v" + data.Version);
   for (const layer of data.Layers ?? []) for (const f of layer.Features ?? []) {
     const row = root.querySelector(`#feature-${f.ID}`)!;
+    expect(row.querySelector("a")?.getAttribute("href")).toBe(resultTarget(f.Href));
     expect(row.querySelector("td:nth-child(2)")?.textContent).toBe(f.Checks);
     squares(row, (f.Results ?? []).map(r => ({ ...r, Link: r.Href })));
   }
@@ -176,18 +209,27 @@ test("Features keeps the check counts and each result, including a feature's bui
   results.forEach((r, i) => expect(rows[i].textContent).toBe(r.Words));
 });
 
+function checkRunLinks(row: Element, runs: Schemas["RunLinksView"]) {
+  const links = [...row.querySelectorAll("a[href^='/results/reports/']")];
+  expect(links.map(a => [a.getAttribute("href"), a.textContent, a.getAttribute("title")]))
+    .toEqual((runs.Links ?? []).map(l => [resultTarget(l.Href), l.Name, l.Title || null]));
+}
+
 test("Gaps keeps every listed feature and its chips", async () => {
   const { root, data } = await compare<"GapsPage">("gaps", Gaps);
   const hardware = root.querySelectorAll("#unclaimed-hardware tbody tr");
   expect(data.Unclaimed).toHaveLength(1);
   data.Unclaimed?.forEach((u, i) => {
     expect(hardware[i].querySelector("td:nth-child(5)")?.textContent).toBe(String(u.Machines));
-    expect(hardware[i].querySelectorAll("a[href^='/results/reports/']")).toHaveLength(u.Runs.Links!.length);
+    checkRunLinks(hardware[i], u.Runs);
   });
   const rows = [...root.querySelectorAll("#missing-in-aurora tbody tr, #unverified-in-aurora tbody tr")];
   const gaps = [...data.Missing.Gaps ?? [], ...data.Unverified.Gaps ?? []];
   expect(rows).toHaveLength(gaps.length);
-  gaps.forEach((g, i) => expect(rows[i].textContent).toContain(g.Chips));
+  gaps.forEach((g, i) => {
+    expect(rows[i].querySelector("a")?.getAttribute("href")).toBe(resultTarget(g.Href));
+    expect(rows[i].textContent).toContain(g.Chips);
+  });
 });
 
 test("Aurora keeps each chip's totals, feature states and machine counts", async () => {
@@ -204,7 +246,8 @@ test("Aurora keeps each chip's totals, feature states and machine counts", async
       if (c.Tested) expect(cells[1].textContent).toContain(c.Machines);
       expect(cells[2].textContent).toBe(c.Aurora.Words);
       expect(cells[3].textContent).toBe(c.Asahi.Words);
-      expect(cells[4].querySelectorAll("a")).toHaveLength(c.Runs.Links?.length ?? 0);
+      expect(row.querySelector("a")?.getAttribute("href")).toBe(resultTarget(c.FeatureHref));
+      checkRunLinks(cells[4], c.Runs);
     }
   }
 });
@@ -213,7 +256,9 @@ test("Data keeps every export, schema and upload limit", async () => {
   const { root, data } = await compare<"DataPage">("data", Data);
   const downloads = (page: Element) => [...page.querySelectorAll("tbody tr")].map(row =>
     [row.querySelector("a")?.getAttribute("href"), row.querySelector("a")?.textContent, row.lastElementChild?.textContent]);
-  expect(downloads(root).map(([href])=>href)).toEqual(["reports.json","reports.csv","checks.csv","matrix.json","benchmarks.json","performance.json","aurora.json"].map(name=>"/api/v1/"+name));
+  const files = ["reports.json", "reports.csv", "checks.csv", "matrix.json", "benchmarks.json", "performance.json", "aurora.json"];
+  expect(downloads(root).map(([href, label]) => [href, label])).toEqual(files.map(name => ["/api/v1/" + name, name]));
+  expect(root.querySelector(`a[href="${data.LicenseURL}"]`)?.textContent).toBe("CC0");
   expect(root.textContent).toContain("report schema v" + data.Schema);
   expect(root.textContent).toContain(data.UploadsPerHour + " an hour");
 });
@@ -251,22 +296,31 @@ test("the public list and report show each handle state with its icon and words"
 
 test("a candidate set keeps the meaning and confidence of every Verified result", async () => {
   const list = await compare<"CandidatesPage">("candidates", Candidates);
-  for (const row of list.data.Sets ?? []) expect(list.root.textContent).toContain(row.Name);
+  const rows = (selector: string) => [...list.root.querySelectorAll(selector)].map(row =>
+    [...row.querySelectorAll("td")].map(cell => cell.textContent));
+  expect(rows("tr[id^=candidate-]")).toEqual(list.data.Sets!.map(s =>
+    [s.Name, s.Latest, String(s.Runs), String(s.Verified), s.Models, s.Words + (s.Lab || "")]));
+  expect(rows("tr[data-build]")).toEqual(list.data.Builds!.map(b => [
+    b.Label + (b.Runtime ? " runtime " + b.Runtime : "") + (b.Built ? " · built " + b.Built : ""),
+    b.Kernel || "–", b.Boot || "–", (b.Set || "unknown") + (b.SetSource === "packages" ? " (matched by package)" : ""),
+    b.Latest, String(b.Runs), String(b.Verified), b.Models, b.Tools,
+  ]));
   const { root, data } = await compare<"CandidatePage">("candidates/" + set, Candidate, { set });
   expect(data.Partials?.length).toBeGreaterThan(0);
   expect(data.Failures?.length).toBeGreaterThan(0);
-  expect(root.querySelectorAll("li[data-state]")).toHaveLength(data.Partials!.length+data.Failures!.length);
+  expect([...root.querySelectorAll("li[data-state]")].map(li =>
+    [li.getAttribute("data-state"), li.textContent, li.querySelector("a")?.getAttribute("href")]))
+    .toEqual([...data.Failures!, ...data.Partials!].map(f => [
+      f.State, (data.Failures!.includes(f) ? f.Badge.Label + " " : "") + `${f.Model} (${f.Label}): ${f.FeatureName}, ${f.Summary}`,
+      resultTarget(f.FeatureHref),
+    ]));
   expect(data.Lab).toBeTruthy();
   expect(data.Matched).toHaveLength(1);
   for (const fact of [data.Name, data.Runs, data.VerifiedRuns, data.Lab]) expect(root.textContent).toContain(fact);
   expect(root.querySelector("#verdict")?.textContent).toBe(data.Words);
   expect(root.querySelector("#verdict")?.getAttribute("data-verdict")).toBe(data.Verdict);
-  for (const run of [...data.Reports ?? [], ...data.Matched ?? []]) {
-    const selector = "#report-" + run.PublicID;
-    const cells = (page: Element) => [...page.querySelectorAll(selector + " td")].map(td => td.textContent.replace(/\s+/g, ""));
-    expect(cells(root).length).toBeGreaterThan(0);
-    if (run.Mac) expect(root.querySelector(selector + ` [data-handle-state="${run.Mac.state}"] svg`)).toBeTruthy();
-  }
+  const runs = [...data.Reports!, ...data.Matched!];
+  checkRuns(root, runs);
   for (const f of data.Matrix.Features ?? [])
     expect(root.querySelector(`th a[href="/results${f.Href}"]`)?.textContent).toBe(f.Name);
   const matrix = root.querySelectorAll("tbody tr:has(td[data-state])");

@@ -143,3 +143,66 @@ func TestPublicPerformanceKeepsKeysOutOfFigures(t *testing.T) {
 		}
 	}
 }
+
+func TestPerformanceFiguresAndVolunteerFilter(t *testing.T) {
+	l, _ := perfPagesLab(t)
+	for _, query := range []string{"", "?volunteers=false"} {
+		page := decodeInto[perfPage](t, l.export("/api/performance"+query))
+		seen := map[string]string{}
+		for _, family := range page.Families {
+			for _, r := range family.Rows {
+				if r.Measured {
+					seen[r.Href] = r.Overall.Text
+				}
+				if r.Board == "j313" && r.Measured && !r.VolunteerOnly {
+					t.Error("Air is Volunteer only")
+				}
+			}
+		}
+		air := seen["/performance/j313/8c-7g"+query]
+		if seen["/performance/j314s/10c-16g"+query] != "80%" || (query == "" && air != "74%") || (query != "" && air != "") {
+			t.Errorf("measured %s: %v", query, seen)
+		}
+		c := decodeInto[perfConfigPage](t, l.export("/api/performance/j314s/10c-16g"+query))
+		if len(c.Tiles) != 8 || c.Overall.Text != "80%" || c.Comparison == nil || c.Comparison.Version != "27.2.1" || len(c.Older) != 1 || c.Older[0].Version != "27.1" {
+			t.Errorf("comparison: %+v older %+v", c.Comparison, c.Older)
+		}
+		var kernels, groups []string
+		for _, col := range c.Columns {
+			kernels = append(kernels, col.Kernel)
+		}
+		same(t, "columns", kernels, []string{"6.18.2-1", "6.18.1-1", "6.18.0-1"})
+		same(t, "packages", c.Packages, []string{"linux-asahi", "mesa"})
+		if len(c.Stacks) != 3 || len(c.OmarchyOnly) != 1 || len(c.OmarchyOnly[0].Cells) != 3 {
+			t.Fatalf("stacks %d, Omarchy only %+v", len(c.Stacks), c.OmarchyOnly)
+		}
+		boot := c.OmarchyOnly[0].Cells[0]
+		if c.OmarchyOnly[0].Name != "Boot time" || boot.Value != "9.50 s" || boot.Change != "−5.0% on the Release before" {
+			t.Errorf("boot time: %+v", boot)
+		}
+		same(t, "newest stack", c.Stacks[0].Versions, []string{"6.18.2", "differs between its Macs"})
+		found := false
+		for _, section := range c.Sections {
+			for _, line := range section.Lines {
+				if line.Group != "" {
+					groups = append(groups, line.Group)
+				}
+				if line.Key == "coremark-single" {
+					found = true
+					if len(line.Cells) != 3 || line.MacOS != "30,000" || line.Cells[0].Figure.Text != "85%" || line.Cells[1].Figure.Text != "80%" || (line.Volunteer != nil) != (query == "") || line.Volunteer != nil && (len(line.Volunteer.Cells) != 3 || line.Volunteer.Cells[1].Figure.Text != "72%") {
+						t.Errorf("CoreMark: %+v", line)
+					}
+				}
+			}
+		}
+		if !found {
+			t.Error("no CoreMark")
+		}
+		same(t, "storage", groups, []string{"SSD 512 GB", "SSD 1 TB"})
+	}
+	for _, target := range []string{"/api/performance/j313/8c-7g?volunteers=false", "/api/performance/j314s/8c-14g", "/api/performance/j314s/10-16", "/api/performance/nope/1c-1g", "/api/performance?set=99"} {
+		if got := l.status(target); got != 404 {
+			t.Errorf("%s: %d", target, got)
+		}
+	}
+}

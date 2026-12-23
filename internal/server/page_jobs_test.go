@@ -99,3 +99,40 @@ func TestAJobAPersonMayNotSeeIsNotFound(t *testing.T) {
 		}
 	}
 }
+
+func TestJobActionsFollowTheCallerAndJobState(t *testing.T) {
+	l := leaseLab(t)
+	l.lrMac("m1-pro", "j316s", nil)
+	grace, linus, ravi := l.lrMember(lrGrace), l.lrMember(lrLinus), l.lrMaintainer()
+	grace.mustLease("m1-pro", "grace", 0)
+	j, _, err := l.s.submit(actorFor(*l.personOf(lrGrace)), api.JobSpec{Device: "m1-pro", Holder: "grace"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/jobs/" + j.ID
+	actions := func(b *browser) jobActs {
+		t.Helper()
+		return decodeInto[jobShown](t, b.do("GET", path+"/view", "").Body.String()).Acts
+	}
+	for b, cancel := range map[*browser]bool{grace: true, linus: false, ravi: true} {
+		if a := actions(b); a.Cancel != cancel || a.Retry {
+			t.Errorf("queued job: %+v, want cancel %v", a, cancel)
+		}
+	}
+	if w := linus.do("POST", path+"/cancel", ""); w.Code != 403 {
+		t.Fatalf("another member canceling: %d", w.Code)
+	}
+	if w := ravi.do("POST", path+"/cancel", ""); w.Code != 200 {
+		t.Fatalf("Maintainer canceling: %d", w.Code)
+	}
+	if a := actions(grace); a.Cancel || !a.Retry {
+		t.Errorf("finished job: %+v", a)
+	}
+	if w := linus.do("POST", path+"/retry", ""); w.Code != 403 {
+		t.Errorf("retry without a Lease: %d", w.Code)
+	}
+	again := decodeInto[api.Job](t, grace.do("POST", path+"/retry", "").Body.String())
+	if again.RetryOf != j.ID || again.AccountID != lrGrace || again.State != api.JobQueued {
+		t.Errorf("retry of %s: %+v", j.ID, again)
+	}
+}

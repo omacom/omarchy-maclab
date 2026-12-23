@@ -1299,3 +1299,24 @@ func TestACompareLetInBeforeEndAllAccessTakesNoLease(t *testing.T) {
 		})
 	}
 }
+
+// The M team's mark gives nobody a Compare's Done: only its Mac being theirs
+// does, or being a Maintainer.
+func TestAnMTeamMemberPressesDoneOnlyForTheirOwnMac(t *testing.T) {
+	l, _ := compareLab(t, nil)
+	v := l.s.dev(l.name)
+	job := &api.Job{DeviceID: v.snapshot().ID, Spec: api.JobSpec{Device: l.name}}
+	member := Person{Handle: "vera", AccountID: 77, MTeam: true}
+	if l.s.mayHands(member, job) {
+		t.Error("an M team member may press Done for a Mac that is not theirs")
+	}
+	v.mu.Lock()
+	v.d.VolunteerID = member.AccountID
+	v.mu.Unlock()
+	if !l.s.mayHands(member, job) {
+		t.Error("an M team member may not press Done for their own Mac")
+	}
+	if !l.s.mayHands(Person{Handle: "ada", AccountID: 78, Maintainer: true}, job) {
+		t.Error("a Maintainer may not press Done")
+	}
+}

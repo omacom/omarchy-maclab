@@ -218,3 +218,39 @@ func TestTheVolunteerDeletesALabPublishedReportFromMyMacs(t *testing.T) {
 		t.Errorf("reports with publishing off: %+v", r)
 	}
 }
+
+func TestACardOfAMacLentAlwaysSaysAlways(t *testing.T) {
+	l := myMacsLab(t)
+	v := l.lentMac("vol-air", linusID, api.AccessQualification, time.Time{})
+	always, err := window.ParseRule("always")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.mu.Lock()
+	v.d.Window.Rules = []window.Rule{always}
+	v.mu.Unlock()
+	linus := l.signedIn(linusID)
+
+	l.lentMac("other", edithID, api.AccessFull, time.Time{})
+	get := func() macCard {
+		t.Helper()
+		cards := decodeInto[myMacs](t, linus.do("GET", "/api/my-macs", "").Body.String()).Cards
+		if len(cards) != 1 || cards[0].Name != "vol-air" {
+			t.Fatalf("unexpected Volunteer cards: %d", len(cards))
+		}
+		return cards[0]
+	}
+	c := get()
+	if !c.HasAlways || c.Zone != "Australia/Brisbane" || c.Schedule != "always" || c.Window != "open always" || c.Hands != nil {
+		t.Errorf("always: %q %q %q", c.Schedule, c.Zone, c.Window)
+	}
+	action := api.HumanAction{Title: "vol-air needs a power cycle", Why: "Test kernel did not return", Steps: []string{"Find vol-air", "Open the lid"}, LastLog: "I/O timeout", Since: l.s.now()}
+	v.mu.Lock()
+	v.d.State, v.d.StateReason, v.d.Action = api.StateNeedsHands, action.Why, &action
+	v.mu.Unlock()
+	h := get().Hands
+	if h == nil || h.Title != action.Title || h.Why != action.Why || h.LastLog != action.LastLog {
+		t.Fatalf("Needs hands: %+v", h)
+	}
+	same(t, "steps", h.Steps, action.Steps)
+}

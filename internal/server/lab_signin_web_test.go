@@ -248,3 +248,22 @@ func TestAFailedApprovalAnswersAsTheWebCanActOnIt(t *testing.T) {
 		t.Error("a person Blocked meanwhile signed the Mac in")
 	}
 }
+
+func TestOnlyThePersonWhoStartedALabSignInCanReadItsResult(t *testing.T) {
+	l, key := webSignInLab(t)
+	ravi := l.lrMaintainer()
+	owner := l.signedIn(ownerID)
+	v := l.lrMac("m2-max", "j416c", nil)
+	ravi.mustLease("m2-max", "ravi", 0)
+	l.answersSignIn(v, "m2-max")
+	ticket := ravi.mustStartSignIn("m2-max", true)
+	if code, result, _ := approveSignIn(l, key, maintainerID, ticket.ID); code != http.StatusOK || result.State != api.MacSignInDone {
+		t.Fatalf("approval status %d", code)
+	}
+	if got := ravi.waitSignIn("m2-max", ticket); got.State != api.MacSignInDone {
+		t.Fatal("caller did not receive the result")
+	}
+	if w := owner.asLab("GET", "/api/devices/m2-max/sign-in/"+ticket.ID+"?wait=1", ""); w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "ravi") {
+		t.Errorf("another account reading the result: %d", w.Code)
+	}
+}

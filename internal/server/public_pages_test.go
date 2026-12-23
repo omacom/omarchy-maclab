@@ -202,3 +202,82 @@ func (l *publicLab) upload(outcome, kernel, release, machine, stack string) stri
 	setPackage(l.t, body, "linux-aurora", kernel)
 	return l.add(body, machine)
 }
+
+func TestConfirmedMatrixHidesUnconfirmedRowsUntilVerified(t *testing.T) {
+	l := newPublicLab(t, nil)
+	all := l.production()
+	matrix := func(query string) matrixPage {
+		return decodeInto[matrixPage](t, l.export("/api/matrix?group=build"+query))
+	}
+	before := matrix("")
+	after := matrix("&confirmed=1")
+	if before.Bar.Count != len(all) || after.Bar.Count == 0 || after.Bar.Count >= len(all) || len(after.Matrix.Groups) >= len(before.Matrix.Groups) {
+		t.Error("confirmed runs and rows did not narrow")
+	}
+	states := map[string]int{}
+	for _, g := range after.Matrix.Groups {
+		if g.Row.Board == "j613" {
+			t.Error("unconfirmed M3 visible")
+		}
+		for _, cell := range g.Row.Cells {
+			states[cell.State]++
+		}
+	}
+	if states["hidden"] == 0 || states["unconfirmed"] != 0 {
+		t.Errorf("confirmed cells: %v", states)
+	}
+	l.exec("UPDATE reports SET verified=1, handle='tester', account_id=5 WHERE public_id=?", m3ID)
+	verified := matrix("&confirmed=1&runs=tester")
+	if verified.Bar.Count != 1 || len(verified.Matrix.Groups) != 1 || verified.Matrix.Groups[0].Row.Board != "j613" {
+		t.Fatal("Verified M3 missing")
+	}
+	for _, cell := range verified.Matrix.Groups[0].Row.Cells {
+		if cell.Verified == "tester" {
+			return
+		}
+	}
+	t.Error("M3 cells have no Verified result")
+}
+
+func TestCarriedResultKeepsItsSourceKernelDateAndLink(t *testing.T) {
+	l := newPublicLab(t, nil)
+	earlier := l.upload("works", oldKernel, "4.0.0-1", "verified:a", "converged")
+	l.at = l.at.Add(59 * time.Minute)
+	l.upload("not-tested", newKernel, "4.0.0-1", "verified:a", "converged")
+	page := decodeInto[matrixPage](t, l.export("/api/matrix?group=model"))
+	for _, g := range page.Matrix.Groups {
+		for _, c := range g.Row.Cells {
+			if c.Feature != "brightness" {
+				continue
+			}
+			same(t, "source kernels", decodeInto[[]string](t, c.Kernels), []string{oldKernel})
+			if c.State != "works" || c.TestedAt != "2026-10-04T12:00:00Z" || !strings.Contains(c.Title, oldKernel) || !strings.Contains(c.Title, "2026-10-04 12:00 UTC") || c.Link != "/reports/"+earlier {
+				t.Errorf("carried result: %+v", c)
+			}
+			return
+		}
+	}
+	t.Fatal("no brightness result")
+}
+
+func TestPublicResultsWithLabDatabaseAbsent(t *testing.T) {
+	l := newPublicLab(t, nil)
+	l.production()
+	if err := l.s.store.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(l.s.cfg.DataDir, "labd.db*"))
+	if err != nil || len(files) == 0 {
+		t.Fatal("missing test database")
+	}
+	for _, file := range files {
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{"home", "matrix", "matrix?group=build", "matrix?group=release&gen=m1", "models", "models/j613", "features", "features/gpu", "results/reports", "results/reports/" + m3ID, "gaps", "aurora", "candidates", "performance", "data"} {
+		if page := l.exported("/api/" + path); len(page) == 0 {
+			t.Errorf("%s returned no data", path)
+		}
+	}
+}

@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { whenDay, took } from "@/components/builds/words";
 import Boot from "@/app/(lab)/boot/page";
 import Builds from "@/app/(lab)/builds/page";
 import Build from "@/app/(lab)/builds/[id]/page";
@@ -104,18 +105,42 @@ async function compare(path: string, page: (props: never) => Promise<React.React
   return root;
 }
 
+function cells(row: Element) {
+  return [...row.querySelectorAll("td")].map(cell => cell.textContent);
+}
+
 test.each([1, 2])("Builds show labd's source, attribution, times, files and log for viewer %i", async account => {
   await as(account);
   const root = await compare("/builds", Builds);
   const builds: Schemas["Build"][] = JSON.parse(await read("/api/builds"));
   expect(builds).toHaveLength(6);
-  for (const { id, state, error } of builds) {
+  for (const b of builds) {
+    const { id, state, error, source } = b;
+    const from = source.repo ? source.repo.replace("https://github.com/", "") +
+      (source.ref ? "@" + source.ref : "") + (source.sha ? " " + source.sha.slice(0, 12) : "") : "";
+    const asked = b.asked_by === "labd" ? "the lab" : b.asked_by ? "@" + b.asked_by + (b.by_team ? "M team" : "") : "not recorded";
+    const what = b.kind === "package" ? "packages from " + b.recipe_dir + ", pkgrel " + b.pkgrel : b.release || "a kernel";
+    const doing = state === "running" ? b.stage + " " + Math.round(b.progress! * 100) + "%" : "";
+    expect(cells(root.querySelector("#build-" + id)!)).toEqual([
+      id, what + from, b.device || b.config_name || "–", asked, state + doing, whenDay(b.created), b.seconds ? took(b.seconds) : "–",
+    ]);
     expect(root.querySelector(`a[href="/builds/${id}"]`)).toBeTruthy();
     const detail = await compare("/builds/" + id, Build, { id });
     expect(detail.querySelector("h1")?.textContent).toContain(id);
     expect(detail.textContent).toContain(state);
     if (error) expect(detail.textContent).toContain(error);
-    expect(detail.querySelector("pre")?.textContent).toContain(id);
+    expect(detail.querySelector("pre")?.textContent.trim()).toBe(id + " started\n" + state);
+    const facts = Object.fromEntries([...detail.querySelectorAll("dt")].map(dt => [dt.textContent, dt.nextElementSibling!.textContent]));
+    expect(facts).toMatchObject({ Build: id, "Asked by": asked, Asked: whenDay(b.created) });
+    if (from) expect(facts.Source).toBe(from);
+    if (b.started && !b.started.startsWith("0001-"))
+      expect(facts.Started).toBe(whenDay(b.started) + (b.builder ? ", on " + b.builder : ""));
+    if (b.seconds) expect(facts.Took).toBe(took(b.seconds));
+    if (b.config_sha) expect(facts.Config).toContain(b.config_sha.slice(0, 8));
+    if (b.artifact) expect(facts.Artifact).toContain(b.artifact);
+    expect([...detail.querySelectorAll("tbody tr")].map(row => [...cells(row), row.querySelector("a")?.getAttribute("href")]))
+      .toEqual((b.files ?? []).map(f => [f.name, Math.floor(f.size / 2 ** 20) + " MB", f.sha256,
+        "/relay/api/builds/" + id + "/files/" + encodeURIComponent(f.name)]));
   }
 });
 
@@ -125,13 +150,20 @@ test.each([1, 2])("Package sets retain sources and checksums for viewer %i", asy
 
   const sets: Schemas["PackageSet"][] = JSON.parse(await read("/api/sets"));
   expect(sets.length).toBeGreaterThan(1);
+  expect([...root.querySelectorAll("tbody tr")].map(cells)).toEqual(sets.map(s =>
+    [s.name, String(s.items!.length), s.captured_from || "–", s.created_by ? "@" + s.created_by : "–", whenDay(s.created)]));
   for (const { name, items } of sets) {
     expect(root.querySelector(`a[href="/builds/sets/${name}"]`)).toBeTruthy();
     const rootSet = await compare("/builds/sets/" + name, SetPage, { name });
     expect(rootSet.querySelector("h1")?.textContent).toBe(name);
 
     expect(rootSet.textContent).toContain("Packages (" + items!.length + ")");
-
+    expect([...rootSet.querySelectorAll("tbody tr")].map(row => [...cells(row), row.querySelector("a")?.getAttribute("href")]))
+      .toEqual(items!.map(i => [
+        i.package, i.source + (i.source === "build" ? " " + i.ref : "") + (i.file ?? ""),
+        i.version || "–", i.sha256 || "from the repositories",
+        i.source === "build" ? "/builds/" + encodeURIComponent(i.ref) : undefined,
+      ]));
   }
 });
 
@@ -152,7 +184,31 @@ test("Releases keep the manifest, Installed runs, Promotion, warnings and verdic
       }
 
       const shown = root.querySelector(`[id="release-${open}"] + tr`)!;
-      for (const entry of detail.Open!.History ?? []) expect(shown.textContent).toContain(entry.Note);
+      const o = detail.Open!;
+      expect([...root.querySelectorAll("tr[id^=release-]:has(a[aria-expanded])")].map(row => row.id)).toEqual(data.Rows!.map(r => "release-" + r.Name));
+      for (const r of data.Rows!) {
+        const row = root.querySelector(`[id="release-${r.Name}"]`)!;
+        expect(cells(row)).toEqual([
+          (r.Open ? "▾ " : "▸ ") + r.Name, (r.FrozenBy ? "@" + r.FrozenBy : "not known") + r.FrozenAt,
+          r.State.Words + r.StateDay, r.Coverage, r.Promoted, r.Sets?.map(s => s.Name).join(", ") || "–",
+        ]);
+        expect(row.querySelector("a")?.getAttribute("href")).toBe(r.Path);
+        for (const s of r.Sets ?? []) expect(row.querySelector(`a[href="${s.Path}"]`)?.textContent).toBe(s.Name);
+      }
+      if (o.Kernel) expect(shown.textContent).toContain("Kernel " + o.Kernel);
+      for (const p of o.Packages ?? []) expect(shown.textContent).toContain(p.name + " " + p.version);
+      for (const h of o.ApprovedBy ?? []) expect(shown.textContent).toContain("@" + h);
+      for (const w of o.Warnings ?? []) expect(shown.textContent).toContain("Warning: " + w);
+      for (const v of o.History ?? []) expect(shown.textContent).toContain(`${v.State.Words} @${v.By} ${v.When} ${v.Note}`);
+      expect([...shown.querySelectorAll<HTMLButtonElement>("form button[type=submit]")].map(b => b.value))
+        .toEqual(o.Record || o.Change ? ["qualified", "not_qualified", ...(o.Revoke ? ["revoked"] : [])] : []);
+      for (const m of o.Macs ?? []) {
+        const row = shown.querySelector(`[id="${m.ID}"]`)!;
+        expect(cells(row).slice(0, 4)).toEqual([m.Mac, m.Configuration, m.Run ? m.Run + " " + m.RunWords : "none", String(m.Runs)]);
+        if (m.Run) expect(row.querySelector("a")?.getAttribute("href")).toBe(m.RunPath);
+        expect(cells(row)[4]).toContain(m.Promoted || "not promoted");
+        expect(!!row.querySelector("button")).toBe(m.MayPromote);
+      }
     }
   }
 });
@@ -170,7 +226,23 @@ test("Boot retains each viewer's choices, defaults, descriptions and commands", 
     const root = await compare("/boot?mac=m1-pro", Boot);
     const data: Schemas["BootData"] = JSON.parse(await read("/api/boot?mac=m1-pro"));
     expect(data.Macs?.some(m => m.Chosen)).toBe(true);
-    for (const mac of data.Macs ?? []) expect(root.textContent).toContain(mac.Name);
+    const select = root.querySelector("select")!;
+    expect(select.value).toBe("m1-pro");
+    expect([...select.options].filter(o => o.value).map(o => [o.value, o.textContent]))
+      .toEqual(data.Macs!.map(m => [m.Name, m.Name + " · " + m.About]));
+    const inputs = [...root.querySelectorAll<HTMLInputElement>("form input")];
+    expect(inputs.filter(i => i.type === "radio").map(i => [i.value, i.checked]))
+      .toEqual(["artifact", "current", ...(data.MaySource ? ["source"] : [])].map(k => [k, k === (data.Kernel || "artifact")]));
+    expect(inputs.filter(i => i.type === "text").map(i => i.value))
+      .toEqual([data.SHA, ...(data.MaySource ? [data.Source] : []), data.Cmdline, data.Timeout]);
+    expect(root.querySelector("textarea")?.value).toBe(data.Scripts);
+    const boxes = inputs.filter(i => i.type === "checkbox");
+    expect(boxes.map(i => [i.checked, i.disabled])).toEqual([
+      [true, true], ...(data.Offered ?? []).map(t => [t.Checked, false]), [data.ScriptsGUI, false],
+    ]);
+    data.Offered?.forEach((t, i) => expect(boxes[i + 1].closest("label")?.textContent).toContain(t.Name + " " + t.About));
+    expect(root.textContent).toContain("lab upload FILE" + (data.Maintainer ? "" : " --for MAC"));
+    expect(root.textContent).toContain("lab run " + data.GuideMac + " --kernel kernel-7.2.0-lab1.tar.zst --gui-test gui-smoke");
     expect(root.querySelector("form button")).toBeTruthy();
     if (account !== 1) expect((await callLabd(viewer, "DELETE /api/devices/{name}/lease", { params })).ok).toBe(true);
   }

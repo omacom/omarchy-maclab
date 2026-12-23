@@ -1,6 +1,7 @@
 package server
 
 import (
+	"testing"
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
@@ -44,4 +45,77 @@ func (l *signInLab) pcCompare(id string, at time.Time, cs api.CompareSpec, chang
 			change(j)
 		}
 	})
+}
+
+// Retry of a Compare queues the same Compare: the same Mac, Package sets,
+// Benchmark set (not the one current now), tier and flags, as whoever asks,
+// under a Lease labd takes for them. Only a Maintainer is offered it.
+func TestRetryOfACompareQueuesTheSameCompare(t *testing.T) {
+	l := leaseLab(t)
+	l.lrMac("m1-pro", "j316s", nil)
+	ravi, grace := l.lrMaintainer(), l.lrMember(lrGrace)
+	before, after := l.pcSets()
+	at := l.s.now().Add(-time.Hour)
+	old := l.pcCompare("j-cmp", at, api.CompareSpec{Before: "7.2", After: "kernel-aurora16", BeforeSet: before, AfterSet: after,
+		Tier: api.TierExtended, Hands: true, Bench: "bench-0", LeaseTaken: true}, func(j *api.Job) {
+		published := at.Add(30 * time.Minute)
+		j.Result.Compare.Published, j.Result.Compare.PublishedBy = &published, "ravi"
+	})
+
+	path := "/api/jobs/" + old.ID + "/retry"
+	if w := grace.do("POST", path, ""); w.Code != 403 {
+		t.Errorf("member retry: %d", w.Code)
+	}
+	w := ravi.do("POST", path, "")
+	if w.Code != 200 {
+		t.Fatalf("retry: %d %s", w.Code, w.Body)
+	}
+	j := decodeInto[api.Job](t, w.Body.String())
+	cs := j.Spec.Compare
+	if cs == nil || j.RetryOf != old.ID || j.AccountID != maintainerID || j.Spec.Device != "m1-pro" || j.Spec.Holder != compareHolder {
+		t.Fatalf("the retry: %+v", j)
+	}
+	if cs.Before != "7.2" || cs.After != "kernel-aurora16" || cs.Tier != api.TierExtended || !cs.Hands || cs.MacOS || cs.Bench != "bench-0" ||
+		cs.BeforeSet == nil || cs.BeforeSet.Name != "7.2" || cs.AfterSet == nil || cs.AfterSet.Name != "kernel-aurora16" {
+		t.Errorf("the retry's Compare: %+v", cs)
+	}
+	if !cs.LeaseTaken || !l.s.holdsLease(l.s.dev("m1-pro"), *l.personOf(maintainerID)) {
+		t.Errorf("the retry runs without a Lease of ravi's: taken %v", cs.LeaseTaken)
+	}
+}
+
+func TestCompares(t *testing.T) {
+	l := leaseLab(t)
+	l.lrMac("m1-pro", "j316s", nil)
+	ravi, grace := l.lrMaintainer(), l.lrMember(lrGrace)
+	_, after := l.pcSets()
+	now := l.s.now()
+	l.pcCompare("j-private", now.Add(-time.Hour), api.CompareSpec{Before: api.CompareCurrent, After: "kernel-aurora16", AfterSet: after, Tier: api.TierDefault}, nil)
+	l.pcCompare("j-published", now.Add(-2*time.Hour), api.CompareSpec{Before: api.CompareCurrent, After: "kernel-aurora16", AfterSet: after, Tier: api.TierExtended, MacOS: true}, func(j *api.Job) {
+		published := now.Add(-30 * time.Minute)
+		j.Result.Compare.Published, j.Result.Compare.PublishedBy = &published, "ravi"
+	})
+	l.pcCompare("j-running", now.Add(-10*time.Minute), api.CompareSpec{Before: api.CompareCurrent, After: "kernel-aurora16", AfterSet: after, Tier: api.TierDefault, Hands: true}, func(j *api.Job) {
+		j.State, j.Outcome, j.Summary, j.Result.Compare = api.JobTesting, "", "", nil
+		j.Events = j.Events[:1]
+	})
+	l.pjJob("j-boot", "m1-pro", maintainerID, "ravi", now.Add(-5*time.Minute), nil)
+
+	rows := decodeInto[comparesPage](t, ravi.do("GET", "/api/compares", "").Body.String()).Compares
+	if len(rows) != 3 {
+		t.Fatalf("got %d Compares", len(rows))
+	}
+	if rows[0].ID != "j-running" || !rows[0].Hands || rows[0].State != "testing" ||
+		rows[1].ID != "j-private" || rows[1].Href != "" || rows[1].Published != "" || rows[1].Verdicts != "1 better, 1 worse, 1 not compared; omarchy-m-test 1 regressed, 0 fixed" ||
+		rows[2].ID != "j-published" || rows[2].Href != "/compares/j-published" || !rows[2].MacOS || rows[2].Tier != "extended" {
+		t.Fatalf("Compare rows: %+v", rows)
+	}
+	for _, r := range rows {
+		if r.Mac != "m1-pro" || r.Before != "current" || r.After != "kernel-aurora16" {
+			t.Errorf("wrong sets: %+v", r)
+		}
+	}
+	if w := grace.do("GET", "/api/compares", ""); w.Code != 403 {
+		t.Errorf("member listing Compares: %d", w.Code)
+	}
 }

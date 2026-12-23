@@ -561,3 +561,48 @@ func TestThereIsNoBrowserUploadForm(t *testing.T) {
 		t.Errorf("%d reports stored", l.stored())
 	}
 }
+
+func TestPublicReportShowsChecksWithoutUploadCredentials(t *testing.T) {
+	l := newReportsLab(t, nil)
+	got := l.upload("m2-max-image2")
+	const prefix = "/api/results/reports/"
+	w := l.do("GET", prefix+got.ID, "")
+	if w.Code != 200 || w.Header().Get("Set-Cookie") != "" {
+		t.Fatalf("public report status %d or unexpected cookie", w.Code)
+	}
+	body := w.Body.String()
+	for _, private := range []string{got.token(t), "deletion", signedKey(t, "m2-max-image2"), "SSH SIGNATURE"} {
+		if strings.Contains(body, private) {
+			t.Fatal("public report exposes private upload data")
+		}
+	}
+	p := decodeInto[reportPage](t, body)
+	if p.PublicID != got.ID || p.Board != "j416c" || p.Chip != "M2 Max" || p.SoC != "t6021" || p.Kernel != "7.1.12-2-2-ARCH" || p.Unattended {
+		t.Error("wrong report identity or attendance")
+	}
+	c := reportCheckByID(t, p, "system.identity")
+	if c.StatusLabel != "PASS" || c.OutcomeWords != "works" || c.Feature != "Device tree" || c.Layer != "asahi" || !strings.Contains(c.Evidence, "kernel: "+p.Kernel) {
+		t.Errorf("identity: %+v", c)
+	}
+	l.hide(got.ID)
+	for _, id := range []string{got.ID, "1111111111111111aaaaaaaa", got.ID + "x", got.ID + "/nothing"} {
+		if w := l.do("GET", prefix+id, ""); w.Code != 404 || strings.Contains(w.Body.String(), "MacBook") {
+			t.Errorf("hidden or missing report: %d", w.Code)
+		}
+	}
+}
+
+func TestUnattendedReportsExplainGapsAndDefaultAnswers(t *testing.T) {
+	l := newPublicLab(t, nil)
+	body := goldenWith(t, "m2-max-image2", "gpu.driver", "not-in-aurora", "gpu.vulkan", "not-applicable")
+	body["unattended"] = true
+	checkOf(t, body, "system.identity")["answered_by_default"] = true
+	page := decodeInto[reportPage](t, l.export("/api/results/reports/"+l.add(body, "a")))
+	if !page.Unattended || page.Uploaded != "2026-10-04 12:00 UTC" || !reportCheckByID(t, page, "system.identity").Unconfirmed {
+		t.Error("wrong attendance, upload time or default answer")
+	}
+	gap := reportCheckByID(t, page, "gpu.driver")
+	if gap.StatusLabel != "GAP" || gap.OutcomeWords != "not yet supported by Aurora" || reportCheckByID(t, page, "gpu.vulkan").StatusLabel != "N/A" {
+		t.Errorf("wrong gap classification: %+v", gap)
+	}
+}

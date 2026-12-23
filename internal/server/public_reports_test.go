@@ -618,3 +618,178 @@ func TestTheDataPageLinksEveryExport(t *testing.T) {
 	}
 
 }
+
+func TestEveryRunFilterNarrowsTheReportsListAndTheCountSaysHowManyMatch(t *testing.T) {
+	l := newPublicLab(t, nil)
+	l.production()
+	all := productionReports(t)
+	listed := func(query string) ([]string, filterBarView) {
+		ids, page := l.listed(query)
+		return sorted(ids), page
+	}
+	ids, page := listed("")
+	if len(ids) != len(all) || page.Count != len(all) || len(page.Chips) != 0 {
+		t.Errorf("unfiltered: %d rows, count %d", len(ids), page.Count)
+	}
+	chip := func(r doc) string { return at(r, "machine", "chip").(string) }
+	ids, page = listed("?chip=M1+Pro")
+	same(t, "chip", ids, idsWhere(all, func(r doc, _ produced) bool { return chip(r) == "M1 Pro" }))
+	same(t, "chip count", page.Count, 4)
+	ids, page = listed("?gen=m1")
+	same(t, "gen", ids, idsWhere(all, func(r doc, _ produced) bool { return strings.HasPrefix(chip(r), "M1") }))
+	same(t, "gen count", page.Count, 6)
+	ids, _ = listed("?soc=t6021")
+	same(t, "soc", ids, idsWhere(all, func(r doc, _ produced) bool { return at(r, "machine", "soc") == "t6021" }))
+	ids, _ = listed("?model=j613")
+	same(t, "model", ids, idsWhere(all, func(r doc, _ produced) bool { return at(r, "machine", "board") == "j613" }))
+	ids, _ = listed("?gen=M3")
+	same(t, "gen=M3", ids, []string{m3ID})
+	ids, page = listed("?tool=0.1.8")
+	same(t, "tool", ids, idsWhere(all, func(r doc, _ produced) bool { return at(r, "tool", "version") == "0.1.8" }))
+	same(t, "tool count", page.Count, 4)
+	ids, _ = listed("?stack=converged")
+	same(t, "stack", ids, idsWhere(all, func(r doc, _ produced) bool { return at(r, "system", "stack") == "converged" }))
+	ids, _ = listed("?stack=mx-mac")
+	same(t, "stack=mx-mac", ids, []string{})
+	if ids, _ = listed("?release=4.0.0-alpha"); len(ids) != len(all) {
+		t.Errorf("release: %d", len(ids))
+	}
+	ids, page = listed("?release=4.0.0")
+	same(t, "release=4.0.0", ids, []string{})
+	if page.Count != 0 || len(page.Chips) != 1 {
+		t.Error("an empty list must keep its release filter and zero count")
+	}
+	byBuild, _ := listed("?build=" + m1AirBuild)
+	bySet, page := listed("?set=apple-test-0052582276d9-20260927")
+	same(t, "set", bySet, byBuild)
+	same(t, "set count", page.Count, 4)
+
+	// The upload date range takes whole UTC days, each end included.
+	ids, page = listed("?from=2026-09-27&to=2026-09-27")
+	same(t, "one day", ids, idsWhere(all, func(_ doc, e produced) bool { return strings.HasPrefix(e.UploadedAt, "2026-09-27") }))
+	same(t, "one day's count", page.Count, 7)
+	ids, _ = listed("?from=2026-09-28")
+	same(t, "from", ids, []string{m3ID})
+	ids, _ = listed("?to=2026-09-26")
+	same(t, "to", ids, idsWhere(all, func(_ doc, e produced) bool { return e.UploadedAt < "2026-09-27" }))
+	ids, page = listed("?from=yesterday&to=2026-02-31")
+	if len(ids) != len(all) || len(page.Chips) != 0 {
+		t.Errorf("malformed days: %d rows, %d chips", len(ids), len(page.Chips))
+	}
+}
+
+const imageSet = "apple-test-1937418f520b-20260926"
+
+func imageRecord() doc {
+	return doc{"format": "1", "platform": "apple-silicon", "candidate_set": imageSet,
+		"candidate_source_commit": "1937418f520b" + strings.Repeat("0", 28), "builder_commit": "c6fedc32c" + strings.Repeat("1", 31),
+		"builder_tree_clean": "true", "image_profile": "test", "package_set_sha256": strings.Repeat("ab", 32), "built": "2026-09-28T03:04:05Z"}
+}
+
+func onNewImage(t *testing.T, image doc) doc {
+	body := goldenDoc(t, "m2-max-converged")
+	body["system"].(doc)["candidate_set"] = imageSet
+	body["system"].(doc)["image"] = image
+	return body
+}
+
+func TestARunOnAnImageNamingItsSetShowsTheImageRecordAndCountsForTheSet(t *testing.T) {
+	l := newPublicLab(t, nil)
+	id := l.add(onNewImage(t, imageRecord()), "a")
+	words := imageSet + " (runtime 1937418.362376005140001, linux-aurora 7.1.12.aurora2-10, omarchy-mac-boot 20260926-1, built 2026-09-28T03:04:05Z, package set abababababab)"
+
+	page := decodeInto[reportPage](t, l.export("/api/results/reports/"+id))
+	if page.Build == nil || page.Build.Label != imageSet || page.Build.SetPage != "/candidates/"+imageSet || page.Build.Words != words || page.CandidateSet != imageSet {
+		t.Errorf("image build: %+v", page.Build)
+	}
+	if want := "format 1, platform apple-silicon, candidate_set " + imageSet + ", candidate_source_commit 1937418f520b, builder_commit c6fedc32c111, " +
+		"builder_tree_clean true, image_profile test, package_set_sha256 abababababab, built 2026-09-28T03:04:05Z"; page.Image != want {
+		t.Errorf("the image: %q", page.Image)
+	}
+}
+
+func TestReportFiltersCountsAndBuild(t *testing.T) {
+	l := newPublicLab(t, nil)
+	ids := l.production()
+	list := func(query string) reportsPage {
+		return decodeInto[reportsPage](t, l.export("/api/results/reports"+query))
+	}
+	all := list("")
+	confirmed := list("?confirmed=1")
+	if len(all.Reports) != len(ids) || all.Reports[0].PublicID != m3ID || len(confirmed.Reports) != len(ids) || !confirmed.Bar.Confirmed {
+		t.Fatal("wrong report order or counts")
+	}
+	defaults := 0
+	for _, r := range productionReports(t) {
+		if r.ID == m3ID {
+			for _, c := range r.Report["checks"].([]any) {
+				if c.(doc)["answered_by_default"] == true {
+					defaults++
+				}
+			}
+		}
+	}
+	if defaults == 0 || all.Reports[0].Counts.Pass-confirmed.Reports[0].Counts.Pass != defaults {
+		t.Error("confirmed passes include default answers")
+	}
+	bar := list("?gen=m1&tool=0.1.8&from=2026-09-27").Bar
+	if bar.Count != 2 || len(bar.Chips) != 3 || bar.Chips[0].Href != "/reports?from=2026-09-27&tool=0.1.8" || bar.Clear != "/reports" {
+		t.Errorf("combined filters: %+v clear %q", bar.Chips, bar.Clear)
+	}
+	l.exec("UPDATE reports SET verified=1,handle='example-tester',account_id=7001 WHERE public_id=?", m3ID)
+	verified := list("?runs=tester")
+	if len(verified.Reports) != 1 || !verified.Reports[0].Verified || verified.Reports[0].PublicID != m3ID || len(list("?runs=community").Reports) != len(ids)-1 {
+		t.Error("wrong Verified or Community rows")
+	}
+	for _, path := range []string{"/api/results/reports", "/api/results/reports/" + m3ID, "/api/v1/reports.json", "/api/v1/reports.csv", "/api/v1/checks.csv", "/api/v1/matrix.json", "/api/v1/benchmarks.json", "/api/v1/aurora.json", "/api/gaps", "/api/aurora", "/api/performance", "/api/candidates", "/api/data"} {
+		if body := l.export(path); strings.Contains(body, "example-tester") || strings.Contains(body, "key:machine-") {
+			t.Errorf("%s exposes the uploader", path)
+		}
+	}
+	p := decodeInto[reportPage](t, l.export("/api/results/reports/"+m3ID))
+	if p.Build == nil || p.Build.Label != m3Build || p.Image != "" || p.Counts.Gap == 0 {
+		t.Errorf("M3 build: %+v", p.Build)
+	}
+	same(t, "build details", p.Build.Extras, []string{"linux-aurora 7.1.12.aurora2-11", "omarchy-mac-boot 20260926-1", "tool 0.1.8"})
+	for _, id := range []string{"gpu.driver", "gpu.opengl", "benchmark.opengl", "benchmark.vulkan"} {
+		c := reportCheckByID(t, p, id)
+		if c.StatusLabel != "GAP" || c.OutcomeWords != "not yet supported by Asahi" {
+			t.Errorf("%s: %s %s", id, c.StatusLabel, c.OutcomeWords)
+		}
+	}
+}
+
+func TestReportInventoryCountsAndKernelOptions(t *testing.T) {
+	l := newPublicLab(t, nil)
+	inventory := func(body doc) *inventoryView {
+		t.Helper()
+		return decodeInto[reportPage](t, l.export("/api/results/reports/"+l.add(body, "a"))).Inventory
+	}
+	body := goldenDoc(t, "m2-max-image2")
+	raw := body["inventory"].(doc)
+	const mystery = "apple,t6020-mystery"
+	raw["nodes"] = append(raw["nodes"].([]any), doc{"compatible": mystery, "status": "okay", "driver": "unbound", "count": 1})
+	raw["unclaimed"] = append(raw["unclaimed"].([]any), doc{"compatible": mystery, "count": 1, "outcome": "unknown-hardware"})
+	v := inventory(body)
+	if v == nil || !v.HasNodes || len(v.Unknown) != 1 || v.Unknown[0].Compatible != mystery || len(v.Known) != 2 {
+		t.Fatalf("inventory: %+v", v)
+	}
+	same(t, "node counts", []int{v.Nodes, v.Bound, v.None, v.Containers, v.Disabled, v.Unclaimed}, []int{425, 366, 27, 5, 23, 4})
+	if v.Known[0].Feature != "Video decoder" || v.Known[1].Feature != "DisplayPort audio" || v.Known[1].Nodes != "2 nodes" {
+		t.Errorf("unclaimed: %+v", v.Known)
+	}
+	if v.Config == nil || len(v.Config.Differences) != 22 || !strings.Contains(v.Config.Reference, "7.1.13.asahi3-2") {
+		t.Fatalf("kernel options: %+v", v.Config)
+	}
+	for i, d := range raw["kernel_config"].(doc)["differences"].([]any) {
+		option := d.(doc)
+		got := v.Config.Differences[i]
+		if got.Option != option["option"] || got.Asahi != option["asahi"] || got.Kernel != option["kernel"] {
+			t.Errorf("difference %d: %+v, want %v", i, got, option)
+		}
+	}
+	delete(body, "inventory")
+	if inventory(body) != nil {
+		t.Error("invented an inventory")
+	}
+}
