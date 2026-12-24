@@ -257,16 +257,19 @@ func TestNothingElseOpensUpOnAnUnbaselinedLabOwnedMac(t *testing.T) {
 		{Name: "mesa-aurora", SHA256: mesaSHA}, {Name: "vulkan-aurora", SHA256: vkSHA},
 	}}
 	for name, spec := range map[string]api.JobSpec{
-		"normal kernel job":         {Kernel: kernelSHA},
-		"crash test":                {Crash: "panic"},
-		"recovery policy job":       {RecoveryMode: api.RecoveryNetworkOnly},
-		"baseline + script":         {Baseline: true, Tests: []api.TestSpec{{Name: "t", Script: scriptSHA}}},
-		"baseline + kernel":         {Baseline: true, Kernel: kernelSHA},
-		"baseline + crash":          {Baseline: true, Crash: "panic"},
-		"baseline + mesa":           {Baseline: true, Mesa: mesaSpec},
-		"baseline + source":         {Baseline: true, Source: "https://github.com/omacom/linux-aurora"},
-		"baseline + recovery_mode":  {Baseline: true, RecoveryMode: api.RecoveryNetworkOnly},
-		"baseline + cmdline":        {Baseline: true, Cmdline: "debug"},
+		"normal kernel job":        {Kernel: kernelSHA},
+		"crash test":               {Crash: "panic"},
+		"recovery policy job":      {RecoveryMode: api.RecoveryNetworkOnly},
+		"baseline + script":        {Baseline: true, Tests: []api.TestSpec{{Name: "t", Script: scriptSHA}}},
+		"baseline + kernel":        {Baseline: true, Kernel: kernelSHA},
+		"baseline + crash":         {Baseline: true, Crash: "panic"},
+		"baseline + mesa":          {Baseline: true, Mesa: mesaSpec},
+		"baseline + source":        {Baseline: true, Source: "https://github.com/omacom/linux-aurora"},
+		"baseline + recovery_mode": {Baseline: true, RecoveryMode: api.RecoveryNetworkOnly},
+		"baseline + cmdline":       {Baseline: true, Cmdline: "debug"},
+		"baseline + verbose boot":  {Baseline: true, VerboseBoot: true},
+		"baseline + publish":       {Baseline: true, Publish: true},
+		"baseline + omt_allow":     {Baseline: true, OMTAllow: []string{"gpu.vulkan"}},
 	} {
 		code, _, body := l.submitAs(harnessToken, spec)
 		checkHint(name, code, body, http.StatusForbidden)

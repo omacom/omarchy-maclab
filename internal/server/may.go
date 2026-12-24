@@ -938,7 +938,8 @@ var (
 
 // isPlainBaseline reports whether spec is a plain baseline job and nothing
 // else (no kernel, source, custom scripts, crash, Mesa, recovery policy,
-// cmdline changes, or installed run). Only a plain baseline opens up for a
+// cmdline changes, verbose boot, publishing, allowed failures, benchmark, or
+// installed run). Only a plain baseline opens up for a
 // Maintainer on a Lab-owned Mac with no baseline yet.
 func isPlainBaseline(spec *api.JobSpec) bool {
 	if spec == nil || !spec.Baseline {
@@ -948,11 +949,12 @@ func isPlainBaseline(spec *api.JobSpec) bool {
 		spec.Cmdline != "" || spec.CmdlineBase != "" || len(spec.CmdlineStrip) > 0 ||
 		spec.Crash != "" || spec.InstalledManifest != "" ||
 		spec.Mesa != nil || spec.MacOS != nil || spec.Compare != nil || spec.Performance != nil ||
-		spec.RecoveryMode != "" || spec.RecoveryTransaction != "" {
+		spec.RecoveryMode != "" || spec.RecoveryTransaction != "" ||
+		spec.VerboseBoot || spec.Publish || len(spec.OMTAllow) > 0 {
 		return false
 	}
 	for _, t := range spec.Tests {
-		if t.Builtin != omtTest || t.Script != "" || len(t.Payload) > 0 || t.Identity != nil {
+		if t.Builtin != omtTest || t.Script != "" || len(t.Payload) > 0 || t.Identity != nil || t.Bench != nil {
 			return false
 		}
 	}
