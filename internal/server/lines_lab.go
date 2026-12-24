@@ -10,8 +10,9 @@ import (
 )
 
 // labGroupLines are the lines the Lab group gets: one for each Lease taken,
-// released, expired or ended, one for each act Admin takes on a Mac without
-// a Lease, one for each event of lending a Mac, and the daily summary. A
+// released, expired or ended, one for each act taken on a Mac without a Lease
+// (Admin, or a Maintainer's first baseline of a Lab-owned Mac), one for each
+// event of lending a Mac, and the daily summary. A
 // line about a Mac names the Mac only, never its Volunteer. A line about a request, an Invite or a Join command names the
 // Maintainer who acted, never the person asking, and links to People.
 // Renewals and extensions of a Lease are not posted, nor is a refused
@@ -43,8 +44,9 @@ func (g labGroupLines) LeaseEndedByMaintainer(by, handle, mac, why string) {
 	g.l.post(lineLab, text+".")
 }
 
-// WithoutALease is an act Admin took on a free Mac with no Lease: did names
-// it and the Mac, "ran lab exec on m1-pro".
+// WithoutALease is an act taken on a free Mac with no Lease (Admin, or a
+// Maintainer's first baseline of a Lab-owned Mac): did names it and the Mac,
+// "ran lab exec on m1-pro".
 func (g labGroupLines) WithoutALease(handle, did string) {
 	g.l.post(lineLab, handle+" "+did+" without a Lease.")
 }

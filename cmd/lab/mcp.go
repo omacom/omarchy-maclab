@@ -269,7 +269,7 @@ func newMCP(c *client.Client) *mcp.Server {
 		Device  string `json:"device"`
 		WaitSec int    `json:"wait_sec,omitempty"`
 	}
-	mcp.AddTool(s, &mcp.Tool{Name: "lab_baseline", Description: "Baseline a newly enrolled Mac (Maintainers): proves the one-shot boot selects and clears, records baseline dmesg. Required once before other jobs. A Mac with no baseline takes no Lease, so a Lab-owned Mac's first baseline is Admin's."},
+	mcp.AddTool(s, &mcp.Tool{Name: "lab_baseline", Description: "Baseline a newly enrolled Mac (Maintainers): proves the one-shot boot selects and clears, records baseline dmesg. Required once before other jobs. A Mac with no baseline takes no Lease, so any Maintainer may run a Lab-owned Mac's first baseline without one; later baselines need your own Lease."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, a waitDev) (*mcp.CallToolResult, any, error) {
 			return submitAndWait(ctx, c, api.JobSpec{Device: a.Device, Baseline: true, Holder: who}, a.WaitSec, text)
 		})

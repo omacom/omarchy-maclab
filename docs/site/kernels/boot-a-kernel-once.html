@@ -10,7 +10,7 @@
   <li><code>lab run</code> waits for the job and prints how it ended. With <code>--no-wait</code> it queues the job and returns; follow it with <code>lab job &lt;id&gt;</code>, <code>lab wait &lt;id&gt;</code> and <code>lab logs &lt;id&gt;</code>, or on the Mac's page on <a href="https://lab.omarchy-mac.org/macs">Macs</a>.</li>
   <li>Release the Lease when you are done: <code>lab release m1air</code>.</li>
 </ol>
-<lab-callout kind="note"><p>No other job runs on a Mac until its baseline has passed: two restarts that prove the one-shot boot selects the test entry and clears it. <code>lab baseline &lt;mac&gt;</code> runs it. A Mac with no baseline takes no Lease, so the first one on a Lab-owned Mac is Admin's, and the lab runs a Volunteer's Mac's own.</p></lab-callout>
+<lab-callout kind="note"><p>No other job runs on a Mac until its baseline has passed: two restarts that prove the one-shot boot selects the test entry and clears it. <code>lab baseline &lt;mac&gt;</code> runs it. A Mac with no baseline takes no Lease, so any Maintainer may run a Lab-owned Mac's first baseline without one, and the lab runs a Volunteer's Mac's own.</p></lab-callout>
 
 <h2>What a job does</h2>
 <ol>
