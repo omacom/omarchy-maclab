@@ -1,0 +1,127 @@
+{
+  "strictness": 2,
+  "commentTypes": [
+    "logic",
+    "syntax"
+  ],
+  "effort": "auto",
+  "autoReview": [
+    "open",
+    "push",
+    "rebase"
+  ],
+  "statusCheck": false,
+  "fixWithAI": true,
+  "ignorePatterns": "**/node_modules/**\n**/.next/**\n**/*.png\n**/*.jpg\n**/*.webp\n**/*.pdf\n**/*.lock",
+  "summarySection": {
+    "included": true,
+    "collapsible": false,
+    "defaultOpen": true
+  },
+  "issuesTableSection": {
+    "included": true,
+    "collapsible": false,
+    "defaultOpen": true
+  },
+  "confidenceScoreSection": {
+    "included": true,
+    "collapsible": false,
+    "defaultOpen": true
+  },
+  "sequenceDiagramSection": {
+    "included": true,
+    "collapsible": true,
+    "defaultOpen": false
+  },
+  "context": {
+    "repos": [
+      "omacom/omarchy-mac-pkgs",
+      "omacom/omarchy-pkgs"
+    ]
+  },
+  "instructions": "This repository is Omarchy Mac Lab: the Go controller and daemons (cmd/, internal/), the lab test hardware check suite (cli/, cmd/lab/test.go, internal/labtest/), Next.js web app (web/), report schemas (schema/), Apple Silicon catalogue (catalogue/), mini/cloud deployment scripts (deploy/, scripts/), and Lab release packaging (release/). Focus on real logic, privacy leakage, access-control/Lease bypass, out-of-band hardware safety, kept-name regressions, and mini-host deployment defects. Name exact files, lines, and concrete triggering inputs for every finding. Follow AGENTS.md, GLOSSARY.md, docs/architecture.md, and docs/adr/. Do not flag checks already enforced cleanly by scripts/ci-local unless the PR modifies that check.",
+  "rules": [
+    {
+      "id": "privacy-hard-requirement",
+      "rule": "Reports and public API/web responses must never leak serial numbers, MAC addresses, hostnames, local OS usernames, Wi-Fi network names, IP addresses, disk identifiers, key slots, or home-directory contents. Flag any change in cli/, internal/reports/, internal/server/, schema/, or web/ that collects, persists, logs, or renders identifying host or private user data without stripping or redacting it. Do not flag deliberately public GitHub Mac handles documented in ADR 0006.",
+      "scope": [
+        "cli/**",
+        "internal/reports/**",
+        "internal/server/**",
+        "schema/**",
+        "web/**"
+      ],
+      "severity": "high"
+    },
+    {
+      "id": "access-level-and-lease-boundaries",
+      "rule": "Enforce Volunteer Access level (Qualification vs Full), Lease exclusivity, and ADR 0008 (actions that run on, change, or watch a Mac live require the person's own Lease; Admin may act on a free Mac except Installed runs, freeze-entry, and recovery mode; Maintainers/Volunteers keep only the narrow Lease-free actions in ADR 0008, including a Maintainer Hard reset — not Proving reset — of an unleased Mac in Needs hands per internal/server/may.go). Flag any path that lets a Qualification-only Volunteer Mac execute arbitrary scripts or root shells, allows a non-Admin to run fenced Mac actions without a Lease outside ADR 0008's exceptions, skips SSH/Web-pass signature verification, or allows a Volunteer Mac to be Promoted.",
+      "scope": [
+        "cmd/**",
+        "internal/server/**",
+        "internal/agent/**",
+        "internal/webpass/**",
+        "internal/sshsig/**",
+        "web/**"
+      ],
+      "severity": "high"
+    },
+    {
+      "id": "kept-maclab-identifiers",
+      "rule": "Enrolled Macs and stored records keep their maclab identifiers (MACLAB_* variables, /var/lib/maclab, /etc/maclab, ~/.config/maclab, ~/.local/share/maclab, systemd units, com.maclab.oobd, kernel command-line keys, schema IDs, and ESP names). Flag any accidental rename of these identifiers (internal/repotest enforces them) while using GLOSSARY.md vocabulary in docs and UI.",
+      "scope": [
+        "cmd/**",
+        "internal/**",
+        "deploy/**",
+        "installer/**",
+        "schema/**",
+        "scripts/**"
+      ],
+      "severity": "high"
+    },
+    {
+      "id": "mini-and-node-isolation",
+      "rule": "Node is restricted strictly to web/ (ADR 0007) and reaches the mini only via the SHA-256-pinned Lab release bundle. Flag any LaunchDaemon under deploy/ referencing /opt/homebrew instead of /usr/local/lab/tools/current/<formula>/, any scripts/mini/ script requiring python3, git, cc, or Node (except scripts/mini/guest/ on Debian), or any root-owned brew invocation.",
+      "scope": [
+        "deploy/**",
+        "scripts/mini/**",
+        "release/**",
+        "web/**"
+      ],
+      "severity": "high"
+    },
+    {
+      "id": "cloud-and-oob-safety",
+      "rule": "scripts/cloud/ must default to dry-run without writing, fail when scripts/cloud/edge.json drifts, read Cloudflare tokens only from --token-file or a hidden prompt (never CLI args, env, or Keychain), and never print tokens. internal/oobd/ must restrict macvdmtool to reboot and nop (rejecting dfu). No automated test or default script mode may contact Cloudflare, reach the live Lab address, or invoke out-of-band hardware resets against real Macs.",
+      "scope": [
+        "scripts/cloud/**",
+        "scripts/cutover/**",
+        "internal/cloudtest/**",
+        "internal/cutovertest/**",
+        "internal/oob/**",
+        "internal/oobd/**"
+      ],
+      "severity": "high"
+    },
+    {
+      "id": "test-suite-non-destructive",
+      "rule": "lab test (cli/, cmd/lab/test.go, internal/labtest/) must never reboot a Mac or modify disk encryption or boot files, and must restore any temporary state it touches on both success and failure paths.",
+      "scope": [
+        "cli/**",
+        "cmd/lab/test.go",
+        "internal/labtest/**"
+      ],
+      "severity": "high"
+    },
+    {
+      "id": "no-stored-credentials",
+      "rule": "No real API tokens, private keys, passwords, cookies, or webhook secrets appear in code, configs, workflows, tests, or docs. Clearly fake local test fixtures are fine.",
+      "severity": "high"
+    },
+    {
+      "id": "docs-match-code",
+      "rule": "When a PR changes Maintainer- or contributor-visible architecture, CLI contracts, or invariants so that AGENTS.md, docs/architecture.md, GLOSSARY.md, or agents/skills/*.md becomes inaccurate, update the matching doc in the same PR. Update .greptile/files.json when tracked reference docs are added, moved, or removed.",
+      "severity": "medium"
+    }
+  ]
+}
