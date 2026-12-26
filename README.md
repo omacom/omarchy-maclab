@@ -1477,7 +1477,8 @@ PKGBUILD recipe with `makepkg`, the way the release machine (m1) does, and retur
 makes (`linux-aurora`, `linux-aurora-headers`, ...) plus the PKGBUILD as built. The CLI uploads only
 the recipe's own files: the PKGBUILD, its local sources, and install/changelog files. To list them it
 reads the PKGBUILD's variables without running any of its commands, so a recipe nobody has read yet
-is safe to send, and it refuses a file outside the recipe's directory, a link out of it included.
+is safe to send, and it refuses a file outside the recipe's directory, a link out of it included,
+and a PKGBUILD over 1 MiB.
 makepkg downloads the rest. `--commit` repoints `_commit` (the PKGBUILD must download from that repository),
 `--pkgrel` sets pkgrel, and either one refreshes the checksums with `updpkgsums`. Agents use
 `lab_package`, then `lab_build_log`, then `lab_run(build_id=...)`.

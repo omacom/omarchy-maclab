@@ -70,10 +70,17 @@ func TestReadingARecipeRunsNothing(t *testing.T) {
 
 	t.Run("file outside", func(t *testing.T) {
 		dir := t.TempDir()
-		os.WriteFile(filepath.Join(dir, "PKGBUILD"), []byte("source=(\"$(<"+secret+")\")\n"), 0o644)
-		_, err := recipeFiles(t.Context(), dir)
-		if err != nil && strings.Contains(err.Error(), "s3cret") {
-			t.Fatalf("the recipe read a file outside its directory: %v", err)
+		rel, err := filepath.Rel(dir, secret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Symlink(secret, filepath.Join(dir, "link"))
+		for _, path := range []string{secret, rel, "link"} {
+			os.WriteFile(filepath.Join(dir, "PKGBUILD"), []byte("source=(\"$(<"+path+")\")\n"), 0o644)
+			_, err := recipeFiles(t.Context(), dir)
+			if err != nil && strings.Contains(err.Error(), "s3cret") {
+				t.Fatalf("the recipe read a file outside its directory: %v", err)
+			}
 		}
 	})
 	t.Run("environment", func(t *testing.T) {
@@ -94,6 +101,48 @@ func TestReadingARecipeRunsNothing(t *testing.T) {
 			t.Fatal("an endless recipe should be given up on")
 		}
 	})
+}
+
+func TestARecipeMayReadItsOwnFiles(t *testing.T) {
+	for _, line := range []string{"source=(\"fix-$(<version).patch\")", "read -r v < version; source=(\"fix-$v.patch\")", "cd sub; source=(\"fix-$(<../version).patch\")", ". ./vars"} {
+		dir := t.TempDir()
+		os.Mkdir(filepath.Join(dir, "sub"), 0o755)
+		for name, body := range map[string]string{"PKGBUILD": line + "\n", "version": "7\n", "vars": "source=(fix-7.patch)\n", "fix-7.patch": ""} {
+			os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644)
+		}
+		got, err := recipeFiles(t.Context(), dir)
+		if want := []string{"PKGBUILD", "fix-7.patch"}; err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %v %v, want %v", line, got, err, want)
+		}
+	}
+}
+
+func TestAHugeRecipeIsRefused(t *testing.T) {
+	huge := []byte(strings.Repeat("a=b\n", recipeReadLimit/4) + "\n")
+	fits := huge[:recipeReadLimit]
+	recipe := func(t *testing.T, pkgbuild, other []byte) string {
+		dir := t.TempDir()
+		os.WriteFile(filepath.Join(dir, "PKGBUILD"), pkgbuild, 0o644)
+		os.WriteFile(filepath.Join(dir, "other"), other, 0o644)
+		return dir
+	}
+	t.Run("at the limit", func(t *testing.T) {
+		if _, err := recipeFiles(t.Context(), recipe(t, fits, nil)); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("PKGBUILD", func(t *testing.T) {
+		if _, err := recipeFiles(t.Context(), recipe(t, huge, nil)); err == nil || !strings.Contains(err.Error(), "PKGBUILD is larger than") {
+			t.Fatalf("want a refusal for its size, got %v", err)
+		}
+	})
+	for name, line := range map[string]string{"sourced": ". ./other", "read": "x=$(<other)", "redirected": "read -r x < other"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := recipeFiles(t.Context(), recipe(t, []byte(line+"\n"), huge)); err == nil || !strings.Contains(err.Error(), "other is larger than") {
+				t.Fatalf("want a refusal for its size, got %v", err)
+			}
+		})
+	}
 }
 
 func TestARecipeSendsOnlyRegularFilesOfItsOwn(t *testing.T) {

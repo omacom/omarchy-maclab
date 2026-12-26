@@ -21,7 +21,12 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/client"
 )
 
-const recipeReadTimeout = 10 * time.Second
+const (
+	recipeReadTimeout = 10 * time.Second
+	// recipeReadLimit is for each file read. Parsing can't be interrupted, so
+	// this is what bounds it; our largest PKGBUILD is under a quarter of it.
+	recipeReadLimit = 1 << 20
+)
 
 // uploadRecipe tars a PKGBUILD directory, with only the files makepkg needs
 // from it (PKGBUILD, local sources, install and changelog files), and uploads it.
@@ -119,6 +124,13 @@ func recipeFile(root *os.Root, name string) error {
 // program, no environment and no file outside its directory. It returns the
 // source, install and changelog entries and the commands it refused to run.
 func readRecipe(ctx context.Context, root *os.Root, dir string) (entries, refused []string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, recipeReadTimeout)
+	defer cancel()
+	if info, err := root.Stat("PKGBUILD"); err != nil {
+		return nil, nil, err
+	} else if info.Size() > recipeReadLimit {
+		return nil, nil, tooLarge("PKGBUILD")
+	}
 	f, err := root.Open("PKGBUILD")
 	if err != nil {
 		return nil, nil, err
@@ -137,8 +149,6 @@ func readRecipe(ctx context.Context, root *os.Root, dir string) (entries, refuse
 		return rel, nil
 	}
 	var mu sync.Mutex // a recipe may background a command
-	ctx, cancel := context.WithTimeout(ctx, recipeReadTimeout)
-	defer cancel()
 	r, err := interp.New(
 		interp.Dir(dir),
 		interp.Env(expand.ListEnviron("HOME=/nonexistent", "PATH=/nonexistent")),
@@ -153,9 +163,12 @@ func readRecipe(ctx context.Context, root *os.Root, dir string) (entries, refuse
 				return interp.ExitStatus(127)
 			}
 		}),
-		interp.OpenHandler(func(_ context.Context, path string, flag int, _ os.FileMode) (io.ReadWriteCloser, error) {
+		interp.OpenHandler(func(ctx context.Context, path string, flag int, _ os.FileMode) (io.ReadWriteCloser, error) {
 			if path == os.DevNull {
 				return devNull{}, nil
+			}
+			if !filepath.IsAbs(path) { // a redirect's path comes as it was written
+				path = filepath.Join(interp.HandlerCtx(ctx).Dir, path)
 			}
 			rel, err := inside(path)
 			if err != nil {
@@ -168,6 +181,8 @@ func readRecipe(ctx context.Context, root *os.Root, dir string) (entries, refuse
 				return nil, err
 			} else if !info.Mode().IsRegular() {
 				return nil, &fs.PathError{Op: "read", Path: path, Err: fs.ErrPermission}
+			} else if info.Size() > recipeReadLimit {
+				return nil, tooLarge(rel) // no PathError, so it ends the read
 			}
 			return root.Open(rel)
 		}),
@@ -226,6 +241,10 @@ func readRecipe(ctx context.Context, root *os.Root, dir string) (entries, refuse
 	mu.Lock()
 	defer mu.Unlock()
 	return entries, slices.Clone(refused), nil
+}
+
+func tooLarge(name string) error {
+	return fmt.Errorf("%s is larger than %d KiB, too large for a recipe", name, recipeReadLimit>>10)
 }
 
 type devNull struct{}
