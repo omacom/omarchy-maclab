@@ -14,7 +14,7 @@
 
 <h2>Rules an agent works by</h2>
 <ul>
-  <li>Jobs, <code>lab_exec</code>, <code>lab_reset</code>, <code>lab_installed_promote</code> and the Mac's screen and journal need your own Lease (<code>lab_lease</code>), a Maintainer's too. Admin may also act on a free Mac without one, and a Maintainer may ask for a Hard reset of a Mac in Needs hands that nobody holds.</li>
+  <li>Jobs, <code>lab_exec</code>, <code>lab_reset</code>, <code>lab_installed_promote</code> and the Mac's screen and journal need your own Lease (<code>lab_lease</code>), a Maintainer's too. Admin may also act on a free Mac without one, and a Maintainer may ask for a Hard reset of a Mac in Needs hands that nobody holds or run a Lab-owned Mac's first baseline when it has none.</li>
   <li>Take <code>lab_lease</code> before a series of jobs that must not interleave with others', such as benchmarks. A Mac someone else leases is theirs until the Lease ends: wait, or use another Mac.</li>
   <li>A Mac in <code>needs_hands</code> is waiting for a person. Tell the user; do not retry.</li>
   <li>A tool never answers with a token. <code>lab_enroll</code>, <code>lab_macos_enroll</code> and <code>lab_builder_add</code> write the Join command, the macOS runner's line or the builder's token into a new file you name, and say only where it is.</li>

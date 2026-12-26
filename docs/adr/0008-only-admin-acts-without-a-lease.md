@@ -29,8 +29,8 @@ Admin may do these on a free Mac without a Lease: run a command or a job, reset,
 - Never under another person's Lease. Admin waits, or ends the Lease, which is recorded, as a Maintainer does today.
 - A Volunteer's Access level and Availability window bind Admin like everyone. What is never done on a Volunteer's Mac (resets, Installed runs, Promotion) still is not.
 - Agent update by a person becomes Admin's alone, and still needs the Mac free of any Lease. The lab's own Agent rollout is untouched.
-- A Mac with no baseline takes no Lease, so the first baseline of a Lab-owned Mac is Admin's to run. A Volunteer's Mac gets its own from the lab, as today.
-- Each act without a Lease is posted to the Lab group in one line and kept in `labd`'s log. A `lab exec` is in the Exec record as always, marked as run without a Lease.
+- A Mac with no baseline takes no Lease. Any Maintainer may run the first baseline of a Lab-owned Mac that has none, without a Lease (see Amendment, 2026-12-23); later baselines still need the person's own Lease. A Volunteer's Mac gets its own from the lab, as today.
+- Each act without a Lease (Admin's, or a Maintainer's first baseline of a Lab-owned Mac) is posted to the Lab group in one line and kept in `labd`'s log. A `lab exec` is in the Exec record as always, marked as run without a Lease.
 - Admin is still set only in `labd`'s configuration.
 
 ## What needs no Lease
@@ -44,7 +44,7 @@ For a Maintainer, as today:
 - reading what is finished: jobs, results, logs, kept screens, and the state of the fleet
 - asking the Builder to build for a Mac, which touches no Mac
 
-New, and narrow: a Maintainer may ask for a Hard reset of a Mac in Needs hands that nobody holds. In any other state they take a Lease first, which a Mac that is offline or in Needs hands still gives.
+New, and narrow: a Maintainer may ask for a Hard reset of a Mac in Needs hands that nobody holds. In any other state they take a Lease first, which a Mac that is offline or in Needs hands still gives. Any Maintainer may also run the first baseline of a Lab-owned Mac that has none, without a Lease (recorded and posted to the Lab group with their handle, as Admin's unleased acts are); nothing else opens up on such a Mac.
 
 The at-the-Mac macOS run stays as it is. The person is at the Mac, the lab's own job does the work, and the lab takes the Mac for it only when nobody holds a Lease.
 
@@ -68,3 +68,15 @@ The lab's own work is not a person and is not fenced: the first baseline, schedu
 - A refusal for lack of a Lease says how to take one.
 - `/api/auth` keeps its `role` word for older `lab` versions. Its `kind`, and `/api/me`, tell Admin from Maintainer.
 - Maintainers who used to act on a free Mac now take a Lease first. A Maintainer may still ask for up to 24 hours and is not held to one per Configuration.
+
+## Amendment (2026-12-23): a Maintainer runs a Lab-owned Mac's first baseline
+
+Under the original rule, a Maintainer could enroll a Lab-owned Mac (`lab enroll`) but could not run its first baseline: because a Mac with no baseline takes no Lease, the Mac stayed stuck until an Admin acted.
+
+We narrow that exception in one place: any Maintainer may run the first baseline of a Lab-owned Mac that has no Known-good kernel yet, without a Lease.
+
+- No Lease can exist on a Mac with no baseline, so nobody is run over. Only one unleased first baseline may be in flight on a Mac at a time.
+- The check runs both when the job is taken and when it starts; if the Mac gains a baseline (or the person loses Maintainer) before start, the job is cancelled.
+- If the first baseline fails, the Mac still has no baseline, so a Maintainer may retry it (or submit again) without a Lease.
+- It is logged in `labd` and posted to the Lab group in one line with the Maintainer's handle, the same way Admin's unleased acts are.
+- Nothing else opens up: `lab exec`, other jobs (including a baseline carrying scripts, a test kernel, crash, Mesa, source, recovery policy or an installed run), resets outside Needs hands, Promotion, `lab sign-in`, watching, and later baselines still follow the Lease rule. Volunteers' Macs and M team members who are not Maintainers are unchanged.

@@ -212,11 +212,11 @@
         "handle": ""
       },
       "m4-pro": {
-        "run": "m4-pro has not passed its baseline yet, so it takes no Lease: its first baseline is Admin's to run",
-        "boot": "m4-pro has not passed its baseline yet, so it takes no Lease: its first baseline is Admin's to run",
-        "compare": "m4-pro has not passed its baseline yet, so it takes no Lease: its first baseline is Admin's to run",
-        "performance": "m4-pro has not passed its baseline yet, so it takes no Lease: its first baseline is Admin's to run",
-        "reset": "m4-pro has not passed its baseline yet, so it takes no Lease: its first baseline is Admin's to run",
+        "run": "m4-pro has not passed its baseline yet, so it takes no Lease: run its first baseline first (`lab baseline m4-pro`)",
+        "boot": "m4-pro has not passed its baseline yet, so it takes no Lease: run its first baseline first (`lab baseline m4-pro`)",
+        "compare": "m4-pro has not passed its baseline yet, so it takes no Lease: run its first baseline first (`lab baseline m4-pro`)",
+        "performance": "m4-pro has not passed its baseline yet, so it takes no Lease: run its first baseline first (`lab baseline m4-pro`)",
+        "reset": "m4-pro has not passed its baseline yet, so it takes no Lease: run its first baseline first (`lab baseline m4-pro`)",
         "handle": ""
       },
       "m1-air": {

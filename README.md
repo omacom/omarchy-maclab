@@ -182,7 +182,9 @@ on a Volunteer's Mac only inside its Availability window and Access level. Each
 such act is one line to the Lab group and one in labd's log, and a watch is one
 line as it begins, none again for that Admin and Mac within the hour; a `lab
 exec` is marked in the Exec record as run without a Lease. A Mac with no
-baseline takes no Lease, so a Lab-owned Mac's first baseline is Admin's.
+baseline takes no Lease, so any Maintainer may run a Lab-owned Mac's first
+baseline without one (logged and posted to the Lab group with their handle);
+later baselines need the person's own Lease.
 
 How a Lease ends decides what happens to its holder's work:
 
@@ -585,8 +587,8 @@ lab crashtest m1air   # optional: deliberate panic, checks it recovers by itself
 ```
 
 No other job runs on a Mac until its baseline passes. A Mac with no baseline
-takes no Lease, so a Lab-owned Mac's first baseline is Admin's to run; the lab
-runs a Volunteer's Mac's own.
+takes no Lease, so any Maintainer may run a Lab-owned Mac's first baseline
+without one; the lab runs a Volunteer's Mac's own.
 
 A distro kernel update (`pacman -Syu`) removes the known-good kernel's package, and
 preflight then holds every job back with "known-good kernel ... is no longer

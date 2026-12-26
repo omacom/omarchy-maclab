@@ -75,8 +75,8 @@ const usage = `lab: run kernels and tests on the Macs of Omarchy Mac Lab
                                       the Mac, after its install.sh, good for 1 hour; then labd's macOS runs reach it
   lab macos at-mac <mac>              you are at the Attended Mac whose macOS run waits for a person: labd boots
                                       macOS, and you type its password and log in
-  lab baseline <device>               prove the one-shot boot works; required once per Mac. A Lab-owned
-                                      Mac's first is Admin's: a Mac with no baseline takes no Lease
+  lab baseline <device>               prove the one-shot boot works; required once per Mac. Any Maintainer
+                                      may run a Lab-owned Mac's first baseline without a Lease
   lab build <github-url> --device <mac> | --config <file>   build a kernel from a repo, branch, commit or PR URL (reused if built before)
   lab package <recipe-dir> [--commit <github-url>] [--pkgrel 11.14] [-o dir]
                                       build release packages from a PKGBUILD recipe with makepkg, as the release machine does

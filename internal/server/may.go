@@ -15,8 +15,9 @@ import (
 
 // may.go is the one place that says whether someone may act on a Mac: who
 // asks, which Mac, which kind of act. Handlers, pages and the runner ask
-// may. A person acts on a Mac under their own Lease, a Maintainer too, and
-// Admin also on a free Mac (ADR 0008): the fence, below. The rules it also
+// may. A person acts on a Mac under their own Lease, a Maintainer too;
+// Admin also on a free Mac, and any Maintainer may run the first baseline of
+// a Lab-owned Mac that has none (ADR 0008): the fence, below. The rules it also
 // applies stay beside what they guard (the Lease rule in lease.go, Scope's
 // Access levels in scope.go).
 
@@ -416,7 +417,7 @@ func (s *Server) may(who actor, v *dev, a act) error {
 			return errNotTheirs
 		}
 	case retryOfferAct:
-		if !who.OnMTeam() || a.job.Spec.Compare != nil && !who.isMaintainer() {
+		if !who.OnMTeam() || (a.job.Spec.Compare != nil || a.job.Spec.Baseline) && !who.isMaintainer() {
 			return errNotTheirs
 		}
 		if v == nil {
@@ -437,7 +438,7 @@ func (s *Server) may(who actor, v *dev, a act) error {
 				return errNoLease
 			}
 		}
-		return s.fenceLocked(v, who.Person, fenceJobs, nil)
+		return s.fenceLocked(v, who.Person, jobFence(&a.job.Spec), nil)
 	case proveAct:
 		if !who.isMaintainer() {
 			return refuse(http.StatusForbidden, "a Proving reset is a Maintainer's: it is aimed at a port, not at a Mac")
@@ -550,6 +551,38 @@ func (s *Server) may(who actor, v *dev, a act) error {
 		if !who.isMaintainer() {
 			return refuse(http.StatusForbidden, "Only a Maintainer marks a Mac Counted.")
 		}
+	case jobAct:
+		if v == nil {
+			return errNotSeen
+		}
+		var unleased bool
+		v.mu.Lock()
+		name, devID := v.d.Name, v.d.ID
+		err := s.underLock(who, v, a.noting(&unleased))
+		v.mu.Unlock()
+		if err != nil {
+			return err
+		}
+		// Only one unleased Maintainer first baseline may be in flight at a
+		// time on an enrollment (submitLocked holds v.recoveryMu).
+		if unleased && who.lab == "" && !who.Admin {
+			unfinished, err := s.store.jobs(name, 1000, true)
+			if err != nil {
+				return err
+			}
+			for _, existing := range unfinished {
+				if existing.DeviceID == devID {
+					by := ""
+					if existing.Maintainer != "" {
+						by = " by @" + existing.Maintainer
+					}
+					return refuse(409, "%s already has a first baseline in progress (job %s%s)", name, existing.ID, by)
+				}
+			}
+		}
+		if unleased {
+			note(a.unleased)
+		}
 	default:
 		if v == nil {
 			return errNotSeen
@@ -614,7 +647,7 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 		if who.lab != "" || who.isMaintainer() && a.spec.InstalledManifest != "" {
 			return nil
 		}
-		if err := s.fenceLocked(v, who.Person, fenceJobs, nil); err != nil {
+		if err := s.fenceLocked(v, who.Person, jobFence(a.spec), nil); err != nil {
 			return err
 		}
 		if spec := a.spec; spec.RecoveryMode != "" || spec.RecoveryTransaction != "" {
@@ -645,7 +678,7 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 		// An Installed run and recovery mode ask the person's own Lease,
 		// Admin's too.
 		if who.lab == "" {
-			if err := s.fenceLocked(v, who.Person, fenceJobs, a.unleased); err != nil {
+			if err := s.fenceLocked(v, who.Person, jobFence(a.spec), a.unleased); err != nil {
 				return err
 			}
 			if sp := a.spec; sp != nil && (sp.InstalledManifest != "" || sp.RecoveryMode != "" || sp.RecoveryTransaction != "") {
@@ -761,16 +794,16 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 	return nil
 }
 
-// note says, where a caller asked (noting), that Admin acts without a Lease.
+// note says, where a caller asked (noting), that the person acts without a Lease.
 func note(unleased *bool) {
 	if unleased != nil {
 		*unleased = true
 	}
 }
 
-// ---- what Admin does without a Lease is seen ----
+// ---- what is done without a Lease is seen ----
 
-// withoutALease tells the Lab group and labd's log of an act Admin took on
+// withoutALease tells the Lab group and labd's log of an act a person took on
 // mac without a Lease; did says it, with the Mac: "ran lab exec on m1-pro".
 func (s *Server) withoutALease(who actor, mac, did string) {
 	s.log.Printf("%s: @%s %s without a Lease", mac, who.Handle, did)
@@ -859,18 +892,21 @@ func asItsVolunteerLocked(who actor, v *dev) caller {
 }
 
 // startsLocked is the rule of a job's start, the same as when it was
-// taken: the lab's own job starts; a person's under their own Lease, and
-// Admin's also on a free Mac. Any other is cancelled, never held for a
-// Lease (ADR 0008). Caller holds v.mu.
+// taken: the lab's own job starts; a person's under their own Lease, Admin's
+// also on a free Mac, and a Maintainer's plain first baseline on a free
+// Lab-owned Mac that still has none. Any other is cancelled, never held for
+// a Lease (ADR 0008). Caller holds v.mu.
 func (s *Server) startsLocked(who actor, v *dev, j *api.Job) error {
 	if who.lab != "" {
 		return nil
 	}
 	name := j.Spec.Device
+	firstBaseline := isPlainBaseline(&j.Spec) && !v.d.IsVolunteer() && v.d.KnownGood == ""
 	switch l := v.liveLeaseLocked(); {
 	case l != nil && leaseIsOf(l, who.Person) && l.Extended:
 		return refuse(409, "%s, and submit the job again", extendedOnly(l, name, fenceJobs.what))
-	case l != nil && leaseIsOf(l, who.Person), l == nil && who.Admin && !who.Blocked && j.WithoutLease:
+	case l != nil && leaseIsOf(l, who.Person),
+		l == nil && !who.Blocked && j.WithoutLease && (who.Admin || (who.isMaintainer() && firstBaseline)):
 		return nil
 	case who.OnMTeam():
 		return refuse(409, "@%s holds no Lease on %s: take one (`lab lease %s`) and submit the job again", j.Maintainer, name, name)
@@ -882,20 +918,55 @@ func (s *Server) startsLocked(who actor, v *dev, j *api.Job) error {
 
 // fenced is something a person does on a Mac only under their own Lease,
 // and Admin also on a free Mac: its name in a refusal, and the status of a
-// refusal for want of the Lease, as its routes answered before.
+// refusal for want of the Lease, as its routes answered before. baseline is
+// true only for a plain baseline job (isPlainBaseline).
 type fenced struct {
-	what string
-	code int
+	what     string
+	code     int
+	baseline bool
 }
 
 var (
-	fenceJobs    = fenced{"jobs", http.StatusForbidden}
-	fenceReset   = fenced{"a reset", http.StatusForbidden}
-	fenceExec    = fenced{"lab exec", http.StatusConflict}
-	fenceWatch   = fenced{"its screen or live journal", http.StatusConflict}
-	fencePromote = fenced{"a Promotion", http.StatusForbidden}
-	fenceSignIn  = fenced{"lab sign-in", http.StatusForbidden}
+	fenceJobs     = fenced{what: "jobs", code: http.StatusForbidden}
+	fenceBaseline = fenced{what: "jobs", code: http.StatusForbidden, baseline: true}
+	fenceReset    = fenced{what: "a reset", code: http.StatusForbidden}
+	fenceExec     = fenced{what: "lab exec", code: http.StatusConflict}
+	fenceWatch    = fenced{what: "its screen or live journal", code: http.StatusConflict}
+	fencePromote  = fenced{what: "a Promotion", code: http.StatusForbidden}
+	fenceSignIn   = fenced{what: "lab sign-in", code: http.StatusForbidden}
 )
+
+// isPlainBaseline reports whether spec is a plain baseline job and nothing
+// else (no kernel, source, custom scripts, crash, Mesa, recovery policy,
+// cmdline changes, verbose boot, publishing, allowed failures, benchmark, or
+// installed run). Only a plain baseline opens up for a
+// Maintainer on a Lab-owned Mac with no baseline yet.
+func isPlainBaseline(spec *api.JobSpec) bool {
+	if spec == nil || !spec.Baseline {
+		return false
+	}
+	if spec.Kernel != "" || spec.Source != "" || spec.Config != "" || spec.Build != "" ||
+		spec.Cmdline != "" || spec.CmdlineBase != "" || len(spec.CmdlineStrip) > 0 ||
+		spec.Crash != "" || spec.InstalledManifest != "" ||
+		spec.Mesa != nil || spec.MacOS != nil || spec.Compare != nil || spec.Performance != nil ||
+		spec.RecoveryMode != "" || spec.RecoveryTransaction != "" ||
+		spec.VerboseBoot || spec.Publish || len(spec.OMTAllow) > 0 {
+		return false
+	}
+	for _, t := range spec.Tests {
+		if t.Builtin != omtTest || t.Script != "" || len(t.Payload) > 0 || t.Identity != nil || t.Bench != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func jobFence(spec *api.JobSpec) fenced {
+	if isPlainBaseline(spec) {
+		return fenceBaseline
+	}
+	return fenceJobs
+}
 
 // needsLease is a refusal for want of the person's own Lease on the Mac, or
 // because another person holds it: a page answers it with the Lease.
@@ -908,13 +979,15 @@ func (n needsLease) Unwrap() error { return n.error }
 // a Volunteer's Mac's Availability window, which unleased then says. Under
 // another person's Lease nobody does it but its holder. A Lease extended
 // for its running job passes nothing new, its holder's either. A Mac with
-// no baseline takes no Lease: its first baseline is Admin's to run, or the
-// lab's. Caller holds v.mu.
+// no baseline takes no Lease: any Maintainer may run the first baseline of
+// a Lab-owned Mac without one (recorded in unleased), while the lab runs a
+// Volunteer's Mac's own. Caller holds v.mu.
 func (s *Server) fenceLocked(v *dev, p Person, f fenced, unleased *bool) error {
 	if !p.OnMTeam() {
 		return refuse(403, "%s on a Mac is for the M team and Maintainers", f.what)
 	}
 	l, name := v.liveLeaseLocked(), v.d.Name
+	firstBaseline := f.baseline && v.d.KnownGood == "" && !v.d.IsVolunteer()
 	switch {
 	case l != nil && leaseIsOf(l, p):
 		if l.Extended {
@@ -927,15 +1000,15 @@ func (s *Server) fenceLocked(v *dev, p Person, f fenced, unleased *bool) error {
 		return needsLease{refuse(409, "%s is leased by %s %s; its holder does that, or a Maintainer ends the Lease first (`lab release %s --force`)", name, l.Who(), until(l), name)}
 	case p.Admin && v.d.IsVolunteer() && v.openUntilLocked().IsZero():
 		return refuse(409, "%s's Availability window is closed: Admin acts on a Volunteer's Mac only inside it", name)
-	case p.Admin && v.termsWait:
+	case (p.Admin || firstBaseline) && v.termsWait:
 		return refuse(409, "%s", termsWaitingLine(name))
-	case p.Admin:
+	case p.Admin || firstBaseline:
 		note(unleased)
 		return nil
 	case v.d.KnownGood == "" && v.d.IsVolunteer():
 		return refuse(f.code, "%s has not passed its baseline yet, so it takes no Lease: the lab runs its first baseline", name)
 	case v.d.KnownGood == "":
-		return refuse(f.code, "%s has not passed its baseline yet, so it takes no Lease: its first baseline is Admin's to run", name)
+		return refuse(f.code, "%s has not passed its baseline yet, so it takes no Lease: run its first baseline first (`lab baseline %s`)", name, name)
 	case f == fenceExec:
 		return needsLease{refuse(409, "lab exec needs your own Lease on %s, a Maintainer's too: `lab lease %s`", name, name)}
 	}

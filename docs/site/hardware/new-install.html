@@ -20,7 +20,7 @@
   <li>On the Mac, run the Join command it printed, as yourself (it asks for <code>sudo</code> itself). It downloads <code>lab-agent</code> and checks its signature; its pre-checks read the Mac and change nothing; then it shows the terms, which go on only when you type <code>yes</code>, and sets the Mac up.</li>
   <li>Optionally, have the desktop user logged in on boot, as the on-screen checks need. On the Mac, once it has joined:
     <lab-code prompt="$">sudo lab-agent setup --autologin</lab-code></li>
-  <li>Run its first baseline, which restarts it twice and proves the one-shot boot selects and clears. A Mac with no baseline takes no Lease, so this is Admin's:
+  <li>Run its first baseline, which restarts it twice and proves the one-shot boot selects and clears. A Mac with no baseline takes no Lease, so any Maintainer may run this first baseline without one:
     <lab-code prompt="$">lab baseline m1air</lab-code>
     A Maintainer may then run <code>lab crashtest m1air</code> under their own Lease, which panics it on purpose to check it recovers by itself.</li>
   <li>Check its cable:

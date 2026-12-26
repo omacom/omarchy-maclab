@@ -381,6 +381,14 @@ var wmActs = []wmAct{
 	}),
 	{name: "a Hard reset of a Mac in Needs hands", mac: func(d *api.Device) { d.State = api.StateNeedsHands },
 		ask: func(c *wmCell) string { return c.api("POST", "/api/devices/{mac}/reset", nil) }},
+	{name: "the first baseline of a Mac with none", ask: func(c *wmCell) string {
+		// A Mac as it joins: no Known-good kernel yet. Such a Mac takes no
+		// Lease, so the Lease here is an older one.
+		c.v.mu.Lock()
+		c.v.d.KnownGood = ""
+		c.v.mu.Unlock()
+		return c.api("POST", "/api/jobs", api.JobSpec{Device: c.mac, Baseline: true})
+	}},
 	wmAPI("the at-the-Mac macOS run", "POST", "/api/devices/{mac}/macos/at-mac", nil),
 	wmAPI("the Mac's Availability window", "POST", "/api/devices/{mac}/window", func(*wmCell) any { return api.WindowChange{Resume: true} }),
 	wmAPI("a change to the Mac's record", "PATCH", "/api/devices/{mac}", func(*wmCell) any { label := "bench"; return api.DevicePatch{Label: &label} }),
