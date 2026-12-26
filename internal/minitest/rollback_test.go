@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -1081,36 +1082,47 @@ exec `+cpPath+` "$@"
 		if err != nil {
 			t.Fatal(err)
 		}
-		closed := false
-		t.Cleanup(func() {
-			if !closed {
-				ln.Close()
-			}
-		})
-		// Stop answering once launchd boots out the sender for old's plist,
-		// simulating signal-cli failing to rebind on the older plist.
+		var closeOnce sync.Once
+		closeListener := func() { closeOnce.Do(func() { ln.Close() }) }
+		// Stop answering synchronously during launchctl bootout so the
+		// listener is guaranteed closed before reload_sender_plist probes it.
 		origLaunchctl := read(t, m.bin+"/launchctl")
 		flagFile := filepath.Join(filepath.Dir(m.root), "state", "sender-booted-out")
+		closedFile := filepath.Join(filepath.Dir(m.root), "state", "sender-closed")
 		write(t, m.bin+"/launchctl", `#!/bin/bash
-if [[ "$1" == bootout && "$2" == "system/`+signalLabel+`" ]]; then
+if [[ "$1" == bootout && "$2" == "system/`+signalLabel+`" && ! -f "`+closedFile+`" ]]; then
   : > "`+flagFile+`"
+  for (( i = 0; i < 500; i++ )); do
+    [[ -f "`+closedFile+`" ]] && break
+    sleep 0.01
+  done
 fi
 `+strings.TrimPrefix(origLaunchctl, "#!/bin/bash\n"), 0o755)
+		stop := make(chan struct{})
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+			for {
 				if exists(flagFile) {
-					ln.Close()
-					closed = true
+					closeListener()
+					_ = os.WriteFile(closedFile, nil, 0o644)
 					return
 				}
-				time.Sleep(5 * time.Millisecond)
+				select {
+				case <-stop:
+					closeListener()
+					return
+				case <-time.After(5 * time.Millisecond):
+				}
 			}
 		}()
+		t.Cleanup(func() {
+			close(stop)
+			<-done
+			closeListener()
+		})
 		m.env = append(m.env, "LAB_SENDER_WAIT=1")
 		out := m.refused("deploy", "--rollback", old)
-		<-done
 		if m.current() != next {
 			t.Fatalf("unresponsive sender did not roll back to %s (got %q):\n%s", next, m.current(), out)
 		}

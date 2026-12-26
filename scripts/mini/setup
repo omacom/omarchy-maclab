@@ -932,8 +932,13 @@ sender() {
   elif [[ ! -x $LAB_CURRENT/scripts/mini/signal-daemon ]]; then
     if [[ -f $SIGNAL_PLIST ]] && grep -q '/scripts/mini/signal-daemon' "$SIGNAL_PLIST" 2>/dev/null; then
       say "the Signal sender is not restarted: $SIGNAL_PLIST names scripts/mini/signal-daemon, which the Deployed build does not carry. Deploy one that has it, or restore $SIGNAL_PLIST, then run the set-up again"
-    elif loaded "$SIGNAL_LABEL"; then
-      if (( TOOLS_COPIED )); then
+    elif [[ -f $SIGNAL_PLIST ]]; then
+      if [[ ! -x $SIGNAL_CLI ]]; then
+        (( DRY )) || fail "no signal-cli in the copy of the Homebrew tools ($SIGNAL_CLI)"
+        change "start $SIGNAL_LABEL, from $SIGNAL_CLI" true
+      elif ! loaded "$SIGNAL_LABEL"; then
+        change "start $SIGNAL_LABEL, from $SIGNAL_CLI" start_sender
+      elif (( TOOLS_COPIED )); then
         change "start $SIGNAL_LABEL again, for the new copy of the tools" start_sender
       fi
       say "the Signal sender's LaunchDaemon file is not updated: the Deployed build has no scripts/mini/signal-daemon. Deploy one that has, then run the set-up again"

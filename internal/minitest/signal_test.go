@@ -156,13 +156,20 @@ func TestSetupStartsTheSenderFromTheCopy(t *testing.T) {
 		t.Errorf("the account's folder is %v, want 700", got)
 	}
 
-	// A Deployed build from before signal-daemon: an already-installed sender
-	// keeps its old LaunchDaemon file and still restarts when signal-cli is
-	// upgraded.
+	// A Deployed build from before signal-daemon: an already-installed legacy
+	// sender keeps its old LaunchDaemon file, starts again if stopped, and
+	// still restarts when signal-cli is upgraded.
 	m.deployed("v0.2.0-rc.0", "")
 	oldPlist := "<plist><string>/usr/local/lab/tools/current/signal-cli/bin/signal-cli</string></plist>\n"
 	write(t, m.path(signalPlist), oldPlist, 0o644)
-	write(t, filepath.Join(filepath.Dir(m.root), "state", "loaded."+signalLabel), "", 0o644)
+	os.Remove(m.log)
+	stoppedOut := m.ok("setup")
+	if !m.senderLoaded() || !strings.Contains(m.calls(), "launchctl bootstrap system "+m.path(signalPlist)) {
+		t.Fatalf("set-up did not start an unloaded legacy sender:\n%s\n%s", stoppedOut, m.calls())
+	}
+	if got := read(t, m.path(signalPlist)); got != oldPlist {
+		t.Errorf("set-up replaced the legacy LaunchDaemon file when starting it:\n%s", got)
+	}
 	m.upgrade("signal-cli", "1.5")
 	os.Remove(m.log)
 	oldOut := m.ok("setup")
