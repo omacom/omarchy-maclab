@@ -5,7 +5,7 @@ import { Ask, type Reply } from "@/components/ask-twice";
 import { ChipRow } from "@/components/chip-head";
 import { LabPage, Quiet, t, Tag } from "@/components/lab-page";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
-import { byChip, chipIn } from "@/lib/chips";
+import { byChip } from "@/lib/chips";
 import type { ReleaseOpen, ReleaseRow, ReleasesData, StateBadge } from "@/lib/shapes";
 import { cn } from "@/lib/utils";
 import { VerdictForm } from "./verdict-form";
@@ -191,7 +191,7 @@ function Opened({ name, o, send }: { name: string; o: ReleaseOpen; send: Release
                   <th className={t.head}>Promoted</th>
                 </tr>
               </thead>
-              {byChip(o.Macs, (m) => chipIn(m.Configuration)).map(([chip, macs]) => (
+              {byChip(o.Macs, (m) => m.Chip).map(([chip, macs]) => (
                 <tbody key={chip}>
                   <ChipRow chip={chip} columns={5} />
                   {macs.map((m) => (

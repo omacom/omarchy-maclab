@@ -44,7 +44,7 @@ Use 6% white for table row rules and grids, 8% for panel edges and dividers, 10%
 
 ## Fleet
 
-Use `--fleet-grid` with a 24 px gap after the outer gutters. Keep the inspector in the layout. Left-align **Fleet** and the visible machine count. Right-align the All states Select and **+ New job**. Use a semantic Table on the canvas with a 40 px header and 56 px rows. Wherever Macs are listed, group them by chip generation (M1 with its Pro, Max and Ultra), M1 first, each a section of its own: its name as the title, its Macs in a box with 6 px corners under it. A sort orders the Macs inside each section. The machine name is a button that selects the corresponding job. Keep an accessible overflow menu at the end of each row.
+Use `--fleet-grid` with a 24 px gap after the outer gutters. Keep the inspector in the layout. Left-align **Fleet** and the visible machine count. Right-align the All states Select and **+ New job**. Use a semantic Table on the canvas with a 40 px header and 56 px rows. Wherever Macs are listed, group them by chip generation (M1 with its Pro, Max and Ultra), M1 first, each a section of its own: its name as the title, its Macs in a box with 6 px corners under it. A sort orders the Macs inside each section. A matrix keeps its square cells and takes the titles with no box. Plain lists of names stay flat: the Macs that wait for a person, Jobs' Mac filter, and a person's own Macs on People. The machine name is a button that selects the corresponding job. Keep an accessible overflow menu at the end of each row.
 
 | Machine | State | Chip | Kernel | Lease holder | Elapsed |
 | --- | --- | --- | --- | --- | --- |

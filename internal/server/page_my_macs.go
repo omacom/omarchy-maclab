@@ -70,6 +70,7 @@ type macCard struct {
 	Name          string `json:"name"`
 	Page          string `json:"-"`
 	Configuration string `json:"configuration"`
+	Chip          string `json:"chip"`
 	// State is the Mac's state in plain words and Reason what the lab adds
 	// to it; Hands the steps of a Mac that Needs hands.
 	State  string     `json:"state"`
@@ -256,7 +257,7 @@ func (s *Server) macCard(v *dev, p Person) macCard {
 	row := s.macRow(v, d, p, s.may(actorFor(p), v, toRelease) == nil)
 	c := macCard{DoneCompare: row.HandsJob, HandsJob: row.HandsJob, MacOSWait: row.AtMac,
 		StateClass: row.StateClass, Kernel: row.Kernel, Job: row.Job, Since: row.Since,
-		DeviceID: d.ID, Name: d.Name, Page: "/macs/" + url.PathEscape(d.Name), Configuration: row.Configuration, State: row.State, Reason: d.StateReason,
+		DeviceID: d.ID, Name: d.Name, Page: "/macs/" + url.PathEscape(d.Name), Configuration: row.Configuration, Chip: row.Chip, State: row.State, Reason: d.StateReason,
 		Limited: d.Limited, Publishing: d.Publish, Performance: d.Performance, Eligible: d.SnapshotEligible, Topic: s.macTopicURL(d.Enrollment), TopicRefused: d.NoticeTopicRefused, JobNotices: d.JobNotices,
 		Holder: row.Holder, HolderKind: row.HolderKind, HolderClass: row.HolderClass, Until: row.Until,
 		Agent: d.Facts.AgentVersion, LabAgent: d.LabAgent, UpdateLine: agentUpdateLine(d), AgentChange: agentChangeWords(d.Facts.AgentOutcome), Commands: onlyAtTheMac, LeaveSentence: leaveSentence(d.Name),

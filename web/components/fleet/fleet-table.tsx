@@ -4,7 +4,7 @@ import type { FleetMac } from "@/app/(lab)/fleet/data";
 import { ChipRow } from "@/components/chip-head";
 import { KeyRows } from "@/components/key-rows";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { byChip, chipIn } from "@/lib/chips";
+import { byChip } from "@/lib/chips";
 import { query, type SortKey, sortKeys, type View } from "@/lib/fleet/list";
 import { macColour } from "@/lib/mac-colour";
 import { cn } from "@/lib/utils";
@@ -28,7 +28,7 @@ function Sorted({ k, view, className }: { k: SortKey; view: View; className?: st
   );
 }
 
-export const fleetChip = (m: FleetMac) => m.chip || chipIn(m.row.configuration);
+export const fleetChip = (m: FleetMac) => m.chip || m.row.chip;
 
 // Fleet's table: the Macs under their chip, a row for each, its name a link that opens its job in
 // the side panel, its state in the design's words and colour, who holds its
@@ -55,7 +55,7 @@ export function FleetTable({ macs, view, at }: { macs: FleetMac[]; view: View; a
         </TableHeader>
         {byChip(macs, fleetChip).map(([chip, group]) => (
           <TableBody key={chip}>
-            <ChipRow chip={chip} columns={7} as="h2" />
+            <ChipRow chip={chip} columns={7} level={2} />
             {group.map((m) => {
               const { row, kernel, job, card } = m;
               const selected = view.mac === row.name;
@@ -92,7 +92,7 @@ export function FleetTable({ macs, view, at }: { macs: FleetMac[]; view: View; a
                   <TableCell className="whitespace-normal">
                     <FleetState words={row.state} cls={row.state_class} />
                   </TableCell>
-                  <TableCell className="text-ink-body">{fleetChip(m) || <span className="text-muted-foreground">—</span>}</TableCell>
+                  <TableCell className="text-ink-body">{fleetChip(m) || <span className="text-muted-foreground">{row.configuration || "—"}</span>}</TableCell>
                   <TableCell className="font-mono text-id">{kernel || <span className="text-muted-foreground">—</span>}</TableCell>
                   <TableCell>
                     <Holder row={row} />

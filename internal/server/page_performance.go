@@ -1039,8 +1039,7 @@ func (s *Server) hPerfMacs(w http.ResponseWriter, r *http.Request) {
 			if cohort == nil || group == nil {
 				continue
 			}
-			chip, _ := s.catalogue.BoardChip(c.Board)
-			mac := macPerf{Name: name, Chip: chip.Name, Kind: map[string]string{reports.PerfVolunteer: "Volunteer", reports.PerfCounted: "Counted", reports.PerfLabOwned: "Lab-owned"}[m.Kind]}
+			mac := macPerf{Name: name, Chip: s.chipName(c.Board), Kind: map[string]string{reports.PerfVolunteer: "Volunteer", reports.PerfCounted: "Counted", reports.PerfLabOwned: "Lab-owned"}[m.Kind]}
 			if cohort.OlderThan(group.Comparison()) {
 				mac.OlderBuild = cohort.MacOSBuild
 				mac.MacOSVersion = cohort.MacOSVersion

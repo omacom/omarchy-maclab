@@ -2,7 +2,7 @@ import { RunList } from "@/components/results/run-list";
 import { Result } from "@/components/results/square";
 import { webHref } from "@/lib/results/href";
 import Link from "@/components/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { LabPage, Quiet, t, Tag } from "@/components/lab-page";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChipRow } from "@/components/chip-head";
@@ -182,8 +182,11 @@ function Matrix({ m }: { m: MatrixView }) {
           </tr>
         </thead>
         {byChip((m.Groups ?? []).map((g, i) => ({ g, i })), ({ g }) => chipIn(`${g.Row.Name} ${g.Row.Meta}`)).map(([chip, groups]) => (
-          <tbody key={chip}>
-            <ChipRow chip={chip} columns={features.length + 1} />
+          <Fragment key={chip}>
+            <tbody>
+              <ChipRow chip={chip} columns={features.length + 1} />
+            </tbody>
+            <tbody>
             {groups.map(({ g, i }) => (
               <tr key={`${g.Row.Board}-${g.Row.BuildID}`} className={t.row}>
                 <th scope="row" className={cn(t.cell, "text-left font-normal")}>
@@ -216,7 +219,8 @@ function Matrix({ m }: { m: MatrixView }) {
                 ))}
               </tr>
             ))}
-          </tbody>
+            </tbody>
+          </Fragment>
         ))}
       </table>
     </div>

@@ -89,9 +89,15 @@ test("a group's builds open into rows the keyboard reaches too", async () => {
   await click(toggle);
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(toggle.textContent).toBe("Hide builds (2)");
-  act(() => toggle.closest("tr")!.querySelector<HTMLElement>("[data-cell]")!.focus());
+  const row = toggle.closest("tr")!;
+  act(() => row.querySelector<HTMLElement>("[data-cell]")!.focus());
+  const [r, c] = at()!.split(":").map(Number);
   key("ArrowDown");
-  expect(document.activeElement?.closest("tr")?.getAttribute("data-build")).toBe("true");
+  expect(at()).toBe(`${r + 1}:${c}`);
+  const rows = [...host.querySelectorAll("tr")];
+  const below = rows[rows.indexOf(row) + 1];
+  expect(document.activeElement?.closest("tr")).toBe(below);
+  expect(below.getAttribute("data-build")).toBe("true");
 });
 
 test("an action asks first, goes ahead only on the second press, and says what was done", async () => {

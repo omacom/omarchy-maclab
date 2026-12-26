@@ -19,6 +19,13 @@ import (
 // both are printed in the first seconds of a boot.
 const kernelLogRead = 4 << 20
 
+// chipName is board's chip as Apple names it ("M1 Pro"), "" for a board the
+// catalogue lacks.
+func (s *Server) chipName(board string) string {
+	chip, _ := s.catalogue.BoardChip(board)
+	return chip.Name
+}
+
 // configuration is v's Configuration as labd works it out now.
 func (s *Server) configuration(v *dev) api.Configuration {
 	v.mu.Lock()
