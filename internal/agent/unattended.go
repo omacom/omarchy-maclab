@@ -54,8 +54,21 @@ type cryptVolume struct {
 	// under / or /boot.
 	early bool
 	late  string // why the key file it has isn't such a key, if it isn't
+	// initrdCrypttab: the entry is in crypttab.initramfs or in /etc/crypttab
+	// with x-initrd.attach, which lab-only-autounlock refuses for root.
+	initrdCrypttab bool
 	// nofail: boot carries on without it (crypttab's nofail)
 	nofail bool
+	// noauto: systemd does not unlock it at boot (crypttab's noauto)
+	noauto bool
+}
+
+// passphraseCheck describes why booting needs a passphrase, and whether a
+// single Limine root volume is the sole passphrase stop (what
+// lab-only-autounlock can fix).
+type passphraseCheck struct {
+	why              string
+	rootOnLimineOnly bool
 }
 
 // encryptedRoot says why booting needs a passphrase, or "" when it doesn't.
@@ -70,6 +83,10 @@ type cryptVolume struct {
 // crypttab unlocks without nofail. Under GRUB, a /boot on dm-crypt needs one
 // whatever unlocks it later: GRUB itself asks for it to read the kernel.
 func encryptedRoot(root, rootSource, bootSource string, grub bool) string {
+	return encryptedRootCheck(root, rootSource, bootSource, grub).why
+}
+
+func encryptedRootCheck(root, rootSource, bootSource string, grub bool) passphraseCheck {
 	sysBlock := filepath.Join(root, "sys/class/block")
 	type under struct{ path, mapping string }
 	var held []under            // the dm-crypt mappings / and /boot sit on
@@ -81,7 +98,7 @@ func encryptedRoot(root, rootSource, bootSource string, grub bool) string {
 		}
 		maps := dmCrypt(sysBlock, blockName(root, dev), 0)
 		if len(maps) > 0 && grub && m.path == "/boot" {
-			return "GRUB reads the kernels from /boot, which is on dm-crypt, and asks for its passphrase itself"
+			return passphraseCheck{why: "GRUB reads the kernels from /boot, which is on dm-crypt, and asks for its passphrase itself"}
 		}
 		for _, mapping := range maps {
 			held = append(held, under{m.path, mapping})
@@ -108,7 +125,13 @@ func encryptedRoot(root, rootSource, bootSource string, grub bool) string {
 	// unlocked already needs nothing more. The initramfs never reads
 	// /etc/crypttab, and the encrypt hook's cryptdevice= no crypttab at all.
 	for i, c := range vols {
+		if c.noauto {
+			continue
+		}
 		for _, o := range vols {
+			if o.noauto {
+				continue
+			}
 			same := c.name != "" && o.name == c.name || c.uuid != "" && o.uuid == c.uuid
 			if !same || c.initramfs && (c.encrypt || o.encrypt || !o.initramfs) {
 				continue
@@ -117,23 +140,80 @@ func encryptedRoot(root, rootSource, bootSource string, grub bool) string {
 			vols[i].early = vols[i].early || o.early
 		}
 	}
+	var firstWhy string
+	rootMappings := map[string]bool{}
+	var unkeyedHeld []under
 	for _, h := range held {
 		if slices.ContainsFunc(vols, func(c cryptVolume) bool { return c.early && c.name == h.mapping }) {
 			continue
 		}
-		why := h.path + " is on dm-crypt: " + h.mapping + " unlocks with a passphrase"
-		if i := slices.IndexFunc(vols, func(c cryptVolume) bool { return c.late != "" && c.name == h.mapping }); i >= 0 {
-			why += "; " + vols[i].late
+		unkeyedHeld = append(unkeyedHeld, h)
+		if h.path == "/" {
+			rootMappings[h.mapping] = true
 		}
-		return why
+		if firstWhy == "" {
+			why := h.path + " is on dm-crypt: " + h.mapping + " unlocks with a passphrase"
+			if i := slices.IndexFunc(vols, func(c cryptVolume) bool { return c.late != "" && c.name == h.mapping }); i >= 0 {
+				why += "; " + vols[i].late
+			}
+			firstWhy = why
+		}
+	}
+	var rootMapping string
+	if len(rootMappings) == 1 {
+		for m := range rootMappings {
+			rootMapping = m
+		}
+	}
+	otherStop := false
+	for _, h := range unkeyedHeld {
+		if rootMapping == "" || h.mapping != rootMapping {
+			otherStop = true
+		}
 	}
 	for _, c := range vols {
-		if c.keyed || c.nofail && !c.cmdline && !needed[c.name] {
+		if c.noauto || c.keyed || c.nofail && !c.cmdline && !needed[c.name] {
 			continue
 		}
-		return c.from + " unlocks " + orUnknown(c.name) + " with a passphrase"
+		if firstWhy == "" {
+			firstWhy = c.from + " unlocks " + orUnknown(c.name) + " with a passphrase"
+		}
+		if rootMapping == "" || c.name != rootMapping {
+			otherStop = true
+		}
 	}
-	return ""
+	if firstWhy == "" {
+		return passphraseCheck{}
+	}
+	autounlockOK := !grub && rootMapping != "" && !otherStop
+	if autounlockOK {
+		rootUUID := ""
+		for _, c := range vols {
+			if c.name == rootMapping && c.uuid != "" {
+				rootUUID = c.uuid
+				break
+			}
+		}
+		isRoot := func(c cryptVolume) bool {
+			return c.name == rootMapping || (rootUUID != "" && c.uuid == rootUUID)
+		}
+		cmdlineLuks := 0
+		for _, c := range vols {
+			if c.cmdline && !c.encrypt {
+				cmdlineLuks++
+			}
+			if c.encrypt || (c.initrdCrypttab && isRoot(c)) {
+				autounlockOK = false
+			}
+		}
+		if cmdlineLuks > 1 {
+			autounlockOK = false
+		}
+	}
+	return passphraseCheck{
+		why:              firstWhy,
+		rootOnLimineOnly: autounlockOK,
+	}
 }
 
 func orUnknown(name string) string {
@@ -262,30 +342,41 @@ func cryptVolumes(root string, locked func(dev string) string) []cryptVolume {
 			if len(f) > 3 {
 				opts = strings.Split(f[3], ",")
 			}
-			// noauto: nothing unlocks it at boot
-			if slices.Contains(opts, "noauto") {
-				continue
+			// noauto: nothing unlocks it at boot, though lab-only-autounlock's
+			// crypttab_entry still sees (and refuses) root lines in
+			// crypttab.initramfs or with x-initrd.attach.
+			noauto := slices.Contains(opts, "noauto")
+			c := cryptVolume{
+				name:           f[0],
+				from:           "/" + tab,
+				initramfs:      initramfs,
+				initrdCrypttab: initramfs || slices.Contains(opts, "x-initrd.attach"),
+				nofail:         slices.Contains(opts, "nofail"),
+				noauto:         noauto,
 			}
-			c := cryptVolume{name: f[0], from: "/" + tab, initramfs: initramfs, nofail: slices.Contains(opts, "nofail")}
 			if u, ok := strings.CutPrefix(f[1], "UUID="); ok {
 				c.uuid = luksUUID(u)
+			} else if u, ok := strings.CutPrefix(f[1], "/dev/disk/by-uuid/"); ok {
+				c.uuid = luksUUID(u)
 			}
-			// a key file (/dev/urandom for swap, say) unlocks without anyone,
-			// from the initramfs when crypttab.initramfs names it; a
-			// <file>:<device> one is on that device
-			if len(f) > 2 && f[2] != "none" && f[2] != "-" {
-				_, dev, _ := strings.Cut(f[2], ":")
-				if initramfs {
-					keyed(&c, cmdlineKey{true, dev}, "/"+tab)
-				} else {
-					c.keyed, c.late = true, "/etc/crypttab's key file counts only once / is unlocked, and the initramfs reads /etc/crypttab.initramfs"
+			if !noauto {
+				// a key file (/dev/urandom for swap, say) unlocks without anyone,
+				// from the initramfs when crypttab.initramfs names it; a
+				// <file>:<device> one is on that device
+				if len(f) > 2 && f[2] != "none" && f[2] != "-" {
+					_, dev, _ := strings.Cut(f[2], ":")
+					if initramfs {
+						keyed(&c, cmdlineKey{true, dev}, "/"+tab)
+					} else {
+						c.keyed, c.late = true, "/etc/crypttab's key file counts only once / is unlocked, and the initramfs reads /etc/crypttab.initramfs"
+					}
 				}
-			}
-			// without one, crypttab(5) looks for <name>.key in
-			// cryptsetup-keys.d: the running system's, on / or in /run
-			for _, d := range []string{"etc/cryptsetup-keys.d", "run/cryptsetup-keys.d"} {
-				if !c.keyed && exists(filepath.Join(root, d, f[0]+".key")) {
-					c.keyed, c.late = true, "/"+d+"/"+f[0]+".key counts only once / is unlocked: name a key file the initramfs holds in /etc/crypttab.initramfs"
+				// without one, crypttab(5) looks for <name>.key in
+				// cryptsetup-keys.d: the running system's, on / or in /run
+				for _, d := range []string{"etc/cryptsetup-keys.d", "run/cryptsetup-keys.d"} {
+					if !c.keyed && exists(filepath.Join(root, d, f[0]+".key")) {
+						c.keyed, c.late = true, "/"+d+"/"+f[0]+".key counts only once / is unlocked: name a key file the initramfs holds in /etc/crypttab.initramfs"
+					}
 				}
 			}
 			vols = append(vols, c)
