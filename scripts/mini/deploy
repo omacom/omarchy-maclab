@@ -168,6 +168,13 @@ switching=0
 went_back=0
 # Set when Litestream ran as the Deploy began.
 litestream_ran=0
+# Set when switch_to puts an older build's Signal sender LaunchDaemon file
+# back so way_back can restore the original one.
+sender_saved=""
+sender_was_loaded=0
+sender_was_answering=0
+sender_failed=0
+sender_back_failed=0
 # Set once labd of the new build was asked and failed its check.
 unwell=0
 # Set once the new build runs and answers; what is told of it then.
@@ -549,6 +556,97 @@ restart_loaded() {
   fi
 }
 
+# sender_needs_reconcile DIR: true when the installed Signal sender file runs
+# signal-daemon from the build and DIR carries none.
+sender_needs_reconcile() {
+  [[ -f $SIGNAL_PLIST && ! -x $1/scripts/mini/signal-daemon ]] &&
+    grep -q '/scripts/mini/signal-daemon' "$SIGNAL_PLIST" 2>/dev/null
+}
+
+install_sender_plist() {
+  cp "$1" "$SIGNAL_PLIST" &&
+    chown "$ROOT_OWNER:$ROOT_GROUP" "$SIGNAL_PLIST" &&
+    chmod 0644 "$SIGNAL_PLIST"
+}
+
+reload_sender_plist() {
+  local why="$1" waited=0 wait="${LAB_SENDER_WAIT:-30}"
+  if ! stopped "$SIGNAL_LABEL"; then
+    say "$SIGNAL_LABEL did not stop (20 s) after $why"
+    return 1
+  fi
+  launchctl enable "system/$SIGNAL_LABEL" || true
+  if ! launchctl bootstrap system "$SIGNAL_PLIST" || ! loaded "$SIGNAL_LABEL"; then
+    say "launchd did not take $SIGNAL_PLIST after $why"
+    return 1
+  fi
+  (( sender_was_answering )) || return 0
+  until sender_answers; do
+    if (( waited >= wait )); then
+      say "$SIGNAL_LABEL started after $why, but its socket $SIGNAL_SOCKET does not answer after $wait s"
+      return 1
+    fi
+    pause 1
+    waited=$((waited + 1))
+  done
+}
+
+# reconcile_sender TAG: when switching to a build without signal-daemon, put
+# that build's own Signal sender LaunchDaemon file back (saving the original
+# for way_back). When way_back switches back to a build with signal-daemon,
+# restore the saved file and reload the sender if it was loaded before.
+reconcile_sender() {
+  local old="$LAB_BUILDS/$1/deploy/$SIGNAL_LABEL.plist"
+  if sender_needs_reconcile "$LAB_BUILDS/$1"; then
+    if [[ ! -f $old ]]; then
+      say "$SIGNAL_PLIST names scripts/mini/signal-daemon, which $1 does not carry, and $1 has no $SIGNAL_LABEL.plist to put back"
+      sender_failed=1
+      return 0
+    fi
+    if [[ -z $sender_saved ]]; then
+      if ! cp "$SIGNAL_PLIST" "$work/signal-cli.plist"; then
+        say "could not save $SIGNAL_PLIST before switching to $1"
+        sender_failed=1
+        return 0
+      fi
+      sender_saved="$work/signal-cli.plist"
+      if loaded "$SIGNAL_LABEL"; then sender_was_loaded=1; else sender_was_loaded=0; fi
+      if (( sender_was_loaded )) && sender_answers; then sender_was_answering=1; else sender_was_answering=0; fi
+    fi
+    if ! install_sender_plist "$old"; then
+      say "could not put $1's $SIGNAL_LABEL.plist at $SIGNAL_PLIST"
+      sender_failed=1
+      return 0
+    fi
+    if (( sender_was_loaded )); then
+      if reload_sender_plist "putting $1's file back"; then
+        say "put $SIGNAL_LABEL back on $1's LaunchDaemon file"
+      else
+        sender_failed=1
+      fi
+    else
+      say "put $SIGNAL_LABEL's LaunchDaemon file back as $1 had it"
+    fi
+  elif [[ -n $sender_saved && -x $LAB_BUILDS/$1/scripts/mini/signal-daemon ]]; then
+    if [[ ! -f $sender_saved ]] || ! install_sender_plist "$sender_saved"; then
+      say "could not put $1's $SIGNAL_LABEL.plist back at $SIGNAL_PLIST"
+      sender_saved=""
+      sender_back_failed=1
+      return 0
+    fi
+    sender_saved=""
+    if (( sender_was_loaded )); then
+      if reload_sender_plist "putting $1's file back"; then
+        say "put $SIGNAL_LABEL back on $1's LaunchDaemon file"
+      else
+        sender_back_failed=1
+      fi
+    else
+      say "put $SIGNAL_LABEL's LaunchDaemon file back as $1 had it"
+    fi
+  fi
+}
+
 # switch_to TAG: stop labd and point the mini at that build. Start the
 # controller first so labd can ask it for a turn as soon as it starts.
 # On the first Deploy the set-up left the controller's file in place
@@ -588,6 +686,7 @@ switch_to() {
       say "launchd did not restart the tunnel: it keeps the routes it had"
     fi
   fi
+  reconcile_sender "$1"
 }
 
 answers() { [[ "$(curl -fsS --max-time 5 -A lab-deploy "$@" 2>/dev/null)" == ok ]]; }
@@ -682,7 +781,9 @@ way_back() {
     fi
     web_back=""
     verify_web || web_back=" The web of $previous does not answer either: see its log in $WEB_DATA."
-    tell "Deploy of $tag on the mini $ended: $previous is back and answers.$web_back$stays$lost$held"
+    sender_back=""
+    (( ! sender_back_failed )) || sender_back=" $SIGNAL_LABEL of $previous did not start either: see $LAB_HOME/log/signal-cli.log."
+    tell "Deploy of $tag on the mini $ended: $previous is back and answers.$web_back$sender_back$stays$lost$held"
     fail "$tag was not Deployed: $previous is back and answers"
   fi
   stop_labd
@@ -859,6 +960,12 @@ fi
 why=""
 [[ -n $web_why ]] || why="$(web_incomplete "$new")"
 [[ -z $why ]] || fail "$what $why: nothing was changed"
+sender_reconcile=0
+if sender_needs_reconcile "$new"; then
+  [[ -f $new/deploy/$SIGNAL_LABEL.plist ]] ||
+    fail "$SIGNAL_PLIST runs scripts/mini/signal-daemon, which $what does not carry, and $what has no deploy/$SIGNAL_LABEL.plist to put back: nothing was changed"
+  sender_reconcile=1
+fi
 unread=0
 if (( rollback )) && ! reads_holds "$tag"; then
   # Its auto-deploy would take the version left again within minutes: going
@@ -883,7 +990,11 @@ if (( DRY )); then
   say "would tell \"Agents\" and drain jobs, waiting up to $wait minutes for those that run"
   say "would stop labd and copy $LAB_DATABASES to $BEFORE_DEPLOY/$tag"
   say "would switch $LAB_CURRENT from ${previous:-nothing} to $tag"
-  say "would restart $LABD_LABEL under $plist, $OOBD_LABEL and $BUILDER_LABEL where they are loaded, and start $OOBD_LABEL where it is installed and not loaded: never the mini, and no tool"
+  if (( sender_reconcile )); then
+    say "would restart $LABD_LABEL under $plist, $OOBD_LABEL and $BUILDER_LABEL where they are loaded, start $OOBD_LABEL where it is installed and not loaded, and put $SIGNAL_LABEL back on $tag's LaunchDaemon file: never the mini, and no other tool"
+  else
+    say "would restart $LABD_LABEL under $plist, $OOBD_LABEL and $BUILDER_LABEL where they are loaded, and start $OOBD_LABEL where it is installed and not loaded: never the mini, and no tool"
+  fi
   say "would verify labd at http://$LABD_LISTEN/healthz and on $LABD_SOCKET, and put ${previous:-nothing} back if it does not answer"
   if tunnel_installed; then
     say "would verify labd through the Front door at $FRONT_DOOR/healthz as well"
@@ -951,8 +1062,8 @@ switch_to "$tag"
 # The check's first word of why a release failed would cut the Deploy off
 # before the release is noted as unwell, and it would not be held.
 unheard_is_lost
-checked=labd
-if verify && { checked=web; verify_web; }; then
+checked=sender
+if (( ! sender_failed )) && { checked=labd; verify; } && { checked=web; verify_web; }; then
   # The Deploy is done but for its last steps.
   to_the_end
   way="${previous:+ $previous is kept as the way back.}"
@@ -979,7 +1090,10 @@ if verify && { checked=web; verify_web; }; then
 fi
 
 unwell=1
-if [[ $checked == web ]]; then
+if [[ $checked == sender ]]; then
+  ended="failed its check ($SIGNAL_LABEL did not reload on $tag's LaunchDaemon file)"
+  say "$SIGNAL_LABEL did not reload on $tag's LaunchDaemon file"
+elif [[ $checked == web ]]; then
   ended="failed its check (labd answered; the web did not)"
   say "the web of $tag failed its check; labd answered"
 else

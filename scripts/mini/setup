@@ -926,6 +926,22 @@ sender() {
   if [[ "$(looks "$SIGNAL_DATA")" != "$(shape d 700) $LAB_OWNER:$LAB_GROUP" ]] && [[ ! -d $LAB_HOME/secrets || -r $LAB_HOME/secrets ]]; then
     change "make $SIGNAL_DATA ($LAB_OWNER:$LAB_GROUP, 700)" lab_folder "$SIGNAL_DATA" 700
   fi
+  if [[ ! -d $LAB_CURRENT/ ]]; then
+    say "the Signal sender is not started: no build is Deployed yet for it to run from. Deploy, then run the set-up again"
+    return 0
+  elif [[ ! -x $LAB_CURRENT/scripts/mini/signal-daemon ]]; then
+    if [[ -f $SIGNAL_PLIST ]] && grep -q '/scripts/mini/signal-daemon' "$SIGNAL_PLIST" 2>/dev/null; then
+      say "the Signal sender is not restarted: $SIGNAL_PLIST names scripts/mini/signal-daemon, which the Deployed build does not carry. Deploy one that has it, or restore $SIGNAL_PLIST, then run the set-up again"
+    elif loaded "$SIGNAL_LABEL"; then
+      if (( TOOLS_COPIED )); then
+        change "start $SIGNAL_LABEL again, for the new copy of the tools" start_sender
+      fi
+      say "the Signal sender's LaunchDaemon file is not updated: the Deployed build has no scripts/mini/signal-daemon. Deploy one that has, then run the set-up again"
+    else
+      say "the Signal sender is not started: the Deployed build has no scripts/mini/signal-daemon. Deploy one that has, then run the set-up again"
+    fi
+    return 0
+  fi
   if ! cmp -s "$deploy/$SIGNAL_LABEL.plist" "$SIGNAL_PLIST" || [[ "$(looks "$SIGNAL_PLIST")" != "$(shape - 644) $ROOT_OWNER:$ROOT_GROUP" ]]; then
     change "install $SIGNAL_PLIST" install_sender
     again=1
