@@ -1326,7 +1326,7 @@ func TestTheWayBackLoadsAServiceTheDeployUnloaded(t *testing.T) {
 			if m.current() != old || !m.runsDaemon(label) {
 				t.Fatalf("the mini runs %q, %s runs %v\n%s", m.current(), label, m.runsDaemon(label), out)
 			}
-			if !strings.Contains(out, "launchd did not restart") {
+			if !strings.Contains(out, "launchd did not restart") || !strings.Contains(out, label+" is not loaded (sudo launchctl bootstrap system ") {
 				t.Errorf("no word of the restart that failed:\n%s", out)
 			}
 		})

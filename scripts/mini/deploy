@@ -576,7 +576,10 @@ restarted() {
     say "$1 did not stop (20 s)"
     return 1
   fi
-  boot_in "$1" "$LAUNCHD_DIR/$1.plist" || return 1
+  if ! boot_in "$1" "$LAUNCHD_DIR/$1.plist"; then
+    say "launchd did not take $LAUNCHD_DIR/$1.plist: $1 is not loaded (sudo launchctl bootstrap system $LAUNCHD_DIR/$1.plist)"
+    return 1
+  fi
   unloaded="${unloaded/ $1 / }"
   runs "$1"
 }
@@ -720,8 +723,10 @@ switch_to() {
       say "restarted the tunnel: the build of $1 has other routes"
     elif (( switching )); then
       fail "launchd did not restart the tunnel, and the build of $1 has other routes"
-    else
+    elif loaded "$CLOUDFLARED_LABEL"; then
       say "launchd did not restart the tunnel: it keeps the routes it had"
+    else
+      say "launchd did not restart the tunnel"
     fi
   fi
   reconcile_sender "$1"
