@@ -68,7 +68,7 @@ func recipeFiles(ctx context.Context, dir string) ([]string, error) {
 	if err := recipeFile(root, "PKGBUILD"); err != nil {
 		return nil, err
 	}
-	sources, refused, err := readRecipe(ctx, root, dir)
+	sources, read, refused, err := readRecipe(ctx, root, dir)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s/PKGBUILD: %w", dir, err)
 	}
@@ -97,6 +97,16 @@ func recipeFiles(ctx context.Context, dir string) ([]string, error) {
 		seen[name] = true
 		names = append(names, loc)
 	}
+	// The Builder reads the PKGBUILD again, so what it read here it needs there.
+	for _, name := range read {
+		if slices.ContainsFunc(names, func(n string) bool { return filepath.Clean(n) == name }) {
+			continue
+		}
+		if err := recipeFile(root, name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
 	return names, nil
 }
 
@@ -122,23 +132,24 @@ func recipeFile(root *os.Root, name string) error {
 
 // readRecipe evaluates the PKGBUILD's variables in this process, with no
 // program, no environment and no file outside its directory. It returns the
-// source, install and changelog entries and the commands it refused to run.
-func readRecipe(ctx context.Context, root *os.Root, dir string) (entries, refused []string, err error) {
+// source, install and changelog entries, the files the PKGBUILD read and the
+// commands it was refused.
+func readRecipe(ctx context.Context, root *os.Root, dir string) (entries, read, refused []string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, recipeReadTimeout)
 	defer cancel()
 	if info, err := root.Stat("PKGBUILD"); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	} else if info.Size() > recipeReadLimit {
-		return nil, nil, tooLarge("PKGBUILD")
+		return nil, nil, nil, tooLarge("PKGBUILD")
 	}
 	f, err := root.Open("PKGBUILD")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer f.Close()
 	prog, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(f, "PKGBUILD")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	inside := func(path string) (string, error) {
@@ -184,7 +195,16 @@ func readRecipe(ctx context.Context, root *os.Root, dir string) (entries, refuse
 			} else if info.Size() > recipeReadLimit {
 				return nil, tooLarge(rel) // no PathError, so it ends the read
 			}
-			return root.Open(rel)
+			f, err := root.Open(rel)
+			if err != nil {
+				return nil, err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Contains(read, rel) {
+				read = append(read, rel)
+			}
+			return f, nil
 		}),
 		interp.ReadDirHandler2(func(_ context.Context, path string) ([]fs.DirEntry, error) {
 			rel, err := inside(path)
@@ -219,15 +239,15 @@ func readRecipe(ctx context.Context, root *os.Root, dir string) (entries, refuse
 		}),
 	)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	err = r.Run(ctx, prog)
 	if ctx.Err() != nil {
-		return nil, nil, fmt.Errorf("gave up: %w", ctx.Err())
+		return nil, nil, nil, fmt.Errorf("gave up: %w", ctx.Err())
 	}
 	// Like makepkg's own `source`, a command that failed on the way is no error.
 	if _, isExit := interp.IsExitStatus(err); err != nil && !isExit {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	for _, name := range []string{"source", "source_aarch64", "install", "changelog"} {
@@ -240,7 +260,7 @@ func readRecipe(ctx context.Context, root *os.Root, dir string) (entries, refuse
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	return entries, slices.Clone(refused), nil
+	return entries, slices.Clone(read), slices.Clone(refused), nil
 }
 
 func tooLarge(name string) error {

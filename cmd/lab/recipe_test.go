@@ -103,15 +103,21 @@ func TestReadingARecipeRunsNothing(t *testing.T) {
 	})
 }
 
-func TestARecipeMayReadItsOwnFiles(t *testing.T) {
-	for _, line := range []string{"source=(\"fix-$(<version).patch\")", "read -r v < version; source=(\"fix-$v.patch\")", "cd sub; source=(\"fix-$(<../version).patch\")", ". ./vars"} {
+func TestAFileTheRecipeReadsIsSentWithIt(t *testing.T) {
+	for line, read := range map[string]string{
+		"source=(\"fix-$(<version).patch\")":             "version",
+		"read -r v < version; source=(\"fix-$v.patch\")": "version",
+		"cd sub; source=(\"fix-$(<../version).patch\")":  "version",
+		"source=(\"fix-$(<version).patch\" version)":     "version",
+		". ./vars": "vars",
+	} {
 		dir := t.TempDir()
 		os.Mkdir(filepath.Join(dir, "sub"), 0o755)
 		for name, body := range map[string]string{"PKGBUILD": line + "\n", "version": "7\n", "vars": "source=(fix-7.patch)\n", "fix-7.patch": ""} {
 			os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644)
 		}
 		got, err := recipeFiles(t.Context(), dir)
-		if want := []string{"PKGBUILD", "fix-7.patch"}; err != nil || !reflect.DeepEqual(got, want) {
+		if want := []string{"PKGBUILD", "fix-7.patch", read}; err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: got %v %v, want %v", line, got, err, want)
 		}
 	}
