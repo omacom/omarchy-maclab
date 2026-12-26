@@ -5,6 +5,8 @@ import Link from "@/components/link";
 import type { ReactNode } from "react";
 import { LabPage, Quiet, t, Tag } from "@/components/lab-page";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ChipRow } from "@/components/chip-head";
+import { byChip, chipIn } from "@/lib/chips";
 import type { CandidatePage, CandidatesPage, FindingView, MatrixView } from "@/lib/shapes";
 import { cn } from "@/lib/utils";
 
@@ -179,40 +181,43 @@ function Matrix({ m }: { m: MatrixView }) {
             ))}
           </tr>
         </thead>
-        <tbody>
-          {(m.Groups ?? []).map((g, i) => (
-            <tr key={`${g.Row.Board}-${g.Row.BuildID}`} className={t.row}>
-              <th scope="row" className={cn(t.cell, "text-left font-normal")}>
-                <Link href={webHref(g.Row.Href)} className={link}>
-                  {g.Row.Name}
-                </Link>
-                <div className="text-caption text-muted-foreground">{g.Row.Meta}</div>
-                {g.Row.Build && <div className="text-caption text-muted-foreground">{g.Row.Build}</div>}
-              </th>
-              {(g.Row.Cells ?? []).map((c) => (
-                <td
-                  key={c.Feature}
-                  title={c.Title}
-                  data-state={c.State}
-                  className={cn("border border-heat-gap px-3 py-2 text-center font-mono text-data", stateColour[c.State] ?? "text-muted-foreground")}
-                >
-                  {c.Tip ? (
-                    <Result cell={c} id={`candidate-${i}-${c.Feature}`} label={c.Title} />
-                  ) : c.Link ? (
-                    <Link href={webHref(c.Link)} aria-label={c.Title}>
-                      {c.Glyph}
-                    </Link>
-                  ) : (
-                    <>
-                      <span aria-hidden="true">{c.Glyph}</span>
-                      <span className="sr-only">{c.Title}</span>
-                    </>
-                  )}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
+        {byChip((m.Groups ?? []).map((g, i) => ({ g, i })), ({ g }) => chipIn(`${g.Row.Name} ${g.Row.Meta}`)).map(([chip, groups]) => (
+          <tbody key={chip}>
+            <ChipRow chip={chip} columns={features.length + 1} />
+            {groups.map(({ g, i }) => (
+              <tr key={`${g.Row.Board}-${g.Row.BuildID}`} className={t.row}>
+                <th scope="row" className={cn(t.cell, "text-left font-normal")}>
+                  <Link href={webHref(g.Row.Href)} className={link}>
+                    {g.Row.Name}
+                  </Link>
+                  <div className="text-caption text-muted-foreground">{g.Row.Meta}</div>
+                  {g.Row.Build && <div className="text-caption text-muted-foreground">{g.Row.Build}</div>}
+                </th>
+                {(g.Row.Cells ?? []).map((c) => (
+                  <td
+                    key={c.Feature}
+                    title={c.Title}
+                    data-state={c.State}
+                    className={cn("border border-heat-gap px-3 py-2 text-center font-mono text-data", stateColour[c.State] ?? "text-muted-foreground")}
+                  >
+                    {c.Tip ? (
+                      <Result cell={c} id={`candidate-${i}-${c.Feature}`} label={c.Title} />
+                    ) : c.Link ? (
+                      <Link href={webHref(c.Link)} aria-label={c.Title}>
+                        {c.Glyph}
+                      </Link>
+                    ) : (
+                      <>
+                        <span aria-hidden="true">{c.Glyph}</span>
+                        <span className="sr-only">{c.Title}</span>
+                      </>
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        ))}
       </table>
     </div>
   );

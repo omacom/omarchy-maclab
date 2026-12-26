@@ -4,7 +4,9 @@ import { type ChangeEvent, type ReactNode, useState, useTransition } from "react
 import type { BootReply } from "@/app/(lab)/boot/actions";
 import type { BootForm as Form } from "@/app/(lab)/boot/data";
 import { type Reply, Twice, useTwice } from "@/components/ask-twice";
+import { chipWords } from "@/components/chip-head";
 import { Button } from "@/components/ui/button";
+import { byChip, chipIn } from "@/lib/chips";
 import type { BootData } from "@/lib/shapes";
 
 const field =
@@ -92,10 +94,14 @@ export function BootForm({
               Choose a Mac
             </option>
           )}
-          {macs.map((m) => (
-            <option key={m.Name} value={m.Name}>
-              {m.Name} · {m.About}
-            </option>
+          {byChip(macs, (m) => chipIn(m.About)).map(([chip, group]) => (
+            <optgroup key={chip} label={chipWords(chip)}>
+              {group.map((m) => (
+                <option key={m.Name} value={m.Name}>
+                  {m.Name} · {m.About}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
         <p className={quiet}>

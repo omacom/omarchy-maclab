@@ -1,8 +1,10 @@
 import { MacPicture } from "./picture";
 import Link from "@/components/link";
 import type { FleetMac } from "@/app/(lab)/fleet/data";
+import { ChipRow } from "@/components/chip-head";
 import { KeyRows } from "@/components/key-rows";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { byChip, chipIn } from "@/lib/chips";
 import { query, type SortKey, sortKeys, type View } from "@/lib/fleet/list";
 import { macColour } from "@/lib/mac-colour";
 import { cn } from "@/lib/utils";
@@ -26,7 +28,9 @@ function Sorted({ k, view, className }: { k: SortKey; view: View; className?: st
   );
 }
 
-// Fleet's table: a row for each Mac, its name a link that opens its job in
+export const fleetChip = (m: FleetMac) => m.chip || chipIn(m.row.configuration);
+
+// Fleet's table: the Macs under their chip, a row for each, its name a link that opens its job in
 // the side panel, its state in the design's words and colour, who holds its
 // Lease until when, what it runs and for how long, and its ⋯ menu.
 export function FleetTable({ macs, view, at }: { macs: FleetMac[]; view: View; at: string }) {
@@ -49,66 +53,68 @@ export function FleetTable({ macs, view, at }: { macs: FleetMac[]; view: View; a
             </TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody>
-          {macs.map(({ row, chip, kernel, job, card }) => {
-            const selected = view.mac === row.name;
-            return (
-              <TableRow
-                key={row.name}
-                id={`mac-${row.name}`}
-                className={cn("h-(--table-row) border-rule-grid hover:bg-transparent", selected && "bg-surface-selected")}
-              >
-                <TableCell className="relative">
-                  {selected ? <span aria-hidden="true" className="absolute top-1/2 left-0 h-7 w-0.5 -translate-y-1/2 bg-ink-primary" /> : null}
-                  <Link
-                    href={`/fleet${query({ ...view, mac: selected ? "" : row.name })}`}
-                    aria-current={selected ? "true" : undefined}
-                    aria-label={selected ? `${row.name}, its job is open` : `${row.name}: open its job`}
-                    className="inline-flex items-center gap-2 hover:text-link-hover"
-                  >
-                    <span aria-hidden="true" className={cn("h-0.5 w-3 shrink-0", macColour(row.name).bg)} />
-                    {row.picture ? <MacPicture picture={row.picture} /> : null}
-                    <span className="font-mono text-id">{row.name}</span>
-                  </Link>
-                  {row.handle?.words ? <span className="block text-caption text-muted-foreground">{row.handle.words}</span> : null}
-                  {row.old_agent ? (
-                    <span className="block text-caption text-result-partial">
-                      lab-agent {row.old_agent} · lab has {row.lab_agent}
-                    </span>
-                  ) : null}
-                  {row.cable ? (
-                    <span title={row.no_hard_reset} className="block text-caption text-muted-foreground">
-                      Cable · {row.cable}
-                    </span>
-                  ) : null}
-                </TableCell>
-                <TableCell>
-                  <FleetState words={row.state} cls={row.state_class} />
-                </TableCell>
-                <TableCell className="text-ink-body">
-                  {chip || <span className="text-muted-foreground">{row.configuration.split(" · ")[0]}</span>}
-                </TableCell>
-                <TableCell className="font-mono text-id">{kernel || <span className="text-muted-foreground">—</span>}</TableCell>
-                <TableCell>
-                  <Holder row={row} />
-                </TableCell>
-                <TableCell>
-                  {job ? (
-                    <span className="grid">
-                      <span className="font-mono text-id">job {job.id}</span>
-                      {job.since ? <Elapsed since={job.since} at={at} /> : null}
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground">—</span>
-                  )}
-                </TableCell>
-                <TableCell className="w-10">
-                  <RowMenu row={row} card={card} />
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
+        {byChip(macs, fleetChip).map(([chip, group]) => (
+          <TableBody key={chip}>
+            <ChipRow chip={chip} columns={7} as="h2" />
+            {group.map((m) => {
+              const { row, kernel, job, card } = m;
+              const selected = view.mac === row.name;
+              return (
+                <TableRow
+                  key={row.name}
+                  id={`mac-${row.name}`}
+                  className={cn("h-(--table-row) border-rule-grid hover:bg-transparent", selected && "*:bg-surface-selected")}
+                >
+                  <TableCell className="relative">
+                    {selected ? <span aria-hidden="true" className="absolute top-1/2 left-0 h-7 w-0.5 -translate-y-1/2 bg-ink-primary" /> : null}
+                    <Link
+                      href={`/fleet${query({ ...view, mac: selected ? "" : row.name })}`}
+                      aria-current={selected ? "true" : undefined}
+                      aria-label={selected ? `${row.name}, its job is open` : `${row.name}: open its job`}
+                      className="inline-flex items-center gap-2 hover:text-link-hover"
+                    >
+                      <span aria-hidden="true" className={cn("h-0.5 w-3 shrink-0", macColour(row.name).bg)} />
+                      {row.picture ? <MacPicture picture={row.picture} /> : null}
+                      <span className="font-mono text-id">{row.name}</span>
+                    </Link>
+                    {row.handle?.words ? <span className="block text-caption text-muted-foreground">{row.handle.words}</span> : null}
+                    {row.old_agent ? (
+                      <span className="block whitespace-normal text-caption text-result-partial">
+                        lab-agent {row.old_agent} · lab has {row.lab_agent}
+                      </span>
+                    ) : null}
+                    {row.cable ? (
+                      <span title={row.no_hard_reset} className="block text-caption text-muted-foreground">
+                        Cable · {row.cable}
+                      </span>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="whitespace-normal">
+                    <FleetState words={row.state} cls={row.state_class} />
+                  </TableCell>
+                  <TableCell className="text-ink-body">{fleetChip(m) || <span className="text-muted-foreground">—</span>}</TableCell>
+                  <TableCell className="font-mono text-id">{kernel || <span className="text-muted-foreground">—</span>}</TableCell>
+                  <TableCell>
+                    <Holder row={row} />
+                  </TableCell>
+                  <TableCell>
+                    {job ? (
+                      <span className="grid">
+                        <span className="font-mono text-id">job {job.id}</span>
+                        {job.since ? <Elapsed since={job.since} at={at} /> : null}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="w-10">
+                    <RowMenu row={row} card={card} />
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        ))}
       </Table>
     </KeyRows>
   );

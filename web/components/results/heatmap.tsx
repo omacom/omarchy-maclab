@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "@/components/link";
-import { type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
+import { ChipRow } from "@/components/chip-head";
+import { byChip, chipIn } from "@/lib/chips";
 import { webHref } from "@/lib/results/href";
 import { squareOf, squareWords, tone } from "@/lib/results/states";
 import type { CellView, MatrixRowView, MatrixView } from "@/lib/results/types";
@@ -21,7 +23,8 @@ type Point = (how: "focus" | "enter" | "leave", r: number, c: number) => void;
 // show under the matrix on focus and on hover.
 export function Heatmap({ matrix, look }: { matrix: MatrixView; look: MatrixLook }) {
   const features = matrix.Features ?? [];
-  const groups = useMemo(() => matrix.Groups ?? [], [matrix.Groups]);
+  const chips = useMemo(() => byChip(matrix.Groups ?? [], (g) => chipIn(g.Row.Name)), [matrix.Groups]);
+  const groups = useMemo(() => chips.flatMap(([, of]) => of), [chips]);
   const [open, setOpen] = useState<Set<number>>(new Set());
   const [at, setAt] = useState<[number, number]>([0, 0]);
   // The cell the keyboard was last on and the one the pointer is on: the
@@ -107,31 +110,40 @@ export function Heatmap({ matrix, look }: { matrix: MatrixView; look: MatrixLook
               ))}
             </tr>
           </thead>
-          {groups.map((g, i) => (
-            <Group
-              key={i}
-              index={i}
-              group={g}
-              open={open.has(i)}
-              onToggle={() =>
-                setOpen((was) => {
-                  const next = new Set(was);
-                  if (next.has(i)) next.delete(i);
-                  else next.add(i);
-                  return next;
-                })
-              }
-              rows={rows}
-              heat={heat}
-              current={current}
-              onPoint={(how, r, c) => {
-                if (how === "focus") {
-                  setAt([r, c]);
-                  setFocused([r, c]);
-                } else setHovered(how === "enter" ? [r, c] : null);
-              }}
-            />
-          ))}
+          {groups.map((g, i) => {
+            const [chip, of] = chips.find(([, of]) => of[0] === g) ?? [];
+            return (
+              <Fragment key={i}>
+                {of ? (
+                  <tbody>
+                    <ChipRow chip={chip!} columns={features.length + 1} />
+                  </tbody>
+                ) : null}
+                <Group
+                  index={i}
+                  group={g}
+                  open={open.has(i)}
+                  onToggle={() =>
+                    setOpen((was) => {
+                      const next = new Set(was);
+                      if (next.has(i)) next.delete(i);
+                      else next.add(i);
+                      return next;
+                    })
+                  }
+                  rows={rows}
+                  heat={heat}
+                  current={current}
+                  onPoint={(how, r, c) => {
+                    if (how === "focus") {
+                      setAt([r, c]);
+                      setFocused([r, c]);
+                    } else setHovered(how === "enter" ? [r, c] : null);
+                  }}
+                />
+              </Fragment>
+            );
+          })}
         </table>
       </div>
       <Details cell={pick(hovered) ?? pick(focused)} />

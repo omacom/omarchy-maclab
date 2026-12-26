@@ -10,7 +10,8 @@ export function KeyRows({ children, className }: { children: React.ReactNode; cl
     if (e.defaultPrevented || target.closest("input, select, textarea, [contenteditable], details")) return;
     const row = target.closest("tbody tr");
     if (!row || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
-    const rows = Array.from(row.parentElement!.children);
+    const table = row.closest("table")!;
+    const rows = Array.from(table.querySelectorAll("tbody tr")).filter((r) => r.closest("table") === table && r.querySelector("a, button"));
     const at = rows.indexOf(row);
     const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[e.key]!;
     const link = rows[to]?.querySelector<HTMLElement>("a, button");

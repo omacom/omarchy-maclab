@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { chipWords } from "@/components/chip-head";
 import { LiveRefresh } from "@/components/live-refresh";
 import { ChangeTable } from "@/components/performance/change-table";
 import { Families } from "@/components/performance/families";
@@ -9,6 +10,7 @@ import { OverallChart } from "@/components/performance/overall-chart";
 import { PerfLegend } from "@/components/performance/parts";
 import { PerfPickers } from "@/components/performance/pickers";
 import { NotAnswered, SignInFirst } from "@/components/refused";
+import { byChip } from "@/lib/chips";
 import { askQuery, readAsk } from "@/lib/performance/ask";
 import { changeOn } from "@/lib/performance/shape";
 import { Ask } from "@/components/ask-twice";
@@ -76,10 +78,15 @@ export default async function PerformancePage({ searchParams }: PageProps<"/perf
             {macs.kind === "ok" ? <MacsChart macs={macs.data} releases={releases} volunteers={ask.volunteers} /> : null}
           </div>
           {macs.kind === "ok" && (
-            <div className="flex flex-wrap gap-2">
-              {macs.data.map((m) => m.release === release.kernel && m.rerun ? (
-                <Ask key={m.name} label={`Rerun Performance on ${m.name}`} send={rerun.bind(null, m.name, m.rerun)} />
-              ) : null)}
+            <div className="grid gap-3">
+              {byChip(macs.data.filter((m) => m.release === release.kernel && m.rerun), (m) => m.chip ?? "").map(([chip, group]) => (
+                <div key={chip} className="flex flex-wrap items-center gap-2">
+                  <span className="w-20 text-ui font-medium">{chipWords(chip)}</span>
+                  {group.map((m) => (
+                    <Ask key={m.name} label={`Rerun Performance on ${m.name}`} send={rerun.bind(null, m.name, m.rerun!)} />
+                  ))}
+                </div>
+              ))}
             </div>
           )}
         </>

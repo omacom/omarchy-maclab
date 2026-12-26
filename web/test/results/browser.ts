@@ -97,14 +97,16 @@ export async function matrixWidths(page: Page, look: "heatmap" | "table") {
   await hydrated(table.locator("[data-cell]").first());
   await table.evaluate(async (node: HTMLTableElement) => {
     const head = node.tHead!.rows[0];
-    const row = node.tBodies[0].rows[0];
+    // The first chip's heading, then its first Mac.
+    const macs = node.tBodies[1];
+    const row = macs.rows[0];
     for (const tr of [head, row]) {
       while (tr.cells.length > 49) tr.deleteCell(-1);
       while (tr.cells.length < 49) tr.append(tr.cells[1].cloneNode(true));
     }
     head.cells[1].querySelector("a")!.textContent = "External display over a Thunderbolt connection";
-    for (const body of Array.from(node.tBodies).slice(1)) body.remove();
-    for (let i = 1; i < 40; i++) node.tBodies[0].append(row.cloneNode(true));
+    for (const body of Array.from(node.tBodies).slice(2)) body.remove();
+    for (let i = 1; i < 40; i++) macs.append(row.cloneNode(true));
     await document.fonts.ready;
   });
   for (const width of [320, 1280, 1512, 1800, 2560, 5120]) {

@@ -7503,6 +7503,8 @@ components:
           type: string
         kind:
           type: string
+        chip:
+          type: string
         release:
           type: string
         overall:
@@ -7514,6 +7516,7 @@ components:
       required:
         - name
         - kind
+        - chip
         - release
         - overall
       additionalProperties: false

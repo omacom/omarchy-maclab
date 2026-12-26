@@ -982,6 +982,7 @@ type macPerf struct {
 	OlderBuild   string   `json:"older_build,omitempty"`
 	Name         string   `json:"name"`
 	Kind         string   `json:"kind"`
+	Chip         string   `json:"chip"`
 	Release      string   `json:"release"`
 	Overall      *float64 `json:"overall"`
 	TrendFrom    string   `json:"trend_from,omitempty"`
@@ -1038,7 +1039,8 @@ func (s *Server) hPerfMacs(w http.ResponseWriter, r *http.Request) {
 			if cohort == nil || group == nil {
 				continue
 			}
-			mac := macPerf{Name: name, Kind: map[string]string{reports.PerfVolunteer: "Volunteer", reports.PerfCounted: "Counted", reports.PerfLabOwned: "Lab-owned"}[m.Kind]}
+			chip, _ := s.catalogue.BoardChip(c.Board)
+			mac := macPerf{Name: name, Chip: chip.Name, Kind: map[string]string{reports.PerfVolunteer: "Volunteer", reports.PerfCounted: "Counted", reports.PerfLabOwned: "Lab-owned"}[m.Kind]}
 			if cohort.OlderThan(group.Comparison()) {
 				mac.OlderBuild = cohort.MacOSBuild
 				mac.MacOSVersion = cohort.MacOSVersion
