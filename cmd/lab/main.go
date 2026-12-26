@@ -1899,62 +1899,6 @@ func getRecipe(ctx context.Context, c *client.Client, b *api.Build, dir string, 
 	return nil
 }
 
-// uploadRecipe tars a PKGBUILD directory, with only the files makepkg needs
-// from it (PKGBUILD, local sources, install and changelog files), and uploads it.
-func uploadRecipe(ctx context.Context, c *client.Client, dir string) (string, []string, error) {
-	names, err := recipeFiles(dir)
-	if err != nil {
-		return "", nil, err
-	}
-	tmp, err := os.CreateTemp("", "lab-recipe-*.tar")
-	if err != nil {
-		return "", nil, err
-	}
-	tmp.Close()
-	defer os.Remove(tmp.Name())
-	tarArgs := append([]string{"-C", dir, "--owner=0", "--group=0", "-cf", tmp.Name(), "--"}, names...)
-	if o, err := exec.Command("tar", tarArgs...).CombinedOutput(); err != nil {
-		return "", nil, fmt.Errorf("tar: %v: %s", err, o)
-	}
-	sha, err := c.Upload(ctx, tmp.Name())
-	return sha, names, err
-}
-
-// recipeFiles lists the recipe's own files by sourcing the PKGBUILD, as makepkg does.
-func recipeFiles(dir string) ([]string, error) {
-	if _, err := os.Stat(filepath.Join(dir, "PKGBUILD")); err != nil {
-		return nil, fmt.Errorf("%s has no PKGBUILD", dir)
-	}
-	sh := `cd "$1" && source ./PKGBUILD >/dev/null 2>&1; printf '%s\n' "${source[@]}" "${source_aarch64[@]}" "$install" "$changelog"`
-	o, err := exec.Command("bash", "-c", sh, "bash", dir).Output()
-	if err != nil {
-		return nil, fmt.Errorf("reading %s/PKGBUILD: %w", dir, err)
-	}
-	names := []string{"PKGBUILD"}
-	seen := map[string]bool{"PKGBUILD": true}
-	for _, l := range strings.Split(string(o), "\n") {
-		name, loc := "", strings.TrimSpace(l)
-		if i := strings.Index(loc, "::"); i >= 0 {
-			name, loc = loc[:i], loc[i+2:]
-		}
-		if loc == "" || strings.Contains(loc, "://") {
-			continue // downloaded by makepkg
-		}
-		if name == "" {
-			name = filepath.Base(loc)
-		}
-		if seen[name] {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(dir, loc)); err != nil {
-			return nil, fmt.Errorf("the PKGBUILD lists %s, which is not in %s", loc, dir)
-		}
-		seen[name] = true
-		names = append(names, loc)
-	}
-	return names, nil
-}
-
 // manifestSHA accepts a manifest file or its sha256.
 func manifestSHA(arg string) (string, error) {
 	if b, err := os.ReadFile(arg); err == nil {
