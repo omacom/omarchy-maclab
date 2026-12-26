@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -98,6 +99,14 @@ type Runner struct {
 	// ShareDir is where the files the logged-in user runs are unpacked; ""
 	// is a new folder under /private/var/tmp.
 	ShareDir string
+	// ArtifactDir is where fetched pinned artifacts are cached by sha256; ""
+	// defaults to filepath.Join(r.Dir, "artifacts").
+	ArtifactDir string
+	// LockPath is the single-run flock file; "" defaults to
+	// filepath.Join(r.Dir, "bench.lock"). Production boot and local runs both
+	// point LockPath at filepath.Join(WorkDir, "bench.lock") so a local run
+	// with a separate --dir cannot overlap an active lab run.
+	LockPath string
 	HTTP     *http.Client
 	// Reboot returns the Mac to Omarchy; nil is shutdown -r now.
 	Reboot func() error
@@ -106,7 +115,20 @@ type Runner struct {
 	// NetworkWait is how long the first poll retries while the network
 	// comes up after boot; 0 is 5 minutes.
 	NetworkWait time.Duration
-	Log         func(string, ...any)
+	// AllowBattery allows running off AC so power-idle can cross-check PSTR
+	// against real battery discharge (still refusing while charging).
+	AllowBattery bool
+	// BatterySampleInterval is how often power-idle samples battery discharge
+	// while smc-power runs; 0 defaults to 1 s.
+	BatterySampleInterval time.Duration
+	Log                   func(string, ...any)
+}
+
+func (r *Runner) batterySampleInterval() time.Duration {
+	if r != nil && r.BatterySampleInterval > 0 {
+		return r.BatterySampleInterval
+	}
+	return time.Second
 }
 
 func (r *Runner) say(f string, a ...any) {
@@ -189,6 +211,72 @@ func (r *Runner) Boot(ctx context.Context) error {
 	return errors.Join(runErr, upErr, reboot())
 }
 
+// LocalRun runs selected metrics of set locally without claiming a labd run,
+// uploading results, or rebooting. Artifacts are read from ArtifactDir (or
+// r.Dir/artifacts); labd only serves artifacts during an active macOS run, so
+// local diagnostics must point ArtifactDir (or Dir) at a populated cache.
+func (r *Runner) LocalRun(ctx context.Context, setName, tier string, metrics []string) (Upload, error) {
+	set, err := r.set(setName)
+	if err != nil {
+		return Upload{State: Failed}, err
+	}
+	if tier == "" {
+		tier = api.TierDefault
+	}
+	var list string
+	switch tier {
+	case api.TierDefault:
+		list = sets.Quick
+	case api.TierExtended:
+		list = sets.Full
+	default:
+		return Upload{State: Failed}, fmt.Errorf("unknown tier %q (want %q or %q)", tier, api.TierDefault, api.TierExtended)
+	}
+	available := map[string]sets.Metric{}
+	for _, m := range set.List(list) {
+		if m.MacOS != nil {
+			available[m.ID] = m
+		}
+	}
+	if len(metrics) > 0 {
+		seenMetrics := map[string]bool{}
+		for _, id := range metrics {
+			if seenMetrics[id] {
+				return Upload{State: Failed}, fmt.Errorf("metric %q given twice", id)
+			}
+			seenMetrics[id] = true
+			if _, ok := available[id]; !ok {
+				return Upload{State: Failed}, fmt.Errorf("metric %q is not in %s's %s list on macOS", id, set.Name, list)
+			}
+		}
+	}
+	seen := map[string]bool{}
+	var artifacts []api.MacOSArtifact
+	for _, m := range set.List(list) {
+		if m.MacOS == nil || (len(metrics) > 0 && !slices.Contains(metrics, m.ID)) {
+			continue
+		}
+		for _, fid := range m.MacOS.Files {
+			if seen[fid] {
+				continue
+			}
+			seen[fid] = true
+			if f, ok := set.File(sets.MacOS, fid); ok && f.Pinned() {
+				artifacts = append(artifacts, api.MacOSArtifact{Name: fid, SHA256: f.SHA256})
+			}
+		}
+	}
+	run := &api.MacOSRun{
+		ID:        "local",
+		Mac:       r.Config.Mac,
+		Set:       set.Name,
+		Tier:      tier,
+		Metrics:   metrics,
+		Artifacts: artifacts,
+	}
+	return r.Run(ctx, run)
+}
+
 func (r *Runner) poll(ctx context.Context, facts BootFacts) (*api.MacOSRun, error) {
 	wait := r.NetworkWait
 	if wait == 0 {
@@ -220,10 +308,13 @@ func sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
-// fetch gets the run's files into the work directory by file id, each
+// fetch gets the run's files into the artifact cache by file id, each
 // checked against its sha256.
 func (r *Runner) fetch(ctx context.Context, run *api.MacOSRun) (map[string]string, error) {
-	dir := filepath.Join(r.Dir, "artifacts")
+	dir := r.ArtifactDir
+	if dir == "" {
+		dir = filepath.Join(r.Dir, "artifacts")
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -234,10 +325,13 @@ func (r *Runner) fetch(ctx context.Context, run *api.MacOSRun) (map[string]strin
 			got[a.Name] = p
 			continue
 		}
+		if r.Config.Server == "" {
+			return nil, fmt.Errorf("file %s (%s) is not cached in %s", a.Name, a.SHA256, dir)
+		}
 		req, _ := http.NewRequestWithContext(ctx, "GET", r.url("/api/macos/runner/artifacts/"+a.SHA256), nil)
 		body, err := do(r.client(), req, r.Config.Secret)
 		if err != nil {
-			return nil, fmt.Errorf("file %s: %w", a.Name, err)
+			return nil, fmt.Errorf("file %s: %w (hint: cache %s in %s first)", a.Name, err, a.SHA256, dir)
 		}
 		sum := sha256.Sum256(body)
 		if hex.EncodeToString(sum[:]) != a.SHA256 {

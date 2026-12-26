@@ -29,6 +29,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/omacom/omarchy-maclab/internal/agent/tests/bench/sets"
+	"github.com/omacom/omarchy-maclab/internal/api"
 )
 
 func num(s string) float64 {
@@ -46,6 +49,24 @@ func (s *session) setting(metric, key string, d float64) float64 {
 		return v
 	}
 	return d
+}
+
+func (s *session) settingBool(metric, key string) bool {
+	m, ok := s.set.Metric(metric)
+	if !ok {
+		return false
+	}
+	v, _ := m.Settings[key].(bool)
+	return v
+}
+
+func (s *session) settingString(metric, key string) string {
+	m, ok := s.set.Metric(metric)
+	if !ok {
+		return ""
+	}
+	v, _ := m.Settings[key].(string)
+	return v
 }
 
 // --- CPU
@@ -678,13 +699,155 @@ type smcReading struct {
 }
 
 // powerReady is why power cannot be compared now, or "".
-func (s *session) powerReady(ctx context.Context) Reason {
+func (s *session) powerReady(ctx context.Context) (Power, Reason) {
 	p, err := s.host().Power(ctx)
 	switch {
-	case err != nil || !p.OnAC:
-		return NoComparableSensor
+	case err != nil:
+		return p, NoComparableSensor
+	case !p.OnAC && (s.r == nil || !s.r.AllowBattery):
+		return p, NoComparableSensor
 	case p.Charging:
-		return BatteryCharging
+		return p, BatteryCharging
+	}
+	return p, ""
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+// recordDisplayOn sets bench-conditions.json's display_on field; once false
+// for a run, a later passing check cannot overwrite the failure.
+func (s *session) recordDisplayOn(awake bool) {
+	if s.conditionsOut == nil {
+		return
+	}
+	if s.conditionsOut.DisplayOn != nil && !*s.conditionsOut.DisplayOn {
+		return
+	}
+	s.conditionsOut.DisplayOn = boolPtr(awake)
+}
+
+// probeDisplay queries DisplayState and decides whether any built-in display
+// is confirmed awake. On a Mac with a battery, failing to find an online
+// built-in display (e.g. closed lid / clamshell) is treated as display_off.
+func (s *session) probeDisplay(ctx context.Context, p Power) (DisplayInfo, bool, error) {
+	info, err := s.host().DisplayState(ctx)
+	if err != nil {
+		return info, false, err
+	}
+	if !info.HasBuiltin {
+		if p.Battery {
+			return info, false, errors.New("battery Mac has no online built-in display")
+		}
+		return info, true, nil
+	}
+	awake := info.Awake && (!info.HasBrightness || info.Brightness > 0)
+	return info, awake, nil
+}
+
+// checkDisplay verifies that any built-in display is awake and records
+// display_on (sticking false) and actual readback backlight_percent.
+func (s *session) checkDisplay(ctx context.Context, p Power, phase string) Reason {
+	info, ok, err := s.probeDisplay(ctx, p)
+	if err != nil {
+		fmt.Fprintf(s.log, "display state (%s): %v\n", phase, err)
+		s.recordDisplayOn(false)
+		return DisplayOff
+	}
+	if !info.HasBuiltin {
+		return ""
+	}
+	s.recordDisplayOn(ok)
+	if info.HasBrightness && s.conditionsOut != nil {
+		s.conditionsOut.Backlight = spread(round(info.Brightness*100, 1))
+	}
+	if !ok {
+		fmt.Fprintf(s.log, "display off (%s): awake=%v has_brightness=%v brightness=%.3f\n",
+			phase, info.Awake, info.HasBrightness, info.Brightness)
+		return DisplayOff
+	}
+	return ""
+}
+
+const displayWakePoll = 500 * time.Millisecond
+
+// waitDisplayAwake polls DisplayState after caffeinate starts until the
+// built-in display confirms awake or maxWait elapses.
+func (s *session) waitDisplayAwake(ctx context.Context, p Power, maxWait time.Duration) Reason {
+	h := s.host()
+	start := h.Now()
+	for {
+		info, ok, err := s.probeDisplay(ctx, p)
+		if ok {
+			if info.HasBuiltin {
+				s.recordDisplayOn(true)
+				if info.HasBrightness && s.conditionsOut != nil {
+					s.conditionsOut.Backlight = spread(round(info.Brightness*100, 1))
+				}
+			}
+			return ""
+		}
+		if ctx.Err() != nil {
+			return NotRun
+		}
+		if maxWait <= 0 || h.Now().Sub(start) >= maxWait {
+			if err != nil {
+				fmt.Fprintf(s.log, "display state (before): %v\n", err)
+			} else {
+				fmt.Fprintf(s.log, "display off (before): awake=%v has_brightness=%v brightness=%.3f\n",
+					info.Awake, info.HasBrightness, info.Brightness)
+			}
+			s.recordDisplayOn(false)
+			return DisplayOff
+		}
+		step := min(displayWakePoll, maxWait-h.Now().Sub(start))
+		h.Sleep(ctx, step)
+	}
+}
+
+// withDisplayAwake holds a display-awake assertion (caffeinate -u -d -i -w <pid>)
+// around a power measurement, waits for the built-in display to wake and settle
+// before sampling, verifies it after sampling, and ensures caffeinate stayed alive.
+func (s *session) withDisplayAwake(ctx context.Context, id string, p Power, fn func() Reason) Reason {
+	release, err := s.host().KeepDisplayAwake(ctx)
+	if err != nil {
+		fmt.Fprintf(s.log, "keep display awake: %v\n", err)
+		s.recordDisplayOn(false)
+		return DisplayOff
+	}
+	released := false
+	doRelease := func() error {
+		if released || release == nil {
+			return nil
+		}
+		released = true
+		return release()
+	}
+	defer func() {
+		if rerr := doRelease(); rerr != nil {
+			fmt.Fprintf(s.log, "release display awake: %v\n", rerr)
+		}
+	}()
+	wakeSecs := s.setting(id, "display_wake_s", 5)
+	settleSecs := s.setting(id, "display_settle_s", 3)
+	if why := s.waitDisplayAwake(ctx, p, time.Duration(wakeSecs*float64(time.Second))); why != "" {
+		return why
+	}
+	if settleSecs > 0 {
+		s.host().Sleep(ctx, time.Duration(settleSecs*float64(time.Second)))
+		if ctx.Err() != nil {
+			return NotRun
+		}
+	}
+	if why := fn(); why != "" {
+		return why
+	}
+	if why := s.checkDisplay(ctx, p, "after"); why != "" {
+		return why
+	}
+	if rerr := doRelease(); rerr != nil {
+		fmt.Fprintf(s.log, "display awake assertion failed: %v\n", rerr)
+		s.recordDisplayOn(false)
+		return DisplayOff
 	}
 	return ""
 }
@@ -707,91 +870,254 @@ func (s *session) smc(ctx context.Context, exe string, seconds int) (smcReading,
 	return j, ""
 }
 
-func powerIdle(s *session, ctx context.Context) map[string]outcome {
+func (s *session) recordIdleCrossCheck(p Power, pstrWatts float64, battSamples []float64) {
+	var status string
+	var battW, ratio *float64
+	switch {
+	case !p.Battery:
+		status = "no_battery"
+	case p.OnAC:
+		status = "on_ac_full"
+	case len(battSamples) > 0:
+		sum := 0.0
+		for _, w := range battSamples {
+			sum += w
+		}
+		meanBatt := sum / float64(len(battSamples))
+		status = "ok"
+		battW = spread(round(meanBatt, 3))
+		ratio = spread(round(pstrWatts/meanBatt, 3))
+	default:
+		status = "sensor_unavailable"
+	}
+	if s.conditionsOut != nil {
+		s.conditionsOut.PSTRCrossCheckStatus = status
+		s.conditionsOut.PSTRCrossCheckWatts = battW
+		s.conditionsOut.PSTRCrossCheckRatio = ratio
+	}
+	if battW != nil && ratio != nil {
+		fmt.Fprintf(s.log, "pstr crosscheck: status=%s pstr=%.3fW battery=%.3fW ratio=%.3f\n",
+			status, pstrWatts, *battW, *ratio)
+	} else {
+		fmt.Fprintf(s.log, "pstr crosscheck: status=%s pstr=%.3fW\n", status, pstrWatts)
+	}
+}
+
+func (s *session) measurePowerIdle(ctx context.Context) outcome {
 	id := "power-idle"
-	if why := s.powerReady(ctx); why != "" {
-		return all([]string{id}, because(why))
+	p, why := s.powerReady(ctx)
+	if why != "" {
+		s.idleRan, s.idleWatts, s.idleReason = true, 0, why
+		return because(why)
 	}
 	exe, err := s.program(ctx, "smc-power")
 	if err != nil {
-		return all([]string{id}, because(Error))
+		s.idleRan, s.idleWatts, s.idleReason = true, 0, Error
+		return because(Error)
 	}
 	secs := int(s.setting(id, "seconds", powerIdleSeconds))
-	j, why := s.smc(ctx, exe, secs)
-	if why == "" && float64(j.Valid) < powerValidShare*float64(secs) {
-		why = NoComparableSensor
+	wantDisplay := s.settingBool(id, "display_awake")
+	wantCrossCheck := s.settingString(id, "crosscheck") == "battery_discharge"
+	var reading smcReading
+	var battSamples []float64
+	sample := func() Reason {
+		type battResult struct {
+			samples []float64
+			errs    []error
+		}
+		var (
+			stopBatt context.CancelFunc
+			battDone chan battResult
+		)
+		if wantCrossCheck && p.Battery && !p.OnAC {
+			var bctx context.Context
+			bctx, stopBatt = context.WithCancel(ctx)
+			battDone = make(chan battResult, 1)
+			interval := s.r.batterySampleInterval()
+			go func() {
+				var res battResult
+				take := func() {
+					if w, ok, berr := s.host().BatteryDischargeWatts(bctx); berr == nil && ok && w > 0 {
+						res.samples = append(res.samples, w)
+					} else if berr != nil && bctx.Err() == nil {
+						res.errs = append(res.errs, berr)
+					}
+				}
+				take()
+				tk := time.NewTicker(interval)
+				defer tk.Stop()
+				for {
+					select {
+					case <-bctx.Done():
+						battDone <- res
+						return
+					case <-tk.C:
+						take()
+					}
+				}
+			}()
+		}
+		j, w := s.smc(ctx, exe, secs)
+		if stopBatt != nil {
+			stopBatt()
+			res := <-battDone
+			for _, berr := range res.errs {
+				fmt.Fprintf(s.log, "battery discharge crosscheck: %v\n", berr)
+			}
+			battSamples = res.samples
+		}
+		if w == "" && float64(j.Valid) < powerValidShare*float64(secs) {
+			w = NoComparableSensor
+		}
+		if w != "" {
+			return w
+		}
+		if wantDisplay || wantCrossCheck {
+			if _, rw := s.powerReady(ctx); rw != "" {
+				return rw
+			}
+		}
+		reading = j
+		return ""
+	}
+	if wantDisplay {
+		why = s.withDisplayAwake(ctx, id, p, sample)
+	} else {
+		why = sample()
 	}
 	if why != "" {
-		return all([]string{id}, because(why))
+		s.idleRan, s.idleWatts, s.idleReason = true, 0, why
+		return because(why)
 	}
-	return map[string]outcome{id: measured(j.Watts)}
+	if wantCrossCheck {
+		s.recordIdleCrossCheck(p, reading.Watts, battSamples)
+	}
+	s.idleRan, s.idleWatts, s.idleReason = true, reading.Watts, ""
+	return measured(reading.Watts)
+}
+
+func powerIdle(s *session, ctx context.Context) map[string]outcome {
+	return map[string]outcome{"power-idle": s.measurePowerIdle(ctx)}
+}
+
+// wantsMetric reports whether id is in the current run's selected metrics.
+func (s *session) wantsMetric(id string) bool {
+	if _, ok := s.set.Metric(id); !ok {
+		return false
+	}
+	if s.run != nil && len(s.run.Metrics) > 0 {
+		return slices.Contains(s.run.Metrics, id)
+	}
+	list := sets.Quick
+	if s.run != nil && s.run.Tier == api.TierExtended {
+		list = sets.Full
+	}
+	for _, m := range s.set.List(list) {
+		if m.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// energyDetail measures mean watts and elapsed seconds while work runs,
+// holding the display awake and verifying it before and after sampling when
+// the metric definition sets display_awake.
+func (s *session) energyDetail(ctx context.Context, id string, work func(context.Context) (float64, Reason)) (meanWatts, secs float64, why Reason) {
+	p, w := s.powerReady(ctx)
+	if w != "" {
+		return 0, 0, w
+	}
+	exe, err := s.program(ctx, "smc-power")
+	if err != nil {
+		return 0, 0, Error
+	}
+	wantDisplay := s.settingBool(id, "display_awake")
+	sample := func() Reason {
+		if _, w := s.smc(ctx, exe, 1); w != "" {
+			return w
+		}
+		wctx, stop := context.WithCancel(ctx)
+		type sampled struct {
+			watts []float64
+			why   Reason
+		}
+		done := make(chan sampled, 1)
+		go func() {
+			var got sampled
+			for wctx.Err() == nil {
+				j, w := s.smc(wctx, exe, 1)
+				switch {
+				case w == NotRun:
+				case w != "":
+					got.why = w
+				default:
+					got.watts = append(got.watts, j.Watts)
+				}
+			}
+			done <- got
+		}()
+		var wwhy Reason
+		secs, wwhy = work(ctx)
+		stop()
+		got := <-done
+		switch {
+		case wwhy != "":
+			return wwhy
+		case got.why != "" && got.why != NoComparableSensor:
+			return got.why
+		case float64(len(got.watts)) < math.Max(1, powerValidShare*math.Floor(secs)):
+			return NoComparableSensor
+		}
+		if wantDisplay {
+			if _, rw := s.powerReady(ctx); rw != "" {
+				return rw
+			}
+		}
+		sum := 0.0
+		for _, w := range got.watts {
+			sum += w
+		}
+		meanWatts = sum / float64(len(got.watts))
+		return ""
+	}
+	if wantDisplay {
+		why = s.withDisplayAwake(ctx, id, p, sample)
+	} else {
+		why = sample()
+	}
+	return meanWatts, secs, why
 }
 
 // energy is the joules the work took: smc-power reads a second at a time
 // while the work runs, and the energy is their mean watts over the work's
 // seconds. The work says how long it took, or why it does not count.
 func (s *session) energy(ctx context.Context, id string, work func(context.Context) (float64, Reason)) map[string]outcome {
-	if why := s.powerReady(ctx); why != "" {
+	mean, secs, why := s.energyDetail(ctx, id, work)
+	if why != "" {
 		return all([]string{id}, because(why))
 	}
-	exe, err := s.program(ctx, "smc-power")
-	if err != nil {
-		return all([]string{id}, because(Error))
-	}
-	if _, why := s.smc(ctx, exe, 1); why != "" {
-		return all([]string{id}, because(why))
-	}
-	wctx, stop := context.WithCancel(ctx)
-	type sampled struct {
-		watts []float64
-		why   Reason
-	}
-	done := make(chan sampled, 1)
-	go func() {
-		var got sampled
-		for wctx.Err() == nil {
-			j, why := s.smc(wctx, exe, 1)
-			switch {
-			case why == NotRun:
-			case why != "":
-				got.why = why
-			default:
-				got.watts = append(got.watts, j.Watts)
-			}
-		}
-		done <- got
-	}()
-	secs, why := work(ctx)
-	stop()
-	got := <-done
-	switch {
-	case why != "":
-		return all([]string{id}, because(why))
-	case got.why != "" && got.why != NoComparableSensor:
-		return all([]string{id}, because(got.why))
-	case float64(len(got.watts)) < math.Max(1, powerValidShare*math.Floor(secs)):
-		return all([]string{id}, because(NoComparableSensor))
-	}
-	mean := 0.0
-	for _, w := range got.watts {
-		mean += w
-	}
-	mean /= float64(len(got.watts))
 	return map[string]outcome{id: {value: mean * secs, seconds: secs}}
 }
 
 // powerPlayback is the energy of playing every frame of the pinned H.264
-// clip, at its own rate, decoded in hardware.
+// clip, at its own rate, decoded in hardware, and (when requested by the set)
+// the incremental power above idle in watts.
 func powerPlayback(s *session, ctx context.Context) map[string]outcome {
 	id := "power-playback-1080p"
-	return s.energy(ctx, id, func(ctx context.Context) (float64, Reason) {
+	deltaID := "power-playback-1080p-delta"
+	wantDelta := s.wantsMetric(deltaID)
+	if wantDelta && !s.idleRan {
+		s.measurePowerIdle(ctx)
+	}
+	mean, secs, why := s.energyDetail(ctx, id, func(ctx context.Context) (float64, Reason) {
 		exe, err := s.program(ctx, "ffmpeg")
 		if err != nil {
 			return 0, Error
 		}
 		start := time.Now()
 		_, stderr, err := s.tool(ctx, 15*time.Minute, exe, decodeArgs(s.file("clip-h264-1080p"), true)...)
-		secs := time.Since(start).Seconds()
+		el := time.Since(start).Seconds()
 		frames, hw := decoded(stderr)
 		switch {
 		case err != nil || frames == 0 || !allFrames(s, id, frames):
@@ -799,8 +1125,29 @@ func powerPlayback(s *session, ctx context.Context) map[string]outcome {
 		case !hw || onTheCPU(s, id, stderr):
 			return 0, FellBack
 		}
-		return secs, ""
+		return el, ""
 	})
+	if why != "" {
+		return all([]string{id, deltaID}, because(why))
+	}
+	out := map[string]outcome{
+		id: {value: mean * secs, seconds: secs},
+	}
+	if wantDelta || s.idleRan {
+		if s.idleReason != "" {
+			out[deltaID] = because(s.idleReason)
+		} else {
+			rawDelta := mean - s.idleWatts
+			fmt.Fprintf(s.log, "power playback delta: playback=%.3fW idle=%.3fW delta=%.3fW\n",
+				mean, s.idleWatts, rawDelta)
+			if round(rawDelta, 3) <= 0 {
+				out[deltaID] = because(NotAboveIdle)
+			} else {
+				out[deltaID] = outcome{value: rawDelta, seconds: secs}
+			}
+		}
+	}
+	return out
 }
 
 // powerAllCore is the energy of a fixed count of CoreMark iterations, a

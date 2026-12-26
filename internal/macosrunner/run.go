@@ -41,6 +41,28 @@ func (r *Runner) Run(ctx context.Context, run *api.MacOSRun) (Upload, error) {
 			metrics = append(metrics, m)
 		}
 	}
+	// Take the single-run lock before touching bench.log, the artifact cache,
+	// or saved results so a refused local run cannot disturb an active lab run.
+	lockFile := r.LockPath
+	if lockFile == "" {
+		lockFile = filepath.Join(r.Dir, "bench.lock")
+	}
+	unlock, lerr := lock(lockFile)
+	if lerr != nil {
+		reason, retErr := Error, lerr
+		if errors.Is(lerr, errLockHeld) {
+			reason, retErr = NotIdle, nil
+		} else {
+			r.say("lock %s: %v", lockFile, lerr)
+		}
+		up.reason, up.State = reason, Failed
+		for _, m := range metrics {
+			up.Entries = append(up.Entries, result(set, m, because(reason)))
+		}
+		return up, retErr
+	}
+	defer unlock()
+
 	got := map[string]outcome{}
 	reason, err := r.measure(ctx, run, set, metrics, got, &up.Conditions)
 	up.reason = reason
@@ -101,12 +123,7 @@ func (r *Runner) measure(ctx context.Context, run *api.MacOSRun, set *sets.Set, 
 		return Error, err
 	}
 	s.conditionsOut = c
-	unlock, err := lock(filepath.Join(r.Dir, "bench.lock"))
-	if err != nil {
-		return NotIdle, nil
-	}
-	defer unlock()
-	restore, refused := s.conditions(ctx, c)
+	restore, refused := s.conditions(ctx, metrics, c)
 	if refused != "" {
 		return refused, nil
 	}
@@ -229,10 +246,22 @@ func (s *session) missing(m sets.Metric) Reason {
 	return ""
 }
 
+// wantsDisplayAwake reports whether any selected metric sets display_awake
+// (bench-5 power metrics; bench-1 to bench-4 never set it).
+func wantsDisplayAwake(metrics []sets.Metric) bool {
+	for _, m := range metrics {
+		if b, ok := m.Settings["display_awake"].(bool); ok && b {
+			return true
+		}
+	}
+	return false
+}
+
 // conditions checks and sets the run's conditions, else refuses it: on AC
-// (a Mac with no battery counts) and idle; then Low Power Mode off and the
-// backlight at half. restore puts them back and says whether it could.
-func (s *session) conditions(ctx context.Context, c *Conditions) (restore func() bool, refused Reason) {
+// (a Mac with no battery counts) and idle; then Low Power Mode off (for the
+// active power source) and the backlight at half. restore puts them back and
+// says whether it could.
+func (s *session) conditions(ctx context.Context, metrics []sets.Metric, c *Conditions) (restore func() bool, refused Reason) {
 	h := s.host()
 	none := func() bool { return true }
 	p, err := h.Power(ctx)
@@ -241,7 +270,7 @@ func (s *session) conditions(ctx context.Context, c *Conditions) (restore func()
 		return none, NotOnAC
 	}
 	c.OnAC = p.OnAC
-	if !p.OnAC {
+	if !p.OnAC && (s.r == nil || !s.r.AllowBattery) {
 		return none, NotOnAC
 	}
 	busy, err := s.waitIdle(ctx)
@@ -254,24 +283,29 @@ func (s *session) conditions(ctx context.Context, c *Conditions) (restore func()
 		return none, NotIdle
 	}
 	var undo []func() error
-	if lpm, err := h.LowPowerMode(ctx); err != nil {
+	onAC := p.OnAC
+	if lpm, err := h.LowPowerMode(ctx, onAC); err != nil {
 		fmt.Fprintf(s.log, "Low Power Mode: %v\n", err)
 	} else if lpm {
-		if err := h.SetLowPowerMode(ctx, false); err != nil {
+		if err := h.SetLowPowerMode(ctx, onAC, false); err != nil {
 			fmt.Fprintf(s.log, "Low Power Mode off: %v\n", err)
 			c.LowPowerMode = true
 		}
-		undo = append(undo, func() error { return h.SetLowPowerMode(context.Background(), true) })
+		undo = append(undo, func() error { return h.SetLowPowerMode(context.Background(), onAC, true) })
 	}
-	if was, ok, err := h.Brightness(ctx); err != nil {
+	getBright, setBright := h.Brightness, h.SetBrightness
+	if wantsDisplayAwake(metrics) {
+		getBright, setBright = h.BuiltinBrightness, h.SetBuiltinBrightness
+	}
+	if was, ok, err := getBright(ctx); err != nil {
 		fmt.Fprintf(s.log, "backlight: %v\n", err)
 	} else if ok {
-		if err := h.SetBrightness(ctx, brightness); err != nil {
+		if err := setBright(ctx, brightness); err != nil {
 			fmt.Fprintf(s.log, "backlight to half: %v\n", err)
 		} else {
 			c.Backlight = spread(100 * brightness)
 		}
-		undo = append(undo, func() error { return h.SetBrightness(context.Background(), was) })
+		undo = append(undo, func() error { return setBright(context.Background(), was) })
 	}
 	return func() bool {
 		ok := true
@@ -330,15 +364,23 @@ func (s *session) coolDown(ctx context.Context) float64 {
 	return h.Now().Sub(start).Seconds()
 }
 
+var errLockHeld = errors.New("another benchmark run holds the lock")
+
 // lock is the one benchmark run of this Mac, released when the runner ends.
 func lock(path string) (func(), error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()
-		return nil, errors.New("another benchmark run holds the lock")
+		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+			return nil, errLockHeld
+		}
+		return nil, err
 	}
 	return func() { syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }, nil
 }

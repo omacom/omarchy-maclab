@@ -21,13 +21,17 @@ type perfLab struct {
 	at  time.Time
 }
 
-func newPerfLab(t *testing.T) *perfLab {
+func newPerfLabForSet(t *testing.T, name string) *perfLab {
 	t.Helper()
-	set, err := sets.Load("bench-1")
+	set, err := sets.Load(name)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return &perfLab{t: t, set: set, at: time.Date(2026, 11, 22, 9, 0, 0, 0, time.UTC)}
+}
+
+func newPerfLab(t *testing.T) *perfLab {
+	return newPerfLabForSet(t, "bench-1")
 }
 
 func (l *perfLab) mac(c byte, kind, board string, cpu, gpu int) string {
@@ -843,4 +847,79 @@ func TestBootTimeBaseIsTheFirstReleaseShown(t *testing.T) {
 			t.Errorf("boot time from 18 s = %s, want %g%%", show(change), want)
 		}
 	}
+}
+
+func TestWideToleranceRowDoesNotWidenCategoryOrOverallBands(t *testing.T) {
+	t.Run("bench-5 40% delta row keeps its own grey band without widening Power or Overall", func(t *testing.T) {
+		l := newPerfLabForSet(t, "bench-5")
+		a := l.mac('a', PerfLabOwned, "j314s", 10, 16)
+		r := l.release('f', "6.18.2-1", PerfQualified)
+		l.macOS(a, "27C101", 512)
+		l.omarchy(a, r, 65, 512)
+
+		col := l.figures(true).Configurations[0].Column(r)
+		delta := perfRowOf(t, col, "power-playback-1080p-delta", 0)
+		if !near(delta.Ratio, 65) || delta.Colour != PerfGrey {
+			t.Errorf("power-playback-1080p-delta = %s%% %s, want 65%% %s (own 40%% tolerance)", show(delta.Ratio), delta.Colour, PerfGrey)
+		}
+		power := perfCategoryOf(t, col, "Power")
+		if !near(power.Figure, 65) || power.Colour != PerfOrange {
+			t.Errorf("Power category = %s%% %s, want 65%% %s (not widened to grey)", show(power.Figure), power.Colour, PerfOrange)
+		}
+		if !near(col.Overall, 65) || col.OverallColour != PerfOrange {
+			t.Errorf("Overall = %s%% %s, want 65%% %s (not widened to grey)", show(col.Overall), col.OverallColour, PerfOrange)
+		}
+	})
+
+	t.Run("bench-5 with only power-playback-1080p-delta measured still caps Power and Overall at 5%", func(t *testing.T) {
+		l := newPerfLabForSet(t, "bench-5")
+		a := l.mac('a', PerfLabOwned, "j314s", 10, 16)
+		r := l.release('f', "6.18.2-1", PerfQualified)
+		l.macOS(a, "27C101", 512)
+		l.omarchy(a, r, 90, 512)
+		l.reason(a, r, "power-idle", "display_off")
+		l.reason(a, r, "power-playback-1080p", "display_off")
+		l.reason(a, r, "power-all-core", "display_off")
+		l.ratio(a, r, "power-playback-1080p-delta", 65, 0)
+
+		col := l.figures(true).Configurations[0].Column(r)
+		if delta := perfRowOf(t, col, "power-playback-1080p-delta", 0); delta.Colour != PerfGrey {
+			t.Errorf("delta row colour = %s, want %s", delta.Colour, PerfGrey)
+		}
+		if power := perfCategoryOf(t, col, "Power"); !near(power.Figure, 65) || power.Colour != PerfOrange {
+			t.Errorf("Power category (delta only) = %s%% %s, want 65%% %s", show(power.Figure), power.Colour, PerfOrange)
+		}
+		if col.Overall == nil || col.OverallColour != PerfYellow {
+			t.Errorf("Overall = %s%% %s, want %s (~86.4%%)", show(col.Overall), col.OverallColour, PerfYellow)
+		}
+	})
+
+	t.Run("bench-1 through bench-4 tolerances are unchanged", func(t *testing.T) {
+		for _, setName := range []string{"bench-1", "bench-2", "bench-3", "bench-4"} {
+			l := newPerfLabForSet(t, setName)
+			a := l.mac('a', PerfLabOwned, "j314s", 10, 16)
+			r := l.release('f', "6.18.2-1", PerfQualified)
+			l.macOS(a, "27C101", 512)
+			l.omarchy(a, r, 94, 512)
+			// Web rows are 3% tolerance: 96% must stay yellow (not widened to 5%).
+			l.ratio(a, r, "speedometer", 96, 0)
+			l.ratio(a, r, "jetstream", 96, 0)
+			// Power rows are 5% tolerance: 96% must stay grey. Not 95%: the
+			// geomean of three 95s rounds just below 95 on some CPUs.
+			l.ratio(a, r, "power-idle", 96, 0)
+			l.ratio(a, r, "power-playback-1080p", 96, 0)
+			l.ratio(a, r, "power-all-core", 96, 0)
+
+			col := l.figures(true).Configurations[0].Column(r)
+			if web := perfCategoryOf(t, col, "Web"); web.Colour != PerfYellow {
+				t.Errorf("%s Web at 96%% = %s, want %s (3%% band)", setName, web.Colour, PerfYellow)
+			}
+			if pw := perfCategoryOf(t, col, "Power"); pw.Colour != PerfGrey {
+				t.Errorf("%s Power at 96%% = %s, want %s (5%% band)", setName, pw.Colour, PerfGrey)
+			}
+			if col.OverallColour != PerfYellow {
+				t.Errorf("%s Overall at ~94.5%% = %s, want %s (5%% band)", setName, col.OverallColour, PerfYellow)
+			}
+		}
+	})
 }

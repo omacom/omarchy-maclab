@@ -74,7 +74,7 @@ var steps = []step{
 	{metrics: []string{"llama-gen-cpu"}, run: llamaCPU},
 	{metrics: []string{"mlx-matmul-fp16"}, run: mlx},
 	{metrics: []string{"power-idle"}, run: powerIdle},
-	{metrics: []string{"power-playback-1080p"}, run: powerPlayback},
+	{metrics: []string{"power-playback-1080p", "power-playback-1080p-delta"}, run: powerPlayback},
 	{metrics: []string{"power-all-core"}, run: powerAllCore},
 }
 
@@ -89,6 +89,12 @@ type session struct {
 	user     string
 	log      io.Writer
 	fio      *fioState
+	// idleWatts caches power-idle's mean PSTR watts (or its failure reason)
+	// within the session so power-playback-1080p-delta can compute watts above
+	// idle without re-running idle.
+	idleRan    bool
+	idleWatts  float64
+	idleReason Reason
 	// conditionsOut is the run's bench-conditions.json, which the browser
 	// and Storage add to.
 	conditionsOut *Conditions
