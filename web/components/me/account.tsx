@@ -4,6 +4,8 @@ import { useRefresh } from "@/lib/live";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Act } from "@/components/act";
+import { ChipRow } from "@/components/chip-head";
+import { byChip, chipIn } from "@/lib/chips";
 import { useOnce } from "@/lib/people/use-once";
 import { CopyButton } from "@/components/docs/copy-button";
 import { TermsChanged } from "@/components/my-macs/terms-changed";
@@ -280,22 +282,25 @@ export function AccountView({
                   <th scope="col" className={th}><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
-              <tbody>
-                {a.macs.map((m) => (
-                  <tr key={m.id} className="border-b border-rule-grid align-top">
-                    <td className="py-2 pr-4">{m.model || <span className="text-muted-foreground">no report yet</span>}</td>
-                    <td className="py-2 pr-4 whitespace-nowrap">{m.since}</td>
-                    <td className="py-2 pr-4">{m.reports}</td>
-                    <td className="py-2">
-                      <Act
-                        label="Sign out"
-                        name={`Sign out ${m.model || `the Mac signed in ${m.since}`}`}
-                        run={(c) => actions.signMacOut(m.id, c)}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
+              {byChip(a.macs, (m) => chipIn(m.model)).map(([chip, macs]) => (
+                <tbody key={chip}>
+                  <ChipRow chip={chip} columns={4} />
+                  {macs.map((m) => (
+                    <tr key={m.id} className="border-b border-rule-grid align-top">
+                      <td className="py-2 pr-4">{m.model || <span className="text-muted-foreground">no report yet</span>}</td>
+                      <td className="py-2 pr-4 whitespace-nowrap">{m.since}</td>
+                      <td className="py-2 pr-4">{m.reports}</td>
+                      <td className="py-2">
+                        <Act
+                          label="Sign out"
+                          name={`Sign out ${m.model || `the Mac signed in ${m.since}`}`}
+                          run={(c) => actions.signMacOut(m.id, c)}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
             </table>
           </div>
         ) : (

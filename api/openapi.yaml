@@ -3921,11 +3921,14 @@ components:
           type: string
         About:
           type: string
+        Chip:
+          type: string
         Chosen:
           type: boolean
       required:
         - Name
         - About
+        - Chip
         - Chosen
       additionalProperties: false
     BootSample:
@@ -7009,6 +7012,8 @@ components:
           type: string
         configuration:
           type: string
+        chip:
+          type: string
         state:
           type: string
         reason:
@@ -7108,6 +7113,7 @@ components:
         - device_id
         - name
         - configuration
+        - chip
         - state
         - reason
         - hands
@@ -7503,6 +7509,8 @@ components:
           type: string
         kind:
           type: string
+        chip:
+          type: string
         release:
           type: string
         overall:
@@ -7514,6 +7522,7 @@ components:
       required:
         - name
         - kind
+        - chip
         - release
         - overall
       additionalProperties: false
@@ -7576,6 +7585,8 @@ components:
           type: string
         board:
           type: string
+        chip:
+          type: string
         picture:
           type: string
         menu:
@@ -7609,6 +7620,7 @@ components:
         - why
         - warning
         - board
+        - chip
         - picture
         - menu
         - handle
@@ -10164,6 +10176,8 @@ components:
           type: string
         Configuration:
           type: string
+        Chip:
+          type: string
         Run:
           type: string
         RunPath:
@@ -10188,6 +10202,7 @@ components:
         - ID
         - Mac
         - Configuration
+        - Chip
         - Run
         - RunPath
         - RunWords

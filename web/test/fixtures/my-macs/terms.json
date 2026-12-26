@@ -13,6 +13,7 @@
         "name": "study-air",
         "device_id": "enr-study",
         "configuration": "MacBook Air (M2, 2022) · 8 cores",
+        "chip": "M2",
         "state": "Free",
         "reason": "waiting for its Volunteer to accept the lab's changed terms: until then it takes no job and no Lease",
         "hands": null,

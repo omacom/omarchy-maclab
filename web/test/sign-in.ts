@@ -879,7 +879,7 @@ export function signingIn(
       const name = "macbook-pro-14-m3-max-nov-2023";
       const row = panel.getByRole("button", { name: new RegExp(name) });
       await hydrated(row);
-      expect(await panel.locator("li").count()).toBe(23);
+      expect(await panel.locator("li li").count()).toBe(23);
       // 720 CSS pixels is the 1440-wide window at 200% zoom.
       expect(await panel.locator("svg text").allTextContents()).toEqual(["0", "20", "40", "60", "80 s"]);
       const timeline = fleet.locator("[aria-labelledby=timeline-title]");
@@ -902,7 +902,7 @@ export function signingIn(
         const svg = el.querySelector("div[aria-hidden=true] svg")!;
         const bounds = svg.getBoundingClientRect();
         const labels = [...svg.querySelectorAll("text")].map(label => label.getBoundingClientRect());
-        const lines = el.querySelectorAll("li:first-child line");
+        const lines = el.querySelectorAll("li:first-child li:first-child line");
         const groups = [...svg.querySelectorAll("g")];
         return svg.textContent?.includes("now") && groups.length > 0 && groups.length === lines.length &&
           groups.every((group, i) => {
@@ -972,7 +972,7 @@ export function signingIn(
       expect(await panel.locator("dd").nth(2).textContent()).toContain("42 s");
       await update(changed.filter(m => m.name !== name));
       await oneVisible(panel.getByRole("list", { name: "Boot latency by Mac" }));
-      expect(await panel.locator("li").count()).toBe(22);
+      expect(await panel.locator("li li").count()).toBe(22);
       expect(await panel.locator("h2").evaluate(el => el === document.activeElement)).toBe(true);
       await update(history.macs);
       await press(row);

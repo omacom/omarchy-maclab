@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -288,5 +289,45 @@ func TestReleaseOffersThePassedRunAndVerdictPermissions(t *testing.T) {
 		if !strings.Contains(b, `"PassedRun":"job-pass"`) || !strings.Contains(b, `"Record":true`) || !strings.Contains(b, `"Revoke":false`) || !strings.Contains(b, fmt.Sprintf(`"MayPromote":%t`, k == roles.Admin)) {
 			t.Errorf("%s: %s", k, b)
 		}
+	}
+}
+
+// Every page that lists Macs in sections by chip is told each Mac's chip:
+// a Configuration's words name only its board.
+func TestPagesNameAMacsChip(t *testing.T) {
+	l := newMeLab(t)
+	v := l.s.dev("lent-mac")
+	v.mu.Lock()
+	v.d.Facts.Compatible = []string{"apple,j314s", "apple,t6000"}
+	v.mu.Unlock()
+	owner, err := l.s.person(v.snapshot().VolunteerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, card := l.s.macRow(v, l.s.view(v), owner, false), l.s.macCard(v, owner)
+	if row.Chip != "M1 Pro" || card.Chip != "M1 Pro" {
+		t.Errorf("Fleet says %q and My Macs %q of %s", row.Chip, card.Chip, row.Configuration)
+	}
+	release := l.s.openRelease(&owner, &api.Release{Name: "9.9", Macs: []api.ReleaseMac{
+		{Mac: "gone", Board: "apple,j414c", Configuration: api.Configuration{Board: "j414c", CPU: 12, GPU: 38}.String()},
+		{Mac: "parted", Board: "apple,j414c", Configuration: api.Configuration{Board: "j314s"}.String()},
+		{Mac: "odd", Board: "j999", Configuration: api.Configuration{Board: "j999"}.String()},
+	}})
+	for i, want := range []string{"M2 Max", "M1 Pro", ""} {
+		if got := release.Macs[i]; got.Chip != want {
+			t.Errorf("Releases says %q of %s, want %q", got.Chip, got.Mac, want)
+		}
+	}
+	w := l.withPass(l.key, l.id[roles.Admin], "GET", "/api/boot", "")
+	var boot bootData
+	if err := json.Unmarshal(w.Body.Bytes(), &boot); err != nil {
+		t.Fatalf("%d %v", w.Code, err)
+	}
+	at := slices.IndexFunc(boot.Macs, func(m bootMac) bool { return m.Name == "lent-mac" })
+	if at < 0 {
+		t.Fatalf("Boot does not offer lent-mac: %+v", boot.Macs)
+	}
+	if boot.Macs[at].Chip != "M1 Pro" {
+		t.Errorf("Boot says %q of %s", boot.Macs[at].Chip, boot.Macs[at].About)
 	}
 }

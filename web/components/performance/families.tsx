@@ -1,5 +1,6 @@
 import { perfColour } from "./colours";
 import Link from "@/components/link";
+import { byChip } from "@/lib/chips";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { configKey, figure, heatBand } from "@/lib/performance/shape";
 import type { PerfExport, PerfExportConfig, PerfFamilyView } from "@/lib/performance/types";
@@ -31,7 +32,17 @@ function Cell({ v, colour }: { v: number | null | undefined; colour?: string }) 
   );
 }
 
-// Every Configuration, chip family by chip family: its Macs, its macOS
+// labd's families under their chip's generation: M1 with its Pro, Max and
+// Ultra. Each family's Count ends with how many Configurations have runs.
+function generations(families: PerfFamilyView[]) {
+  return byChip(families, (f) => f.Name).map(([name, of]) => {
+    const rows = of.flatMap((f) => f.Rows ?? []);
+    const runs = of.reduce((n, f) => n + Number(/(\d+) with runs$/.exec(f.Count)?.[1] ?? 0), 0);
+    return { name, rows, count: `${rows.length} ${rows.length === 1 ? "Configuration" : "Configurations"} · ${runs} with runs`, open: of.some((f) => f.Open) };
+  });
+}
+
+// Every Configuration, generation by generation: its Macs, its macOS
 // result and coverage, and its Overall and categories as a heatmap with
 // every figure printed. A Configuration with no figures says why.
 export function Families({
@@ -64,11 +75,11 @@ export function Families({
         </ul>
         Dots show the lab’s judgement.
       </div>
-      {families.map((fam) => (
-        <details key={fam.Name} open={fam.Open} className="group grid gap-2">
+      {generations(families).map((fam) => (
+        <details key={fam.name} open={fam.open} className="group grid gap-2">
           <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-3 py-1 text-ui">
-            <span className="font-medium text-ink-primary">{fam.Name}</span>
-            <span className="text-caption text-muted-foreground">{fam.Count}</span>
+            <span className="font-medium text-ink-primary">{fam.name}</span>
+            <span className="text-caption text-muted-foreground">{fam.count}</span>
           </summary>
           <Table className="text-ui">
             <TableHeader>
@@ -96,7 +107,7 @@ export function Families({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(fam.Rows ?? []).map((row) => {
+              {fam.rows.map((row) => {
                 const c = row.Href ? byKey.get(row.Href.replace(/^\/performance\//, "").split("?")[0]) : undefined;
                 const head = c?.headline;
                 return (

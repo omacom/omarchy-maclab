@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
 import { BrowserChart } from "@/components/browser-chart";
+import { ChipRow, chipWords } from "@/components/chip-head";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { byChip, generationOf } from "@/lib/chips";
 import { dashes, drawn, figure, maxSeries, rowsOf, type Series, type Trend } from "@/lib/performance/shape";
 import { cn } from "@/lib/utils";
 import { ViewToggle } from "./view-toggle";
@@ -63,6 +65,10 @@ export function endNudges(series: Series[], ceiling: number): Map<string, number
   }
   return out;
 }
+
+// Macs come under their chip; other series are one group with no heading.
+const groups = (series: Series[]): [string | null, Series[]][] =>
+  series.some((s) => s.chip !== undefined) ? byChip(series, (s) => s.chip ?? "") : [[null, series]];
 
 type Point = { payload?: Record<string, unknown>; dataKey?: unknown; value?: unknown };
 
@@ -134,26 +140,29 @@ export function TrendChart({ id, title, description, trend, of, colourOf, refere
               ))}
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {trend.series.map((s) => (
-              <TableRow key={s.key} className="border-rule-grid hover:bg-transparent">
-                <TableHead scope="row" className="font-normal text-ink-body">
-                  {s.name}
-                </TableHead>
-                {s.values.map((v, at) => (
-                  <TableCell key={at} className="text-right font-mono text-data">
-                    {figure(v)}
-                    {anew(s, at) ? (
-                      <>
-                        <span aria-hidden="true">*</span>
-                        <span className="sr-only"> (not like with like with the previous qualified Release)</span>
-                      </>
-                    ) : null}
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))}
-          </TableBody>
+          {groups(trend.series).map(([chip, series]) => (
+            <TableBody key={chip}>
+              {chip === null ? null : <ChipRow chip={chip} columns={trend.releases.length + 1} />}
+              {series.map((s) => (
+                <TableRow key={s.key} className="border-rule-grid hover:bg-transparent">
+                  <TableHead scope="row" className="font-normal text-ink-body">
+                    {s.name}
+                  </TableHead>
+                  {s.values.map((v, at) => (
+                    <TableCell key={at} className="text-right font-mono text-data">
+                      {figure(v)}
+                      {anew(s, at) ? (
+                        <>
+                          <span aria-hidden="true">*</span>
+                          <span className="sr-only"> (not like with like with the previous qualified Release)</span>
+                        </>
+                      ) : null}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          ))}
           {breaks ? (
             <caption className="caption-bottom pt-2 text-left text-caption text-muted-foreground">
               * Not like with like with the previous qualified Release: other rows, Macs or macOS build, so no trend is drawn.
@@ -225,7 +234,8 @@ export function TrendChart({ id, title, description, trend, of, colourOf, refere
           </BrowserChart>
           <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label={`${title}: series`}>
             {shown.series.map((s, at) => (
-              <li key={s.key}>
+              <li key={s.key} className={s.chip === undefined ? undefined : "inline-flex items-baseline gap-1"}>
+                {s.chip !== undefined && (at === 0 || generationOf(s.chip) !== generationOf(shown.series[at - 1].chip ?? "")) ? <span className="text-caption font-medium text-ink-primary">{chipWords(generationOf(s.chip))}</span> : null}
                 <button
                   type="button"
                   aria-pressed={only === s.key}

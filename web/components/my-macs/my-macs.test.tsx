@@ -46,7 +46,8 @@ describe("a Volunteer's own Macs", () => {
   test("are a card each for the Macs labd gives, and no other", async () => {
     render(<MyMacsView data={fixture("volunteer")} actions={labd()} />);
     const cards = [...document.querySelectorAll("section[id^=mac-]")].map((c) => c.id);
-    expect(cards).toEqual(["mac-study-air", "mac-spare-pro"]);
+    expect(cards).toEqual(["mac-spare-pro", "mac-study-air"]);
+    expect([...document.querySelectorAll("section[aria-label^=M]")].map((s) => s.getAttribute("aria-label"))).toEqual(["M1", "M2"]);
     expect(text(card("study-air"))).toContain("@ravi");
     expect(text(card("study-air"))).toContain("until 2026-12-19 02:00 UTC");
     expect(text(card("spare-pro"))).toContain("spare-pro did not come back from a test kernel");

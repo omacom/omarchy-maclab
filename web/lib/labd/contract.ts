@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "e45093a701115a6b74e18e8f42ef32542a25f19307e35a00368953dc4240e709";
+export const contractSHA256 = "29e70373475b228e0387917039f6e30a0f5f1738ec6061ce874133d0b97c538f";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -218,6 +218,7 @@ export type Schemas = {
   BootMac: {
     Name: string;
     About: string;
+    Chip: string;
     Chosen: boolean;
   };
   BootSample: {
@@ -1332,6 +1333,7 @@ export type Schemas = {
     device_id: string;
     name: string;
     configuration: string;
+    chip: string;
     state: string;
     reason: string;
     hands: Schemas["CardHands"] | null;
@@ -1490,6 +1492,7 @@ export type Schemas = {
     older_build?: string;
     name: string;
     kind: string;
+    chip: string;
     release: string;
     overall: number | null;
     trend_from?: string;
@@ -1524,6 +1527,7 @@ export type Schemas = {
     why: string;
     warning: string;
     board: string;
+    chip: string;
     picture: string;
     menu: Schemas["MacMenu"];
     handle: Schemas["MacHandle"] | null;
@@ -2391,6 +2395,7 @@ export type Schemas = {
     ID: string;
     Mac: string;
     Configuration: string;
+    Chip: string;
     Run: string;
     RunPath: string;
     RunWords: string;

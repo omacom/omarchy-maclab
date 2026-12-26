@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { Schemas } from "@/lib/labd/contract";
 import Candidates from "@/app/(lab)/candidates/page";
 import Candidate from "@/app/(lab)/candidates/[set]/page";
+import { byChip, chipIn } from "@/lib/chips";
 import Matrix from "@/app/(lab)/results/page";
 import Models from "@/app/(lab)/results/models/page";
 import Model from "@/app/(lab)/results/models/[board]/page";
@@ -88,7 +89,7 @@ test("the matrix and its table keep every summary and build cell", async () => {
     const { root, data } = await compare<"MatrixPage">("matrix", Matrix, {}, { view });
     expect(root.querySelector("strong")?.textContent).toBe(data.Bar.CountWords);
     const rows = [...root.querySelectorAll("tr[data-board]")];
-    const expected = (data.Matrix.Groups ?? []).flatMap(g => [g.Row, ...g.Builds ?? []]);
+    const expected = byChip(data.Matrix.Groups ?? [], g => chipIn(g.Row.Name)).flatMap(([, groups]) => groups).flatMap(g => [g.Row, ...g.Builds ?? []]);
     expect(rows).toHaveLength(expected.length);
     expected.forEach((row, i) => {
       expect(rows[i].querySelector("th")?.textContent).toContain(row.Meta);
@@ -109,17 +110,20 @@ test("Models keeps each board's states and report totals", async () => {
   const { root, data } = await compare<"ModelsPage">("models", Models);
   expect(root.textContent).toContain(`${data.TestedWords} of ${data.Boards} tested`);
   expect(root.textContent).toContain(`${data.Agreement} machines`);
-  const rows = root.querySelectorAll("#lineup tbody tr");
+  const rows = [...root.querySelectorAll("#lineup tr[data-chip]")];
   expect(rows).toHaveLength(data.Lineup!.length);
-  data.Lineup?.forEach((m, i) => {
+  data.Lineup?.forEach((m) => {
+    const row = rows.find((r) => r.querySelector("td span")!.textContent === m.Name)!;
+    expect(row.parentElement!.querySelector("th")!.textContent).toContain(m.ChipName.split(" ")[0]);
+    expect(row.textContent).toContain(m.ChipName);
     for (const s of m.Statuses ?? []) {
-      const cell = rows[i].querySelector(`[data-area="${s.Area}"]`);
+      const cell = row.querySelector(`[data-area="${s.Area}"]`);
       expect(cell?.textContent).toContain(s.Badge.Label);
       for (const b of s.Boards ?? []) expect(cell?.textContent).toContain(b.Badge.Label);
     }
     for (const t of m.Testing ?? []) {
-      expect(rows[i].textContent).toContain(t.Tested ? t.Runs : "needs testing");
-      if (t.Verified) expect(rows[i].textContent).toContain(`${t.Verified} verified`);
+      expect(row.textContent).toContain(t.Tested ? t.Runs : "needs testing");
+      if (t.Verified) expect(row.textContent).toContain(`${t.Verified} verified`);
     }
   });
   for (const m of data.Models ?? []) {
@@ -324,7 +328,8 @@ test("a candidate set keeps the meaning and confidence of every Verified result"
   for (const f of data.Matrix.Features ?? [])
     expect(root.querySelector(`th a[href="/results${f.Href}"]`)?.textContent).toBe(f.Name);
   const matrix = root.querySelectorAll("tbody tr:has(td[data-state])");
-  data.Matrix.Groups?.forEach(({ Row }, i) => {
+  const groups = byChip(data.Matrix.Groups ?? [], g => chipIn(`${g.Row.Name} ${g.Row.Meta}`)).flatMap(([, of]) => of);
+  groups.forEach(({ Row }, i) => {
     for (const fact of [Row.Name, Row.Meta, Row.Build]) expect(matrix[i].querySelector("th")?.textContent).toContain(fact);
     expect([...matrix[i].querySelectorAll("td")].map(c => [c.dataset.state, c.title]))
       .toEqual(Row.Cells?.map(c => [c.State, c.Title]));
@@ -333,7 +338,7 @@ test("a candidate set keeps the meaning and confidence of every Verified result"
     expect(root.querySelector('[aria-label="Colour code"]')?.textContent).toContain(s.Glyph + " " + s.Words);
   expect(root.textContent).toContain("Solid once " + data.Legend.Agreement + " machines agree");
   expect(data.Tested).toBe(true);
-  const cells = data.Matrix.Groups!.flatMap(g => g.Row.Cells ?? []);
+  const cells = groups.flatMap(g => g.Row.Cells ?? []);
   expect(cells.length).toBeGreaterThan(0);
   squares(root, cells);
   expect(root.querySelector('[title^="A Verified run"]')).toBeTruthy();

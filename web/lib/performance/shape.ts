@@ -2,6 +2,7 @@
 // chart and its table read one shape, so every figure a chart draws is in
 // its table, as labd gave it.
 
+import { byChip } from "@/lib/chips";
 import type { MacPerf, PerfExport, PerfExportComparison, PerfExportConfig, PerfExportMetric } from "./types";
 
 // A figure as the pages print it: labd's number to one decimal, with its
@@ -38,7 +39,7 @@ export function shortName(c: { name: string; cpu_cores: number; gpu_cores: numbe
 
 // A series: a value or nothing per Release, and whether each value is like
 // with like with the one before it, so that a line joins them.
-export type Series = { key: string; label: string; name: string; values: (number | null)[]; joined: boolean[]; bridges?: [number, number][] };
+export type Series = { key: string; label: string; name: string; values: (number | null)[]; joined: boolean[]; bridges?: [number, number][]; chip?: string };
 
 // A trend: the Releases oldest first, and a series per thing drawn, each
 // with a value or nothing per Release.
@@ -203,7 +204,7 @@ export function macTrend(macs: MacPerf[], releases: string[], volunteers: boolea
     const at = releases.indexOf(m.release);
     if (at < 0) continue;
     if (!series.has(m.name)) {
-      series.set(m.name, { key: m.name, label: m.name, name: `${m.name} · ${m.kind}`, values: releases.map(() => null), joined: releases.map(() => false) });
+      series.set(m.name, { key: m.name, label: m.name, name: `${m.name} · ${m.kind}`, chip: m.chip ?? "", values: releases.map(() => null), joined: releases.map(() => false) });
     }
     series.get(m.name)!.values[at] = m.overall;
   }
@@ -212,7 +213,7 @@ export function macTrend(macs: MacPerf[], releases: string[], volunteers: boolea
     const at = releases.indexOf(m.release);
     if (s && at >= 0) joinFrom(s, at, releases, m.trend_from);
   }
-  return { releases, series: [...series.values()].sort((a, b) => a.key.localeCompare(b.key)) };
+  return { releases, series: byChip([...series.values()].sort((a, b) => a.key.localeCompare(b.key)), (s) => s.chip ?? "").flatMap(([, macs]) => macs) };
 }
 
 // Keep a non-adjacent comparison on its own stroke. A Release between

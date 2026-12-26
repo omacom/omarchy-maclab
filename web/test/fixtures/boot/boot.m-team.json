@@ -16,7 +16,8 @@
   "Macs": [
     {
       "Name": "m1-pro",
-      "About": "MacBook Pro (14-inch, 2021) \u00b7 M1 Pro \u00b7 Lab-owned",
+      "About": "j314s, 10 CPU and 16 GPU cores \u00b7 Lab-owned",
+      "Chip": "M1 Pro",
       "Chosen": true
     }
   ],

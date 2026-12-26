@@ -34,7 +34,7 @@ Use the size class together with `font-sans` or `font-mono` and `font-normal` or
 
 Use 4 px between label and value, 8 between icon and text, 12 for control insets, 16 between cards, 20 inside panels, 24 between sections, 32 above titles and 40 around the article column. Reserve 48, 56 and 64 for larger separations. The corresponding Tailwind steps are 1, 2, 3, 4, 5, 6, 8, 10, 12, 14 and 16.
 
-Cards, controls, active links, callouts, previews, code, tooltips and toast use 6 px corners. Keycaps use 3 px. Matrix cells and interval joins stay square. Dots and avatar are circles. Use 16 px outline icons with 1.5 px strokes. The text wordmarks have no logo.
+Cards, controls, active links, callouts, previews, code, tooltips and toast use 6 px corners. Keycaps use 3 px. Matrix cells and interval joins stay square. Dots and avatar are circles. Use 16 px outline icons with 1.5 px strokes. Omarchy's mark, in its own green (`--omarchy`) and fitted to 24 px with 1.5 px lines and gaps, stands left of both text wordmarks and nowhere else.
 
 ## Shared shell
 
@@ -44,7 +44,7 @@ Use 6% white for table row rules and grids, 8% for panel edges and dividers, 10%
 
 ## Fleet
 
-Use `--fleet-grid` with a 24 px gap after the outer gutters. Keep the inspector in the layout. Left-align **Fleet** and the visible machine count. Right-align the All states Select and **+ New job**. Use a semantic Table on the canvas with a 40 px header and six 56 px rows. The machine name is a button that selects the corresponding job. Keep an accessible overflow menu at the end of each row.
+Use `--fleet-grid` with a 24 px gap after the outer gutters. Keep the inspector in the layout. Left-align **Fleet** and the visible machine count. Right-align the All states Select and **+ New job**. Use a semantic Table on the canvas with a 40 px header and 56 px rows. Wherever Macs are listed, group them by chip generation (M1 with its Pro, Max and Ultra), M1 first, each a section of its own: its name as the title, its Macs in a box with 6 px corners under it. A sort orders the Macs inside each section. A matrix keeps its square cells and takes the titles with no box. Plain lists of names stay flat: the Macs that wait for a person, Jobs' Mac filter, and a person's own Macs on People. The machine name is a button that selects the corresponding job. Keep an accessible overflow menu at the end of each row.
 
 | Machine | State | Chip | Kernel | Lease holder | Elapsed |
 | --- | --- | --- | --- | --- | --- |
@@ -217,6 +217,7 @@ The colour aliases below use Tailwind v4 inline mapping. The static scale keeps 
   --brand: #CAFF04;
   --brand-hover: #D5FF40;
   --brand-pressed: #B8E800;
+  --omarchy: #9ECE6A;
   --on-brand: var(--canvas);
   --link: #78BEFF;
   --link-hover: #ACD8FF;
@@ -392,6 +393,7 @@ The colour aliases below use Tailwind v4 inline mapping. The static scale keeps 
   --color-brand: var(--brand);
   --color-brand-hover: var(--brand-hover);
   --color-brand-pressed: var(--brand-pressed);
+  --color-omarchy: var(--omarchy);
   --color-on-brand: var(--on-brand);
   --color-link: var(--link);
   --color-link-hover: var(--link-hover);

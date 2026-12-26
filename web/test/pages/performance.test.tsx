@@ -44,7 +44,7 @@ const macNames = [...new Set((macs.macs as MacPerf[]).map((m) => m.name))];
 async function tableOf(root: HTMLElement, title: string) {
   const panel = byText(root, "section", new RegExp(`^${title}`))!;
   await click(panel.querySelector("button[aria-pressed=false]"));
-  return [...panel.querySelectorAll("tbody tr")].map((tr) => [
+  return [...panel.querySelectorAll("tbody tr")].filter((tr) => !tr.querySelector("th[scope=rowgroup]")).map((tr) => [
     tr.querySelector("th")!.textContent,
     ...[...tr.querySelectorAll("td")].map((td) => td.firstChild!.textContent! + (td.textContent!.includes("*") ? "*" : "")),
   ]);
@@ -218,6 +218,10 @@ describe("Performance, for M team and up", () => {
     const root = await overview();
     const table = await tableOf(root, "Each Mac against macOS");
     expect(table.map((r) => r[0]!.split(" · ")[0])).toEqual(["m1-pro", "m2-air", "m2-max", "m3-pro"]);
+    expect([...root.querySelectorAll("details summary")].map((h) => h.textContent)).toEqual([
+      "M13 Configurations · 1 with runs", "M22 Configurations · 2 with runs", "M31 Configuration · 1 with runs",
+    ]);
+    expect([...root.querySelectorAll("th[scope=rowgroup]")].map((h) => h.textContent)).toEqual(["M1", "M2", "M3"]);
     for (const row of table) {
       const name = row[0]!.split(" · ")[0];
       releases.forEach((release, at) => {

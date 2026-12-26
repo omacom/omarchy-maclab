@@ -43,7 +43,9 @@ afterEach(() => vi.unstubAllEnvs());
 const fleet = async (params: Record<string, string> = {}) => render(await FleetPage({ searchParams: Promise.resolve(params) } as never));
 const mac = async (name: string, tab?: string) =>
   render(await MacPage({ params: Promise.resolve({ name }), searchParams: Promise.resolve(tab ? { tab } : {}) } as never));
-const rows = (root: HTMLElement) => [...root.querySelectorAll("tbody tr")].map((r) => r.querySelector("td a .font-mono")?.textContent);
+const macRows = (root: ParentNode) => [...root.querySelectorAll("tbody tr")].filter((r) => !r.querySelector("th[scope=rowgroup]"));
+const chips = (root: ParentNode) => [...root.querySelectorAll("th[scope=rowgroup]")].map((r) => text(r));
+const rows = (root: HTMLElement) => macRows(root).map((r) => r.querySelector("td a .font-mono")?.textContent);
 const rowOf = (root: HTMLElement, name: string) =>
   [...root.querySelectorAll<HTMLTableRowElement>("table[class] tbody tr")].find((r) => r.querySelector("td a .font-mono")?.textContent === name)!;
 const text = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -162,8 +164,7 @@ describe("Fleet", () => {
     const head = root.querySelector("th[aria-sort]")!;
     expect([text(head), head.getAttribute("aria-sort")]).toEqual(["Machine↑", "ascending"]);
     expect(head.querySelector("a")!.getAttribute("href")).toBe("/fleet?sort=-name");
-    expect(rows(await fleet({ sort: "holder" })).slice(0, 3)).toEqual(["m2-max", "m1-pro", "m2-air"]);
-    expect(rows(await fleet({ sort: "-holder" })).slice(-3)).toEqual(["m2-air", "m1-pro", "m2-max"]);
+    expect(rows(await fleet({ sort: "-name" })).slice(0, 3)).toEqual(["m1-pro", "m1-mini", "m1-air"]);
   });
 
   test("moves between rows with the arrow keys", async () => {
@@ -175,6 +176,17 @@ describe("Fleet", () => {
     expect(document.activeElement).toBe(links[1]);
     await act(async () => links[1].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })));
     expect(document.activeElement).toBe(links.at(-1));
+  });
+
+  test("heads each chip's Macs with the chip, M1 first, whatever the sort", async () => {
+    as("maintainer");
+    const every = ["M1", "M2", "M3", "M4"];
+    const root = await fleet();
+    const table = root.querySelector("table")!;
+    expect(chips(table)).toEqual(every);
+    expect(chips((await fleet({ sort: "-holder" })).querySelector("table")!)).toEqual(every);
+    expect(chips((await fleet({ state: "needs-hands" })).querySelector("table")!)).toEqual(["M1"]);
+    expect([...root.querySelectorAll("[aria-labelledby=timeline-title] h3")].map((h) => text(h))).toContain("M1");
   });
 
   test("a Mac's name opens its job in the side panel, kept in the address", async () => {
@@ -559,7 +571,7 @@ describe("the charts", () => {
       expect(mark.getAttribute("width")).toBe("1");
       expect(text(mark.querySelector("title"))).toBe("m1-mini: Needs hands from Dec 21, 11:00 to Dec 21, 11:01");
       await click(enabled(root, "Table"));
-      expect([...root.querySelectorAll("tbody tr")][1].textContent).toContain("Needs handsDec 21, 11:00Dec 21, 11:01");
+      expect(macRows(root)[1].textContent).toContain("Needs handsDec 21, 11:00Dec 21, 11:01");
     });
 
     test("neighbouring minute marks paint in severity order and focus in time order", async () => {
@@ -577,7 +589,7 @@ describe("the charts", () => {
       const { paint, root } = await track([["needs_hands", 60, 61], ["busy", 61.1, 120]]);
       expect(paint.at(-1)!.getAttribute("fill")).toBe("var(--status-needs-hands)");
       await click(enabled(root, "Table"));
-      expect(root.querySelectorAll("tbody tr")).toHaveLength(5);
+      expect(macRows(root)).toHaveLength(5);
     });
 
     test("a minute of idle between gaps still has a wash", async () => {
@@ -700,7 +712,7 @@ describe("the charts", () => {
     const root = await fleet();
     const panel = root.querySelector("[aria-labelledby=latency-title]")!;
     const name = "macbook-pro-14-m3-max-nov-2023";
-    expect(panel.querySelectorAll("li")).toHaveLength(23);
+    expect(panel.querySelectorAll("li li")).toHaveLength(23);
     expect(root.querySelectorAll("[aria-labelledby=timeline-title] li svg[role=group]")).toHaveLength(23);
     expect(text(panel)).toContain("No boots");
     const row = enabled(panel, /macbook-pro-14-m3-max-nov-2023/)!;
@@ -715,7 +727,7 @@ describe("the charts", () => {
     await click(enabled(panel, /Every Mac/));
     expect(document.activeElement?.textContent).toContain(name);
     await click(enabled(panel, "Table"));
-    expect(panel.querySelectorAll("tbody tr")).toHaveLength(23);
+    expect(macRows(panel)).toHaveLength(23);
     await click(enabled(panel, name));
     const boots = () => panel.querySelectorAll("tbody tr");
     expect(boots()).toHaveLength(50);
@@ -732,7 +744,7 @@ describe("the charts", () => {
     await click(enabled(root.querySelector("[aria-labelledby=latency-title]")!, "Table"));
     const latency = root.querySelector("[aria-labelledby=latency-title] table")!;
     const panel = root.querySelector("[aria-labelledby=latency-title]")!;
-    expect(latency.querySelectorAll("tbody tr")).toHaveLength(23);
+    expect(macRows(latency)).toHaveLength(23);
     let count = 0;
     for (const name of ["m1-mini", "m1-pro", "m2-max", "m2-air", "m3-pro", "m4-max"]) {
       await click(enabled(panel, name));

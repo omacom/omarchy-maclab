@@ -1,6 +1,8 @@
 "use client";
 
+import { ChipHeading, chipWords } from "@/components/chip-head";
 import Link from "@/components/link";
+import { byChip } from "@/lib/chips";
 import type { FormAnswer } from "@/lib/forms";
 import { useLive } from "@/lib/live";
 import { type CardActions, MacCard } from "./mac-card";
@@ -59,7 +61,14 @@ export function MyMacsView({ data, actions }: { data: MyMacsData; actions: MyMac
       {mine.terms ? <TermsChanged terms={mine.terms} accept={actions.acceptTerms} /> : null}
       <LendAnother mine={mine} />
       {mine.cards?.length ? (
-        mine.cards.map((card) => <MacCard key={card.device_id} card={card} compare={hands[card.name] ?? ""} actions={actions} />)
+        byChip(mine.cards, (card) => card.chip).map(([chip, cards]) => (
+          <section key={chip} aria-label={chipWords(chip)} className="grid gap-3 not-first:mt-4">
+            <ChipHeading chip={chip} as="h2" />
+            {cards.map((card) => (
+              <MacCard key={card.device_id} card={card} compare={hands[card.name] ?? ""} actions={actions} />
+            ))}
+          </section>
+        ))
       ) : (
         <p className="text-ui text-muted-foreground">You lend no Mac.</p>
       )}

@@ -1,5 +1,7 @@
 import Form from "@/components/form";
 import { Button } from "@/components/ui/button";
+import { chipWords } from "@/components/chip-head";
+import { byChip, chipIn } from "@/lib/chips";
 import { exportHref, webHref } from "@/lib/results/href";
 import type { FilterBarView } from "@/lib/results/types";
 import { LabLink } from "./bits";
@@ -36,11 +38,13 @@ export function FilterBar({ bar, keep = {} }: { bar: FilterBarView; keep?: Recor
                 className={control}
               >
                 <option value="">any</option>
-                {(select.Options ?? []).map((option) => (
-                  <option key={option.Value} value={option.Value}>
-                    {option.Words}
-                  </option>
-                ))}
+                {select.Key === "model"
+                  ? byChip(select.Options ?? [], (option) => chipIn(option.Words)).map(([chip, options]) => (
+                      <optgroup key={chip} label={chipWords(chip)}>
+                        <Options options={options} />
+                      </optgroup>
+                    ))
+                  : <Options options={select.Options ?? []} />}
               </select>
             </label>
           ))}
@@ -80,6 +84,14 @@ export function FilterBar({ bar, keep = {} }: { bar: FilterBarView; keep?: Recor
       </p>
     </div>
   );
+}
+
+function Options({ options }: { options: { Value: string; Words: string }[] }) {
+  return options.map((option) => (
+    <option key={option.Value} value={option.Value}>
+      {option.Words}
+    </option>
+  ));
 }
 
 // Downloads, each an address of labd's: a plain link, never one the web
