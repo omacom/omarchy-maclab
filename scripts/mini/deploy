@@ -20,7 +20,8 @@
 #      mini set up for the web (setup --web), the web's jobs the build
 #      carries, stopped with labd and started from the build with it: a job
 #      the build does not carry, as the preview after the clean-up, is
-#      unloaded;
+#      unloaded. A service that does not run after its restart is loaded
+#      again from its LaunchDaemon file;
 #   6. verifies labd on this machine and, once the tunnel is installed here,
 #      through the Front door; that the Builder asks labd for work and the
 #      Out-of-band controller answers it; and that each job of the web
@@ -546,10 +547,47 @@ restore_in_place() {
   litestream_up || true
 }
 
+# runs LABEL: launchd has that daemon running. A daemon launchd cannot start
+# ends at once and is tried again 10 s later: the first look waits for that
+# end, and the last comes before the next try.
+runs() {
+  local n out
+  for n in 1 2 3 4 5; do
+    pause 1
+    out="$(launchctl print "system/$1" 2>/dev/null)" || return 1
+    [[ "$(awk '$1 == "state" && $2 == "=" { print $3; exit }' <<<"$out")" != running ]] || return 0
+  done
+  return 1
+}
+
+# restarted LABEL: launchd started that daemon again, and it runs. kickstart
+# also succeeds when launchd then cannot start the daemon, as once macOS has
+# lost its record of the file: only loading the file again makes a new one.
+# A daemon that still runs is never unloaded for it. One unloaded that
+# launchd did not take again stays in unloaded, for the way back to load.
+unloaded=" "
+restarted() {
+  local kicked=0
+  launchctl kickstart -k "system/$1" || kicked=1
+  ! runs "$1" || return "$kicked"
+  say "$1 does not run after its restart: loading its LaunchDaemon file again"
+  unloaded+="$1 "
+  if ! stopped "$1"; then
+    say "$1 did not stop (20 s)"
+    return 1
+  fi
+  boot_in "$1" "$LAUNCHD_DIR/$1.plist" || return 1
+  unloaded="${unloaded/ $1 / }"
+  runs "$1"
+}
+
+# to_restart LABEL: launchd has that daemon, or this Deploy unloaded it.
+to_restart() { loaded "$1" || [[ $unloaded == *" $1 "* ]]; }
+
 restart_loaded() {
   local label=$1
-  loaded "$label" || return 0
-  if launchctl kickstart -k "system/$label"; then
+  to_restart "$label" || return 0
+  if restarted "$label"; then
     say "restarted $label from the build of $2"
   else
     say "launchd did not restart $label"
@@ -677,8 +715,8 @@ switch_to() {
   launchctl bootstrap system "$plist" || say "launchd did not take $plist"
   web_follows "$1"
   restart_loaded "$BUILDER_LABEL" "$1"
-  if (( routes )) && loaded "$CLOUDFLARED_LABEL"; then
-    if launchctl kickstart -k "system/$CLOUDFLARED_LABEL"; then
+  if (( routes )) && to_restart "$CLOUDFLARED_LABEL"; then
+    if restarted "$CLOUDFLARED_LABEL"; then
       say "restarted the tunnel: the build of $1 has other routes"
     elif (( switching )); then
       fail "launchd did not restart the tunnel, and the build of $1 has other routes"

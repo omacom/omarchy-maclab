@@ -1248,3 +1248,87 @@ exec `+curl+` "$@"
 		t.Errorf("no word of %s:\n%s", other, out)
 	}
 }
+
+// restarts is a mini that ran old, with the controller, the Builder and the
+// tunnel loaded, and next, which brings other routes, ready to Deploy.
+// launchd cannot start label again after a kickstart that succeeds.
+func restarts(t *testing.T, label string) (m *mini, o *ops, r *release, old, next string) {
+	t.Helper()
+	m, k, r := deployed(t)
+	o = m.ops()
+	m.frontDoor()
+	old, next = "v0.2.0-rc.1", "v0.2.0-rc.2"
+	bundle(t, k, filepath.Join(r.dir, old), old, true)
+	bundle(t, k, filepath.Join(r.dir, next), next, true, "other routes")
+	m.ok("deploy", "--from", r.from(old), old)
+	m.installTunnel(true)
+	for _, l := range []string{oobdLabel, builderLabel} {
+		write(t, m.path("Library/LaunchDaemons/"+l+".plist"), "<plist/>\n", 0o644)
+		m.load(l)
+	}
+	o.set(func(o *ops) { o.parts = "builder ok\ncontroller ok\n"; o.lines = nil })
+	write(t, filepath.Join(filepath.Dir(m.root), "state", "kickstart.kills."+label), "", 0o644)
+	os.Remove(m.log)
+	return m, o, r, old, next
+}
+
+func (m *mini) runsDaemon(label string) bool {
+	state := filepath.Join(filepath.Dir(m.root), "state")
+	return exists(filepath.Join(state, "loaded."+label)) && !exists(filepath.Join(state, "dead."+label))
+}
+
+// kickstart succeeds for a daemon launchd then cannot start, as when macOS
+// lost its record of the file. Loading the file again starts it, and only
+// that daemon is unloaded.
+func TestDeployLoadsAgainAServiceThatDoesNotRunAfterItsRestart(t *testing.T) {
+	labels := []string{oobdLabel, builderLabel, cloudflaredLabel}
+	for _, label := range labels {
+		t.Run(label, func(t *testing.T) {
+			t.Parallel()
+			m, _, r, _, next := restarts(t, label)
+
+			out := m.ok("deploy", "--from", r.from(next), next)
+
+			if m.current() != next || !m.runsDaemon(label) {
+				t.Fatalf("the mini runs %q, %s runs %v\n%s", m.current(), label, m.runsDaemon(label), out)
+			}
+			order(t, m.calls(),
+				"launchctl kickstart -k system/"+label,
+				"launchctl bootout system/"+label,
+				"launchctl bootstrap system "+m.path("Library/LaunchDaemons/"+label+".plist"),
+			)
+			if !strings.Contains(out, label+" does not run after its restart") || strings.Contains(out, "launchd did not restart") {
+				t.Errorf("no word of what happened:\n%s", out)
+			}
+			for _, other := range labels {
+				if other != label && strings.Contains(m.calls(), "bootout system/"+other) {
+					t.Errorf("%s runs, and was unloaded:\n%s", other, m.calls())
+				}
+			}
+		})
+	}
+}
+
+// launchd does not take the file again: the daemon this Deploy unloaded is
+// loaded on the way back, though launchd no longer has it.
+func TestTheWayBackLoadsAServiceTheDeployUnloaded(t *testing.T) {
+	for _, label := range []string{oobdLabel, builderLabel, cloudflaredLabel} {
+		t.Run(label, func(t *testing.T) {
+			t.Parallel()
+			m, o, r, old, next := restarts(t, label)
+			m.bootstrapFails(label, "3")
+			if label != cloudflaredLabel {
+				o.set(func(o *ops) { o.parts = "builder silent\ncontroller bad\n" })
+			}
+
+			out := m.refused("deploy", "--from", r.from(next), next)
+
+			if m.current() != old || !m.runsDaemon(label) {
+				t.Fatalf("the mini runs %q, %s runs %v\n%s", m.current(), label, m.runsDaemon(label), out)
+			}
+			if !strings.Contains(out, "launchd did not restart") {
+				t.Errorf("no word of the restart that failed:\n%s", out)
+			}
+		})
+	}
+}
