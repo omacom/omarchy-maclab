@@ -564,20 +564,20 @@ runs() {
 # was not started again and still runs as it did, 2 when it does not run.
 # kickstart also succeeds when launchd then cannot start the daemon, as once
 # macOS has lost its record of the file: only loading the file again makes a
-# new one. A daemon that still runs is never unloaded for it. One unloaded
-# that launchd did not take again stays in unloaded: the check fails on it,
-# and the way back loads it.
-unloaded=" "
+# new one. A daemon that still runs is never unloaded for it. One that does
+# not run in the end stays in down: the check fails on it, and the way back
+# starts it, loaded or not.
+down=" "
 restarted() {
   local kicked=0
   launchctl kickstart -k "system/$1" || kicked=1
-  ! runs "$1" || return "$kicked"
+  ! runs "$1" || { down="${down/ $1 / }"; return "$kicked"; }
+  [[ $down == *" $1 "* ]] || down+="$1 "
   if [[ ! -f $LAUNCHD_DIR/$1.plist ]]; then
     say "$1 does not run after its restart, and there is no $LAUNCHD_DIR/$1.plist to load again"
     return 2
   fi
   say "$1 does not run after its restart: loading its LaunchDaemon file again"
-  [[ $unloaded == *" $1 "* ]] || unloaded+="$1 "
   if ! stopped "$1"; then
     say "$1 did not stop (20 s)"
     return 2
@@ -586,12 +586,12 @@ restarted() {
     say "launchd did not take $LAUNCHD_DIR/$1.plist: $1 is not loaded (sudo launchctl bootstrap system $LAUNCHD_DIR/$1.plist)"
     return 2
   fi
-  unloaded="${unloaded/ $1 / }"
   runs "$1" || return 2
+  down="${down/ $1 / }"
 }
 
-# to_restart LABEL: launchd has that daemon, or this Deploy unloaded it.
-to_restart() { loaded "$1" || [[ $unloaded == *" $1 "* ]]; }
+# to_restart LABEL: launchd has that daemon, or had it before this Deploy.
+to_restart() { loaded "$1" || [[ $down == *" $1 "* ]]; }
 
 restart_loaded() {
   local label=$1
@@ -750,12 +750,12 @@ through_the_front_door() { ! tunnel_installed || answers "$FRONT_DOOR/healthz"; 
 # tunnel's socket and through the Front door; then labd itself says that
 # the Builder asks it for work and the Out-of-band controller answers it.
 # A binary that cannot run on this machine fails here, and so does a service
-# the Deploy unloaded and launchd did not take again: labd still counts what
-# it heard from it just before.
+# that did not run after its restart: labd still counts what it heard from it
+# just before.
 verify() {
   local n wrong="" label
-  for label in $unloaded; do
-    loaded "$label" || { say "launchd does not have $label loaded, which this Deploy unloaded"; return 1; }
+  for label in $down; do
+    runs "$label" || { say "$label does not run"; return 1; }
   done
   for (( n = ${LAB_VERIFY_TRIES:-30}; n > 0; n-- )); do
     if loaded "$LABD_LABEL" && answers "http://$LABD_LISTEN/healthz" &&

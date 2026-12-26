@@ -109,7 +109,7 @@ type mini struct {
 // anything else a text whose LaunchDaemon file is refused. bootout.sticks.<label>
 // keeps a daemon loaded through every bootout. kickstart.kills.<label> makes a
 // kickstart succeed and leave the daemon loaded and not running, until its file
-// is loaded again.
+// is loaded again; with bootstrap.kills.<label>, not then either.
 const launchctlStub = `#!/bin/bash
 echo "launchctl $*" >> "$STUB_LOG"
 label="$(basename "${!#}" .plist)"
@@ -133,7 +133,7 @@ case "$1" in
         exit 5
       fi
     fi
-    rm -f "$STUB_STATE/dead.$label"
+    [[ -f $STUB_STATE/bootstrap.kills.$label ]] || rm -f "$STUB_STATE/dead.$label"
     cp "$3" "$state" ;;
   kickstart)
     [[ -f $state && ! -f $STUB_STATE/kickstart.fails ]] || exit 113

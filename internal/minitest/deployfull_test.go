@@ -1334,6 +1334,24 @@ func TestTheWayBackLoadsAServiceTheDeployUnloaded(t *testing.T) {
 	}
 }
 
+// A service that is loaded again and still does not run fails the check,
+// though labd heard from it just before and says all is well.
+func TestDeployFailsOnAServiceThatDoesNotRunOnceLoadedAgain(t *testing.T) {
+	for _, label := range []string{oobdLabel, builderLabel, cloudflaredLabel} {
+		t.Run(label, func(t *testing.T) {
+			t.Parallel()
+			m, r, old, next := restarts(t, label)
+			write(t, filepath.Join(filepath.Dir(m.root), "state", "bootstrap.kills."+label), "", 0o644)
+
+			out := m.refused("deploy", "--from", r.from(next), next)
+
+			if m.current() != old || !strings.Contains(out, label+" does not run\n") || !strings.Contains(out, next+" is held") {
+				t.Errorf("the mini runs %q:\n%s", m.current(), out)
+			}
+		})
+	}
+}
+
 // One look at launchd that fails says nothing of the daemon: it still runs,
 // and is not unloaded. Nor is one with no file to load again.
 func TestDeployUnloadsNoServiceItCouldNotStartAgain(t *testing.T) {
@@ -1357,7 +1375,7 @@ if [[ "$1 $2" == "print system/`+builderLabel+`" && -f $STUB_STATE/kicked && ! -
 		m, r, _, next := restarts(t, builderLabel)
 		os.Remove(m.path("Library/LaunchDaemons/" + builderLabel + ".plist"))
 
-		out, _ := m.run("deploy", "--from", r.from(next), next)
+		out := m.refused("deploy", "--from", r.from(next), next)
 
 		if strings.Contains(m.calls(), "bootout system/"+builderLabel) || !strings.Contains(out, "to load again") {
 			t.Errorf("a Builder with no file was unloaded:\n%s\n%s", out, m.calls())
