@@ -308,8 +308,12 @@ func TestPagesNameAMacsChip(t *testing.T) {
 	if row.Chip != "M1 Pro" || card.Chip != "M1 Pro" {
 		t.Errorf("Fleet says %q and My Macs %q of %s", row.Chip, card.Chip, row.Configuration)
 	}
-	release := l.s.openRelease(&owner, &api.Release{Name: "9.9", Macs: []api.ReleaseMac{{Mac: "gone", Board: "j414c"}, {Mac: "full", Board: "apple,j414c"}, {Mac: "odd", Board: "j999"}}})
-	for i, want := range []string{"M2 Max", "M2 Max", ""} {
+	release := l.s.openRelease(&owner, &api.Release{Name: "9.9", Macs: []api.ReleaseMac{
+		{Mac: "gone", Board: "apple,j414c", Configuration: api.Configuration{Board: "j414c", CPU: 12, GPU: 38}.String()},
+		{Mac: "parted", Board: "apple,j414c", Configuration: api.Configuration{Board: "j314s"}.String()},
+		{Mac: "odd", Board: "j999", Configuration: api.Configuration{Board: "j999"}.String()},
+	}})
+	for i, want := range []string{"M2 Max", "M1 Pro", ""} {
 		if got := release.Macs[i]; got.Chip != want {
 			t.Errorf("Releases says %q of %s, want %q", got.Chip, got.Mac, want)
 		}
