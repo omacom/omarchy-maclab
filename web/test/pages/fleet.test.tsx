@@ -89,13 +89,19 @@ describe("Fleet", () => {
   });
 
   test("says who holds each Lease until when, and what each Mac runs", async () => {
-    as("m-team");
-    const root = await fleet();
-    expect(text(rowOf(root, "m1-pro").querySelectorAll("td")[4])).toMatch(/^You until \w{3} \d\d:\d\d AEST$/);
-    expect(text(rowOf(root, "m2-max").querySelectorAll("td")[4])).toMatch(/^@ada until /);
-    expect(text(rowOf(root, "m2-max").querySelectorAll("td")[5])).toMatch(/^job 1047\d\d:\d\d:\d\d$/);
-    expect(text(rowOf(root, "m4-max").querySelectorAll("td")[4])).toBe("—");
-    expect(root.textContent).toContain("m1-mini needs hands: stopped answering");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-20T04:10:00Z"));
+      as("m-team");
+      const root = await fleet();
+      expect(text(rowOf(root, "m1-pro").querySelectorAll("td")[4])).toMatch(/^You until \w{3} \d\d:\d\d AEST$/);
+      expect(text(rowOf(root, "m2-max").querySelectorAll("td")[4])).toMatch(/^@ada until /);
+      expect(text(rowOf(root, "m2-max").querySelectorAll("td")[5])).toMatch(/^job 1047\d\d:\d\d:\d\d$/);
+      expect(text(rowOf(root, "m4-max").querySelectorAll("td")[4])).toBe("—");
+      expect(root.textContent).toContain("m1-mini needs hands: stopped answering");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("Mine keeps its heading when My Macs fails after Fleet loads", async () => {
