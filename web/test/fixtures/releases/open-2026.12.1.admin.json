@@ -22,7 +22,8 @@
     {
       "ID": "release-2026.12.1-mac-m1-pro",
       "Mac": "m1-pro",
-      "Configuration": "MacBook Pro (14-inch, 2021) \u00b7 M1 Pro",
+      "Configuration": "j314s, 10 CPU and 16 GPU cores",
+      "Chip": "M1 Pro",
       "Run": "j1216-0412",
       "RunPath": "/jobs/j1216-0412",
       "RunWords": "passed",
@@ -38,7 +39,8 @@
     {
       "ID": "release-2026.12.1-mac-m2-max",
       "Mac": "m2-max",
-      "Configuration": "MacBook Pro (16-inch, 2023) \u00b7 M2 Max",
+      "Configuration": "j416c, 12 CPU and 38 GPU cores",
+      "Chip": "M2 Max",
       "Run": "j1217-1130",
       "RunPath": "/jobs/j1217-1130",
       "RunWords": "passed",
@@ -54,7 +56,8 @@
     {
       "ID": "release-2026.12.1-mac-m4-max",
       "Mac": "m4-max",
-      "Configuration": "MacBook Pro (16-inch, 2024) \u00b7 M4 Max",
+      "Configuration": "j616c, 16 CPU and 40 GPU cores",
+      "Chip": "M4 Max",
       "Run": "j1217-1402",
       "RunPath": "/jobs/j1217-1402",
       "RunWords": "passed",
@@ -70,7 +73,8 @@
     {
       "ID": "release-2026.12.1-mac-m2-air",
       "Mac": "m2-air",
-      "Configuration": "MacBook Air (M2, 2022) \u00b7 M2",
+      "Configuration": "j413, 8 CPU and 10 GPU cores",
+      "Chip": "M2",
       "Run": "",
       "RunPath": "",
       "RunWords": "",

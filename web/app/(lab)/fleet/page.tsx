@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { LatencyChart, TimelineChart } from "@/components/fleet/charts";
 import { Updated } from "@/components/fleet/elapsed";
 import { FleetFilters } from "@/components/fleet/filters";
-import { FleetTable } from "@/components/fleet/fleet-table";
+import { FleetTable, fleetChip } from "@/components/fleet/fleet-table";
 import { Inspector } from "@/components/fleet/inspector";
 import { LiveRefresh } from "@/components/live-refresh";
 import { LoadFailed } from "@/components/load-failed";
@@ -22,7 +22,7 @@ const listed = (m: FleetMac): Listed => ({
   name: m.row.name,
   state: m.row.state,
   stateClass: m.row.state_class,
-  chip: m.chip,
+  chip: fleetChip(m),
   kernel: m.kernel,
   holder: m.row.holder,
   mine: m.row.mine,
@@ -55,6 +55,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
     );
   }
   const shown = narrow(all, listed, view);
+  const chips = Object.fromEntries(all.map((m) => [m.row.name, fleetChip(m)]));
   const selected = all.find((m) => m.row.name === view.mac);
   const inspected = selected ? await inspect(selected.row.name, selected.job?.id) : null;
 
@@ -121,8 +122,8 @@ export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
 
       {data?.charts ? (
         <div className="grid gap-4 lg:grid-cols-2">
-          <LatencyChart latency={data.charts.latency} />
-          <TimelineChart timeline={data.charts.timeline} />
+          <LatencyChart latency={data.charts.latency} chips={chips} />
+          <TimelineChart timeline={data.charts.timeline} chips={chips} />
         </div>
       ) : null}
     </main>

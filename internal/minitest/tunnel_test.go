@@ -566,6 +566,10 @@ func TestDeployGoesBackWhenTheTunnelDoesNotRestartOnNewRoutes(t *testing.T) {
 	if !reflect.DeepEqual(m.builds(), []string{good}) {
 		t.Errorf("builds kept: %v", m.builds())
 	}
+	// The tunnel still runs, on the routes it had: it is not unloaded.
+	if !m.tunnelLoaded() || strings.Contains(m.calls(), "bootout system/"+cloudflaredLabel) {
+		t.Errorf("a tunnel that runs was unloaded:\n%s", m.calls())
+	}
 }
 
 func TestDeployRetiresPreviewAndRollbackRestoresIt(t *testing.T) {

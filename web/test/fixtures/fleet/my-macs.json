@@ -9,6 +9,7 @@
     {
       "name": "m2-air",
       "configuration": "MacBook Air (M2, 2022) · 8 cores",
+      "chip": "M2",
       "state": "Leased",
       "reason": "",
       "hands": null,

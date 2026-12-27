@@ -22,6 +22,7 @@
   --brand: #CAFF04;
   --brand-hover: #D5FF40;
   --brand-pressed: #B8E800;
+  --omarchy: #9ECE6A;
   --on-brand: var(--canvas);
   --link: #78BEFF;
   --link-hover: #ACD8FF;
@@ -197,6 +198,7 @@
   --color-brand: var(--brand);
   --color-brand-hover: var(--brand-hover);
   --color-brand-pressed: var(--brand-pressed);
+  --color-omarchy: var(--omarchy);
   --color-on-brand: var(--on-brand);
   --color-link: var(--link);
   --color-link-hover: var(--link-hover);
@@ -452,6 +454,65 @@ main > #matrix {
   width: max-content;
   min-width: var(--results-column);
   max-width: 100%;
+}
+
+/* A chip's Macs in a table: a section, its title over a box of their rows. */
+table:has(> tbody > [data-chip-head] ~ tr) {
+  border-collapse: separate;
+  border-spacing: 0;
+
+  > * > tr > :first-child {
+    padding-inline-start: 12px;
+  }
+
+  > tbody > [data-chip-head] > :first-child {
+    padding-inline-start: 0;
+  }
+
+  > thead > tr > * {
+    border: 0;
+  }
+
+  [data-chip-head] ~ tr > * {
+    border: 0 solid var(--rule-panel);
+    border-block-end-width: 1px;
+
+    &:first-child {
+      border-inline-start-width: 1px;
+    }
+
+    &:last-child {
+      border-inline-end-width: 1px;
+    }
+  }
+
+  [data-chip-head] + tr > * {
+    border-block-start-width: 1px;
+
+    &:first-child {
+      border-start-start-radius: 6px;
+    }
+
+    &:last-child {
+      border-start-end-radius: 6px;
+    }
+  }
+
+  [data-chip-head] ~ tr:last-child > * {
+    &:first-child {
+      border-end-start-radius: 6px;
+    }
+
+    &:last-child {
+      border-end-end-radius: 6px;
+    }
+  }
+}
+
+@layer base {
+  [data-chip-head] ~ tr > * {
+    background: var(--surface-card);
+  }
 }
 
 @media (width < 40rem) {

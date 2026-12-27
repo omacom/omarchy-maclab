@@ -107,7 +107,9 @@ type mini struct {
 // A test may write beside it the state and the count of starts print shows.
 // bootstrap.fails.<label> makes a bootstrap fail: a number is how many times,
 // anything else a text whose LaunchDaemon file is refused. bootout.sticks.<label>
-// keeps a daemon loaded through every bootout.
+// keeps a daemon loaded through every bootout. kickstart.kills.<label> makes a
+// kickstart succeed and leave the daemon loaded and not running, until its file
+// is loaded again; with bootstrap.kills.<label>, not then either.
 const launchctlStub = `#!/bin/bash
 echo "launchctl $*" >> "$STUB_LOG"
 label="$(basename "${!#}" .plist)"
@@ -116,7 +118,7 @@ state="$STUB_STATE/loaded"
 case "$1" in
   print)
     [[ -f $state ]] || exit 113
-    echo "state = $(cat "$state.state" 2>/dev/null || echo running)"
+    if [[ -f $STUB_STATE/dead.$label ]]; then echo "state = not running"; else echo "state = $(cat "$state.state" 2>/dev/null || echo running)"; fi
     echo "runs = $(cat "$state.runs" 2>/dev/null || echo 1)"
     [[ ! -f $STUB_STATE/pid.$label ]] || echo "	pid = $(<"$STUB_STATE/pid.$label")" ;;
   bootout) [[ -f $STUB_STATE/bootout.sticks.$label ]] || rm -f "$state" ;;
@@ -131,8 +133,11 @@ case "$1" in
         exit 5
       fi
     fi
+    [[ -f $STUB_STATE/bootstrap.kills.$label ]] || rm -f "$STUB_STATE/dead.$label"
     cp "$3" "$state" ;;
-  kickstart) [[ -f $state && ! -f $STUB_STATE/kickstart.fails ]] || exit 113 ;;
+  kickstart)
+    [[ -f $state && ! -f $STUB_STATE/kickstart.fails ]] || exit 113
+    [[ ! -f $STUB_STATE/kickstart.kills.$label ]] || : > "$STUB_STATE/dead.$label" ;;
 esac
 `
 

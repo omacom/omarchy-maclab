@@ -1,7 +1,8 @@
 // Fleet's filters and sort, kept in the address: ?state= (a state's words,
 // as a slug), ?show=leased (the Macs the viewer leases), ?sort= (a column,
 // "-" first for the other way) and ?mac= (the Mac whose job the side panel
-// shows). Without a sort the Macs keep labd's order: by Chip, then by state.
+// shows). The table groups the Macs by their chip's generation whatever the
+// sort; without one they keep labd's order: by Chip, then by state.
 
 import { stateClass, stateLook } from "./state";
 

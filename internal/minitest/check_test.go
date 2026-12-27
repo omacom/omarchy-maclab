@@ -48,7 +48,7 @@ func wholeMini(t *testing.T) *whole {
 	write(t, m.path("etc/hosts"), hostsBefore, 0o644)
 	m.builderBuild(tag)
 	build := m.path("usr/local/lab/builds/" + tag)
-	for _, name := range []string{"backup", "restore-drill", "dead-man", "auto-deploy"} {
+	for _, name := range []string{"backup", "restore-drill", "dead-man", "auto-deploy", "signal-daemon"} {
 		write(t, build+"/scripts/mini/"+name, "#!/bin/bash\n", 0o755)
 	}
 	write(t, build+"/bin/labd", "#!/bin/sh\n", 0o755)
@@ -514,8 +514,8 @@ func TestTheCheckNamesWhatIsNotAsTheSetUpLeavesIt(t *testing.T) {
 			return edit(w.installed(oobdLabel), "<key>RunAtLoad</key>", "<key>EnvironmentVariables</key><dict><key>OOBD_TOKEN</key><string>x</string></dict><key>RunAtLoad</key>")
 		}, "FAIL  " + oobdLabel + ": /Library/LaunchDaemons/" + oobdLabel + ".plist holds an environment"},
 		{"a daemon is run from outside the lab's folder", 0, func() func() {
-			return edit(w.installed(signalLabel), "/usr/local/lab/tools/current/signal-cli/bin/signal-cli", "/usr/local/bin/signal-cli")
-		}, "FAIL  " + signalLabel + " runs /usr/local/bin/signal-cli, outside /usr/local/lab"},
+			return edit(w.installed(signalLabel), "/usr/local/lab/current/scripts/mini/signal-daemon", "/usr/local/bin/signal-daemon")
+		}, "FAIL  " + signalLabel + " runs /usr/local/bin/signal-daemon, outside /usr/local/lab"},
 		{"a daemon's program can be written by another account", 1, func() func() {
 			return chmod(w.path("usr/local/lab/builds/v0.2.0-rc.1/bin"), 0o775)
 		}, "/usr/local/lab/builds/v0.2.0-rc.1/bin can be changed by another account"},

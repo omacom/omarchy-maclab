@@ -299,7 +299,7 @@ test("the line and the change both start at the qualified Release across a measu
   head.trend_from = from;
   const t = trendOf(data, overallOf);
   expect(changeOn(data, t.releases[3]).rows[0].from).toBe(from);
-  const mac = { name: "one", kind: "Lab-owned", overall: 92 };
+  const mac = { name: "one", kind: "Lab-owned", chip: "M1", overall: 92 };
   const single = macTrend(t.releases.map((release, i) => ({ ...mac, release, trend_from: i === 3 ? from : undefined })), t.releases, true);
   for (const trend of [t, single]) {
     const { rows, runs } = rowsOf(trend);

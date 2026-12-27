@@ -120,7 +120,9 @@ type macRow struct {
 	Warning string `json:"warning"`
 	// Board is the Mac's board, "" when the lab cannot tell, and Picture
 	// the picture its card shows.
-	Board   string  `json:"board"`
+	Board string `json:"board"`
+	// Chip is the Mac's chip as Apple names it, "" when the lab cannot tell.
+	Chip    string  `json:"chip"`
 	Picture string  `json:"picture"`
 	Menu    macMenu `json:"menu"`
 	// Handle is the Mac's GitHub handle and its state.
@@ -222,6 +224,7 @@ func (s *Server) macRow(v *dev, d DeviceView, p Person, mine bool) macRow {
 	}
 	conf := s.configuration(v)
 	row.Configuration, row.Board = conf.String(), conf.Board
+	row.Chip = s.chipName(conf.Board)
 	row.Picture = s.catalogue.BoardPicture(conf.Board)
 	if l := d.Lease; l != nil {
 		row.Holder, row.Until = orStr(l.Owner(), l.Holder), when(l.Expires)

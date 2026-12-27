@@ -16,12 +16,14 @@
   "Macs": [
     {
       "Name": "m4-max",
-      "About": "MacBook Pro (16-inch, 2024) \u00b7 M4 Max \u00b7 Lab-owned",
+      "About": "j616c, 16 CPU and 40 GPU cores \u00b7 Lab-owned",
+      "Chip": "M4 Max",
       "Chosen": true
     },
     {
       "Name": "m3-max",
-      "About": "MacBook Pro (16-inch, Nov 2023) \u00b7 M3 Max \u00b7 Lab-owned",
+      "About": "j516c, 16 CPU and 40 GPU cores \u00b7 Lab-owned",
+      "Chip": "M3 Max",
       "Chosen": false
     }
   ],

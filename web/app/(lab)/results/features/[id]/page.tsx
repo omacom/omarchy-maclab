@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Fragment } from "react";
+import { ChipRow } from "@/components/chip-head";
 import { Expected, LabLink, Layer, None, PageHead, Quiet, Scroll, Section, table, td, th } from "@/components/results/bits";
 import { FilterBar } from "@/components/results/filter-bar";
 import { Builds } from "@/components/results/builds";
 import { Legend, Result } from "@/components/results/square";
+import { byChip, chipIn } from "@/lib/chips";
 import { load } from "./data";
 
 export async function generateMetadata({ params }: PageProps<"/results/features/[id]">): Promise<Metadata> {
@@ -43,47 +46,54 @@ export default async function FeaturePage({ params, searchParams }: PageProps<"/
                     <th className={th}>Last tested</th>
                   </tr>
                 </thead>
-                {results.map((r, i) => (
-                  <Builds
-                    key={r.HistoryID || i}
-                    id={r.HistoryID || `history-${i}`}
-                    count={(r.Builds ?? []).length}
-                    head={
-                      <>
-                        <td className={td}>
-                          <LabLink href={r.Href}>{r.Name}</LabLink> <Quiet>{r.StackWords}</Quiet>
-                        </td>
-                        <td className={td}>
-                          <Result cell={r.Cell} id={`s-${i}`} />
-                        </td>
-                        <td className={td}>{r.Words}</td>
-                        <td className={td}>
-                          {r.Day ? (
-                            <LabLink href={r.DayHref} title={r.DayTitle} className="font-mono text-data">
-                              {r.Day}
-                            </LabLink>
-                          ) : null}
-                        </td>
-                      </>
-                    }
-                    rows={(r.Builds ?? []).map((b, j) => (
-                      <tr key={`${b.BuildID}-${j}`} data-build={b.BuildID}>
-                        <td className={`${td} pl-4`}>
-                          {b.Version}
-                          {b.Build ? <Quiet> · build {b.Build}</Quiet> : null}
-                        </td>
-                        <td className={td}>
-                          <Result cell={b.Cell} id={`s-${i}-${j}`} />
-                        </td>
-                        <td className={td}>{b.Words}</td>
-                        <td className={td}>
-                          <LabLink href={b.Href} className="font-mono text-data">
-                            {b.Day}
-                          </LabLink>
-                        </td>
-                      </tr>
+                {byChip(results.map((r, i) => ({ r, i })), ({ r }) => chipIn(r.Name)).map(([chip, rows]) => (
+                  <Fragment key={chip}>
+                    <tbody>
+                      <ChipRow chip={chip} columns={4} />
+                    </tbody>
+                    {rows.map(({ r, i }) => (
+                      <Builds
+                        key={r.HistoryID || i}
+                        id={r.HistoryID || `history-${i}`}
+                        count={(r.Builds ?? []).length}
+                        head={
+                          <>
+                            <td className={td}>
+                              <LabLink href={r.Href}>{r.Name}</LabLink> <Quiet>{r.StackWords}</Quiet>
+                            </td>
+                            <td className={td}>
+                              <Result cell={r.Cell} id={`s-${i}`} />
+                            </td>
+                            <td className={td}>{r.Words}</td>
+                            <td className={td}>
+                              {r.Day ? (
+                                <LabLink href={r.DayHref} title={r.DayTitle} className="font-mono text-data">
+                                  {r.Day}
+                                </LabLink>
+                              ) : null}
+                            </td>
+                          </>
+                        }
+                        rows={(r.Builds ?? []).map((b, j) => (
+                          <tr key={`${b.BuildID}-${j}`} data-build={b.BuildID}>
+                            <td className={`${td} pl-4`}>
+                              {b.Version}
+                              {b.Build ? <Quiet> · build {b.Build}</Quiet> : null}
+                            </td>
+                            <td className={td}>
+                              <Result cell={b.Cell} id={`s-${i}-${j}`} />
+                            </td>
+                            <td className={td}>{b.Words}</td>
+                            <td className={td}>
+                              <LabLink href={b.Href} className="font-mono text-data">
+                                {b.Day}
+                              </LabLink>
+                            </td>
+                          </tr>
+                        ))}
+                      />
                     ))}
-                  />
+                  </Fragment>
                 ))}
               </table>
             </Scroll>

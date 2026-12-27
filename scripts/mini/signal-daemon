@@ -1,0 +1,84 @@
+#!/bin/bash
+# Start signal-cli's daemon after removing a stale Unix socket:
+#
+#   scripts/mini/signal-daemon [SIGNAL-CLI-ARGUMENTS...]
+#
+# /var/lab/run stays across restarts. After a power loss or a crash, the
+# socket file signal-cli bound before can still be there, and signal-cli
+# daemon exits with "Address already in use" instead of unlinking it. This
+# wrapper removes the socket only when it is a Unix socket (not a symbolic
+# link) that fails two consecutive probes with nothing holding it open and
+# whose device and inode do not change, then replaces itself with signal-cli
+# from the root-owned copy of the Homebrew tools.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/mini/lib.sh
+. "$here/lib.sh"
+umask 077
+
+usage() { sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+
+[[ $# -ge 1 && $1 != --help && $1 != -h ]] || usage
+[[ -x $SIGNAL_CLI ]] || fail "no signal-cli in the copy of the Homebrew tools ($SIGNAL_CLI)"
+
+sock=""
+prev=""
+for arg in "$@"; do
+  if [[ $prev == --socket ]]; then
+    sock="$arg"
+    prev=""
+  elif [[ $arg == --socket ]]; then
+    prev="--socket"
+  elif [[ $arg == --socket=* ]]; then
+    sock="${arg#--socket=}"
+  fi
+done
+
+sock_id() {
+  if [[ "$(uname -s)" == Darwin ]]; then
+    stat -f '%d:%i' -- "$1" 2>/dev/null
+  else
+    stat -c '%d:%i' -- "$1" 2>/dev/null
+  fi
+}
+
+# Only a Unix socket (never a symbolic link) whose identity stays unchanged
+# across two failing connection probes (exit 1) and no open holder is removed.
+# Any live listener or inconclusive probe fails closed.
+if [[ -n $sock && $sock != -* && -S $sock && ! -L $sock ]]; then
+  before="$(sock_id "$sock")" || fail "$(date -u +%Y-%m-%dT%H:%M:%SZ) could not inspect $sock; leaving it alone"
+  for attempt in 1 2; do
+    rc=0
+    nc -U -w 1 "$sock" </dev/null >/dev/null 2>&1 || rc=$?
+    if (( rc == 0 )); then
+      fail "$(date -u +%Y-%m-%dT%H:%M:%SZ) $sock is already answered on; leaving it alone"
+    elif (( rc != 1 )); then
+      fail "$(date -u +%Y-%m-%dT%H:%M:%SZ) probe of $sock was inconclusive (nc exit $rc); leaving it alone"
+    fi
+    if (( attempt == 1 )); then
+      pause 0.2
+      [[ -S $sock && ! -L $sock ]] || break
+      now="$(sock_id "$sock")" || fail "$(date -u +%Y-%m-%dT%H:%M:%SZ) $sock changed while probing; leaving it alone"
+      [[ $now == "$before" ]] || fail "$(date -u +%Y-%m-%dT%H:%M:%SZ) $sock was replaced while probing; leaving it alone"
+    fi
+  done
+  if [[ -S $sock && ! -L $sock ]]; then
+    command -v lsof >/dev/null 2>&1 || fail "$(date -u +%Y-%m-%dT%H:%M:%SZ) lsof is not available; leaving $sock alone"
+    lerr=""
+    lrc=0
+    lerr="$(lsof -w -nP -- "$sock" 2>&1 >/dev/null)" || lrc=$?
+    if (( lrc == 0 )); then
+      fail "$(date -u +%Y-%m-%dT%H:%M:%SZ) $sock is still held open; leaving it alone"
+    elif (( lrc != 1 )) || [[ -n $lerr ]]; then
+      lerr="${lerr%%$'\n'*}"
+      fail "$(date -u +%Y-%m-%dT%H:%M:%SZ) lsof check on $sock was inconclusive (exit $lrc${lerr:+: $lerr}); leaving it alone"
+    fi
+    after="$(sock_id "$sock")" || fail "$(date -u +%Y-%m-%dT%H:%M:%SZ) $sock changed before removal; leaving it alone"
+    [[ $after == "$before" ]] || fail "$(date -u +%Y-%m-%dT%H:%M:%SZ) $sock was replaced before removal; leaving it alone"
+    rm -f -- "$sock"
+    say "$(date -u +%Y-%m-%dT%H:%M:%SZ) removed stale socket $sock"
+  fi
+fi
+
+exec "$SIGNAL_CLI" "$@"

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { load } from "@/app/(lab)/results/data";
 import { AskTwice, type Step } from "@/components/results/ask-twice";
 import { Heatmap } from "@/components/results/heatmap";
+import { byChip, chipIn } from "@/lib/chips";
 import type { Acted } from "@/lib/results/played";
 import type { MatrixPage } from "@/lib/results/types";
 import { router } from "./render";
@@ -41,8 +42,15 @@ const click = (el: Element | null | undefined) =>
 const button = (name: string) =>
   [...host.querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name);
 
-test("the matrix moves by arrow keys, Home and End, keeps one cell in the tab order, and shows the cell it is on", async () => {
+// The matrix with its Macs in the order they are shown, by chip.
+async function matrixPage() {
   const page = (await load({})) as MatrixPage;
+  page.Matrix.Groups = byChip(page.Matrix.Groups!, (g) => chipIn(g.Row.Name)).flatMap(([, groups]) => groups);
+  return page;
+}
+
+test("the matrix moves by arrow keys, Home and End, keeps one cell in the tab order, and shows the cell it is on", async () => {
+  const page = await matrixPage();
   const rows = page.Matrix.Groups!.length;
   const last = page.Matrix.Features!.length - 1;
   await mount(<Heatmap matrix={page.Matrix} look="heatmap" />);
@@ -74,17 +82,22 @@ test("the matrix moves by arrow keys, Home and End, keeps one cell in the tab or
 });
 
 test("a group's builds open into rows the keyboard reaches too", async () => {
-  const page = (await load({})) as MatrixPage;
+  const page = await matrixPage();
   await mount(<Heatmap matrix={page.Matrix} look="heatmap" />);
   const toggle = button("Show builds (2)")!;
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   await click(toggle);
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(toggle.textContent).toBe("Hide builds (2)");
-  act(() => host.querySelector<HTMLElement>('[data-cell="0:0"]')!.focus());
+  const row = toggle.closest("tr")!;
+  act(() => row.querySelector<HTMLElement>("[data-cell]")!.focus());
+  const [r, c] = at()!.split(":").map(Number);
   key("ArrowDown");
-  expect(at()).toBe("1:0");
-  expect(host.querySelector('[data-cell="1:0"]')?.closest("tr")?.getAttribute("data-build")).toBe("true");
+  expect(at()).toBe(`${r + 1}:${c}`);
+  const rows = [...host.querySelectorAll("tr")];
+  const below = rows[rows.indexOf(row) + 1];
+  expect(document.activeElement?.closest("tr")).toBe(below);
+  expect(below.getAttribute("data-build")).toBe("true");
 });
 
 test("an action asks first, goes ahead only on the second press, and says what was done", async () => {
@@ -128,7 +141,7 @@ test("an action the web asks itself acts only on the second press, and says what
 });
 
 test("pointing at a cell shows its details without moving the keyboard's place, which comes back when the pointer leaves", async () => {
-  const page = (await load({})) as MatrixPage;
+  const page = await matrixPage();
   await mount(<Heatmap matrix={page.Matrix} look="heatmap" />);
   const details = () => host.querySelector("[data-details]")?.textContent ?? "";
   const cells = page.Matrix.Groups!.map((g) => g.Row.Cells!);
@@ -147,7 +160,7 @@ test("pointing at a cell shows its details without moving the keyboard's place, 
 });
 
 test("the details follow the matrix as it is refetched, and go with a cell that went", async () => {
-  const page = (await load({})) as MatrixPage;
+  const page = await matrixPage();
   await mount(<Heatmap matrix={page.Matrix} look="heatmap" />);
   const details = () => host.querySelector("[data-details]")?.textContent ?? "";
   act(() => host.querySelector<HTMLElement>('[data-cell="1:2"]')!.focus());
@@ -175,4 +188,10 @@ test("Publish disappears while the question is open, but refresh waits for labd"
   expect(nav.refresh).not.toHaveBeenCalled();
   await act(async () => finish({ done: true }));
   expect(nav.refresh).toHaveBeenCalledOnce();
+});
+
+test("the matrix heads its Macs with their chip, M1 first", async () => {
+  const page = (await load({})) as MatrixPage;
+  await mount(<Heatmap matrix={page.Matrix} look="table" />);
+  expect([...host.querySelectorAll("th[scope=rowgroup]")].map((h) => h.textContent)).toEqual(["M1", "M2"]);
 });

@@ -444,4 +444,28 @@ class LauncherGuards(unittest.TestCase):
     def test_source_tree_without_native_binary_never_starts_a_probe(self):
         self.assertEqual(self.operation.run('compute'), {'status':'unsupported','reason':'helper-not-built'})
 
+    def test_aurora_vulkan_library_and_fault_regex(self):
+        import re
+        from unittest import mock
+        op = self.operation
+        pattern = re.compile(op.FAULTS['gpu-fault'], re.I)
+        for bad in ('aurora: command timeout', 'aurora: GPU faulted', 'asahi: GPU faulted', 'agx: resetting', 'aurora: ring hung', 'asahi: WorkQueue: signal_fault() called with no event and pending jobs.', 'aurora: WorkQueue: signal_fault() called'):
+            self.assertIsNotNone(pattern.search(bad), bad)
+        for benign in ('aurora: power state changed', 'aurora: using default configuration'):
+            self.assertIsNone(pattern.search(benign), benign)
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = Path(tmp) / 'libvulkan_aurora.so'
+            lib.write_bytes(b'vk')
+            fake_maps = f'1000-2000 r-xp 0000 00:00 1 {lib}\n'
+            real_read_text = Path.read_text
+            def fake_read(self, *args, **kwargs):
+                if str(self) == '/proc/123/maps':
+                    return fake_maps
+                return real_read_text(self, *args, **kwargs)
+            with mock.patch.object(Path, 'read_text', fake_read):
+                rows = op.mappings(123)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]['role'], 'implementation')
+            self.assertFalse(rows[0]['system_provider'])
+
 if __name__=='__main__':unittest.main()

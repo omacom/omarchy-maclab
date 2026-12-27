@@ -1,5 +1,7 @@
 "use client";
 
+import { chipWords } from "@/components/chip-head";
+import { byChip } from "@/lib/chips";
 import { macColour } from "@/lib/mac-colour";
 import { figure, macTrend } from "@/lib/performance/shape";
 import type { MacPerf } from "@/lib/performance/types";
@@ -33,10 +35,15 @@ export function MacsChart({ macs, releases, volunteers }: { macs: MacPerf[]; rel
           {[...older].map(([version, rows]) => (
             <div key={version}>
               <h3 className="font-medium">macOS {version}</h3>
-              {rows.sort((a, b) => a.name.localeCompare(b.name)).map((m) => (
-                <p key={m.name + ":" + m.release}>
-                  {m.name}{m.release && ` · ${m.release} · Overall ${figure(m.overall)}`}
-                </p>
+              {byChip(rows.sort((a, b) => a.name.localeCompare(b.name)), (m) => m.chip ?? "").map(([chip, macs]) => (
+                <div key={chip}>
+                  <h4 className="text-caption text-ink-secondary">{chipWords(chip)}</h4>
+                  {macs.map((m) => (
+                    <p key={m.name + ":" + m.release}>
+                      {m.name}{m.release && ` · ${m.release} · Overall ${figure(m.overall)}`}
+                    </p>
+                  ))}
+                </div>
               ))}
             </div>
           ))}

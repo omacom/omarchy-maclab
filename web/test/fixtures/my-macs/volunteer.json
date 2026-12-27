@@ -10,6 +10,7 @@
         "name": "study-air",
         "device_id": "enr-study",
         "configuration": "MacBook Air (M2, 2022) · 8 cores",
+        "chip": "M2",
         "state": "Leased",
         "reason": "",
         "hands": null,
@@ -182,6 +183,7 @@
         "name": "spare-pro",
         "device_id": "enr-spare",
         "configuration": "MacBook Pro (14-inch, M1 Pro, 2021) · 10 cores",
+        "chip": "M1 Pro",
         "state": "Needs hands",
         "reason": "",
         "hands": {

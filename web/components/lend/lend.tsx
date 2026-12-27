@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Act } from "@/components/act";
 import { CopyButton } from "@/components/docs/copy-button";
+import { chipWords } from "@/components/chip-head";
 import { Button } from "@/components/ui/button";
+import { byChip, chipIn } from "@/lib/chips";
 import { type FormAnswer, type FormRefused, refused } from "@/lib/forms";
 import { useLive } from "@/lib/live";
 import type { CodeAnswer, Lend, LendApproval, LendAsked, LendCode, LendConfirm, LendDone, LendNeedsRequest, Terms } from "./types";
@@ -171,10 +173,14 @@ function RequestForm({
           Model
           <select name="model" required value={model} onChange={(e) => setModel(e.target.value)} className={field}>
             <option value="">choose the Mac&apos;s model</option>
-            {models?.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
+            {byChip(models ?? [], (m) => chipIn(m.name)).map(([chip, of]) => (
+              <optgroup key={chip} label={chipWords(chip)}>
+                {of.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>

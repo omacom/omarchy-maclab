@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
@@ -42,6 +43,7 @@ type releaseMacRow struct {
 	PassedRun              string
 	MayPromote             bool
 	ID, Mac, Configuration string
+	Chip                   string
 	Run, RunPath, RunWords string
 	RunOutcome             string
 	Runs                   int
@@ -186,7 +188,10 @@ func (s *Server) openRelease(me *Person, rel *api.Release) *releaseOpen {
 		VerdictAction: "/releases/" + url.PathEscape(rel.Name) + "/verdict",
 		Coverage:      fmt.Sprintf("%d of %d %s a passed run", rel.Passed, rel.Configurations, plural(rel.Configurations, "Configuration has", "Configurations have"))}
 	for _, m := range rel.Macs {
-		row := releaseMacRow{PassedRun: m.PassedRun, ID: "release-" + rel.Name + "-mac-" + m.Mac, Mac: m.Mac, Configuration: m.Configuration, Runs: m.Runs}
+		// The board of the Configuration shown, which can part from m.Board,
+		// the manifest's.
+		board, _, _ := strings.Cut(m.Configuration, ",")
+		row := releaseMacRow{PassedRun: m.PassedRun, ID: "release-" + rel.Name + "-mac-" + m.Mac, Mac: m.Mac, Configuration: m.Configuration, Chip: s.chipName(board), Runs: m.Runs}
 		if m.LatestRun != "" {
 			row.Run, row.RunPath, row.RunWords, row.RunOutcome = m.LatestRun, "/jobs/"+url.PathEscape(m.LatestRun), runWords(m.LatestOutcome), m.LatestOutcome
 		}

@@ -80,7 +80,7 @@ describe("Candidate sets, for anyone", () => {
     expect(c.querySelector("#report-r7f3a2c")?.textContent).toContain("image 2026.12.1");
     expect(c.querySelector("#report-r5d0c8e a[href='/candidates/aurora-7.2-rc3']")?.textContent).toBe("aurora-7.2-rc3");
     expect(c.textContent).toContain("Runs matched by package");
-    expect(c.querySelector("tbody th")?.textContent).toContain("4.0.2 · 2026-12-18");
+    expect(c.querySelector("tbody th[scope=row]")?.textContent).toContain("4.0.2 · 2026-12-18");
   });
 });
 

@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LabFooter } from "@/components/lab-footer";
 import { LiveProvider } from "@/components/live/provider";
+import { OmarchyMark } from "@/components/omarchy-mark";
 import { HeaderSignInLink } from "@/components/sign-in/header-sign-in-link";
 import { docsHost } from "@/lib/docs/address";
 import { useRefresh, useLiveState } from "@/lib/live";
@@ -106,8 +107,9 @@ function Bar({ path, data, signIn }: { path: string; data: ShellData; signIn: bo
   return (
     <header className="text-caption">
       <div className="flex h-(--shell-height) items-center gap-1 border-b px-3 sm:gap-3 sm:px-(--shell-gutter)">
-        <Link href="/" className="hidden shrink-0 text-panel font-medium tracking-heading sm:block">
-          Omarchy Mac Lab
+        <Link href="/" className="flex shrink-0 items-center gap-2.5 text-panel font-medium tracking-heading">
+          <OmarchyMark />
+          <span className="max-sm:sr-only">Omarchy Mac Lab</span>
         </Link>
         <nav aria-label="Lab and Docs" className="flex rounded-md border border-input p-0.5">
           <Link

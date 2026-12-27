@@ -2,8 +2,10 @@ import Link from "@/components/link";
 import type { ReactNode } from "react";
 import type { Verdict } from "@/app/(lab)/releases/data";
 import { Ask, type Reply } from "@/components/ask-twice";
+import { ChipRow } from "@/components/chip-head";
 import { LabPage, Quiet, t, Tag } from "@/components/lab-page";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import { byChip } from "@/lib/chips";
 import type { ReleaseOpen, ReleaseRow, ReleasesData, StateBadge } from "@/lib/shapes";
 import { cn } from "@/lib/utils";
 import { VerdictForm } from "./verdict-form";
@@ -189,35 +191,38 @@ function Opened({ name, o, send }: { name: string; o: ReleaseOpen; send: Release
                   <th className={t.head}>Promoted</th>
                 </tr>
               </thead>
-              <tbody>
-                {o.Macs.map((m) => (
-                  <tr key={m.ID} id={m.ID} className={t.row}>
-                    <td className={cn(t.cell, "font-mono text-id whitespace-nowrap")}>{m.Mac}</td>
-                    <td className={t.cell}>{m.Configuration}</td>
-                    <td className={t.cell}>
-                      {m.Run ? (
-                        <>
-                          <Link href={m.RunPath} className={cn(link, "font-mono text-id")}>
-                            {m.Run}
-                          </Link>{" "}
-                          <span title={m.RunOutcome}>{m.RunWords}</span>
-                        </>
-                      ) : (
-                        <Quiet>none</Quiet>
-                      )}
-                    </td>
-                    <td className={t.cell}>{m.Runs}</td>
-                    <td className={cn(t.cell, "grid gap-1")}>
-                      <span>
-                        {m.Promoted || <Quiet>not promoted</Quiet>}
-                        {m.Mark && <Tag className="ml-2 text-result-partial">{m.Mark}</Tag>}
-                        {m.Never && <Quiet className="ml-2">{m.Never}</Quiet>}
-                      </span>
-                      {m.MayPromote && <Ask label="Promote" send={send.promote.bind(null, name, m.Mac, m.PassedRun)} />}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
+              {byChip(o.Macs, (m) => m.Chip).map(([chip, macs]) => (
+                <tbody key={chip}>
+                  <ChipRow chip={chip} columns={5} />
+                  {macs.map((m) => (
+                    <tr key={m.ID} id={m.ID} className={t.row}>
+                      <td className={cn(t.cell, "font-mono text-id whitespace-nowrap")}>{m.Mac}</td>
+                      <td className={t.cell}>{m.Configuration}</td>
+                      <td className={t.cell}>
+                        {m.Run ? (
+                          <>
+                            <Link href={m.RunPath} className={cn(link, "font-mono text-id")}>
+                              {m.Run}
+                            </Link>{" "}
+                            <span title={m.RunOutcome}>{m.RunWords}</span>
+                          </>
+                        ) : (
+                          <Quiet>none</Quiet>
+                        )}
+                      </td>
+                      <td className={t.cell}>{m.Runs}</td>
+                      <td className={cn(t.cell, "grid gap-1")}>
+                        <span>
+                          {m.Promoted || <Quiet>not promoted</Quiet>}
+                          {m.Mark && <Tag className="ml-2 text-result-partial">{m.Mark}</Tag>}
+                          {m.Never && <Quiet className="ml-2">{m.Never}</Quiet>}
+                        </span>
+                        {m.MayPromote && <Ask label="Promote" send={send.promote.bind(null, name, m.Mac, m.PassedRun)} />}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
             </table>
           </div>
         ) : (

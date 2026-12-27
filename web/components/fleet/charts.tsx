@@ -4,7 +4,9 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts";
 import { ViewToggle } from "@/components/performance/view-toggle";
 import { BrowserChart } from "@/components/browser-chart";
+import { ChipHeading, ChipRow, chipWords } from "@/components/chip-head";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { byChip } from "@/lib/chips";
 import { bootDays, type BootRow, bootRows, bootTicks, dayOf, type Span, spans, stamp, stateWords, timelineTicks } from "@/lib/fleet/charts";
 import type { BootLatency, FleetTimeline } from "@/lib/fleet/types";
 
@@ -164,11 +166,12 @@ function Boots({ row }: { row: BootRow }) {
   );
 }
 
-export function LatencyChart({ latency }: { latency: BootLatency }) {
+export function LatencyChart({ latency, chips = {} }: { latency: BootLatency; chips?: Record<string, string> }) {
   const [table, setTable] = useState(false);
   const [only, setOnly] = useState<string | null>(null);
   const [pointed, setPointed] = useState("");
   const rows = useMemo(() => bootRows(latency), [latency]);
+  const groups = byChip(rows, r => chips[r.name] ?? "");
   const focused = rows.find(r => r.name === pointed);
   const selected = rows.find(r => r.name === only && r.stats);
   const ticks = bootTicks(rows);
@@ -215,31 +218,41 @@ export function LatencyChart({ latency }: { latency: BootLatency }) {
         <Table className="table-fixed text-caption">
           <caption className="sr-only">Boot latency by Mac</caption>
           <TableHeader><TableRow><TableHead scope="col" className="w-2/5">Mac</TableHead><TableHead scope="col">Boots</TableHead></TableRow></TableHeader>
-          <TableBody>
-            {rows.map(r => (
-              <TableRow key={r.name}>
-                <TableHead scope="row" className="whitespace-normal"><button {...choose(r)} className="min-h-11 text-left font-mono text-id text-link [overflow-wrap:anywhere]">{r.name}</button></TableHead>
-                <TableCell className="whitespace-normal text-ink-secondary">{figures(r)}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
+          {groups.map(([chip, group]) => (
+            <TableBody key={chip}>
+              <ChipRow chip={chip} columns={2} />
+              {group.map(r => (
+                <TableRow key={r.name}>
+                  <TableHead scope="row" className="whitespace-normal"><button {...choose(r)} className="min-h-11 text-left font-mono text-id text-link [overflow-wrap:anywhere]">{r.name}</button></TableHead>
+                  <TableCell className="whitespace-normal text-ink-secondary">{figures(r)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          ))}
         </Table>
       ) : (
         <div className="grid min-w-0 grid-cols-1 content-start gap-3">
-          <ul aria-label="Boot latency by Mac">
-            {rows.map(r => {
-              return (
-                <li key={r.name}>
-                  <button {...choose(r)} className={trackRow + " rounded-md enabled:hover:bg-accent enabled:focus-visible:bg-accent"}
-                    onFocus={() => setPointed(r.name)} onBlur={() => setPointed("")}
-                    onMouseEnter={() => setPointed(r.name)} onMouseLeave={() => setPointed("")}>
-                    <span className={nameClass}>{r.name}</span>
-                    <span className="sr-only">, {figures(r)}</span>
-                    <span aria-hidden="true"><Track row={r} ticks={ticks} /></span>
-                  </button>
-                </li>
-              );
-            })}
+          <ul aria-label="Boot latency by Mac" className="grid gap-4">
+            {groups.map(([chip, group]) => (
+              <li key={chip} className="border-t border-rule-grid pt-3 first:border-t-0 first:pt-0">
+                <ChipHeading chip={chip} />
+                <ul aria-label={chipWords(chip)}>
+                  {group.map(r => {
+                    return (
+                      <li key={r.name}>
+                        <button {...choose(r)} className={trackRow + " rounded-md enabled:hover:bg-accent enabled:focus-visible:bg-accent"}
+                          onFocus={() => setPointed(r.name)} onBlur={() => setPointed("")}
+                          onMouseEnter={() => setPointed(r.name)} onMouseLeave={() => setPointed("")}>
+                          <span className={nameClass}>{r.name}</span>
+                          <span className="sr-only">, {figures(r)}</span>
+                          <span aria-hidden="true"><Track row={r} ticks={ticks} /></span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </li>
+            ))}
           </ul>
           <div className={layout} aria-hidden="true">
             <span className="hidden @min-[30rem]:block" />
@@ -325,7 +338,7 @@ function TrackPaint({ intervals, from, pixel }: { intervals: Span[]; from: numbe
 // edges read; a gap is time the lab did not hear the Mac. Each interval
 // says its Mac, state, start and end on hover and focus; View intervals has
 // them all, Unknown included.
-export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
+export function TimelineChart({ timeline, chips = {} }: { timeline: FleetTimeline; chips?: Record<string, string> }) {
   const [table, setTable] = useState(false);
   // The interval under the pointer or the keyboard's focus, said in words
   // under the tracks, so that a sighted keyboard user reads it too.
@@ -334,6 +347,7 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
   const to = Date.parse(timeline.to);
   const length = Math.max(1, to - from);
   const rows = timeline.macs.map((m) => ({ name: m.name, spans: spans(timeline, m.intervals) }));
+  const groups = byChip(rows, (r) => chips[r.name] ?? "");
   const now = useRef<SVGTextElement>(null);
   const [width, setWidth] = useState(36);
   const [pixels, setPixels] = useState(320);
@@ -391,60 +405,70 @@ export function TimelineChart({ timeline }: { timeline: FleetTimeline }) {
               </TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {rows.flatMap((r) =>
-              r.spans.map((s) => (
-                <TableRow key={`${r.name}-${s.start}`} className="border-rule-grid hover:bg-transparent">
-                  <TableHead scope="row" className="font-mono text-id font-normal text-ink-body [overflow-wrap:anywhere]">
-                    {r.name}
-                  </TableHead>
-                  <TableCell className={s.state === "unknown" ? "text-muted-foreground" : "text-ink-body"}>{stateWords[s.state]}</TableCell>
-                  <TableCell className="font-mono text-data">{stamp(s.start)}</TableCell>
-                  <TableCell className="font-mono text-data">{endOf(s)}</TableCell>
-                </TableRow>
-              )),
-            )}
-          </TableBody>
+          {groups.map(([chip, group]) => (
+            <TableBody key={chip}>
+              <ChipRow chip={chip} columns={4} />
+              {group.flatMap((r) =>
+                r.spans.map((s) => (
+                  <TableRow key={`${r.name}-${s.start}`} className="border-rule-grid hover:bg-transparent">
+                    <TableHead scope="row" className="font-mono text-id font-normal text-ink-body [overflow-wrap:anywhere]">
+                      {r.name}
+                    </TableHead>
+                    <TableCell className={s.state === "unknown" ? "text-muted-foreground" : "text-ink-body"}>{stateWords[s.state]}</TableCell>
+                    <TableCell className="font-mono text-data">{stamp(s.start)}</TableCell>
+                    <TableCell className="font-mono text-data">{endOf(s)}</TableCell>
+                  </TableRow>
+                )),
+              )}
+            </TableBody>
+          ))}
         </Table>
       ) : (
         <div className="grid grid-cols-1 content-start gap-3">
-          <ul aria-label={`${title}, as tracks; View intervals has every interval`}>
-            {rows.map((r) => (
-              <li key={r.name} className={trackRow}>
-                <span className={nameClass}>{r.name}</span>
-                <svg viewBox={`0 0 ${length / 60_000} 10`} preserveAspectRatio="none" className="h-2.5 w-full min-w-0 overflow-visible" role="group" aria-label={r.name}>
-                  {ticks.map(({ t }) => {
-                    const x = (t - from) / 60_000;
-                    return <line key={t} x1={x} x2={x} y1="-4" y2="14" stroke="var(--rule-grid)" vectorEffect="non-scaling-stroke" aria-hidden="true" />;
-                  })}
-                  <TrackPaint intervals={r.spans} from={from} pixel={length / pixels} />
-                  {r.spans.map((s) => {
-                    const x = (s.start - from) / 60_000;
-                    const w = (s.end - s.start) / 60_000;
-                    if (s.state === "unknown") return null;
-                    return (
-                      <rect
-                        key={s.start}
-                        x={x}
-                        y={0}
-                        width={w}
-                        height={10}
-                        fill="transparent"
-                        stroke="none"
-                        vectorEffect="non-scaling-stroke"
-                        tabIndex={0}
-                        aria-label={say(r.name, s)}
-                        onFocus={() => setPointed(say(r.name, s))}
-                        onBlur={() => setPointed("")}
-                        onMouseEnter={() => setPointed(say(r.name, s))}
-                        onMouseLeave={() => setPointed("")}
-                        className="outline-none focus-visible:stroke-ring focus-visible:stroke-2"
-                      >
-                        <title>{say(r.name, s)}</title>
-                      </rect>
-                    );
-                  })}
-                </svg>
+          <ul aria-label={`${title}, as tracks; View intervals has every interval`} className="grid gap-4">
+            {groups.map(([chip, group]) => (
+              <li key={chip} className="border-t border-rule-grid pt-3 first:border-t-0 first:pt-0">
+                <ChipHeading chip={chip} />
+                <ul aria-label={chipWords(chip)}>
+                  {group.map((r) => (
+                    <li key={r.name} className={trackRow}>
+                      <span className={nameClass}>{r.name}</span>
+                      <svg viewBox={`0 0 ${length / 60_000} 10`} preserveAspectRatio="none" className="h-2.5 w-full min-w-0 overflow-visible" role="group" aria-label={r.name}>
+                        {ticks.map(({ t }) => {
+                          const x = (t - from) / 60_000;
+                          return <line key={t} x1={x} x2={x} y1="-4" y2="14" stroke="var(--rule-grid)" vectorEffect="non-scaling-stroke" aria-hidden="true" />;
+                        })}
+                        <TrackPaint intervals={r.spans} from={from} pixel={length / pixels} />
+                        {r.spans.map((s) => {
+                          const x = (s.start - from) / 60_000;
+                          const w = (s.end - s.start) / 60_000;
+                          if (s.state === "unknown") return null;
+                          return (
+                            <rect
+                              key={s.start}
+                              x={x}
+                              y={0}
+                              width={w}
+                              height={10}
+                              fill="transparent"
+                              stroke="none"
+                              vectorEffect="non-scaling-stroke"
+                              tabIndex={0}
+                              aria-label={say(r.name, s)}
+                              onFocus={() => setPointed(say(r.name, s))}
+                              onBlur={() => setPointed("")}
+                              onMouseEnter={() => setPointed(say(r.name, s))}
+                              onMouseLeave={() => setPointed("")}
+                              className="outline-none focus-visible:stroke-ring focus-visible:stroke-2"
+                            >
+                              <title>{say(r.name, s)}</title>
+                            </rect>
+                          );
+                        })}
+                      </svg>
+                    </li>
+                  ))}
+                </ul>
               </li>
             ))}
           </ul>

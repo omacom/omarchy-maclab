@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Badge, LabLink, None, PageHead, Quiet, Scroll, Section, table, td, th } from "@/components/results/bits";
+import { ChipRow } from "@/components/chip-head";
+import { byChip, chipIn } from "@/lib/chips";
 import { load } from "./data";
 
 export const metadata: Metadata = { title: "Models · Omarchy Mac Lab" };
@@ -27,46 +29,49 @@ export default async function ModelsPage({ searchParams }: PageProps<"/results/m
                 <th className={th}>Testing</th>
               </tr>
             </thead>
-            <tbody>
-              {(page.Lineup ?? []).map((row) => (
-                <tr key={row.Name} data-chip={row.Chip}>
-                  <td className={td}>
-                    <span className="font-medium">{row.Name}</span> <Quiet>({row.BoardNames})</Quiet>
-                    <br />
-                    <Quiet className="text-caption">{row.ChipName}</Quiet>
-                  </td>
-                  {(row.Statuses ?? []).map((status) => (
-                    <td key={status.Area} className={td} title={status.Title || undefined} data-area={status.Area}>
-                      <Badge state={status.Badge.State}>{status.Badge.Label}</Badge>
-                      {status.Unconfirmed ? " (unconfirmed)" : null}
-                      {status.Note ? <Quiet className="block text-caption">{status.Note}</Quiet> : null}
-                      {(status.Boards ?? []).map((b) => (
-                        <div key={b.Board} title={b.Title} className="text-caption">
-                          {b.Name}: <Badge state={b.Badge.State}>{b.Badge.Label}</Badge>
-                          {b.Unconfirmed ? " (unconfirmed)" : null}
+            {byChip(page.Lineup ?? [], (row) => row.ChipName).map(([chip, rows]) => (
+              <tbody key={chip}>
+                <ChipRow chip={chip} columns={4} />
+                {rows.map((row) => (
+                  <tr key={row.Name} data-chip={row.Chip}>
+                    <td className={td}>
+                      <span className="font-medium">{row.Name}</span> <Quiet>({row.BoardNames})</Quiet>
+                      <br />
+                      <Quiet className="text-caption">{row.ChipName}</Quiet>
+                    </td>
+                    {(row.Statuses ?? []).map((status) => (
+                      <td key={status.Area} className={td} title={status.Title || undefined} data-area={status.Area}>
+                        <Badge state={status.Badge.State}>{status.Badge.Label}</Badge>
+                        {status.Unconfirmed ? " (unconfirmed)" : null}
+                        {status.Note ? <Quiet className="block text-caption">{status.Note}</Quiet> : null}
+                        {(status.Boards ?? []).map((b) => (
+                          <div key={b.Board} title={b.Title} className="text-caption">
+                            {b.Name}: <Badge state={b.Badge.State}>{b.Badge.Label}</Badge>
+                            {b.Unconfirmed ? " (unconfirmed)" : null}
+                          </div>
+                        ))}
+                      </td>
+                    ))}
+                    <td className={td}>
+                      {(row.Testing ?? []).map((t) => (
+                        <div key={t.Board} className="text-caption">
+                          {t.Tested ? (
+                            <>
+                              <LabLink href={t.Href}>{t.Name}</LabLink>: {t.Runs}
+                              {t.Verified ? `, ${t.Verified} verified` : null}, <Quiet>last {t.Last}</Quiet>
+                            </>
+                          ) : (
+                            <>
+                              {t.Name}: <Badge state="not-tested">needs testing</Badge>
+                            </>
+                          )}
                         </div>
                       ))}
                     </td>
-                  ))}
-                  <td className={td}>
-                    {(row.Testing ?? []).map((t) => (
-                      <div key={t.Board} className="text-caption">
-                        {t.Tested ? (
-                          <>
-                            <LabLink href={t.Href}>{t.Name}</LabLink>: {t.Runs}
-                            {t.Verified ? `, ${t.Verified} verified` : null}, <Quiet>last {t.Last}</Quiet>
-                          </>
-                        ) : (
-                          <>
-                            {t.Name}: <Badge state="not-tested">needs testing</Badge>
-                          </>
-                        )}
-                      </div>
-                    ))}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           </table>
         </Scroll>
         <p className="text-caption text-muted-foreground">
@@ -89,23 +94,26 @@ export default async function ModelsPage({ searchParams }: PageProps<"/results/m
                   <th className={th}>Reports</th>
                 </tr>
               </thead>
-              <tbody>
-                {page.Models.map((m) => (
-                  <tr key={m.Board} id={`model-${m.Board}`}>
-                    <td className={td}>
-                      <LabLink href={m.Href}>{m.Name}</LabLink>
-                    </td>
-                    <td className={td}>{m.Chip}</td>
-                    <td className={td}>
-                      <Quiet className="font-mono text-id">
-                        {m.Board} · {m.SoC}
-                      </Quiet>
-                    </td>
-                    <td className={td}>{m.Labels}</td>
-                    <td className={`${td} font-mono text-data`}>{m.Reports}</td>
-                  </tr>
-                ))}
-              </tbody>
+              {byChip(page.Models, (m) => chipIn(m.Chip) || chipIn(m.Name)).map(([chip, models]) => (
+                <tbody key={chip}>
+                  <ChipRow chip={chip} columns={5} />
+                  {models.map((m) => (
+                    <tr key={m.Board} id={`model-${m.Board}`}>
+                      <td className={td}>
+                        <LabLink href={m.Href}>{m.Name}</LabLink>
+                      </td>
+                      <td className={td}>{m.Chip}</td>
+                      <td className={td}>
+                        <Quiet className="font-mono text-id">
+                          {m.Board} · {m.SoC}
+                        </Quiet>
+                      </td>
+                      <td className={td}>{m.Labels}</td>
+                      <td className={`${td} font-mono text-data`}>{m.Reports}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
             </table>
           </Scroll>
         ) : (

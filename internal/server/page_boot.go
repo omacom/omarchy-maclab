@@ -72,8 +72,8 @@ type bootData struct {
 }
 
 type bootMac struct {
-	Name, About string
-	Chosen      bool
+	Name, About, Chip string
+	Chosen            bool
 }
 
 type bootTest struct {
@@ -123,11 +123,12 @@ func (s *Server) renderBoot(w http.ResponseWriter, r *http.Request, form bootFor
 			}
 			continue
 		}
-		about := s.configuration(v).String() + " · Lab-owned"
+		conf := s.configuration(v)
+		about := conf.String() + " · Lab-owned"
 		if d.IsVolunteer() {
-			about = s.configuration(v).String() + " · a Volunteer's, Access level " + d.AccessLevel
+			about = conf.String() + " · a Volunteer's, Access level " + d.AccessLevel
 		}
-		data.Macs = append(data.Macs, bootMac{Name: d.Name, About: about, Chosen: d.Name == form.Mac})
+		data.Macs = append(data.Macs, bootMac{Name: d.Name, About: about, Chip: s.chipName(conf.Board), Chosen: d.Name == form.Mac})
 		chosen = chosen || d.Name == form.Mac
 	}
 	// A Mac asked for and not offered leaves the choice to the person:

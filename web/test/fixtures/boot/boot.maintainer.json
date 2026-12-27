@@ -16,7 +16,8 @@
   "Macs": [
     {
       "Name": "m2-max",
-      "About": "MacBook Pro (16-inch, 2023) \u00b7 M2 Max \u00b7 Lab-owned",
+      "About": "j416c, 12 CPU and 38 GPU cores \u00b7 Lab-owned",
+      "Chip": "M2 Max",
       "Chosen": true
     }
   ],
