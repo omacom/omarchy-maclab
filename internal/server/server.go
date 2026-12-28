@@ -1253,7 +1253,7 @@ var webRoutes = []webRoute{
 	// What a page's form does, as JSON (form_json.go): its fields in the
 	// body, and confirm for what asks twice. Without confirm nothing
 	// changes and the answer is the sentence to confirm; with it, done.
-	{route: "GET /api/macs", area: inFleet, says: "Macs by Chip: every Mac, or with show=leased those the viewer leases, as the Macs page groups them, and the Macs waiting for a person. With globe=1 include location, host and assignment source when available.", query: []string{"show", "globe"}, gives: macsShown{}},
+	{route: "GET /api/macs", area: inFleet, says: "Macs by Chip: every Mac, or with show=leased those the viewer leases, as the Macs page groups them, and the Macs waiting for a person. With globe=live include location, host and assignment source when available. With globe=1 also include playback history.", query: []string{"show", "globe"}, gives: macsShown{}},
 	{route: "GET /api/my-macs", area: inFleet, says: "My Macs: a card for each Mac the viewer lends, as its Volunteer sees it, its macOS side and the wait of its macOS run among it, and the Macs that left.", gives: &myMacs{}},
 	{route: "POST /api/my-macs/{name}/pause", area: inFleet, says: "Pause one's own Mac, until Resume or until a time. It asks twice.", takes: pauseBody{}, gives: oneOf{formAsked{}, formDone{}}},
 	{route: "POST /api/my-macs/{name}/resume", area: inFleet, says: "End the Pause taken on the site.", gives: formDone{}},

@@ -3,7 +3,9 @@ package server
 import (
 	_ "embed"
 	"encoding/json"
+	"hash/maphash"
 	"net/http"
+	"strconv"
 	"sync"
 )
 
@@ -29,18 +31,31 @@ type globeBody struct {
 	Avatar   bool   `json:"avatar"`
 }
 
+// Handles can change or be reused. Group by a process-local label, never
+// by the display name. These labels are only for presentation, not access.
+var pinSeed = maphash.MakeSeed()
+
+func pinKey(account int64) string {
+	if account <= 0 {
+		return ""
+	}
+	return strconv.FormatUint(maphash.String(pinSeed, strconv.FormatInt(account, 10)), 36)
+}
+
 type globePlace struct {
-	Joined    int64       `json:"joined_ms,omitempty"`
-	History   []globeSpan `json:"history,omitempty"`
-	Leases    []globeSpan `json:"leases,omitempty"`
-	Online    bool        `json:"online"`
-	MemoryKiB int64       `json:"memory_kib,omitempty"`
-	Expires   int64       `json:"expires_ms,omitempty"`
-	Extended  bool        `json:"extended,omitempty"`
-	City      string      `json:"city"`
-	Host      string      `json:"host,omitempty"`
-	Basis     string      `json:"basis,omitempty"`
-	Borrower  string      `json:"borrower,omitempty"`
+	HostKey     string      `json:"host_key,omitempty"`
+	BorrowerKey string      `json:"borrower_key,omitempty"`
+	Joined      int64       `json:"joined_ms,omitempty"`
+	History     []globeSpan `json:"history,omitempty"`
+	Leases      []globeSpan `json:"leases,omitempty"`
+	Online      bool        `json:"online"`
+	MemoryKiB   int64       `json:"memory_kib,omitempty"`
+	Expires     int64       `json:"expires_ms,omitempty"`
+	Extended    bool        `json:"extended,omitempty"`
+	City        string      `json:"city"`
+	Host        string      `json:"host,omitempty"`
+	Basis       string      `json:"basis,omitempty"`
+	Borrower    string      `json:"borrower,omitempty"`
 	// Only the web needs the account number to resolve the picture.
 	AvatarID  int64  `json:"avatar_id,omitempty"`
 	EditID    string `json:"edit_id,omitempty"`
@@ -66,19 +81,27 @@ func (s *Server) globeOf(p Person, v *dev, d DeviceView, row macRow) *globePlace
 	// macRow sets HolderKind only when it resolved the Lease account.
 	// Never treat a free-form label from the CLI as a person's handle.
 	if l := d.Lease; l != nil && l.AccountID != 0 && row.HolderKind != "" && (l.Extended || l.Expires.After(s.now())) {
+		place.BorrowerKey = pinKey(l.AccountID)
 		place.Borrower = row.Holder
 		place.Expires = l.Expires.UnixMilli()
 		place.Extended = l.Extended
 	}
 	edit := act{kind: globeAct, enrollment: d.ID}
 	if d.IsVolunteer() {
+		if row.Volunteer != "" {
+			place.HostKey = pinKey(d.VolunteerID)
+		}
 		if avatar && row.Volunteer != "" {
 			place.AvatarID = d.VolunteerID
 		}
 	} else if host != 0 {
 		if person, err := s.person(host); err == nil && s.may(actorFor(person), v, edit) == nil {
+			place.HostKey = pinKey(host)
 			place.Host = person.Handle
 			place.AvatarID = person.AccountID
+		} else {
+			// A version without sharing controls may have removed the role.
+			place.City, place.Basis = "", ""
 		}
 	}
 	if s.may(actorFor(p), v, edit) == nil {
@@ -138,6 +161,7 @@ type globeProfile struct {
 }
 
 type globePerson struct {
+	Key      string `json:"key"`
 	Handle   string `json:"handle"`
 	City     string `json:"city"`
 	AvatarID int64  `json:"avatar_id,omitempty"`
@@ -175,7 +199,7 @@ func (s *Server) globeProfiles(viewer Person, out *macsShown) error {
 		if e.id == viewer.AccountID {
 			out.GlobeMe = &e.profile
 		}
-		item := globePerson{Handle: p.Handle, City: e.profile.City}
+		item := globePerson{Key: pinKey(p.AccountID), Handle: p.Handle, City: e.profile.City}
 		if e.profile.Avatar {
 			item.AvatarID = p.AccountID
 		}

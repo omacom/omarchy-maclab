@@ -412,9 +412,11 @@ func (s *Server) hMacs(w http.ResponseWriter, r *http.Request) {
 	}
 	var data macsData
 	p := leaser(r)
-	s.macsOf(p, show, &data, r.URL.Query().Get("globe") == "1")
+	projection := r.URL.Query().Get("globe")
+	globe := projection == "1" || projection == "live"
+	s.macsOf(p, show, &data, globe)
 	out := macsShown{Enroll: p.isMaintainer(), Lend: p.MayLend() && !p.isMaintainer(), Rows: data.Rows, NeedsHands: data.NeedsHands, Empty: data.Empty}
-	if r.URL.Query().Get("globe") == "1" {
+	if globe {
 		if err := s.globeProfiles(p, &out); err != nil {
 			s.pageFailed(w, err)
 			return
@@ -433,7 +435,7 @@ func (s *Server) hMacs(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if err := s.fleetCharts(&out, callerOf(r)); err != nil {
+	if err := s.fleetCharts(&out, callerOf(r), projection == "1"); err != nil {
 		s.pageFailed(w, err)
 		return
 	}

@@ -144,12 +144,13 @@ func (st *store) fleetHistory(now time.Time, t historyTable) (map[string][]fleet
 		return nil, err
 	}
 	// After an upgrade the map can reuse the chart's witnessed intervals.
+	// Legacy idle includes paused and outside-window Macs. Leave a gap.
 	// Only seed enrollments without a map history. A restart must never
 	// overwrite finer readings or bridge a period when labd was down.
 	if t == mapTable {
 		if _, err := st.db.Exec(`INSERT INTO globe_intervals(device_id,started,ended,state)
  SELECT f.device_id,f.started,f.ended,f.state FROM fleet_intervals f
- WHERE f.device_id NOT IN (SELECT device_id FROM globe_intervals)`); err != nil {
+ WHERE f.state IN ('busy','recovering','needs_hands') AND f.device_id NOT IN (SELECT device_id FROM globe_intervals)`); err != nil {
 			return nil, err
 		}
 	}

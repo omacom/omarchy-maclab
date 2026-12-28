@@ -1,8 +1,10 @@
 // Only these fields cross the client boundary. No enrollment account IDs,
 // Lease contacts or private job labels. Only jobs visible to the viewer get a link.
 export type City = { id: string; city: string; country: string; lat: number; lon: number; zone: string; state?: boolean };
-export type GlobeSpan = { start_ms: number; end_ms: number; state: string; borrower?: string };
+export type GlobeSpan = { start_ms: number; end_ms: number; state: string; borrower_key?: string; borrower?: string };
 export type GlobeMac = {
+  hostKey?: string;
+  borrowerKey?: string;
   joined?: number;
   history?: GlobeSpan[];
   leases?: GlobeSpan[];
@@ -28,10 +30,11 @@ export type GlobeMac = {
   edit?: { device_id: string; city: string; avatar: boolean; otherHost?: boolean };
 };
 
-export type PersonPin = { handle: string; city?: City; avatar?: string };
+export type PersonPin = { key?: string; handle: string; city?: City; avatar?: string };
 
 export type Host = {
   id: string;
+  person?: string;
   name: string;
   lab: boolean;
   city?: City;
@@ -46,13 +49,14 @@ export function groupFleet(macs: GlobeMac[], people: PersonPin[] = [], filtered 
   const hosts = new Map<string, Host>();
   const stops = new Map<string, Stop>();
   const personal = new Map<string, Host>();
-  const key = (handle: string) => handle.toLowerCase();
-  function pin(handle: string, city?: City, avatar?: string, lab = false, fallback = "") {
+  // Display handles are not unique over time. Only legacy snapshots lack labels.
+  const key = (handle: string, label?: string) => label ? "#" + label : handle.toLowerCase();
+  function pin(handle: string, city?: City, avatar?: string, lab = false, fallback = "", label?: string) {
     const name = handle ? "@" + handle : lab ? "Lab-owned" : "Volunteer unknown";
-    const id = [city?.id ?? "", handle ? key(name) : lab ? "lab" : "?" + fallback].join("/");
+    const id = [city?.id ?? "", handle ? key(handle, label) : lab ? "lab" : "?" + fallback].join("/");
     let host = hosts.get(id);
     if (!host) {
-      host = { id, name, lab, city, avatar, macs: [], leases: [] };
+      host = { id, person: handle ? key(handle, label) : undefined, name, lab, city, avatar, macs: [], leases: [] };
       hosts.set(id, host);
     }
     host.avatar ??= avatar;
@@ -60,22 +64,22 @@ export function groupFleet(macs: GlobeMac[], people: PersonPin[] = [], filtered 
   }
   // Per-enrollment locations always win for physical placement. Personal
   // pins can receive Leases even when their owner has no hardware.
-  for (const m of macs) pin(m.host, m.city, m.avatar, m.lab, m.name).macs.push(m);
-  for (const p of people) personal.set(key(p.handle), pin(p.handle, p.city, p.avatar));
+  for (const m of macs) pin(m.host, m.city, m.avatar, m.lab, m.name, m.hostKey).macs.push(m);
+  for (const p of people) personal.set(key(p.handle, p.key), pin(p.handle, p.city, p.avatar, false, "", p.key));
   const ordered = [...hosts.values()].sort((a, b) => Number(!!b.city) - Number(!!a.city) || a.id.localeCompare(b.id));
   for (const h of ordered) {
-    if (!h.name.startsWith("@")) continue;
-    const handle = key(h.name.slice(1));
+    if (!h.person) continue;
+    const handle = h.person;
     if (!personal.has(handle)) personal.set(handle, h);
   }
   for (const m of macs) {
     if (!m.borrower) continue;
-    const handle = key(m.borrower);
+    const handle = key(m.borrower, m.borrowerKey);
     // A self-Lease belongs on this enrollment’s outer ring even if the
     // host also has a personal pin or another Mac in a different city.
-    const borrower = key(m.host) === handle
-      ? pin(m.host, m.city, m.avatar, m.lab, m.name)
-      : personal.get(handle) ?? pin(m.borrower);
+    const borrower = key(m.host, m.hostKey) === handle
+      ? pin(m.host, m.city, m.avatar, m.lab, m.name, m.hostKey)
+      : personal.get(handle) ?? pin(m.borrower, undefined, undefined, false, "", m.borrowerKey);
     borrower.leases.push(m);
   }
   const unplaced: Host[] = [];

@@ -527,7 +527,7 @@ paths:
   /api/macs:
     get:
       tags: [fleet]
-      summary: "Macs by Chip: every Mac, or with show=leased those the viewer leases, as the Macs page groups them, and the Macs waiting for a person. With globe=1 include location, host and assignment source when available."
+      summary: "Macs by Chip: every Mac, or with show=leased those the viewer leases, as the Macs page groups them, and the Macs waiting for a person. With globe=live include location, host and assignment source when available. With globe=1 also include playback history."
       x-lab-viewers: ["M team member", Maintainer, Admin]
       x-lab-credential: "Web pass"
       parameters:
@@ -6043,6 +6043,8 @@ components:
     GlobePerson:
       type: object
       properties:
+        key:
+          type: string
         handle:
           type: string
         city:
@@ -6050,12 +6052,17 @@ components:
         avatar_id:
           type: integer
       required:
+        - key
         - handle
         - city
       additionalProperties: false
     GlobePlace:
       type: object
       properties:
+        host_key:
+          type: string
+        borrower_key:
+          type: string
         joined_ms:
           type: integer
         history:
@@ -6106,6 +6113,8 @@ components:
     GlobeSpan:
       type: object
       properties:
+        borrower_key:
+          type: string
         start_ms:
           type: integer
         end_ms:

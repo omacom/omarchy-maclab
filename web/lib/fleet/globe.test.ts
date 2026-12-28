@@ -10,6 +10,7 @@ afterEach(() => vi.unstubAllGlobals());
 test.each(["globe", "map"])("Fleet filters and sorting survive a change to %s", (projection) => {
   const view = readView({ view: projection, state: "Needs hands", show: "leased", sort: "-chip" });
   expect(query(view)).toBe(`?view=${projection}&state=needs-hands&show=leased&sort=-chip`);
+  expect(query({ ...view, history: true })).toContain("?view=" + projection + "&history=1");
   expect(query({ ...view, projection: undefined })).toBe("?state=needs-hands&show=leased&sort=-chip");
   expect(query(readView({ view: projection, show: "mine" }))).toBe("?show=mine");
 });
@@ -167,4 +168,15 @@ test("a countdown rounds up, respects job extensions and never shows negative ti
   expect(leaseTime({ expires: 3600001 }, 2001)).toBe("00:59:58 left");
   expect(leaseTime({ expires: 1000 }, 1050)).toBe("Checking lease status");
   expect(leaseTime({ expires: 1000, extended: true }, 1050)).toBe("Until the job ends");
+});
+
+test("reused handles keep separate hosts, portraits and borrowers", () => {
+  const base: GlobeMac = { name: "a", chip: "M1", picture: "air-m1", state: "Free", stateClass: "ready",
+    host: "Ada", hostKey: "first", city: cityOf("1850147"), avatar: "first.jpg", lab: false };
+  const second = { ...base, name: "b", host: "ada", hostKey: "second", avatar: "second.jpg" };
+  const loan = { ...base, name: "c", borrower: "ada", borrowerKey: "second" };
+  const { list } = groupFleet([base, second, loan]);
+  expect(list).toHaveLength(2);
+  expect(list.find((h) => h.avatar === "second.jpg")?.leases).toEqual([loan]);
+  expect(list.find((h) => h.avatar === "first.jpg")?.leases).toEqual([]);
 });

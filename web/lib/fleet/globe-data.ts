@@ -75,6 +75,8 @@ export async function globeData(macs: FleetMac[]): Promise<GlobeMac[]> {
         history: globe?.history,
         leases: globe?.leases,
         borrower: globe?.borrower,
+        borrowerKey: globe?.borrower_key,
+        hostKey: globe?.host_key,
         until: globe?.borrower ? row.until : undefined,
         expires: globe?.expires_ms,
         extended: globe?.extended,
@@ -100,6 +102,7 @@ export async function globeData(macs: FleetMac[]): Promise<GlobeMac[]> {
 export async function globePeople(people: Schemas["GlobePerson"][] = []): Promise<PersonPin[]> {
   return Promise.all(
     people.map(async (p) => ({
+      key: p.key,
       handle: p.handle,
       city: cityOf(p.city),
       avatar: p.avatar_id ? await thumbnail(p.avatar_id) : undefined,

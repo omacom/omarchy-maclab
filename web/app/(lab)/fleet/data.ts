@@ -39,13 +39,13 @@ export type FleetData = {
   at: string;
 };
 
-export async function load(globe = false): Promise<Answer<FleetData>> {
+export async function load(globe = false, history = false): Promise<Answer<FleetData>> {
   if (fixturesOn()) {
     return playedFleet();
   }
   if (!connected()) return { kind: "not-found" };
   const { viewer, from } = await reading("/fleet");
-  const got = await callLabd(viewer, "GET /api/macs", globe ? { query: { globe: "1" } } : {}, from);
+  const got = await callLabd(viewer, "GET /api/macs", globe ? { query: { globe: history ? "1" : "live" } } : {}, from);
   const at = new Date().toISOString();
   if (got.ok) {
     const { rows, needs_hands, empty, latency, timeline } = got.data;

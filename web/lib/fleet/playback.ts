@@ -66,6 +66,7 @@ export function fleetAt(macs: GlobeMac[], at: number): GlobeMac[] {
         stateClass: leased ? "ready" : stateClass,
         online: status === "idle" ? true : status === "offline" ? false : undefined,
         borrower: lease?.borrower,
+        borrowerKey: lease?.borrower_key,
         expires: undefined,
         extended: undefined,
         until: undefined,
@@ -112,7 +113,7 @@ export function changesOf(macs: GlobeMac[], from: number, to: number) {
     for (const [i, s] of (mac.leases ?? []).entries()) {
       const previous = mac.leases?.[i - 1];
       const next = mac.leases?.[i + 1];
-      const renewed = previous?.end_ms === s.start_ms && previous.borrower === s.borrower;
+      const renewed = previous?.end_ms === s.start_ms && previous.borrower_key === s.borrower_key && previous.borrower === s.borrower;
       const person = s.borrower ? "@" + s.borrower : "";
       add(s.start_ms, "leased", renewed ? "· Lease renewed" : person ? "leased by " + person : "leased");
       if (next?.start_ms !== s.end_ms) add(s.end_ms, "leased", "· Lease ended");

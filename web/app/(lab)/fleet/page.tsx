@@ -38,7 +38,7 @@ const listed = (m: FleetMac): Listed => ({
 export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
   const params = await searchParams;
   const view = readView(params);
-  const answer = await load(!!view.projection);
+  const answer = await load(!!view.projection, view.history);
   if (answer.kind === "not-found") notFound();
   if (answer.kind === "sign-in") return <SignInFirst />;
   const data = answer.kind === "ok" ? answer.data : null;

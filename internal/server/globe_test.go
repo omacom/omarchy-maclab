@@ -63,11 +63,11 @@ func TestFleetGlobe(t *testing.T) {
 		t.Fatal("missing globe record")
 		return globePlace{}
 	}
-	if got := read(); !reflect.DeepEqual(got, globePlace{City: "1850147", AvatarID: maintainerID, Online: v.alive()}) {
+	if got := read(); !reflect.DeepEqual(got, globePlace{HostKey: pinKey(maintainerID), City: "1850147", AvatarID: maintainerID, Online: v.alive()}) {
 		t.Fatalf("team saw %+v", got)
 	}
 	save(maintainerID, "d-desk", "", false, 200)
-	if got := read(); !reflect.DeepEqual(got, globePlace{Online: v.alive()}) {
+	if got := read(); !reflect.DeepEqual(got, globePlace{HostKey: pinKey(maintainerID), Online: v.alive()}) {
 		t.Fatalf("after withdrawal %+v", got)
 	}
 	save(maintainerID, "d-desk", "2174003", true, 200)
@@ -117,6 +117,13 @@ func TestFleetGlobeLabHost(t *testing.T) {
 	}
 	if got := read(); got.AvatarID != 0 || got.City != "" {
 		t.Fatalf("after role removal: %+v", got)
+	}
+	// A previous release may remove the role without clearing the share.
+	if _, err := l.s.store.db.Exec("UPDATE devices SET globe_host=?,globe_city='1850147',globe_basis='handle' WHERE id=?", maintainerID, data.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got.City != "" || got.Basis != "" || got.AvatarID != 0 || got.HostKey != "" {
+		t.Fatalf("stale share: %+v", got)
 	}
 }
 
@@ -214,6 +221,10 @@ func TestFleetGlobePlayback(t *testing.T) {
 	l.clock.Advance(8 * 24 * time.Hour)
 	l.s = restartLabd(t, l.s)
 	l.h = l.s.Handler()
+	live := l.withPass(l.key, ownerID, "GET", "/api/macs?globe=live", "")
+	if live.Code != 200 || !strings.Contains(live.Body.String(), `"globe":`) || strings.Contains(live.Body.String(), `"history":`) || strings.Contains(live.Body.String(), `"leases":`) {
+		t.Fatal("live refresh must include the map but omit playback records")
+	}
 	w := l.withPass(l.key, ownerID, "GET", "/api/macs?globe=1", "")
 	if w.Code != 200 || strings.Contains(w.Body.String(), "private label") || strings.Contains(w.Body.String(), "private note") {
 		t.Fatal("map showed private fields or failed")

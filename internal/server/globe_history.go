@@ -30,10 +30,11 @@ func (v *dev) mapStateLocked(now time.Time) string {
 }
 
 type globeSpan struct {
-	Start    int64  `json:"start_ms"`
-	End      int64  `json:"end_ms"`
-	State    string `json:"state"`
-	Borrower string `json:"borrower,omitempty"`
+	BorrowerKey string `json:"borrower_key,omitempty"`
+	Start       int64  `json:"start_ms"`
+	End         int64  `json:"end_ms"`
+	State       string `json:"state"`
+	Borrower    string `json:"borrower,omitempty"`
 }
 
 func playbackSpans(history []fleetInterval, from, now time.Time) []globeSpan {
@@ -58,7 +59,7 @@ func (st *store) globeRecords(place *globePlace, id string, from, now time.Time)
 	if err := st.db.QueryRow("SELECT coalesce(min(at),0)/1000 FROM mac_record WHERE device_id=? AND event=?", id, macJoined).Scan(&place.Joined); err != nil {
 		return err
 	}
-	rows, err := st.db.Query(`SELECT l.at,l.event,coalesce(p.handle,''),l.until
+	rows, err := st.db.Query(`SELECT l.at,l.event,coalesce(p.handle,''),l.until,coalesce(p.account_id,0)
  FROM lease_record l LEFT JOIN people p ON p.account_id=l.account_id AND l.account_id>0 AND p.blocked_at IS NULL
  WHERE l.device_id=?1 AND l.at>=coalesce(
    (SELECT max(at) FROM lease_record WHERE device_id=?1 AND at<?2),?2)
@@ -79,9 +80,9 @@ func (st *store) globeRecords(place *globePlace, id string, from, now time.Time)
 		active = globeSpan{}
 	}
 	for rows.Next() {
-		var at, until int64
+		var at, until, account int64
 		var event, borrower string
-		if err := rows.Scan(&at, &event, &borrower, &until); err != nil {
+		if err := rows.Scan(&at, &event, &borrower, &until, &account); err != nil {
 			return err
 		}
 		at /= 1000
@@ -96,7 +97,7 @@ func (st *store) globeRecords(place *globePlace, id string, from, now time.Time)
 			if event == api.LeaseExtended {
 				end = now.UnixMilli()
 			}
-			active = globeSpan{Start: max(at, from.UnixMilli()), End: end, State: "leased", Borrower: borrower}
+			active = globeSpan{Start: max(at, from.UnixMilli()), End: end, State: "leased", Borrower: borrower, BorrowerKey: pinKey(account)}
 		}
 	}
 	if err := rows.Err(); err != nil {

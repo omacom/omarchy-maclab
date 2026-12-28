@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "efe8893c1ca2a66f4c233d8bb5d2bb9df271cb8fb3f5834f2aaf2747f0ec2191";
+export const contractSHA256 = "c50366a1149269a079ab31fbce33e582dbe52ca532b0dabb9528eaed54c39620";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -965,11 +965,14 @@ export type Schemas = {
     avatar: boolean;
   };
   GlobePerson: {
+    key: string;
     handle: string;
     city: string;
     avatar_id?: number;
   };
   GlobePlace: {
+    host_key?: string;
+    borrower_key?: string;
     joined_ms?: number;
     history?: Schemas["GlobeSpan"][];
     leases?: Schemas["GlobeSpan"][];
@@ -990,6 +993,7 @@ export type Schemas = {
     avatar: boolean;
   };
   GlobeSpan: {
+    borrower_key?: string;
     start_ms: number;
     end_ms: number;
     state: string;
@@ -3334,7 +3338,7 @@ export type Routes = {
     body: undefined;
     answer: Schemas["LendConfirmOpened"];
   };
-  /** Macs by Chip: every Mac, or with show=leased those the viewer leases, as the Macs page groups them, and the Macs waiting for a person. With globe=1 include location, host and assignment source when available. */
+  /** Macs by Chip: every Mac, or with show=leased those the viewer leases, as the Macs page groups them, and the Macs waiting for a person. With globe=live include location, host and assignment source when available. With globe=1 also include playback history. */
   "GET /api/macs": {
     params: Record<string, never>;
     query: {

@@ -1,3 +1,5 @@
+import { useRouter } from "next/navigation";
+import { query, type View } from "@/lib/fleet/list";
 import { Activity, History, Pause, Play, SkipBack, SkipForward, X } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { GlobeMac } from "@/lib/fleet/globe";
@@ -8,10 +10,11 @@ const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", 
 const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "UTC" });
 const stamp = (ms: number) => date.format(ms) + " · " + clock.format(ms) + " UTC";
 
-export function usePlayback(macs: GlobeMac[], observed: string) {
+export function usePlayback(macs: GlobeMac[], observed: string, view: View) {
   const [health, light] = useState(false);
   const [isolate, filter] = useState<Health>();
-  const [open, expand] = useState(false);
+  const router = useRouter();
+  const open = !!view.history;
   const [days, range] = useState<number>(1);
   const [speed, rate] = useState(1);
   const [playing, run] = useState(false);
@@ -19,7 +22,7 @@ export function usePlayback(macs: GlobeMac[], observed: string) {
   // Freeze the window while scrubbing, even as new live readings arrive.
   const to = position?.to ?? Date.parse(observed);
   const from = to - days * day;
-  const at = position?.at;
+  const at = open ? position?.at : undefined;
   const changes = useMemo(() => (open ? changesOf(macs, from, to) : []), [macs, open, from, to]);
 
   useEffect(() => {
@@ -69,7 +72,7 @@ export function usePlayback(macs: GlobeMac[], observed: string) {
   }
   function toggleTime() {
     if (open) live();
-    expand(!open);
+    router.replace("/fleet" + query({ ...view, history: !open }), { scroll: false });
   }
   return {
     open,

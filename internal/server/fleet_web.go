@@ -218,7 +218,7 @@ func recordInterval(h []fleetInterval, now time.Time, state string) []fleetInter
 	return append(h, fleetInterval{Start: now, State: state})
 }
 
-func (s *Server) fleetCharts(out *macsShown, c caller) error {
+func (s *Server) fleetCharts(out *macsShown, c caller, playback bool) error {
 	now := s.now().UTC()
 	out.Timeline = fleetTimeline{now.Add(-24 * time.Hour), now, []macIntervals{}}
 	out.Latency = bootLatency{now.Add(-30 * 24 * time.Hour), now, []macBoots{}}
@@ -233,7 +233,7 @@ func (s *Server) fleetCharts(out *macsShown, c caller) error {
 				v.mu.Lock()
 				v.observeLocked(s.now())
 				id := v.d.ID
-				if row.Globe != nil {
+				if playback && row.Globe != nil {
 					row.Globe.History = playbackSpans(v.mapHistory, now.Add(-mapTable.retention), now)
 				}
 				for _, i := range v.history {
@@ -245,7 +245,7 @@ func (s *Server) fleetCharts(out *macsShown, c caller) error {
 					}
 				}
 				v.mu.Unlock()
-				if row.Globe != nil {
+				if playback && row.Globe != nil {
 					if err := s.store.globeRecords(row.Globe, id, now.Add(-mapTable.retention), now); err != nil {
 						return err
 					}

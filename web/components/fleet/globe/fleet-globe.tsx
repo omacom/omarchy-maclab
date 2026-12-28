@@ -99,7 +99,7 @@ type Props = {
 const noHost: Host = { id: "", name: "", lab: false, macs: [], leases: [] };
 
 export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed }: Props) {
-  const mode = usePlayback(live, observed);
+  const mode = usePlayback(live, observed, view);
   const { at, isolate } = mode;
   const replay = at !== undefined;
   const scene = useMemo(() => (at === undefined ? live : fleetAt(live, at)), [live, at]);
