@@ -139,6 +139,10 @@ class MacCheckSpeakerProtectionTest(_VendorScriptHarness):
             '    printf "success\\n" ;;\n'
             '  "show -p LoadState --value omarchy-vendor-firmware.service")\n'
             '    printf "loaded\\n" ;;\n'
+            '  "show -p LoadState --value speakersafetyd.service")\n'
+            '    printf "loaded\\n" ;;\n'
+            '  "show -p Result --value speakersafetyd.service")\n'
+            '    printf "%s\\n" "$STUB_SPEAKERSAFETYD_RESULT" ;;\n'
             '  "is-active speakersafetyd.service")\n'
             '    printf "%s\\n" "$STUB_SPEAKERSAFETYD_STATE"\n'
             '    [ "$STUB_SPEAKERSAFETYD_STATE" = "active" ] ;;\n'
@@ -164,6 +168,7 @@ class MacCheckSpeakerProtectionTest(_VendorScriptHarness):
         self,
         *,
         speakersafetyd: str = "inactive",
+        speakersafetyd_result: str = "success",
         speakerguardd_v2: str = "inactive",
         speakerguardd: str = "inactive",
         sgv2_status: str = "",
@@ -171,6 +176,7 @@ class MacCheckSpeakerProtectionTest(_VendorScriptHarness):
     ) -> tuple[int, str]:
         env = self.base_env({
             "STUB_SPEAKERSAFETYD_STATE": speakersafetyd,
+            "STUB_SPEAKERSAFETYD_RESULT": speakersafetyd_result,
             "STUB_SGV2_STATE": speakerguardd_v2,
             "STUB_SG_STATE": speakerguardd,
             "STUB_SGV2_STATUS": sgv2_status,
@@ -210,21 +216,27 @@ class MacCheckSpeakerProtectionTest(_VendorScriptHarness):
             "FAIL  speakersafetyd   speakerguardd-v2 is active but status is unknown (expected supervising)",
         )
 
-    def test_all_three_services_inactive_fails_and_names_all_three(self):
+    def test_all_three_services_inactive_fails(self):
         rc, line = self.run_mac_check()
         self.assertEqual(rc, 1)
-        self.assertEqual(
-            line,
-            "FAIL  speakersafetyd   speakersafetyd is inactive, speakerguardd-v2 is inactive, speakerguardd is inactive",
-        )
+        self.assertEqual(line, "FAIL  speakersafetyd   speakersafetyd is inactive")
 
     def test_speakerguardd_v2_inactive_with_supervising_status_still_fails(self):
         rc, line = self.run_mac_check(speakerguardd_v2="inactive", sgv2_status="supervising")
         self.assertEqual(rc, 1)
-        self.assertEqual(
-            line,
-            "FAIL  speakersafetyd   speakersafetyd is inactive, speakerguardd-v2 is inactive, speakerguardd is inactive",
-        )
+        self.assertEqual(line, "FAIL  speakersafetyd   speakersafetyd is inactive")
+
+    def test_no_usable_profile_is_skipped(self):
+        rc, line = self.run_mac_check(speakersafetyd_result="exec-condition")
+        self.assertEqual(rc, 0)
+        self.assertEqual(line, "SKIP  speakersafetyd   speakersafetyd was skipped: it has no usable profile for this Mac")
+
+    def test_failed_guard_is_not_hidden_by_a_skipped_profile(self):
+        for name, unit in (("speakerguardd_v2", "speakerguardd-v2"), ("speakerguardd", "speakerguardd")):
+            with self.subTest(unit=unit):
+                rc, line = self.run_mac_check(speakersafetyd_result="exec-condition", **{name: "failed"})
+                self.assertEqual(rc, 1)
+                self.assertEqual(line, f"FAIL  speakersafetyd   {unit} is failed")
 
     def test_speakersafetyd_active_passes(self):
         rc, line = self.run_mac_check(speakersafetyd="active")
