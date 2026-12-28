@@ -49,7 +49,7 @@ export function seed(labd: Labd) {
     for (const id of ["c-public", "c-private"]) {
       const published = id === "c-public" ? new Date().toISOString() : undefined;
       const job = { id, spec: { device: "m2-max", compare }, state: "done", result: { compare: { ...compare, sides, published } } };
-      db.prepare("INSERT INTO jobs VALUES (?, 'm2-max', ?, 'done', ?)").run(id, now, JSON.stringify(job));
+      db.prepare("INSERT INTO jobs(id,device,created,state,data) VALUES (?, 'm2-max', ?, 'done', ?)").run(id, now, JSON.stringify(job));
     }
   } finally {
     db.close();
