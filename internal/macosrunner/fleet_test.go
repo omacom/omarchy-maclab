@@ -82,3 +82,20 @@ func TestFleetDaemonDoesNotPollBenchmarksOrRestartWithoutConsent(t *testing.T) {
 		t.Fatal("disabled runner contacted the lab")
 	}
 }
+
+func TestFleetOffAfterRevocation(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "runner.json")
+	if err := saveConfig(path, Config{Mac: "desk", Server: srv.URL, Secret: "mos_test", Fleet: "switch", FleetRevision: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ConfigureFleet(context.Background(), path, []string{"off"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ConfigureFleet(context.Background(), path, []string{"presence"}); err == nil {
+		t.Fatal("revoked runner allowed to report")
+	}
+}

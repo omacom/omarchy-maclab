@@ -46,13 +46,19 @@ type fleetSim struct {
 func (s *fleetSim) Reboot() error { s.rebooted = true; return nil }
 
 func TestFleetBootRollbackAfterCancelledConfirmation(t *testing.T) {
-	for _, prior := range []string{"Omarchy", "Another boot"} {
-		bless, calls := fakeBless(t, "1) Macintosh HD\n*2) Omarchy\n")
+	for _, prior := range []string{"Omarchy", "Another boot", "Duplicate"} {
+		volumes := "1) Macintosh HD\n*2) Omarchy\n"
+		current := prior
+		if prior == "Duplicate" {
+			volumes += "3) Omarchy\n"
+			current = "Omarchy"
+		}
+		bless, calls := fakeBless(t, volumes)
 		f, err := os.OpenFile(bless, os.O_APPEND|os.O_WRONLY, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = f.WriteString("if [ \"$1\" = --get-boot ]; then echo '" + prior + "'; fi\n")
+		_, err = f.WriteString("if [ \"$1\" = --get-boot ]; then echo '" + current + "'; fi\n")
 		if err != nil {
 			t.Fatal(err)
 		}

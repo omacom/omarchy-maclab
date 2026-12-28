@@ -137,7 +137,7 @@ func TestFleetRestartsBothWays(t *testing.T) {
 	}
 	check("om-1")
 	first := l.fleetPin(v).Restart
-	if first == nil || first.Target != "macos" {
+	if first == nil || first.Target != "macos" || len(first.Ticket) != 32 {
 		t.Fatal("no one-shot offered")
 	}
 	l.requestBoot(first, 200)

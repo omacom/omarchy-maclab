@@ -249,7 +249,7 @@ func (v *dev) bootIdentityLocked(m *macosRuns, p Person) (string, string) {
 	switch {
 	// labd schedules a Linux clean-up after a server restart. It can
 	// only run when the Mac has returned from macOS.
-	case v.aliveLocked() && len(v.queue)+len(v.parked) == 0 && !v.dirty && d.State == api.StateReady && d.BootID != "" && v.fleetAgent:
+	case v.aliveLocked() && !e.FleetHold && len(v.queue)+len(v.parked) == 0 && !v.dirty && d.State == api.StateReady && d.BootID != "" && v.fleetAgent:
 		target, boot = "macos", d.BootID
 	case !v.aliveLocked() && (d.State == api.StateOffline || d.State == api.StateReady) && e.session != "" && !e.seen.IsZero() && v.s.since(e.seen) < fleetFresh:
 		target, boot = "omarchy", e.session

@@ -49,7 +49,7 @@ if [[ ${1:-} == --uninstall ]]; then
   config="$support_dir/macos-runner.json"
   # Withdraw switch consent while the runner still has its enrollment.
   # Keep the installation intact if the lab cannot confirm withdrawal.
-  if [[ -f $config && -f $(dirname "$plist")/$pulse.plist ]]; then
+  if [[ -f $config ]]; then
     "$bin_dir/lab-macos-runner" fleet --config "$config" off || {
       echo "install.sh: could not withdraw Fleet consent. Reconnect to the lab and retry." >&2
       exit 1

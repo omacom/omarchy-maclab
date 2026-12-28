@@ -123,10 +123,19 @@ func blessMacOSNext(ctx context.Context, o MacOSBoot, started func() error) erro
 		if err != nil {
 			return fmt.Errorf("reading the next boot: %w", err)
 		}
+		// --get-boot returns a name. Two Linux installations can have
+		// the same name, so require exactly one matching default.
+		matches := 0
 		for _, v := range vs {
-			if v.Default && strings.TrimSpace(string(current)) != v.Name {
-				return fmt.Errorf("a different next boot is already selected")
+			if strings.TrimSpace(string(current)) == v.Name {
+				if !v.Default {
+					return fmt.Errorf("the next boot is ambiguous or differs from the default")
+				}
+				matches++
 			}
+		}
+		if matches != 1 {
+			return fmt.Errorf("the next boot does not identify the default")
 		}
 	}
 	next := func(v blessVolume) error {
