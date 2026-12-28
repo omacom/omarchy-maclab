@@ -79,3 +79,10 @@ test("event stepping skips ties and playback ends are not invented release event
   expect(events.some((e) => e.time >= 35)).toBe(false);
   expect(binsOf(events, 0, 35, 10).reduce((total, bar) => total + bar.count, 0)).toBe(events.length);
 });
+
+test("a Lease can outlive a reading without filling a recording gap", () => {
+  const [gap] = fleetAt([{ ...mac, history: [] }], 19);
+  expect(gap.borrower).toBe("kai");
+  expect(gap.state).toBe("No reading");
+  expect(healthOf(gap)).toBe("unknown");
+});

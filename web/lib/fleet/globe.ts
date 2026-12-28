@@ -71,7 +71,11 @@ export function groupFleet(macs: GlobeMac[], people: PersonPin[] = [], filtered 
   for (const m of macs) {
     if (!m.borrower) continue;
     const handle = key(m.borrower);
-    const borrower = personal.get(handle) ?? pin(m.borrower);
+    // A self-Lease belongs on this enrollment’s outer ring even if the
+    // host also has a personal pin or another Mac in a different city.
+    const borrower = key(m.host) === handle
+      ? pin(m.host, m.city, m.avatar, m.lab, m.name)
+      : personal.get(handle) ?? pin(m.borrower);
     borrower.leases.push(m);
   }
   const unplaced: Host[] = [];

@@ -14,6 +14,7 @@ export const statuses = Object.keys(healthNames) as Health[];
 // One primary light per physical Mac. A job keeps its blue light during
 // reboots. A lease is still shown on the outer ring when a Mac goes offline.
 export function healthOf(m: GlobeMac): Health {
+  if (m.stateClass === "unknown") return "unknown";
   if (["hands", "recovering", "baseline"].includes(m.stateClass)) return "attention";
   if (m.job || m.stateClass === "running") return "running";
   if (m.online === false || m.stateClass === "offline") return "offline";
@@ -58,7 +59,7 @@ export function fleetAt(macs: GlobeMac[], at: number): GlobeMac[] {
       const status = active(m.history, at)?.state;
       const lease = active(m.leases, at);
       const [state, stateClass] = states[status ?? "unknown"] ?? states.unknown;
-      const leased = lease && (!status || status === "idle");
+      const leased = lease && status === "idle";
       return {
         ...m,
         state: leased ? "Leased" : state,

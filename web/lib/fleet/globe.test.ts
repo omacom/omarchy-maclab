@@ -126,6 +126,10 @@ test("a borrower without hardware keeps a pin, and the borrowed Mac stays at hom
   expect(orbitOf(self).outer).toHaveLength(1);
   expect(machinesOf(self)).toHaveLength(1);
   expect(self.macs).toHaveLength(1);
+  const remotePin = groupFleet([{ ...pc, borrower: "Owner" }], [{ handle: "owner", city: cityOf("4736286") }]);
+  expect(remotePin.list.flatMap(machinesOf)).toHaveLength(1);
+  expect(orbitOf(remotePin.list.find((h) => h.macs.length)!)).toMatchObject({ inner: [], outer: [{ name: pc.name }] });
+  expect(leaseRoutes(remotePin.places)).toEqual([]);
 });
 
 test("routes group shared flights and leave local and unknown Leases on their rings", () => {
