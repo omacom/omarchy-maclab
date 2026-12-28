@@ -276,8 +276,9 @@ func fileSHA256(p string) (string, error) {
 }
 
 type statusError struct {
-	Code int
-	msg  string
+	revoked bool
+	Code    int
+	msg     string
 }
 
 func (e *statusError) Error() string { return e.msg }
@@ -309,7 +310,7 @@ func do(c *http.Client, req *http.Request, secret string) ([]byte, error) {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != 200 {
-		return nil, &statusError{Code: resp.StatusCode, msg: fmt.Sprintf("labd: %s: %s", resp.Status, strings.TrimSpace(string(b)))}
+		return nil, &statusError{Code: resp.StatusCode, revoked: resp.Header.Get("X-Lab-Runner-Revoked") == "1", msg: fmt.Sprintf("labd: %s: %s", resp.Status, strings.TrimSpace(string(b)))}
 	}
 	return b, nil
 }

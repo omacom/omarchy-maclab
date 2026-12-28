@@ -32,7 +32,7 @@ func ConfigureFleet(ctx context.Context, path string, args []string) error {
 	r := Runner{Config: cfg}
 	if err := r.beat(ctx, path, false); err != nil {
 		var status *statusError
-		if cfg.Fleet == "off" && errors.As(err, &status) && status.Code == 401 {
+		if cfg.Fleet == "off" && errors.As(err, &status) && status.Code == 401 && status.revoked {
 			// Revoking the enrollment already removed this runner's consent.
 			return nil
 		}

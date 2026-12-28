@@ -84,7 +84,11 @@ func TestFleetDaemonDoesNotPollBenchmarksOrRestartWithoutConsent(t *testing.T) {
 }
 
 func TestFleetOffAfterRevocation(t *testing.T) {
+	var revoked atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if revoked.Load() {
+			w.Header().Set("X-Lab-Runner-Revoked", "1")
+		}
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer srv.Close()
@@ -92,6 +96,10 @@ func TestFleetOffAfterRevocation(t *testing.T) {
 	if err := saveConfig(path, Config{Mac: "desk", Server: srv.URL, Secret: "mos_test", Fleet: "switch", FleetRevision: 2}); err != nil {
 		t.Fatal(err)
 	}
+	if err := ConfigureFleet(context.Background(), path, []string{"off"}); err == nil {
+		t.Fatal("accepted a generic 401 as a confirmed revocation")
+	}
+	revoked.Store(true)
 	if err := ConfigureFleet(context.Background(), path, []string{"off"}); err != nil {
 		t.Fatal(err)
 	}

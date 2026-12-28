@@ -301,3 +301,33 @@ func TestFleetConfirmationAndPendingWork(t *testing.T) {
 	l.pulse("switch", fleetSession)
 	l.requestBoot(fresh, 409)
 }
+
+func TestFleetFastArrivalAndPendingRetirement(t *testing.T) {
+	l, v := fleetLab(t)
+	l.pulse("switch", fleetSession)
+	v.mu.Lock()
+	why := v.perfIdleLocked(theLab(labPerfRun), time.Hour)
+	v.forgotten = true // retirement hasn't committed
+	v.mu.Unlock()
+	if why != "it is in macOS" {
+		t.Fatalf("macOS must hold off scheduled work even before Linux expires: %s", why)
+	}
+	b, _ := json.Marshal(api.FleetHeartbeat{Mode: "off", Revision: 2})
+	withdraw := func() (int, string) {
+		w := l.asMac("POST", "/api/macos/runner/heartbeat", fleetRunnerSecret, string(b))
+		return w.Code, w.Header().Get("X-Lab-Runner-Revoked")
+	}
+	code, revoked := withdraw()
+	v.mu.Lock()
+	v.forgotten = false // retirement rolled back
+	v.mu.Unlock()
+	if code != 503 || revoked != "" {
+		t.Fatalf("temporary retirement: %d %q", code, revoked)
+	}
+	if _, err := l.s.macOS().revoke("desk", "d-desk"); err != nil {
+		t.Fatal(err)
+	}
+	if code, revoked := withdraw(); code != 401 || revoked != "1" {
+		t.Fatalf("final revocation: %d %q", code, revoked)
+	}
+}

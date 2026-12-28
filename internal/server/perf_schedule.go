@@ -240,6 +240,8 @@ func (v *dev) perfIdleLocked(who actor, length time.Duration) string {
 		return "it left the lab"
 	case !perfMacWanted(*d):
 		return "it takes no Performance runs"
+	case v.macOSGuardedLocked():
+		return "it is in macOS"
 	case !v.aliveLocked() || d.State != api.StateReady:
 		return fmt.Sprintf("it is %s", d.State)
 	case d.ActiveJob != "":

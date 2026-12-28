@@ -651,6 +651,9 @@ func (s *Server) macosRunner(h http.HandlerFunc) http.HandlerFunc {
 			ok = in && id == e.Enrollment
 		}
 		if !ok {
+			// Only a definitive refusal by labd allows an uninstall to
+			// proceed without an acknowledged Fleet opt-out.
+			w.Header().Set("X-Lab-Runner-Revoked", "1")
 			s.refuse(w, r, 401, "unknown macOS runner secret")
 			return
 		}

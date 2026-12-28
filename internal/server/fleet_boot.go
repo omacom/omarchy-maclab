@@ -128,7 +128,12 @@ func (s *Server) hFleetHeartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.forgotten || v.d.ID != runner.Enrollment || v.d.State == api.StateLeft {
+	// A retirement can still roll back until the store commits it.
+	if v.forgotten && v.d.ID == runner.Enrollment && v.d.State != api.StateLeft {
+		httpErr(w, http.StatusServiceUnavailable, "Mac enrollment is changing")
+		return
+	}
+	if v.d.ID != runner.Enrollment || v.d.State == api.StateLeft {
 		s.refuse(w, r, 401, "Mac no longer enrolled")
 		return
 	}
