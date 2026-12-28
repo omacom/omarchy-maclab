@@ -22,7 +22,7 @@ export function prepareResults(data: string, ready: boolean) {
   const db = new DatabaseSync(join(data, "labd.db"));
   try {
     const mac = { id: "d-results", name: "results-mac", kind: "volunteer", volunteer_id: volunteer.account, state: "offline" };
-    db.prepare("INSERT INTO devices VALUES (?, ?, '', ?)").run(mac.id, mac.name, JSON.stringify(mac));
+    db.prepare("INSERT INTO devices(id, name, secret_hash, data) VALUES (?, ?, '', ?)").run(mac.id, mac.name, JSON.stringify(mac));
   } finally {
     db.close();
   }

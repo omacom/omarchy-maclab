@@ -46,7 +46,7 @@ export function seedPerformance(data: string, ready: boolean, rerun = false) {
         writeFileSync(join(data, "artifacts", sha), artifact);
         const mac = { id: "bench-pro", name: "bench-pro", kind: "lab-owned", perf_key: bench,
           state: "ready", known_good: "stable", kernel: "stable", facts: { preflight_ok: true } };
-        db.prepare("INSERT INTO devices VALUES (?, ?, '', ?)").run(mac.id, mac.name, JSON.stringify(mac));
+        db.prepare("INSERT INTO devices(id, name, secret_hash, data) VALUES (?, ?, '', ?)").run(mac.id, mac.name, JSON.stringify(mac));
       }
       return;
     }
