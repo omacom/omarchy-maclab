@@ -224,13 +224,22 @@ func (s *Server) fleetCharts(out *macsShown, c caller, playback bool) error {
 	out.Latency = bootLatency{now.Add(-30 * 24 * time.Hour), now, []macBoots{}}
 	for _, r := range out.Rows {
 		for _, slot := range r.Slots {
-			for _, row := range slot.Macs {
+			for i := range slot.Macs {
+				row := &slot.Macs[i]
 				v := s.dev(row.Name)
 				if v == nil {
+					row.Globe = nil
 					continue
 				}
 				spans := macIntervals{row.Name, []fleetInterval{}}
 				v.mu.Lock()
+				// A replacement can take the same name between macsOf and
+				// this lookup. Never attach its history to the old pin.
+				if v.forgotten || v.d.State == api.StateLeft || v.d.ID != row.enrollmentID {
+					v.mu.Unlock()
+					row.Globe = nil
+					continue
+				}
 				v.observeLocked(s.now())
 				id := v.d.ID
 				if playback && row.Globe != nil {

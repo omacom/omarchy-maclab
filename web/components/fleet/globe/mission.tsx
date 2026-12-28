@@ -120,7 +120,7 @@ type Props = {
   stats: Stats;
   live: GlobeMac[];
   filtered: boolean;
-  onFocus: (m: GlobeMac) => void;
+  onFocus: (m: GlobeMac, anchor: Element) => void;
   exit: () => void;
   signals: ReturnType<typeof useSignals>;
   selected?: string;
@@ -211,7 +211,7 @@ export function Mission({ stats, live, filtered, onFocus, exit, signals, selecte
           const Icon = e.signal === "fail" ? X : e.signal === "pass" ? Check : e.signal === "join" ? Laptop : AudioLines;
           return (
             <li key={e.id} data-signal={e.signal} data-current={selected === e.name}>
-              <button onClick={() => onFocus(m)} title={m.name + " · " + (m.city?.city ?? "Unplaced")}>
+              <button onClick={(event) => onFocus(m, event.currentTarget)} title={m.name + " · " + (m.city?.city ?? "Unplaced")}>
                 <span className="feed-face">
                   {m.avatar ? (
                     // eslint-disable-next-line @next/next/no-img-element

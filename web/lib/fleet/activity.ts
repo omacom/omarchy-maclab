@@ -36,7 +36,7 @@ export function totals(rows: { job: string; state_class: string; globe?: Schemas
   for (const row of rows) {
     const active = row.globe?.activity?.filter((j) => j.phase !== "done") ?? [];
     jobs += active.length + Number(!!row.job && !active.some((j) => j.id === row.job));
-    if (active.length || row.job || row.state_class === "running") busy++;
+    if (row.job || row.state_class === "running") busy++;
     passed += row.globe?.passed_tests ?? 0;
   }
   return { busy, jobs, passed, count: rows.length };

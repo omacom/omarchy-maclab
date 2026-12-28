@@ -49,6 +49,9 @@ test("utilization counts Macs once even when a build overlaps another visible jo
 
 test("a build can be followed while waiting for a Mac, and a live on-device job takes precedence", () => {
   const build = { id: "build", phase: "building", at_ms: 101 };
+  expect(totals([{ job: "", state_class: "offline", globe: { city: "", online: false, activity: [build] } }])).toEqual({
+    busy: 0, count: 1, jobs: 1, passed: 0,
+  });
   const both = { ...mac, activity: [build, active] };
   expect(currentJob(both)).toBe(active.id);
   expect(phaseOf(both)).toBe("testing");

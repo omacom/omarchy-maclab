@@ -177,8 +177,14 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
       if (group) group.style.display = "none";
       return;
     }
+    // Follow both pins while the Earth unfolds. Keep the atlas route's
+    // choice of which way to cross the date line for the whole transition.
+    const start = first.screen.map((n, i) => n - first.map[i]);
+    const end = second.screen.map((n, i) => n - second.map[i]);
     const point = (t: number): [number, number] | null => {
-      const [fx, fy] = flatRoute(first.map, second.map, t);
+      const [mx, my] = flatRoute(first.map, second.map, t);
+      const fx = mx + start[0] * (1 - t) + end[0] * t;
+      const fy = my + start[1] * (1 - t) + end[1] * t;
       let px = fx,
         py = fy;
       if (blend < 1 && angle > 0.001 && Math.PI - angle > 0.001) {
@@ -712,6 +718,7 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
       earth = flat ? mapCanvas : globeCanvas;
       if (!ready) {
         blend = Number(flat);
+        focus(flat ? undefined : current, true);
         return;
       }
       try {

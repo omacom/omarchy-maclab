@@ -911,6 +911,7 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 		}
 		s.tellVolunteerJobEndedByRestart(j, api.OutcomeInfra)
 		j.State, j.Outcome, j.Summary = api.JobDone, api.OutcomeInfra, "labd restarted while the job was running"
+		j.Updated = s.now()
 		st.saveJob(j)
 	}
 	// A labd that starts refuses no address: what the one before counted

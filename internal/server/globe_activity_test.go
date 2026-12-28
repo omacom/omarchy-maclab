@@ -9,6 +9,19 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/api"
 )
 
+func TestFleetChartsSkipReusedName(t *testing.T) {
+	l := newPassLab(t)
+	l.lrMac("desk", "j314s", nil)
+	rows := []macRow{{Name: "desk", enrollmentID: "previous", Globe: &globePlace{City: "lisbon"}}}
+	out := macsShown{Rows: []macsRow{{Slots: []macsSlot{{Macs: rows}}}}}
+	if err := l.s.fleetCharts(&out, caller{team: "member"}, true); err != nil {
+		t.Fatal(err)
+	}
+	if rows[0].Globe != nil || len(out.Timeline.Macs) != 0 || len(out.Latency.Macs) != 0 {
+		t.Fatal("the retired pin or replacement history was included")
+	}
+}
+
 func TestFleetActivity(t *testing.T) {
 	l := newPassLab(t)
 	l.lrMac("desk", "j314s", nil)

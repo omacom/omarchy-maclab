@@ -144,18 +144,18 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
 
   const stopTour = () => play(false);
   const signals = useSignals({
-    live,
+    live: replay ? live : macs,
     observed,
     replay,
     mission,
     blocked: !!inspection,
     focus: (e) => {
-      const m = live.find((mac) => mac.name === e.name);
+      const m = macs.find((mac) => mac.name === e.name);
       if (m) visit(m);
     },
   });
   const flash = signals.flash;
-  const featured = live.find((m) => m.name === (flash?.name ?? target));
+  const featured = macs.find((m) => m.name === (flash?.name ?? target));
   function visit(mac: GlobeMac) {
     const host = list.find((h) => h.macs.some((m) => m.name === mac.name));
     if (!host) return;
@@ -179,7 +179,6 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
   function enterMission() {
     stopTour();
     inspect(undefined);
-    mode.filter(undefined);
     if (mode.open) mode.toggleTime();
     enteredFull.current = !document.fullscreenElement;
     setMission(true);
@@ -617,13 +616,15 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
           stats={stats}
           signals={signals}
           observed={observed}
-          live={live}
-          filtered={filtered}
+          live={macs}
+          filtered={filtered || !!isolate}
           selected={target}
           exit={leaveMission}
-          onFocus={(mac) => {
+          onFocus={(mac, anchor) => {
             signals.manual();
+            inspect(undefined);
             visit(mac);
+            if (!mac.city) openMac([mac], anchor);
           }}
         />
       ) : (

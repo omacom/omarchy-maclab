@@ -80,6 +80,7 @@ type macMenu struct {
 }
 
 type macRow struct {
+	enrollmentID   string       // binds charts to the enrollment seen by macsOf
 	Globe          *globePlace  `json:"globe,omitempty"`
 	HandsJob       string       `json:"hands_job,omitempty"`
 	PublishCompare string       `json:"publish_compare,omitempty"`
@@ -200,7 +201,7 @@ func (s *Server) macsOf(p Person, show string, data *macsData, globe bool) {
 }
 
 func (s *Server) macRow(v *dev, d DeviceView, p Person, mine bool) macRow {
-	row := macRow{Name: d.Name, Kind: "Lab-owned", Mine: mine, Handle: s.macHandleOf(v.snapshot().DeviceKey)}
+	row := macRow{enrollmentID: d.ID, Name: d.Name, Kind: "Lab-owned", Mine: mine, Handle: s.macHandleOf(v.snapshot().DeviceKey)}
 	row.Lent = d.IsVolunteer() && d.VolunteerID == p.AccountID
 	s.compareControls(v, d, p, &row)
 	row.AtMac = s.macOSWaitWords(v, p)

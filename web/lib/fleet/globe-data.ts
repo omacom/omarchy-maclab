@@ -83,7 +83,7 @@ export async function globeData(macs: FleetMac[]): Promise<GlobeMac[]> {
         online: globe?.online,
         memoryKiB: globe?.memory_kib,
         activity: globe?.activity,
-        job: job?.id || globe?.activity?.find((j) => j.phase === "building")?.id,
+        job: job?.id,
         canLease: row.can_lease,
         warning: row.can_lease ? row.warning : undefined,
         chip: row.chip || chip || "Board unknown",
