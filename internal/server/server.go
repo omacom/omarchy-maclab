@@ -864,6 +864,7 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 			d.State = api.StateOffline
 		}
 		v := newDev(s, d, row.secretHash)
+		v.bootHold = row.bootHold
 		v.history = history[d.ID]
 		v.mapHistory = mapHistory[d.ID]
 		v.storedState = d.State
@@ -2061,10 +2062,13 @@ func (s *Server) hCheckin(w http.ResponseWriter, r *http.Request) {
 	wait := min(time.Duration(hold)*time.Millisecond, s.cfg.Interval)
 	if wait > 0 {
 		ctx, stop := s.untilStop(r.Context())
-		v.waitFor(ctx, wait, func() bool { return len(v.pending) > 0 || v.d.BootID != ci.BootID })
+		v.waitFor(ctx, wait, func() bool {
+			return len(v.pending) > 0 || v.d.BootID != ci.BootID || v.hasNewForgottenLocked(ci.Running)
+		})
 		stop()
 	}
 	resp := v.deliver(ci.BootID)
+	resp.Forgotten = v.forgottenRunning(ci.Running)
 	resp.AuditHave = v.auditHaveNow()
 	writeJSON(w, resp)
 }

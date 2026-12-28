@@ -17,8 +17,18 @@ var aliveWindow = 20 * time.Second
 
 var errDeviceLost = errors.New("device stopped responding or rebooted")
 
+// A delivered boot_once labd stopped waiting for may still write the
+// shared boot record or cancel a one-shot. Neither the end of that command
+// nor the cleanup alone lets another job use the Mac.
+type bootHold struct {
+	Command    string `json:"command,omitempty"`
+	AgentStart string `json:"agent_start,omitempty"`
+	Cleanup    bool   `json:"cleanup,omitempty"`
+}
+
 // dev is labd's live view of one Mac.
 type dev struct {
+	bootHold     bootHold
 	s            *Server
 	reading      *identityRead // the identity check a freeze reads the Mac with now, outside any job
 	secretHash   string
@@ -54,6 +64,7 @@ type dev struct {
 	fetchGrant    *fetchGrant             // a Maintainer's explicit grant (see hArtifactGrants)
 	results       map[string]api.CommandResult
 	gaveUp        map[string]time.Time // commands labd stopped waiting for, and when (see forget)
+	forgottenSent map[string]bool      // gaveUp command IDs already announced in CheckinResponse.Forgotten
 	taken         map[string]time.Time // results their waiter took, and when (see takeResultLocked)
 	changed       chan struct{}
 	events        []api.KernelEvent
@@ -153,7 +164,7 @@ type dev struct {
 
 func newDev(s *Server, d api.Device, secretHash string) *dev {
 	v := &dev{s: s, d: d, historySince: s.start.UTC(), secretHash: secretHash, volunteeredBy: d.VolunteeredBy, inflight: map[string]time.Time{}, sent: map[string]api.Command{}, target: map[string]string{}, still: map[string]func() error{}, refused: map[string]error{},
-		results: map[string]api.CommandResult{}, gaveUp: map[string]time.Time{}, taken: map[string]time.Time{}, changed: make(chan struct{}), queue: make(chan string, 256), gone: make(chan struct{}), stop: make(chan struct{}), auditHave: -1}
+		results: map[string]api.CommandResult{}, gaveUp: map[string]time.Time{}, forgottenSent: map[string]bool{}, taken: map[string]time.Time{}, changed: make(chan struct{}), queue: make(chan string, 256), gone: make(chan struct{}), stop: make(chan struct{}), auditHave: -1}
 	return v
 }
 
@@ -179,7 +190,7 @@ func (v *dev) storeLocked() error {
 	if v.forgotten {
 		return errForgotten
 	}
-	return v.s.store.saveDevice(&v.d, v.secretHash)
+	return v.s.store.saveDeviceWithBoot(&v.d, v.secretHash, v.bootHold)
 }
 
 func (v *dev) saveLocked() {
@@ -223,7 +234,17 @@ func (v *dev) setState(st api.DeviceState, reason string) {
 	v.setStateLocked(st, reason)
 }
 
+const waitingForBootOnce = "waiting for the previous boot_once and its cleanup to finish"
+
+func (v *dev) guardBootOnceLocked(st api.DeviceState, reason string) (api.DeviceState, string) {
+	if (st == api.StateReady || st == api.StateNew) && (v.bootHold.Command != "" || v.bootHold.Cleanup) {
+		return api.StateRecovering, waitingForBootOnce
+	}
+	return st, reason
+}
+
 func (v *dev) setStateLocked(st api.DeviceState, reason string) {
+	st, reason = v.guardBootOnceLocked(st, reason)
 	if v.d.State == st && v.d.StateReason == reason {
 		return
 	}
@@ -252,6 +273,26 @@ func (v *dev) setStateLocked(st api.DeviceState, reason string) {
 	v.saveLocked()
 	v.publishLocked()
 	v.bump()
+}
+
+// A failed arm has already canceled any one-shot. An OK result still
+// leaves lab-agent to handle Forgotten after the reply reaches it. In
+// particular, Running alone says nothing about that final cancellation.
+func (v *dev) bootOnceDoneLocked() {
+	v.bootHold.Command, v.bootHold.AgentStart = "", ""
+	if v.d.State == api.StateRecovering && v.d.StateReason == waitingForBootOnce && !v.bootHold.Cleanup && v.d.ActiveJob == "" {
+		v.setStateLocked(v.idleStateLocked(), "")
+		v.sendOwedDoneLocked()
+	} else {
+		v.saveLocked()
+	}
+}
+
+// Only retry cleanup after the old arm has settled. The idle loop and a
+// queued job use the same check, even after labd restarts.
+func (v *dev) bootCleanupDueLocked() bool {
+	return v.d.ActiveJob == "" && v.d.State == api.StateRecovering && v.d.StateReason == waitingForBootOnce &&
+		v.bootHold.Command == "" && v.bootHold.Cleanup
 }
 
 // idleState is where a device goes when nothing is happening to it.
@@ -585,6 +626,16 @@ func (v *dev) heartbeat(ci api.Checkin) (taken bool) {
 		v.d.RebootWarningOff = *ci.RebootWarningOff
 		persist = true
 	}
+	if rebooted && (v.bootHold.Command != "" || v.bootHold.Cleanup) {
+		// Nothing from the previous boot can still touch this one.
+		v.bootHold.Cleanup = false
+		v.bootOnceDoneLocked()
+	} else if v.bootHold.Command != "" {
+		restarted := v.bootHold.AgentStart != "" && ci.AgentStart != "" && ci.AgentStart != v.bootHold.AgentStart
+		if ci.BootOnceIdle || restarted {
+			v.bootOnceDoneLocked()
+		}
+	}
 	v.agentStart, v.heardSinceStart = ci.AgentStart, true
 	if ci.Facts != nil {
 		v.d.Facts, v.factsStart = *ci.Facts, ci.AgentStart
@@ -755,8 +806,11 @@ func (v *dev) report(rep api.Report) (forgotten, wanted []string) {
 		} else if _, ok := v.taken[r.ID]; ok {
 			// The same, after its waiter took the result.
 			wanted = append(wanted, r.ID)
-		} else if _, ok := v.gaveUp[r.ID]; ok {
+		} else if v.forgottenLocked(r.ID) {
 			forgotten = append(forgotten, r.ID)
+			if !r.OK && r.ID == v.bootHold.Command {
+				v.bootOnceDoneLocked()
+			}
 		}
 	}
 	for _, e := range rep.Events {
@@ -1084,6 +1138,7 @@ func (v *dev) callWhile(ctx context.Context, boot, kind, job string, args any, t
 	)
 	tick := v.s.clock().NewTicker(time.Second)
 	defer tick.Stop()
+loop:
 	for {
 		v.mu.Lock()
 		done := func() bool {
@@ -1162,7 +1217,15 @@ func (v *dev) callWhile(ctx context.Context, boot, kind, job string, args any, t
 		}
 		select {
 		case <-ctx.Done():
-			v.forget(id)
+			v.mu.Lock()
+			if r, ok := v.takeResultLocked(id); ok {
+				res, refused = r, v.refused[id]
+				delete(v.refused, id)
+				v.mu.Unlock()
+				break loop
+			}
+			v.forgetLocked(id)
+			v.mu.Unlock()
 			return ctx.Err()
 		case <-ch:
 		case <-tick.C():
@@ -1223,9 +1286,21 @@ func (v *dev) forgetLocked(id string) {
 	for g, at := range v.gaveUp {
 		if now.Sub(at) > time.Hour {
 			delete(v.gaveUp, g)
+			if v.forgottenSent != nil {
+				delete(v.forgottenSent, g)
+			}
 		}
 	}
+	if c, sent := v.sent[id]; sent && c.Kind == api.CmdBootOnce && v.target[id] == v.d.BootID {
+		// Only a delivered command can outlive its job. An old agent
+		// ignores Forgotten on check-in and can wait out the whole warning.
+		v.bootHold = bootHold{Command: id, AgentStart: v.agentStart, Cleanup: true}
+		v.saveLocked()
+	}
 	v.gaveUp[id] = now
+	if v.forgottenSent != nil {
+		delete(v.forgottenSent, id)
+	}
 	delete(v.taken, id)
 	delete(v.inflight, id)
 	delete(v.sent, id)
@@ -1239,6 +1314,45 @@ func (v *dev) forgetLocked(id string) {
 			break
 		}
 	}
+	if v.changed != nil {
+		v.bump()
+	}
+}
+
+// An unfinished boot_once outlives gaveUp, including after labd restarts.
+func (v *dev) forgottenLocked(id string) bool {
+	_, ok := v.gaveUp[id]
+	return ok || id != "" && id == v.bootHold.Command
+}
+
+// hasNewForgottenLocked is whether any running command ID was forgotten and
+// has not yet been announced in CheckinResponse.Forgotten. Caller holds mu.
+func (v *dev) hasNewForgottenLocked(running []string) bool {
+	for _, id := range running {
+		if v.forgottenLocked(id) && !v.forgottenSent[id] {
+			return true
+		}
+	}
+	return false
+}
+
+// forgottenRunning returns the subset of running command IDs that labd has
+// given up waiting for and marks them announced so older agents that ignore
+// CheckinResponse.Forgotten do not busy-loop on held check-ins.
+func (v *dev) forgottenRunning(running []string) []string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	var out []string
+	for _, id := range running {
+		if v.forgottenLocked(id) {
+			out = append(out, id)
+			if v.forgottenSent == nil {
+				v.forgottenSent = map[string]bool{}
+			}
+			v.forgottenSent[id] = true
+		}
+	}
+	return out
 }
 
 func short(s string) string {

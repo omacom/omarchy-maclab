@@ -1,7 +1,11 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"slices"
 	"strings"
@@ -455,5 +459,99 @@ func TestNoRebootWarningNorWaitWhenLabdsRebootWarningIsZero(t *testing.T) {
 	}
 	if ns := l.sim.Notices(); len(ns) != 0 {
 		t.Fatalf("a notice was shown with RebootWarning zero: %q", ns)
+	}
+}
+
+func TestCancelDuringRebootWarningDoesNotWaitForReboot(t *testing.T) {
+	l, clock, base := rwLab(t, rwConfig(), true)
+	boot, _, _ := l.sim.Identity()
+	id := l.rwKernelJob("7.2-cancel-warning")
+	l.rwWaitNotices(base+1, 30*time.Second)
+
+	if r, body := l.get("POST", "/api/jobs/"+id+"/cancel"); r.StatusCode != 200 {
+		t.Fatalf("cancel: %s %s", r.Status, body)
+	}
+	j := l.jobAPI(id, 30*time.Second)
+	l.expect(j, api.OutcomeCanceled)
+	for _, ev := range j.Events {
+		if strings.Contains(ev.Msg, "finish rebooting before restoring") {
+			t.Fatalf("restore waited for a reboot after canceling during the warning: %v", j.Events)
+		}
+	}
+	if b, k, _ := l.sim.Identity(); b != boot || k != agent.SimKnownGood {
+		t.Fatalf("after cancel during warning the Mac is on boot %s kernel %s, want %s %s", b, k, boot, agent.SimKnownGood)
+	}
+	l.waitDevice(func(d api.Device) bool { return d.State == api.StateReady && d.Health.JobTag == "" })
+
+	// Stepping past the original 5-minute warning must not trigger a late reboot.
+	if _, rebooted := l.rwStepUntil(clock, 6*time.Minute, l.rwRebooted(boot)); rebooted {
+		t.Fatalf("the Mac rebooted after a job canceled during its reboot warning")
+	}
+
+	// A subsequent job still runs cleanly.
+	next := l.rwKernelJob("7.2-after-cancel")
+	l.rwWaitNotices(base+2, 30*time.Second)
+	l.expect(l.rwRunToTheEnd(clock, next), api.OutcomePass)
+}
+
+// An old lab-agent ignores Forgotten and keeps the warning timer running.
+// A second job, owed no warning, must not get the boot files while the first
+// command can still overwrite its deadlines or cancel its one-shot.
+func TestLegacyAgentFinishesRebootWarningBeforeReuse(t *testing.T) {
+	c := rwConfig()
+	c.wrap = func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/agent/checkin" {
+				h.ServeHTTP(w, r)
+				return
+			}
+			// Remove both additions to the check-in protocol on the wire.
+			var ci map[string]json.RawMessage
+			if err := json.NewDecoder(r.Body).Decode(&ci); err != nil {
+				t.Error(err)
+				http.Error(w, "bad check-in", 400)
+				return
+			}
+			delete(ci, "boot_once_idle")
+			body, _ := json.Marshal(ci)
+			r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, r)
+			if rec.Code != http.StatusOK {
+				http.Error(w, rec.Body.String(), rec.Code)
+				return
+			}
+			var resp api.CheckinResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Error(err)
+				http.Error(w, "bad check-in reply", 500)
+				return
+			}
+			resp.Forgotten = nil
+			writeJSON(w, resp)
+		})
+	}
+	l, clock, base := rwLab(t, c, true)
+	first := l.rwKernelJob("7.2-old-warning")
+	l.rwWaitNotices(base+1, 30*time.Second)
+	warned := clock.Now()
+	if r, body := l.get("POST", "/api/jobs/"+first+"/cancel"); r.StatusCode != 200 {
+		t.Fatalf("cancel: %s %s", r.Status, body)
+	}
+	l.expect(l.jobAPI(first, 30*time.Second), api.OutcomeCanceled)
+	// The next submission comes from the Mac's own Volunteer.
+	v := l.s.dev(l.name)
+	v.mu.Lock()
+	v.d.VolunteerID = testAccount(harnessMaintainer)
+	v.mu.Unlock()
+	next := l.submitJob(api.JobSpec{Kernel: l.artifact("krel=7.2-no-warning behavior=ok")})
+	if clock.Now().Sub(warned) >= rwWarning {
+		t.Fatal("the second job was not submitted during the first warning")
+	}
+	l.staysQueued(next, time.Second, "the old agent still has the first job's reboot warning")
+	l.rwThroughTheWarning(clock, first)
+	l.expect(l.jobAPI(next, 60*time.Second), api.OutcomePass)
+	if ns := l.sim.Notices(); len(ns) != base+1 {
+		t.Fatalf("unexpected notice for the Volunteer's own job: %q", ns[base+1:])
 	}
 }

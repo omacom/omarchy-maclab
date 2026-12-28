@@ -117,75 +117,88 @@ func (s *Server) deviceLoop(v *dev) {
 			s.mu.Unlock()
 		case <-tick.C():
 			v.unpark()
-			v.mu.Lock()
-			// A Mac waiting for its Volunteer to accept changed terms takes
-			// nothing from the lab, this clean-up as root included.
-			// Nor while lab agent-update holds it, whose restart could cut
-			// it; and one under way keeps lab agent-update off (cleaning).
-			// One whose result labd stopped waiting for may still run there:
-			// it holds cleaning until the agent says it ended (heartbeat).
-			need := !v.switchingLocked() && !v.macOSGuardedLocked() && !v.cleanupAway && (v.dirty || v.d.PendingCandidateJob != "") && !v.termsWait && v.updating == nil && v.aliveLocked() && (v.d.State == api.StateReady || v.d.State == api.StateNew)
-			candJob := ""
-			if need {
-				candJob = v.d.PendingCandidateJob
-			}
-			if !v.cleanupAway {
-				v.cleaning, v.cleanupCmd = need, ""
-			}
-			wait := cmp.Or(v.cleanupWait, 2*time.Minute)
-			v.mu.Unlock()
-			if need {
-				var candErr, genErr, lastErr error
-				candInFlight := false
-				if candJob != "" {
-					if d := v.snapshot(); d.Health.JobTag == "" && d.BootID != "" {
-						candErr = v.callNoteOn(s.ctx, d.BootID, api.CmdCandidateCleanup, candJob, api.CandidateCleanupArgs{}, wait, nil, nil)
-						lastErr = candErr
-						if candErr == nil {
-							v.mu.Lock()
-							if v.d.PendingCandidateJob == candJob {
-								v.d.PendingCandidateJob = ""
-								v.saveLocked()
-							}
-							v.cleanupCmd = ""
-							v.mu.Unlock()
-						} else {
-							var candSaid agentError
-							v.mu.Lock()
-							candInFlight = !errors.As(candErr, &candSaid) && v.cleanupCmd != ""
-							if !candInFlight {
-								v.cleanupCmd = ""
-							}
-							v.mu.Unlock()
-						}
-					} else {
-						candErr = errors.New("still on candidate boot")
+			s.cleanIdle(v)
+		}
+	}
+}
+
+// cleanIdle runs only on the Mac's deviceLoop. A queued job occupies that
+// loop while waiting for the Mac, so it too must retry an interrupted arm
+// cleanup before it can start.
+func (s *Server) cleanIdle(v *dev) {
+	v.mu.Lock()
+	// A Mac waiting for its Volunteer to accept changed terms takes
+	// nothing from the lab, this clean-up as root included.
+	// Nor while lab agent-update holds it, whose restart could cut
+	// it; and one under way keeps lab agent-update off (cleaning).
+	// One whose result labd stopped waiting for may still run there:
+	// it holds cleaning until the agent says it ended (heartbeat).
+	ordinary := (v.dirty || v.d.PendingCandidateJob != "") && (v.d.State == api.StateReady || v.d.State == api.StateNew)
+	need := !v.switchingLocked() && !v.macOSGuardedLocked() && !v.cleanupAway && !v.termsWait && v.updating == nil && v.aliveLocked() &&
+		(ordinary || v.bootCleanupDueLocked() && v.d.BootID != "" && v.d.Health.JobTag == "")
+	candJob := ""
+	if need {
+		candJob = v.d.PendingCandidateJob
+	}
+	if !v.cleanupAway {
+		v.cleaning, v.cleanupCmd = need, ""
+	}
+	wait := cmp.Or(v.cleanupWait, 2*time.Minute)
+	v.mu.Unlock()
+	if need {
+		var candErr, genErr, lastErr error
+		candInFlight := false
+		if candJob != "" {
+			if d := v.snapshot(); d.Health.JobTag == "" && d.BootID != "" {
+				candErr = v.callNoteOn(s.ctx, d.BootID, api.CmdCandidateCleanup, candJob, api.CandidateCleanupArgs{}, wait, nil, nil)
+				lastErr = candErr
+				if candErr == nil {
+					v.mu.Lock()
+					if v.d.PendingCandidateJob == candJob {
+						v.d.PendingCandidateJob = ""
+						v.saveLocked()
 					}
-				}
-				if !candInFlight {
-					genErr = v.call(s.ctx, api.CmdCleanup, "", api.CleanupArgs{All: true}, wait, nil)
-					lastErr = genErr
-				}
-				var said agentError
-				v.mu.Lock()
-				if lastErr == nil || errors.As(lastErr, &said) || v.cleanupCmd == "" {
-					v.cleaning, v.cleanupCmd = false, ""
+					v.cleanupCmd = ""
+					v.mu.Unlock()
 				} else {
-					v.cleanupAway = true
-				}
-				clean := candErr == nil && genErr == nil && v.d.PendingCandidateJob == ""
-				if clean {
-					v.dirty = false
-					if v.fleetAgent && v.liveLeaseLocked() != nil {
-						v.publishLocked() // Fleet can now offer the one-shot restart.
+					var candSaid agentError
+					v.mu.Lock()
+					candInFlight = !errors.As(candErr, &candSaid) && v.cleanupCmd != ""
+					if !candInFlight {
+						v.cleanupCmd = ""
 					}
+					v.mu.Unlock()
 				}
-				name := v.d.Name
-				v.mu.Unlock()
-				if clean {
-					s.log.Printf("%s: removed leftover lab kernels", name)
-				}
+			} else {
+				candErr = errors.New("still on candidate boot")
 			}
+		}
+		if !candInFlight {
+			genErr = v.call(s.ctx, api.CmdCleanup, "", api.CleanupArgs{All: true}, wait, nil)
+			lastErr = genErr
+		}
+		var said agentError
+		v.mu.Lock()
+		if lastErr == nil || errors.As(lastErr, &said) || v.cleanupCmd == "" {
+			v.cleaning, v.cleanupCmd = false, ""
+		} else {
+			v.cleanupAway = true
+		}
+		clean := candErr == nil && genErr == nil && v.d.PendingCandidateJob == ""
+		if clean {
+			v.dirty = false
+			if v.bootCleanupDueLocked() {
+				v.bootHold.Cleanup = false
+				v.bootOnceDoneLocked()
+			}
+			if v.fleetAgent && v.liveLeaseLocked() != nil {
+				v.publishLocked() // Fleet can now offer the one-shot restart.
+			}
+		}
+		name := v.d.Name
+		v.mu.Unlock()
+		if clean {
+			s.log.Printf("%s: removed leftover lab kernels", name)
 		}
 	}
 }
@@ -409,6 +422,7 @@ func (s *Server) runJobAsked(ctx context.Context, v *dev, j *api.Job, c *jobCanc
 			}
 			v.mu.Lock()
 			why, live := holdLocked(), v.liveLeaseLocked()
+			cleanup := v.bootCleanupDueLocked()
 			v.mu.Unlock()
 			if why == "" {
 				break
@@ -419,7 +433,17 @@ func (s *Server) runJobAsked(ctx context.Context, v *dev, j *api.Job, c *jobCanc
 				said = why
 			}
 			// A Lease taken or ended meanwhile has the start rule asked again.
-			err := v.waitFor(ctx, 0, func() bool { return holdLocked() != why || v.liveLeaseLocked() != live })
+			var retry time.Duration
+			if cleanup {
+				s.cleanIdle(v)
+				retry = 10 * time.Second
+			}
+			err := v.waitFor(ctx, retry, func() bool {
+				return holdLocked() != why || v.liveLeaseLocked() != live || v.bootCleanupDueLocked() != cleanup
+			})
+			if errors.Is(err, context.DeadlineExceeded) && cleanup && ctx.Err() == nil {
+				continue
+			}
 			if r.kept() {
 				return false
 			}
@@ -430,7 +454,7 @@ func (s *Server) runJobAsked(ctx context.Context, v *dev, j *api.Job, c *jobCanc
 				r.finish(api.OutcomeCanceled, "canceled: "+gone)
 				return false
 			}
-			if err != nil {
+			if err != nil || ctx.Err() != nil {
 				r.finish(api.OutcomeCanceled, "canceled while waiting for the device")
 				return false
 			}
@@ -480,6 +504,15 @@ func (s *Server) runJobAsked(ctx context.Context, v *dev, j *api.Job, c *jobCanc
 		who := s.actorOfJob(j)
 		v.mu.Lock()
 		lost := s.mayLocked(who, v, toStartJob(j))
+		// The cleanup runs on labd's context. A job canceled while it ran
+		// must not acquire the Mac just because the cleanup succeeded.
+		if lost == nil && ctx.Err() != nil {
+			v.mu.Unlock()
+			if !r.kept() {
+				r.finish(api.OutcomeCanceled, "canceled while waiting for the device")
+			}
+			return
+		}
 		if lost == nil && holdLocked() == "" && s.sendJob() {
 			if l := v.liveLeaseLocked(); l != nil && leaseCovers(l, ownerOf(j)) {
 				held := *l
@@ -920,7 +953,6 @@ func (r *jobRun) execute(ctx context.Context) (string, string) {
 	r.state(api.JobBooting)
 	oldBoot := v.snapshot().BootID
 	t0 := r.s.now()
-	r.armedBoot, r.armedAt = oldBoot, t0
 	arm := api.BootOnceArgs{Entry: sr.Entry, BootTimeoutSec: int(r.boot / time.Second), JobSec: int(r.labBootJob() / time.Second)}
 	if j.Spec.Crash == "" {
 		arm.Tests = r.tests()
@@ -931,28 +963,23 @@ func (r *jobRun) execute(ctx context.Context) (string, string) {
 		armTimeout += w
 	}
 	if err := v.call(ctx, api.CmdBootOnce, j.ID, arm, armTimeout, nil); errors.Is(err, errWindowClosed) {
-		r.armedBoot = "" // nothing was armed: there is no reboot for restore to wait for
 		return windowCut("before the Lab boot (" + err.Error() + ")")
 	} else if errors.Is(err, errAccessLevel) {
-		r.armedBoot = ""
 		return accessCut("before the Lab boot (" + err.Error() + ")")
 	} else if err != nil {
-		// No reboot is coming for restore to wait for: lab-agent says the arm
-		// failed, and cancels the one-shot when it does; or labd gave up on it
-		// (a timeout, a lost Mac), and answers its result, if it comes, as
-		// forgotten, which has lab-agent cancel the one-shot instead of
-		// rebooting. A cancel can race the result labd took, so after one,
-		// restore still waits.
-		if ctx.Err() == nil {
-			r.armedBoot = ""
-		}
+		// v.call returns an error only when the agent refused/failed (canceling
+		// any one-shot) or labd atomically forgot the command before accepting
+		// a result (so any late report is answered Forgotten and lab-agent
+		// cancels instead of rebooting). If a cancel raced an already-accepted
+		// OK result, v.call returns nil, r.armedBoot is set below, waitBack
+		// returns canceled, and restore waits for the real reboot.
 		return api.OutcomeInfra, "arming the one-shot boot failed: " + err.Error()
 	}
 	if arm.RebootWarningSec > 0 {
 		// the boot's clocks start once armed, not when the Volunteer's warning did
 		t0 = r.s.now()
-		r.armedAt = t0
 	}
+	r.armedBoot, r.armedAt = oldBoot, t0
 	r.ev("one-shot armed, rebooting into %s", sr.Entry)
 	// A Mac that is going down stops talking within seconds. Only one still
 	// checking in well after the reboot request never went down at all.
@@ -1848,6 +1875,7 @@ func (r *jobRun) rebootToKnownGood(ctx context.Context) (api.Device, error) {
 				return api.Device{}, err
 			}
 		}
+		r.armedBoot = ""
 	}
 	d := v.snapshot()
 	if d.Health.JobTag != "" {
@@ -1903,6 +1931,10 @@ func (r *jobRun) restore(ctx context.Context) error {
 		return fmt.Errorf("cleanup: %w", err)
 	}
 	v.mu.Lock()
+	if v.bootHold.Cleanup {
+		v.bootHold.Cleanup = false
+		v.saveLocked()
+	}
 	if v.d.PendingCandidateJob == "" {
 		v.dirty = false
 	}

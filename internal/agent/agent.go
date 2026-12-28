@@ -34,6 +34,8 @@ import (
 
 const Version = "0.13.0"
 
+var errForgottenByLabd = errors.New("labd gave up waiting for the command")
+
 type Config struct {
 	Server   string `json:"server"`
 	DeviceID string `json:"device_id"`
@@ -543,6 +545,13 @@ func (a *Agent) poll(ctx context.Context) error {
 	for id := range a.running {
 		ci.Running = append(ci.Running, id)
 	}
+	// A boot_once leaves running before its result is sent. report holds
+	// repMu until the last afterAck, including a dropped arm's cancel, has
+	// returned. Never block a check-in behind a report on the network.
+	if len(a.running) == 0 && len(a.after) == 0 && a.repMu.TryLock() {
+		ci.BootOnceIdle = true
+		a.repMu.Unlock()
+	}
 	a.mu.Unlock()
 	// A Volunteer's Mac with no settings sends empty ones, so labd's copy
 	// never outlives a deleted file. One that can't be read sends none: the
@@ -616,6 +625,14 @@ func (a *Agent) poll(ctx context.Context) error {
 	a.mu.Unlock()
 	if resp.Window != nil && a.volunteer() {
 		a.takeWindow(*resp.Window)
+	}
+	for _, id := range resp.Forgotten {
+		a.mu.Lock()
+		r, ok := a.running[id]
+		a.mu.Unlock()
+		if ok && r.c.Kind == api.CmdBootOnce {
+			r.stop(errForgottenByLabd)
+		}
 	}
 	for _, c := range resp.Commands {
 		a.startOn(a.life, c, bootID) // labd sends a command only to the boot that checked in
@@ -749,25 +766,31 @@ func (a *Agent) post(ctx context.Context, rep api.Report) error {
 	if err != nil {
 		return err
 	}
-	var reply api.ReportReply // an older labd answers "ok"
-	if json.Valid(body) && json.Unmarshal(body, &reply) == nil {
-		a.mu.Lock()
-		if reply.Proto >= 1 {
-			// labd says which of these results it wants: refuse the rest, as
-			// if forgotten (one it lost track of must not reboot the Mac).
-			for _, r := range rep.Results {
-				if !slices.Contains(reply.Wanted, r.ID) && slices.ContainsFunc(a.after, func(f afterAck) bool { return f.id == r.ID }) {
-					a.forgotten[r.ID] = true
-				}
-			}
-		}
-		for _, id := range reply.Forgotten {
-			if slices.ContainsFunc(a.after, func(f afterAck) bool { return f.id == id }) {
-				a.forgotten[id] = true
-			}
-		}
-		a.mu.Unlock()
+	if string(bytes.TrimSpace(body)) == "ok" { // an older labd
+		return nil
 	}
+	// A damaged reply may have said Forgotten. Keep the result queued and
+	// retry it, without running the action that waits on its acknowledgement.
+	var reply *api.ReportReply
+	if json.Unmarshal(body, &reply) != nil || reply == nil {
+		return errors.New("invalid reply to the command report")
+	}
+	a.mu.Lock()
+	if reply.Proto >= 1 {
+		// labd says which of these results it wants: refuse the rest, as
+		// if forgotten (one it lost track of must not reboot the Mac).
+		for _, r := range rep.Results {
+			if !slices.Contains(reply.Wanted, r.ID) && slices.ContainsFunc(a.after, func(f afterAck) bool { return f.id == r.ID }) {
+				a.forgotten[r.ID] = true
+			}
+		}
+	}
+	for _, id := range reply.Forgotten {
+		if slices.ContainsFunc(a.after, func(f afterAck) bool { return f.id == id }) {
+			a.forgotten[id] = true
+		}
+	}
+	a.mu.Unlock()
 	return nil
 }
 
@@ -1073,6 +1096,9 @@ func (a *Agent) exec(ctx context.Context, c api.Command) (any, *afterAck, error)
 		}
 		if err := a.armLabBoot(ctx, args); err != nil {
 			return nil, nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, nil, context.Cause(ctx)
 		}
 		if err := a.sys.BootOnce(args.Entry); err != nil {
 			// It may have failed after writing the one-shot: cancel it, as a
@@ -1660,11 +1686,11 @@ func doBody(c *http.Client, req *http.Request, secret string) ([]byte, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
 	if resp.StatusCode != 200 {
 		return nil, &statusError{Code: resp.StatusCode, Header: resp.Header, msg: fmt.Sprintf("%s: %s", resp.Status, strings.TrimSpace(string(body)))}
 	}
-	return body, nil
+	return body, err
 }
 
 // tooLarge reports whether labd refused a request as too large (413).

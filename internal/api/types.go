@@ -513,6 +513,9 @@ type Checkin struct {
 	Events    []KernelEvent   `json:"events,omitempty"`
 	Results   []CommandResult `json:"results,omitempty"`
 	Running   []string        `json:"running,omitempty"` // command IDs still executing
+	// BootOnceIdle confirms the agent has no command or post-report action
+	// left that could touch a one-shot. Older agents omit it.
+	BootOnceIdle bool `json:"boot_once_idle,omitempty"`
 	// SnapshotEligible is whether @ can be snapshotted right now.
 	SnapshotEligible bool `json:"snapshot_eligible"`
 	// Window is the Mac's Availability window settings, once its Volunteer
@@ -633,6 +636,10 @@ type CheckinResponse struct {
 	// Window is the weekly schedule the Mac's Volunteer set on My Macs, for
 	// the Mac to take unless its own changed later; nil when none waits.
 	Window *WindowWanted `json:"window,omitempty"`
+	// Forgotten is command IDs lab-agent reported as running that labd has
+	// given up waiting for, so lab-agent can stop an in-flight reboot warning
+	// whose job was canceled.
+	Forgotten []string `json:"forgotten,omitempty"`
 }
 
 // WindowWanted is a weekly schedule set on My Macs, at At by labd's clock,

@@ -137,9 +137,10 @@ func (s *Server) rejoinCapped(v *dev, why string, capped bool) (back bool, err e
 	}
 	// setStateLocked keeps a Mac that left where it is: this is the way out.
 	state, reason, action := v.d.State, v.d.StateReason, v.d.Action
-	v.d.State, v.d.StateReason, v.d.Action = v.idleStateLocked(), "", nil
+	v.d.State, v.d.StateReason = v.guardBootOnceLocked(v.idleStateLocked(), "")
+	v.d.Action = nil
 	if capped && v.d.VolunteerID != 0 {
-		if err := s.store.saveDeviceUnderCap(&v.d, v.secretHash, s.cfg.Admins, s.now); err != nil {
+		if err := s.store.saveDeviceUnderCap(&v.d, v.secretHash, v.bootHold, s.cfg.Admins, s.now); err != nil {
 			v.d.State, v.d.StateReason, v.d.Action = state, reason, action
 			return false, err
 		}
