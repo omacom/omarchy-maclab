@@ -15,19 +15,23 @@ type globeJob struct {
 	Outcome string `json:"outcome,omitempty"`
 }
 
-// The jobs_device index bounds the read to the last day. Include an older
-// job still on this Mac, but don't count its tests in today's totals.
+// Bound the counter by creation and the feed by completion. The disjoint
+// branches use jobs_device, the job ID and jobs_activity respectively.
 func (s *Server) globeActivity(place *globePlace, name, id, active string, c caller, now time.Time) error {
 	from := now.Add(-24 * time.Hour).UnixNano()
 	rows, err := s.store.db.Query(`WITH recent AS (
  SELECT id,created,state,data FROM jobs WHERE device=?1 AND created>=?2 AND created<=?3
- UNION ALL SELECT id,created,state,data FROM jobs WHERE id=?4 AND device=?1 AND created<?2
+ UNION ALL SELECT id,created,state,data FROM jobs WHERE id=?4 AND device=?1 AND created<?2 AND state NOT IN ('done','building')
+ UNION ALL SELECT id,created,state,data FROM jobs WHERE device=?1 AND created<?2 AND state='building'
+ UNION ALL SELECT id,created,state,data FROM jobs WHERE device=?1 AND created<?2 AND state='done'
+   AND julianday(json_extract(data,'$.updated'))>=julianday(?6)
  )
  SELECT id,created,state,coalesce(json_extract(data,'$.outcome'),''),json_extract(data,'$.updated'),
  coalesce(json_type(data,'$.spec.compare')='object',0),json_extract(data,'$.result.compare.published'),
  (SELECT count(*) FROM json_each(data,'$.result.tests') WHERE json_extract(value,'$.passed')=1)
  FROM recent WHERE json_extract(data,'$.device_id')=?5 AND state!='queued'
- ORDER BY created DESC`, name, from, now.UnixNano(), active, id)
+ ORDER BY state='done', julianday(json_extract(data,'$.updated')) DESC, created DESC, id`,
+		name, from, now.UnixNano(), active, id, time.Unix(0, from).UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return err
 	}
@@ -54,6 +58,9 @@ func (s *Server) globeActivity(place *globePlace, name, id, active string, c cal
 		if item.Phase == string(api.JobDone) {
 			if created >= from {
 				place.Passed += passed
+			}
+			if when.After(now) || when.UnixNano() < from {
+				continue
 			}
 			completed++
 			if completed > 10 {

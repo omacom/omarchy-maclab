@@ -37,38 +37,48 @@ export function useSignals({ live, observed, replay, mission, focus, blocked }: 
   const [sound, enable] = useState(false);
   const audio = useRef<AudioContext | null>(null);
   const [paused, pause] = useState(false);
-  const [flash, pulse] = useState<EventLine>();
+  const [queue, enqueue] = useState<EventLine[]>([]);
+  const flash = queue[0];
   const [error, setError] = useState(false);
   const quietUntil = useRef(0);
-  const reset = useRef<number | undefined>(undefined);
-  const show = useEffectEvent((events: EventLine[]) => {
+  const show = useEffectEvent((event: EventLine) => {
     if (replay || document.hidden) return;
-    const important = events.find((e) => e.signal === "join") ?? events.find((e) => e.signal === "fail" || e.signal === "pass");
-    const event = important ?? events.find((e) => e.signal === "job");
-    if (!event) return;
     if (mission && !blocked && !paused && performance.now() >= quietUntil.current) {
       focus(event);
       quietUntil.current = performance.now() + 4200;
     }
-    if (!important) return;
-    if (mission && sound && audio.current) cue(audio.current, important.signal);
-    pulse(important);
-    clearTimeout(reset.current);
-    reset.current = window.setTimeout(() => pulse(undefined), 4900);
+    if (event.signal !== "job" && mission && sound && audio.current) cue(audio.current, event.signal);
+  });
+  const collect = useEffectEvent((events: EventLine[]) => {
+    if (replay || document.hidden) {
+      if (queue.length) enqueue([]);
+      return;
+    }
+    const visible = new Set(feed.map((event) => event.id));
+    const next = queue.filter((event) => visible.has(event.id));
+    for (const event of events) {
+      if (["join", "pass", "fail"].includes(event.signal) && !next.some((e) => e.id === event.id)) next.push(event);
+    }
+    if (next.length || queue.length) enqueue(next);
+    const running = events.find((e) => e.signal === "job");
+    if (running && !next.length) show(running);
   });
   useEffect(() => {
     const before = previous.current;
     const time = Date.parse(observed);
     previous.current = { feed, time };
-    if (before && time >= before.time) show(arrivals(before.feed, feed, before.time, time));
-  }, [feed, observed]);
-  useEffect(
-    () => () => {
-      clearTimeout(reset.current);
-      void audio.current?.close();
-    },
-    [],
-  );
+    if (before && time >= before.time) collect(arrivals(before.feed, feed, before.time, time));
+  }, [feed, observed, replay]);
+  useEffect(() => {
+    if (flash) show(flash);
+  }, [flash]);
+  const more = queue.length > 1;
+  useEffect(() => {
+    if (!flash) return;
+    const timer = window.setTimeout(() => enqueue((items) => items.slice(1)), more ? 1500 : 4900);
+    return () => clearTimeout(timer);
+  }, [flash, more]);
+  useEffect(() => () => { void audio.current?.close(); }, []);
   function toggleSound() {
     if (sound) {
       enable(false);

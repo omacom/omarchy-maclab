@@ -41,13 +41,16 @@ func TestFleetActivity(t *testing.T) {
 	for _, tc := range []struct {
 		viewer       caller
 		jobs, passed int
-	}{{caller{team: "member"}, 4, 2}, {caller{maintainer: "keeper"}, 5, 3}} {
+	}{{caller{team: "member"}, 5, 2}, {caller{maintainer: "keeper"}, 6, 3}} {
 		var g globePlace
 		if err := l.s.globeActivity(&g, "desk", "d-desk", "testing", tc.viewer, now); err != nil {
 			t.Fatal(err)
 		}
 		if len(g.Activity) != tc.jobs || g.Passed != tc.passed || g.Activity[0].Phase != "building" || g.Activity[1].Phase != "testing" || g.Activity[3].Outcome != api.OutcomeTestsFailed {
 			t.Fatalf("unexpected feed: %+v", g)
+		}
+		if g.Activity[tc.jobs-1].ID != "old" {
+			t.Fatal("long-running job lost at completion")
 		}
 		b, _ := json.Marshal(g)
 		for _, word := range []string{"private text", "secret name", "old-desk", "other", "future"} {
@@ -63,6 +66,9 @@ func TestGlobeFeedLimitDoesNotCapDailyTestCount(t *testing.T) {
 	now := l.s.now().UTC()
 	for i := range 12 {
 		j := api.Job{ID: "result-" + string(rune('a'+i)), DeviceID: "d-desk", Spec: api.JobSpec{Device: "desk"}, State: api.JobDone, Outcome: api.OutcomePass, Created: now.Add(-time.Duration(i+1) * time.Minute), Updated: now}
+		if i != 11 {
+			j.Updated = now.Add(-time.Second)
+		}
 		j.Result.Tests = []api.TestResult{{Passed: true}}
 		if err := l.s.store.saveJob(&j); err != nil {
 			t.Fatal(err)
@@ -72,7 +78,7 @@ func TestGlobeFeedLimitDoesNotCapDailyTestCount(t *testing.T) {
 	if err := l.s.globeActivity(&g, "desk", "d-desk", "", caller{team: "member"}, now); err != nil {
 		t.Fatal(err)
 	}
-	if len(g.Activity) != 10 || g.Activity[0].ID != "result-a" || g.Passed != 12 {
+	if len(g.Activity) != 10 || g.Activity[0].ID != "result-l" || g.Passed != 12 {
 		t.Fatalf("feed size or total incorrect: %+v", g)
 	}
 }
