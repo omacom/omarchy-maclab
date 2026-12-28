@@ -195,6 +195,17 @@ describe("Fleet", () => {
     expect(rowOf(root, "m2-max").querySelector("a")!.getAttribute("href")).toBe("/fleet?mac=m2-max");
   });
 
+  test.each(["map", "globe"])("keeps %s for an empty Fleet and empty filters during playback", async (view) => {
+    const page = async (params: Record<string, string>) =>
+      renderToString(await FleetPage({ searchParams: Promise.resolve({ view, ...params }) } as never));
+    as("maintainer", "empty");
+    expect(await page({})).toContain("fleet-globe");
+    as("maintainer");
+    const html = await page({ history: "1", state: "not-a-state" });
+    expect(html).toContain("fleet-globe");
+    expect(html).toContain('name="history" value="1"');
+  });
+
   test("empty: says no Mac is enrolled", async () => {
     as("maintainer", "empty");
     const root = await fleet();

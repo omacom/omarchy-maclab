@@ -441,6 +441,23 @@ looks() {
 # account does it, which reaches only what it could already write, and a
 # symbolic link found there is refused.
 
+# clear_snapshot_pins COPY [as_lab]: only on an offline copy of labd.db.
+# A backup cannot know which shares have since been withdrawn. Accept older
+# schemas, but never publish a copy if reading or clearing the pins failed.
+clear_snapshot_pins() {
+  local copy="$1" present
+  shift
+  present="$("$@" sqlite3 "$copy" "SELECT count(*) FROM pragma_table_info('devices') WHERE name='globe_city'")" || return 1
+  [[ $present != 0 ]] || return 0
+  [[ $present == 1 ]] || return 1
+  "$@" sqlite3 -bail "$copy" "
+    BEGIN;
+    UPDATE devices SET globe_city='', globe_avatar=0, globe_basis='', globe_host=NULL;
+    UPDATE people SET globe_city='', globe_avatar=0;
+    COMMIT;
+    PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
+}
+
 # as_lab COMMAND...: run a program as the lab account.
 as_lab() { (cd / && "${AS_LAB[@]}" "$@"); }
 

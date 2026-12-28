@@ -118,6 +118,7 @@ async function playedFleet(): Promise<Answer<FleetData>> {
           list.push({ row, chip: s.chip, kernel: devices.get(row.name)?.kernel ?? "", job: jobOf(row.name), card: false });
     const charts = await chartsOf(p);
     return answerOf(200, () => ({
+      team: true,
       macs: state === "empty" ? [] : list,
       needsHands: state === "empty" ? [] : (macs.data!.needs_hands ?? []),
       empty: state === "empty" ? "No Mac is enrolled." : macs.data!.empty,

@@ -107,7 +107,7 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
   const flat = view.projection === "map";
   const title = flat ? "Fleet map" : "Fleet globe";
   const { places, list, missing } = useMemo(
-    () => groupFleet(macs, people, filtered || !!isolate || replay),
+    () => groupFleet(macs, people, (filtered && !!macs.length) || !!isolate || replay),
     [macs, people, filtered, isolate, replay],
   );
   const routes = useMemo(() => leaseRoutes(places), [places]);
@@ -403,7 +403,7 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
                   {!macs.length
                     ? isolate
                       ? "No Macs match this status."
-                      : "No Macs enrolled at this time."
+                      : filtered && !replay ? "No Mac fits these filters." : "No Macs enrolled at this time."
                     : "No locations shared yet."}
                   {isolate && (
                     <button className="ml-2 text-link underline" onClick={() => chooseHealth()}>

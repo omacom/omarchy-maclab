@@ -63,7 +63,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
   const selected = !globe && all.find((m) => m.row.name === view.mac);
   const inspected = selected ? await inspect(selected.row.name, selected.job?.id) : null;
 
-  const map = globe && shown.length ? await Promise.all([globeData(shown), globePeople(data?.people)]) : null;
+  const map = globe ? await Promise.all([globeData(shown), globePeople(data?.people)]) : null;
   return (
     <main className={`mx-auto grid px-(--shell-gutter) pt-(--page-top) pb-16 ${globe ? "max-w-[112rem] gap-4" : "max-w-7xl gap-6"}`}>
       <LiveRefresh kinds={["device", "job"]} />
@@ -107,7 +107,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
       ) : null}
 
       {data ? (
-        all.length === 0 ? (
+        !map && all.length === 0 ? (
           <p className="text-muted-foreground">{data.empty}</p>
         ) : map ? (
           <FleetGlobe observed={data.charts?.timeline.to ?? data.at} view={view} macs={map[0]} people={map[1]} myPin={data.myPin} filtered={!!view.state || !!view.show} />

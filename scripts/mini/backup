@@ -120,6 +120,7 @@ copy_databases() {
     rm -f "$LAB_SNAPSHOTS/$name" "$new" "$new"-*
     if [[ -f $LAB_DATA/$name ]] \
       && sqlite3 "$LAB_DATA/$name" ".timeout 5000" "VACUUM INTO '$new'" >/dev/null \
+      && { [[ $name != labd.db ]] || clear_snapshot_pins "$new"; } \
       && [[ "$(sqlite3 "$new" 'PRAGMA integrity_check' 2>/dev/null)" == ok ]]; then
       rm -f "$new"-*
       mv -f "$new" "$LAB_SNAPSHOTS/$name"

@@ -142,6 +142,10 @@ test("routes group shared flights and leave local and unknown Leases on their ri
   };
   const other = { ...base, name: "air" };
   const back = { ...base, name: "mini", city: west, host: "kai", borrower: "sora" };
+  const portrait = groupFleet([base, back], [{ handle: "kai", avatar: "portrait.jpg" }]);
+  expect(portrait.unplaced).toEqual([]);
+  expect(portrait.list.find((h) => h.name === "@kai")).toMatchObject({ avatar: "portrait.jpg", leases: [base] });
+  expect(leaseRoutes(portrait.places)).toHaveLength(2);
   const { places } = groupFleet([
     base, other, back,
     { ...base, name: "local", borrower: "sora" },

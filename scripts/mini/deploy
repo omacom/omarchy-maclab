@@ -477,6 +477,7 @@ snapshot() {
     fi
     no_link "$LAB_DATA/$name" "$dir/$name"
     { as_lab sqlite3 "$LAB_DATA/$name" ".timeout 5000" "VACUUM INTO '$dir/$name'" >/dev/null 2>&1 &&
+      { [[ $name != labd.db ]] || clear_snapshot_pins "$dir/$name" as_lab; } &&
       [[ "$(as_lab sqlite3 "$dir/$name" 'PRAGMA integrity_check' 2>/dev/null)" == ok ]]; } ||
       fail "$name could not be copied to $dir before the switch"
     say "copied $name to $dir"

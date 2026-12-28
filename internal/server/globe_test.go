@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -192,6 +193,15 @@ func TestFleetGlobeProfileAndLease(t *testing.T) {
 	if err := l.s.store.setMark(graceID, "m_team", false); err != nil {
 		t.Fatal(err)
 	}
+	// The form reached the handler before removal and only now writes.
+	req := httptest.NewRequest("POST", "/api/me/globe", strings.NewReader("city=4736286&avatar=yes"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	stale := &signedIn{Person: Person{AccountID: graceID, MTeam: true}}
+	out := httptest.NewRecorder()
+	l.s.pGlobeProfile(out, req.WithContext(withPerson(req.Context(), stale)))
+	if out.Code != 404 {
+		t.Fatalf("stale form wrote a pin: %d", out.Code)
+	}
 	l.lrMark(graceID)
 	if len(roster()) != 0 {
 		t.Fatal("profile survived removal from team")
@@ -271,7 +281,11 @@ func TestMapLeaseExtensionAndIdentity(t *testing.T) {
 		if i == 4 {
 			account = 0
 		}
-		if err := l.s.store.addLeaseEvent("desk", api.LeaseEvent{Time: start.Add(time.Duration(i) * time.Hour), Event: event, AccountID: account, Holder: "label", Until: start.Add(time.Duration(i+1) * time.Hour)}); err != nil {
+		until := start.Add(time.Duration(i+1) * time.Hour)
+		if event == api.LeaseExtended || event == api.LeaseExpired {
+			until = start.Add(2 * time.Hour)
+		}
+		if err := l.s.store.addLeaseEvent("desk", api.LeaseEvent{Time: start.Add(time.Duration(i) * time.Hour), Event: event, AccountID: account, Holder: "label", Until: until}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -281,5 +295,62 @@ func TestMapLeaseExtensionAndIdentity(t *testing.T) {
 	}
 	if len(g.Leases) != 3 || g.Leases[0].Borrower != "grace" || g.Leases[0].Start != start.Add(90*time.Minute).UnixMilli() || g.Leases[1].End != start.Add(3*time.Hour).UnixMilli() || g.Leases[2].Borrower != "" {
 		t.Fatalf("wrong identity or slice %+v", g)
+	}
+}
+
+func TestMapBlockBeforeRetirement(t *testing.T) {
+	l := newPassLab(t)
+	l.signedIn(ownerID)
+	l.signedIn(graceID)
+	v := l.lrMac("desk", "j314s", func(d *api.Device) {
+		d.Kind, d.Volunteer, d.VolunteerID = api.KindVolunteer, true, graceID
+	})
+	save := func() {
+		t.Helper()
+		if _, err := l.s.store.db.Exec("UPDATE devices SET globe_city='1850147', globe_avatar=1, globe_basis='profile' WHERE id='d-desk'"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	if err := l.s.store.block(graceID, ownerID, "", l.s.now()); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := l.s.store.globeSettings("d-desk"); err != nil || p.City != "" || p.Avatar {
+		t.Fatalf("Block retained sharing: %+v %v", p, err)
+	}
+	save() // simulate a previous release with an uncleared enrollment
+	admin, _ := l.s.person(ownerID)
+	g := l.s.globeOf(admin, v, l.s.view(v), macRow{Volunteer: "grace"})
+	if g == nil || g.HostKey != "" || g.City != "" || g.AvatarID != 0 || g.Basis != "" {
+		t.Fatalf("blocked Volunteer: %+v", g)
+	}
+}
+
+func TestMapFirstCheckAndLateExtension(t *testing.T) {
+	l := newPassLab(t)
+	start := l.s.now()
+	v := l.lrMac("desk", "j314s", func(d *api.Device) {
+		d.State, d.LastSeen, d.KnownGood = api.StateNew, time.Time{}, ""
+	})
+	v.mu.Lock()
+	state := v.mapStateLocked(start)
+	v.mu.Unlock()
+	if state != "baseline" {
+		t.Fatalf("before the first check: %s", state)
+	}
+	for i, event := range []string{api.LeaseTaken, api.LeaseExpired, api.LeaseExtended} {
+		e := api.LeaseEvent{Time: start.Add(time.Duration(i) * time.Hour), Event: event, AccountID: graceID, Until: start.Add(time.Hour)}
+		if err := l.s.store.addLeaseEvent("desk", e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, offset := range []int{0, 90, 150} {
+		var g globePlace
+		if err := l.s.store.globeRecords(&g, "desk", start.Add(time.Duration(offset)*time.Minute), start.Add(4*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if offset == 0 && len(g.Leases) != 1 || offset != 0 && len(g.Leases) != 0 {
+			t.Fatalf("late extension reopened a Lease at %d: %+v", offset, g.Leases)
+		}
 	}
 }

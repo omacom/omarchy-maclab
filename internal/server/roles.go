@@ -205,7 +205,8 @@ func (st *store) block(accountID, by int64, reason string, now time.Time) error 
 	if n, _ := res.RowsAffected(); n == 0 {
 		return sql.ErrNoRows
 	}
-	if _, err := tx.Exec(clearGlobeHost, accountID); err != nil {
+	if _, err := tx.Exec(`UPDATE devices SET globe_city='', globe_avatar=0, globe_basis='', globe_host=NULL
+		WHERE globe_host=?1 OR json_extract(data, '$.volunteer_id')=?1`, accountID); err != nil {
 		return err
 	}
 	if err := st.cutWebSessions(tx, accountID, false); err != nil {

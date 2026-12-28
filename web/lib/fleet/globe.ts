@@ -65,12 +65,19 @@ export function groupFleet(macs: GlobeMac[], people: PersonPin[] = [], filtered 
   // Per-enrollment locations always win for physical placement. Personal
   // pins can receive Leases even when their owner has no hardware.
   for (const m of macs) pin(m.host, m.city, m.avatar, m.lab, m.name, m.hostKey).macs.push(m);
-  for (const p of people) personal.set(key(p.handle, p.key), pin(p.handle, p.city, p.avatar, false, "", p.key));
   const ordered = [...hosts.values()].sort((a, b) => Number(!!b.city) - Number(!!a.city) || a.id.localeCompare(b.id));
   for (const h of ordered) {
     if (!h.person) continue;
     const handle = h.person;
     if (!personal.has(handle)) personal.set(handle, h);
+  }
+  for (const p of people) {
+    const handle = key(p.handle, p.key);
+    const hosted = personal.get(handle);
+    // A portrait alone supplies no new destination. Keep the route
+    // to an existing host and avoid a second, unplaced entry.
+    if (!p.city && hosted) hosted.avatar ??= p.avatar;
+    else personal.set(handle, pin(p.handle, p.city, p.avatar, false, "", p.key));
   }
   for (const m of macs) {
     if (!m.borrower) continue;
