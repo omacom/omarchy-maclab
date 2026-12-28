@@ -207,9 +207,9 @@ func TestForgottenArmHoldsTheMacUntilSettled(t *testing.T) {
 // cleanup. Another job can already be waiting when it starts again, so the
 // device loop's idle tick alone cannot be responsible for the retry.
 func TestForgottenArmRetriesCleanupAfterRestart(t *testing.T) {
-	for _, mode := range []string{"idle", "queued", "cancel"} {
+	for _, mode := range []string{"idle", "queued", "cancel", "legacy"} {
 		t.Run(mode, func(t *testing.T) {
-			queued := mode != "idle"
+			queued := mode == "queued" || mode == "cancel"
 			l := rolesLab(t, func(c *Config) { c.AliveWindow, c.OfflineAfter = time.Hour, time.Hour })
 			v := l.lrMac("desk-mac", "j313", nil)
 			ci := api.Checkin{BootID: "same-boot", AgentStart: "same-agent", Kernel: lrKnownGood}
@@ -238,11 +238,23 @@ func TestForgottenArmRetriesCleanupAfterRestart(t *testing.T) {
 			}
 			// An OK result still has an afterAck. Do not race it with cleanup.
 			v.report(api.Report{Results: []api.CommandResult{{ID: arm, OK: true}}})
+			if mode == "legacy" {
+				// An empty Running list does not confirm that afterAck finished.
+				v.heartbeat(ci)
+				if d := v.snapshot(); d.State != api.StateRecovering || d.ActiveJob != "" {
+					t.Fatalf("same agent released the Mac after a late success: %s %s", d.State, d.ActiveJob)
+				}
+			}
 			l.clock.Advance(11 * time.Second)
 			if heldWithin(v, next, 150*time.Millisecond) || pendingOf(v, api.CmdCleanup) > 0 {
 				t.Fatal("the Mac was used while the forgotten arm could still cancel its one-shot")
 			}
-			ci.BootOnceIdle = true
+			if mode == "legacy" {
+				// A new process settles the old command without the idle signal.
+				ci.AgentStart = "new-agent"
+			} else {
+				ci.BootOnceIdle = true
+			}
 			v.heartbeat(ci)
 			for _, ok := range []bool{false, true} {
 				for until := time.Now().Add(10 * time.Second); pendingOf(v, api.CmdCleanup) == 0; time.Sleep(25 * time.Millisecond) {
