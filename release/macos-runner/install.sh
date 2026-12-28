@@ -50,10 +50,18 @@ if [[ ${1:-} == --uninstall ]]; then
   # Withdraw switch consent while the runner still has its enrollment.
   # Keep the installation intact if the lab cannot confirm withdrawal.
   if [[ -f $config ]]; then
-    "$bin_dir/lab-macos-runner" fleet --config "$config" off || {
-      echo "install.sh: could not withdraw Fleet consent. Reconnect to the lab and retry." >&2
+    # The runner writes both keys on the first Fleet setting, even
+    # before a withdrawal is acknowledged. Legacy runners have neither
+    # key nor the fleet command. Never print the enrollment contents.
+    if grep -Eq '"fleet(_revision)?"[[:space:]]*:' "$config"; then
+      "$bin_dir/lab-macos-runner" fleet --config "$config" off || {
+        echo "install.sh: could not withdraw Fleet consent. Reconnect to the lab and retry." >&2
+        exit 1
+      }
+    elif [[ $? != 1 ]]; then
+      echo "install.sh: could not read the runner enrollment" >&2
       exit 1
-    }
+    fi
   fi
   if ! bootout_wait "$pulse" || ! bootout_wait "$label"; then
     echo "install.sh: $label is still loaded after bootout; retry or reboot and run install.sh --uninstall again" >&2

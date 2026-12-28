@@ -591,6 +591,32 @@ func TestInstallScriptRefusesSymlinkSource(t *testing.T) {
 	}
 }
 
+func TestInstallScriptUninstallNeedsWithdrawalOnlyAfterOptIn(t *testing.T) {
+	bundleDir, _, _ := signedRunnerBundle(t)
+	sysroot, _, env := setupInstallEnv(t, bundleDir, fakeEnvOpts{})
+	bin := filepath.Join(sysroot, "usr/local/lab/bin")
+	support := filepath.Join(sysroot, "Library/Application Support/Omarchy Mac Lab")
+	for _, path := range []string{bin, support} {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An older runner cannot withdraw consent. Even without its plist,
+	// preserve a pending opt-out, but let an untouched enrollment go.
+	writeExec(t, filepath.Join(bin, "lab-macos-runner"), "#!/bin/sh\nexit 1\n")
+	for _, config := range []string{`{"fleet":"switch"}`, `{"fleet":"off","fleet_revision":2}`, `{"mac":"desk"}`} {
+		if err := os.WriteFile(filepath.Join(support, "macos-runner.json"), []byte(config), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(filepath.Join(bundleDir, "install.sh"), "--uninstall")
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if (err != nil) != strings.Contains(config, "fleet") {
+			t.Fatalf("uninstall %s: %v %s", config, err, out)
+		}
+	}
+}
+
 func TestInstallScriptUninstallWaitsForBootout(t *testing.T) {
 	t.Run("removes files once unloaded", func(t *testing.T) {
 		bundleDir, _, _ := signedRunnerBundle(t)
@@ -618,7 +644,7 @@ func TestInstallScriptUninstallWaitsForBootout(t *testing.T) {
 		if err := os.WriteFile(dstPulse, []byte("pulse"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(supportDir, "macos-runner.json"), []byte("{}"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(supportDir, "macos-runner.json"), []byte(`{"fleet":"switch","fleet_revision":1}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
 
