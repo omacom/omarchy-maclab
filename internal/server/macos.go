@@ -129,12 +129,16 @@ type macosRuns struct {
 	timers map[string]chan struct{} // closed to stop the Mac's deadline, or its wait for a person
 	// dropped is the Performance runs of runs revoke dropped.
 	dropped []int64
+	// A failed read or write makes a missing credential inconclusive.
+	storageError bool
 }
 
 func openMacOSRuns(dir string) *macosRuns {
 	m := &macosRuns{path: filepath.Join(dir, "macos-runs.json"), timers: map[string]chan struct{}{}}
 	if b, err := os.ReadFile(m.path); err == nil {
-		json.Unmarshal(b, &m.st)
+		m.storageError = json.Unmarshal(b, &m.st) != nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		m.storageError = true
 	}
 	if m.st.Tokens == nil {
 		m.st.Tokens = map[string]macosToken{}
@@ -190,7 +194,8 @@ func (m *macosRuns) takeBack(enrollment string) error {
 	return m.saveLocked()
 }
 
-func (m *macosRuns) saveLocked() error {
+func (m *macosRuns) saveLocked() (err error) {
+	defer func() { m.storageError = err != nil }()
 	// The previous labd looks up runs and sets aside by name.
 	disk := m.st
 	disk.Runs = make(map[string]*api.MacOSRun)
@@ -304,13 +309,18 @@ func (m *macosRuns) useToken(hash string, now time.Time) (macosToken, bool) {
 func (m *macosRuns) enrolSecret(mac, enrollment, secret string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	before := maps.Clone(m.st.Enrolled)
 	for h, e := range m.st.Enrolled {
 		if e.Enrollment == enrollment {
 			delete(m.st.Enrolled, h)
 		}
 	}
 	m.st.Enrolled[hashSecret(secret)] = macosRunner{Mac: mac, Enrollment: enrollment}
-	return m.saveLocked()
+	if err := m.saveLocked(); err != nil {
+		m.st.Enrolled = before
+		return err
+	}
+	return nil
 }
 
 // runnerFor is the enrolled runner of the Mac's enrollment.
@@ -653,7 +663,12 @@ func (s *Server) macosRunner(h http.HandlerFunc) http.HandlerFunc {
 		if !ok {
 			// Only a definitive refusal by labd allows an uninstall to
 			// proceed without an acknowledged Fleet opt-out.
-			w.Header().Set("X-Lab-Runner-Revoked", "1")
+			m := s.macOS()
+			m.mu.Lock()
+			if !m.storageError {
+				w.Header().Set("X-Lab-Runner-Revoked", "1")
+			}
+			m.mu.Unlock()
 			s.refuse(w, r, 401, "unknown macOS runner secret")
 			return
 		}

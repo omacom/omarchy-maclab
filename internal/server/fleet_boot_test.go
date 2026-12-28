@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -329,5 +330,38 @@ func TestFleetFastArrivalAndPendingRetirement(t *testing.T) {
 	}
 	if code, revoked := withdraw(); code != 401 || revoked != "1" {
 		t.Fatalf("final revocation: %d %q", code, revoked)
+	}
+}
+
+func TestFleetFailedEnrollmentKeepsConsent(t *testing.T) {
+	l, _ := fleetLab(t)
+	l.pulse("switch", fleetSession)
+	m := l.s.macOS()
+	// A directory cannot be replaced by the enrollment file.
+	badPath := t.TempDir() + "/directory"
+	if err := os.Mkdir(badPath, 0700); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	saved := m.path
+	m.path = badPath
+	m.mu.Unlock()
+	err := m.enrolSecret("desk", "d-desk", "mos_replacement")
+	m.mu.Lock()
+	m.path = saved
+	m.mu.Unlock()
+	if err == nil {
+		t.Fatal("replacement persisted unexpectedly")
+	}
+	if e, ok := m.runnerOf(fleetRunnerSecret); !ok || e.FleetMode != "switch" {
+		t.Fatal("failed replacement lost the old runner")
+	}
+	w := l.asMac("POST", "/api/macos/runner/heartbeat", "mos_replacement", "{}")
+	if w.Code != 401 || w.Header().Get("X-Lab-Runner-Revoked") != "" {
+		t.Fatal("failed storage falsely confirmed revocation")
+	}
+	l.pulse("off", "")
+	if e, _ := openMacOSRuns(l.s.cfg.DataDir).runnerOf(fleetRunnerSecret); e.FleetMode != "off" {
+		t.Fatal("opt-out didn't persist")
 	}
 }
