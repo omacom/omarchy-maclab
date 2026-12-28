@@ -1,5 +1,5 @@
 {
-  "_about": "What labd answers each kind of viewer. The overview and a Configuration's page are anyone's (GET /api/performance, /api/performance/{board}/{cores} of ticket 174, and /api/v1/performance.json); page-*.json and config-*.json are subsets of those answers' view models (PerfPage and PerfConfigPage), export-*.json are /api/v1/performance.json's. macs is the per-Mac answer, which has no route yet: M team and up.",
+  "_about": "GET /api/perf/macs for each kind of viewer.",
   "macs": {
     "signed-out": 401,
     "no-role": 404,

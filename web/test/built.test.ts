@@ -1,7 +1,5 @@
 // The built app, asked over the Unix socket its own server listens on: what a
-// browser would get, and nothing of how the pages are made. Each group makes
-// its own build in .next, the root one last, so that the tests leave behind
-// what `pnpm build` makes.
+// browser would get, and nothing of how the pages are made. The tests leave the production build in .next.
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -40,14 +38,14 @@ const minute = 60_000;
 const socketDir = () => mkdtempSync("/tmp/lab-web-");
 
 // What a child of the tests runs with: this environment, without the NODE_ENV
-// vitest sets, without a base path of whoever runs the tests, without the
+// vitest sets, without the
 // NODE_PATH pnpm runs its commands with: under it a module is found that the
 // mini, which has none, would not find; and without LAB_WEB_FIXTURES, which
 // the mini never sets, nor the viewer and state fixtures play.
 function environment(extra: Record<string, string> = {}) {
   const env: Record<string, string | undefined> = { ...process.env, NEXT_TELEMETRY_DISABLED: "1" };
   delete env.NODE_ENV;
-  delete env.LAB_WEB_BASE_PATH;
+  delete env.LAB_WEB_SIGN_IN;
   delete env.LAB_WEB_FIXTURE_VIEWER;
   delete env.LAB_WEB_FIXTURE_STATE;
   delete env.NODE_PATH;
@@ -96,10 +94,9 @@ function run(args: string[], extra: Record<string, string> = {}, cwd = web): Run
   };
 }
 
-async function build(basePath: string) {
+async function build() {
   const next = run(
     [join("node_modules", "next", "dist", "bin", "next"), "build"],
-    basePath ? { LAB_WEB_BASE_PATH: basePath } : {},
   );
   if ((await next.ended) !== 0) throw new Error(`next build failed:\n${next.said()}`);
 }
@@ -151,9 +148,9 @@ async function closedPort() {
 
 type Answer = { status: number; headers: IncomingHttpHeaders; body: Buffer; text: string };
 
-function get(socketPath: string, path: string, host = "lab.test"): Promise<Answer> {
+function get(socketPath: string, path: string, host = "lab.test", method = "GET"): Promise<Answer> {
   return new Promise((resolve, reject) => {
-    const asked = request({ socketPath, path, headers: { host } }, (res) => {
+    const asked = request({ socketPath, path, method, headers: { host } }, (res) => {
       const parts: Buffer[] = [];
       res.on("data", (part: Buffer) => parts.push(part));
       res.on("end", () => {
@@ -286,82 +283,6 @@ function expectEveryScriptToCarryTheNonce(answer: Answer) {
   expect(answer.text).not.toMatch(/\sstyle="/);
 }
 
-describe("a build made to be served under /next", { timeout: minute }, () => {
-  let dir: string;
-  let socket: string;
-  let server: Running;
-
-  beforeAll(async () => {
-    await build("/next");
-    dir = socketDir();
-    socket = join(dir, "web.sock");
-    // Nothing tells the server the base path: it is the build's.
-    server = serve("--socket", socket);
-    await server.listening;
-  }, 10 * minute);
-
-  afterAll(async () => {
-    await server?.stop();
-    if (dir) rmSync(dir, { recursive: true, force: true });
-  });
-
-  test("serves its page and everything the page fetches there", async () => {
-    const page = await get(socket, "/next");
-    expect(page.status).toBe(200);
-    expectEveryScriptToCarryTheNonce(page);
-
-    const { all, scripts, stylesheets, fonts } = await fetched(socket, page);
-    expect(scripts.length).toBeGreaterThan(0);
-    expect(stylesheets.length).toBeGreaterThan(0);
-    expect(fonts.length).toBeGreaterThan(0);
-    for (const url of all) {
-      expect(url).toMatch(/^\/next\/_next\//);
-      expect((await get(socket, url)).status, url).toBe(200);
-    }
-  });
-
-  test("gives nobody the error document Next builds ahead", async () => {
-    const built = await get(socket, "/next/_global-error");
-    expect(built.status).toBe(404);
-    expectEveryScriptToCarryTheNonce(built);
-  });
-
-  test("has its read relay there too", async () => {
-    // No labd here: a route the relay passes on is asked of it, and one it
-    // does not pass on never is.
-    const relayed = await get(socket, "/next/relay/api/devices");
-    expect(relayed.status).toBe(503);
-    expect(relayed.text).toMatch(/labd is not answering/);
-    expect((await get(socket, "/next/relay/api/people")).status).toBe(404);
-  });
-
-  signingIn("/next", (port, env) => run(["server.mjs", "--port", String(port)], env));
-
-  test("is the process that signs people in, and serves its pages though the sign-in cannot start here", async () => {
-    // No secrets on this machine: the sign-in cannot start, and every page
-    // is served all the same.
-    const signIn = await get(socket, "/next/sign-in?return=%2Fstatus");
-    expect(signIn.status).toBe(200);
-    expect(signIn.text).toMatch(/action="\/next\/auth\/sign-in\/social"/);
-    expect(signIn.text).toMatch(/name="return" value="\/status"/);
-    expect(policyOf(signIn)).toMatch(/form-action 'self' https:\/\/github\.com;/);
-    expect((await get(socket, "/next")).text).toMatch(/>Sign in</);
-  });
-
-  test("keeps the base path when the docs page decides it is missing", async () => {
-    const answer = await get(socket, "/next/docs/%73earch");
-    expect(answer.status).toBe(404);
-    const shown = new JSDOM(answer.text).window.document;
-    expect(shown.querySelector("main a")?.getAttribute("href")).toBe("/next/docs");
-  });
-
-  test("serves nothing at the root", async () => {
-    expect((await get(socket, "/")).status).toBe(404);
-    const [stylesheet = ""] = (await fetched(socket, await get(socket, "/next"))).stylesheets;
-    expect((await get(socket, stylesheet)).status).toBe(200);
-    expect((await get(socket, stylesheet.replace(/^\/next/, ""))).status).toBe(404);
-  });
-});
 
 // The Lab address's pages a signed-out viewer may open (Status asks labd, and
 // with no labd here shows the Dark page), and those that show labd's answers
@@ -377,10 +298,11 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
   let page: Answer;
 
   beforeAll(async () => {
-    await build("");
+    await build();
     dir = socketDir();
     socket = join(dir, "web.sock");
-    server = serve("--socket", socket);
+    // Exercise the standalone build without sign-in or labd.
+    server = run(["server.mjs", "--socket", socket], { LAB_WEB_SIGN_IN: "off" });
     await server.listening;
     page = await get(socket, "/theme");
   }, 10 * minute);
@@ -388,6 +310,30 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
   afterAll(async () => {
     await server?.stop();
     if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  test.each(["GET", "HEAD"])("retired preview links on the Lab address (%s)", async method => {
+    const host = "lab.omarchy-mac.org";
+    for (const path of ["", "/", "/results/models/j416c", "//elsewhere.example", "/\\elsewhere.example", "/%2f%2Felsewhere.example", "/%5Celsewhere.example"]) {
+      const query = "?back=%2Fnext&x=1&x=2";
+      const answer = await get(socket, "/next" + path + query, host, method);
+      expect(answer.status, path).toBe(307);
+      expect(answer.headers.location).toBe("https://" + host + (path || "/") + query);
+      expect(answer.headers["cache-control"]).toBe("private, no-store");
+    }
+    for (const other of ["docs.omarchy-mac.org", "elsewhere.example"]) {
+      expect((await get(socket, "/next/results", other, method)).headers.location).toBeUndefined();
+    }
+    expect((await get(socket, "/nextdoor", host, method)).headers.location).toBeUndefined();
+    expect((await get(socket, "/next/results", host, "POST")).headers.location).toBeUndefined();
+  });
+
+  test("old Results links can return to the old site after a switch back", async () => {
+    for (const path of ["/r/sample", "/reports/sample", "/compares/sample", "/matrix"]) {
+      const answer = await get(socket, path);
+      expect(answer.status, path).toBe(307);
+      expect(answer.headers["cache-control"], path).toBe("private, no-store");
+    }
   });
 
   test("serves a page in the design's theme", async () => {
@@ -442,7 +388,7 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     }
   });
 
-  test("signs nobody in: the process under /next does, one at a time", async () => {
+  test("signs nobody in when started with sign-in off", async () => {
     expect((await get(socket, "/sign-in")).status).toBe(404);
     expect((await get(socket, "/auth/callback/github?code=a&state=b")).status).toBe(404);
     expect(page.text).not.toMatch(/Sign in|Sign out/);
@@ -1063,6 +1009,16 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
       if (docsDir) rmSync(docsDir, { recursive: true, force: true });
     });
 
+    test("the same build serves the Lab address and signs people in there", async () => {
+      const host = "lab.omarchy-mac.org";
+      const home = await page("/", host);
+      expect(home.status).toBe(200);
+      expect(home.text).toContain("/install/lab");
+      const signIn = await page("/sign-in", host);
+      expect(signIn.status).toBe(200);
+      expect(signIn.text).toContain('action="/auth/sign-in/social"');
+    });
+
     test("shows a page at its root, in the docs shell", async () => {
       const answer = await page("/kernels/boot-once");
       expect(answer.status).toBe(200);
@@ -1204,7 +1160,10 @@ describe("the web, built and served on a Unix socket", { timeout: minute }, () =
     });
   });
 
-  signingIn("", (port, env) => run(["server.mjs", "--port", String(port)], env));
+  const serveWeb = (port: number, env: Record<string, string>) => run(["server.mjs", "--port", String(port)], env);
+  signingIn(serveWeb, "wire");
+  signingIn(serveWeb);
+  signingIn(serveWeb, "hardening");
 });
 
 // The built web against a real labd on this machine, through a stand-in for
@@ -1257,6 +1216,26 @@ describe("the built web, calling a real labd", { timeout: 3 * minute }, () => {
     });
   }
 
+  test("signed-out visitors return through sign-in for Boot, Releases and Builds", async () => {
+    for (const path of ["/boot", "/releases", "/builds"]) {
+      const answer = await send("GET", path);
+      const redirect = answer.headers.location ?? new JSDOM(answer.text).window.document.querySelector('meta[http-equiv="refresh"]')?.getAttribute("content");
+      expect(redirect, path).toContain("/sign-in?return=" + encodeURIComponent(path));
+    }
+  });
+
+  test("Performance and candidates answer from labd before missing pages stream", async () => {
+    for (const [path, title] of [["/performance", "Performance"], ["/candidates", "Candidate sets"]]) {
+      const answer = await send("GET", path);
+      expect(answer.status).toBe(200);
+      expect(new JSDOM(answer.text).window.document.querySelector("h1")?.textContent).toBe(title);
+    }
+    for (const path of ["/performance?set=absent", "/performance/missing/1c-1g", "/candidates/missing"]) {
+      expect((await send("GET", path)).status, path).toBe(404);
+    }
+    expect((await send("GET", "/relay/api/v1/performance.json")).status).toBe(200);
+  });
+
   test("renders Status from labd for a signed-out viewer, with no pass sent", async () => {
     sent = "";
     const page = await send("GET", "/status", { "CF-Connecting-IP": "203.0.113.8" });
@@ -1267,7 +1246,11 @@ describe("the built web, calling a real labd", { timeout: 3 * minute }, () => {
     const parts = [...document.querySelectorAll("dt")].map((dt) => dt.textContent);
     expect(parts).toContain("Server");
     expect(document.body.textContent).toMatch(/up since .*, release dev/);
-    expect(sent).toMatch(/^GET \/api\/status HTTP\/1\.1\r\n/);
+    // The shell and Status render concurrently. Each asks labd once.
+    expect(sent.match(/^GET [^\r]+/gm)?.sort()).toEqual(["GET /api/me HTTP/1.1", "GET /api/status HTTP/1.1"]);
+    expect(document.querySelector('nav[aria-label="Sections"]')?.textContent).toBe(
+      "HomeResultsPerformanceBuilds & ReleasesPeople & AccessStatus",
+    );
     expect(sent.toLowerCase()).toContain("x-lab-client-ip: 203.0.113.8\r\n");
     expect(sent.toLowerCase()).not.toContain("x-lab-web-pass");
   });

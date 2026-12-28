@@ -93,7 +93,7 @@ func TestASignedInPersonApprovesALabSignInInTheWeb(t *testing.T) {
 	if code, _, body := readSignIn(l, key, maintainerID, ticket.ID); code != http.StatusNotFound || !strings.Contains(body, stale) {
 		t.Errorf("reading an approved sign-in: %d %s", code, body)
 	}
-	if w := l.browser().do("GET", strings.TrimPrefix(ticket.URL, labAddress), ""); w.Code != http.StatusBadRequest {
+	if w := l.browser().do("GET", strings.TrimPrefix(ticket.URL, labAddress), ""); w.Code != http.StatusNotFound {
 		t.Errorf("labd's own step after the approval: %d %s", w.Code, w.Body)
 	}
 	if n := len(mac.commands()); n != 1 {
@@ -165,7 +165,7 @@ func TestALabSignInApprovalIsRefusedOnceTheSignInNoLongerCounts(t *testing.T) {
 	ravi.mustLease("m2-max", "ravi@desk", 0)
 
 	ticket = ravi.mustStartSignIn("m2-max", true)
-	if w := ravi.form(fmt.Sprintf("/me/tokens/%d/revoke", l.tokenID(maintainerID, "laptop")), "sure", "yes"); w.Code != http.StatusSeeOther {
+	if w := ravi.form(fmt.Sprintf("/me/tokens/%d/revoke", l.tokenID(maintainerID, "laptop")), "sure", "yes"); w.Code != http.StatusOK {
 		t.Fatalf("revoke: %d %s", w.Code, w.Body)
 	}
 	if code, _, body := approveSignIn(l, key, maintainerID, ticket.ID); code != http.StatusConflict || !strings.Contains(body, "the Lab token that asked was revoked while its request was on the way, and what it sent was not done. Nothing was changed.") {
@@ -246,5 +246,24 @@ func TestAFailedApprovalAnswersAsTheWebCanActOnIt(t *testing.T) {
 	}
 	if len(l.macSignIns(maintainerID)) != 0 {
 		t.Error("a person Blocked meanwhile signed the Mac in")
+	}
+}
+
+func TestOnlyThePersonWhoStartedALabSignInCanReadItsResult(t *testing.T) {
+	l, key := webSignInLab(t)
+	ravi := l.lrMaintainer()
+	owner := l.signedIn(ownerID)
+	v := l.lrMac("m2-max", "j416c", nil)
+	ravi.mustLease("m2-max", "ravi", 0)
+	l.answersSignIn(v, "m2-max")
+	ticket := ravi.mustStartSignIn("m2-max", true)
+	if code, result, _ := approveSignIn(l, key, maintainerID, ticket.ID); code != http.StatusOK || result.State != api.MacSignInDone {
+		t.Fatalf("approval status %d", code)
+	}
+	if got := ravi.waitSignIn("m2-max", ticket); got.State != api.MacSignInDone {
+		t.Fatal("caller did not receive the result")
+	}
+	if w := owner.asLab("GET", "/api/devices/m2-max/sign-in/"+ticket.ID+"?wait=1", ""); w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "ravi") {
+		t.Errorf("another account reading the result: %d", w.Code)
 	}
 }

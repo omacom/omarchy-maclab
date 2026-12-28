@@ -1,11 +1,8 @@
-// Releases, from labd: every Release whose manifest is frozen, one opened in
-// place (GET /api/releases?open=, ticket 174's, as labd's own page shows it),
-// a verdict (POST /api/installed/{release}/verdict) and a Promotion (POST
-// /api/installed/{release}/promote, sent the Mac's passed Installed run that
-// GET /api/installed names). Each write asks twice: labd states what it would
-// do, then does it. labd is played from web/test/fixtures/releases/ until the
-// labd client (ticket 143) asks the real one.
-
+import { headers } from "next/headers";
+import { fixturesOn, forPage as playedPage } from "@/lib/fixture-labd";
+import { forPage } from "@/lib/labd/answer";
+import { callLabd } from "@/lib/labd/client";
+import { currentViewer } from "@/lib/labd/viewer";
 import {
   answer,
   type Called,
@@ -147,4 +144,14 @@ export async function promote(
       warnings: [],
     },
   };
+}
+
+export async function readPage(back: string, open: string | undefined) {
+  if (fixturesOn()) {
+    const viewer = fixtureViewer();
+    return playedPage(await load({ viewer, open }), viewer, back);
+  }
+  const viewer = await currentViewer();
+  const called = await callLabd(viewer, "GET /api/releases", { query: { open } }, await headers());
+  return forPage(called, viewer, back);
 }

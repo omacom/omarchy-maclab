@@ -562,22 +562,57 @@ func TestAHookWithNoDocsFolderSaysSoAndDoesNothing(t *testing.T) {
 	}
 }
 
+func (l *docsLab) syncDocs(token string) (int, string) {
+	req, _ := http.NewRequest("POST", l.url+"/api/docs/sync", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := apiClient.Do(req)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res.StatusCode, strings.TrimSpace(string(b))
+}
+
+func TestTheWebCanReadTheDocsLinkUnderLabdsUmask(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only macOS checks the mode of the link")
+	}
+	l := newDocsLab(t, nil)
+	a := l.commit("")
+	l.gh.SetBranch("main", a)
+	defer syscall.Umask(syscall.Umask(0o077))
+	link := filepath.Join(l.dir, "current")
+	check := func(step string) {
+		t.Helper()
+		if code, said := l.syncDocs("lab_hedy"); code != http.StatusOK || l.current() != a {
+			t.Fatalf("%s: %d %q, current %s", step, code, said, l.current())
+		}
+		info, err := os.Lstat(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode(); got != os.ModeSymlink|0o750 {
+			t.Errorf("%s: current is %v, want Lrwxr-x---", step, got)
+		}
+	}
+	check("first publish")
+	// Recreate the link left by an earlier publish under the same umask.
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(a, link); err != nil {
+		t.Fatal(err)
+	}
+	check("same commit")
+}
+
 // lab docs sync publishes main's pages now, for an Admin alone.
 func TestDocsSyncPublishesMainForAnAdmin(t *testing.T) {
 	l := newDocsLab(t, nil)
 	a := l.commit("")
 	l.gh.SetBranch("main", a)
-	sync := func(token string) (int, string) {
-		req, _ := http.NewRequest("POST", l.url+"/api/docs/sync", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		res, err := apiClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer res.Body.Close()
-		b, _ := io.ReadAll(res.Body)
-		return res.StatusCode, strings.TrimSpace(string(b))
-	}
+	sync := l.syncDocs
 	if code, said := sync(harnessToken); code != http.StatusForbidden || l.current() != "" {
 		t.Fatalf("a Maintainer's sync: %d %s", code, said)
 	}

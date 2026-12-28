@@ -1,6 +1,5 @@
 import type { StatusView } from "@/app/(lab)/status/data";
 import { DarkNotice } from "@/components/dark/dark-notice";
-import { RefreshWhileVisible } from "@/components/live/refresh";
 import { Refused } from "@/components/live/refused";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -39,9 +38,9 @@ export function StatusShown({ view }: { view: StatusView }) {
           </CardHeader>
           {(view.status.parts ?? []).length > 0 && (
             <CardContent>
-              <dl className="grid grid-cols-[max-content_1fr] gap-x-6">
+              <dl className="grid gap-x-6 sm:grid-cols-[max-content_minmax(0,1fr)]">
                 {(view.status.parts ?? []).map((part) => (
-                  <div key={part.name} className="col-span-2 grid grid-cols-subgrid border-t border-rule-grid py-2 text-ui">
+                  <div key={part.name} className="grid gap-y-1 sm:col-span-2 sm:grid-cols-subgrid border-t border-rule-grid py-2 text-ui">
                     <dt className="text-ink-secondary">{part.name}</dt>
                     <dd data-state={part.state} className={cn("flex items-baseline gap-2", words[part.state] ?? words.ok)}>
                       <span
@@ -57,7 +56,6 @@ export function StatusShown({ view }: { view: StatusView }) {
           )}
         </Card>
       )}
-      {view.kind !== "dark" && <RefreshWhileVisible />}
     </>
   );
 }

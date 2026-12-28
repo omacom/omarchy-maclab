@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -68,7 +67,7 @@ func (w *windowFromSite) wanted() []string {
 
 func (w *windowFromSite) card() string {
 	w.l.t.Helper()
-	return factsOf(w.l.t, w.grace.myMacs().sole(w.l.t, "#mac-shelf-mac"))
+	return w.grace.page("/my-macs")
 }
 
 func rulesOf(ww *api.WindowWanted) string {
@@ -93,11 +92,11 @@ func TestTheVolunteerSetsTheWindowOnMyMacsAndTheMacTakesItAtItsNextCheckin(t *te
 	id := w.v.snapshot().ID
 	w.holds(time.Time{})
 
-	w.grace.did(at, "days", "mon-fri", "from", "19:00", "to", "07:00")
+	w.grace.did(at, "mode", "custom", "day", "mon", "day", "tue", "day", "wed", "day", "thu", "day", "fri", "from", "19:00", "to", "07:00")
 	if got := w.wanted(); len(got) != 1 || got[0] != "mon-fri 19:00-07:00" {
 		t.Fatalf("labd wants %v", got)
 	}
-	if card := w.card(); !strings.Contains(card, "mon-fri 19:00-07:00 pending until the Mac checks in") {
+	if card := w.card(); !strings.Contains(card, `"pending":"mon-fri 19:00-07:00"`) {
 		t.Errorf("the card does not say the window waits for the Mac: %s", card)
 	}
 	if got := w.holds(time.Time{}); rulesOf(got) != "[mon-fri 19:00-07:00]" {
@@ -110,22 +109,18 @@ func TestTheVolunteerSetsTheWindowOnMyMacsAndTheMacTakesItAtItsNextCheckin(t *te
 	if w.wanted() != nil {
 		t.Errorf("labd still wants %v once the Mac holds it", w.wanted())
 	}
-	if card := w.card(); strings.Contains(card, "pending until the Mac checks in") || !strings.Contains(card, "Availability window mon-fri 19:00-07:00") {
+	if card := w.card(); !strings.Contains(card, `"pending":""`) || !strings.Contains(card, "mon-fri 19:00-07:00") {
 		t.Errorf("the card once the Mac holds the window: %s", card)
 	}
 
-	// Always, then a remove: each from what the Mac holds or what waits.
-	w.grace.did(at, "always", "yes")
-	w.grace.did(at, "remove", "mon-fri 19:00-07:00")
+	w.grace.did(at, "mode", "always")
 	if got := w.wanted(); len(got) != 1 || got[0] != "always" {
 		t.Fatalf("labd wants %v after always and a remove", got)
 	}
-	w.grace.refused("is not a day", at, "days", "funday", "from", "19:00", "to", "07:00")
-	w.grace.refused("not one of this Mac's windows", at, "remove", "sat 10:00-12:00")
-	w.grace.refused("already one of this Mac's windows", at, "days", "mon-sun", "from", "00:00", "to", "24:00")
+	w.grace.refused("day", at, "mode", "custom", "day", "funday", "from", "19:00", "to", "07:00")
 	w.holds(w.l.clock.Now(), "always")
 	// Removing the last window closes the Mac: it waits for nothing.
-	w.grace.did(at, "remove", "always")
+	w.grace.did(at, "mode", "closed")
 	if got := w.wanted(); got == nil || len(got) != 0 {
 		t.Fatalf("labd wants %v after the last window went", got)
 	}
@@ -137,7 +132,7 @@ func TestTheVolunteerSetsTheWindowOnMyMacsAndTheMacTakesItAtItsNextCheckin(t *te
 	record, lines := macRecordOf(t, w.l.s, id), w.l.labLines()
 	for _, want := range []string{
 		"its Volunteer set its weekly Availability window on My Macs: mon-fri 19:00-07:00",
-		"its Volunteer set its weekly Availability window on My Macs: mon-fri 19:00-07:00, always",
+
 		"its Volunteer set its weekly Availability window on My Macs: always",
 		"its Volunteer removed its weekly Availability window on My Macs",
 	} {
@@ -162,8 +157,8 @@ func TestTheLastChangeOfTheWindowWinsBetweenTheMacAndMyMacs(t *testing.T) {
 	before := w.l.clock.Now()
 	w.holds(before, "sat 10:00-12:00")
 	w.l.clock.Advance(time.Minute)
-	w.grace.did(at, "always", "yes")
-	if got := w.holds(before, "sat 10:00-12:00"); rulesOf(got) != "[sat 10:00-12:00, always]" {
+	w.grace.did(at, "mode", "always")
+	if got := w.holds(before, "sat 10:00-12:00"); rulesOf(got) != "[always]" {
 		t.Errorf("a Mac whose window is older than the site's was handed %s", rulesOf(got))
 	}
 	w.l.clock.Advance(time.Minute)
@@ -190,7 +185,7 @@ func TestOnlyTheMacsOwnVolunteerSetsItsWindowFromTheSite(t *testing.T) {
 	at := "/my-macs/shelf-mac/window"
 	l.signedIn(maintainerID).did("/people/mark", "handle", "edith", "as", "invite")
 	for who, b := range map[string]*browser{"another Volunteer": l.signedIn(edithID), "a Maintainer": l.signedIn(maintainerID)} {
-		if r := b.post(at, "always", "yes"); r.Code != http.StatusNotFound {
+		if r := b.post(at, "mode", "always"); r.Code != map[string]int{"a Maintainer": 404, "another Volunteer": 403}[who] {
 			t.Errorf("%s set the window of a Mac not theirs: %d", who, r.Code)
 		}
 	}
@@ -268,14 +263,14 @@ func TestAdminOverridesVolunteerWindowFromMacPageAndAPI(t *testing.T) {
 	devID := w.v.snapshot().ID
 
 	// Non-Admin Maintainer is refused on both the Mac page and the API.
-	if r := ravi.post(macWindowPath, "device_id", devID, "always", "yes"); r.Code != http.StatusNotFound {
+	if r := ravi.post(macWindowPath, "device_id", devID, "always", "yes"); r.Code != 403 {
 		t.Fatalf("non-Admin Maintainer posted %s: %d", macWindowPath, r.Code)
 	}
 	// Overview shows the availability editor to the Admin, not to a non-Admin Maintainer.
-	if page := owner.macPage("shelf-mac", ""); !strings.Contains(page, `id="mac-shelf-mac-editor"`) {
+	if page := owner.page("/macs/shelf-mac"); !strings.Contains(page, `"Admin":true`) {
 		t.Fatalf("Admin Mac page lacks availability editor")
 	}
-	if page := ravi.macPage("shelf-mac", ""); strings.Contains(page, `id="mac-shelf-mac-editor"`) {
+	if page := ravi.page("/macs/shelf-mac"); !strings.Contains(page, `"Admin":false`) {
 		t.Fatalf("non-Admin Maintainer Mac page shows availability editor")
 	}
 
@@ -288,10 +283,10 @@ func TestAdminOverridesVolunteerWindowFromMacPageAndAPI(t *testing.T) {
 	}
 
 	// Volunteer sets a narrower window first, then Admin atomically replaces it with always.
-	if r := w.grace.post("/my-macs/shelf-mac/window", "days", "mon-fri", "from", "19:00", "to", "07:00"); r.Code != http.StatusSeeOther {
+	if r := w.grace.post("/my-macs/shelf-mac/window", "mode", "custom", "day", "mon", "day", "tue", "day", "wed", "day", "thu", "day", "fri", "from", "19:00", "to", "07:00"); r.Code != http.StatusOK {
 		t.Fatalf("Grace set window: %d %s", r.Code, r.Body)
 	}
-	if r := owner.post(macWindowPath, "device_id", devID, "always", "yes", "replace", "yes"); r.Code != http.StatusSeeOther {
+	if r := owner.post(macWindowPath, "device_id", devID, "always", "yes", "replace", "yes"); r.Code != http.StatusOK {
 		t.Fatalf("Admin replace with always on %s: %d %s", macWindowPath, r.Code, r.Body)
 	}
 	if got := w.wanted(); len(got) != 1 || got[0] != "always" {
@@ -307,13 +302,13 @@ func TestAdminOverridesVolunteerWindowFromMacPageAndAPI(t *testing.T) {
 	}
 
 	// Volunteer pauses on the site; Admin clears the site Pause via the Mac page.
-	if r := w.grace.post("/my-macs/shelf-mac/pause", "sure", "yes"); r.Code != http.StatusSeeOther {
+	if r := w.grace.post("/my-macs/shelf-mac/pause", "sure", "yes"); r.Code != http.StatusOK {
 		t.Fatalf("Grace pause: %d %s", r.Code, r.Body)
 	}
 	if !w.v.paused() {
 		t.Fatalf("Mac not paused after Volunteer site Pause")
 	}
-	if r := owner.post(macWindowPath, "device_id", devID, "resume", "yes"); r.Code != http.StatusSeeOther {
+	if r := owner.post(macWindowPath, "device_id", devID, "resume", "yes"); r.Code != http.StatusOK {
 		t.Fatalf("Admin clear site Pause: %d %s", r.Code, r.Body)
 	}
 	if w.v.paused() {
@@ -371,7 +366,7 @@ func TestAdminOverridesVolunteerWindowFromMacPageAndAPI(t *testing.T) {
 		t.Errorf("after Admin API multi-rule replace: wanted %v", got)
 	}
 	// Volunteer API cannot call resume (Admin-only on API); Admin API can.
-	if r := w.grace.post("/my-macs/shelf-mac/pause", "sure", "yes"); r.Code != http.StatusSeeOther {
+	if r := w.grace.post("/my-macs/shelf-mac/pause", "sure", "yes"); r.Code != http.StatusOK {
 		t.Fatalf("Grace second pause: %d %s", r.Code, r.Body)
 	}
 	if r := post("shelf-mac", graces, api.WindowChange{Resume: true}); r.Code != http.StatusForbidden {
@@ -387,7 +382,7 @@ func TestAdminOverridesVolunteerWindowFromMacPageAndAPI(t *testing.T) {
 	// Admin override on Admin's own lent Mac still logs Admin attribution.
 	ownDev, _ := owner.lent("owner-mac")
 	l.s.cancelJob(ownDev.snapshot().FirstBaseline.Job, "")
-	if r := owner.post("/macs/owner-mac/window", "device_id", ownDev.snapshot().ID, "always", "yes", "replace", "yes"); r.Code != http.StatusSeeOther {
+	if r := owner.post("/macs/owner-mac/window", "device_id", ownDev.snapshot().ID, "always", "yes", "replace", "yes"); r.Code != http.StatusOK {
 		t.Fatalf("Admin override on own lent Mac: %d %s", r.Code, r.Body)
 	}
 	if record := macRecordOf(t, l.s, ownDev.snapshot().ID); !has(record, "Admin @owner overrode its weekly Availability window: always") {
@@ -414,15 +409,7 @@ func TestUnifiedAvailabilityModeFormAndAlwaysDisplay(t *testing.T) {
 	devID := w.v.snapshot().ID
 
 	// Admin sets Custom schedule with non-contiguous day pills (Mon-Wed + Fri).
-	form := url.Values{
-		"csrf_token": {owner.csrf()},
-		"device_id":  {devID},
-		"mode":       {"custom"},
-		"day":        {"mon", "tue", "wed", "fri"},
-		"from":       {"19:00"},
-		"to":         {"07:00"},
-	}
-	if r := owner.write("POST", "/macs/shelf-mac/window", form.Encode(), "Content-Type", "application/x-www-form-urlencoded"); r.Code != http.StatusSeeOther {
+	if r := owner.post("/macs/shelf-mac/window", "device_id", devID, "mode", "custom", "day", "mon", "day", "tue", "day", "wed", "day", "fri", "from", "19:00", "to", "07:00"); r.Code != 200 {
 		t.Fatalf("Admin custom mode: %d %s", r.Code, r.Body)
 	}
 	if got := w.wanted(); len(got) != 2 || got[0] != "mon-wed 19:00-07:00" || got[1] != "fri 19:00-07:00" {
@@ -430,18 +417,18 @@ func TestUnifiedAvailabilityModeFormAndAlwaysDisplay(t *testing.T) {
 	}
 
 	// Admin sets Always and Mac adopts it; Mac page displays "Always (24/7)".
-	if r := owner.post("/macs/shelf-mac/window", "device_id", devID, "mode", "always"); r.Code != http.StatusSeeOther {
+	if r := owner.post("/macs/shelf-mac/window", "device_id", devID, "mode", "always"); r.Code != http.StatusOK {
 		t.Fatalf("Admin always mode: %d %s", r.Code, r.Body)
 	}
 	if got := w.holds(l.clock.Now(), "always"); got != nil {
 		t.Fatalf("labd still wants %v after Mac adopted always", rulesOf(got))
 	}
-	if page := owner.macPage("shelf-mac", ""); !strings.Contains(page, "Always (24/7)") {
+	if page := owner.page("/macs/shelf-mac"); !strings.Contains(page, "always") {
 		t.Errorf("Mac page with always schedule does not show Always (24/7)")
 	}
 
 	// Volunteer sets Closed via mode=closed on My Macs (explicit empty WindowWanted).
-	if r := w.grace.post("/my-macs/shelf-mac/window", "mode", "closed"); r.Code != http.StatusSeeOther {
+	if r := w.grace.post("/my-macs/shelf-mac/window", "mode", "closed"); r.Code != http.StatusOK {
 		t.Fatalf("Volunteer closed mode: %d %s", r.Code, r.Body)
 	}
 	if d := w.v.snapshot(); d.WindowWanted == nil || len(d.WindowWanted.Rules) != 0 {
@@ -449,14 +436,7 @@ func TestUnifiedAvailabilityModeFormAndAlwaysDisplay(t *testing.T) {
 	}
 
 	// Full-day custom window (00:00 to 00:00) round-trips as 00:00-24:00.
-	satForm := url.Values{
-		"csrf_token": {w.grace.csrf()},
-		"mode":       {"custom"},
-		"day":        {"sat"},
-		"from":       {"00:00"},
-		"to":         {"00:00"},
-	}
-	if r := w.grace.write("POST", "/my-macs/shelf-mac/window", satForm.Encode(), "Content-Type", "application/x-www-form-urlencoded"); r.Code != http.StatusSeeOther {
+	if r := w.grace.post("/my-macs/shelf-mac/window", "mode", "custom", "day", "sat", "from", "00:00", "to", "00:00"); r.Code != 200 {
 		t.Fatalf("Volunteer full-day custom mode: %d %s", r.Code, r.Body)
 	}
 	if got := w.wanted(); len(got) != 1 || got[0] != "sat 00:00-24:00" {

@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
 import { BrowserChart } from "@/components/browser-chart";
+import { ChipRow, chipWords } from "@/components/chip-head";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { byChip, generationOf } from "@/lib/chips";
 import { dashes, drawn, figure, maxSeries, rowsOf, type Series, type Trend } from "@/lib/performance/shape";
 import { cn } from "@/lib/utils";
 import { ViewToggle } from "./view-toggle";
@@ -31,7 +33,7 @@ type Props = {
 
 // anew says a value is not like with like with an earlier one of its series.
 function anew(s: Series, at: number): boolean {
-  return s.values[at] !== null && !s.joined[at] && s.values.slice(0, at).some((v) => v !== null);
+  return s.values[at] !== null && !s.joined[at] && !s.bridges?.some(([, end]) => end === at) && s.values.slice(0, at).some((v) => v !== null);
 }
 
 function lastAt(s: Series): number {
@@ -64,22 +66,28 @@ export function endNudges(series: Series[], ceiling: number): Map<string, number
   return out;
 }
 
+// Macs come under their chip; other series are one group with no heading.
+const groups = (series: Series[]): [string | null, Series[]][] =>
+  series.some((s) => s.chip !== undefined) ? byChip(series, (s) => s.chip ?? "") : [[null, series]];
+
 type Point = { payload?: Record<string, unknown>; dataKey?: unknown; value?: unknown };
 
 function Tip({ active, payload, label, names }: { active?: boolean; payload?: Point[]; label?: unknown; names: Map<string, Series> }) {
   if (!active || !payload?.length) return null;
+  const points = new Map<Series, number>();
+  for (const p of payload) {
+    const series = names.get(String(p.dataKey));
+    if (series && typeof p.value === "number") points.set(series, p.value);
+  }
   return (
     <div className="grid gap-1 rounded-md bg-popover px-3 py-2 font-mono text-data shadow-popover">
       <p className="text-ink-secondary">{String(label)}</p>
-      {payload.filter((p) => p.value !== null && p.value !== undefined).map((p) => {
-        const s = names.get(String(p.dataKey));
-        return s ? (
-          <p key={s.key} className="flex justify-between gap-4 text-ink-primary">
-            <span>{s.label}</span>
-            <span>{figure(p.value as number | null)}</span>
-          </p>
-        ) : null;
-      })}
+      {[...points].map(([s, value]) => (
+        <p key={s.key} className="flex justify-between gap-4 text-ink-primary">
+          <span>{s.label}</span>
+          <span>{figure(value)}</span>
+        </p>
+      ))}
     </div>
   );
 }
@@ -95,7 +103,7 @@ export function TrendChart({ id, title, description, trend, of, colourOf, refere
   // Series keys may hold any character; a run's data key is its place.
   const { rows, runs } = rowsOf({ releases: shown.releases, series: shown.series.map((s, at) => ({ ...s, key: `s${at}` })) });
   const names = new Map(runs.map((r) => [r.key, shown.series[r.series]]));
-  const breaks = trend.series.some((s) => s.values.some((v, at) => v !== null && at > 0 && !s.joined[at] && s.values.slice(0, at).some((x) => x !== null)));
+  const breaks = trend.series.some((s) => s.values.some((_, at) => anew(s, at)));
   const values = shown.series.flatMap((s) => s.values.filter((v): v is number => v !== null));
   const top = Math.max(reference?.value ?? 0, ...values);
   const ceiling = Math.ceil((top * 1.08) / 10) * 10;
@@ -111,7 +119,7 @@ export function TrendChart({ id, title, description, trend, of, colourOf, refere
           <h2 id={`${id}-title`} className="text-panel font-medium">
             {title}
           </h2>
-          <p className="text-caption text-muted-foreground">{description}</p>
+          <p className="text-caption text-muted-foreground">{description} Each line joins like-for-like figures to the previous qualified Release.</p>
         </div>
         <ViewToggle table={table} onChange={setTable} label={title} />
       </div>
@@ -132,29 +140,32 @@ export function TrendChart({ id, title, description, trend, of, colourOf, refere
               ))}
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {trend.series.map((s) => (
-              <TableRow key={s.key} className="border-rule-grid hover:bg-transparent">
-                <TableHead scope="row" className="font-normal text-ink-body">
-                  {s.name}
-                </TableHead>
-                {s.values.map((v, at) => (
-                  <TableCell key={at} className="text-right font-mono text-data">
-                    {figure(v)}
-                    {anew(s, at) ? (
-                      <>
-                        <span aria-hidden="true">*</span>
-                        <span className="sr-only"> (not like with like with the Release before)</span>
-                      </>
-                    ) : null}
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))}
-          </TableBody>
+          {groups(trend.series).map(([chip, series]) => (
+            <TableBody key={chip}>
+              {chip === null ? null : <ChipRow chip={chip} columns={trend.releases.length + 1} />}
+              {series.map((s) => (
+                <TableRow key={s.key} className="border-rule-grid hover:bg-transparent">
+                  <TableHead scope="row" className="font-normal text-ink-body">
+                    {s.name}
+                  </TableHead>
+                  {s.values.map((v, at) => (
+                    <TableCell key={at} className="text-right font-mono text-data">
+                      {figure(v)}
+                      {anew(s, at) ? (
+                        <>
+                          <span aria-hidden="true">*</span>
+                          <span className="sr-only"> (not like with like with the previous qualified Release)</span>
+                        </>
+                      ) : null}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          ))}
           {breaks ? (
             <caption className="caption-bottom pt-2 text-left text-caption text-muted-foreground">
-              * Not like with like with the Release before it: other rows, Macs or macOS build, so no trend is drawn.
+              * Not like with like with the previous qualified Release: other rows, Macs or macOS build, so no trend is drawn.
             </caption>
           ) : null}
         </Table>
@@ -205,10 +216,10 @@ export function TrendChart({ id, title, description, trend, of, colourOf, refere
                     // A Release joined to neither neighbour is a point.
                     dot={run.first === run.last ? { r: 2, fill: colour(s, at), stroke: "none", fillOpacity: dim ? 0.25 : 1 } : false}
                     activeDot={{ r: 4, fill: colour(s, at), stroke: "none" }}
-                    connectNulls={false}
+                    connectNulls={run.bridge}
                     isAnimationActive={false}
                     label={({ x, y, index }: { x?: number | string; y?: number | string; index?: number }) =>
-                      index === end && run.last === end && !dim ? (
+                      !run.bridge && index === end && run.last === end && !dim ? (
                         <text key={s.key} x={Number(x) + 8} y={Number(y)} dy={4 + (nudge.get(s.key) ?? 0)} fill={colour(s, at)} className="font-mono text-axis">
                           {s.label}
                         </text>
@@ -223,7 +234,8 @@ export function TrendChart({ id, title, description, trend, of, colourOf, refere
           </BrowserChart>
           <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label={`${title}: series`}>
             {shown.series.map((s, at) => (
-              <li key={s.key}>
+              <li key={s.key} className={s.chip === undefined ? undefined : "inline-flex items-baseline gap-1"}>
+                {s.chip !== undefined && (at === 0 || generationOf(s.chip) !== generationOf(shown.series[at - 1].chip ?? "")) ? <span className="text-caption font-medium text-ink-primary">{chipWords(generationOf(s.chip))}</span> : null}
                 <button
                   type="button"
                   aria-pressed={only === s.key}
@@ -244,7 +256,7 @@ export function TrendChart({ id, title, description, trend, of, colourOf, refere
           </ul>
           {breaks ? (
             <p className="text-caption text-muted-foreground">
-              A line breaks where a Release is not like with like with the one before: other rows, Macs or macOS build.
+              A line breaks where a Release is not like with like with the previous qualified Release: other rows, Macs or macOS build.
             </p>
           ) : null}
           {more > 0 ? (

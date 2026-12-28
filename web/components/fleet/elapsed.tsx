@@ -1,7 +1,7 @@
 "use client";
 
 import { RefreshCw } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRefresh } from "@/lib/live";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 
@@ -32,7 +32,7 @@ export function Elapsed({ since, at }: { since: string; at: string }) {
 // "Updated just now", and a button that asks labd again. A new answer is a
 // new key, so its clock starts again.
 export function Updated({ at }: { at: string }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [now, setNow] = useState(() => Date.parse(at));
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 15_000);
@@ -42,7 +42,7 @@ export function Updated({ at }: { at: string }) {
   return (
     <span className="inline-flex items-center gap-2">
       <span>{min < 1 ? "Updated just now" : `Updated ${min} min ago`}</span>
-      <Button variant="ghost" size="icon" aria-label="Ask the lab again" onClick={() => router.refresh()}>
+      <Button variant="ghost" size="icon" aria-label="Ask the lab again" onClick={() => refresh()}>
         <RefreshCw aria-hidden="true" />
       </Button>
     </span>

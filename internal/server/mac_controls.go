@@ -16,18 +16,7 @@ import (
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
-	"github.com/omacom/omarchy-maclab/internal/roles"
 )
-
-func init() {
-	addPage("POST /my-macs/{name}/pause", roles.SignedIn, (*Server).pPauseMac)
-	addPage("POST /my-macs/{name}/resume", roles.SignedIn, controlOf((*Server).resumeMac))
-	addPage("POST /my-macs/{name}/limit", roles.SignedIn, (*Server).pLimitMac)
-	addPage("POST /my-macs/{name}/remove-limit", roles.SignedIn, controlOf((*Server).unlimitMac))
-	addPage("POST /my-macs/{name}/leave", roles.SignedIn, (*Server).pLeaveMac)
-	addPage("POST /my-macs/{name}/window", roles.SignedIn, (*Server).pWindowMac)
-	addPage("POST /people/{id}/enrollments/{mac}/end", roles.Maintainers, (*Server).pEndEnrollment)
-}
 
 // myMac is the Mac a button of My Macs names, when the person signed in on
 // r lends it; otherwise it answers as for a page the lab does not have.
@@ -47,12 +36,7 @@ func (s *Server) controlDone(w http.ResponseWriter, r *http.Request, v *dev, err
 	var no *refusal
 	switch {
 	case err == nil:
-		to := myMacsPath(leaser(r))
-		// A Mac that left has no card to come back to.
-		if name := r.PathValue("name"); s.dev(name) == v {
-			to += "#mac-" + name
-		}
-		http.Redirect(w, r, s.basePath()+to, http.StatusSeeOther)
+		writeJSON(w, formDone{Done: true})
 	case errors.As(err, &no) && no.code == http.StatusNotFound:
 		s.notFound(w, r)
 	case errors.As(err, &no):
@@ -111,7 +95,7 @@ func (s *Server) pPauseMac(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if !s.sure(w, r, pauseSentence(v.snapshot().Name), myMacsPath(leaser(r))) {
+	if !s.sure(w, r, pauseSentence(v.snapshot().Name)) {
 		return
 	}
 	s.controlDone(w, r, v, s.pauseMac(v, *PersonOf(r), until))
@@ -156,7 +140,7 @@ func (s *Server) pLimitMac(w http.ResponseWriter, r *http.Request) {
 	if v == nil {
 		return
 	}
-	if !s.sure(w, r, limitSentence(v.snapshot().Name), myMacsPath(leaser(r))) {
+	if !s.sure(w, r, limitSentence(v.snapshot().Name)) {
 		return
 	}
 	s.controlDone(w, r, v, s.limitMac(v, *PersonOf(r)))
@@ -171,11 +155,11 @@ func confirmEnrollment(w http.ResponseWriter, r *http.Request, v *dev, sentence 
 		return false, refuse(http.StatusConflict, "That enrollment has ended. Refresh the page to see your Macs.")
 	}
 	if r.PostFormValue("sure") != "yes" {
-		if asJSONForm(r) {
+		{
 			writeJSON(w, enrollmentAsked{Confirm: sentence, DeviceID: id})
 			return false, nil
 		}
-		r.PostForm.Set("device_id", id)
+
 	}
 	return true, nil
 }
@@ -193,7 +177,7 @@ func (s *Server) pLeaveMac(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if !s.sure(w, r, sentence, myMacsPath(leaser(r))) {
+	if !s.sure(w, r, sentence) {
 		return
 	}
 	s.controlDone(w, r, v, s.leaveMac(v, *PersonOf(r)))
@@ -216,7 +200,7 @@ func (s *Server) pEndEnrollment(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		if !s.sure(w, r, sentence, "/people?open="+r.PathValue("id")) {
+		if !s.sure(w, r, sentence) {
 			return
 		}
 		if err = s.endEnrollment(v, leaving{how: leftByMaintainer, by: *PersonOf(r)}); errors.Is(err, errMacGone) {

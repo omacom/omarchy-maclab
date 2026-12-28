@@ -232,7 +232,7 @@ class M3GpuGapsTest(unittest.TestCase):
         vulkan = {name: next(c for c in report["checks"] if c["id"] == "gpu.vulkan") for name, report in (("bound", bound), ("unbound", unbound))}
         self.assertEqual(vulkan["bound"]["status"], "pass")
         self.assertEqual(vulkan["unbound"]["status"], "fail")
-        self.assertIn("no GPU is bound to the asahi GPU driver, so it has no Apple GPU to use", vulkan["unbound"]["evidence"])
+        self.assertIn("no GPU is bound to the asahi or aurora GPU driver, so it has no Apple GPU to use", vulkan["unbound"]["evidence"])
 
 
 if __name__ == "__main__":

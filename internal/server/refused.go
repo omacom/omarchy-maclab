@@ -19,8 +19,6 @@ import (
 	"net/http"
 	"sync"
 	"time"
-
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
 
 const (
@@ -194,7 +192,7 @@ func answerCounted(w http.ResponseWriter, code int, format string, args ...any) 
 func (s *Server) noCredential(w http.ResponseWriter, r *http.Request) {
 	if u := tokenUseOf(r); u != nil && u.expired {
 		s.refuse(w, r, 401, "this Lab token, %q of @%s, expired on %s after %d days unused: renew it on your own page, %s",
-			u.token.Name, u.Handle, u.token.Expires.UTC().Format(time.DateOnly), u.token.Period, s.publicBase(r)+web.OwnPage)
+			u.token.Name, u.Handle, u.token.Expires.UTC().Format(time.DateOnly), u.token.Period, s.publicBase(r)+"/me")
 		return
 	}
 	s.refuse(w, r, 401, "not a Lab token")

@@ -1,12 +1,6 @@
 package server
 
-// labd's side of the GitHub OAuth app: the web flow that signs a person in
-// with a browser. labd asks for no scope, reads the account's numeric id and
-// its handle from GET /user, and lets the token go: it is never stored.
-//
-// A Mac signs in with the device flow, which omarchy-m-test runs with the
-// app's client id alone and hands labd the token once: tokenUser checks that
-// this app issued it and names its account, and revoke lets it go.
+// GitHub account lookups and the Macs’ sign-in.
 
 import (
 	"bytes"
@@ -28,13 +22,12 @@ import (
 // GitHubApp is the OAuth app people sign in through.
 type GitHubApp struct {
 	ClientID, ClientSecret string
-	// WebURL and APIURL are GitHub's own addresses, or those of a stand-in
+	// APIURL are GitHub's own addresses, or those of a stand-in
 	// on this machine for a lab under development (see ReadSignIn).
-	WebURL, APIURL string
+	APIURL string
 }
 
 const (
-	githubWeb = "https://github.com"
 	githubAPI = "https://api.github.com"
 )
 
@@ -51,53 +44,6 @@ var reHandle = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$`)
 var githubHTTP = &http.Client{
 	Timeout:       10 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
-
-func (g *GitHubApp) authorizeURL(redirectURI, state string) string {
-	q := url.Values{"client_id": {g.ClientID}, "redirect_uri": {redirectURI}, "state": {state}, "scope": {""}}
-	return g.WebURL + "/login/oauth/authorize?" + q.Encode()
-}
-
-// exchange turns the web flow's code into a token.
-func (g *GitHubApp) exchange(ctx context.Context, code, redirectURI string) (string, error) {
-	form := url.Values{"client_id": {g.ClientID}, "client_secret": {g.ClientSecret}, "code": {code}, "redirect_uri": {redirectURI}}
-	req, err := http.NewRequestWithContext(ctx, "POST", g.WebURL+"/login/oauth/access_token", strings.NewReader(form.Encode()))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	var body struct {
-		AccessToken string `json:"access_token"`
-		Description string `json:"error_description"`
-	}
-	if err := githubDo(req, &body); err != nil {
-		return "", err
-	}
-	if body.AccessToken == "" {
-		if body.Description != "" {
-			return "", errors.New(clip(body.Description, 200))
-		}
-		return "", errors.New("it gave no token")
-	}
-	return body.AccessToken, nil
-}
-
-// user is who a token belongs to.
-func (g *GitHubApp) user(ctx context.Context, token string) (githubIdentity, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", g.APIURL+"/user", nil)
-	if err != nil {
-		return githubIdentity{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	var id githubIdentity
-	if err := githubDo(req, &id); err != nil {
-		return githubIdentity{}, err
-	}
-	if id.ID <= 0 || !reHandle.MatchString(id.Login) {
-		return githubIdentity{}, errors.New("it didn't say who signed in")
-	}
-	return id, nil
 }
 
 // tokenUser is who a token belongs to, only if this app issued it.
@@ -250,7 +196,7 @@ func ReadSignIn(dir, githubURL string) (*GitHubApp, []int64, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("the OAuth app's client secret: %v", err)
 	}
-	app := &GitHubApp{ClientID: strings.TrimSpace(string(id)), ClientSecret: strings.TrimSpace(string(secret)), WebURL: githubWeb, APIURL: githubAPI}
+	app := &GitHubApp{ClientID: strings.TrimSpace(string(id)), ClientSecret: strings.TrimSpace(string(secret)), APIURL: githubAPI}
 	if app.ClientID == "" || app.ClientSecret == "" {
 		return nil, nil, fmt.Errorf("%s or %s is empty", idPath, secretPath)
 	}
@@ -259,7 +205,7 @@ func ReadSignIn(dir, githubURL string) (*GitHubApp, []int64, error) {
 		if err != nil || u.Scheme != "http" || !loopbackName(u.Host) || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 			return nil, nil, fmt.Errorf("--github-url %q: only a stand-in for GitHub on this machine, such as http://127.0.0.1:7791", githubURL)
 		}
-		app.WebURL, app.APIURL = u.String(), u.String()
+		app.APIURL = u.String()
 	}
 	return app, admins, nil
 }

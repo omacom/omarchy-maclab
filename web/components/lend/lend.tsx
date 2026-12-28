@@ -1,11 +1,14 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
+import { useRefresh } from "@/lib/live";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Act } from "@/components/act";
 import { CopyButton } from "@/components/docs/copy-button";
+import { chipWords } from "@/components/chip-head";
 import { Button } from "@/components/ui/button";
+import { byChip, chipIn } from "@/lib/chips";
 import { type FormAnswer, type FormRefused, refused } from "@/lib/forms";
 import { useLive } from "@/lib/live";
 import type { CodeAnswer, Lend, LendApproval, LendAsked, LendCode, LendConfirm, LendDone, LendNeedsRequest, Terms } from "./types";
@@ -40,7 +43,7 @@ function Panel({ id, title, tone, children }: { id: string; title: string; tone?
 function Command({ line }: { line: string }) {
   return (
     <div className="flex items-center gap-2 rounded-md border bg-panel-code p-2">
-      <code className="min-w-0 flex-1 overflow-x-auto font-mono text-id whitespace-pre">{line}</code>
+      <code className="min-w-0 flex-1 font-mono text-id wrap-anywhere whitespace-pre-wrap">{line}</code>
       <CopyButton text={line} />
     </div>
   );
@@ -69,7 +72,7 @@ function WhatTheLabMay({ children }: { children?: ReactNode }) {
   ];
   return (
     <Panel id="what-the-lab-may-do" title="What the lab may and may not do">
-      <div className="overflow-x-auto">
+      <div tabIndex={0} className="overflow-x-auto">
         <table className="w-full text-ui">
           <thead>
             <tr className="h-10 border-b border-rule-grid text-left text-caption text-ink-secondary">
@@ -136,7 +139,7 @@ function RequestForm({
   send: LendActions["requestToLend"];
   onSent?: () => void;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [model, setModel] = useState(fixed?.id ?? "");
   const [note, setNote] = useState("");
   const [contact, setContact] = useState("");
@@ -151,7 +154,7 @@ function RequestForm({
       const answer = await send(model, note, contact);
       if (refused(answer)) setSaid(answer.refused);
       else if (onSent) onSent();
-      else router.refresh();
+      else refresh();
     } catch {
       setSaid(failed);
     } finally {
@@ -170,10 +173,14 @@ function RequestForm({
           Model
           <select name="model" required value={model} onChange={(e) => setModel(e.target.value)} className={field}>
             <option value="">choose the Mac&apos;s model</option>
-            {models?.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
+            {byChip(models ?? [], (m) => chipIn(m.name)).map(([chip, of]) => (
+              <optgroup key={chip} label={chipWords(chip)}>
+                {of.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>
@@ -300,7 +307,7 @@ export function LendView({ data, actions }: { data: Lend; actions: LendActions }
               ? `Declined ${data.declined.when}${data.declined.reason ? `: ${data.declined.reason}` : ""}. You can ask again at once.`
               : "Lending needs leave, once per person. Send a Request to lend and a Maintainer answers on this page; the lab sends you nothing."}
           </p>
-          <RequestForm models={data.models} declined={data.declined} send={actions.requestToLend} />
+          <RequestForm models={data.models ?? undefined} declined={data.declined} send={actions.requestToLend} />
         </Panel>
       )}
     </div>

@@ -231,6 +231,15 @@ web() {
     return
   fi
   good "the mini is set up for the web: the $WEB_OWNER account, and $(shown "$LAB_WEB") and its folders as the set-up leaves them"
+  f="$LAB_WEB/docs/current"
+  if [[ -L $f || -e $f ]]; then
+    shape="$(looks "$f")"
+    if [[ $shape == "lrwxr-x--- $LAB_OWNER:$WEB_GROUP" ]]; then
+      good "$(shown "$f") is $shape"
+    else
+      bad "$(shown "$f") is $shape, expected lrwxr-x--- $LAB_OWNER:$WEB_GROUP for the web to read the docs pages"
+    fi
+  fi
   if [[ "$(looks "$LAB_HOME")" == "drwx------ $LAB_OWNER:$LAB_GROUP" ]]; then
     good "$(shown "$LAB_HOME") is $LAB_OWNER's alone: the web's account cannot list it"
   else
@@ -252,6 +261,11 @@ web() {
   done
   jobs="$(web_jobs "$LAB_CURRENT")"
   [[ -n $jobs ]] || note "the Deployed build carries no web: none of its jobs runs"
+  # A rollback can still carry the preview. Otherwise even an unloaded
+  # file or a job whose file has gone is a leftover.
+  if ! grep -qxF "$WEB_NEXT_LABEL" <<<"$jobs" && { [[ -f $LAUNCHD_DIR/$WEB_NEXT_LABEL.plist ]] || loaded "$WEB_NEXT_LABEL"; }; then
+    bad "$WEB_NEXT_LABEL is installed or loaded, and the Deployed build does not carry it"
+  fi
   for pair in $WEB_DAEMONS; do
     label="${pair%%:*}"
     if ! grep -qx "$label" <<<"$jobs"; then
@@ -297,6 +311,8 @@ web_keys() {
   web_secret_ok "$WEB_PASS_PUB" && mine="$(spki_keys "$(web_read "$WEB_PASS_PUB")")"
   if [[ -z $mine || $mine == *$'\n'* ]]; then
     [[ ! -s $WEB_PASS_PUB ]] || bad "$(shown "$WEB_PASS_PUB") holds no one public key labd reads"
+  elif web_secret_ok "$WEB_PASS_KEY" && ! pass_pair_ok "$(web_read "$WEB_PASS_KEY")" "$(web_read "$WEB_PASS_PUB")"; then
+    bad "$(shown "$WEB_PASS_KEY") and $(shown "$WEB_PASS_PUB") are not one pair"
   elif [[ ! -f $LABD_WEB_KEYS || -L $LABD_WEB_KEYS || "$(looks "$LABD_WEB_KEYS")" != "-rw------- $LAB_OWNER:"* ]]; then
     bad "$(shown "$LABD_WEB_KEYS") is $(looks "$LABD_WEB_KEYS" | sed 's/^$/not there/'), not a file of $LAB_OWNER's alone: labd takes no Web pass. sudo scripts/mini/setup --web gives it the web's key"
   else

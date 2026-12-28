@@ -26,7 +26,8 @@ func sha(text string) string {
 func edgeMini(t *testing.T) *mini {
 	t.Helper()
 	m := newMini(t)
-	write(t, m.path("usr/local/lab/current/deploy/cloudflared.yml"), read(t, filepath.Join(repo(t), "deploy", "cloudflared.yml")), 0o644)
+	write(t, filepath.Join(m.tree, "deploy", labdLabel+".plist"), read(t, filepath.Join(repo(t), "deploy", labdLabel+".plist")), 0o644)
+	write(t, m.path("usr/local/lab/current/deploy/cloudflared.yml"), read(t, filepath.Join(repo(t), labdRoutes)), 0o644)
 	m.socket("var/lab/run/labd.sock", 0o600, -1)
 	return m
 }
@@ -61,7 +62,7 @@ const listening = "labd 10 lab 7u IPv4 0x1 0t0 TCP 127.0.0.1:7770 (LISTEN)\n" +
 func TestEdgeFactsSaysWhereTheTunnelLeadsAndWhoListens(t *testing.T) {
 	m := edgeMini(t)
 	m.set("lsof.-sTCP:LISTEN", listening)
-	want := "tunnel_origin=socket\ntunnel_socket=ok\nweb_socket=none\nlab_listeners=3\nbeyond_loopback=0\nbeyond_loopback_ports=\n"
+	want := "tunnel_origin=socket\ntunnel_socket=ok\nweb_socket=none\nlabd_routes=2\nweb_routes=0\nlab_listeners=3\nbeyond_loopback=0\nbeyond_loopback_ports=\n"
 	if out := m.ok("edge-facts", "origin"); out != want {
 		t.Errorf("origin said:\n%swant:\n%s", out, want)
 	}
@@ -129,7 +130,7 @@ func TestEdgeFactsNamesLabdsSocketForTheWeb(t *testing.T) {
 	const at = "var/lab-web/run/labd.sock"
 	said := func(want, when string) {
 		t.Helper()
-		want = "tunnel_origin=socket\ntunnel_socket=ok\nweb_socket=" + want + "\nlab_listeners=3\nbeyond_loopback=0\nbeyond_loopback_ports=\n"
+		want = "tunnel_origin=socket\ntunnel_socket=ok\nweb_socket=" + want + "\nlabd_routes=2\nweb_routes=0\nlab_listeners=3\nbeyond_loopback=0\nbeyond_loopback_ports=\n"
 		if out := m.ok("edge-facts", "origin"); out != want {
 			t.Errorf("%s, origin said:\n%swant:\n%s", when, out, want)
 		}
@@ -333,5 +334,16 @@ func TestEdgeFactsRefusesAPlantedCallerLog(t *testing.T) {
 	}
 	if out := m.refused("edge-facts", "callers", "/x"); !strings.Contains(out, "is a symbolic link") || strings.Contains(out, "lines=") {
 		t.Errorf("with a link for the caller log it said:\n%s", out)
+	}
+}
+
+func TestEdgeFactsRefusesDriftAfterTheSwitch(t *testing.T) {
+	m := edgeMini(t)
+	config := read(t, filepath.Join(repo(t), switchRoutes))
+	for _, bad := range []string{strings.TrimPrefix(labdPaths, "^"), strings.Replace(labdPaths, "join", "auth/.*", 1), strings.Replace(labdPaths, "[^/]+", ".*", 1)} {
+		write(t, m.path("usr/local/lab/current/deploy/cloudflared.yml"), strings.Replace(config, labdPaths, bad, 1), 0644)
+		if out := m.ok("edge-facts", "origin"); !strings.HasPrefix(out, "tunnel_origin=other\n") {
+			t.Errorf("accepted %s: %s", bad, out)
+		}
 	}
 }

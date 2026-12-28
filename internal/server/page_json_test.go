@@ -3,8 +3,10 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +51,8 @@ func TestEachPagesJSONAnswersWhomItsPageDoes(t *testing.T) {
 		{"/api/candidates", "/candidates", everyone},
 		{"/api/home", "/", everyone},
 		{"/api/matrix", "/matrix", everyone},
+		{"/api/aurora", "/aurora", everyone},
+		{"/api/results/reports", "/reports", everyone},
 		{"/api/performance", "/performance", everyone},
 	} {
 		for _, kind := range roles.Kinds {
@@ -58,17 +62,11 @@ func TestEachPagesJSONAnswersWhomItsPageDoes(t *testing.T) {
 			} else {
 				code = l.withPass(l.key, l.id[kind], "GET", c.target, "").Code
 			}
-			page := http.StatusOK
-			if b := l.as[kind]; b != nil {
-				page = b.do("GET", c.page, "").Code
-			} else if !c.opens[kind] {
-				page = http.StatusForbidden
-			}
 			switch {
-			case c.opens[kind] && (code != http.StatusOK || page != http.StatusOK):
-				t.Errorf("%s: %s is answered %d and its page %d", c.target, kind, code, page)
+			case c.opens[kind] && code != http.StatusOK:
+				t.Errorf("%s: %s is answered %d", c.target, kind, code)
 			case !c.opens[kind] && code != keptOut(kind, c.target):
-				t.Errorf("%s answers %s %d, whom %s keeps out (%d): want %d", c.target, kind, code, c.page, page, keptOut(kind, c.target))
+				t.Errorf("%s answers %s %d, whom %s keeps out: want %d", c.target, kind, code, c.page, keptOut(kind, c.target))
 			}
 		}
 	}
@@ -186,7 +184,6 @@ func TestAPublicCompareShowsNoJournalLine(t *testing.T) {
 		return false
 	}
 	for target, w := range map[string]*httptest.ResponseRecorder{
-		"the page":         l.withToken("", "GET", "/compares/c-pub", ""),
 		"its JSON":         l.withToken("", "GET", "/api/compares/c-pub", ""),
 		"an M team member": l.withPass(l.key, lrGrace, "GET", "/api/compares/c-pub", ""),
 	} {
@@ -224,5 +221,113 @@ func TestAPersonsPromotionOfAMacGoneAnswersAsItsForm(t *testing.T) {
 	}
 	if resp, said := l.as(harnessToken, "POST", "/api/installed/9.9/promote", promoteReq{Device: "sim-mac", Job: j.ID, Confirm: true}); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("a Lab token's Promotion of a Mac gone: %s %s", resp.Status, said)
+	}
+}
+
+func TestPrivateCompareForPublication(t *testing.T) {
+	l := newMeLab(t)
+	l.lrMac("m1-pro", "j316s", nil)
+	l.pcCompare("c-ready", l.s.now().Add(-time.Hour), api.CompareSpec{Before: "7.2", After: "edge-1"}, nil)
+	const path = "/api/compares/c-ready"
+	if w := l.withPass(l.key, lrGrace, "GET", path, ""); w.Code != 404 {
+		t.Fatalf("M team: %d", w.Code)
+	}
+	if w := l.withPass(l.key, maintainerID, "GET", path, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"CanPublish":true`) {
+		t.Fatalf("Maintainer: %d, want a Compare with Publish", w.Code)
+	}
+}
+
+func TestResultsUseThePagesCatalogue(t *testing.T) {
+	l := newPublicLab(t, nil)
+	id := l.add(goldenDoc(t, "m2-max-converged"), "verified:a")
+	for path, words := range map[string]string{"/api/results/reports": `"Verified":true`, "/api/results/reports/" + id: `"OutcomeWords":`, "/api/aurora": "/reports/" + id} {
+		if body := l.export(path); !strings.Contains(body, words) {
+			t.Errorf("%s lacks %s", path, words)
+		}
+	}
+}
+
+func TestChartAndActionAnswers(t *testing.T) {
+	l := newMeLab(t)
+	for _, k := range roles.Kinds {
+		w := l.withToken("", "GET", "/api/perf/macs", "")
+		if k != roles.SignedOut {
+			w = l.withPass(l.key, l.id[k], "GET", "/api/perf/macs", "")
+		}
+		want := keptOut(k, "/api/perf/macs")
+		if k == roles.MTeam || k == roles.Maintainer || k == roles.Admin {
+			want = 200
+		}
+		if w.Code != want {
+			t.Errorf("per Mac for %s: got %d want %d", k, w.Code, want)
+		}
+	}
+	w := l.withPass(l.key, l.id[roles.Admin], "GET", "/api/boot", "")
+	if !strings.Contains(w.Body.String(), `"GUI":true`) || !strings.Contains(w.Body.String(), `"GUI":false`) {
+		t.Error("boot choices lack GUI")
+	}
+	p, f := perfPagesLab(t)
+	code, body, _ := p.get("/api/performance/j314s/10c-16g?set=" + testSet)
+	for _, word := range []string{`"Key":"fio-seq-read@1000"`, `"trend_from":"6.18.0-1"`, `"overall_trend":`, `"base_change":`} {
+		if code != 200 || !strings.Contains(body, word) {
+			t.Errorf("Configuration %d lacks %s", code, word)
+		}
+	}
+	if strings.Contains(body, f.key('a')) {
+		t.Error("a Mac key reached the public")
+	}
+}
+
+func TestReleaseOffersThePassedRunAndVerdictPermissions(t *testing.T) {
+	l := newMeLab(t)
+	now := l.s.now()
+	relFreeze(t, l.s, "9.9", now.Add(-time.Hour), l.who(l.id[roles.Admin]), kernelPackage("9.9-1"), api.ReleaseMac{Mac: "lab-mac", DeviceID: l.s.dev("lab-mac").snapshot().ID, Board: "apple,j316s", Configuration: "j316s"})
+	relRun(t, l.s, "job-pass", "9.9", "lab-mac", now.Add(-time.Minute), api.OutcomePass)
+	for _, k := range []roles.Kind{roles.MTeam, roles.Maintainer, roles.Admin} {
+		w := l.withPass(l.key, l.id[k], "GET", "/api/releases?open=9.9", "")
+		b := w.Body.String()
+		if !strings.Contains(b, `"PassedRun":"job-pass"`) || !strings.Contains(b, `"Record":true`) || !strings.Contains(b, `"Revoke":false`) || !strings.Contains(b, fmt.Sprintf(`"MayPromote":%t`, k == roles.Admin)) {
+			t.Errorf("%s: %s", k, b)
+		}
+	}
+}
+
+// Every page that lists Macs in sections by chip is told each Mac's chip:
+// a Configuration's words name only its board.
+func TestPagesNameAMacsChip(t *testing.T) {
+	l := newMeLab(t)
+	v := l.s.dev("lent-mac")
+	v.mu.Lock()
+	v.d.Facts.Compatible = []string{"apple,j314s", "apple,t6000"}
+	v.mu.Unlock()
+	owner, err := l.s.person(v.snapshot().VolunteerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, card := l.s.macRow(v, l.s.view(v), owner, false), l.s.macCard(v, owner)
+	if row.Chip != "M1 Pro" || card.Chip != "M1 Pro" {
+		t.Errorf("Fleet says %q and My Macs %q of %s", row.Chip, card.Chip, row.Configuration)
+	}
+	release := l.s.openRelease(&owner, &api.Release{Name: "9.9", Macs: []api.ReleaseMac{
+		{Mac: "gone", Board: "apple,j414c", Configuration: api.Configuration{Board: "j414c", CPU: 12, GPU: 38}.String()},
+		{Mac: "parted", Board: "apple,j414c", Configuration: api.Configuration{Board: "j314s"}.String()},
+		{Mac: "odd", Board: "j999", Configuration: api.Configuration{Board: "j999"}.String()},
+	}})
+	for i, want := range []string{"M2 Max", "M1 Pro", ""} {
+		if got := release.Macs[i]; got.Chip != want {
+			t.Errorf("Releases says %q of %s, want %q", got.Chip, got.Mac, want)
+		}
+	}
+	w := l.withPass(l.key, l.id[roles.Admin], "GET", "/api/boot", "")
+	var boot bootData
+	if err := json.Unmarshal(w.Body.Bytes(), &boot); err != nil {
+		t.Fatalf("%d %v", w.Code, err)
+	}
+	at := slices.IndexFunc(boot.Macs, func(m bootMac) bool { return m.Name == "lent-mac" })
+	if at < 0 {
+		t.Fatalf("Boot does not offer lent-mac: %+v", boot.Macs)
+	}
+	if boot.Macs[at].Chip != "M1 Pro" {
+		t.Errorf("Boot says %q of %s", boot.Macs[at].Chip, boot.Macs[at].About)
 	}
 }

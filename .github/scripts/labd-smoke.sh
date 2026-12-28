@@ -4,14 +4,17 @@
 # Unix socket, where curl plays cloudflared, and at its loopback port, where
 # curl is a caller on the same machine. It is told of the web's socket as on
 # the mini, first with no folder for it, as before the mini is set up for
-# the web, then with the folder, where curl plays the lab's web. Its own
-# pages are switched off (--pages=false), as at the switch to the lab's web:
+# the web, then with the folder, where curl plays the lab's web. On either start
 # it serves its JSON, the Mac and install paths, the deletion link's pages
 # and the health check. The Lab address may carry a prefix, such as
 # https://example.org/lab. Nothing leaves this machine.
 #
 #   .github/scripts/labd-smoke.sh <directory holding labd and lab-agent-linux-arm64> [Lab address]
 set -euo pipefail
+
+# shellcheck source=release/lib.sh
+. "$(dirname "$0")/../../release/lib.sh"
+smoke_web
 
 BIN=${1:?usage: labd-smoke.sh <bin directory> [public URL]}
 PUB=${2:-https://lab.omarchy-mac.org}
@@ -47,7 +50,7 @@ echo 1 >"$WORK/sign-in/admins"
 : >"$LOG"
 start_labd() {
 	"$BIN/labd" --listen="127.0.0.1:$PORT" --socket="$SOCK" --web-socket="$WEB" --data="$WORK/data" --public-url="$PUB" \
-		--alias="$ALIAS" --preview --sign-in="$WORK/sign-in" --pages=false >>"$LOG" 2>&1 &
+		--alias="$ALIAS" --preview --sign-in="$WORK/sign-in" >>"$LOG" 2>&1 &
 	PID=$!
 	for _ in $(seq 60); do
 		[ "$(code "${FWD[@]}" "$B/healthz" 2>/dev/null || true)" = 200 ] && break
@@ -86,7 +89,7 @@ grep -q "labd listening on .* and the web's socket" "$LOG" && fail "labd says it
 
 # No page of labd's own, under the prefix: a plain 404, never an error page.
 for p in / /terms /status /macs /assets/app.css; do
-	[ "$(code "${FWD[@]}" "$B$p")" = 404 ] || fail "labd's page $p with its pages off"
+	[ "$(code "${FWD[@]}" "$B$p")" = 404 ] || fail "labd's page $p"
 	c "${FWD[@]}" "$B$p" | grep -qiE '<!doctype|<html|<body' && fail "$p answered with a page"
 done
 # Its JSON, under the prefix, and its headers.
@@ -126,9 +129,9 @@ grep -qi '^set-cookie' <<<"$fwd" && fail "the Alias set a cookie"
 [ "$(code "${FWD[@]}" "${AUTH[@]}" "http://$ALIAS$PREFIX/api/devices")" = 421 ] || fail "the API on the Alias"
 [ "$(c "${FWD[@]}" "${AUTH[@]}" "http://$ALIAS$PREFIX/api/devices")" = "Omarchy Mac Lab is at $PUB: use that address" ] || fail "the Alias's line"
 
-# labd's own sign-in is off with its pages, and a labd behind the tunnel
+# Browser sign-in belongs to the web. A labd behind the tunnel
 # never takes a stand-in for GitHub.
-[ "$(code "${FWD[@]}" "$B/sign-in")" = 404 ] || fail "labd's own sign-in with its pages off"
+[ "$(code "${FWD[@]}" "$B/sign-in")" = 404 ] || fail "labd's own sign-in"
 head_of "${FWD[@]}" "$B/sign-in" | grep -qi '^set-cookie' && fail "a signed-out answer set a cookie"
 "$BIN/labd" --listen="127.0.0.1:$PORT" --socket="$WORK/other.sock" --public-url="$PUB" --data="$WORK/other" \
 	--sign-in="$WORK" --github-url=http://127.0.0.1:1 >/dev/null 2>&1 && fail "labd took a stand-in for GitHub behind the tunnel"

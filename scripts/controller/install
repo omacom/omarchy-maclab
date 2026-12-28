@@ -9,7 +9,11 @@
 # address; 0.0.0.0 and :: are refused. With no --listen, the tailnet's
 # address (tailscale ip -4).
 #
-# Then, on the lab server, as a Maintainer, with a copy of the token:
+# To update, run install from the new bundle with the same settings on
+# every Mac lab controller before deploying labd. The mini's Deploy updates
+# only its own controller. The token and certificate stay in place.
+#
+# On first install, on the lab server, as a Maintainer, with a copy of the token:
 #   lab controller add NAME --url https://ADDRESS:PORT --fingerprint SHA256 --token-file FILE
 # which this prints with its values.
 #

@@ -12,31 +12,9 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"strconv"
 
-	"github.com/omacom/omarchy-maclab/internal/roles"
 	"github.com/omacom/omarchy-maclab/internal/terms"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("GET /lend", roles.Anyone, (*Server).pLend)
-	addPage("POST /lend/request", roles.SignedIn, (*Server).pRequestToLend)
-	addPage("POST /lend/request/withdraw", roles.SignedIn, (*Server).pWithdrawRequest)
-	addPage("POST /people/{id}/request/approve", roles.Maintainers, onPerson(func(s *Server, r *http.Request, k knownPerson) error {
-		return s.answerRequest(r, k, true, "")
-	}))
-	addPage("POST /people/{id}/request/decline", roles.Maintainers, onPerson(func(s *Server, r *http.Request, k knownPerson) error {
-		return s.answerRequest(r, k, false, r.PostFormValue("reason"))
-	}))
-	addPage("POST /people/{id}/cap", roles.Maintainers, onPerson(func(s *Server, r *http.Request, k knownPerson) error {
-		macs, err := strconv.Atoi(r.PostFormValue("macs"))
-		if err != nil {
-			return refuse(http.StatusUnprocessableEntity, "A cap is a number of Macs.")
-		}
-		return s.raiseCap(r, k, macs)
-	}))
-}
 
 // lendAsked is a Request to lend as its own person sees it.
 type lendAsked struct {
@@ -53,7 +31,6 @@ type lendPage struct {
 	Address    string     `json:"address"`     // the Lab address, as the page names it
 	InstallURL string     `json:"install_url"` // <Lab address>/install/lab
 	SignedIn   bool       `json:"signed_in"`
-	Refused    string     `json:"-"`
 	// Leave is whether the signed-in person has leave to lend. Without it,
 	// Waiting is their request no Maintainer has answered and Declined the one
 	// a Maintainer declined; with neither the page asks for one.
@@ -72,12 +49,6 @@ type lendPage struct {
 }
 
 func (s *Server) pLend(w http.ResponseWriter, r *http.Request) {
-	s.showLend(w, r, http.StatusOK, nil)
-}
-
-// showLend renders "Lend a Mac" for whoever is looking; change sets what an
-// action adds to it.
-func (s *Server) showLend(w http.ResponseWriter, r *http.Request, status int, change func(*lendPage)) {
 	p := PersonOf(r)
 	base := s.publicBase(r)
 	page := &lendPage{
@@ -116,10 +87,7 @@ func (s *Server) showLend(w http.ResponseWriter, r *http.Request, status int, ch
 			}
 		}
 	}
-	if change != nil {
-		change(page)
-	}
-	s.render(w, r, "lend", web.Page{Title: "Lend a Mac", Nav: "lend", Status: status, Data: page})
+	writePageJSON(w, 0, page)
 }
 
 // lendDone answers an action on "Lend a Mac": back to the page, or the page
@@ -128,18 +96,12 @@ func (s *Server) lendDone(w http.ResponseWriter, r *http.Request, err error) {
 	var no *refusal
 	switch {
 	case err == nil:
-		http.Redirect(w, r, s.basePath()+"/lend", http.StatusSeeOther)
+		writeJSON(w, formDone{Done: true})
 	case errors.As(err, &no):
-		if formRefused(w, r, no.code, no.msg) {
-			return
-		}
-		s.showLend(w, r, no.code, func(page *lendPage) { page.Refused = no.msg })
+		httpErr(w, no.code, "%s", no.msg)
 	default:
 		s.log.Printf("Lend a Mac, %s: %v", r.URL.Path, err)
-		if formRefused(w, r, http.StatusInternalServerError, "The lab couldn't do that.") {
-			return
-		}
-		s.showLend(w, r, http.StatusInternalServerError, func(page *lendPage) { page.Refused = "The lab couldn't do that." })
+		httpErr(w, http.StatusInternalServerError, "%s", "The lab couldn't do that.")
 	}
 }
 
@@ -148,7 +110,7 @@ func (s *Server) pRequestToLend(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) pWithdrawRequest(w http.ResponseWriter, r *http.Request) {
-	if !s.sure(w, r, "Withdraw: your Request to lend is taken back", "/lend") {
+	if !s.sure(w, r, "Withdraw: your Request to lend is taken back") {
 		return
 	}
 	s.lendDone(w, r, s.withdrawRequest(r))

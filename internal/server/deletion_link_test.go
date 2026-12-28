@@ -201,12 +201,12 @@ func TestADeletionLinkOpensAndDeletesByLabdsOwnPages(t *testing.T) {
 	if l.lab.stored() != 1 {
 		t.Fatalf("%d reports after the deletion, want the other one", l.lab.stored())
 	}
-	for name, target := range map[string]string{"the report": "/reports/" + id, "its deletion link": link} {
+	for name, target := range map[string]string{"the report": "/api/results/reports/" + id, "its deletion link": link} {
 		if w := l.ask("GET", target, ""); w.code != http.StatusNotFound {
 			t.Errorf("%s after the deletion: %d", name, w.code)
 		}
 	}
-	if w := l.ask("GET", "/reports/"+otherID, ""); w.code != http.StatusOK {
+	if w := l.ask("GET", "/api/results/reports/"+otherID, ""); w.code != http.StatusOK {
 		t.Errorf("the other report: %d", w.code)
 	}
 }
@@ -404,7 +404,7 @@ func TestDeletingTwiceDeletesOnce(t *testing.T) {
 	if l.lab.stored() != 1 {
 		t.Fatalf("%d reports left, want the other one", l.lab.stored())
 	}
-	if w := l.ask("GET", "/reports/"+otherID, ""); w.code != http.StatusOK {
+	if w := l.ask("GET", "/api/results/reports/"+otherID, ""); w.code != http.StatusOK {
 		t.Errorf("the other report: %d", w.code)
 	}
 	if w := l.ask("GET", otherLink, ""); w.code != http.StatusOK {
@@ -453,7 +453,7 @@ func TestTheDeletionAddressDeletesAHiddenReport(t *testing.T) {
 	l := newDeletionLab(t, nil)
 	id, token, link := l.upload("m2-max-image2")
 	l.lab.hide(id)
-	if w := l.ask("GET", "/reports/"+id, ""); w.code != http.StatusNotFound {
+	if w := l.ask("GET", "/api/results/reports/"+id, ""); w.code != http.StatusNotFound {
 		t.Fatalf("a hidden report's page: %d", w.code)
 	}
 	if w := l.ask("GET", link, ""); w.code != http.StatusOK {
@@ -519,58 +519,6 @@ func TestTheDeletionPagesAnswerAtTheLoopbackPortToo(t *testing.T) {
 		t.Fatalf("sending the form: %d, %d reports left", done.code, l.lab.stored())
 	}
 	labdsOwnPage(t, "the page after the deletion", done, "", token)
-}
-
-// A person signed in to labd's own pages deletes by the link as anyone
-// does. Their form carries their session's token, as every write of a
-// signed-in browser must, and the page is still labd's own, theirs alone.
-func TestASignedInPersonsFormGoesToTheDeletionAddressToo(t *testing.T) {
-	sl := newSignInLab(t, func(c *Config) { c.MachineIDKey = testMachineIDKey() })
-	b := sl.browser()
-	b.mustSignIn(ownerID)
-	w := sl.browser().do("POST", "/api/v1/reports", signedGolden(t, "m2-max-image2"))
-	var got links
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusCreated {
-		t.Fatalf("upload: %d %s", w.Code, w.Body)
-	}
-	address := "/reports/" + got.ID + "/deletion"
-	page := b.do("GET", pathOf(t, got.DeletionURL), "")
-	body := page.Body.String()
-	for _, want := range []string{
-		`<form method="post" action="` + address + `">`,
-		`<input type="hidden" name="token" value="` + got.token(t) + `">`,
-		`<input type="hidden" name="csrf_token" value="` + b.csrf() + `">`,
-	} {
-		if page.Code != http.StatusOK || !strings.Contains(body, want) {
-			t.Fatalf("the page of a signed-in person: %d, without %q:\n%s", page.Code, want, body)
-		}
-	}
-	if cc := page.Header().Get("Cache-Control"); cc != "private, no-store" {
-		t.Errorf("Cache-Control %q", cc)
-	}
-	for _, never := range []string{"<script", "/assets/", "site-header", "@owner", "Sign out"} {
-		if strings.Contains(body, never) {
-			t.Errorf("the page of a signed-in person has %q: it is a page of internal/web", never)
-		}
-	}
-	send := func(values url.Values, site string) int {
-		return b.do("POST", address, values.Encode(), "Content-Type", "application/x-www-form-urlencoded", "Origin", "null", "Sec-Fetch-Site", site).Code
-	}
-	whole := url.Values{"token": {got.token(t)}, "csrf_token": {b.csrf()}}
-	if code := send(url.Values{"token": {got.token(t)}}, "same-origin"); code != http.StatusForbidden {
-		t.Errorf("without the session's token: %d", code)
-	}
-	for _, site := range []string{"cross-site", "same-site", "none", ""} {
-		if code := send(whole, site); code != http.StatusForbidden {
-			t.Errorf("with the session's token, a null Origin and Sec-Fetch-Site %q: %d", site, code)
-		}
-	}
-	if code := send(whole, "same-origin"); code != http.StatusOK {
-		t.Errorf("with the session's token, as a browser sends the page's form: %d", code)
-	}
-	if w := b.do("GET", pathOf(t, got.ReportURL), ""); w.Code != http.StatusNotFound {
-		t.Errorf("the report after the deletion: %d", w.Code)
-	}
 }
 
 // The form is still taken where the deletion page sent it before, and the

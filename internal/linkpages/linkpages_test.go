@@ -45,11 +45,6 @@ func TestTheQuestionSendsTheSecretInItsFormAndNowhereElse(t *testing.T) {
 			t.Errorf("the header %s carries the secret", name)
 		}
 	}
-	signedIn := report
-	signedIn.CSRF = "the-session-token"
-	if body, _ := asked(t, signedIn); !strings.Contains(body, `<input type="hidden" name="csrf_token" value="the-session-token">`) {
-		t.Errorf("a signed-in viewer's form lacks their session's token:\n%s", body)
-	}
 }
 
 // Each page is whole in one answer: it is never kept, sends no referrer,
@@ -146,9 +141,8 @@ func TestWhatAReportSaysIsNeverMarkup(t *testing.T) {
 	hostile.Model = `</p><script>alert(1)</script><img src=x onerror=alert(1)>`
 	hostile.Uploaded = `"><script>alert(2)</script>`
 	hostile.Token = `"><script>alert(3)</script>`
-	hostile.CSRF = `"><script>alert(4)</script>`
 	body, _ := asked(t, hostile)
-	if strings.Contains(body, "<script") || strings.Contains(body, "<img") || strings.Count(body, "<input ") != 2 || strings.Count(body, "</p>") != 1 {
+	if strings.Contains(body, "<script") || strings.Contains(body, "<img") || strings.Count(body, "<input ") != 1 || strings.Count(body, "</p>") != 1 {
 		t.Errorf("a report's words became markup:\n%s", body)
 	}
 }

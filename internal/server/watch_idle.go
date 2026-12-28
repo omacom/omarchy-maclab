@@ -62,7 +62,7 @@ func (s *Server) restoreIdleReset(devID, prev string) {
 // out to v because a person took a Lease, work started, the Mac left, or it
 // already returned online. Caller holds v.mu.
 func (v *dev) idleResetFencedLocked() bool {
-	return v.d.State != api.StateOffline || v.s.mayLocked(theLab(labIdleReset), v, toReset) != nil ||
+	return v.macOSGuardedLocked() || v.switchingLocked() || v.d.State != api.StateOffline || v.s.mayLocked(theLab(labIdleReset), v, toReset) != nil ||
 		v.d.ActiveJob != "" || v.proving || v.updating != nil ||
 		v.cleaning || v.forgotten
 }
@@ -102,7 +102,7 @@ func (s *Server) lookOffline(ctx context.Context, now time.Time) {
 		v.mu.Lock()
 		d := v.d
 		leased := s.mayLocked(theLab(labIdleReset), v, toReset) != nil
-		busy := d.ActiveJob != "" || v.proving || v.resetting || v.updating != nil || v.cleaning || v.forgotten
+		busy := v.macOSGuardedLocked() || v.switchingLocked() || d.ActiveJob != "" || v.proving || v.resetting || v.updating != nil || v.cleaning || v.forgotten
 		noReset := v.noHardResetLocked()
 		oldBoot := d.BootID
 		v.mu.Unlock()
@@ -176,6 +176,15 @@ func (s *Server) idleRecover(v *dev, key, devID, prevResetMark string, since tim
 	rctx, cancel := s.withTimeout(s.ctx, s.cfg.ResetWait)
 	var fencedCancel atomic.Bool
 	go s.fenceIdleWhileWaiting(rctx, cancel, v, &fencedCancel)
+	rctx = oob.BeforeSending(rctx, func() bool {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		if v.idleResetFencedLocked() {
+			fencedCancel.Store(true)
+			return false
+		}
+		return true
+	})
 	// Capture the Mac's time and boot id as the controller sends the reset so
 	// an earlier check-in while waiting cannot count as post-reset recovery.
 	var mark sync.Mutex
@@ -196,13 +205,13 @@ func (s *Server) idleRecover(v *dev, key, devID, prevResetMark string, since tim
 	}
 	mark.Unlock()
 	maybe := err != nil && resetMayHaveGone(err)
-	// Only skip recovery and restore the cooldown when the controller confirmed
-	// nothing was sent (!maybe). A fenced cancellation that returned oob.NotSent
-	// (wrapped in mayHaveGone) may have raced the controller starting the reset,
-	// so keep watching it in StateRecovering (suppressing any failure alert if
-	// it was called off before 102).
-	calledOffBefore102 := err != nil && !dispatched && fencedCancel.Load()
-	confirmedNotSent := err != nil && !maybe
+	// A fence can also cancel the first port check, before we ask for
+	// a turn. Restore the mark before another idle reset can start.
+	var unsent *oob.NotSent
+	calledOff := err != nil && !maybe && (errors.As(err, &unsent) || fencedCancel.Load())
+	if calledOff {
+		s.restoreIdleReset(devID, prevResetMark)
+	}
 
 	v.mu.Lock()
 	v.resetting = false
@@ -216,9 +225,8 @@ func (s *Server) idleRecover(v *dev, key, devID, prevResetMark string, since tim
 	if s.ctx.Err() != nil {
 		return
 	}
-	if confirmedNotSent {
-		if calledOffBefore102 {
-			s.restoreIdleReset(devID, prevResetMark)
+	if err != nil && !maybe {
+		if calledOff {
 			s.log.Printf("%s: automatic idle Hard reset called off before sending", name)
 			return
 		}
@@ -274,10 +282,6 @@ func (s *Server) idleRecover(v *dev, key, devID, prevResetMark string, since tim
 		v.setStateLocked(api.StateOffline, why)
 	}
 	v.mu.Unlock()
-	if calledOffBefore102 {
-		s.log.Printf("%s: automatic idle Hard reset was called off before sending and the Mac stayed offline", name)
-		return
-	}
 	s.log.Printf("%s: automatic Hard reset through the %s port did not bring it back within %s", name, port, s.cfg.BootTimeout)
 	s.agents.Trouble(key, fmt.Sprintf("%s has been offline since %s (%s); one automatic Hard reset through the %s port did not bring it back.", name, when(since), why, port))
 }

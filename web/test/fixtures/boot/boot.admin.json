@@ -16,12 +16,14 @@
   "Macs": [
     {
       "Name": "m4-max",
-      "About": "MacBook Pro (16-inch, 2024) · M4 Max · Lab-owned",
+      "About": "j616c, 16 CPU and 40 GPU cores \u00b7 Lab-owned",
+      "Chip": "M4 Max",
       "Chosen": true
     },
     {
       "Name": "m3-max",
-      "About": "MacBook Pro (16-inch, Nov 2023) · M3 Max · Lab-owned",
+      "About": "j516c, 16 CPU and 40 GPU cores \u00b7 Lab-owned",
+      "Chip": "M3 Max",
       "Chosen": false
     }
   ],
@@ -32,17 +34,20 @@
     {
       "Name": "gui-smoke",
       "About": "Hyprland answers, a monitor is up, screenshot",
-      "Checked": false
+      "Checked": false,
+      "GUI": true
     },
     {
       "Name": "gui-terminal",
       "About": "open a terminal, type into it, screenshot",
-      "Checked": false
+      "Checked": false,
+      "GUI": true
     },
     {
       "Name": "suspend-devices",
       "About": "suspend and resume the devices, network back",
-      "Checked": false
+      "Checked": false,
+      "GUI": false
     }
   ],
   "BuildsClosed": "M team builds are not open yet: only a Maintainer builds on the lab's Builder for now",

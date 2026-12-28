@@ -4,7 +4,7 @@
 #   2. run it with --dry-run (on a machine that isn't an Apple Silicon Mac it
 #      must refuse, run nothing and exit 2; on a Mac it writes the report)
 #   3. upload a saved report with --upload, read it from labd's JSON
-#      (/api/reports/ID, which a lab serves with its own pages on or off), see
+#      (/api/reports/ID, also available while the web is stopped), see
 #      the same report refused as already uploaded, then delete it via its
 #      deletion link, posting the confirmation to the deletion address
 # Needs curl, python3, ssh-keygen. Leaves no report on the lab, only the digest

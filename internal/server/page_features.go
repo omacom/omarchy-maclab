@@ -6,14 +6,7 @@ import (
 	"strings"
 
 	"github.com/omacom/omarchy-maclab/internal/reports"
-	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("GET /features", roles.Anyone, (*Server).pFeatures)
-	addPage("GET /features/{id}", roles.Anyone, (*Server).pFeature)
-}
 
 // featureResult is one compact result box: a feature on one Mac and build.
 type featureResult struct {
@@ -78,7 +71,7 @@ func (s *Server) pFeatures(w http.ResponseWriter, r *http.Request) {
 		}
 		page.Layers = append(page.Layers, l)
 	}
-	s.render(w, r, "features/index", web.Page{Title: "Features", Nav: "features", Data: page})
+	writePageJSON(w, 0, page)
 }
 
 type featureBuild struct {
@@ -173,5 +166,5 @@ func (s *Server) pFeature(w http.ResponseWriter, r *http.Request) {
 		}
 		page.PerBoard = strings.Join(boards, "; ")
 	}
-	s.render(w, r, "features/show", web.Page{Title: name, Nav: "features", Data: page})
+	writePageJSON(w, 0, page)
 }

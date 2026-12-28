@@ -1,11 +1,16 @@
-import Link from "next/link";
-import type { ReactNode } from "react";
+import { RunList } from "@/components/results/run-list";
+import { Result } from "@/components/results/square";
+import { webHref } from "@/lib/results/href";
+import Link from "@/components/link";
+import { Fragment, type ReactNode } from "react";
 import { LabPage, Quiet, t, Tag } from "@/components/lab-page";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import type { BuildView, CandidatePage, CandidatesPage, FindingView, MatrixView, RunView } from "@/lib/shapes";
+import { ChipRow } from "@/components/chip-head";
+import { byChip, chipIn } from "@/lib/chips";
+import type { CandidatePage, CandidatesPage, FindingView, MatrixView } from "@/lib/shapes";
 import { cn } from "@/lib/utils";
 
-const link = "text-link hover:text-link-hover";
+const link = "text-link underline underline-offset-2 hover:text-link-hover";
 
 // How a set stands, and a result's state: each in its word.
 const verdictColour: Record<string, string> = {
@@ -33,7 +38,7 @@ export function CandidatesView({ page }: { page: CandidatesPage }) {
         <CardHeader>
           <CardTitle>Candidate sets</CardTitle>
         </CardHeader>
-        <div className={cn(t.scroll, "mt-4")}>
+        <div tabIndex={0} className={cn(t.scroll, "mt-4")}>
           {sets.length ? (
             <table className={t.table}>
               <thead>
@@ -50,7 +55,7 @@ export function CandidatesView({ page }: { page: CandidatesPage }) {
                 {sets.map((s) => (
                   <tr key={s.Name} id={`candidate-${s.Name}`} data-verdict={s.Verdict} className={t.row}>
                     <td className={t.cell}>
-                      <Link href={s.Href} className={link}>
+                      <Link href={webHref(s.Href)} className={link}>
                         {s.Name}
                       </Link>
                     </td>
@@ -81,7 +86,7 @@ export function CandidatesView({ page }: { page: CandidatesPage }) {
             shown, not counted for the set).
           </CardDescription>
         </CardHeader>
-        <div className={cn(t.scroll, "mt-4")}>
+        <div tabIndex={0} className={cn(t.scroll, "mt-4")}>
           {builds.length ? (
             <table className={t.table}>
               <thead>
@@ -97,7 +102,7 @@ export function CandidatesView({ page }: { page: CandidatesPage }) {
                 {builds.map((b) => (
                   <tr key={b.BuildID} data-build={b.BuildID} className={t.row}>
                     <td className={t.cell}>
-                      <Link href={b.Href} title={b.Words} className={link}>
+                      <Link href={webHref(b.Href)} title={b.Words} className={link}>
                         {b.Label}
                       </Link>
                       {b.Runtime && <Quiet> runtime {b.Runtime}</Quiet>}
@@ -109,7 +114,7 @@ export function CandidatesView({ page }: { page: CandidatesPage }) {
                       {b.Set ? (
                         <>
                           {b.SetHref ? (
-                            <Link href={b.SetHref} className={link}>
+                            <Link href={webHref(b.SetHref)} className={link}>
                               {b.Set}
                             </Link>
                           ) : (
@@ -139,13 +144,14 @@ export function CandidatesView({ page }: { page: CandidatesPage }) {
   );
 }
 
-function Findings({ list }: { list: FindingView[] }) {
+function Findings({ list, failures }: { list: FindingView[]; failures?: boolean }) {
   return (
     <ul className="grid gap-1">
       {list.map((f, i) => (
         <li key={`${f.FeatureHref}-${f.Model}-${i}`} data-state={f.State}>
-          <Tag className={stateColour[f.Badge.State] ?? "text-muted-foreground"}>{f.Badge.Label}</Tag> {f.Model} ({f.Label}):{" "}
-          <Link href={f.FeatureHref} className={link}>
+          {failures && <><Tag className={stateColour[f.Badge.State] ?? "text-muted-foreground"}>{f.Badge.Label}</Tag>{" "}</>}
+          {f.Model} ({f.Label}):{" "}
+          <Link href={webHref(f.FeatureHref)} className={link}>
             {f.FeatureName}
           </Link>
           , {f.Summary}
@@ -159,7 +165,7 @@ function Findings({ list }: { list: FindingView[] }) {
 function Matrix({ m }: { m: MatrixView }) {
   const features = m.Features ?? [];
   return (
-    <div className={t.scroll}>
+    <div tabIndex={0} className={t.scroll}>
       <table className="border-collapse text-ui">
         <thead>
           <tr>
@@ -168,141 +174,54 @@ function Matrix({ m }: { m: MatrixView }) {
             </th>
             {features.map((f) => (
               <th key={f.ID} scope="col" className={cn(t.head, "px-2 text-center")}>
-                <Link href={f.Href} title={`${f.Name} (${f.LayerWords})`} className="hover:text-link">
+                <Link href={webHref(f.Href)} title={`${f.Name} (${f.LayerWords})`} className="hover:text-link">
                   {f.Name}
                 </Link>
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
-          {(m.Groups ?? []).map((g) => (
-            <tr key={`${g.Row.Board}-${g.Row.BuildID}`} className={t.row}>
-              <th scope="row" className={cn(t.cell, "text-left font-normal")}>
-                <Link href={g.Row.Href} className={link}>
-                  {g.Row.Name}
-                </Link>
-                <div className="text-caption text-muted-foreground">{g.Row.Meta}</div>
-                {g.Row.Build && <div className="text-caption text-muted-foreground">{g.Row.Build}</div>}
-              </th>
-              {(g.Row.Cells ?? []).map((c) => (
-                <td
-                  key={c.Feature}
-                  title={c.Title}
-                  data-state={c.State}
-                  className={cn("border border-heat-gap px-3 py-2 text-center font-mono text-data", stateColour[c.State] ?? "text-muted-foreground")}
-                >
-                  {c.Link ? (
-                    <Link href={c.Link} aria-label={c.Title}>
-                      {c.Glyph}
-                    </Link>
-                  ) : (
-                    <>
-                      <span aria-hidden="true">{c.Glyph}</span>
-                      <span className="sr-only">{c.Title}</span>
-                    </>
-                  )}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-// A run's build as labd's pages say it: the image release, the build, its
-// set page, runtime, the set matched by its omarchy package, and the rest.
-function BuildSummary({ b }: { b: BuildView | null }) {
-  if (!b) return <Quiet>–</Quiet>;
-  const parts: ReactNode[] = [];
-  if (b.Release) parts.push(<span title="The image release this Mac was installed from">image {b.Release}</span>);
-  parts.push(
-    <Link href={b.Href} title={b.Words} className={link}>
-      {b.Label}
-    </Link>,
-  );
-  if (b.SetPage)
-    parts.push(
-      <Link href={b.SetPage} className={link}>
-        set page
-      </Link>,
-    );
-  if (b.Runtime) parts.push(`runtime ${b.Runtime}`);
-  if (b.MatchedSet)
-    parts.push(
-      <span title="matched by its omarchy package">
-        set{" "}
-        {b.SetHref ? (
-          <Link href={b.SetHref} className={link}>
-            {b.MatchedSet}
-          </Link>
-        ) : (
-          b.MatchedSet
-        )}
-      </span>,
-    );
-  for (const extra of b.Extras ?? []) parts.push(extra);
-  return (
-    <span>
-      {parts.map((part, i) => (
-        <span key={i}>
-          {i > 0 && " · "}
-          {part}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-function Runs({ runs }: { runs: RunView[] }) {
-  if (!runs.length) return <p className="text-muted-foreground">No run yet.</p>;
-  return (
-    <div className={t.scroll}>
-      <table className={t.table}>
-        <thead>
-          <tr>
-            {["Uploaded", "Mac", "Stack / version", "Build", "Kernel", "Results", "Run", "Mac handle"].map((h) => (
-              <th key={h} className={t.head}>
-                {h}
-              </th>
+        {byChip((m.Groups ?? []).map((g, i) => ({ g, i })), ({ g }) => chipIn(`${g.Row.Name} ${g.Row.Meta}`)).map(([chip, groups]) => (
+          <Fragment key={chip}>
+            <tbody>
+              <ChipRow chip={chip} columns={features.length + 1} />
+            </tbody>
+            <tbody>
+            {groups.map(({ g, i }) => (
+              <tr key={`${g.Row.Board}-${g.Row.BuildID}`} className={t.row}>
+                <th scope="row" className={cn(t.cell, "text-left font-normal")}>
+                  <Link href={webHref(g.Row.Href)} className={link}>
+                    {g.Row.Name}
+                  </Link>
+                  <div className="text-caption text-muted-foreground">{g.Row.Meta}</div>
+                  {g.Row.Build && <div className="text-caption text-muted-foreground">{g.Row.Build}</div>}
+                </th>
+                {(g.Row.Cells ?? []).map((c) => (
+                  <td
+                    key={c.Feature}
+                    title={c.Title}
+                    data-state={c.State}
+                    className={cn("border border-heat-gap px-3 py-2 text-center font-mono text-data", stateColour[c.State] ?? "text-muted-foreground")}
+                  >
+                    {c.Tip ? (
+                      <Result cell={c} id={`candidate-${i}-${c.Feature}`} label={c.Title} />
+                    ) : c.Link ? (
+                      <Link href={webHref(c.Link)} aria-label={c.Title}>
+                        {c.Glyph}
+                      </Link>
+                    ) : (
+                      <>
+                        <span aria-hidden="true">{c.Glyph}</span>
+                        <span className="sr-only">{c.Title}</span>
+                      </>
+                    )}
+                  </td>
+                ))}
+              </tr>
             ))}
-          </tr>
-        </thead>
-        <tbody>
-          {runs.map((r) => (
-            <tr key={r.PublicID} id={`report-${r.PublicID}`} className={t.row}>
-              <td className={cn(t.cell, "whitespace-nowrap font-mono text-id")}>{r.Uploaded}</td>
-              <td className={t.cell}>
-                <Link href={r.Href} className={link}>
-                  {r.Model}
-                </Link>
-              </td>
-              <td className={t.cell}>{r.Label}</td>
-              <td className={t.cell}>
-                <BuildSummary b={r.Build} />
-              </td>
-              <td className={cn(t.cell, "font-mono text-id text-muted-foreground")}>{r.Kernel}</td>
-              <td className={cn(t.cell, "whitespace-nowrap")}>
-                <span className="text-result-passed">{r.Counts.Pass} pass</span>{" "}
-                <span className="text-result-failed">{r.Counts.Fail} fail</span>
-                {r.Counts.Gap > 0 && <Quiet> {r.Counts.Gap} gap</Quiet>} <Quiet>{r.Counts.Skip} skip</Quiet>
-              </td>
-              <td className={t.cell}>
-                <Tag className={r.Verified ? "text-chart-1" : "text-muted-foreground"}>{r.Verified ? "verified" : "community"}</Tag>
-              </td>
-              <td className={t.cell}>
-                {r.Mac && (
-                  <span>
-                    {r.Mac.handle && `@${r.Mac.handle} `}
-                    <Quiet>{r.Mac.words}</Quiet>
-                  </span>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
+            </tbody>
+          </Fragment>
+        ))}
       </table>
     </div>
   );
@@ -334,7 +253,7 @@ export function CandidateView({ page: p }: { page: CandidatePage }) {
           {p.Words}
         </p>
         {p.Lab && <p className="text-ink-secondary">{p.Lab}</p>}
-        {p.Failures?.length ? <Findings list={p.Failures} /> : null}
+        {p.Failures?.length ? <Findings list={p.Failures} failures /> : null}
         {p.Partials?.length ? (
           <>
             <p className="text-caption text-muted-foreground">Partial (some checks or machines disagree):</p>
@@ -363,14 +282,14 @@ export function CandidateView({ page: p }: { page: CandidatePage }) {
         )}
       </Panel>
       <Panel title="Runs">
-        <Runs runs={p.Reports ?? []} />
+        <RunList label="Runs" runs={p.Reports ?? []} />
       </Panel>
       {p.Matched?.length ? (
         <Panel
           title="Runs matched by package"
           description="These runs' images don't name a set, but their omarchy package is this set's. They're listed, not counted for the set."
         >
-          <Runs runs={p.Matched} />
+          <RunList label="Runs matched by package" runs={p.Matched} />
         </Panel>
       ) : null}
     </LabPage>

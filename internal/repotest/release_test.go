@@ -115,7 +115,7 @@ func TestReleaseWorkflow(t *testing.T) {
 		`LAB_RELEASE="${{ steps.tag.outputs.tag }}" RESET_TOOL="$RUNNER_TEMP/reset-tool/macvdmtool" BENCH_PROGRAMS="$RUNNER_TEMP/bench" LAB_WEB="$RUNNER_TEMP/web" release/build.sh`,
 		"name: web\n",
 		`tar -xf "$RUNNER_TEMP/web.tar" -C "$RUNNER_TEMP"`,
-		"          for f in node/bin/node web/server.mjs web/.next/BUILD_ID web-next/server.mjs web-next/.next/BUILD_ID; do\n            grep -qx \"lab-server/$f\" \"$RUNNER_TEMP/bundle-files\"\n",
+		"          for f in node/bin/node web/server.mjs web/.next/BUILD_ID; do\n            grep -qx \"lab-server/$f\" \"$RUNNER_TEMP/bundle-files\"\n",
 		"    needs: macos\n",
 		"grep -qx lab-server/bin/macvdmtool",
 		`release/bench.sh linux "$RUNNER_TEMP/bench/linux-arm64"`,
@@ -254,30 +254,30 @@ func TestTheReleaseCarriesTheWebAndTheNodeItsPinNames(t *testing.T) {
 		t.Fatalf("release/lib.sh: %v\n%s", err, out)
 	}
 	said := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(said) != 6 {
+	if len(said) != 5 {
 		t.Fatalf("release/lib.sh says %q", said)
 	}
-	if builds := strings.Join(said[:2], " "); builds != "web web-next" {
-		t.Errorf("the bundle carries the web's builds %q, want web (the root) and web-next (/next)", builds)
+	if builds := said[0]; builds != "web" {
+		t.Errorf("the bundle carries the web's builds %q, want web (the root)", builds)
 	}
-	node := regexp.MustCompile(`^([0-9a-f]{64}) node-v(\d+\.\d+\.\d+)-darwin-arm64\.tar\.gz$`).FindStringSubmatch(said[2])
+	node := regexp.MustCompile(`^([0-9a-f]{64}) node-v(\d+\.\d+\.\d+)-darwin-arm64\.tar\.gz$`).FindStringSubmatch(said[1])
 	if node == nil {
-		t.Fatalf("release/node-pin pins %q, want the SHA-256 of one Node for macOS on arm64", said[2])
+		t.Fatalf("release/node-pin pins %q, want the SHA-256 of one Node for macOS on arm64", said[1])
 	}
-	if tested := strings.TrimSpace(read(t, top, "web/.node-version")); node[2] != tested || said[4] != "v"+tested {
-		t.Errorf("release/node-pin pins Node %s (%s) and the web is tested on %s", node[2], said[4], tested)
+	if tested := strings.TrimSpace(read(t, top, "web/.node-version")); node[2] != tested || said[3] != "v"+tested {
+		t.Errorf("release/node-pin pins Node %s (%s) and the web is tested on %s", node[2], said[3], tested)
 	}
-	corepack := regexp.MustCompile(`^([0-9a-f]{64}) corepack-(\d+\.\d+\.\d+)\.tgz$`).FindStringSubmatch(said[3])
+	corepack := regexp.MustCompile(`^([0-9a-f]{64}) corepack-(\d+\.\d+\.\d+)\.tgz$`).FindStringSubmatch(said[2])
 	tests := read(t, top, testsWorkflow)
 	if corepack == nil || !strings.Contains(tests, "/corepack/-/corepack-"+corepack[2]+".tgz") || !strings.Contains(tests, `echo "`+corepack[1]+`  $f"`) {
-		t.Errorf("release/node-pin pins Corepack %q, not the one the tests workflow installs", said[3])
+		t.Errorf("release/node-pin pins Corepack %q, not the one the tests workflow installs", said[2])
 	}
-	if bound, err := strconv.Atoi(said[5]); err != nil || bound <= 0 {
-		t.Errorf("RELEASE_WEB_BOUND is %q", said[5])
+	if bound, err := strconv.Atoi(said[4]); err != nil || bound <= 0 {
+		t.Errorf("RELEASE_WEB_BOUND is %q", said[4])
 	}
 	for rel, wants := range map[string][]string{
-		"release/web.sh":   {`refused_pin "$1" "$3"`, "deploy --prod", "web_refused", "web_links"},
-		"release/build.sh": {"LAB_WEB", `refused_pin node "$web/$node_file"`, "web_refused", "web_links"},
+		"release/web.sh":   {`refused_pin "$1" "$3"`, "deploy --prod", "web_refused"},
+		"release/build.sh": {"LAB_WEB", `refused_pin node "$web/$node_file"`, "web_refused"},
 		"release/check.sh": {"refused_web", "web_refused", "web_answers", "tree_of"},
 		"release/local.sh": {"release/web.sh", "LAB_WEB"},
 	} {

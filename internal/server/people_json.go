@@ -43,6 +43,11 @@ type personShown struct {
 // the sentence of each button that asks twice, "" where the viewer may not
 // use it.
 type personOpened struct {
+	MayMakeMaintainer   bool `json:"may_make_maintainer"`
+	MayRemoveMaintainer bool `json:"may_remove_maintainer"`
+	MayMarkTeam         bool `json:"may_mark_team"`
+	MayRaiseCap         bool `json:"may_raise_cap"`
+	MayUnblock          bool `json:"may_unblock"`
 	personShown
 	// Lend is leave to lend.
 	Lend          bool   `json:"lend"`
@@ -141,6 +146,9 @@ func (s *Server) hPerson(w http.ResponseWriter, r *http.Request) {
 	for _, row := range page.Rows {
 		if o := row.Open; o != nil {
 			p := personOpened{personShown: shownRow(row), Lend: row.Lend, BlockedAt: o.BlockedAt, BlockedBy: o.BlockedBy, BlockedReason: row.BlockedReason,
+				MayMakeMaintainer:   o.ViewerAdmin && row.MTeam && !row.Blocked && !row.isMaintainer(),
+				MayRemoveMaintainer: !row.Blocked && mayRemoveMaintainer(PersonOf(r), row.knownPerson) == nil,
+				MayMarkTeam:         !row.Blocked && !row.OnMTeam(), MayRaiseCap: !row.Blocked && o.Cap > 0, MayUnblock: row.Blocked,
 				MayBlock: o.MayBlock, BlockSentence: o.BlockSentence, LeavesTeam: o.LeavesTeam, Tokens: []personToken{}, MacsSignedIn: []personMacSignIn{},
 				EndAll: o.EndAll, Forget: o.Forget, ForgetWhy: o.ForgetWhy, Record: orNone(o.Record), LeaseRecord: orNone(o.Leases),
 				Lends: o.Lends, Cap: o.Cap, JoinCommand: o.JoinCommand}

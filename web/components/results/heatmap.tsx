@@ -1,9 +1,11 @@
 "use client";
 
-import Link from "next/link";
-import { type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
+import Link from "@/components/link";
+import { Fragment, type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
+import { ChipRow } from "@/components/chip-head";
+import { byChip, chipIn } from "@/lib/chips";
 import { webHref } from "@/lib/results/href";
-import { squareOf, squareWords, stateGlyphs, tone } from "@/lib/results/states";
+import { squareOf, squareWords, tone } from "@/lib/results/states";
 import type { CellView, MatrixRowView, MatrixView } from "@/lib/results/types";
 import { cn } from "@/lib/utils";
 import { SquareMark } from "./square";
@@ -21,7 +23,8 @@ type Point = (how: "focus" | "enter" | "leave", r: number, c: number) => void;
 // show under the matrix on focus and on hover.
 export function Heatmap({ matrix, look }: { matrix: MatrixView; look: MatrixLook }) {
   const features = matrix.Features ?? [];
-  const groups = useMemo(() => matrix.Groups ?? [], [matrix.Groups]);
+  const chips = useMemo(() => byChip(matrix.Groups ?? [], (g) => chipIn(g.Row.Name)), [matrix.Groups]);
+  const groups = useMemo(() => chips.flatMap(([, of]) => of), [chips]);
   const [open, setOpen] = useState<Set<number>>(new Set());
   const [at, setAt] = useState<[number, number]>([0, 0]);
   // The cell the keyboard was last on and the one the pointer is on: the
@@ -73,8 +76,8 @@ export function Heatmap({ matrix, look }: { matrix: MatrixView; look: MatrixLook
 
   const heat = look === "heatmap";
   return (
-    <div className="grid gap-3">
-      <div className="overflow-x-auto">
+    <div className="grid min-w-0 grid-cols-1 gap-3">
+      <div tabIndex={0} className="relative overflow-x-auto sm:scroll-ps-56">
         <table
           ref={table}
           onKeyDown={onKey}
@@ -84,7 +87,7 @@ export function Heatmap({ matrix, look }: { matrix: MatrixView; look: MatrixLook
         >
           <thead>
             <tr>
-              <th scope="col" className="sticky left-0 z-10 min-w-56 bg-(--panel-bg) pr-3 align-bottom text-caption font-normal text-ink-secondary">
+              <th scope="col" className="sm:sticky left-0 z-10 min-w-56 bg-(--panel-bg) pr-3 align-bottom text-caption font-normal text-ink-secondary">
                 {matrix.Grouped ? "Mac · stack · latest results" : "Mac · stack / version · build"}
               </th>
               {features.map((f) => (
@@ -98,7 +101,7 @@ export function Heatmap({ matrix, look }: { matrix: MatrixView; look: MatrixLook
                     title={`${f.Name} (${f.LayerWords})`}
                     className={cn(
                       "text-ink-secondary hover:text-link-hover",
-                      heat && "inline-block max-h-40 truncate [writing-mode:vertical-rl] rotate-180",
+                      heat && "inline-block max-xl:max-h-40 truncate [writing-mode:vertical-rl] rotate-180",
                     )}
                   >
                     {f.Name}
@@ -107,31 +110,40 @@ export function Heatmap({ matrix, look }: { matrix: MatrixView; look: MatrixLook
               ))}
             </tr>
           </thead>
-          {groups.map((g, i) => (
-            <Group
-              key={i}
-              index={i}
-              group={g}
-              open={open.has(i)}
-              onToggle={() =>
-                setOpen((was) => {
-                  const next = new Set(was);
-                  if (next.has(i)) next.delete(i);
-                  else next.add(i);
-                  return next;
-                })
-              }
-              rows={rows}
-              heat={heat}
-              current={current}
-              onPoint={(how, r, c) => {
-                if (how === "focus") {
-                  setAt([r, c]);
-                  setFocused([r, c]);
-                } else setHovered(how === "enter" ? [r, c] : null);
-              }}
-            />
-          ))}
+          {groups.map((g, i) => {
+            const [chip, of] = chips.find(([, of]) => of[0] === g) ?? [];
+            return (
+              <Fragment key={i}>
+                {of ? (
+                  <tbody>
+                    <ChipRow chip={chip!} columns={features.length + 1} />
+                  </tbody>
+                ) : null}
+                <Group
+                  index={i}
+                  group={g}
+                  open={open.has(i)}
+                  onToggle={() =>
+                    setOpen((was) => {
+                      const next = new Set(was);
+                      if (next.has(i)) next.delete(i);
+                      else next.add(i);
+                      return next;
+                    })
+                  }
+                  rows={rows}
+                  heat={heat}
+                  current={current}
+                  onPoint={(how, r, c) => {
+                    if (how === "focus") {
+                      setAt([r, c]);
+                      setFocused([r, c]);
+                    } else setHovered(how === "enter" ? [r, c] : null);
+                  }}
+                />
+              </Fragment>
+            );
+          })}
         </table>
       </div>
       <Details cell={pick(hovered) ?? pick(focused)} />
@@ -171,7 +183,7 @@ function Group({
               aria-expanded={open}
               aria-controls={historyID}
               onClick={onToggle}
-              className="justify-self-start text-caption text-link hover:text-link-hover"
+              className="justify-self-start text-caption text-link underline underline-offset-2 hover:text-link-hover"
             >
               {open ? "Hide" : "Show"} builds ({group.Row.Builds})
             </button>
@@ -205,9 +217,9 @@ function Row({
   const { row, r } = shown;
   return (
     <tr data-board={row.Board} data-stack={row.Stack} data-build={shown.build || undefined}>
-      <th scope="row" className={cn("sticky left-0 z-10 bg-(--panel-bg) py-1 pr-3 text-left font-normal", shown.build && "pl-4")}>
+      <th scope="row" className={cn("sm:sticky left-0 z-10 bg-(--panel-bg) py-1 pr-3 text-left font-normal", heat && "max-w-56 [overflow-wrap:anywhere]", shown.build && "pl-4")}>
         <span className="grid">
-          <Link href={webHref(row.Href)} className="text-link hover:text-link-hover">
+          <Link href={webHref(row.Href)} className="text-link underline underline-offset-2 hover:text-link-hover">
             {row.Name}
           </Link>
           <span className="text-caption text-muted-foreground">{row.Meta}</span>
@@ -285,11 +297,11 @@ function Cell({
 function Details({ cell }: { cell: CellView | undefined }) {
   const tip = cell?.Tip;
   return (
-    <div data-details aria-hidden="true" className="min-h-24 rounded-md border border-rule-panel bg-surface-raised px-3 py-2 text-caption">
+    <div data-details aria-hidden="true" className="min-h-24 max-w-prose [contain:inline-size] [overflow-wrap:anywhere] rounded-md border border-rule-panel bg-surface-raised px-3 py-2 text-caption">
       {tip ? (
         <div className="grid gap-0.5">
           <span className={tone(tip.State).ink}>
-            {stateGlyphs[tip.State] ? `${stateGlyphs[tip.State]} ` : ""}
+            {tip.Glyph ? `${tip.Glyph} ` : ""}
             {tip.Meaning}
           </span>
           <span>{tip.Confidence}</span>

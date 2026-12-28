@@ -35,6 +35,8 @@ type carry struct {
 	// before: its Deploy is the one from before this ticket, which knows
 	// nothing of the web. Otherwise it is this tree's.
 	before bool
+	// routes names the tunnel configuration to ship as cloudflared.yml.
+	routes string
 }
 
 // beforeWeb is the Deploy installed on the mini when this ticket's first
@@ -60,6 +62,15 @@ func webRelease(t *testing.T, k key, dir, tag string, c carry) {
 			more["scripts/mini/"+filepath.Base(f)] = read(t, f)
 		}
 	}
+	if c.routes != "" {
+		name := "deploy/" + labdLabel + ".plist"
+		daemon := read(t, filepath.Join(repo(t), name))
+		if c.routes == switchRoutes && c.preview {
+			daemon = strings.Replace(daemon, "</array>", "<string>--pages=false</string></array>", 1)
+		}
+		more[name] = daemon
+		more["deploy/cloudflared.yml"] = read(t, filepath.Join(repo(t), c.routes))
+	}
 	page := "// the web's server\n"
 	if c.unwell {
 		page += "// unhealthy\n"
@@ -76,7 +87,7 @@ func webRelease(t *testing.T, k key, dir, tag string, c carry) {
 	}
 	if c.preview {
 		more["web-next/server.mjs"] = page
-		more["deploy/"+webNextLabel+".plist"] = read(t, filepath.Join(repo(t), "deploy", webNextLabel+".plist"))
+		more["deploy/"+webNextLabel+".plist"] = read(t, filepath.Join("testdata", webNextLabel+".plist"))
 	}
 	bundleWith(t, k, filepath.Join(dir, tag), tag, true, more)
 }
@@ -248,7 +259,7 @@ func TestADeployFromBeforeTheWebTakesItsFirstReleaseAndTheNextStartsTheWeb(t *te
 				t.Errorf("the Deploy does not say the web answers:\n%s", out)
 			}
 			for _, label := range []string{webLabel, webNextLabel} {
-				if got := read(t, m.path("Library/LaunchDaemons/"+label+".plist")); got != read(t, filepath.Join(repo(t), "deploy", label+".plist")) {
+				if got := read(t, m.path("Library/LaunchDaemons/"+label+".plist")); got != read(t, m.path("usr/local/lab/builds/"+next+"/deploy/"+label+".plist")) {
 					t.Errorf("%s's LaunchDaemon file is not the build's", label)
 				}
 			}
@@ -425,7 +436,7 @@ func TestTheWebsJobsAreThoseTheRunningReleaseCarries(t *testing.T) {
 // on the socket and with the log the scripts look at, and with nothing in
 // its environment.
 func TestTheWebsLaunchDaemons(t *testing.T) {
-	for _, j := range []struct{ label, build string }{{webLabel, "web"}, {webNextLabel, "web-next"}} {
+	for _, j := range []struct{ label, build string }{{webLabel, "web"}} {
 		file := filepath.Join(repo(t), "deploy", j.label+".plist")
 		values, arrays := plist(t, file)
 		args := arrays["ProgramArguments"]
@@ -687,7 +698,7 @@ func TestAWebJobThatDoesNotStopOnTheWayBackKeepsItsBuild(t *testing.T) {
 func TestAMiniNotSetUpForTheWebTakesABundleWithItsFilesAndNotTheWeb(t *testing.T) {
 	m, k, r := deployed(t)
 	more := map[string]string{}
-	for _, label := range []string{webLabel, webNextLabel} {
+	for _, label := range []string{webLabel} {
 		more["deploy/"+label+".plist"] = read(t, filepath.Join(repo(t), "deploy", label+".plist"))
 	}
 	bundleWith(t, k, filepath.Join(r.dir, "v0.2.0"), "v0.2.0", true, more)

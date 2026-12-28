@@ -36,7 +36,7 @@ const (
 )
 
 func (s *Server) perfRunRoutes() []route {
-	return []route{{"POST /api/perf/rerun", team, s.hPerfRerun}}
+	return []route{{"GET /api/perf/macs", team, s.hPerfMacs}, {"POST /api/perf/rerun", team, s.hPerfRerun}}
 }
 
 // perfTests are what a Performance run's Candidate boot runs: the bench

@@ -68,7 +68,7 @@ fi
 
 echo "merge-main: writing ${GENERATED[*]} again"
 "${REGENERATE[@]}"
-pnpm --filter web contract
+corepack pnpm --filter web contract
 git add -- "${GENERATED[@]}"
 git "${OWNER[@]}" commit --quiet -m "Merge origin/main into $branch"
 echo "merge-main: merged origin/main into $branch ($(git rev-parse --short HEAD))"

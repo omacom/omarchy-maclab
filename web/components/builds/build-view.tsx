@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type { ReactNode } from "react";
 import type { BuildPage } from "@/app/(lab)/builds/[id]/data";
 import type { LogReply } from "@/app/(lab)/builds/[id]/actions";
@@ -11,11 +11,10 @@ import { BuildLog } from "./build-log";
 import { AskedBy, BuildState } from "./parts";
 import { isSet, megabytes, open, rowOf, short, whenDay } from "./words";
 
-const link = "text-link hover:text-link-hover";
+const link = "text-link underline underline-offset-2 hover:text-link-hover";
 
-// The read relay of the web (ticket 143) passes these on from labd. An <a>
-// takes no base path of its own: the build's, /next in the preview, is added.
-const relayed = (path: string) => `${process.env.__NEXT_ROUTER_BASEPATH ?? ""}/relay${path}`;
+// Download build files through the web's read relay.
+const relayed = (path: string) => `/relay${path}`;
 
 // One build: what it is, who asked, its files and its log, followed live
 // while it runs; Cancel, asked twice, while it is open.
@@ -88,7 +87,7 @@ export function BuildView({
               >
                 Boot this build on a Mac
               </Link>{" "}
-              <Quiet>on a Mac you hold a Lease on.</Quiet>
+              <Quiet>with your Lease{page.admin ? " or, as Admin, also on a free Mac without one" : ""}.</Quiet>
             </p>
           )}
         </div>
@@ -99,7 +98,7 @@ export function BuildView({
           <CardHeader>
             <CardTitle>Files ({b.files.length})</CardTitle>
           </CardHeader>
-          <div className={cn(t.scroll, "mt-4")}>
+          <div tabIndex={0} className={cn(t.scroll, "mt-4")}>
             <table className={t.table}>
               <thead>
                 <tr>
@@ -141,7 +140,7 @@ export function BuildView({
           )}
         </CardHeader>
         <div className="mt-4">
-          <BuildLog key={`${b.id}-${b.state}`} id={b.id} lines={page.log} offset={page.offset} state={b.state} more={more} />
+          <BuildLog key={`${b.id}-${b.state}`} id={b.id} lines={page.log} partial={page.partial} offset={page.offset} state={b.state} more={more} />
         </div>
       </Card>
     </LabPage>

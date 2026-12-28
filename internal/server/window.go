@@ -295,7 +295,6 @@ var weekDays = []availabilityDay{
 type availabilityEditor struct {
 	ID              string            `json:"-"`
 	Action          string            `json:"-"`
-	CSRF            string            `json:"-"`
 	DeviceID        string            `json:"-"`
 	Mode            string            `json:"mode"`
 	From            string            `json:"from"`
@@ -304,16 +303,6 @@ type availabilityEditor struct {
 	MixedHours      bool              `json:"mixed_hours"`
 	CurrentSchedule string            `json:"current_schedule"`
 	Days            []availabilityDay `json:"days"`
-}
-
-// WithCSRF returns a shallow copy carrying the request's CSRF token for rendering.
-func (e *availabilityEditor) WithCSRF(csrf string) *availabilityEditor {
-	if e == nil {
-		return nil
-	}
-	cp := *e
-	cp.CSRF = csrf
-	return &cp
 }
 
 func formatMinutesForInput(m int) string {
@@ -331,7 +320,7 @@ func ruleCoversWeekday(r window.Rule, wd time.Weekday) bool {
 	return wd >= r.First || wd <= r.Last
 }
 
-func availabilityEditorFor(idPrefix, action, csrf, deviceID string, d api.Device) *availabilityEditor {
+func availabilityEditorFor(idPrefix, action, deviceID string, d api.Device) *availabilityEditor {
 	var rs []window.Rule
 	switch {
 	case d.WindowWanted != nil:
@@ -342,7 +331,6 @@ func availabilityEditorFor(idPrefix, action, csrf, deviceID string, d api.Device
 	ed := &availabilityEditor{
 		ID:       idPrefix,
 		Action:   action,
-		CSRF:     csrf,
 		DeviceID: deviceID,
 		From:     "19:00",
 		To:       "07:00",

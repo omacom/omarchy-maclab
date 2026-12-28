@@ -181,25 +181,23 @@ func TestPackageSetsArePagesUnderBuildsForMaintainers(t *testing.T) {
 	if _, err := l.s.store.addSet(set); err != nil {
 		t.Fatal(err)
 	}
-	page := ravi.page("/builds/sets")
-	if !strings.Contains(page, `href="/builds/sets/7.3-try"`) || !strings.Contains(page, "@ravi") || currentInLabNav(t, page) != "Builds" {
+	page := ravi.page("/api/sets")
+	if !strings.Contains(page, "7.3-try") || !strings.Contains(page, "ravi") {
 		t.Errorf("the sets page:\n%s", page)
 	}
-	if !strings.Contains(ravi.page("/builds"), `href="/builds/sets"`) {
-		t.Error("Builds does not lead to the Package sets")
-	}
-	text := rowText(ravi.page("/builds/sets/7.3-try"))
-	for _, want := range []string{"7.3-try", "mesa-aurora", "25.3.0-1", sha, "m1n1-aurora", "repo", "1.5.2-1", "@ravi"} {
+
+	text := ravi.page("/api/sets/7.3-try")
+	for _, want := range []string{"7.3-try", "mesa-aurora", "25.3.0-1", sha, "m1n1-aurora", "repo", "1.5.2-1", "ravi"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the set's page lacks %q", want)
 		}
 	}
-	for _, target := range []string{"/builds/sets", "/builds/sets/7.3-try"} {
-		if w := grace.do("GET", target, ""); w.Code != http.StatusNotFound {
+	for _, target := range []string{"/api/sets", "/api/sets/7.3-try"} {
+		if w := grace.do("GET", target, ""); w.Code != 403 {
 			t.Errorf("an M team member on %s: %d", target, w.Code)
 		}
 	}
-	if w := ravi.do("GET", "/builds/sets/nope", ""); w.Code != http.StatusNotFound {
+	if w := ravi.do("GET", "/api/sets/nope", ""); w.Code != http.StatusNotFound {
 		t.Errorf("an unknown set: %d", w.Code)
 	}
 }

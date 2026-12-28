@@ -144,6 +144,12 @@ export function hashedTokens(): BetterAuthPlugin {
 // Better Auth's adapter.
 export function storeOfSessions(adapter: () => Promise<DBAdapter>): SessionStore {
   return {
+    async active(id) {
+      const session = await (await adapter()).findOne<{ expiresAt: Date }>({
+        model: "session", where: [{ field: "id", value: id }], select: ["expiresAt"],
+      });
+      return !!session && new Date(session.expiresAt).getTime() > Date.now();
+    },
     async applyCut(cut: Cut) {
       const db = await adapter();
       const accounts = await db.findMany<{ userId: string }>({

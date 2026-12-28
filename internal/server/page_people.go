@@ -13,22 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("GET /people", roles.Maintainers, (*Server).pPeople)
-	addPage("POST /people/mark", roles.Maintainers, (*Server).pMarkHandle)
-	addPage("POST /people/{id}/m-team", roles.Maintainers, onPerson((*Server).markMTeam))
-	addPage("POST /people/{id}/m-team/remove", roles.Maintainers, (*Server).pUnmarkMTeam)
-	addPage("POST /people/{id}/maintainer", roles.Admins, onPerson((*Server).makeMaintainer))
-	addPage("POST /people/{id}/maintainer/remove", roles.Admins, (*Server).pRemoveMaintainer)
-	addPage("POST /people/{id}/block", roles.Maintainers, (*Server).pBlock)
-	addPage("POST /people/{id}/unblock", roles.Maintainers, onPerson((*Server).unblock))
-	addPage("POST /people/{id}/leases/{mac}/end", roles.Maintainers, (*Server).pEndLease)
-}
 
 const recordShown = 200
 
@@ -141,30 +126,8 @@ func shown(lines []recordLine) []recordShownLine {
 	return out
 }
 
-func (s *Server) pPeople(w http.ResponseWriter, r *http.Request) {
-	s.showPeople(w, r, http.StatusOK, "")
-}
-
-// showPeople renders People, with a refusal said at its top when there is
-// one.
 func (s *Server) showPeople(w http.ResponseWriter, r *http.Request, status int, refused string) {
-	if formRefused(w, r, status, refused) {
-		return
-	}
-	me := PersonOf(r)
-	q := r.URL.Query()
-	kind, open := q.Get("kind"), q.Get("open")
-	if r.Method == http.MethodPost {
-		kind, open = "", r.PathValue("id")
-	}
-	page, err := s.peopleOf(me, kind, open)
-	if err != nil {
-		s.log.Printf("People: %v", err)
-		httpErr(w, 500, "The lab couldn't read its people.")
-		return
-	}
-	page.Refused = refused
-	s.render(w, r, "people", web.Page{Title: "People", Nav: "people", Status: status, Data: page})
+	httpErr(w, status, "%s", refused)
 }
 
 // peopleOf is People as me sees it: everyone of one kind, or all for "",
@@ -207,7 +170,7 @@ func (s *Server) peopleOf(me *Person, kind, open string) (peopleData, error) {
 		if kind != "" && kindID(k) != kind && id != open {
 			continue
 		}
-		row := personRow{knownPerson: k, You: k.AccountID == me.AccountID, Twin: called[strings.ToLower(k.Handle)] > 1, Badge: web.Badge(k.Role()), BadgeClass: web.BadgeClass(k.Role()),
+		row := personRow{knownPerson: k, You: k.AccountID == me.AccountID, Twin: called[strings.ToLower(k.Handle)] > 1, Badge: badge(k.Role()), BadgeClass: badgeClass(k.Role()),
 			Enrollments: s.enrollmentsOf(k.AccountID), Leases: s.leasesOf(k.Person), SignedIn: signedIn[k.AccountID], Counted: k.OnMTeam(), Seen: "not signed in yet"}
 		if k.Blocked {
 			row.Badge, row.BadgeClass = "Blocked", "kind-blocked"
@@ -293,7 +256,7 @@ func (s *Server) pEndLease(w http.ResponseWriter, r *http.Request) {
 	if v := s.dev(mac); err == nil && (v == nil || !s.holdsLease(v, k.Person)) {
 		err = refuse(http.StatusConflict, "@%s holds no Lease on %s.", k.Handle, mac)
 	} else if err == nil {
-		if !s.sure(w, r, endLeaseSentence(k.Handle, mac), "/people?open="+r.PathValue("id")) {
+		if !s.sure(w, r, endLeaseSentence(k.Handle, mac)) {
 			return
 		}
 		if err = s.releaseLease(v, *PersonOf(r), "", true, why); err == nil {
@@ -321,11 +284,7 @@ func (s *Server) done(w http.ResponseWriter, r *http.Request, accountID int64, e
 	var no *refusal
 	switch {
 	case err == nil:
-		to := s.basePath() + "/people"
-		if accountID != 0 {
-			to += "?open=" + strconv.FormatInt(accountID, 10)
-		}
-		http.Redirect(w, r, to, http.StatusSeeOther)
+		writeJSON(w, formDone{Done: true})
 	case errors.Is(err, errUnknownPerson):
 		s.notFound(w, r)
 	case errors.As(err, &no):
@@ -378,7 +337,7 @@ func (s *Server) pUnmarkMTeam(w http.ResponseWriter, r *http.Request) {
 		err = mayUnmarkMTeam(k)
 	}
 	if err == nil {
-		if !s.sure(w, r, leavesTeam(len(s.leasesOf(k.Person))), "/people?open="+r.PathValue("id")) {
+		if !s.sure(w, r, leavesTeam(len(s.leasesOf(k.Person)))) {
 			return
 		}
 		err = s.unmarkMTeam(r, k)
@@ -392,7 +351,7 @@ func (s *Server) pRemoveMaintainer(w http.ResponseWriter, r *http.Request) {
 		err = mayRemoveMaintainer(PersonOf(r), k)
 	}
 	if err == nil {
-		if !s.sure(w, r, "Remove: stays on the M team", "/people?open="+r.PathValue("id")) {
+		if !s.sure(w, r, "Remove: stays on the M team") {
 			return
 		}
 		err = s.removeMaintainer(r, k)
@@ -409,7 +368,7 @@ func (s *Server) pBlock(w http.ResponseWriter, r *http.Request) {
 		_, err = blockReason(r.PostFormValue("reason"))
 	}
 	if err == nil {
-		if !s.sure(w, r, s.blockEnds(k), "/people?open="+r.PathValue("id")) {
+		if !s.sure(w, r, s.blockEnds(k)) {
 			return
 		}
 		err = s.block(r, k, r.PostFormValue("reason"))

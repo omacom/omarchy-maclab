@@ -101,7 +101,7 @@ func TestCloudflaredsLaunchDaemon(t *testing.T) {
 }
 
 // route is one rule of the tunnel's route file.
-type route struct{ hostname, service string }
+type route struct{ hostname, path, service string }
 
 // routes parses deploy/cloudflared.yml, which is kept to this shape: keys
 // at the left margin, one level of settings under originRequest, and a list
@@ -138,6 +138,8 @@ func routes(t *testing.T, text string) (top map[string]map[string]string, rules 
 			switch k {
 			case "hostname":
 				rules[len(rules)-1].hostname = v
+			case "path":
+				rules[len(rules)-1].path = v
 			case "service":
 				rules[len(rules)-1].service = v
 			default:
@@ -156,9 +158,23 @@ func routes(t *testing.T, text string) (top map[string]map[string]string, rules 
 	return top, rules
 }
 
-// Two names reach labd's socket; everything else is 404.
+// The LaunchDaemon reads only cloudflared.yml. Keep the earlier
+// routes under test for rollback.
+const (
+	labdRoutes   = "deploy/cloudflared-labd.yml"
+	sideRoutes   = "internal/minitest/testdata/side-by-side.yml"
+	switchRoutes = "deploy/cloudflared.yml"
+	labdPaths    = "^/(api/.*|join|install(/.*)?|healthz|reports/[^/]+/deletion)$"
+)
+
 func TestTheTunnelsRouteFile(t *testing.T) {
-	text := read(t, filepath.Join(repo(t), "deploy", "cloudflared.yml"))
+	for _, file := range []string{labdRoutes, sideRoutes, switchRoutes} {
+		t.Run(filepath.Base(file), func(t *testing.T) { checkRoutes(t, file) })
+	}
+}
+
+func checkRoutes(t *testing.T, file string) {
+	text := read(t, filepath.Join(repo(t), file))
 	top, rules := routes(t, text)
 	_, labd := plist(t, filepath.Join(repo(t), "deploy", labdLabel+".plist"))
 	var alias, socket string
@@ -173,15 +189,50 @@ func TestTheTunnelsRouteFile(t *testing.T) {
 	if socket != labdSocket {
 		t.Fatalf("labd's socket is %q", socket)
 	}
-	want := []route{
-		{shell(t, "LAB_HOST"), "unix:" + socket},
-		{alias, "unix:" + socket},
-		{"", "http_status:404"},
+	lab, docs := shell(t, "LAB_HOST"), "docs.omarchy-mac.org"
+	origin := "unix:" + socket
+	preview, root := "unix:/var/lab-web/web/web-next.sock", "unix:/var/lab-web/web/web.sock"
+	const missing = "http_status:404"
+	want := []route{{lab, "", origin}, {alias, "", origin}, {"", "", missing}}
+	next, pages, home := origin, missing, origin
+	if file == sideRoutes {
+		want = append([]route{{lab, "^/next(/.*)?$", preview}, {docs, "", root}}, want...)
+		next, pages = preview, root
+	} else if file == switchRoutes {
+		want = append([]route{{lab, labdPaths, origin}, {docs, "", root}, {lab, "", root}}, want[1:]...)
+		next, pages, home = root, root, root
 	}
 	if len(rules) != len(want) {
-		t.Fatalf("%d rules, want the Lab address, the Alias and 404 for the rest: %v", len(rules), rules)
+		t.Fatalf("%d rules, want %d: %v", len(rules), len(want), rules)
+	}
+	// First matching rule wins. A path expression can match anywhere.
+	for _, c := range []struct{ host, path, want string }{
+		{lab, "/next", next}, {lab, "/next/", next}, {lab, "/next/auth/callback/github", next},
+		{lab, "/nextthing", home}, {lab, "/x/next", home}, {lab, "/api/status", origin},
+		{lab, "/", home}, {lab, "/auth/github/callback", home},
+		{lab, "/sign-in", home}, {lab, "/auth/callback/github", home}, {lab, "/auth/sign-in/social", home}, {lab, "/live", home},
+		{lab, "/api/devices", origin}, {lab, "/api/agent/checkin", origin}, {lab, "/api/builder/poll", origin},
+		{lab, "/join", origin}, {lab, "/install", origin}, {lab, "/install/lab", origin}, {lab, "/healthz", origin},
+		{lab, "/reports/abc/deletion", origin}, {lab, "/reports/abc", home}, {lab, "/reports/a/b/deletion", home},
+		{lab, "/reports/abc/deletion/more", home}, {lab, "/apiary", home}, {lab, "/join/us", home}, {lab, "/installation", home}, {lab, "/healthz/", home},
+		{docs, "/", pages}, {docs, "/next", pages}, {docs, "/api/status", pages},
+		{alias, "/api/status", origin}, {alias, "/next", origin}, {"omarchy-mac.org", "/next", missing},
+	} {
+		got := ""
+		for _, r := range rules {
+			if (r.hostname == "" || r.hostname == c.host) && regexp.MustCompile(r.path).MatchString(c.path) {
+				got = r.service
+				break
+			}
+		}
+		if got != c.want {
+			t.Errorf("%s%s goes to %q, want %q", c.host, c.path, got, c.want)
+		}
 	}
 	for i := range want {
+		if path := rules[i].path; path != "" && (!strings.HasPrefix(path, "^") || !strings.HasSuffix(path, "$")) {
+			t.Errorf("rule %d has an unanchored path %q", i+1, path)
+		}
 		if rules[i] != want[i] {
 			t.Errorf("rule %d is %v, want %v", i+1, rules[i], want[i])
 		}
@@ -514,5 +565,49 @@ func TestDeployGoesBackWhenTheTunnelDoesNotRestartOnNewRoutes(t *testing.T) {
 	}
 	if !reflect.DeepEqual(m.builds(), []string{good}) {
 		t.Errorf("builds kept: %v", m.builds())
+	}
+	// The tunnel still runs, on the routes it had: it is not unloaded.
+	if !m.tunnelLoaded() || strings.Contains(m.calls(), "bootout system/"+cloudflaredLabel) {
+		t.Errorf("a tunnel that runs was unloaded:\n%s", m.calls())
+	}
+}
+
+func TestDeployRetiresPreviewAndRollbackRestoresIt(t *testing.T) {
+	m, k, r := webDeployed(t)
+	m.ops()
+	write(t, filepath.Join(m.tree, "deploy", labdLabel+".plist"), read(t, filepath.Join(repo(t), "deploy", labdLabel+".plist")), 0644)
+	m.frontDoor()
+	m.installTunnel(true)
+	old, next := "v0.2.0-rc.1", "v0.2.0-rc.2"
+	webRelease(t, k, r.dir, old, carry{web: true, preview: true, routes: switchRoutes})
+	webRelease(t, k, r.dir, next, carry{web: true, routes: switchRoutes})
+	m.ok("deploy", "--from", r.from(old), old)
+	m.runsTheWeb(webLabel, webNextLabel)
+	check := func(previous bool, args ...string) {
+		t.Helper()
+		os.Remove(m.log)
+		m.installedOK(args...)
+		want := read(t, filepath.Join(repo(t), switchRoutes))
+		file := m.path("Library/LaunchDaemons/" + labdLabel + ".plist")
+		if strings.Contains(read(t, file), "--pages=false") != previous {
+			t.Errorf("%v: wrong release's labd flags", args)
+		}
+		counts := "web_routes=2"
+		if out := m.ok("edge-facts", "origin"); !strings.Contains(out, "tunnel_origin=socket\n") || !strings.Contains(out, "labd_routes=2\n"+counts+"\n") {
+			t.Errorf("%v: %s", args, out)
+		}
+		if previous {
+			m.runsTheWeb(webLabel, webNextLabel)
+		} else {
+			m.runsTheWeb(webLabel)
+		}
+		if read(t, m.path(strings.TrimPrefix(routeFile, "/"))) != want {
+			t.Errorf("%v did not restart the tunnel with the expected routes", args)
+		}
+	}
+	check(false, "--from", r.from(next), next)
+	check(true, "--rollback", old)
+	if !strings.Contains(m.holds(), next) {
+		t.Error("the auto-deploy could take the release with the web routes again")
 	}
 }

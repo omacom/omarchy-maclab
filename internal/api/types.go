@@ -318,6 +318,7 @@ func (e Enrollment) IsVolunteer() bool { return e.Kind == KindVolunteer }
 
 // Facts are reported by the agent at startup and refreshed by preflight.
 type Facts struct {
+	MemoryKiB     int64    `json:"memory_kib,omitempty"` // Usable RAM from MemTotal, when available.
 	Hostname      string   `json:"hostname"`
 	Machine       string   `json:"machine"`              // uname -m
 	DTModel       string   `json:"dt_model"`             // /proc/device-tree/model
@@ -503,14 +504,15 @@ type KernelEvent struct {
 
 // Checkin is the agent heartbeat. It also carries command results and new kernel events.
 type Checkin struct {
-	BootID  string          `json:"boot_id"`
-	Kernel  string          `json:"kernel"`
-	Cmdline string          `json:"cmdline"`
-	Facts   *Facts          `json:"facts,omitempty"`
-	Health  Health          `json:"health"`
-	Events  []KernelEvent   `json:"events,omitempty"`
-	Results []CommandResult `json:"results,omitempty"`
-	Running []string        `json:"running,omitempty"` // command IDs still executing
+	FleetBoot bool            `json:"fleet_boot,omitempty"` // can confirm a one-shot Fleet request before reboot
+	BootID    string          `json:"boot_id"`
+	Kernel    string          `json:"kernel"`
+	Cmdline   string          `json:"cmdline"`
+	Facts     *Facts          `json:"facts,omitempty"`
+	Health    Health          `json:"health"`
+	Events    []KernelEvent   `json:"events,omitempty"`
+	Results   []CommandResult `json:"results,omitempty"`
+	Running   []string        `json:"running,omitempty"` // command IDs still executing
 	// SnapshotEligible is whether @ can be snapshotted right now.
 	SnapshotEligible bool `json:"snapshot_eligible"`
 	// Window is the Mac's Availability window settings, once its Volunteer

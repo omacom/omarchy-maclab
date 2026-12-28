@@ -29,8 +29,8 @@ function labd(): MyMacsActions & { calls: unknown[][] } {
       calls.push(["done", compare]);
       return { done: true };
     }),
-    acceptTerms: vi.fn(async () => {
-      calls.push(["accept-terms"]);
+    acceptTerms: vi.fn(async (sha256: string) => {
+      calls.push(["accept-terms", sha256]);
       return { done: true };
     }),
   };
@@ -46,12 +46,23 @@ describe("a Volunteer's own Macs", () => {
   test("are a card each for the Macs labd gives, and no other", async () => {
     render(<MyMacsView data={fixture("volunteer")} actions={labd()} />);
     const cards = [...document.querySelectorAll("section[id^=mac-]")].map((c) => c.id);
-    expect(cards).toEqual(["mac-study-air", "mac-spare-pro"]);
+    expect(cards).toEqual(["mac-spare-pro", "mac-study-air"]);
+    expect([...document.querySelectorAll("section[aria-label^=M]")].map((s) => s.getAttribute("aria-label"))).toEqual(["M1", "M2"]);
     expect(text(card("study-air"))).toContain("@ravi");
     expect(text(card("study-air"))).toContain("until 2026-12-19 02:00 UTC");
     expect(text(card("spare-pro"))).toContain("spare-pro did not come back from a test kernel");
     expect(text()).toContain("old-mini");
     await passesAxe();
+  });
+
+  test("a refused Notice topic is explained on that Mac alone", () => {
+    const data = fixture("volunteer");
+    data.mine.cards![0].topic_refused = "the address is private";
+    render(<MyMacsView data={data} actions={labd()} />);
+    const warning = card("study-air").querySelector('[role="alert"]');
+    expect(warning?.textContent).toContain("Your own topic is refused: the address is private");
+    expect(warning?.textContent).toContain("Its Notices are dropped until the Mac reports a topic at a public https address");
+    expect(text(card("spare-pro"))).not.toContain("Your own topic is refused");
   });
 
   test("each control names its own Mac to labd", async () => {
@@ -175,6 +186,15 @@ describe("a Volunteer's own Macs", () => {
     expect(text(study)).not.toContain("the-one-time-line");
   });
 
+  test("a page saved for browser history leaves the macOS set-up line behind", async () => {
+    render(<MyMacsView data={fixture("volunteer")} actions={labd()} />);
+    await press(button("Set up macOS", card("study-air")));
+    expect(text()).toContain("the-one-time-line");
+    const { act } = await import("react");
+    await act(async () => { window.dispatchEvent(new Event("pagehide")); });
+    expect(text()).not.toContain("the-one-time-line");
+  });
+
   test("the at-the-Mac macOS run is started from the Mac whose run waits", async () => {
     const lab = labd();
     render(<MyMacsView data={fixture("volunteer")} actions={lab} />);
@@ -210,7 +230,7 @@ describe("changed terms", () => {
     expect(text(banner)).toContain("Your Macs take nothing from the lab until you accept them: no job, no Lease");
     expect(banner.querySelector("a[href='/terms']")).not.toBeNull();
     await press(button("Accept", banner));
-    expect(lab.calls).toEqual([["accept-terms"]]);
+    expect(lab.calls).toEqual([["accept-terms", fixture("terms").mine.terms!.sha256]]);
     expect(refreshed).toHaveBeenCalled();
     await passesAxe();
   });

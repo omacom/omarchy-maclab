@@ -17,6 +17,8 @@
 //     deleted, which signs the browser out.
 
 import { callLabd, type Called, webItself } from "./client";
+import { endingSessions, followRead, streams, unconfirmed } from "./reads";
+import type { PassHolder } from "./pass";
 import type { Schemas } from "./contract";
 
 // A cut as the web applies it.
@@ -24,6 +26,7 @@ export type Cut = { account: number; at: Date; erase: boolean };
 
 // What labd's cuts need of the web's store of sessions.
 export interface SessionStore {
+  active(id: string): Promise<boolean>;
   // Deletes the account's sessions begun before cut.at, and with cut.erase
   // the account itself, if it was made before cut.at.
   applyCut(cut: Cut): Promise<void>;
@@ -34,17 +37,48 @@ export interface SessionStore {
 // A process with sign-in off has none: it holds no session, so there is
 // nothing to delete.
 const noSessions: SessionStore = {
+  active: async () => false,
   applyCut: async () => {},
   deleteSession: async () => {},
 };
 
 // Kept where every part of the built app finds the same one.
-const slot = globalThis as { labWebSessionStore?: SessionStore };
+const slot = globalThis as {
+  labWebSessionStore?: SessionStore;
+};
+
+export function full(session: string) {
+  if (streams.size >= 256) return true;
+  let count = 0;
+  for (const holder of streams.values()) {
+    if (holder.session === session && ++count >= 24) return true;
+  }
+  return false;
+}
+
+export function followSession(holder: PassHolder, stop: AbortController) {
+  if (!full(holder.session)) return followRead(holder, stop, streams);
+}
+
+export async function checkStreams() {
+  const ids = new Set(Array.from(streams.values(), (holder) => holder.session));
+  await Promise.all(Array.from(ids, async (id) => {
+    if (await sessionStore().active(id).catch(() => false)) return;
+    for (const [stop, holder] of streams) if (holder.session === id) stop.abort();
+  }));
+}
 
 // The store the web's sessions are kept in: Better Auth's, which sign-in
 // sets when it starts (lib/auth/auth.ts).
 export function setSessionStore(s: SessionStore) {
-  slot.labWebSessionStore = s;
+  slot.labWebSessionStore = {
+    active: (id) => s.active(id),
+    applyCut: (cut) => endingSessions(
+      (p) => p.account === cut.account && p.sessionBegan < cut.at,
+      () => s.applyCut(cut),
+    ),
+    deleteSession: (id) => endingSessions((p) => p.session === id, () => s.deleteSession(id)),
+  };
 }
 
 export function sessionStore(): SessionStore {
@@ -67,7 +101,11 @@ async function applyCuts(cuts: Schemas["WebCut"][] | null): Promise<void> {
 // a minute.
 export async function pollCuts(): Promise<Called<Schemas["WebCuts"]>> {
   const called = await callLabd(webItself, "GET /api/web/cuts", {});
-  if (called.ok) await applyCuts(called.data.cuts);
+  if (called.ok) {
+    await applyCuts(called.data.cuts);
+    // Retry a bounded batch after applying cuts. Rotate refusals to the back.
+    await Promise.all(Array.from(unconfirmed).slice(0, 8).map(notifyEnd));
+  }
   return called;
 }
 
@@ -85,13 +123,21 @@ export async function signIn<S>(
   return { ok: true, session: await make() };
 }
 
-// A person signs out of one of their sessions: labd is told first, so that
-// no pass naming it is taken from then on, and then it is deleted, whatever
-// labd said: the browser is signed out and the web makes no more passes for
-// it. The answer is the caller's to read: when it is not ok, what labd still
-// holds open for the session was not ended.
+async function notifyEnd(session: string) {
+  const answer = await callLabd(webItself, "POST /api/web/sessions/ended", { body: { session } });
+  unconfirmed.delete(session);
+  if (!answer.ok) unconfirmed.add(session);
+  return answer;
+}
+
+// Tell labd first, then delete the session from the web's store whatever
+// labd answered. Return labd's answer to the caller.
 export async function signOut(session: string): Promise<Called<unknown>> {
-  const called = await callLabd(webItself, "POST /api/web/sessions/ended", { body: { session } });
-  await sessionStore().deleteSession(session);
-  return called;
+  return endingSessions((p) => p.session === session, async () => {
+    try {
+      return await notifyEnd(session);
+    } finally {
+      await sessionStore().deleteSession(session);
+    }
+  });
 }

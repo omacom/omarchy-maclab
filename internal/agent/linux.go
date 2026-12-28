@@ -185,8 +185,24 @@ func readPower(dir string) (bool, *api.Power) {
 	return unplugged, pw
 }
 
+// MemTotal excludes memory reserved by the hardware or kernel. Missing
+// or unrecognised lines must not prevent the agent from checking in.
+func memoryKiB(info string) int64 {
+	for _, line := range strings.Split(info, "\n") {
+		if strings.HasPrefix(line, "MemTotal:") {
+			fields := strings.Fields(line)
+			if len(fields) == 3 && fields[2] == "kB" {
+				if n, err := strconv.ParseInt(fields[1], 10, 64); err == nil && n > 0 {
+					return n
+				}
+			}
+		}
+	}
+	return 0
+}
+
 func (l *Linux) Facts() api.Facts {
-	f := api.Facts{GUIUser: l.GUIUser}
+	f := api.Facts{GUIUser: l.GUIUser, MemoryKiB: memoryKiB(readTrim("/proc/meminfo"))}
 	f.Hostname, _ = os.Hostname()
 	var u unix.Utsname // x/sys/unix: labd builds this package on the controller Mac too
 	if unix.Uname(&u) == nil {

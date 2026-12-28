@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { DocsShell } from "@/components/docs/shell";
 import { searchIndex } from "@/lib/docs/folder";
 import { docsForRequest, docsRequest } from "@/lib/docs/request";

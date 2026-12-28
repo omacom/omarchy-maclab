@@ -154,6 +154,7 @@ func TestTheCopyTakesTheLabsToolsAsHomebrewLaysThemOut(t *testing.T) {
 	m := newMini(t)
 	k := newKey(t)
 	m.theLabsKegs()
+	m.withSignalDaemon("v0.2.0-rc.1")
 	tools := m.path("usr/local/lab/tools")
 
 	out := m.ok("setup", "--release-key", k.signers)

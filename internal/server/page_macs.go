@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -20,15 +19,7 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/reports"
 	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("GET /macs", roles.MTeamUp, (*Server).pMacs)
-	addPage("POST /macs/{name}/lease", roles.MTeamUp, (*Server).pMacsLease)
-	addPage("POST /macs/{name}/renew", roles.MTeamUp, (*Server).pMacsRenew)
-	addPage("POST /macs/{name}/release", roles.MTeamUp, (*Server).pMacsRelease)
-}
 
 // macsShow are the filters of Macs.
 const (
@@ -89,7 +80,18 @@ type macMenu struct {
 }
 
 type macRow struct {
-	Name string `json:"name"`
+	enrollmentID   string       // binds charts to the enrollment seen by macsOf
+	Globe          *globePlace  `json:"globe,omitempty"`
+	HandsJob       string       `json:"hands_job,omitempty"`
+	PublishCompare string       `json:"publish_compare,omitempty"`
+	AtMac          string       `json:"at_mac,omitempty"`
+	Lent           bool         `json:"lent,omitempty"`
+	Acts           macActsShown `json:"acts"`
+	Hours          bool         `json:"hours"`
+	Kernel         string       `json:"kernel"`
+	Job            string       `json:"job"`
+	Since          string       `json:"since"`
+	Name           string       `json:"name"`
 	// Kind is whose Mac it is in words; Volunteer its Volunteer's handle,
 	// when the lab knows it.
 	Kind      string `json:"kind"`
@@ -120,7 +122,9 @@ type macRow struct {
 	Warning string `json:"warning"`
 	// Board is the Mac's board, "" when the lab cannot tell, and Picture
 	// the picture its card shows.
-	Board   string  `json:"board"`
+	Board string `json:"board"`
+	// Chip is the Mac's chip as Apple names it, "" when the lab cannot tell.
+	Chip    string  `json:"chip"`
 	Picture string  `json:"picture"`
 	Menu    macMenu `json:"menu"`
 	// Handle is the Mac's GitHub handle and its state.
@@ -148,43 +152,9 @@ func macsPath(show string) string {
 	return "/macs?show=" + show
 }
 
-func (s *Server) pMacs(w http.ResponseWriter, r *http.Request) {
-	s.renderMacs(w, r, showOf(r.URL.Query().Get("show")), nil)
-}
-
-// renderMacs writes Macs; with a refusal, it is said above the table under
-// its own status.
-func (s *Server) renderMacs(w http.ResponseWriter, r *http.Request, show string, refused error) {
-	s.renderMacsWith(w, r, show, refused, nil)
-}
-
-func (s *Server) renderMacsWith(w http.ResponseWriter, r *http.Request, show string, refused error, lines map[string]*macOSLine) {
-	p := leaser(r)
-	data := macsData{Show: show, Maintainer: p.isMaintainer(), MayLend: p.MayLend() && !p.isMaintainer()}
-	page := web.Page{Title: "Macs", Nav: "macs"}
-	if refused != nil {
-		data.Flash, page.Status = refused.Error(), statusOf(refused)
-	}
-	if show == showMine {
-		mine, err := s.myMacsOf(p)
-		if err != nil {
-			s.pageFailed(w, err)
-			return
-		}
-		mine.show(lines)
-		data.Mine = mine
-		page.Data = data
-		s.render(w, r, "macs", page)
-		return
-	}
-	s.macsOf(p, show, &data)
-	page.Data = data
-	s.render(w, r, "macs", page)
-}
-
 // macsOf fills in data the Macs under the filter show, all or leased, as p
 // sees them.
-func (s *Server) macsOf(p Person, show string, data *macsData) {
+func (s *Server) macsOf(p Person, show string, data *macsData, globe bool) {
 	type mac struct {
 		v *dev
 		d DeviceView
@@ -215,6 +185,9 @@ func (s *Server) macsOf(p Person, show string, data *macsData) {
 			continue
 		}
 		row := s.macRow(v, d, p, mine)
+		if globe {
+			row.Globe = s.globeOf(p, v, d, row)
+		}
 		row.Menu = s.macMenuOf(v, d, p)
 		data.Macs = append(data.Macs, row)
 		if d.State == api.StateNeedsHands {
@@ -228,7 +201,19 @@ func (s *Server) macsOf(p Person, show string, data *macsData) {
 }
 
 func (s *Server) macRow(v *dev, d DeviceView, p Person, mine bool) macRow {
-	row := macRow{Name: d.Name, Kind: "Lab-owned", Mine: mine, Handle: s.macHandleOf(v.snapshot().DeviceKey)}
+	row := macRow{enrollmentID: d.ID, Name: d.Name, Kind: "Lab-owned", Mine: mine, Handle: s.macHandleOf(v.snapshot().DeviceKey)}
+	row.Lent = d.IsVolunteer() && d.VolunteerID == p.AccountID
+	s.compareControls(v, d, p, &row)
+	row.AtMac = s.macOSWaitWords(v, p)
+	row.Kernel, row.Job = d.Kernel, d.ActiveJob
+	if d.ActiveJob != "" {
+		if j, err := s.store.job(d.ActiveJob); err == nil && s.seesJob(callerAs(p), j) {
+			row.Since = j.Created.Format(time.RFC3339)
+		} else {
+			row.Job = ""
+		}
+	}
+	row.Acts, row.Hours = s.offersOn(actorFor(p), v, d, mine)
 	row.State, row.StateClass = s.macState(v, d)
 	if d.LabAgent != "" {
 		row.OldAgent, row.LabAgent = d.Facts.AgentVersion, d.LabAgent
@@ -244,6 +229,7 @@ func (s *Server) macRow(v *dev, d DeviceView, p Person, mine bool) macRow {
 	}
 	conf := s.configuration(v)
 	row.Configuration, row.Board = conf.String(), conf.Board
+	row.Chip = s.chipName(conf.Board)
 	row.Picture = s.catalogue.BoardPicture(conf.Board)
 	if l := d.Lease; l != nil {
 		row.Holder, row.Until = orStr(l.Owner(), l.Holder), when(l.Expires)
@@ -253,7 +239,7 @@ func (s *Server) macRow(v *dev, d DeviceView, p Person, mine bool) macRow {
 		if holder, err := s.person(l.AccountID); err == nil {
 			// Who is an Admin is on no screen: here an Admin is a Maintainer.
 			kind := min(holder.Role(), roles.Maintainer)
-			row.Holder, row.HolderKind, row.HolderClass = holder.Handle, web.Badge(kind), web.BadgeClass(kind)
+			row.Holder, row.HolderKind, row.HolderClass = holder.Handle, badge(kind), badgeClass(kind)
 		}
 	}
 	if mine {
@@ -342,7 +328,7 @@ func (s *Server) macMenuOf(v *dev, d DeviceView, p Person) macMenu {
 		}
 	}
 	if d.ActiveJob != "" {
-		if j, err := s.store.job(d.ActiveJob); err == nil && s.may(who, v, toCancel(j)) == nil {
+		if j, err := s.store.job(d.ActiveJob); err == nil && s.seesJob(who.as, j) && s.may(who, v, toCancel(j)) == nil {
 			m.CancelJob, m.CancelSentence = j.ID, cancelSentence(j)
 		}
 	}
@@ -351,7 +337,7 @@ func (s *Server) macMenuOf(v *dev, d DeviceView, p Person) macMenu {
 
 // macStateOrder is the order of Macs by state, in each Chip's slot: a Mac
 // waiting for a person first, one that left the lab last.
-var macStateOrder = []string{"hands", "recovering", "running", "baseline", "ready", "paused", "offline", "left"}
+var macStateOrder = []string{"hands", "recovering", "running", "baseline", "ready", "paused", "macos", "switching", "offline", "left"}
 
 // macState is a Mac's state in plain words, and the class that colours it.
 func (s *Server) macState(v *dev, d DeviceView) (words, class string) {
@@ -370,6 +356,19 @@ func (s *Server) macState(v *dev, d DeviceView) (words, class string) {
 		return "Paused", "paused"
 	case d.IsVolunteer() && v.windowClosed():
 		return "Outside its window", "paused"
+	case d.State == api.StateReady || d.State == api.StateOffline:
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		if v.switchingLocked() {
+			return "Restarting", "switching"
+		}
+		if m := v.macOSPresence; m != nil && !v.aliveLocked() {
+			if e, ok := m.runnerFor(v.d.Name, v.d.ID); ok && !e.seen.IsZero() && s.since(e.seen) < fleetFresh {
+				return "macOS", "macos"
+			}
+		}
+	}
+	switch {
 	case d.State == api.StateReady && d.Lease != nil:
 		return "Leased", "ready"
 	case d.State == api.StateReady:
@@ -401,108 +400,19 @@ func (s *Server) macOr404(w http.ResponseWriter, r *http.Request) *dev {
 	return v
 }
 
-// macTabPressed is the tab of a Mac's own page a button was pressed on, for
-// a button that was: the Lease's buttons are on Macs and on a Mac's page.
-func macTabPressed(r *http.Request) (tab string, ok bool) {
-	switch r.PostFormValue("back") {
-	case "mac":
-		return tabOverview, true
-	case tabLive:
-		return tabLive, true
-	}
-	return "", false
-}
-
-// backToMacs answers a button of Macs or of a Mac's page: back to the page
-// it was pressed on, Macs under its filter, or that page saying why the lab
-// refused.
-func (s *Server) backToMacs(w http.ResponseWriter, r *http.Request, err error) {
-	show, to := showOf(r.PostFormValue("show")), ""
-	if tab, ok := macTabPressed(r); ok {
-		if v := s.dev(r.PathValue("name")); v != nil {
-			if err != nil {
-				s.renderMac(w, r, v, tab, err)
-				return
-			}
-			to = macPagePath(v.snapshot().Name, tab)
-		}
-	}
-	if to == "" {
-		if err != nil {
-			s.renderMacs(w, r, show, err)
-			return
-		}
-		to = macsPath(show)
-	}
-	w.Header().Set("Location", s.basePath()+to)
-	w.WriteHeader(http.StatusSeeOther)
-}
-
-func (s *Server) pMacsLease(w http.ResponseWriter, r *http.Request) {
-	v := s.macOr404(w, r)
-	if v == nil {
-		return
-	}
-	p := leaser(r)
-	var ttl time.Duration
-	if raw := r.PostFormValue("hours"); raw != "" {
-		hours, err := strconv.Atoi(raw)
-		if err != nil || hours < 1 {
-			s.backToMacs(w, r, refuse(400, "a Lease's length is a number of hours"))
-			return
-		}
-		ttl = time.Duration(hours) * time.Hour
-	}
-	// A Lease taken on the site has the person's handle as its label.
-	_, err := s.takeLease(v, p, p.Handle, ttl, r)
-	s.backToMacs(w, r, err)
-}
-
-func (s *Server) pMacsRenew(w http.ResponseWriter, r *http.Request) {
-	v := s.macOr404(w, r)
-	if v == nil {
-		return
-	}
-	p := leaser(r)
-	v.mu.Lock()
-	l := v.liveLeaseLocked()
-	v.mu.Unlock()
-	if err := s.may(actorFor(p), v, toRenew(l)); err != nil {
-		s.backToMacs(w, r, err)
-		return
-	}
-	_, err := s.takeLease(v, p, l.Holder, 0, r)
-	s.backToMacs(w, r, err)
-}
-
-func (s *Server) pMacsRelease(w http.ResponseWriter, r *http.Request) {
-	v := s.macOr404(w, r)
-	if v == nil {
-		return
-	}
-	name := v.snapshot().Name
-	back := macsPath(showOf(r.PostFormValue("show")))
-	if tab, ok := macTabPressed(r); ok {
-		back = macPagePath(name, tab)
-	}
-	if !s.sure(w, r, "Release: your Lease on "+name+" ends now", back) {
-		return
-	}
-	p := leaser(r)
-	if err := s.may(actorFor(p), v, toRelease); err != nil {
-		s.backToMacs(w, r, err)
-		return
-	}
-	s.backToMacs(w, r, s.releaseLease(v, p, "", false, ""))
-}
-
 // macsShown is Macs by Chip: the Macs under a filter, all or the ones the
 // viewer leases, grouped by Chip, and those waiting for a person. Empty is
 // said in place of the Macs when there is none.
 type macsShown struct {
-	Rows       []macsRow  `json:"rows"`
-	NeedsHands []handsRow `json:"needs_hands"`
-	Empty      string     `json:"empty"`
+	GlobePeople []globePerson `json:"globe_people,omitempty"`
+	GlobeMe     *globeProfile `json:"globe_me,omitempty"`
+	Enroll      bool          `json:"enroll,omitempty"`
+	Lend        bool          `json:"lend,omitempty"`
+	Timeline    fleetTimeline `json:"timeline"`
+	Latency     bootLatency   `json:"latency"`
+	Rows        []macsRow     `json:"rows"`
+	NeedsHands  []handsRow    `json:"needs_hands"`
+	Empty       string        `json:"empty"`
 }
 
 func (s *Server) hMacs(w http.ResponseWriter, r *http.Request) {
@@ -515,8 +425,17 @@ func (s *Server) hMacs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var data macsData
-	s.macsOf(leaser(r), show, &data)
-	out := macsShown{Rows: data.Rows, NeedsHands: data.NeedsHands, Empty: data.Empty}
+	p := leaser(r)
+	projection := r.URL.Query().Get("globe")
+	globe := projection == "1" || projection == "live"
+	s.macsOf(p, show, &data, globe)
+	out := macsShown{Enroll: p.isMaintainer(), Lend: p.MayLend() && !p.isMaintainer(), Rows: data.Rows, NeedsHands: data.NeedsHands, Empty: data.Empty}
+	if globe {
+		if err := s.globeProfiles(p, &out); err != nil {
+			s.pageFailed(w, err)
+			return
+		}
+	}
 	if out.Rows == nil {
 		out.Rows = []macsRow{}
 	}
@@ -529,6 +448,10 @@ func (s *Server) hMacs(w http.ResponseWriter, r *http.Request) {
 				out.Rows[i].Slots[j].Macs = []macRow{}
 			}
 		}
+	}
+	if err := s.fleetCharts(&out, callerOf(r), projection == "1"); err != nil {
+		s.pageFailed(w, err)
+		return
 	}
 	writeJSON(w, out)
 }

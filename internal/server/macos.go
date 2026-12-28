@@ -80,10 +80,15 @@ type macosToken struct {
 // macosRunner is an enrolled runner: the Mac and the enrollment its secret
 // belongs to, and whether the runner said the Mac is Unattended, and when.
 type macosRunner struct {
-	Mac        string    `json:"mac"`
-	Enrollment string    `json:"enrollment"`
-	Unattended bool      `json:"unattended,omitempty"`
-	Said       time.Time `json:"said,omitempty"`
+	FleetMode     string    `json:"fleet_mode,omitempty"`
+	FleetRevision uint64    `json:"fleet_revision,omitempty"`
+	FleetHold     bool      `json:"fleet_hold,omitempty"` // no automatic idle resets until Omarchy checks in
+	seen          time.Time // presence and session never go on disk
+	session       string
+	Mac           string    `json:"mac"`
+	Enrollment    string    `json:"enrollment"`
+	Unattended    bool      `json:"unattended,omitempty"`
+	Said          time.Time `json:"said,omitempty"`
 }
 
 // macosByEnrollment keeps entries without a current Mac name separate
@@ -124,12 +129,20 @@ type macosRuns struct {
 	timers map[string]chan struct{} // closed to stop the Mac's deadline, or its wait for a person
 	// dropped is the Performance runs of runs revoke dropped.
 	dropped []int64
+	// A failed read or write makes a missing credential inconclusive.
+	storageError error
 }
 
 func openMacOSRuns(dir string) *macosRuns {
 	m := &macosRuns{path: filepath.Join(dir, "macos-runs.json"), timers: map[string]chan struct{}{}}
 	if b, err := os.ReadFile(m.path); err == nil {
-		json.Unmarshal(b, &m.st)
+		if strings.TrimSpace(string(b)) == "null" {
+			m.storageError = errors.New("empty macOS state")
+		} else {
+			m.storageError = json.Unmarshal(b, &m.st)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		m.storageError = err
 	}
 	if m.st.Tokens == nil {
 		m.st.Tokens = map[string]macosToken{}
@@ -185,7 +198,8 @@ func (m *macosRuns) takeBack(enrollment string) error {
 	return m.saveLocked()
 }
 
-func (m *macosRuns) saveLocked() error {
+func (m *macosRuns) saveLocked() (err error) {
+	defer func() { m.storageError = err }()
 	// The previous labd looks up runs and sets aside by name.
 	disk := m.st
 	disk.Runs = make(map[string]*api.MacOSRun)
@@ -299,13 +313,18 @@ func (m *macosRuns) useToken(hash string, now time.Time) (macosToken, bool) {
 func (m *macosRuns) enrolSecret(mac, enrollment, secret string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	before := maps.Clone(m.st.Enrolled)
 	for h, e := range m.st.Enrolled {
 		if e.Enrollment == enrollment {
 			delete(m.st.Enrolled, h)
 		}
 	}
 	m.st.Enrolled[hashSecret(secret)] = macosRunner{Mac: mac, Enrollment: enrollment}
-	return m.saveLocked()
+	if err := m.saveLocked(); err != nil {
+		m.st.Enrolled = before
+		return err
+	}
+	return nil
 }
 
 // runnerFor is the enrolled runner of the Mac's enrollment.
@@ -482,11 +501,13 @@ func (s *Server) restoreMacOSRuns(m *macosRuns) {
 	}
 }
 
-// macOS is labd's macOS runs, opened at the first use; it arms the deadline
+// macOS restores the runs on first use and arms the deadline
 // of a run that was started before labd restarted.
 func (s *Server) macOS() *macosRuns {
 	s.macosOnce.Do(func() {
-		s.macos = openMacOSRuns(s.cfg.DataDir)
+		if s.macos == nil { // standalone test servers built without New
+			s.macos = openMacOSRuns(s.cfg.DataDir)
+		}
 		m := s.macos
 		s.restoreMacOSRuns(m)
 		for enrollment, r := range m.st.Runs {
@@ -602,6 +623,8 @@ func (s *Server) macOSDeadlinePassed(enrollment, id string) {
 func (s *Server) macosRoutes() []route {
 	s.macOS()
 	return []route{
+		{"POST /api/agent/fleet-boot", ownMac, s.hFleetBoot},
+		{"POST /api/macos/runner/heartbeat", anyone, s.macosRunner(s.hFleetHeartbeat)},
 		{"POST /api/agent/macos-started", ownMac, s.hMacOSStarted},
 		{"POST /api/macos/enroll-tokens", maintainers, s.hMacOSEnrollToken},
 		{"GET /api/devices/{name}/macos-runs", maintainers, s.hMacOSRun},
@@ -644,6 +667,14 @@ func (s *Server) macosRunner(h http.HandlerFunc) http.HandlerFunc {
 			ok = in && id == e.Enrollment
 		}
 		if !ok {
+			// Only a definitive refusal by labd allows an uninstall to
+			// proceed without an acknowledged Fleet opt-out.
+			m := s.macOS()
+			m.mu.Lock()
+			if m.storageError == nil {
+				w.Header().Set("X-Lab-Runner-Revoked", "1")
+			}
+			m.mu.Unlock()
 			s.refuse(w, r, 401, "unknown macOS runner secret")
 			return
 		}

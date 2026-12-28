@@ -185,6 +185,14 @@ describe("a build's log and state, live", () => {
     expect(c.querySelector("[role=status]")?.textContent).toBe("The build is done.");
   });
 
+  test("following completes the last line of the tail without a gap or repeat", async () => {
+    const more = vi.fn(async (_id: string, offset: number): Promise<LogReply> =>
+      offset === 3 ? {ok:true,text:"pi",offset:5,state:"running"} : {ok:true,text:"ling\n",offset:10,state:"done"});
+    const c = (await render(<BuildLog id={running} lines={["com"]} partial offset={3} state="running" more={more} />)).container;
+    await vi.waitFor(() => expect(c.querySelector("pre")?.textContent).toBe("compiling"));
+    expect(more.mock.calls.map(call => call[1])).toEqual([3,5]);
+  });
+
   test("the page read again while the build runs loses no line and does not start following again", async () => {
     let release: (r: LogReply) => void = () => {};
     const more = vi.fn(

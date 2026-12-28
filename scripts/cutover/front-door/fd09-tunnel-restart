@@ -9,7 +9,7 @@
 #   fd09-tunnel-restart --local [--records DIR]
 #
 #   1. The mini says where the tunnel leads, and names labd's sockets:
-#      every name of its route file leads to labd's socket for the tunnel,
+#      all routes to labd use its socket for the tunnel,
 #      which only the lab account opens. labd's socket for the web is not
 #      the tunnel's to reach: it is either not there, on a mini that is not
 #      set up for the web, or the lab account's and the web's group's
@@ -47,7 +47,7 @@ if [[ $MODE == dry ]]; then
   cat <<PLAN
 $ME: dry run. Through $ADDRESS, under the saved login, it would:
   1. run: curl $ADDRESS/api/fd09-…, then ssh -t MINI sudo $MINI_SCRIPTS/edge-facts origin and callers /api/fd09-…
-     and want the tunnel's routes on labd's socket for the tunnel, each of labd's sockets its own accounts' alone, and the request logged with a ray id
+     and check routes to labd and the web by socket name, each of labd's sockets its own accounts' alone, and the request logged with a ray id
   2. run: lab lease $MAC, then hold lab exec $MAC 'sleep 240; echo fd09-…' and the same through the probe for 40 s
   3. run: ssh -t MINI sudo launchctl kickstart -k system/$TUNNEL_LABEL
   4. want lab exec to end within two minutes saying "$SENTENCE", and the probe's stream cut after its Keepalives
@@ -82,9 +82,9 @@ else
   mini_facts "$WORK/facts" origin "callers /$run"
   leads="$(fact "$WORK/facts" tunnel_origin)" tunnel="$(fact "$WORK/facts" tunnel_socket)" web="$(fact "$WORK/facts" web_socket)"
   if [[ $leads == socket && $tunnel == ok && $web == none ]]; then
-    rec "every name of the tunnel's route file leads to labd's socket for the tunnel, which is the lab account's alone; labd has no socket for the web: the mini is not set up for it"
+    rec "all routes to labd use its socket for the tunnel, which is the lab account's alone; labd has no socket for the web: the mini is not set up for it"
   elif [[ $leads == socket && $tunnel == ok && $web == ok ]]; then
-    rec "every name of the tunnel's route file leads to labd's socket for the tunnel, which is the lab account's alone; labd's socket for the web is the lab account's and the web's group's, and nobody else's"
+    rec "all routes to labd use its socket for the tunnel, which is the lab account's alone; labd's socket for the web is the lab account's and the web's group's, and nobody else's"
   else
     rec "FAIL: the tunnel's route file leads to \"$leads\", labd's socket for the tunnel is \"$tunnel\" and its socket for the web is \"$web\""
     bad=1

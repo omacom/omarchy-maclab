@@ -422,6 +422,12 @@ function readCommands(text: string) {
   let quote = ""; // ' or ", while inside one
   let wordStart = true;
   let last = ""; // the last character outside quotes that is not a space
+  let operator = ""; // the unescaped character just before, across a continued line
+  const next = (at: number) => {
+    at += 1;
+    while (text[at] === "\\" && text[at + 1] === "\n") at += 2;
+    return at;
+  };
   const end = () => {
     if (words) count += 1;
     words = false;
@@ -429,6 +435,8 @@ function readCommands(text: string) {
   };
   for (let at = 0; at < text.length; at++) {
     const c = text[at];
+    const before = operator;
+    operator = "";
     if (quote === "'") {
       if (c === "'") quote = "";
       continue;
@@ -436,6 +444,7 @@ function readCommands(text: string) {
     if (c === "\\" && text[at + 1] === "\n") {
       // A line continued: the two characters go, as a shell takes them out.
       if (!quote && /[&|;]/.test(last)) danglingContinuation = true;
+      operator = before;
       at += 1;
       continue;
     }
@@ -465,15 +474,18 @@ function readCommands(text: string) {
       at += 1;
       end();
       last = c;
+    } else if (c === "&" && !/[<>|]/.test(before) && text[next(at)] !== ">") {
+      end();
+      last = c;
     } else if (c === "|") {
       wordStart = true; // a pipe goes on into the next command of the same line
-      last = c;
+      last = operator = c;
     } else if (/\s/.test(c)) {
       wordStart = true;
     } else {
       words = true;
       wordStart = false;
-      last = c;
+      last = operator = c;
     }
   }
   end();

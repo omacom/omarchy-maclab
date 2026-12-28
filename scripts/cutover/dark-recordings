@@ -10,7 +10,7 @@
 # --lab, through the Lab address, signed out:
 #   1. loads the public pages and notes every cookie an answer sets, by
 #      name, Cloudflare's own included;
-#   2. asks a public page until the edge serves it from its cache;
+#   2. asks a public page twice and records how the edge answered;
 #   3. has the mini stop cloudflared for --seconds (scripts/mini/hold, over
 #      SSH: sudo asks for the password) and asks that page, and /status,
 #      which is never cached, every ten seconds meanwhile and for a minute
@@ -20,7 +20,7 @@
 #   5. writes docs/acceptance/DATE-dark-recordings.md.
 #
 #   --mini USER@HOST   the mini, as the owner reaches it over SSH with a key
-#   --page PATH        the cached public page that is asked (/)
+#   --page PATH        the public page that is asked (/)
 #   --seconds N        how long each daemon is stopped, 1 to 240 (150: a
 #                      minute while the edge's copy is fresh and a minute and
 #                      a half after). Over five minutes "Agents" would be told
@@ -31,7 +31,7 @@
 # labd's side (no cookie) and that the script reads what it sees. Its labd
 # serves no page of its own, as after the switch to the lab's web: in place
 # of the pages it loads the reads of labd's JSON they are made of, an export
-# the edge keeps in place of the cached page and /api/status in place of
+# the edge keeps in place of the page and /api/status in place of
 # /status.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -45,7 +45,7 @@ page=""
 seconds=""
 every=10
 tail_seconds=60
-PUBLIC_PAGES="/ /reports /matrix /terms /data /install /status"
+PUBLIC_PAGES="/ /results/reports /results /terms /results/data /install /status"
 UNCACHED="/status"
 
 fd_options "$@"
@@ -87,9 +87,9 @@ if [[ $MODE == dry ]]; then
   cat <<PLAN
 $ME: dry run. Started with --lab by the owner, signed out, through $LAB_URL, it would:
   1. curl each of: $PUBLIC_PAGES, and note the name of every cookie an answer sets, Cloudflare's included
-  2. curl $LAB_URL$page until cf-cache-status says HIT
+  2. curl $LAB_URL$page twice and record cf-cache-status
   3. ssh -t MINI sudo $MINI_SCRIPTS/hold cloudflared $seconds, and meanwhile, every $every s and for $tail_seconds s after:
-       curl $LAB_URL$page (cached) and $LAB_URL$UNCACHED (never cached): status, cf-cache-status, age; of an error page its number and ray id
+       curl $LAB_URL$page and $LAB_URL$UNCACHED (never cached): status, cf-cache-status, age; of an error page its number and ray id
   4. ssh -t MINI sudo $MINI_SCRIPTS/hold labd $seconds, and the same
   5. write docs/acceptance/$(TZ=Australia/Brisbane date +%Y-%m-%d)-dark-recordings.md: what a signed-out visitor got, as seen
 With --local it would do the same against a labd on this machine's loopback with its pages off, its JSON in place of the pages, stopped and started here.
@@ -109,7 +109,7 @@ if [[ $MODE == local ]]; then
   start_labd() {
     local n port=""
     : > "$WORK/labd.log"
-    "$BIN/labd" --listen="$1" --data="$WORK/data" --omt=false --pages=false >> "$WORK/labd.log" 2>&1 &
+    "$BIN/labd" --listen="$1" --data="$WORK/data" --omt=false >> "$WORK/labd.log" 2>&1 &
     LABD_PID=$!
     for n in $(seq 100); do
       port="$(sed -n 's/.*labd listening on http:\/\/127\.0\.0\.1:\([0-9]*\).*/\1/p' "$WORK/labd.log" | head -n 1)"
@@ -183,22 +183,17 @@ else
   rec "cookies: of $asked public pages loaded signed out: $set_any"
 fi
 
-# 2. The page in the edge's cache.
-warm() {
+# 2. Record both answers, even if the edge still serves a copy.
+before_stop() {
   local n
-  for n in 1 2 3 4 5 6 7 8 9 10; do
+  for n in 1 2; do
     ask "$BASE$page"
-    if [[ "$(header cf-cache-status)" == HIT ]]; then
-      rec "the cached page: $page was an edge HIT at request $n (age $(header age) s)"
+    if [[ $MODE == local ]]; then
+      rec "the page: $page answered $STATUS. There is no edge here, so nothing is cached: labd says Cache-Control \"$(header cache-control)\" and Cloudflare-CDN-Cache-Control \"$(header cloudflare-cdn-cache-control)\""
       return 0
     fi
-    sleep 1
+    rec "the page: $page answered $STATUS, cf-cache-status $(header cf-cache-status) at request $n (age $(header age) s)"
   done
-  if [[ $MODE == local ]]; then
-    rec "the cached page: $page answered $STATUS. There is no edge here, so nothing is cached: labd says Cache-Control \"$(header cache-control)\" and Cloudflare-CDN-Cache-Control \"$(header cloudflare-cdn-cache-control)\""
-  else
-    rec "the cached page: $page was never an edge HIT in 10 requests (the last said \"$(header cf-cache-status)\", status $STATUS): what follows is then not about a cached copy"
-  fi
 }
 
 # sample FILE: one line for each of the two pages every few seconds, until
@@ -257,7 +252,7 @@ seen() {
 # one PART WORDS: stop PART on the mini, sample meanwhile, write down what came.
 one() {
   local part="$1" samples="$WORK/samples.$1" out="$WORK/hold.$1" pid stopped started back good first
-  warm
+  before_stop
   rm -f "$WORK/stop"
   : > "$samples"
   sample "$samples" &
@@ -287,7 +282,7 @@ one() {
   # in the second of the start, after it.
   awk -v a="$stopped" -v b="$started" '$1 > a && $2 < b' "$samples" > "$samples.stopped"
   rec "$2, for $((started - stopped)) s ($(clock "$stopped") to $(clock "$started") Brisbane), asked every $every s:"
-  rec "  the cached page $page: $(seen "$samples.stopped" cached "$stopped" "$started")"
+  rec "  the page $page: $(seen "$samples.stopped" cached "$stopped" "$started")"
   rec "  $UNCACHED, never cached: $(seen "$samples.stopped" uncached "$stopped" "$started")"
   good="$(awk '$3 == "cached" { t++; if ($4 == 200) g++ } END { print (t ? (g == t ? "all" : (g ? "some" : "none")) : "unsampled") }' "$samples.stopped")"
   case "$good" in
@@ -297,7 +292,7 @@ one() {
     *) rec "  so: nothing can be said, no answer was sampled while $part was stopped" ;;
   esac
   first="$(awk -v b="$started" '$3 == "uncached" && $1 >= b && $4 == 200 { print $1 - b; exit }' "$samples")"
-  rec "  after: $UNCACHED answered 200 again ${first:-not within $tail_seconds} s after $part was started${back:+ (the mini saw it back after $((back - started)) s)}; the cached page since: $(seen "$samples" cached "$started" 9999999999)"
+  rec "  after: $UNCACHED answered 200 again ${first:-not within $tail_seconds} s after $part was started${back:+ (the mini saw it back after $((back - started)) s)}; the page since: $(seen "$samples" cached "$started" 9999999999)"
   if ! answers; then
     rec "the lab does not answer at $BASE after $part was started again: stopped here"
     record_done fail

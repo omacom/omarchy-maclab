@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 const polled = vi.hoisted(() => ({ n: 0 }));
 vi.mock("@/lib/labd/sessions", () => ({
+  checkStreams: async () => {},
   pollCuts: async () => {
     polled.n++;
     return { ok: true, status: 200, data: { cuts: [] } };

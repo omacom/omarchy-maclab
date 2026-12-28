@@ -1,11 +1,11 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { LabPage, Quiet, t } from "@/components/lab-page";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import type { PackageSet } from "@/lib/shapes";
 import { cn } from "@/lib/utils";
 import { whenDay } from "./words";
 
-const link = "text-link hover:text-link-hover";
+const link = "text-link underline underline-offset-2 hover:text-link-hover";
 const code = "font-mono text-id";
 
 // Package sets, under Builds: every set, read only.
@@ -26,7 +26,7 @@ export function SetsView({ sets }: { sets: PackageSet[] }) {
         <CardHeader>
           <CardTitle>Sets ({sets.length})</CardTitle>
         </CardHeader>
-        <div className={cn(t.scroll, "mt-4")}>
+        <div tabIndex={0} className={cn(t.scroll, "mt-4")}>
           {sets.length ? (
             <table className={t.table}>
               <thead>
@@ -79,7 +79,7 @@ export function SetView({ set }: { set: PackageSet }) {
         <CardHeader>
           <CardTitle>Packages ({items.length})</CardTitle>
         </CardHeader>
-        <div className={cn(t.scroll, "mt-4")}>
+        <div tabIndex={0} className={cn(t.scroll, "mt-4")}>
           <table className={t.table}>
             <thead>
               <tr>

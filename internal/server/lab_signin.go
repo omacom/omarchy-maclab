@@ -14,9 +14,7 @@ package server
 // Who may: a Lab-owned Mac a Maintainer under their own Lease, or Admin on
 // a free Mac (may); a Volunteer's Mac its Volunteer alone. The GitHub
 // account must be the person's own, the one their Lab token is of: an
-// address sent to someone else signs nothing in. Either way of the browser
-// takes a sign-in once: labd's own GitHub step serves the address until the
-// switch to the web, and the web's approval from then on.
+// address sent to someone else signs nothing in. The web takes each approval once.
 // The Mac's handle stays the account it is, unless --replace makes the
 // account that signed in its handle. A Mac that does not answer in
 // labSignInWait changes nothing.
@@ -39,6 +37,7 @@ import (
 var labSignInWait = 20 * time.Second
 
 // maxLabSignIns bounds the `lab sign-in`s labd holds at once.
+const stateTTL = 10 * time.Minute
 const maxLabSignIns = 256
 
 // labSignIn is one `lab sign-in` under way.
@@ -319,52 +318,6 @@ func (s *Server) hLabSignInWait(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// hLabSignInBrowser is GET /sign-in/mac/{id}, the address `lab sign-in`
-// opens: it sends the browser to GitHub as the site's Sign in does, and
-// GitHub sends it back to the same callback.
-func (s *Server) hLabSignInBrowser(w http.ResponseWriter, r *http.Request) {
-	app := s.cfg.GitHub
-	if app == nil {
-		httpErr(w, 404, "sign-in is not set up on this lab")
-		return
-	}
-	id := r.PathValue("id")
-	if s.labSignIns.waiting(id, s.now()) == nil {
-		if !s.tooManyRefused(w, r) {
-			httpErr(w, 400, "That lab sign-in address is stale or used. Run lab sign-in again.")
-		}
-		return
-	}
-	origin, _ := s.externalOrigin(r)
-	secure := strings.HasPrefix(origin, "https://")
-	state := randHex(24)
-	s.signIns.put(hashSecret(state), pendingSignIn{labSignIn: id, expires: s.now().Add(stateTTL)}, s.now())
-	setCookie(w, stateCookie(secure), state, secure, int(stateTTL.Seconds()))
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Location", app.authorizeURL(s.publicBase(r)+"/auth/github/callback", state))
-	w.WriteHeader(http.StatusFound)
-}
-
-// finishLabSignIn is the GitHub callback of a `lab sign-in`: who is the
-// account GitHub named. The browser and the waiting `lab` are each told how
-// it ended; no browser session is made.
-func (s *Server) finishLabSignIn(w http.ResponseWriter, r *http.Request, id string, who githubIdentity) {
-	t := s.labSignIns.begin(id, s.now())
-	if t == nil {
-		httpErr(w, 400, "That lab sign-in is stale or used. Run lab sign-in again.")
-		return
-	}
-	// The browser going away does not cut a sign-in half done.
-	view := s.labSignIn(context.WithoutCancel(r.Context()), t, who, nil)
-	s.labSignIns.end(t, view)
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	if view.State != api.MacSignInDone {
-		w.WriteHeader(http.StatusConflict)
-	}
-	fmt.Fprintf(w, "%s\n\nYou can close this tab: lab sign-in has the answer too.\n", view.Message)
-}
-
 // labSignInStale is the answer to an address of a sign-in that waits no
 // more: approved, refused, past its time, or never there.
 const labSignInStale = "That lab sign-in address is stale or used. Run lab sign-in again."
@@ -407,8 +360,7 @@ func (s *Server) hLabSignInPending(w http.ResponseWriter, r *http.Request) {
 }
 
 // hApproveLabSignIn is POST /api/sign-in/mac/{id}/approve: the person who
-// ran the sign-in approves it in the web, once, as GitHub's callback ends
-// it at labd's own step. The waiting `lab` hears how it ended; a refusal
+// ran the sign-in approves it in the web, once. The waiting `lab` hears how it ended; a refusal
 // is answered as one.
 func (s *Server) hApproveLabSignIn(w http.ResponseWriter, r *http.Request) {
 	si, t, ok := s.approverOf(w, r)

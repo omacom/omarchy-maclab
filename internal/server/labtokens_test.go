@@ -2,14 +2,15 @@ package server
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -34,14 +35,48 @@ func (l *signInLab) asToken(token, method, target, address string) *httptest.Res
 	return w
 }
 
-// form posts a form of the lab's own page.
+func actionBody(fields ...string) string {
+	v := map[string]any{}
+	for i := 0; i+1 < len(fields); i += 2 {
+		k, val := fields[i], fields[i+1]
+		switch k {
+		case "sure":
+			v["confirm"] = val == "yes"
+		case "macs", "replace_account_id", "replace_signed_at":
+			v[k], _ = strconv.Atoi(val)
+		case "day":
+			a, _ := v[k].([]string)
+			v[k] = append(a, val)
+		case "always", "resume", "replace", "replace_always":
+			v[k] = val == "yes" || val == "on"
+		default:
+			v[k] = val
+		}
+	}
+	body, _ := json.Marshal(v)
+	return string(body)
+}
 func (b *browser) form(target string, fields ...string) *httptest.ResponseRecorder {
 	b.l.t.Helper()
-	v := url.Values{}
-	for i := 0; i+1 < len(fields); i += 2 {
-		v.Set(fields[i], fields[i+1])
+	if strings.HasSuffix(target, "/handle") || strings.HasSuffix(target, "/counted") {
+		method := "PATCH"
+		m := map[string]any{}
+		for i := 0; i < len(fields); i += 2 {
+			k, value := fields[i], fields[i+1]
+			switch k {
+			case "handle":
+				m[k] = value
+			case "replace":
+				m[k] = value == "on"
+			case "counted":
+				m[k] = value == "on"
+				method = "POST"
+			}
+		}
+		body, _ := json.Marshal(m)
+		return b.write(method, strings.TrimSuffix(strings.Replace(target, "/macs/", "/api/devices/", 1), "/handle"), string(body), "Content-Type", "application/json")
 	}
-	return b.write("POST", target, v.Encode(), "Content-Type", formType)
+	return b.write("POST", "/api"+target, actionBody(fields...), "Content-Type", "application/json")
 }
 
 // makeToken makes a Lab token on the person's own page and returns the
@@ -53,8 +88,6 @@ func (b *browser) makeToken(name, period string) string {
 	if w.Code != http.StatusOK || len(found) != 1 {
 		b.l.t.Fatalf("make the Lab token %q: %d, and the page shows %d secrets:\n%s", name, w.Code, len(found), w.Body)
 	}
-	offersToCopy(b.l.t, w.Body.String(), "the Lab token", found[0])
-	offersToCopy(b.l.t, w.Body.String(), "lab login", "lab login")
 	return found[0]
 }
 
@@ -71,16 +104,23 @@ func (l *signInLab) tokenID(account int64, name string) int64 {
 // tokenRow is the row of the token named name on the own page b sees.
 func (b *browser) tokenRow(name string) string {
 	b.l.t.Helper()
-	w := b.do("GET", "/me", "")
+	w := b.do("GET", "/api/me/account", "")
 	if w.Code != http.StatusOK {
 		b.l.t.Fatalf("GET /me: %d %s", w.Code, w.Body)
 	}
 	body := w.Body.String()
-	i := strings.Index(body, `<td>`+name+`</td>`)
-	if i < 0 {
-		b.l.t.Fatalf("the own page lists no Lab token %q:\n%s", name, body)
+	var account mePage
+	if err := json.Unmarshal([]byte(body), &account); err != nil {
+		b.l.t.Fatal(err)
 	}
-	return body[i : i+strings.Index(body[i:], "</tr>")]
+	for _, tok := range account.Tokens {
+		if tok.Name == name {
+			row, _ := json.Marshal(tok)
+			return string(row)
+		}
+	}
+	b.l.t.Fatalf("token %q absent from account", name)
+	return ""
 }
 
 // agentsTold reads the lines labd records for "Agents".
@@ -120,18 +160,18 @@ func (a *agentsTold) forget() {
 func TestAPersonMakesUpToTenLabTokensEachShownOnce(t *testing.T) {
 	l := pagesLab(t, nil)
 	b := l.signedIn(nobodyID)
-	if w := b.do("GET", "/me", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "0 of 10") {
+	if w := b.do("GET", "/api/me/account", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"count":0`) {
 		t.Fatalf("the own page of a person with no token: %d\n%s", w.Code, w.Body)
 	}
 	secret := b.makeToken("laptop", "90")
-	if again := b.do("GET", "/me", "").Body.String(); strings.Contains(again, secret) || reLabToken.MatchString(again) {
+	if again := b.do("GET", "/api/me/account", "").Body.String(); strings.Contains(again, secret) || reLabToken.MatchString(again) {
 		t.Error("the own page shows the secret a second time")
 	}
 	if disk := string(l.onDisk()); strings.Contains(disk, secret) || !strings.Contains(disk, hashSecret(secret)) {
 		t.Error("labd.db holds the secret, or not its hash")
 	}
 	row := b.tokenRow("laptop")
-	for _, want := range []string{"2026-11-14", "2027-02-12", "never used"} {
+	for _, want := range []string{"2026-11-14", "2027-02-12", `"last_used":""`} {
 		if !strings.Contains(row, want) {
 			t.Errorf("a new token's row lacks %q:\n%s", want, row)
 		}
@@ -149,7 +189,7 @@ func TestAPersonMakesUpToTenLabTokensEachShownOnce(t *testing.T) {
 	for i := 2; i <= 10; i++ {
 		b.makeToken(fmt.Sprintf("agent-%d", i), "30")
 	}
-	if body := b.do("GET", "/me", "").Body.String(); !strings.Contains(body, "10 of 10") {
+	if body := b.do("GET", "/api/me/account", "").Body.String(); !strings.Contains(body, `"count":10`) {
 		t.Errorf("the own page does not say 10 of 10:\n%s", body)
 	}
 	w := b.form("/me/tokens", "name", "one-too-many", "period", "30")
@@ -229,10 +269,10 @@ func TestALabTokenExpiresUnusedAndRenewMakesTheSameSecretWorkAgain(t *testing.T)
 	}
 	b = l.signedIn(ownerID) // the browser's own 30 days ran out on the way
 	row := b.tokenRow("period-30")
-	if !strings.Contains(row, "expired") || !strings.Contains(row, "/me/tokens/"+fmt.Sprint(l.tokenID(ownerID, "period-30"))+"/renew") {
+	if !strings.Contains(row, `"expired":true`) || !strings.Contains(row, fmt.Sprintf(`"id":%d`, l.tokenID(ownerID, "period-30"))) {
 		t.Fatalf("an expired token's row does not say so, or has no Renew:\n%s", row)
 	}
-	if live := b.tokenRow("period-365"); strings.Contains(live, "/renew") || strings.Contains(live, "expired") {
+	if live := b.tokenRow("period-365"); strings.Contains(live, "/renew") || strings.Contains(live, `"expired":true`) {
 		t.Errorf("a token in use offers Renew:\n%s", live)
 	}
 	// Only its person renews it.
@@ -243,7 +283,7 @@ func TestALabTokenExpiresUnusedAndRenewMakesTheSameSecretWorkAgain(t *testing.T)
 	if code := use("30"); code != http.StatusUnauthorized {
 		t.Errorf("after another person's Renew: %d", code)
 	}
-	if w := b.form(renew); w.Code != http.StatusSeeOther {
+	if w := b.form(renew); w.Code != http.StatusOK {
 		t.Fatalf("Renew: %d %s", w.Code, w.Body)
 	}
 	if code := use("30"); code != http.StatusOK {
@@ -276,13 +316,13 @@ func TestTheLastUseAddressIsReplacedAtTheNextUseAndGoneAtRevoke(t *testing.T) {
 	if first.Code != http.StatusOK || !strings.Contains(first.Body.String(), `Revoke “laptop”`) || l.count(`SELECT count(*) FROM lab_tokens WHERE account_id = ?`, ownerID) != 1 {
 		t.Fatalf("the first click on Revoke: %d\n%s", first.Code, first.Body)
 	}
-	if w := b.form(fmt.Sprintf("/me/tokens/%d/revoke", id), "sure", "yes"); w.Code != http.StatusSeeOther {
+	if w := b.form(fmt.Sprintf("/me/tokens/%d/revoke", id), "sure", "yes"); w.Code != http.StatusOK {
 		t.Fatalf("Revoke: %d %s", w.Code, w.Body)
 	}
 	if n := l.count(`SELECT count(*) FROM lab_tokens WHERE account_id = ? OR hash = ?`, ownerID, hashSecret(secret)); n != 0 {
 		t.Error("a revoked token's row, with its address and hash, is still there")
 	}
-	if body := b.do("GET", "/me", "").Body.String(); strings.Contains(body, "<td>laptop</td>") || !strings.Contains(body, "0 of 10") {
+	if body := b.do("GET", "/api/me/account", "").Body.String(); strings.Contains(body, `"name":"laptop"`) || !strings.Contains(body, `"count":0`) {
 		t.Errorf("a revoked token is still listed:\n%s", body)
 	}
 }
@@ -315,12 +355,12 @@ func TestALabTokenDoesOnlyWhatItsPersonMayDoAtThatMoment(t *testing.T) {
 	if w := l.asToken(admin, "GET", "/api/devices", "198.51.100.7"); w.Code != http.StatusOK {
 		t.Errorf("an Admin's token: %d %s", w.Code, w.Body)
 	}
-	for _, target := range []string{"/me", "/test-only/maintainers"} {
-		if w := l.asToken(admin, "GET", target, "198.51.100.7"); w.Code != http.StatusSeeOther {
+	for _, target := range []string{"/api/me/account", "/api/people"} {
+		if w := l.asToken(admin, "GET", target, "198.51.100.7"); w.Code != http.StatusForbidden {
 			t.Errorf("a token on the page %s: %d", target, w.Code)
 		}
 	}
-	w := l.asToken(admin, "POST", "/me/tokens?name=more&period=never", "198.51.100.7")
+	w := l.asToken(admin, "POST", "/api/me/tokens?name=more&period=never", "198.51.100.7")
 	if reLabToken.MatchString(w.Body.String()) || l.count(`SELECT count(*) FROM lab_tokens WHERE account_id = ?`, ownerID) != 1 {
 		t.Errorf("a token made another token: %d %s", w.Code, w.Body)
 	}
@@ -394,7 +434,7 @@ func TestRevokeStopsTheNextRequestAndEndsAnOpenStream(t *testing.T) {
 	b := l.signedIn(ownerID)
 	stolen, kept := b.makeToken("stolen", "90"), b.makeToken("kept", "90")
 	stolenStream, keptStream, browserStream := l.stream(stolen, nil), l.stream(kept, nil), b.stream()
-	if w := b.form(fmt.Sprintf("/me/tokens/%d/revoke", l.tokenID(ownerID, "stolen")), "sure", "yes"); w.Code != http.StatusSeeOther {
+	if w := b.form(fmt.Sprintf("/me/tokens/%d/revoke", l.tokenID(ownerID, "stolen")), "sure", "yes"); w.Code != http.StatusOK {
 		t.Fatalf("Revoke: %d %s", w.Code, w.Body)
 	}
 	if !closes(stolenStream) {
@@ -409,7 +449,7 @@ func TestRevokeStopsTheNextRequestAndEndsAnOpenStream(t *testing.T) {
 	if w := l.asToken(kept, "GET", "/api/devices", "198.51.100.7"); w.Code != http.StatusOK {
 		t.Errorf("the person's other token: %d", w.Code)
 	}
-	if w := b.do("GET", "/me", ""); w.Code != http.StatusOK {
+	if w := b.do("GET", "/api/me/account", ""); w.Code != http.StatusOK {
 		t.Errorf("the person's browser: %d", w.Code)
 	}
 	// Nobody revokes another person's token from their own page.
@@ -432,21 +472,21 @@ func TestSignOutEverywhereEndsBrowsersOnly(t *testing.T) {
 	// labd counts the browser sessions of its own sign-in alone; the web
 	// counts its own.
 	own := here.web == nil
-	if body := here.do("GET", "/me", "").Body.String(); own && !strings.Contains(body, "2 browsers") {
+	if body := here.do("GET", "/api/me/account", "").Body.String(); own && !strings.Contains(body, "2 browsers") {
 		t.Errorf("the own page does not count 2 browsers:\n%s", body)
 	}
 	if w := here.form("/me/sign-out-everywhere"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Sign out everywhere: every browser session, this one too, is signed out now") || (own && l.count(`SELECT count(*) FROM browser_sessions WHERE account_id = ?`, ownerID) != 2) {
 		t.Fatalf("the first click: %d\n%s", w.Code, w.Body)
 	}
 	w := here.form("/me/sign-out-everywhere", "sure", "yes")
-	if w.Code != http.StatusSeeOther || here.session() != nil {
-		t.Fatalf("Sign out everywhere: %d, this browser's session: %v", w.Code, here.session())
+	if w.Code != http.StatusOK {
+		t.Fatalf("Sign out everywhere: %d", w.Code)
 	}
 	if !closes(thereStream) {
 		t.Error("the other browser's stream stayed open")
 	}
 	for name, b := range map[string]*browser{"this browser": here, "the other browser": there} {
-		if w := b.do("GET", "/me", ""); !b.signedOut(w) {
+		if w := b.do("GET", "/api/me/account", ""); !b.signedOut(w) {
 			t.Errorf("%s after Sign out everywhere: %d", name, w.Code)
 		}
 	}
@@ -459,7 +499,7 @@ func TestSignOutEverywhereEndsBrowsersOnly(t *testing.T) {
 	if w := l.asToken(secret, "GET", "/api/devices", "198.51.100.7"); w.Code != http.StatusOK {
 		t.Errorf("the Lab token after Sign out everywhere: %d", w.Code)
 	}
-	if w := someoneElse.do("GET", "/me", ""); w.Code != http.StatusOK {
+	if w := someoneElse.do("GET", "/api/me/account", ""); w.Code != http.StatusOK {
 		t.Errorf("another person's browser: %d", w.Code)
 	}
 }
@@ -476,7 +516,7 @@ func TestEndAllAccessEndsEveryBrowserSessionAndLabToken(t *testing.T) {
 	if w := here.form("/me/end-all-access"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "End all access: every browser session and 2 Lab tokens stop now") {
 		t.Fatalf("the first click: %d\n%s", w.Code, w.Body)
 	}
-	if w := here.form("/me/end-all-access", "sure", "yes"); w.Code != http.StatusSeeOther || here.session() != nil {
+	if w := here.form("/me/end-all-access", "sure", "yes"); w.Code != http.StatusOK {
 		t.Fatalf("End all access: %d", w.Code)
 	}
 	for i, s := range streams {
@@ -489,13 +529,13 @@ func TestEndAllAccessEndsEveryBrowserSessionAndLabToken(t *testing.T) {
 			t.Errorf("a Lab token after End all access: %d", w.Code)
 		}
 	}
-	if w := there.do("GET", "/me", ""); !there.signedOut(w) {
+	if w := there.do("GET", "/api/me/account", ""); !there.signedOut(w) {
 		t.Errorf("the other browser after End all access: %d", w.Code)
 	}
 	if n := l.count(`SELECT (SELECT count(*) FROM browser_sessions WHERE account_id = ?1) + (SELECT count(*) FROM lab_tokens WHERE account_id = ?1)`, ownerID); n != 0 {
 		t.Errorf("%d sessions and tokens left", n)
 	}
-	if w := l.asToken(theirs, "GET", "/api/auth", "198.51.100.7"); w.Code != http.StatusOK || someoneElse.do("GET", "/me", "").Code != http.StatusOK {
+	if w := l.asToken(theirs, "GET", "/api/auth", "198.51.100.7"); w.Code != http.StatusOK || someoneElse.do("GET", "/api/me/account", "").Code != http.StatusOK {
 		t.Error("End all access reached another person")
 	}
 	again := l.signedIn(ownerID)
@@ -517,13 +557,13 @@ func TestAMaintainerCutsForAnotherPerson(t *testing.T) {
 	}
 	stolen := nobody.makeToken("stolen", "90")
 	revoke := fmt.Sprintf("/people/%d/tokens/%d/revoke", nobodyID, l.tokenID(nobodyID, "stolen"))
-	if w := nobody.form(revoke, "sure", "yes"); w.Code != http.StatusNotFound {
+	if w := nobody.form(revoke, "sure", "yes"); w.Code != http.StatusForbidden {
 		t.Errorf("a person with no role on a Maintainer's cut: %d", w.Code)
 	}
 	if w := ravi.form(revoke); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Revoke “stolen” of @nobody-yet") {
 		t.Fatalf("the first click: %d\n%s", w.Code, w.Body)
 	}
-	if w := ravi.form(revoke, "sure", "yes"); w.Code != http.StatusSeeOther {
+	if w := ravi.form(revoke, "sure", "yes"); w.Code != http.StatusOK {
 		t.Fatalf("a Maintainer revoking a person's token: %d %s", w.Code, w.Body)
 	}
 	if w := l.asToken(stolen, "GET", "/api/devices", "198.51.100.7"); w.Code != http.StatusUnauthorized {
@@ -534,7 +574,7 @@ func TestAMaintainerCutsForAnotherPerson(t *testing.T) {
 	}
 	// Any Maintainer revokes a Maintainer's or an Admin's token.
 	ownersToken := owner.makeToken("owners", "90")
-	if w := ravi.form(fmt.Sprintf("/people/%d/tokens/%d/revoke", ownerID, l.tokenID(ownerID, "owners")), "sure", "yes"); w.Code != http.StatusSeeOther {
+	if w := ravi.form(fmt.Sprintf("/people/%d/tokens/%d/revoke", ownerID, l.tokenID(ownerID, "owners")), "sure", "yes"); w.Code != http.StatusOK {
 		t.Errorf("a Maintainer revoking an Admin's token: %d", w.Code)
 	}
 	if w := l.asToken(ownersToken, "GET", "/api/devices", "198.51.100.7"); w.Code != http.StatusUnauthorized {
@@ -542,10 +582,10 @@ func TestAMaintainerCutsForAnotherPerson(t *testing.T) {
 	}
 
 	nobody.makeToken("another", "90")
-	if w := ravi.form(fmt.Sprintf("/people/%d/end-all-access", nobodyID), "sure", "yes"); w.Code != http.StatusSeeOther {
+	if w := ravi.form(fmt.Sprintf("/people/%d/end-all-access", nobodyID), "sure", "yes"); w.Code != http.StatusOK {
 		t.Fatalf("a Maintainer ending all access of a person: %d %s", w.Code, w.Body)
 	}
-	if w := nobody.do("GET", "/me", ""); !nobody.signedOut(w) || l.count(`SELECT count(*) FROM lab_tokens WHERE account_id = ?`, nobodyID) != 0 {
+	if w := nobody.do("GET", "/api/me/account", ""); !nobody.signedOut(w) || l.count(`SELECT count(*) FROM lab_tokens WHERE account_id = ?`, nobodyID) != 0 {
 		t.Errorf("the person after a Maintainer's End all access: %d", w.Code)
 	}
 	for who, target := range map[string]int64{"another Maintainer": 5005, "an Admin": ownerID} {
@@ -553,13 +593,13 @@ func TestAMaintainerCutsForAnotherPerson(t *testing.T) {
 			t.Errorf("a Maintainer ending all access of %s: %d %s", who, w.Code, w.Body)
 		}
 	}
-	if w := mona.do("GET", "/me", ""); w.Code != http.StatusOK {
+	if w := mona.do("GET", "/api/me/account", ""); w.Code != http.StatusOK {
 		t.Errorf("the Maintainer a Maintainer could not cut: %d", w.Code)
 	}
-	if w := owner.form("/people/5005/end-all-access", "sure", "yes"); w.Code != http.StatusSeeOther {
+	if w := owner.form("/people/5005/end-all-access", "sure", "yes"); w.Code != http.StatusOK {
 		t.Errorf("an Admin ending all access of a Maintainer: %d %s", w.Code, w.Body)
 	}
-	if w := mona.do("GET", "/me", ""); !mona.signedOut(w) {
+	if w := mona.do("GET", "/api/me/account", ""); !mona.signedOut(w) {
 		t.Errorf("the Maintainer an Admin cut: %d", w.Code)
 	}
 	if w := owner.form("/people/424242/end-all-access", "sure", "yes"); w.Code != http.StatusNotFound {
@@ -584,7 +624,7 @@ func TestEachNewTokenAndEachMaintainersCutHasItsLineForAgents(t *testing.T) {
 	}
 	told.forget()
 	// A person's own cuts are theirs to make: no line.
-	if w := nobody.form(fmt.Sprintf("/me/tokens/%d/revoke", l.tokenID(nobodyID, "ci")), "sure", "yes"); w.Code != http.StatusSeeOther {
+	if w := nobody.form(fmt.Sprintf("/me/tokens/%d/revoke", l.tokenID(nobodyID, "ci")), "sure", "yes"); w.Code != http.StatusOK {
 		t.Fatal(w.Code)
 	}
 	spare := l.signedIn(nobodyID)
@@ -597,10 +637,10 @@ func TestEachNewTokenAndEachMaintainersCutHasItsLineForAgents(t *testing.T) {
 	nobody = l.signedIn(nobodyID)
 	nobody.makeToken("phone", "30")
 	told.forget()
-	if w := owner.form(fmt.Sprintf("/people/%d/tokens/%d/revoke", nobodyID, l.tokenID(nobodyID, "phone")), "sure", "yes"); w.Code != http.StatusSeeOther {
+	if w := owner.form(fmt.Sprintf("/people/%d/tokens/%d/revoke", nobodyID, l.tokenID(nobodyID, "phone")), "sure", "yes"); w.Code != http.StatusOK {
 		t.Fatal(w.Code)
 	}
-	if w := owner.form(fmt.Sprintf("/people/%d/end-all-access", nobodyID), "sure", "yes"); w.Code != http.StatusSeeOther {
+	if w := owner.form(fmt.Sprintf("/people/%d/end-all-access", nobodyID), "sure", "yes"); w.Code != http.StatusOK {
 		t.Fatal(w.Code)
 	}
 	if want := []string{`owner revoked nobody-yet's Lab token "phone".`, `owner used "End all access" on nobody-yet.`}; strings.Join(told.lines(), "\n") != strings.Join(want, "\n") {
@@ -609,7 +649,7 @@ func TestEachNewTokenAndEachMaintainersCutHasItsLineForAgents(t *testing.T) {
 	// A Maintainer's cut of their own token, from People, is still their own.
 	owner.makeToken("mine", "90")
 	told.forget()
-	if w := owner.form(fmt.Sprintf("/people/%d/tokens/%d/revoke", ownerID, l.tokenID(ownerID, "mine")), "sure", "yes"); w.Code != http.StatusSeeOther || len(told.lines()) != 0 {
+	if w := owner.form(fmt.Sprintf("/people/%d/tokens/%d/revoke", ownerID, l.tokenID(ownerID, "mine")), "sure", "yes"); w.Code != http.StatusOK || len(told.lines()) != 0 {
 		t.Errorf("a Maintainer revoking their own token from People: %d, told %q", w.Code, told.lines())
 	}
 	lines, err := l.s.store.recordLines(20)
@@ -781,29 +821,14 @@ func (h *held) Read(p []byte) (int, error) {
 // returns what sends the body and gives labd's answer.
 func (b *browser) heldForm(target string, fields ...string) (send func() *httptest.ResponseRecorder) {
 	b.l.t.Helper()
-	v := url.Values{}
-	for i := 0; i+1 < len(fields); i += 2 {
-		v.Set(fields[i], fields[i+1])
-	}
-	return b.heldPost(target, formType, v.Encode())
+	return b.heldPost("/api"+target, "application/json", actionBody(fields...))
 }
 
 // heldPost is heldForm for a body of any content type.
 func (b *browser) heldPost(target, contentType, body string) (send func() *httptest.ResponseRecorder) {
 	b.l.t.Helper()
 	h := &held{body: strings.NewReader(body), asked: make(chan struct{}), send: make(chan struct{})}
-	if b.web != nil {
-		return b.l.holding(b.l.webAsk("POST", target, h, b.web.pass(b.l, "POST", target), "Content-Type", contentType), h)
-	}
-	r := httptest.NewRequest("POST", "http://"+labHost+target, h)
-	r = r.WithContext(onTunnel(r.Context()))
-	r.RemoteAddr = "@"
-	for name, value := range map[string]string{"X-Forwarded-Proto": "https", "CF-Connecting-IP": "203.0.113.9", "User-Agent": "TestBrowser/9.75",
-		"Origin": labAddress, "X-CSRF-Token": b.csrf(), "Content-Type": contentType} {
-		r.Header.Set(name, value)
-	}
-	r.AddCookie(b.session())
-	return b.l.holding(r, h)
+	return b.l.holding(b.l.webAsk("POST", target, h, b.web.pass(b.l, "POST", target), "Content-Type", contentType), h)
 }
 
 // heldAsToken is heldPost for a request with a Lab token, as lab sends it.
@@ -971,7 +996,7 @@ func TestACutSessionMakesNoLabTokenThroughARequestItHeldOpen(t *testing.T) {
 			told := l.toldAgents()
 			told.forget()
 			send := thief.heldForm("/me/tokens", "name", "kept past the cut", "period", "never")
-			if w := person.form(cut, "sure", "yes"); w.Code != http.StatusSeeOther {
+			if w := person.form(cut, "sure", "yes"); w.Code != http.StatusOK {
 				t.Fatalf("%s: %d %s", name, w.Code, w.Body)
 			}
 			w := send()

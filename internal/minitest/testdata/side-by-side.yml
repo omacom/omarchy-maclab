@@ -1,0 +1,35 @@
+# The routes of the lab's one tunnel. cloudflared on the mini reads this file
+# from the Deployed build (/usr/local/lab/current/deploy/cloudflared.yml).
+#
+# /next on the Lab address goes to the web's preview, the Docs address to the
+# web, and the rest of the Lab address and the Alias to labd; any other name
+# gets 404 from cloudflared itself. The first rule that matches wins. labd's
+# Unix socket is the one place labd believes CF-Connecting-IP; the web reads
+# it on each of its two sockets. cloudflared speaks HTTP/1.1 there.
+#
+# Neither the tunnel's id nor its credential is here: both are in the file
+# the LaunchDaemon names with --token-file, which only lab reads.
+
+# The transport to Cloudflare, written out so that it is never cloudflared's
+# own choice. The Front door's test 15 moves 1 GB each way under QUIC and
+# under HTTP/2 and scripts/cutover/front-door/settle writes the faster here;
+# within 10% QUIC stays. Under QUIC the mini's set-up raises the UDP buffer
+# limit. Not measured yet: QUIC.
+protocol: http2
+
+originRequest:
+  # An idle connection to labd is dropped after 90 s; labd keeps its side
+  # open for 2 minutes, so labd never closes one cloudflared is about to use.
+  keepAliveTimeout: 90s
+
+ingress:
+  - hostname: lab.omarchy-mac.org
+    path: ^/next(/.*)?$
+    service: unix:/var/lab-web/web/web-next.sock
+  - hostname: docs.omarchy-mac.org
+    service: unix:/var/lab-web/web/web.sock
+  - hostname: lab.omarchy-mac.org
+    service: unix:/var/lab/run/labd.sock
+  - hostname: maclab.omarchy.org
+    service: unix:/var/lab/run/labd.sock
+  - service: http_status:404

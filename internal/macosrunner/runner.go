@@ -38,10 +38,12 @@ const WorkDir = "/Library/Application Support/Omarchy Mac Lab/work"
 
 // Config is the enrolled runner.
 type Config struct {
-	Server  string `json:"server"`
-	Mac     string `json:"mac"`
-	Secret  string `json:"secret"`
-	GUIUser string `json:"gui_user,omitempty"` // whose desktop the browsers run in
+	FleetRevision uint64 `json:"fleet_revision,omitempty"`
+	Fleet         string `json:"fleet,omitempty"` // off (default), presence or switch
+	Server        string `json:"server"`
+	Mac           string `json:"mac"`
+	Secret        string `json:"secret"`
+	GUIUser       string `json:"gui_user,omitempty"` // whose desktop the browsers run in
 }
 
 func LoadConfig(path string) (Config, error) {
@@ -75,15 +77,24 @@ func Enroll(ctx context.Context, server, token, guiUser, path string, host Host)
 	if err := call(ctx, http.DefaultClient, "POST", u, token, nil, &e); err != nil {
 		return err
 	}
-	b, _ := json.MarshalIndent(Config{Server: server, Mac: e.Mac, Secret: e.Secret, GUIUser: guiUser}, "", "  ")
+	return saveConfig(path, Config{Server: server, Mac: e.Mac, Secret: e.Secret, GUIUser: guiUser})
+}
+
+func saveConfig(path string, cfg Config) error {
+	b, _ := json.MarshalIndent(cfg, "", "  ")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), ".enrollment-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	defer os.Remove(f.Name())
+	_, err = f.Write(b)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // Runner is one boot's run.
@@ -265,8 +276,9 @@ func fileSHA256(p string) (string, error) {
 }
 
 type statusError struct {
-	Code int
-	msg  string
+	revoked bool
+	Code    int
+	msg     string
 }
 
 func (e *statusError) Error() string { return e.msg }
@@ -298,7 +310,7 @@ func do(c *http.Client, req *http.Request, secret string) ([]byte, error) {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != 200 {
-		return nil, &statusError{Code: resp.StatusCode, msg: fmt.Sprintf("labd: %s: %s", resp.Status, strings.TrimSpace(string(b)))}
+		return nil, &statusError{Code: resp.StatusCode, revoked: resp.Header.Get("X-Lab-Runner-Revoked") == "1", msg: fmt.Sprintf("labd: %s: %s", resp.Status, strings.TrimSpace(string(b)))}
 	}
 	return b, nil
 }

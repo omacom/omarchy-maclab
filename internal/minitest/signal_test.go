@@ -48,7 +48,7 @@ func TestTheSendersLaunchDaemon(t *testing.T) {
 	}
 	args := arrays["ProgramArguments"]
 	want := []string{
-		"/" + signalCLI,
+		"/usr/local/lab/current/scripts/mini/signal-daemon",
 		"--data-dir", "/" + signalData,
 		"--scrub-log",
 		"daemon",
@@ -59,6 +59,10 @@ func TestTheSendersLaunchDaemon(t *testing.T) {
 	}
 	if !slices.Equal(args, want) {
 		t.Errorf("signal-cli is started as %v, want %v", args, want)
+	}
+	wrapper := read(t, filepath.Join(repo(t), "scripts", "mini", "signal-daemon"))
+	if !strings.Contains(wrapper, `exec "$SIGNAL_CLI" "$@"`) {
+		t.Error("scripts/mini/signal-daemon does not exec $SIGNAL_CLI directly")
 	}
 	text := read(t, file)
 	for _, word := range []string{"/opt/homebrew", "EnvironmentVariables", "TOKEN", "SECRET", "PASSWORD", "<string>-a</string>", "--account", "--tcp", "--http", "--dbus", "--send-read-receipts"} {
@@ -111,10 +115,21 @@ func TestTheSendersLaunchDaemon(t *testing.T) {
 	}
 }
 
-// withSender has the made-up machine's set-up install the sender.
+// withSender has the made-up machine's set-up install the sender from a
+// Deployed build that carries signal-daemon.
 func (m *mini) withSender() {
 	m.t.Helper()
 	write(m.t, m.tree+"/deploy/homebrew-formulae", "signal-cli\n", 0o644)
+	m.withSignalDaemon("v0.2.0-rc.1")
+}
+
+func (m *mini) withSignalDaemon(tag string) {
+	m.t.Helper()
+	write(m.t, m.path("usr/local/lab/builds/"+tag+"/scripts/mini/signal-daemon"), read(m.t, filepath.Join(repo(m.t), "scripts", "mini", "signal-daemon")), 0o755)
+	os.Remove(m.path("usr/local/lab/current"))
+	if err := os.Symlink("builds/"+tag, m.path("usr/local/lab/current")); err != nil {
+		m.t.Fatal(err)
+	}
 }
 
 func (m *mini) senderLoaded() bool {
@@ -125,6 +140,66 @@ func TestSetupStartsTheSenderFromTheCopy(t *testing.T) {
 	need(t, "openssl")
 	m := newMini(t)
 	k := newKey(t)
+	write(t, m.tree+"/deploy/homebrew-formulae", "signal-cli\n", 0o644)
+
+	// Before any build is Deployed, set-up leaves the sender's daemon for the
+	// run after Deploy.
+	beforeDeploy := m.ok("setup", "--dry-run", "--release-key", k.signers)
+	if !strings.Contains(beforeDeploy, "no build is Deployed yet") {
+		t.Errorf("dry run with no build Deployed did not say so:\n%s", beforeDeploy)
+	}
+	beforeOut := m.ok("setup", "--release-key", k.signers)
+	if !strings.Contains(beforeOut, "no build is Deployed yet") || exists(m.path(signalPlist)) || m.senderLoaded() {
+		t.Fatalf("set-up with no build Deployed installed or started the sender:\n%s", beforeOut)
+	}
+	if got := mode(t, m.path(signalData)); got != 0o700 {
+		t.Errorf("the account's folder is %v, want 700", got)
+	}
+
+	// A Deployed build from before signal-daemon: an already-installed legacy
+	// sender keeps its old LaunchDaemon file, starts again if stopped, and
+	// still restarts when signal-cli is upgraded.
+	m.deployed("v0.2.0-rc.0", "")
+	oldPlist := "<plist><string>/usr/local/lab/tools/current/signal-cli/bin/signal-cli</string></plist>\n"
+	write(t, m.path(signalPlist), oldPlist, 0o644)
+	os.Remove(m.log)
+	stoppedOut := m.ok("setup")
+	if !m.senderLoaded() || !strings.Contains(m.calls(), "launchctl bootstrap system "+m.path(signalPlist)) {
+		t.Fatalf("set-up did not start an unloaded legacy sender:\n%s\n%s", stoppedOut, m.calls())
+	}
+	if got := read(t, m.path(signalPlist)); got != oldPlist {
+		t.Errorf("set-up replaced the legacy LaunchDaemon file when starting it:\n%s", got)
+	}
+	m.upgrade("signal-cli", "1.5")
+	os.Remove(m.log)
+	oldOut := m.ok("setup")
+	if !strings.Contains(oldOut, "has no scripts/mini/signal-daemon") {
+		t.Errorf("set-up on an older build did not say so:\n%s", oldOut)
+	}
+	if got := read(t, m.path(signalPlist)); got != oldPlist {
+		t.Errorf("set-up replaced the LaunchDaemon file on an older build:\n%s", got)
+	}
+	if calls := m.calls(); !strings.Contains(calls, "launchctl bootstrap system "+m.path(signalPlist)) {
+		t.Errorf("set-up did not restart the sender for the upgraded signal-cli on an older build:\n%s", calls)
+	}
+
+	// If the installed plist already points at signal-daemon while the
+	// Deployed build does not carry it, set-up must not stop the running
+	// sender to relaunch a missing wrapper.
+	newPlist := read(t, filepath.Join(repo(t), "deploy", signalLabel+".plist"))
+	write(t, m.path(signalPlist), newPlist, 0o644)
+	m.upgrade("signal-cli", "1.6")
+	os.Remove(m.log)
+	mismatchOut := m.ok("setup")
+	if !strings.Contains(mismatchOut, "is not restarted") {
+		t.Errorf("set-up with mismatched signal-daemon plist did not say so:\n%s", mismatchOut)
+	}
+	if calls := m.calls(); strings.Contains(calls, "bootout system/"+signalLabel) || strings.Contains(calls, "bootstrap system "+m.path(signalPlist)) {
+		t.Errorf("set-up stopped or restarted the sender through a missing signal-daemon:\n%s", calls)
+	}
+
+	// A fresh mini with a Deployed build carrying signal-daemon.
+	m = newMini(t)
 	m.withSender()
 
 	dry := m.ok("setup", "--dry-run", "--release-key", k.signers)
@@ -173,6 +248,205 @@ func TestSetupStartsTheSenderFromTheCopy(t *testing.T) {
 	}
 	if got := read(t, m.path(signalCLI)); !strings.Contains(got, "signal-cli 2.0") {
 		t.Errorf("the copy in use: %q", got)
+	}
+}
+
+// signal-daemon removes a stale Unix socket left behind by a power loss or
+// crash before exec'ing $SIGNAL_CLI, keeps umask 077, and fails closed on a
+// live socket, an open holder, an inconclusive probe, a replaced socket, a
+// symlink or a regular file.
+func TestSignalDaemonRemovesAStaleSocketOnly(t *testing.T) {
+	need(t, "nc", "lsof")
+	wrapper := filepath.Join(repo(t), "scripts", "mini", "signal-daemon")
+	// Short path under /tmp so macOS's 104-byte Unix socket limit holds.
+	dir, err := os.MkdirTemp("/tmp", "sigd-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	ran := filepath.Join(dir, "ran")
+	// Put a stand-in at $LAB_SYSROOT/$SIGNAL_CLI so signal-daemon execs it.
+	stub := filepath.Join(dir, signalCLI)
+	write(t, stub, "#!/bin/bash\nprintf 'umask=%s\\nargs=%s\\n' \"$(umask)\" \"$*\" > "+ran+"\n", 0o755)
+	env := append(minisEnviron(), "LAB_SYSROOT="+dir, "LAB_PAUSE=0.01")
+
+	runWith := func(extraEnv []string, args ...string) (string, int) {
+		t.Helper()
+		os.Remove(ran)
+		cmd := exec.Command(wrapper, args...)
+		cmd.Env = append(slices.Clone(env), extraEnv...)
+		out, err := cmd.CombinedOutput()
+		if ee, ok := err.(*exec.ExitError); ok {
+			return string(out), ee.ExitCode()
+		}
+		if err != nil {
+			t.Fatalf("signal-daemon: %v\n%s", err, out)
+		}
+		return string(out), 0
+	}
+	run := func(args ...string) (string, int) { return runWith(nil, args...) }
+
+	makeStale := func(path string) {
+		t.Helper()
+		ln, err := net.Listen("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ul, ok := ln.(*net.UnixListener)
+		if !ok {
+			t.Fatalf("expected *net.UnixListener, got %T", ln)
+		}
+		ul.SetUnlinkOnClose(false)
+		if err := ln.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1. Missing socket: execs $SIGNAL_CLI directly and keeps umask 077.
+	sock := filepath.Join(dir, "missing.sock")
+	if out, code := run("daemon", "--socket", sock); code != 0 {
+		t.Fatalf("missing socket: exit %d\n%s", code, out)
+	}
+	if got := read(t, ran); !strings.Contains(got, "umask=0077\n") || !strings.Contains(got, "args=daemon --socket "+sock+"\n") {
+		t.Errorf("missing socket ran with:\n%s", got)
+	}
+
+	// 2. Stale Unix socket (--socket PATH): removed before exec.
+	stale := filepath.Join(dir, "stale.sock")
+	makeStale(stale)
+	out, code := run("daemon", "--socket", stale)
+	if code != 0 || !strings.Contains(out, "removed stale socket "+stale) {
+		t.Fatalf("stale socket: exit %d\n%s", code, out)
+	}
+	if exists(stale) {
+		t.Errorf("stale socket %s still exists", stale)
+	}
+	if !exists(ran) {
+		t.Error("stub was not exec'd after removing stale socket")
+	}
+
+	// 3. Stale Unix socket (--socket=PATH): also removed before exec.
+	staleEq := filepath.Join(dir, "stale-eq.sock")
+	makeStale(staleEq)
+	out, code = run("daemon", "--socket="+staleEq)
+	if code != 0 || !strings.Contains(out, "removed stale socket "+staleEq) || exists(staleEq) || !exists(ran) {
+		t.Fatalf("stale socket (=form): exit %d, exists=%v, ran=%v\n%s", code, exists(staleEq), exists(ran), out)
+	}
+
+	// 4. Live listening Unix socket: left untouched and daemon not started.
+	live := filepath.Join(dir, "live.sock")
+	ln, err := net.Listen("unix", live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	out, code = run("daemon", "--socket", live)
+	if code == 0 || !strings.Contains(out, "already answered on") {
+		t.Fatalf("live socket: exit %d\n%s", code, out)
+	}
+	if exists(ran) {
+		t.Error("stub ran while a live socket was already answered on")
+	}
+	c, err := net.Dial("unix", live)
+	if err != nil {
+		t.Fatalf("live socket was disturbed: %v", err)
+	}
+	c.Close()
+
+	// 5. Live listening socket whose nc probe returns exit 1 (simulating a
+	// full listen backlog): lsof still sees the open holder and fails closed.
+	refuseBin := filepath.Join(dir, "refuse-bin")
+	write(t, filepath.Join(refuseBin, "nc"), "#!/bin/bash\nexit 1\n", 0o755)
+	out, code = runWith([]string{"PATH=" + refuseBin + ":" + os.Getenv("PATH")}, "daemon", "--socket", live)
+	if code == 0 || !strings.Contains(out, "still held open") || exists(ran) {
+		t.Fatalf("live socket with failing nc: exit %d, ran=%v\n%s", code, exists(ran), out)
+	}
+	if c, err := net.Dial("unix", live); err != nil {
+		t.Fatalf("live socket was disturbed when nc returned 1: %v", err)
+	} else {
+		c.Close()
+	}
+
+	// 6. Missing lsof: fail closed and keep socket.
+	noLsof := filepath.Join(dir, "no-lsof.sock")
+	makeStale(noLsof)
+	minimalBin := filepath.Join(dir, "minimal-bin")
+	for _, tool := range []string{"nc", "stat", "uname", "sleep", "date", "rm", "basename", "dirname", "id"} {
+		p, err := exec.LookPath(tool)
+		if err != nil {
+			t.Fatalf("look up %s: %v", tool, err)
+		}
+		if err := os.MkdirAll(minimalBin, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(p, filepath.Join(minimalBin, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, code = runWith([]string{"PATH=" + minimalBin}, "daemon", "--socket", noLsof)
+	if code == 0 || !strings.Contains(out, "lsof is not available") || !exists(noLsof) || exists(ran) {
+		t.Fatalf("missing lsof: exit=%d, exists=%v, ran=%v\n%s", code, exists(noLsof), exists(ran), out)
+	}
+
+	// 7. lsof exits 1 with an error diagnostic on stderr: fail closed.
+	lsofErr := filepath.Join(dir, "lsof-err.sock")
+	makeStale(lsofErr)
+	badLsofBin := filepath.Join(dir, "bad-lsof-bin")
+	write(t, filepath.Join(badLsofBin, "lsof"), "#!/bin/bash\necho 'lsof: status error: permission denied' >&2\nexit 1\n", 0o755)
+	out, code = runWith([]string{"PATH=" + badLsofBin + ":" + os.Getenv("PATH")}, "daemon", "--socket", lsofErr)
+	if code == 0 || !strings.Contains(out, "lsof check on "+lsofErr+" was inconclusive") || !exists(lsofErr) || exists(ran) {
+		t.Fatalf("lsof error diagnostic: exit=%d, exists=%v, ran=%v\n%s", code, exists(lsofErr), exists(ran), out)
+	}
+
+	// 8. Inconclusive nc exit codes (2, 127, 143): fail closed and keep socket.
+	for _, exitCode := range []int{2, 127, 143} {
+		inconclusive := filepath.Join(dir, fmt.Sprintf("inc-%d.sock", exitCode))
+		makeStale(inconclusive)
+		badBin := filepath.Join(dir, fmt.Sprintf("bad-bin-%d", exitCode))
+		write(t, filepath.Join(badBin, "nc"), fmt.Sprintf("#!/bin/bash\nexit %d\n", exitCode), 0o755)
+		out, code = runWith([]string{"PATH=" + badBin + ":" + os.Getenv("PATH")}, "daemon", "--socket", inconclusive)
+		if code == 0 || !strings.Contains(out, fmt.Sprintf("nc exit %d", exitCode)) || !exists(inconclusive) || exists(ran) {
+			t.Fatalf("inconclusive nc exit %d: exit=%d, exists=%v, ran=%v\n%s", exitCode, code, exists(inconclusive), exists(ran), out)
+		}
+	}
+
+	// 7. Socket replaced mid-probe (new inode): fail closed without removing it.
+	raced := filepath.Join(dir, "raced.sock")
+	makeStale(raced)
+	replacement := filepath.Join(dir, "replacement.sock")
+	makeStale(replacement)
+	swapBin := filepath.Join(dir, "swap-bin")
+	write(t, filepath.Join(swapBin, "nc"), fmt.Sprintf("#!/bin/bash\nmv -f %q %q\nexit 1\n", replacement, raced), 0o755)
+	out, code = runWith([]string{"PATH=" + swapBin + ":" + os.Getenv("PATH")}, "daemon", "--socket", raced)
+	if code == 0 || !strings.Contains(out, "was replaced") || !exists(raced) || exists(ran) {
+		t.Fatalf("replaced socket: exit=%d, exists=%v, ran=%v\n%s", code, exists(raced), exists(ran), out)
+	}
+
+	// 8. Symbolic link to a stale socket: neither link nor target removed.
+	target := filepath.Join(dir, "target.sock")
+	makeStale(target)
+	link := filepath.Join(dir, "link.sock")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := run("daemon", "--socket", link); code != 0 {
+		t.Fatalf("symlink socket: exit %d\n%s", code, out)
+	}
+	if _, err := os.Lstat(link); err != nil {
+		t.Errorf("symlink %s was removed: %v", link, err)
+	}
+	if !exists(target) {
+		t.Errorf("symlink target %s was removed", target)
+	}
+
+	// 9. Regular file at the socket path: not removed.
+	regular := filepath.Join(dir, "regular.sock")
+	write(t, regular, "keep\n", 0o600)
+	if out, code := run("daemon", "--socket", regular); code != 0 {
+		t.Fatalf("regular file: exit %d\n%s", code, out)
+	}
+	if got := read(t, regular); got != "keep\n" {
+		t.Errorf("regular file changed to %q", got)
 	}
 }
 

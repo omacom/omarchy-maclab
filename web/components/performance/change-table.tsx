@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { type ChangeRow, figure, signed } from "@/lib/performance/shape";
 import { Bar, Change } from "./parts";
@@ -11,7 +11,7 @@ import { Bar, Change } from "./parts";
 export function ChangeTable({ release, before, rows, query }: { release: string; before: string | null; rows: ChangeRow[]; query: string }) {
   const max = Math.max(100, ...rows.map((r) => r.value ?? 0));
   return (
-    <section aria-labelledby="change-title" className="lab-panel grid content-start gap-4 [--panel-bg:var(--panel-comparison)]">
+    <section aria-labelledby="change-title" className="lab-panel grid min-w-0 content-start gap-4 [--panel-bg:var(--panel-comparison)]">
       <div className="grid gap-1">
         <h2 id="change-title" className="text-panel font-medium">
           Overall on <span className="font-mono">{release}</span>
@@ -22,7 +22,7 @@ export function ChangeTable({ release, before, rows, query }: { release: string;
               Percent of macOS, and its change in points from <span className="font-mono">{before}</span>. Higher is better.
             </>
           ) : (
-            "Percent of macOS. No Release before it to compare with."
+            "Percent of macOS. No previous qualified Release to compare with."
           )}
         </p>
       </div>
@@ -62,8 +62,9 @@ export function ChangeTable({ release, before, rows, query }: { release: string;
                   {r.unlike ? (
                     <span className="inline-block text-caption whitespace-normal text-muted-foreground">not like with like</span>
                   ) : (
-                    <Change text={before ? signed(r.points, "pts") : "Base"} way={r.way} />
+                    <Change text={r.from ? signed(r.points, "pts") : "Base"} way={r.way} />
                   )}
+                  {r.from && r.from !== before && <span className="block text-caption">from {r.from}</span>}
                 </TableCell>
               </TableRow>
             ))}

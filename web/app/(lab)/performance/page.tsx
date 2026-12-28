@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { chipWords } from "@/components/chip-head";
 import { LiveRefresh } from "@/components/live-refresh";
 import { ChangeTable } from "@/components/performance/change-table";
 import { Families } from "@/components/performance/families";
@@ -9,8 +10,11 @@ import { OverallChart } from "@/components/performance/overall-chart";
 import { PerfLegend } from "@/components/performance/parts";
 import { PerfPickers } from "@/components/performance/pickers";
 import { NotAnswered, SignInFirst } from "@/components/refused";
+import { byChip } from "@/lib/chips";
 import { askQuery, readAsk } from "@/lib/performance/ask";
 import { changeOn } from "@/lib/performance/shape";
+import { Ask } from "@/components/ask-twice";
+import { rerun } from "./actions";
 import { load } from "./data";
 
 export const metadata: Metadata = { title: "Performance · Omarchy Mac Lab" };
@@ -70,8 +74,21 @@ export default async function PerformancePage({ searchParams }: PageProps<"/perf
               more={page.MoreGaps}
               empty={`No row is beyond its tolerance under macOS on ${release.kernel}.`}
             />
+            {macs.kind === "error" && <NotAnswered sentence={macs.sentence} />}
             {macs.kind === "ok" ? <MacsChart macs={macs.data} releases={releases} volunteers={ask.volunteers} /> : null}
           </div>
+          {macs.kind === "ok" && (
+            <div className="grid gap-3">
+              {byChip(macs.data.filter((m) => m.release === release.kernel && m.rerun), (m) => m.chip ?? "").map(([chip, group]) => (
+                <div key={chip} className="flex flex-wrap items-center gap-2">
+                  <span className="w-20 text-ui font-medium">{chipWords(chip)}</span>
+                  {group.map((m) => (
+                    <Ask key={m.name} label={`Rerun Performance on ${m.name}`} send={rerun.bind(null, m.name, m.rerun!)} />
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
         </>
       ) : (
         <div className="lab-panel grid gap-1">
@@ -88,7 +105,7 @@ export default async function PerformancePage({ searchParams }: PageProps<"/perf
         too. A Configuration&apos;s figure is its Lab-owned and Counted Macs&apos;; where it has only Volunteers&apos;
         Macs, theirs, marked. A row that fell back, has no build or no driver, no comparable sensor or was not run is
         kept out of every mean and listed on its Configuration&apos;s page.{" "}
-        <a href={page.DataHref} className="text-link hover:text-link-hover">
+        <a href={`/relay${page.DataHref}`} className="text-link underline underline-offset-2 hover:text-link-hover">
           performance.json
         </a>{" "}
         (CC0).

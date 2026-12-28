@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type { Tone } from "@/lib/jobs/job";
 import { macColour } from "@/lib/mac-colour";
 import { cn } from "@/lib/utils";

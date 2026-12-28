@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The purge of the edge's cache: everything Cloudflare keeps for the Lab
 # address's zone, at the lab's opening (the Cutover's step 25; spec section
-# 6, "Cache"), and after a Block or a forgetting, so that no kept public page
+# 6, "Cache"), and after a Block or a forgetting, so that no kept export
 # shows the person's handle as a Mac's. Nothing else is purged.
 #
 #   purge-cache.sh            print the API calls; send nothing
@@ -11,7 +11,7 @@
 #   --token-file FILE  the Cloudflare API token, in a file only you can read;
 #                      without it the script asks, and does not show it
 #
-# Until the purge, the edge may serve a public page as Preview made it,
+# Until the opening purge, the edge could serve a public page as Preview made it,
 # with its banner, for up to a day.
 
 # shellcheck source=scripts/cloud/lib.sh

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Button } from "@/components/ui/button";
 
 // A page's states besides its data: failed and not found. Not found says
@@ -25,7 +25,7 @@ export function Missing() {
     <div className="grid justify-items-start gap-3">
       <h1 className="text-page-title">Not found</h1>
       <p className="text-ink-secondary">The lab has nothing at this address.</p>
-      <Link href="/results" className="text-link hover:text-link-hover">
+      <Link href="/results" className="text-link underline underline-offset-2 hover:text-link-hover">
         The compatibility matrix
       </Link>
     </div>

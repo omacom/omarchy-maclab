@@ -18,7 +18,7 @@ export function Builds({ id, count, head, rows }: { id: string; count: number; h
                 aria-expanded={open}
                 aria-controls={id}
                 onClick={() => setOpen(!open)}
-                className="text-caption text-link hover:text-link-hover"
+                className="text-caption text-link underline underline-offset-2 hover:text-link-hover"
               >
                 {open ? "Hide" : "Show"} builds ({count})
               </button>

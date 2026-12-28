@@ -1,7 +1,8 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import { type ReactNode, useRef, useState } from "react";
+import { GlobeSetting } from "@/components/fleet/globe/setting";
 import { Act } from "@/components/act";
 import { CopyButton } from "@/components/docs/copy-button";
 import type { FormAnswer, FormRefused } from "@/lib/forms";
@@ -33,7 +34,7 @@ const Quiet = ({ children }: { children: ReactNode }) => <span className="text-m
 function Lines({ mac, title, lines, none, all }: { mac: string; title: string; lines: RecordShownLine[] | null; none: string; all: string }) {
   return (
     <section className="grid gap-2" aria-label={`${title} of ${mac}`}>
-      <h3 className={subhead}>{title}</h3>
+      <h4 className={subhead}>{title}</h4>
       {lines?.length ? (
         <>
           <ol className="grid gap-1 rounded-md bg-panel-log p-3 font-mono text-data">
@@ -68,9 +69,9 @@ export function MacCard({ card, compare, actions }: { card: Card; compare: strin
     <section id={`mac-${name}`} aria-labelledby={`mac-${name}-title`} className="lab-panel grid gap-6">
       <header className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="grid gap-1">
-          <h2 id={`mac-${name}-title`} className="font-mono text-section font-medium">
+          <h3 id={`mac-${name}-title`} className="font-mono text-section font-medium">
             {name}
-          </h2>
+          </h3>
           <p className="text-caption text-ink-secondary">{card.configuration}</p>
         </div>
         <nav aria-label={`${name}'s pages`} className="flex gap-3 text-caption">
@@ -165,6 +166,11 @@ export function MacCard({ card, compare, actions }: { card: Card; compare: strin
             </>
           ) : null}
         </Fact>
+        {card.globe ? (
+          <Fact term="Fleet globe">
+            <GlobeSetting name={name} edit={card.globe} lab={false} />
+          </Fact>
+        ) : null}
         <Fact term="Access level">{card.access_level}</Fact>
         <Fact term="Publishing">
           {card.publishing ? (
@@ -243,7 +249,7 @@ export function MacCard({ card, compare, actions }: { card: Card; compare: strin
       </dl>
 
       <section className="grid gap-4" aria-label={`What you do to ${name}`}>
-        <h3 className={subhead}>Controls</h3>
+        <h4 className={subhead}>Controls</h4>
         {card.paused_here ? (
           <Act label="Resume" says={`${name} takes jobs again in its Availability window.`} run={() => act({ act: "resume" })} />
         ) : (
@@ -293,21 +299,21 @@ export function MacCard({ card, compare, actions }: { card: Card; compare: strin
 
       {card.availability ? (
         <section className="grid gap-2" aria-label={`Availability window of ${name}`}>
-          <h3 className={subhead}>Availability window</h3>
+          <h4 className={subhead}>Availability window</h4>
           <AvailabilityForm key={JSON.stringify(card.availability)} mac={name} editor={card.availability} save={(body) => act({ act: "window", body })} />
         </section>
       ) : null}
 
       <section className="grid gap-2" aria-label={`macOS set-up of ${name}`}>
-        <h3 className={subhead}>macOS set-up</h3>
+        <h4 className={subhead}>macOS set-up</h4>
         <MacOSSetUp mac={name} setUp={() => actions.setUpMacOS(name)} />
       </section>
 
       <section className="grid gap-2" aria-label={`Jobs on ${name}`}>
-        <h3 className={subhead}>Jobs</h3>
+        <h4 className={subhead}>Jobs</h4>
         {card.jobs?.length ? (
           <>
-            <div className="overflow-x-auto">
+            <div tabIndex={0} className="overflow-x-auto">
               <table className="w-full text-ui">
                 <thead>
                   <tr className="h-10 border-b border-rule-grid text-left text-caption text-ink-secondary">
@@ -345,7 +351,7 @@ export function MacCard({ card, compare, actions }: { card: Card; compare: strin
       </section>
 
       <section className="grid gap-2" data-part="reports" aria-label={`Reports the lab published from ${name}`}>
-        <h3 className={subhead}>Reports the lab published</h3>
+        <h4 className={subhead}>Reports the lab published</h4>
         {card.reports?.length ? (
           <ul className="grid gap-3">
             {card.reports.map((r) => (
@@ -356,7 +362,7 @@ export function MacCard({ card, compare, actions }: { card: Card; compare: strin
                       report <span className="font-mono text-id">{r.id}</span> <Quiet>Hidden by a Maintainer</Quiet>
                     </>
                   ) : (
-                    <Link href={`/reports/${encodeURIComponent(r.id)}`} className={link}>
+                    <Link href={`/results/reports/${encodeURIComponent(r.id)}`} className={link}>
                       report <span className="font-mono text-id">{r.id}</span>
                     </Link>
                   )}{" "}
@@ -384,14 +390,14 @@ export function MacCard({ card, compare, actions }: { card: Card; compare: strin
       <Lines mac={name} title="Exec record" lines={card.exec} none="No lab exec is recorded for this Mac." all={`${page}?tab=records`} />
 
       <section className="grid gap-2" data-part="commands" aria-label={`Only at ${name}`}>
-        <h3 className={subhead}>Only at the Mac</h3>
+        <h4 className={subhead}>Only at the Mac</h4>
         <p className="text-caption text-ink-secondary">What the lab is given, it is given at the Mac. Each of these is typed there.</p>
         {card.commands?.length ? (
           <dl className="grid gap-2">
             {card.commands.map((c) => (
               <div key={c.line} className="grid gap-1 sm:grid-cols-[minmax(0,22rem)_1fr] sm:gap-4">
                 <dt className="flex items-center gap-1">
-                  <code className="min-w-0 overflow-x-auto font-mono text-id whitespace-pre">{c.line}</code>
+                  <code className="min-w-0 font-mono text-id wrap-anywhere whitespace-pre-wrap">{c.line}</code>
                   <CopyButton text={c.line} />
                 </dt>
                 <dd className="text-caption text-ink-secondary">{c.what}</dd>

@@ -153,17 +153,6 @@ func (s *Server) seenEnrollments(c caller, name string) []string {
 	return ids
 }
 
-// seenMacs names the Macs c sees.
-func (s *Server) seenMacs(c caller) []string {
-	var names []string
-	for _, v := range s.allDevs() {
-		if s.sees(c, v.d.Name) {
-			names = append(names, v.d.Name)
-		}
-	}
-	return names
-}
-
 // reach is who may reach a route.
 type reach int
 
@@ -452,9 +441,7 @@ func (s *Server) mayDoLocked(c caller, v *dev, a action) error {
 	case kindFull:
 		return refuseBelowFull(d, a)
 	case kindWatch:
-		if d.IsVolunteer() && (!v.heldLocked() || v.openUntilLocked().IsZero()) {
-			return fmt.Errorf("%s is a Volunteer's Mac: at any Access level its screen and live journal are shown only while a job or lease holds it inside its Availability window", d.Name)
-		}
+		return watchWindowLocked(v)
 	case kindLease:
 		if d.IsVolunteer() && v.openUntilLocked().IsZero() {
 			return fmt.Errorf("%s's Availability window is closed: a lease on a Volunteer's Mac lasts only inside it", d.Name)
@@ -476,4 +463,12 @@ func refuseBelowFull(d *api.Device, a action) error {
 		return fmt.Errorf("%s is a Volunteer's Mac its Volunteer limited to Access level Qualification, which allows no %s; only its Volunteer can remove the limit, on My Macs", d.Name, a.what)
 	}
 	return fmt.Errorf("%s is a Volunteer's Mac at Access level Qualification, which allows no %s; only its Volunteer can raise it (sudo lab-agent access full)", d.Name, a.what)
+}
+
+func watchWindowLocked(v *dev) error {
+	d := &v.d
+	if d.IsVolunteer() && (!v.heldLocked() || v.openUntilLocked().IsZero()) {
+		return fmt.Errorf("%s is a Volunteer's Mac: at any Access level its screen and live journal are shown only while a job or lease holds it inside its Availability window", d.Name)
+	}
+	return nil
 }

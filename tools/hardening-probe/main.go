@@ -1,8 +1,7 @@
 // Command hardening-probe is what Hardening's tests (scripts/cutover/hardening/)
 // cannot do with lab and curl alone: send one request under the saved login,
-// a Lab token kept in a file or a browser's session, or as the lab's web with
-// a Web pass for a signed-in person, hold a stream and say how it ended, act
-// as a browser on the lab's own pages, and count who connects to a port.
+// a Lab token or a Web pass, hold a stream and say how it ended, and count
+// who connects to a port. Only a rollback to labd's pages uses browser forms.
 //
 // It prints key=value lines and never a token, a session, a pass or a page. Under
 // the saved login it is the Go client the lab command is: the login is read
@@ -62,10 +61,7 @@ const usage = `usage: hardening-probe <command>
       session the web keeps, its account, its id and when it began, goes
       into F. A request with --session F then goes as the web sends it for
       that session, with a Web pass of its own (never a cookie)
-  sign-in --session F --as ACCOUNT [--return PATH]
-      sign in as a browser does, at a lab whose GitHub is a stand-in that
-      signs in any account it knows (tools/fake-github): the session goes
-      into F; landed= is where the browser was sent afterwards
+  Only for a rollback to labd's pages:
   form --session F [--page PATH] [--origin URL | --no-origin] [--fetch-site V] [--out FILE] PATH [NAME=VALUE]...
       post a form as the lab's own page does: the CSRF token is read from
       --page (default /me). --origin names another page's origin
@@ -94,8 +90,6 @@ func main() {
 		err = askCommand(fs, os.Args[2:])
 	case "hold":
 		err = holdCommand(fs, os.Args[2:])
-	case "sign-in":
-		err = signInCommand(fs, os.Args[2:])
 	case "pass-key":
 		err = passKeyCommand(fs, os.Args[2:])
 	case "web-sign-in":
@@ -354,8 +348,8 @@ func newWho(tokenFile, sessionFile string, pass ...*passOptions) (*who, error) {
 	return w, nil
 }
 
-// cookieName is the session cookie's name at the lab's address.
-func (w *who) cookieName() string {
+// rollbackCookieName names the cookie of labd's retired forms, never the web's.
+func (w *who) rollbackCookieName() string {
 	if strings.HasPrefix(w.base, "https://") {
 		return "__Host-lab_session"
 	}
@@ -372,7 +366,7 @@ func (w *who) request(ctx context.Context, method, path string, body io.Reader) 
 		req.Header.Set("Authorization", "Bearer "+w.token)
 	}
 	if w.session != "" {
-		req.AddCookie(&http.Cookie{Name: w.cookieName(), Value: w.session})
+		req.AddCookie(&http.Cookie{Name: w.rollbackCookieName(), Value: w.session})
 	}
 	if w.pass != nil {
 		req.Header.Set(webpass.Header, w.pass.mint(method, req.URL.RequestURI()))
@@ -622,86 +616,11 @@ func saveSession(path, value string) error {
 	return os.WriteFile(path, []byte(value+"\n"), 0o600)
 }
 
-func signInCommand(fs *flag.FlagSet, args []string) error {
-	sessionFile := fs.String("session", "", "where the session goes")
-	as := fs.String("as", "", "the account id at the stand-in for GitHub")
-	back := fs.String("return", "", "the return address sign-in is asked for")
-	fs.Parse(args)
-	if *sessionFile == "" || *as == "" || fs.NArg() != 0 {
-		fs.Usage()
-		return errors.New("sign-in: --session F --as ACCOUNT")
-	}
-	base, err := address()
-	if err != nil {
-		return err
-	}
-	hc := &http.Client{CheckRedirect: noRedirect, Timeout: time.Minute}
-	get := func(u string, cookies []*http.Cookie) (*http.Response, error) {
-		req, err := http.NewRequest("GET", u, nil)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("User-Agent", browserAgent)
-		for _, c := range cookies {
-			req.AddCookie(c)
-		}
-		resp, err := hc.Do(req)
-		if err == nil {
-			io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
-		}
-		return resp, err
-	}
-	start := base + "/sign-in"
-	if *back != "" {
-		start += "?return=" + url.QueryEscape(*back)
-	}
-	resp, err := get(start, nil)
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode != http.StatusFound {
-		return fmt.Errorf("/sign-in answered %d", resp.StatusCode)
-	}
-	state := resp.Cookies()
-	authorize, err := url.Parse(resp.Header.Get("Location"))
-	if err != nil {
-		return err
-	}
-	q := authorize.Query()
-	q.Set("as", *as)
-	authorize.RawQuery = q.Encode()
-	if resp, err = get(authorize.String(), nil); err != nil {
-		return err
-	}
-	if resp.StatusCode != http.StatusFound {
-		return fmt.Errorf("the stand-in for GitHub answered %d: is account %s one it knows?", resp.StatusCode, *as)
-	}
-	if resp, err = get(resp.Header.Get("Location"), state); err != nil {
-		return err
-	}
-	if resp.StatusCode != http.StatusSeeOther {
-		say("status", resp.StatusCode)
-		return fmt.Errorf("the lab did not sign account %s in: %d", *as, resp.StatusCode)
-	}
-	for _, c := range resp.Cookies() {
-		if strings.HasSuffix(c.Name, "lab_session") && c.Value != "" {
-			if err := saveSession(*sessionFile, c.Value); err != nil {
-				return err
-			}
-			say("status", resp.StatusCode)
-			say("landed", plain([]byte(resp.Header.Get("Location"))))
-			return nil
-		}
-	}
-	return errors.New("the lab set no session")
-}
-
 // browserTimeout is how long a browser's request, a page or a form, may
 // take.
 var browserTimeout = 2 * time.Minute
 
-var csrfField = regexp.MustCompile(`name="csrf_token" value="([^"]+)"`)
+var rollbackCSRFField = regexp.MustCompile(`name="csrf_token" value="([^"]+)"`)
 
 func (w *who) fetch(path string) (*http.Response, []byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), browserTimeout)
@@ -741,7 +660,7 @@ func formCommand(fs *flag.FlagSet, args []string) error {
 		if err != nil {
 			return err
 		}
-		m := csrfField.FindSubmatch(b)
+		m := rollbackCSRFField.FindSubmatch(b)
 		if m == nil {
 			return fmt.Errorf("%s has no form for this session", *page)
 		}

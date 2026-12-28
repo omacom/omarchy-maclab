@@ -168,11 +168,31 @@ export async function myMacsOf(p: Played): Promise<Got<MyMacs>> {
   return data ? { status: 200, data } : { status: 404 };
 }
 
-// The two charts' series, which no route answers yet.
+type PlayedBoots = BootLatency & { extra: [string, number, number][] };
 export async function chartsOf(p: Played): Promise<Got<{ latency: BootLatency; timeline: FleetTimeline }>> {
   if (p.answers.charts !== 200) return { status: p.answers.charts };
-  const [latency, timeline] = await Promise.all([fixture<BootLatency>("fleet", "latency"), fixture<FleetTimeline>("fleet", "timeline")]);
-  return latency && timeline ? { status: 200, data: { latency, timeline } } : { status: 404 };
+  const [latency, timeline] = await Promise.all([fixture<PlayedBoots>("fleet", "latency"), fixture<FleetTimeline>("fleet", "timeline")]);
+  if (!latency || !timeline) return { status: 404 };
+  return { status: 200, data: playedCharts(latency, timeline) };
+}
+
+// Expand the long histories only when playing Fleet.
+export function playedCharts(latency: PlayedBoots, timeline: FleetTimeline) {
+  const { extra, ...history } = latency;
+  const patterns = timeline.macs.slice();
+  let job = 2000;
+  const end = Date.parse(history.to);
+  const length = end - Date.parse(history.from);
+  for (const [name, count, median] of extra) {
+    const samples = Array.from({ length: count }, (_, i) => ({
+      time: new Date(end - 60000 - i * length / count).toISOString(),
+      seconds: count === 1500 && i === 0 ? 493 : median + (i * 7 % 11) - 5,
+      job: String(job++),
+    }));
+    history.macs.push({ name, samples });
+    timeline.macs.push({ name, intervals: patterns[history.macs.length % patterns.length].intervals });
+  }
+  return { latency: history, timeline };
 }
 
 // GET /api/macs/{name}, every tab in one, and what else the viewer may do.

@@ -190,11 +190,7 @@ func TestAGoodPassActsAsItsPerson(t *testing.T) {
 		d.VolunteerID = linusID
 	})
 	var targets []string
-	for _, p := range pageRoutes {
-		if method, path, _ := strings.Cut(p.pattern, " "); method == "GET" && !strings.Contains(path, "{") && !strings.HasPrefix(path, "/test-only/") && !strings.HasSuffix(path, "/") {
-			targets = append(targets, path)
-		}
-	}
+
 	for _, rt := range pl.s.apiRoutes() {
 		method, path, _ := strings.Cut(rt.pattern, " ")
 		if method == "GET" && !strings.Contains(path, "{") && path != "/api/stream" && !strings.HasSuffix(path, "/") && !strings.Contains(path, "wait") {
@@ -222,14 +218,14 @@ func TestAGoodPassActsAsItsPerson(t *testing.T) {
 	}
 	// A write: a Maintainer marks a person, with no CSRF token, which a
 	// pass needs none of.
-	if a := pl.as(maintainerID, "POST", "/people/mark", "handle=linus&as=m-team", "Content-Type", "application/x-www-form-urlencoded"); a.status != http.StatusSeeOther {
+	if a := pl.as(maintainerID, "POST", "/api/people/mark", `{"handle":"linus","as":"m-team"}`, "Content-Type", "application/json"); a.status != http.StatusOK {
 		t.Fatalf("a Maintainer's mark with a pass: %d %s", a.status, a.body)
 	}
 	if p, err := pl.s.person(linusID); err != nil || !p.MTeam {
 		t.Errorf("the mark made with a pass did not hold: %+v %v", p, err)
 	}
 	byBrowser := edith.post("/people/mark", "handle", "owner", "as", "m-team")
-	if a := pl.as(edithID, "POST", "/people/mark", "handle=owner&as=m-team", "Content-Type", "application/x-www-form-urlencoded"); a.status != byBrowser.Code || a.status == http.StatusSeeOther {
+	if a := pl.as(edithID, "POST", "/api/people/mark", `{"handle":"owner","as":"m-team"}`, "Content-Type", "application/json"); a.status != byBrowser.Code || a.status == http.StatusSeeOther {
 		t.Errorf("a person with no role marking someone: %d with a pass, %d with a browser", a.status, byBrowser.Code)
 	}
 }

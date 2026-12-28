@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -146,33 +145,10 @@ func (b *browser) mustStartSignIn(mac string, replace bool) api.MacSignIn {
 	return t
 }
 
-// gitHubAt opens a `lab sign-in` address in this browser, signs in to the
-// fake GitHub as account id, and returns labd's answer to the callback.
-func (b *browser) gitHubAt(address string, id int64) *httptest.ResponseRecorder {
-	b.l.t.Helper()
-	u, err := url.Parse(address)
-	if err != nil || u.Scheme+"://"+u.Host != labAddress {
-		b.l.t.Fatalf("the sign-in address %q is not at the Lab address", address)
-	}
-	w := b.do("GET", u.RequestURI(), "")
-	if w.Code != http.StatusFound {
-		b.l.t.Fatalf("GET %s: %d %s", u.RequestURI(), w.Code, w.Body)
-	}
-	b.l.gh.SignInAs(id)
-	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := noFollow.Get(w.Header().Get("Location"))
-	if err != nil {
-		b.l.t.Fatal(err)
-	}
-	res.Body.Close()
-	back, err := url.Parse(res.Header.Get("Location"))
-	if err != nil {
-		b.l.t.Fatal(err)
-	}
-	return b.do("GET", back.RequestURI(), "")
+func (b *browser) approveAt(address string, id int64) *httptest.ResponseRecorder {
+	b.mustSignIn(id)
+	return b.do("POST", "/api"+strings.TrimPrefix(address, labAddress)+"/approve", "{}")
 }
-
-// waitSignIn is what the waiting `lab sign-in` hears.
 func (b *browser) waitSignIn(mac string, t api.MacSignIn) api.MacSignIn {
 	b.l.t.Helper()
 	w := b.asLab("GET", "/api/devices/"+mac+"/sign-in/"+t.ID+"?wait=1", "")
@@ -201,7 +177,7 @@ func TestAMaintainerSignsALabOwnedMacInFromTheLab(t *testing.T) {
 
 	// The handle is the first Admin's: ravi is refused without --replace.
 	ticket := ravi.mustStartSignIn("m2-max", false)
-	w := l.browser().gitHubAt(ticket.URL, maintainerID)
+	w := l.browser().approveAt(ticket.URL, maintainerID)
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "m2-max's handle is @owner, and you signed in as @ravi. To make @ravi its handle, run lab sign-in m2-max --replace. Nothing was changed.") {
 		t.Errorf("a sign-in as another account than the handle: %d %s", w.Code, w.Body)
 	}
@@ -217,12 +193,12 @@ func TestAMaintainerSignsALabOwnedMacInFromTheLab(t *testing.T) {
 	}
 
 	// The address works once.
-	if w := l.browser().do("GET", strings.TrimPrefix(ticket.URL, labAddress), ""); w.Code != http.StatusBadRequest {
+	if w := l.browser().approveAt(ticket.URL, maintainerID); w.Code != http.StatusNotFound {
 		t.Errorf("a used address: %d %s", w.Code, w.Body)
 	}
 
 	ticket = ravi.mustStartSignIn("m2-max", true)
-	w = l.browser().gitHubAt(ticket.URL, maintainerID)
+	w = l.browser().approveAt(ticket.URL, maintainerID)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "m2-max is signed in as @ravi. Its runs are published as Verified runs.") {
 		t.Fatalf("lab sign-in --replace: %d %s", w.Code, w.Body)
 	}
@@ -254,37 +230,11 @@ func TestAMaintainerSignsALabOwnedMacInFromTheLab(t *testing.T) {
 
 	// Signed in as the handle already, no --replace is needed.
 	ticket = ravi.mustStartSignIn("m2-max", false)
-	if w := l.browser().gitHubAt(ticket.URL, maintainerID); w.Code != http.StatusOK {
+	if w := l.browser().approveAt(ticket.URL, maintainerID); w.Code != http.StatusOK {
 		t.Errorf("a second lab sign-in: %d %s", w.Code, w.Body)
 	}
 	if got := l.recordLines(1); len(got) != 1 || got[0] != "@ravi signed m2-max in from the lab" {
 		t.Errorf("the People record: %q", got)
-	}
-}
-
-// The GitHub account must be the person's own: the address opened by
-// someone else signs nothing in.
-func TestALabSignInAddressSignsInOnlyItsOwnPerson(t *testing.T) {
-	l := publishLab(t, nil)
-	ravi := l.lrMaintainer()
-	l.signedIn(ownerID)
-	v := l.lrMac("m2-max", "j416c", nil)
-	ravi.mustLease("m2-max", "ravi@desk", 0)
-	mac := l.answersSignIn(v, "m2-max")
-	l.s.seedMacHandles()
-	ticket := ravi.mustStartSignIn("m2-max", true)
-	w := l.browser().gitHubAt(ticket.URL, graceID)
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "You signed in to GitHub as @grace, but lab sign-in was run as @ravi") {
-		t.Errorf("another account at the address: %d %s", w.Code, w.Body)
-	}
-	if len(mac.commands()) != 0 || len(l.macSignIns(graceID)) != 0 || len(l.macSignIns(maintainerID)) != 0 {
-		t.Error("someone else's GitHub sign-in reached the Mac")
-	}
-	l.handleIs(v, "owner", reports.HandleNotValidated)
-	// Nobody else reads how it stands.
-	grace := l.signedIn(graceID)
-	if w := grace.asLab("GET", "/api/devices/m2-max/sign-in/"+ticket.ID+"?wait=1", ""); w.Code == http.StatusOK {
-		t.Errorf("another person read the sign-in: %d %s", w.Code, w.Body)
 	}
 }
 
@@ -314,7 +264,7 @@ func TestWhoSignsWhichMacIn(t *testing.T) {
 		t.Errorf("a Maintainer on a Volunteer's Mac: %d %s", code, body)
 	}
 	ticket := grace.mustStartSignIn("vol-air", false)
-	if w := l.browser().gitHubAt(ticket.URL, graceID); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "vol-air is signed in as @grace. Its runs are published as Community runs") {
+	if w := l.browser().approveAt(ticket.URL, graceID); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "vol-air is signed in as @grace. Its runs are published as Community runs") {
 		t.Fatalf("the Volunteer's sign-in: %d %s", w.Code, w.Body)
 	}
 	l.handleIs(lent, "grace", reports.HandleNotOnTeam)
@@ -352,8 +302,8 @@ func TestAMacThatDoesNotAnswerIsNotSignedIn(t *testing.T) {
 	ravi.labToken()
 	agents := l.toldAgents()
 	ticket := ravi.mustStartSignIn("m2-max", true)
-	w := l.browser().gitHubAt(ticket.URL, maintainerID)
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "m2-max did not answer within 300ms: it may be off, asleep or out of reach. Nothing was changed.") {
+	w := l.browser().approveAt(ticket.URL, maintainerID)
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "m2-max did not answer within 300ms: it may be off, asleep or out of reach. Nothing was changed.") {
 		t.Errorf("a Mac that does not answer: %d %s", w.Code, w.Body)
 	}
 	l.handleIs(v, "owner", reports.HandleNotValidated)
@@ -409,26 +359,21 @@ func TestALabSignInLivesOnlyWithItsLabToken(t *testing.T) {
 	}
 
 	ticket := ravi.mustStartSignIn("m2-max", true)
-	if w := ravi.form(fmt.Sprintf("/me/tokens/%d/revoke", l.tokenID(maintainerID, "laptop")), "sure", "yes"); w.Code != http.StatusSeeOther {
+	if w := ravi.form(fmt.Sprintf("/me/tokens/%d/revoke", l.tokenID(maintainerID, "laptop")), "sure", "yes"); w.Code != http.StatusOK {
 		t.Fatalf("revoke: %d %s", w.Code, w.Body)
 	}
-	if w := l.browser().gitHubAt(ticket.URL, maintainerID); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "revoked") {
+	if w := l.browser().approveAt(ticket.URL, maintainerID); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "revoked") {
 		t.Errorf("a sign-in after its token was revoked: %d %s", w.Code, w.Body)
 	}
 	if len(mac.commands()) != 0 || len(l.macSignIns(maintainerID)) != 0 {
 		t.Error("a sign-in whose token was revoked reached the Mac")
 	}
 
-	// GitHub sends the browser back with no code: the person said no.
+	// An unsigned approval cannot consume the next ticket.
 	delete(labTokens, ravi)
 	ticket = ravi.mustStartSignIn("m2-max", true)
-	b := l.browser()
-	u, _ := url.Parse(ticket.URL)
-	w := b.do("GET", u.RequestURI(), "")
-	auth, _ := url.Parse(w.Header().Get("Location"))
-	b.do("GET", "/auth/github/callback?state="+url.QueryEscape(auth.Query().Get("state"))+"&error=access_denied", "")
-	if got := ravi.waitSignIn("m2-max", ticket); got.State != api.MacSignInRefused || !strings.Contains(got.Message, "GitHub didn't sign you in") {
-		t.Errorf("lab sign-in heard %+v after GitHub said no", got)
+	if w := l.browser().do("POST", "/api/sign-in/mac/"+ticket.ID+"/approve", "{}"); w.Code != 401 || len(mac.commands()) != 0 {
+		t.Errorf("signed out approval: %d", w.Code)
 	}
 }
 
@@ -469,7 +414,7 @@ func TestASignInFromTheMacMeanwhileIsNotOverwritten(t *testing.T) {
 	mac.first = func() { l.macSignIn("m2-max", graceID) }
 	mac.mu.Unlock()
 	ticket := ravi.mustStartSignIn("m2-max", false)
-	if w := l.browser().gitHubAt(ticket.URL, maintainerID); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "m2-max's handle is @grace") {
+	if w := l.browser().approveAt(ticket.URL, maintainerID); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "m2-max's handle is @grace") {
 		t.Errorf("a lab sign-in over a sign-in from the Mac meanwhile: %d %s", w.Code, w.Body)
 	}
 	l.handleIs(v, "grace", reports.HandleNotOnTeam)
@@ -497,7 +442,7 @@ func TestALabSignInWithAnotherInstallsKeyIsOneChange(t *testing.T) {
 	ravi.labToken()
 	agents := l.toldAgents()
 	ticket := ravi.mustStartSignIn("m2-max", true)
-	if w := l.browser().gitHubAt(ticket.URL, maintainerID); w.Code != http.StatusOK {
+	if w := l.browser().approveAt(ticket.URL, maintainerID); w.Code != http.StatusOK {
 		t.Fatalf("lab sign-in: %d %s", w.Code, w.Body)
 	}
 	l.handleIs(v, "ravi", reports.HandleValidated)

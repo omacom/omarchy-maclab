@@ -42,6 +42,12 @@ func migrateStore(db *sqlitedb.DB) error {
 	if err == nil {
 		err = db.Migrate(migrations)
 	}
+	if err != nil {
+		return err
+	}
+	// The previous release can write sessions again during a rollback.
+	// Keep its table and empty it each time this release starts.
+	_, err = db.Exec("DELETE FROM browser_sessions")
 	return err
 }
 
@@ -92,7 +98,11 @@ func fromMaclab(db *sqlitedb.DB) error {
 func (s *store) saveDevice(d *api.Device, secretHash string) error {
 	b, _ := json.Marshal(d)
 	_, err := s.db.Exec(`INSERT INTO devices(id,name,secret_hash,data) VALUES(?,?,?,?)
-ON CONFLICT(id) DO UPDATE SET name=excluded.name, secret_hash=excluded.secret_hash, data=excluded.data`, d.ID, d.Name, secretHash, string(b))
+ON CONFLICT(id) DO UPDATE SET name=excluded.name, secret_hash=excluded.secret_hash, data=excluded.data,
+ globe_basis=CASE WHEN ?5 THEN '' ELSE devices.globe_basis END,
+ globe_city=CASE WHEN ?5 THEN '' ELSE devices.globe_city END,
+ globe_avatar=CASE WHEN ?5 THEN 0 ELSE devices.globe_avatar END,
+ globe_host=CASE WHEN ?5 THEN NULL ELSE devices.globe_host END`, d.ID, d.Name, secretHash, string(b), d.State == api.StateLeft)
 	return err
 }
 
@@ -511,8 +521,13 @@ func (s *store) dropTokens(name string) (gone []string, err error) {
 
 func (s *store) saveJob(j *api.Job) error {
 	b, _ := json.Marshal(j)
-	_, err := s.db.Exec(`INSERT INTO jobs(id,device,created,state,data) VALUES(?,?,?,?,?)
-ON CONFLICT(id) DO UPDATE SET state=excluded.state, data=excluded.data`, j.ID, j.Spec.Device, j.Created.UnixNano(), string(j.State), string(b))
+	_, err := s.db.Exec(`INSERT INTO jobs(id,device,created,state,data,completed)
+VALUES(?1,?2,?3,?4,?5,CASE WHEN ?4='done' THEN json_extract(?5,'$.updated') END)
+ON CONFLICT(id) DO UPDATE SET state=excluded.state, data=excluded.data,
+ completed=CASE WHEN jobs.state='done' AND excluded.state='done' THEN
+ coalesce(jobs.completed, CASE WHEN json_extract(jobs.data,'$.events[#-1].msg') LIKE 'done: %'
+ THEN json_extract(jobs.data,'$.events[#-1].time') END, json_extract(jobs.data,'$.updated'))
+ ELSE excluded.completed END`, j.ID, j.Spec.Device, j.Created.UnixNano(), string(j.State), string(b))
 	return err
 }
 
@@ -545,19 +560,6 @@ func (s *store) jobs(device string, limit int, unfinished bool) ([]*api.Job, err
 	}
 	q += ` ORDER BY created DESC LIMIT ?`
 	return scanJobs(s.db.Query(q, device, device, limit))
-}
-
-// jobsOn lists the newest jobs on the Macs named, up to limit.
-func (s *store) jobsOn(devices []string, limit int) ([]*api.Job, error) {
-	if len(devices) == 0 {
-		return nil, nil
-	}
-	args := make([]any, 0, len(devices)+1)
-	for _, d := range devices {
-		args = append(args, d)
-	}
-	q := `SELECT data FROM jobs WHERE device IN (?` + strings.Repeat(",?", len(devices)-1) + `) ORDER BY created DESC LIMIT ?`
-	return scanJobs(s.db.Query(q, append(args, limit)...))
 }
 
 // jobsOfEnrollments lists the newest jobs submitted for the enrollments

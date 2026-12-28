@@ -38,9 +38,12 @@ done
 [[ ( -z $volunteers && -z $release ) || ( -n $volunteers && -n $release ) ]] || fail "--volunteers-mac and --release go together. Nothing was done."
 REFUSED="it is a Volunteer's Mac, and until Rollback exists"
 
+WEB_CHECK="Promote on a Release's page and the boot form"
 if [[ $MODE == dry ]]; then
   cat <<PLAN
-$ME: dry run. Through $ADDRESS, under the saved login of a Maintainer and as the owner's browser, with ${volunteers:-NAME} a Volunteer's Mac (step 14a), it would:
+$ME: dry run. After the switch, the browser steps stop before asking for a cookie.
+Their replacement is the web's end-to-end check of $WEB_CHECK.
+Only if labd still serves the pages at $ADDRESS, under the saved login of a Maintainer and as the owner's browser, with ${volunteers:-NAME} a Volunteer's Mac (step 14a), it would:
   1. run: lab run ${volunteers:-NAME} --installed <the manifest of Release ${release:-R}> --no-wait
   2. run: lab installed promote ${volunteers:-NAME} --release ${release:-R} --job J --yes
   3. post Promote for ${volunteers:-NAME} on $ADDRESS/releases (the site has no form that asks an Installed run)
@@ -67,7 +70,6 @@ fi
 title="an Installed run and a Promotion on a Volunteer's Mac are refused through lab, the site and a direct request"
 # A Volunteer's Mac is warned before a job's first reboot: locally, briefly.
 if playing; then begin 14 "$title" --reboot-warning=1s; else begin 14 "$title"; fi
-if ! playing; then WEB_CHECK="Promote on a Release's page and the boot form"; fi
 owner_session
 if playing; then
   people

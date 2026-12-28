@@ -31,5 +31,6 @@
   "Record": true,
   "Change": false,
   "Told": "",
-  "Asking": null
+  "Asking": null,
+  "Revoke": false
 }

@@ -1,9 +1,9 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
-	"os"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -11,10 +11,10 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/api"
 )
 
-// macPage is a Mac's page as b sees it, from <main> on.
+// macPage is the Mac JSON returned for this viewer.
 func (b *browser) macPage(mac, tab string) string {
 	b.l.t.Helper()
-	target := "/macs/" + mac
+	target := "/api/macs/" + mac
 	if tab != "" {
 		target += "?tab=" + tab
 	}
@@ -22,18 +22,7 @@ func (b *browser) macPage(mac, tab string) string {
 	if w.Code != http.StatusOK {
 		b.l.t.Fatalf("GET %s: %d", target, w.Code)
 	}
-	return part(b.l.t, w.Body.String(), `<main class="site-main">`, `</main>`)
-}
-
-var reCard = regexp.MustCompile(`<section class="card[^"]*" id="([a-z-]+)">`)
-
-// cards are the ids of the panels on a piece of a page, in order.
-func cards(page string) string {
-	var out []string
-	for _, m := range reCard.FindAllStringSubmatch(page, -1) {
-		out = append(out, m[1])
-	}
-	return strings.Join(out, " ")
+	return w.Body.String()
 }
 
 // macJob leaves a job the Mac ran, asked for by this handle.
@@ -46,300 +35,186 @@ func (l *signInLab) macJob(mac, id, by string, at time.Time) {
 	}
 }
 
-// A Mac's page is for whoever sees the Mac: the M team and the Maintainers
-// any Mac, a Volunteer their own. To anyone else it is not there.
-func TestAMacsPageIsForWhoeverSeesTheMac(t *testing.T) {
+func TestMacLiveRightsAndRecords(t *testing.T) {
 	l := leaseLab(t)
-	l.lrMac("m1-pro", "j316s", nil)
-	l.lrMac("vol-air", "j313", lrVolunteers(api.AccessQualification, l.s.now().Add(2*time.Hour)))
-	l.lrMac("other-air", "j313", lrVolunteers(api.AccessQualification, l.s.now().Add(2*time.Hour)))
-	l.lrMac("gone", "j274", func(d *api.Device) { d.State = api.StateLeft })
+	l.lrMac("m1-pro", "j316s", func(d *api.Device) { d.OOB = &api.OOBConfig{Driver: "fake"} })
+	l.lrMac("vol-air", "j313", lrVolunteers(api.AccessFull, l.s.now().Add(2*time.Hour)))
 	l.lrLend("vol-air", lrLinus)
-	grace, ravi, linus := l.lrMember(lrGrace), l.lrMaintainer(), l.signedIn(lrLinus)
-
-	if w := l.browser().do("GET", "/macs/m1-pro", ""); w.Code != http.StatusSeeOther || !strings.HasPrefix(w.Header().Get("Location"), "/sign-in?return=") {
-		t.Errorf("signed out: %d to %q", w.Code, w.Header().Get("Location"))
+	member, volunteer := l.lrMember(lrGrace), l.signedIn(lrLinus)
+	live := func(b *browser, mac string) macPageData {
+		t.Helper()
+		var answer macPageData
+		if err := json.Unmarshal([]byte(b.macPage(mac, "live")), &answer); err != nil {
+			t.Fatal(err)
+		}
+		return answer
 	}
-	for _, c := range []struct {
-		who  string
-		b    *browser
-		mac  string
-		want int
-	}{
-		{"someone with no role", l.signedIn(nobodyID), "m1-pro", 404},
-		{"a Volunteer, a Lab-owned Mac", linus, "m1-pro", 404},
-		{"a Volunteer, another Volunteer's Mac", linus, "other-air", 404},
-		{"a Volunteer, their own Mac", linus, "vol-air", 200},
-		{"an M team member, a Lab-owned Mac", grace, "m1-pro", 200},
-		{"an M team member, a Volunteer's Mac", grace, "vol-air", 200},
-		{"a Maintainer", ravi, "vol-air", 200},
-		{"a Maintainer, a Mac that left", ravi, "gone", 404},
-		{"a Maintainer, no such Mac", ravi, "nope", 404},
-	} {
-		for _, tab := range []string{"", "?tab=live", "?tab=records"} {
-			if w := c.b.do("GET", "/macs/"+c.mac+tab, ""); w.Code != c.want {
-				t.Errorf("%s, GET /macs/%s%s: %d, want %d", c.who, c.mac, tab, w.Code, c.want)
+	if a := live(member, "m1-pro"); a.Tab != "live" || a.Stream != "/api/stream?device=m1-pro" || a.Live != nil ||
+		a.Fence == nil || !a.Fence.CanLease || a.Fence.Why != "" {
+		t.Error("Live without the member's Lease")
+	}
+	if a := live(volunteer, "vol-air"); a.Live == nil || !a.Live.ViewOnly || a.Live.Reset != nil ||
+		a.Live.NotNow != "vol-air is a Volunteer's Mac: at any Access level its screen and live journal are shown only while a job or lease holds it inside its Availability window" {
+		t.Error("the Volunteer's Live must be view only")
+	}
+	member.mustLease("vol-air", "grace", 0)
+	if a := live(volunteer, "vol-air"); a.Live == nil || !a.Live.ViewOnly || a.Live.NotNow != "" {
+		t.Errorf("Volunteer under a Lease: %+v", a.Live)
+	}
+	member.mustLease("m1-pro", "grace", 0)
+	l.gh.AddUser(edithID, "edith")
+	if a := live(l.lrMember(edithID), "m1-pro"); a.Live != nil || a.Fence == nil || a.Fence.CanLease || a.Fence.Holder != "grace" ||
+		a.Fence.Until != "Sun 02:00 AEST" {
+		t.Errorf("another member: %+v", a.Fence)
+	}
+	if a := live(member, "m1-pro"); a.Live == nil || a.Fence != nil || a.Live.API != "/api/devices/m1-pro" ||
+		a.Live.ViewOnly || a.Live.Until != "2026-11-14T16:00:00Z" {
+		t.Error("no Live under the member's own Lease")
+	}
+	for _, b := range []*browser{l.lrMaintainer(), l.signedIn(ownerID)} {
+		for _, tab := range []string{"", "live", "records"} {
+			answer := strings.ToLower(b.macPage("m1-pro", tab))
+			for _, word := range []string{"serial", "console", "shell", "xterm"} {
+				if strings.Contains(answer, word) {
+					t.Errorf("tab %q exposes %q", tab, word)
+				}
 			}
 		}
 	}
-
-	page := grace.macPage("m1-pro", "")
-	tabs := part(t, page, `<nav class="tabs"`, "</nav>")
-	if got := linkLabels(tabs); got != "Overview, Live, Records" {
-		t.Fatalf("the tabs: %q", got)
-	}
-	if !strings.Contains(tabs, `<a class="current" aria-current="page" href="/macs/m1-pro">Overview</a>`) {
-		t.Errorf("Overview is not the tab in use: %s", tabs)
-	}
-	if tabs := part(t, grace.macPage("m1-pro", "records"), `<nav class="tabs"`, "</nav>"); !strings.Contains(tabs, `<a class="current" aria-current="page" href="/macs/m1-pro?tab=records">Records</a>`) {
-		t.Errorf("Records is not the tab in use: %s", tabs)
-	}
-	if got := cards(grace.macPage("m1-pro", "no-such-tab")); got != "mac-facts mac-jobs" {
-		t.Errorf("a tab the page lacks shows %q, want Overview", got)
-	}
-	if !strings.Contains(page, `<a href="/macs">Macs</a>`) || !strings.Contains(page, `<h1 class="mono">m1-pro</h1>`) {
-		t.Errorf("an M team member's page does not lead back to Macs under the Mac's name: %s", page)
-	}
-	if own := linus.macPage("vol-air", ""); !strings.Contains(own, `<a href="/my-macs">My Macs</a>`) || strings.Contains(own, `href="/macs"`) {
-		t.Errorf("a Volunteer's page does not lead back to My Macs: %s", own)
-	}
-	// Macs names each Mac as the link to its page.
-	if rows, _ := macRows(grace.macsPage("")); !strings.Contains(rows["m1-pro"], `href="/macs/m1-pro">m1-pro</a>`) {
-		t.Errorf("Macs does not link a Mac's page: %s", rows["m1-pro"])
-	}
 }
 
-// Overview has the facts, the Lease and its buttons, the jobs and "Boot a
-// kernel".
-func TestOverviewHasTheFactsTheLeaseItsButtonsTheJobsAndBootAKernel(t *testing.T) {
-	l := leaseLab(t)
-	l.lrMac("m1-pro", "j316s", func(d *api.Device) { d.Facts.AgentVersion = "0.2.0" })
-	windowEnd := l.s.now().Add(2 * time.Hour)
-	l.lrMac("vol-air", "j313", lrVolunteers(api.AccessQualification, windowEnd))
-	l.lrLend("vol-air", lrLinus)
-	grace, ravi := l.lrMember(lrGrace), l.lrMaintainer()
-	linus := l.signedIn(lrLinus)
-	l.macJob("m1-pro", "j-older", "ravi", l.s.now().Add(-2*time.Hour))
-	l.macJob("m1-pro", "j-newer", "grace", l.s.now().Add(-time.Hour))
-	l.macJob("vol-air", "j-air", "ravi", l.s.now().Add(-time.Hour))
-
-	page := grace.macPage("m1-pro", "")
-	if got := cards(page); got != "mac-facts mac-jobs" {
-		t.Fatalf("Overview's panels: %q", got)
-	}
-	facts := part(t, page, `id="mac-facts"`, "</section>")
-	text := rowText(facts)
-	for _, want := range []string{"Configuration j316s, 10 CPU and 16 GPU cores", "Kind Lab-owned", "State Free", "Access level Full",
-		"Known-good kernel " + lrKnownGood, "Running " + lrKnownGood, "lab-agent 0.2.0", "Lease none"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("the facts lack %q: %s", want, text)
-		}
-	}
-	if got := buttons(facts); got != "Lease" {
-		t.Errorf("a member's buttons on a free Mac: %q", got)
-	}
-	if !strings.Contains(facts, `<a class="button button-small" href="/boot?mac=m1-pro">Boot a kernel</a>`) {
-		t.Errorf("no way to Boot a kernel with this Mac chosen: %s", facts)
-	}
-	jobs := part(t, page, `id="mac-jobs"`, "</section>")
-	newer, older := strings.Index(jobs, `<a href="/jobs/j-newer">j-newer</a>`), strings.Index(jobs, `<a href="/jobs/j-older">j-older</a>`)
-	if newer < 0 || older < newer || strings.Contains(jobs, "j-air") {
-		t.Errorf("the Mac's jobs, newest first, each a link: %s", jobs)
-	}
-	if text := rowText(jobs); !strings.Contains(text, "@grace") || !strings.Contains(text, "Passed") || !strings.Contains(text, "Boot kernel abababababab") {
-		t.Errorf("a job's row says who asked, what and how it ended: %s", text)
-	}
-
-	// The Lease's buttons act from here and come back here.
-	if w := grace.form("/macs/m1-pro/lease", "back", "mac"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/macs/m1-pro" {
-		t.Fatalf("Lease from the Mac's page: %d to %q", w.Code, w.Header().Get("Location"))
-	}
-	lease := l.leaseOn("m1-pro")
-	facts = part(t, grace.macPage("m1-pro", ""), `id="mac-facts"`, "</section>")
-	if text := rowText(facts); !strings.Contains(text, "Lease @grace M team until "+when(lease.Expires)) || !strings.Contains(text, "State Leased") {
-		t.Errorf("the facts of a leased Mac: %s", text)
-	}
-	if got := buttons(facts); got != "Renew, Release" {
-		t.Errorf("the holder's buttons: %q", got)
-	}
-	// A Maintainer sees whose it is, no button to take it, and where a Lease is ended.
-	facts = part(t, ravi.macPage("m1-pro", ""), `id="mac-facts"`, "</section>")
-	if got := buttons(facts); got != "Assign" || !strings.Contains(rowText(facts), "leased by @grace until") || !strings.Contains(facts, `href="/people"`) {
-		t.Errorf("a Maintainer on a Mac grace holds: buttons %q: %s", got, rowText(facts))
-	}
-	if w := ravi.form("/macs/m1-pro/lease", "back", "mac"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `role="alert"`) ||
-		!strings.Contains(w.Body.String(), "m1-pro is leased by grace until") || !strings.Contains(w.Body.String(), `<h1 class="mono">m1-pro</h1>`) {
-		t.Fatalf("a refused Lease is said on the Mac's page: %d %s", w.Code, w.Body)
-	}
-	l.clock.Advance(time.Hour)
-	if w := grace.form("/macs/m1-pro/renew", "back", "mac"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/macs/m1-pro" {
-		t.Fatalf("Renew from the Mac's page: %d to %q", w.Code, w.Header().Get("Location"))
-	}
-	if q := l.leaseOn("m1-pro"); !q.Expires.Equal(l.s.now().Add(4 * time.Hour)) {
-		t.Fatalf("renewed from the Mac's page, it ends %s", q.Expires)
-	}
-	if w := grace.form("/macs/m1-pro/release", "back", "mac"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `<a href="/macs/m1-pro">Leave it as it is</a>`) || l.leaseOn("m1-pro") == nil {
-		t.Fatalf("the first Release asks again and leads back to the Mac's page: %d %s", w.Code, w.Body)
-	}
-	if w := grace.form("/macs/m1-pro/release", "back", "mac", "sure", "yes"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/macs/m1-pro" || l.leaseOn("m1-pro") != nil {
-		t.Fatalf("the second Release: %d to %q", w.Code, w.Header().Get("Location"))
-	}
-
-	// A Volunteer's Mac: whose it is, its Access level and its window.
-	air := rowText(part(t, grace.macPage("vol-air", ""), `id="mac-facts"`, "</section>"))
-	for _, want := range []string{"Kind Volunteer's of @linus", "Access level Qualification", "Availability window open until " + when(windowEnd)} {
-		if !strings.Contains(air, want) {
-			t.Errorf("a Volunteer's Mac's facts lack %q: %s", want, air)
-		}
-	}
-	// Its Volunteer reads the same facts and jobs, and takes nothing.
-	own := linus.macPage("vol-air", "")
-	if got := cards(own); got != "mac-facts mac-jobs" {
-		t.Fatalf("a Volunteer's Overview: %q", got)
-	}
-	if got := buttons(own); got != "" || strings.Contains(own, "Boot a kernel") {
-		t.Errorf("a Volunteer is offered a Lease or a kernel to boot: buttons %q", got)
-	}
-	if !strings.Contains(own, "j-air") {
-		t.Errorf("a Volunteer is not shown their Mac's jobs: %s", own)
-	}
-	// A job of an earlier enrollment under the same name is the fleet's, not theirs.
-	earlier := &api.Job{ID: "j-earlier", Spec: api.JobSpec{Device: "vol-air"}, DeviceID: "d-someone-elses", State: api.JobDone, Outcome: api.OutcomePass, Created: l.s.now(), Updated: l.s.now()}
-	if err := l.s.store.saveJob(earlier); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(linus.macPage("vol-air", ""), "j-earlier") || !strings.Contains(grace.macPage("vol-air", ""), "j-earlier") {
-		t.Error("a job of an earlier enrollment: shown to the Mac's Volunteer, or kept from the M team")
-	}
-}
-
-// An M team member sees Live only under their own Lease, and otherwise who
-// holds the Mac and until when.
-func TestAnMTeamMemberSeesLiveOnlyUnderTheirOwnLease(t *testing.T) {
-	l := leaseLab(t)
+// resetLab is a lab of people and pages beside the mini's controller: the
+// Lab-owned m1-pro shows its name on the right port, the Lab-owned m2-max
+// is on the left and shows none, and vol-air is linus's.
+func resetLab(t *testing.T) (*signInLab, *fakeMini) {
+	t.Helper()
+	mini := newFakeMini(t)
+	l := pagesLab(t, func(c *Config) { c.OOB, c.SightEvery = mini.client, time.Hour })
+	l.gh.AddUser(lrGrace, "grace")
+	l.gh.AddUser(lrLinus, "linus")
 	l.lrMac("m1-pro", "j316s", nil)
-	grace, linus, ravi := l.lrMember(lrGrace), l.lrMember(lrLinus), l.lrMaintainer()
-
-	page := grace.macPage("m1-pro", "live")
-	if strings.Contains(page, "data-live") || cards(page) != "" {
-		t.Fatalf("an M team member with no Lease is shown Live: %s", page)
-	}
-	fence := part(t, page, `<div class="fence" id="live-fence">`, "</div>")
-	if !strings.Contains(rowText(fence), "Live needs your own Lease on m1-pro.") || buttons(fence) != "Lease" {
-		t.Errorf("the fence on a free Mac: %s", fence)
-	}
-	if w := grace.form("/macs/m1-pro/lease", "back", "live"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/macs/m1-pro?tab=live" {
-		t.Fatalf("Lease from the fence: %d to %q", w.Code, w.Header().Get("Location"))
-	}
-	lease := l.leaseOn("m1-pro")
-
-	page = grace.macPage("m1-pro", "live")
-	if got := cards(page); got != "live-screen live-logs live-reset" {
-		t.Fatalf("Live under the member's own Lease: %q", got)
-	}
-	live := part(t, page, "<div data-live", ">")
-	for _, want := range []string{`data-mac="m1-pro"`, `data-api="/api/devices/m1-pro"`, `data-stream="/api/stream?device=m1-pro"`, `data-csrf="` + grace.csrf() + `"`} {
-		if !strings.Contains(live, want) {
-			t.Errorf("what the page's script reads lacks %s: %s", want, live)
-		}
-	}
-	if got := buttons(part(t, page, `id="live-screen"`, "</section>")); !strings.Contains(got, "Capture") {
-		t.Errorf("the holder's Screen has no Capture: %q", got)
-	}
-	if !regexp.MustCompile(`<script src="/assets/live-[0-9a-f]+\.js" defer></script>`).MatchString(grace.do("GET", "/macs/m1-pro?tab=live", "").Body.String()) {
-		t.Error("the page loads no script for the event stream")
-	}
-
-	// Another member: who holds it and until when, and nothing to take.
-	page = linus.macPage("m1-pro", "live")
-	if strings.Contains(page, "data-live") || cards(page) != "" {
-		t.Fatalf("an M team member is shown Live under another's Lease: %s", page)
-	}
-	fence = part(t, page, `<div class="fence" id="live-fence">`, "</div>")
-	if text := rowText(fence); !strings.Contains(text, "Live needs your own Lease on m1-pro.") || !strings.Contains(text, "@grace holds it until "+when(lease.Expires)) || buttons(fence) != "" {
-		t.Errorf("the fence under another's Lease: %s", fence)
-	}
-	// A Maintainer does not look either.
-	if page := ravi.macPage("m1-pro", "live"); strings.Contains(page, "data-live") || cards(page) != "" {
-		t.Errorf("a Maintainer's Live under another's Lease: %q", cards(page))
-	}
-
-	// What the stream carries of a Mac's live views follows the same rule.
-	graceIs, linusIs := caller{team: "grace", account: lrGrace}, caller{team: "linus", account: lrLinus}
-	for _, kind := range []string{"kevent", "screen"} {
-		if !l.s.streamsTo(actor{as: graceIs}, kind, "m1-pro") {
-			t.Errorf("the holder's stream lacks %s", kind)
-		}
-		if l.s.streamsTo(actor{as: linusIs}, kind, "m1-pro") {
-			t.Errorf("a member without the Lease is streamed %s", kind)
-		}
-		if l.s.streamsTo(actorFor(*l.personOf(maintainerID)), kind, "m1-pro") {
-			t.Errorf("a Maintainer without the Lease is streamed %s", kind)
-		}
-	}
-	for _, kind := range []string{"device", "job"} {
-		if !l.s.streamsTo(actor{as: linusIs}, kind, "m1-pro") {
-			t.Errorf("a member's stream lacks %s, which is the fleet's", kind)
-		}
-	}
-	if l.s.streamsTo(actor{as: graceIs}, "serial", "m1-pro") || l.s.streamsTo(actor{as: graceIs}, "build", "") {
-		t.Error("a member is streamed the serial line or the builds")
-	}
-
-	// When the Lease ends, so does Live.
-	if code, body := grace.release("m1-pro", ""); code != http.StatusOK {
-		t.Fatalf("release: %d %s", code, body)
-	}
-	if page := grace.macPage("m1-pro", "live"); strings.Contains(page, "data-live") {
-		t.Error("Live outlasts the member's Lease")
-	}
-}
-
-// A Volunteer on their own Mac's page sees Overview, Live (view only) and
-// Records.
-func TestAVolunteerSeesOverviewLiveViewOnlyAndRecordsOfTheirOwnMac(t *testing.T) {
-	l := leaseLab(t)
+	l.lrMac("m2-max", "j414c", nil)
 	l.lrMac("vol-air", "j313", lrVolunteers(api.AccessFull, l.s.now().Add(2*time.Hour)))
 	l.lrLend("vol-air", lrLinus)
-	linus, grace := l.signedIn(lrLinus), l.lrMember(lrGrace)
+	mini.plug(portRight, nil, "m1-pro", productM1Pro)
+	mini.plug(portLeft, nil, "", productM2Max)
+	l.s.sight(context.Background())
+	return l, mini
+}
 
-	if got := linkLabels(part(t, linus.macPage("vol-air", ""), `<nav class="tabs"`, "</nav>")); got != "Overview, Live, Records" {
-		t.Fatalf("a Volunteer's tabs: %q", got)
+func fleetFor(t *testing.T, b *browser, query string) macsShown {
+	t.Helper()
+	w := b.do("GET", "/api/macs"+query, "")
+	if w.Code != 200 {
+		t.Fatalf("fleet: %d", w.Code)
 	}
-	page := linus.macPage("vol-air", "live")
-	if got := cards(page); got != "live-screen live-logs" {
-		t.Fatalf("a Volunteer's Live, with no Lease of their own: %q", got)
-	}
-	if got := buttons(page); got != "" || strings.Contains(page, "data-capture") || strings.Contains(page, "data-auto") {
-		t.Errorf("a Volunteer's Live is view only, yet has buttons: %q", got)
-	}
-	if live := part(t, page, "<div data-live", ">"); !strings.Contains(live, "data-view-only") || strings.Contains(live, "data-csrf") {
-		t.Errorf("the script is not told the page is view only: %s", live)
-	}
-	// Nothing holds the Mac: its live journal is not read, and the page says why.
-	why := "shown only while a job or lease holds it inside its Availability window"
-	if !strings.Contains(page, why) || !strings.Contains(part(t, page, "<div data-live", ">"), "data-not-now") {
-		t.Errorf("a Volunteer's Mac nothing holds: Live does not say why its journal is not read: %s", page)
-	}
-	grace.mustLease("vol-air", "grace@laptop", 0)
-	if page := linus.macPage("vol-air", "live"); strings.Contains(page, why) || strings.Contains(part(t, page, "<div data-live", ">"), "data-not-now") {
-		t.Errorf("under a Lease the Volunteer's Live still says nothing holds the Mac: %s", page)
-	}
-	if w := linus.write("POST", "/api/devices/vol-air/screenshot", ""); w.Code != http.StatusForbidden {
-		t.Errorf("a Volunteer capturing their Mac's screen: %d %s", w.Code, w.Body)
-	}
+	return decodeInto[macsShown](t, w.Body.String())
+}
 
-	records := linus.macPage("vol-air", "records")
-	if got := cards(records); got != "lease-record mac-record audit-log exec-record" {
-		t.Fatalf("a Volunteer's Records: %q", got)
+func TestFleetGroupsPicturesAndLeases(t *testing.T) {
+	l := leaseLab(t)
+	for name, board := range map[string]string{"pro-14": "j314s", "other": "j314c", "max": "j414c", "neo": "j700", "odd": "j999", "blank": ""} {
+		l.lrMac(name, board, nil)
 	}
-	if !strings.Contains(rowText(part(t, records, `id="lease-record"`, "</section>")), "@grace took a Lease on vol-air") {
-		t.Errorf("a Volunteer is not shown who took a Lease on their Mac: %s", records)
+	grace, ravi := l.lrMember(lrGrace), l.lrMaintainer()
+	p := fleetFor(t, grace, "")
+	admin := fleetFor(t, ravi, "")
+	if !p.Lend || p.Enroll || admin.Lend || !admin.Enroll {
+		t.Error("wrong Lend or Enroll rights")
+	}
+	var groups []string
+	for _, r := range p.Rows {
+		groups = append(groups, r.Row)
+	}
+	same(t, "Chip rows", groups, []string{"M1", "M2", "Neo (A18 Pro)", "Board unknown"})
+	if len(p.Rows) != 4 {
+		return
+	}
+	slots := p.Rows[1].Slots
+	if len(slots) != 3 || !slots[0].Made || !slots[1].Made || len(slots[0].Macs) != 0 || len(slots[1].Macs) != 0 ||
+		slots[0].Chip != "M2" || slots[1].Chip != "M2 Pro" || slots[2].Chip != "M2 Max" || len(slots[2].Macs) != 1 ||
+		slots[2].Macs[0].Name != "max" {
+		t.Fatalf("M2 slots: %+v", slots)
+	}
+	var unknown []string
+	for _, slot := range p.Rows[3].Slots {
+		for _, m := range slot.Macs {
+			unknown = append(unknown, m.Name)
+		}
+	}
+	same(t, "unknown boards", unknown, []string{"blank", "odd"})
+	l.lrMac("m4", "j773g", nil)
+	l.lrMac("studio", "j475d", nil)
+	p = fleetFor(t, grace, "")
+	if len(p.Rows[1].Slots) != 4 || p.Rows[1].Slots[3].Chip != "M2 Ultra" {
+		t.Fatal("missing Ultra")
+	}
+	var chips []string
+	for _, row := range p.Rows {
+		if row.Row == "M4" {
+			for _, slot := range row.Slots {
+				chips = append(chips, slot.Chip)
+				if !slot.Made {
+					t.Errorf("no board for %s", slot.Chip)
+				}
+			}
+		}
+	}
+	same(t, "M4 slots", chips, []string{"M4", "M4 Pro", "M4 Max"})
+	pics := map[string]string{}
+	for _, r := range p.Rows {
+		for _, s := range r.Slots {
+			for _, m := range s.Macs {
+				pics[m.Name] = m.Picture
+			}
+		}
+	}
+	if pics["pro-14"] != "pro-14" || pics["other"] != "pro-14" || pics["studio"] != "studio" {
+		t.Errorf("pictures: %v", pics)
+	}
+	grace.mustLease("max", "grace@laptop", 0)
+	ravi.mustLease("neo", "ravi", 0)
+	leased := fleetFor(t, grace, "?show=leased").Rows
+	if len(leased) != 1 || len(leased[0].Slots) != 1 || leased[0].Slots[0].Chip != "M2 Max" || len(leased[0].Slots[0].Macs) != 1 {
+		t.Fatalf("leased rows: %+v", leased)
+	}
+	m := leased[0].Slots[0].Macs[0]
+	if !m.Mine || m.CanLease || !m.Menu.Live || m.Name != "max" {
+		t.Errorf("holder's row: %+v", m)
 	}
 }
 
-// Records holds the Lease record, the Mac's record, the Audit log for
-// Maintainers and the Mac's Volunteer, and the place of the Exec record.
+func TestFleetCableAndResetRights(t *testing.T) {
+	l, mini := resetLab(t)
+	grace, ravi, owner := l.lrMember(lrGrace), l.lrMaintainer(), l.signedIn(ownerID)
+	a := fleetMacs(t, owner)
+	if a["m1-pro"].Cable != api.CableSighted || a["m2-max"].Cable != api.CableNotSighted || a["vol-air"].Cable != "" || a["vol-air"].Menu.Reset || a["m2-max"].Menu.ResetWhy == "" {
+		t.Error("wrong cable or reset on Fleet")
+	}
+	if !a["m1-pro"].Menu.Reset || fleetMacs(t, ravi)["m1-pro"].Menu.Reset || fleetMacs(t, grace)["m1-pro"].Menu.Reset {
+		t.Error("only Admin can reset a free Mac")
+	}
+	grace.mustLease("m1-pro", "grace", 0)
+	menu := fleetMacs(t, grace)["m1-pro"].Menu
+	if !menu.Reset || menu.ResetSentence != hardResetSentence("m1-pro") || fleetMacs(t, owner)["m1-pro"].Menu.Reset {
+		t.Error("only the holder can reset a leased Mac")
+	}
+	live := decodeInto[macPageData](t, grace.macPage("m1-pro", "live")).Live
+	if live == nil || live.Reset == nil || live.Reset.Sentence != menu.ResetSentence {
+		t.Error("missing Live reset")
+	}
+	mini.unplug(portLeft)
+	l.s.sight(context.Background())
+	if fleetMacs(t, owner)["m2-max"].Cable != api.CableNone {
+		t.Error("unplugged cable")
+	}
+	mini.stop(true)
+	l.s.sight(context.Background())
+	if r := fleetMacs(t, grace)["m1-pro"]; r.Cable != api.CableSighted || r.NoHardReset == "" || r.Menu.ResetWhy == "" {
+		t.Error("lost controller")
+	}
+}
+
 func TestRecordsHoldsTheLeaseRecordTheMacsRecordTheAuditLogAndTheExecRecord(t *testing.T) {
 	l := leaseLab(t)
 	l.lrMac("vol-air", "j313", lrVolunteers(api.AccessFull, l.s.now().Add(6*time.Hour)))
@@ -357,69 +232,162 @@ func TestRecordsHoldsTheLeaseRecordTheMacsRecordTheAuditLogAndTheExecRecord(t *t
 	}
 	l.s.dev("vol-air").copyAudit(entries)
 
-	for who, c := range map[string]struct {
-		b     *browser
-		cards string
-	}{
-		"a Maintainer":                      {ravi, "lease-record mac-record audit-log exec-record"},
-		"the Mac's Volunteer":               {grace, "lease-record mac-record audit-log exec-record"},
-		"an M team member who lends it not": {linus, "lease-record mac-record exec-record"},
-	} {
-		page := c.b.macPage("vol-air", "records")
-		if got := cards(page); got != c.cards {
-			t.Errorf("%s's Records: %q, want %q", who, got, c.cards)
-			continue
+	for b, allowed := range map[*browser]bool{ravi: true, grace: true, linus: false} {
+		raw := b.macPage("vol-air", "records")
+		page := decodeInto[macPageData](t, raw)
+		if len(page.Leases) < 2 || page.Leases[0].When != whenDay(at) || !strings.Contains(page.Leases[0].Line, "@linus's Lease on vol-air was ended by @ravi: needed for the release") || !strings.Contains(page.Leases[1].Line, "@linus took a Lease on vol-air") {
+			t.Errorf("Lease record: %+v", page.Leases)
 		}
-		record := part(t, page, `id="lease-record"`, "</section>")
-		ended, took := strings.Index(record, "@linus&#39;s Lease on vol-air was ended by @ravi: needed for the release"), strings.Index(record, "@linus took a Lease on vol-air")
-		if ended < 0 || took < ended {
-			t.Errorf("%s's Lease record, newest first, with who and why: %s", who, record)
+		if page.ShowAudit != allowed || strings.Contains(raw, "uname -a") != allowed || !allowed && len(page.Audit) != 0 {
+			t.Error("wrong Audit log access")
 		}
-		if !strings.Contains(record, `<span class="when">`+whenDay(at)) {
-			t.Errorf("%s's Lease record does not say when: %s", who, record)
+		if allowed && (len(page.Audit) != 2 || !strings.Contains(page.Audit[0].Line, "REFUSED lab exec: uname -a (the Access level is Qualification)") || !strings.Contains(page.Audit[1].Line, "boot linux-aurora 7.2") || !strings.Contains(page.Audit[1].Line, "job j-77")) {
+			t.Errorf("Audit log: %+v", page.Audit)
 		}
-		if strings.Contains(page, "uname -a") != strings.Contains(c.cards, "audit-log") {
-			t.Errorf("%s and the Audit log's lines: %s", who, page)
-		}
-		if exec := rowText(part(t, page, `id="exec-record"`, "</section>")); !strings.Contains(exec, "Maintainers, whoever ran the command and the Mac's Volunteer") {
-			t.Errorf("%s's place for the Exec record: %s", who, exec)
-		}
-	}
-	audit := rowText(part(t, ravi.macPage("vol-air", "records"), `id="audit-log"`, "</section>"))
-	for _, want := range []string{"@ravi", "job j-77", "boot linux-aurora 7.2", "REFUSED lab exec: uname -a (the Access level is Qualification)", "written by the Mac itself"} {
-		if !strings.Contains(audit, want) {
-			t.Errorf("the Audit log lacks %q: %s", want, audit)
-		}
-	}
-	if i, j := strings.Index(audit, "uname -a"), strings.Index(audit, "boot linux-aurora"); i < 0 || j < i {
-		t.Errorf("the Audit log is not newest first: %s", audit)
 	}
 }
 
-// There is no serial console panel and no console record, on any Mac, for
-// anyone.
-func TestAMacsPageHasNoSerialConsoleAndNoConsoleRecord(t *testing.T) {
+func TestMacOverview(t *testing.T) {
 	l := leaseLab(t)
-	l.lrMac("m1-pro", "j316s", func(d *api.Device) { d.OOB = &api.OOBConfig{Driver: "fake"} })
-	ravi, owner := l.lrMaintainer(), l.signedIn(ownerID)
-	ravi.mustLease("m1-pro", "ravi@mini", 0)
-	for _, b := range []*browser{ravi, owner} {
-		for _, tab := range []string{"", "live", "records"} {
-			page := strings.ToLower(b.macPage("m1-pro", tab))
-			for _, word := range []string{"serial", "console", "shell", "xterm"} {
-				if strings.Contains(page, word) {
-					t.Errorf("tab %q speaks of the %s", tab, word)
-				}
+	l.lrMac("m1-pro", "j316s", func(d *api.Device) { d.Facts.AgentVersion = "0.2.0" })
+	windowEnd := l.s.now().Add(2 * time.Hour)
+	l.lrMac("vol-air", "j313", lrVolunteers(api.AccessQualification, windowEnd))
+	l.lrLend("vol-air", lrLinus)
+	grace := l.lrMember(lrGrace)
+	linus := l.signedIn(lrLinus)
+	l.macJob("m1-pro", "j-older", "ravi", l.s.now().Add(-2*time.Hour))
+	l.macJob("m1-pro", "j-newer", "grace", l.s.now().Add(-time.Hour))
+	l.macJob("vol-air", "j-air", "ravi", l.s.now().Add(-time.Hour))
+	l.pjJob("j-earlier", "vol-air", maintainerID, "ravi", l.s.now().Add(-2*time.Hour), func(j *api.Job) { j.DeviceID = "d-earlier" })
+	if jobs := decodeInto[macPageData](t, grace.macPage("vol-air", "")).Jobs; len(jobs) != 2 ||
+		jobs[1].ID != "j-earlier" {
+		t.Errorf("member's history: %+v", jobs)
+	}
+
+	p := decodeInto[macPageData](t, grace.macPage("m1-pro", ""))
+	m, f := p.Mac, p.Facts
+	if p.Back != "/macs" || p.BackLabel != "Macs" || p.Tab != "overview" || !p.Team ||
+		m.Configuration != "j316s, 10 CPU and 16 GPU cores" || m.Kind != "Lab-owned" || m.State != "Free" || !m.CanLease ||
+		m.Holder != "" || f.AccessLevel != "Full" || f.KnownGood != "7.1.12-known-good" || f.Kernel != "7.1.12-known-good" ||
+		f.Agent != "0.2.0" {
+		t.Errorf("overview: %+v %+v", m, f)
+	}
+	if len(p.Jobs) != 2 || p.Jobs[0].ID != "j-newer" || p.Jobs[0].By != "grace" || p.Jobs[0].State != "Passed" ||
+		p.Jobs[0].What != "Boot kernel abababababab" || p.Jobs[1].ID != "j-older" || p.Jobs[1].By != "ravi" {
+		t.Errorf("jobs: %+v", p.Jobs)
+	}
+	grace.mustLease("m1-pro", "grace", 0)
+	held := decodeInto[macPageData](t, grace.macPage("m1-pro", "")).Mac
+	if !held.Mine || held.CanLease || held.State != "Leased" || held.Holder != "grace" || held.HolderKind != "M team" ||
+		held.Until != "Sun 02:00 AEST" {
+		t.Errorf("held: %+v", held)
+	}
+	air := decodeInto[macPageData](t, linus.macPage("vol-air", ""))
+	if air.Back != "/my-macs" || air.BackLabel != "My Macs" || air.Team || air.Mac.CanLease ||
+		air.Mac.Kind != "Volunteer's" || air.Mac.Volunteer != "linus" || air.Facts.AccessLevel != "Qualification" ||
+		air.Facts.Window != "open until Sun 00:00 AEST" || len(air.Jobs) != 1 || air.Jobs[0].ID != "j-air" {
+		t.Errorf("Volunteer: %+v %+v %+v", air.Mac, air.Facts, air.Jobs)
+	}
+}
+
+func fleetMacs(t *testing.T, b *browser) map[string]macRow {
+	t.Helper()
+	out := map[string]macRow{}
+	for _, r := range fleetFor(t, b, "").Rows {
+		for _, s := range r.Slots {
+			for _, m := range s.Macs {
+				out[m.Name] = m
 			}
 		}
 	}
-	script, err := os.ReadFile("../web/static/live.js")
-	if err != nil {
-		t.Fatal(err)
+	return out
+}
+
+func TestFleetLeaseReasons(t *testing.T) {
+	l := leaseLab(t)
+	l.lrMac("busy", "j316s", func(d *api.Device) { d.State, d.ActiveJob = api.StateBusy, "j-busy" })
+	l.pjJob("j-busy", "busy", lrGrace, "grace", l.s.now(), func(j *api.Job) { j.State, j.Outcome = api.JobTesting, "" })
+	l.lrMac("new-mac", "j274", func(d *api.Device) { d.KnownGood = "" })
+	l.lrMac("vol-closed", "j293", lrVolunteers(api.AccessQualification, time.Time{}))
+	l.lrMac("pro-a", "j316s", nil)
+	l.lrMac("pro-b", "j316s", nil)
+	l.lrMac("max-a", "j414c", nil)
+	l.lrMac("max-b", "j414c", nil)
+	l.lrMac("free", "j473", nil)
+	grace, linus, ravi := l.lrMember(lrGrace), l.lrMember(lrLinus), l.lrMaintainer()
+	grace.mustLease("pro-a", "grace@laptop", 0)
+	grace.mustLease("max-a", "grace@laptop", 0)
+
+	linus.mustLease("free", "linus@desk", 0)
+	const busy = "running a job; it takes a Lease once the job ends"
+	held := l.s.dev("pro-a")
+	held.mu.Lock()
+	held.d.State, held.d.ActiveJob = api.StateBusy, "j-held"
+	held.mu.Unlock()
+	rows := fleetMacs(t, grace)
+	if m := rows["pro-a"]; !m.Mine || m.CanLease || !m.Menu.Live {
+		t.Errorf("busy holder: %+v", m)
 	}
-	for _, word := range []string{"serial", "/console", "exec"} {
-		if strings.Contains(string(script), word) {
-			t.Errorf("the page's script speaks of %q", word)
+	for name, why := range map[string]string{
+		"busy":       busy,
+		"new-mac":    "has not passed its baseline",
+		"vol-closed": "outside its Availability window",
+		"pro-b":      "you hold pro-a, the same Configuration",
+		"max-b":      "you hold max-a, and its core counts are unknown: the two count as the same Configuration until the lab reads them",
+		"free":       "leased by @linus until Sun 02:00 AEST",
+	} {
+		if m := rows[name]; m.CanLease || m.Why != why {
+			t.Errorf("%s: CanLease %t, why %q", name, m.CanLease, m.Why)
 		}
 	}
+	ravi.mustLease("pro-b", "ravi@mini", 0)
+	l.lrMac("pro-c", "j316s", nil)
+	admin := fleetMacs(t, ravi)
+	if m := admin["pro-c"]; !m.CanLease || m.Warning != "you hold pro-b, the same Configuration: an M team member would be refused" {
+		t.Errorf("Maintainer: %+v", m)
+	}
+	for name, why := range map[string]string{"new-mac": "has not passed its baseline", "busy": busy} {
+		if m := admin[name]; m.CanLease || m.Why != why {
+			t.Errorf("Maintainer: %+v", m)
+		}
+	}
+	for _, b := range []*browser{grace, ravi} {
+		if m := decodeInto[macPageData](t, b.macPage("busy", "")).Mac; m.CanLease || m.Why != busy {
+			t.Errorf("busy overview: %+v", m)
+		}
+	}
+	if f := decodeInto[macPageData](t, grace.macPage("busy", "live")).Fence; f == nil || f.CanLease || f.Why != busy {
+		t.Errorf("busy Live: %+v", f)
+	}
+	for _, m := range []macMenu{rows["busy"].Menu, admin["busy"].Menu} {
+		if m.CancelJob != "j-busy" ||
+			m.CancelSentence != "Cancel: job j-busy on busy stops, and a Mac it booted returns to its Known-good kernel" {
+			t.Errorf("cancel: %+v", m)
+		}
+	}
+	if m := fleetMacs(t, linus)["busy"].Menu; m.CancelJob != "" || m.CancelSentence != "" {
+		t.Errorf("another member: %+v", m)
+	}
+}
+
+func TestFleetNeedsHandsFirst(t *testing.T) {
+	l := leaseLab(t)
+	l.lrMac("a-free", "j473", nil)
+	l.lrMac("b-new", "j473", func(d *api.Device) { d.KnownGood = "" })
+	l.lrMac("c-stuck", "j473", func(d *api.Device) {
+		d.State, d.StateReason = api.StateNeedsHands, "did not come back after a Hard reset"
+	})
+	l.lrMac("d-recovering", "j473", func(d *api.Device) { d.State = api.StateRecovering })
+
+	p := fleetFor(t, l.lrMaintainer(), "")
+	same(t, "Needs hands", p.NeedsHands, []handsRow{{Name: "c-stuck", Why: "did not come back after a Hard reset"}})
+	var order []string
+	for _, r := range p.Rows {
+		for _, s := range r.Slots {
+			for _, m := range s.Macs {
+				order = append(order, m.Name+" "+m.State)
+			}
+		}
+	}
+	same(t, "Macs by state", order, []string{"c-stuck Needs hands", "d-recovering Recovering", "b-new Needs baseline", "a-free Free"})
 }

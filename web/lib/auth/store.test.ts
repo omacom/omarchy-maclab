@@ -164,6 +164,9 @@ describe("a session's life", () => {
     expect(cookie).toMatch(/Max-Age=2592000/);
 
     vi.setSystemTime(start + 30 * day + 1000);
+    const store = storeOfSessions(() => adapterOf(auth));
+    expect(await store.active(unused.id)).toBe(false);
+    expect(await store.active(used.id)).toBe(true);
     expect(await asked(auth, unused.cookie)).toBeNull();
     vi.setSystemTime(start + 31 * day);
     expect((await asked(auth, used.cookie))?.user.name).toBe("ada");
@@ -235,6 +238,8 @@ describe("labd's cuts, applied to the store", () => {
     const one = await sessionOf(auth, ada.id);
     const other = await sessionOf(auth, ada.id);
     await store.deleteSession(one.id);
+    expect(await store.active(one.id)).toBe(false);
+    expect(await store.active(other.id)).toBe(true);
     expect(await asked(auth, one.cookie)).toBeNull();
     expect((await asked(auth, other.cookie))?.user.name).toBe("ada");
   });

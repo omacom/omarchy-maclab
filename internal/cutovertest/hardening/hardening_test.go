@@ -129,6 +129,29 @@ func local(t *testing.T, env []string, name string) (out string, code int, recor
 	slots <- struct{}{}
 	defer func() { <-slots }()
 	records := t.TempDir()
+	// The web suite runs the built web. Here a stand-in reports its result
+	// so the script suite also runs on a machine without the web installed.
+	if name == "h10-browser" {
+		dir := t.TempDir()
+		path := os.Getenv("PATH")
+		for _, setting := range env {
+			if value, ok := strings.CutPrefix(setting, "PATH="); ok {
+				path = value
+			}
+		}
+		const check = `#!/bin/sh
+case "$*" in
+  *"run test/built.test.ts -t Hardening 10 --reporter=json --outputFile "*) ;;
+  *) exit 1 ;;
+esac
+for report do :; done
+echo '{"numPassedTests":'${WEB_TESTS_PASSED:-1}'}' > "$report"
+`
+		if err := os.WriteFile(filepath.Join(dir, "node"), []byte(check), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		env = append(env, "PATH="+dir+":"+path)
+	}
 	out, code = run(t, env, script(t, name), "--local", "--bin", bin, "--records", records)
 	if files, _ := filepath.Glob(filepath.Join(records, "*-hardening-"+name[1:3]+".md")); len(files) == 1 {
 		record = read(t, files[0])
@@ -173,6 +196,15 @@ func TestEveryDryRunSaysItsStepsAndSendsNothing(t *testing.T) {
 				if !strings.Contains(out, want) {
 					t.Errorf("%s's dry run does not say %q:\n%s", name, want, out)
 				}
+			}
+			switch name {
+			case "h07-cuts", "h08-agents-lines", "h09-notice-topic", "h14-volunteers-mac":
+				if !strings.Contains(out, "web's end-to-end check") {
+					t.Errorf("%s does not name the replacement browser check", name)
+				}
+			}
+			if name == "h10-browser" && !strings.Contains(out, "__Secure-lab.session_token") {
+				t.Error("Hardening 10 must check a signed-in browser of the web")
 			}
 			if n := strings.Count(out, "STOP, by hand:"); n != byHand[name] {
 				t.Errorf("%s's dry run names %d steps by hand, want %d:\n%s", name, n, byHand[name], out)
@@ -243,7 +275,8 @@ func TestTheFourteenRunLocally(t *testing.T) {
 			"owner used \"End all access\" on member.", "owner removed the M team mark from member.", "People's record shows @owner marked @member"},
 		"h10-browser": {"a signed-out browser's upload from a page at https://elsewhere.example: 403", "/api/themes/default/theme.css: 404",
 			"opening the deletion link: 200, no-store, no referrer, a confirmation form", "opening the link deleted nothing",
-			"WAITS for slice #144 (Sign in with GitHub through the web): a signed-in post to the lab's web from a page at https://elsewhere.example"},
+			"the web refused a cross-site post with the session cookie before it reached labd (403)",
+			"the same-origin post reached labd", "sign-in returned to the Lab address"},
 		"h11-exec-record-readers": {"@maint, a Maintainer, asked lab exec on m1-pro with no Lease: 409", "@owner, an Admin, ran lab exec on m1-pro with no Lease",
 			"the Lab group got one line for the Admin's lab exec without a Lease: owner ran lab exec on m1-pro without a Lease.", "Exec record: owner|echo h11-", "-admin|ran|true|",
 			"a Maintainer reading the Exec record of loaner: 200, sees: maintainer member", "the Mac's Volunteer (@lender) reading the Exec record of loaner: 200, sees: maintainer member",
@@ -262,21 +295,15 @@ func TestTheFourteenRunLocally(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			out, code, record, results := local(t, nil, name)
-			want, word := 0, "pass"
-			// The cross-site post to the lab's web is the web's sign-in's
-			// to refuse, which has not landed.
-			if name == "h10-browser" {
-				want, word = 4, "waits"
+			if code != 0 {
+				t.Fatalf("exit %d, want 0\n%s", code, out)
 			}
-			if code != want {
-				t.Fatalf("exit %d, want %d\n%s", code, want, out)
-			}
-			for _, w := range append(wants, "It proves the script and the lab's rules, not the mini.", pagesOff, "Result: "+word) {
+			for _, w := range append(wants, "It proves the script and the lab's rules, not the mini.", pagesOff, "Result: pass") {
 				if !strings.Contains(record, w) {
 					t.Errorf("the record lacks %q:\n%s", w, record)
 				}
 			}
-			if !strings.HasPrefix(results, name[1:3]+" "+word+" 20") || strings.Count(results, "\n") != 1 {
+			if !strings.HasPrefix(results, name[1:3]+" pass 20") || strings.Count(results, "\n") != 1 {
 				t.Errorf("the results file: %q", results)
 			}
 			if pass := regexp.MustCompile(`eyJ[A-Za-z0-9_-]{10,}|web-[0-9a-f]{24}`).FindString(out + record); pass != "" {
@@ -302,7 +329,72 @@ func TestTheFourteenRunLocally(t *testing.T) {
 
 // pagesOff is what a local run's record says of the labd it ran against:
 // its own pages and browser sign-in off, as after the switch to the web.
-const pagesOff = "labd ran with its own pages and browser sign-in off, as after the switch to the lab's web (labd --pages=false): people signed in as the web signs them in, and asked with the Web passes the probe minted for them."
+const pagesOff = "labd ran with its own pages and browser sign-in off, as after the switch to the lab's web: people signed in as the web signs them in, and asked with the Web passes the probe minted for them."
+
+// Play the first stream and the next read against a real local revocation.
+func TestH07TimesFromTheCut(t *testing.T) {
+	for _, c := range []struct {
+		name, stream, read, want string
+	}{
+		{"still accepted for three seconds", "4", "0", "the revoked token's next request: 200"},
+		{"late refusal", "1", "3", "refusal took"},
+		{"slow read", "17", "5", "15 s after"},
+		{"read outlasts the stream", "17", "19", "15 s after"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bin := bins(t)
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			dir := t.TempDir()
+			for _, name := range []string{"lab", "labd", "lab-agent", "fake-github"} {
+				if err := os.Symlink(filepath.Join(bin, name), filepath.Join(dir, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const probe = `#!/bin/sh
+case "$*" in
+  "hold "*"one.token /api/stream")
+    echo opened=200
+    until [ -f "$CUT" ]; do sleep 0.05; done
+    sleep "$STREAM_DELAY"
+    echo ended=closed
+    exit 0 ;;
+  "ask "*"/revoke")
+    "$REAL" "$@" || exit 1
+    date +%s > "$CUT"
+    exit 0 ;;
+  "ask "*"one.token GET /api/devices")
+    if [ -f "$CUT" ]; then
+      if [ "$READ_DELAY" = 0 ] && [ "$(date +%s)" -lt "$(( $(cat "$CUT") + 3 ))" ]; then
+        echo status=200
+        exit 0
+      fi
+      sleep "$READ_DELAY"
+    fi ;;
+esac
+exec "$REAL" "$@"
+`
+			if err := os.WriteFile(filepath.Join(dir, "hardening-probe"), []byte(probe), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			env := []string{"REAL=" + filepath.Join(bin, "hardening-probe"), "CUT=" + filepath.Join(dir, "cut"),
+				"STREAM_DELAY=" + c.stream, "READ_DELAY=" + c.read}
+			out, code := run(t, env, script(t, "h07-cuts"), "--local", "--bin", dir, "--records", t.TempDir())
+			if code != 1 || !strings.Contains(out, c.want) {
+				t.Fatalf("exit %d, want failure containing %q:\n%s", code, c.want, out)
+			}
+		})
+	}
+}
+
+func TestH10NeedsTheWebCheckToRun(t *testing.T) {
+	t.Parallel()
+	out, code, record, _ := local(t, []string{"WEB_TESTS_PASSED=0"}, "h10-browser")
+	if code != 1 || !strings.Contains(record, "the web's sign-in check did not run") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+}
 
 // The deletion link is a secret: it reaches curl on stdin, never in its
 // arguments, where the process list would show its token.
@@ -318,7 +410,7 @@ func TestH10GivesCurlTheDeletionLinkOnStdin(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, code, record, _ := local(t, []string{"PATH=" + dir + ":" + os.Getenv("PATH")}, "h10-browser")
-	if code != 4 || !strings.Contains(record, "opening the deletion link: 200") {
+	if code != 0 || !strings.Contains(record, "opening the deletion link: 200") {
 		t.Fatalf("exit %d\n%s\n%s", code, out, record)
 	}
 	args := read(t, log)
@@ -380,7 +472,7 @@ func labCommand(t *testing.T, name, lab, probe, stdin string, env []string, args
 	if lab == "" {
 		lab = `case "$1" in status) echo "NAME STATE" ;; *) exit 9 ;; esac`
 	}
-	dir, _ := stubs(t, map[string]string{"lab": lab, "hardening-probe": probeArgs + probe})
+	dir, _ := stubs(t, map[string]string{"lab": lab, "curl": "echo 200", "hardening-probe": probeArgs + probe})
 	records := t.TempDir()
 	cmd := exec.Command(script(t, name), append([]string{"--lab", "--bin", dir, "--records", records}, args...)...)
 	cmd.Env = append(append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "LAB_ADDRESS=https://lab.example"), env...)
@@ -762,6 +854,7 @@ func TestARunThatStartsTakesItsOldPassOutOfTheResults(t *testing.T) {
 	dir, calls := stubs(t, map[string]string{
 		"lab":             `case "$1" in status) echo "NAME STATE" ;; *) exit 9 ;; esac`,
 		"hardening-probe": "exec sleep 30",
+		"curl":            "echo 200",
 	})
 	records := t.TempDir()
 	results := filepath.Join(records, "hardening.results")
@@ -797,12 +890,14 @@ func TestARunThatStartsTakesItsOldPassOutOfTheResults(t *testing.T) {
 // Mine on Macs. The card shows a private topic refused until lab status
 // sees the Mac report the redirect, and the redirect refused once a job
 // has made a Notice.
+// h09Lab marks posted with no child: a shell waiting on touch outlives a
+// Ctrl-C and goes on to sleep.
 const h09Lab = `S="$(dirname "$0")"
 case "$1" in
   status) echo "NAME STATE"; [ -z "${2:-}" ] || touch "$S/reported" ;;
   run)
     echo "$MACLAB_HOLDER" > "$S/holder"; touch "$S/job"
-    [ -z "${H09_RUN_HANGS:-}" ] || { touch "$S/posted"; exec sleep 30; }
+    [ -z "${H09_RUN_HANGS:-}" ] || { : > "$S/posted"; exec sleep 30; }
     echo "job j-1 queued on $2" ;;
   cancel) echo "$2" >> "$S/canceled"; echo "canceled" ;;
   *) exit 9 ;;
@@ -1036,7 +1131,7 @@ func TestSecretsSeenFailsWhereItWouldReadNothing(t *testing.T) {
 // nobody there the test ends as stopped, exit 3, and asked for nothing.
 func TestAStepForTheOwnerWithNobodyThereStopsTheTest(t *testing.T) {
 	bin := bins(t)
-	dir, calls := stubs(t, map[string]string{"lab": `case "$1" in status) echo "NAME STATE" ;; *) exit 9 ;; esac`})
+	dir, calls := stubs(t, map[string]string{"curl": "echo 200", "lab": `case "$1" in status) echo "NAME STATE" ;; *) exit 9 ;; esac`})
 	records := t.TempDir()
 	out, code := run(t, []string{"PATH=" + dir + ":" + os.Getenv("PATH"), "LAB_ADDRESS=https://lab.example"}, script(t, "h07-cuts"),
 		"--lab", "--bin", bin, "--records", records)
@@ -1056,7 +1151,7 @@ func TestAStepForTheOwnerWithNobodyThereStopsTheTest(t *testing.T) {
 	if !strings.HasPrefix(read(t, filepath.Join(records, "hardening.results")), "07 stopped ") {
 		t.Errorf("the stop was not written in the results")
 	}
-	if asked := read(t, calls); strings.TrimSpace(asked) != "lab status" {
+	if asked := read(t, calls); strings.TrimSpace(asked) != "lab status\ncurl -s -o /dev/null --max-time 20 -w %{http_code} https://lab.example/matrix" {
 		t.Errorf("the calls:\n%s", asked)
 	}
 }
@@ -1090,7 +1185,7 @@ func TestH14TakesStep14asRun(t *testing.T) {
 }
 
 // run --results is what the Ready list reads: green only when all fourteen
-// say pass; a test that waits for a slice is not green.
+// say pass. An unknown result also keeps the gate closed.
 func TestTheResultsAreGreenOnlyWhenAllFourteenPassed(t *testing.T) {
 	records := t.TempDir()
 	write := func(lines ...string) {
@@ -1109,7 +1204,7 @@ func TestTheResultsAreGreenOnlyWhenAllFourteenPassed(t *testing.T) {
 	if out, code := run(t, nil, script(t, "run"), "--results", "--records", records); code != 0 || !strings.Contains(out, "Ready item 8 is green: all fourteen passed") || !strings.Contains(out, "H  9: pass    2026-11-20") {
 		t.Errorf("all fourteen passed: exit %d\n%s", code, out)
 	}
-	for what, change := range map[string]string{"waits": "09 waits 2026-11-21 x.md", "stopped": "09 stopped 2026-11-21 x.md", "fail": "09 fail 2026-11-21 x.md", "": ""} {
+	for what, change := range map[string]string{"unknown": "09 unknown 2026-11-21 x.md", "stopped": "09 stopped 2026-11-21 x.md", "fail": "09 fail 2026-11-21 x.md", "": ""} {
 		lines := append([]string{}, all[:8]...)
 		if change != "" {
 			lines = append(lines, change)
@@ -1175,5 +1270,18 @@ done
 	}
 	if strings.Contains(out, "eyJ") {
 		t.Errorf("a pass was printed:\n%s", out)
+	}
+}
+
+func TestSwitchedBrowserDoesNotAskForLabdsCookie(t *testing.T) {
+	for _, name := range []string{"h07-cuts", "h08-agents-lines"} {
+		l := labCommand(t, name, "", "exit 9", "", nil)
+		if err := os.WriteFile(filepath.Join(l.stubs, "curl"), []byte("#!/bin/sh\necho 307\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		out, err := l.cmd.CombinedOutput()
+		if err == nil || l.cmd.ProcessState.ExitCode() != 3 || !strings.Contains(l.record(), "web's end-to-end check") || strings.Contains(l.record(), "lab_session") || strings.Contains(l.calls(), "hardening-probe page") {
+			t.Errorf("%s: %v\n%s\n%s", name, err, out, l.record())
+		}
 	}
 }

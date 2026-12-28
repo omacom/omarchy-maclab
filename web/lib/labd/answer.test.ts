@@ -17,7 +17,7 @@ const { setSessionStore } = await import("./sessions");
 
 // The sessions the web deleted.
 const deleted: string[] = [];
-setSessionStore({ applyCut: async () => {}, deleteSession: async (id) => void deleted.push(id) });
+setSessionStore({ active: async () => false, applyCut: async () => {}, deleteSession: async (id) => void deleted.push(id) });
 
 const person: Viewer = { signedIn: true, account: 1, session: "s", sessionBegan: new Date() };
 const refused = (status: number, sentence = "why", passRefused = false): Refusal => ({

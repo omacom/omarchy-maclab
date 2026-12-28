@@ -641,7 +641,7 @@ func TestPublishingIsOffOnAVolunteerMacUntilPublishOn(t *testing.T) {
 		t.Fatalf("published after publish off: %d reports", n)
 	}
 	// Turning it off leaves the Published report up, and its link listed.
-	if r, _ := l.get("GET", "/reports/"+j.Result.OMT.ReportID); r.StatusCode != 200 {
+	if r, _ := l.get("GET", "/api/results/reports/"+j.Result.OMT.ReportID); r.StatusCode != 200 {
 		t.Fatalf("the published report after publish off: %s", r.Status)
 	}
 	if out := l.mustVolunteer("publish", "on"); !strings.Contains(out, link) {

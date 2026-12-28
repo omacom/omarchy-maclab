@@ -7,11 +7,14 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
+	"github.com/omacom/omarchy-maclab/internal/sqlitedb"
 )
 
 // maclabDatabase makes a labd.db the way maclab's schema code made one at
@@ -108,6 +111,16 @@ func snap(t *testing.T, path string) snapshot {
 		cols := list(`SELECT name || ' ' || type || ' ' || "notnull" || ' ' || coalesce(dflt_value, 'NULL') || ' ' || pk FROM pragma_table_info(?) ORDER BY cid`, table)
 		shape = append(shape, "table "+table+": "+strings.Join(cols, ", "))
 		names := list(`SELECT '"' || name || '"' FROM pragma_table_info(?) ORDER BY cid`, table)
+		// Migration 26 adds sharing fields to the legacy devices table.
+		// Expect each old enrollment to start unplaced, with no portrait,
+		// host assignment or inferred location. Keep comparing every value.
+		if table == "devices" && s.version == "0" && len(names) == 4 {
+			names = append(names, "''", "0", "NULL", "''")
+		}
+		// Migration 28 leaves the completion time of legacy jobs unknown.
+		if table == "jobs" && s.version == "0" && len(names) == 5 {
+			names = append(names, "NULL")
+		}
 		// A table with no row says nothing of what is stored: later
 		// migrations add tables, and maclab's rows must read the same.
 		if all := list(`SELECT json_group_array(json_array(` + strings.Join(names, ",") + `)) FROM "` + table + `"`)[0]; all != "[]" {
@@ -287,5 +300,60 @@ func TestRemoveBuilderReturnsTheGeneration(t *testing.T) {
 	}
 	if gen, ok, err := st.removeBuilder("mini", ""); gen != "" || ok || err != nil {
 		t.Errorf("removing again: %q %v %v", gen, ok, err)
+	}
+}
+
+func TestPreviousReleaseCanRefillBrowserSessions(t *testing.T) {
+	previous := fstest.MapFS{}
+	for _, name := range migrationFiles(t)[:25] {
+		body, err := labdMigrations.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		previous[name] = &fstest.MapFile{Data: body}
+	}
+	path := filepath.Join(t.TempDir(), "labd.db")
+	current, err := openStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.db.Close()
+	// The previous release opens today's schema and leaves a later one alone.
+	for _, later := range []bool{false, true} {
+		db, err := sqlitedb.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if later {
+			if _, err := db.Exec("PRAGMA user_version = " + strconv.Itoa(len(migrationFiles(t))+1)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before, err := db.Version()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := fromMaclab(db); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Migrate(previous); err != nil {
+			t.Fatal(err)
+		}
+		if v, err := db.Version(); err != nil || v != before {
+			t.Fatalf("rollback changed version %d to %d: %v", before, v, err)
+		}
+		if _, err := db.Exec("INSERT INTO browser_sessions(hash,account_id,created,last_used) VALUES ('rollback',1,1,1)"); err != nil {
+			t.Fatal(err)
+		}
+		db.Close()
+		current, err = openStore(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if err := current.db.QueryRow("SELECT count(*) FROM browser_sessions").Scan(&n); err != nil || n != 0 {
+			t.Fatalf("after rollback: %d sessions, %v", n, err)
+		}
+		current.db.Close()
 	}
 }
