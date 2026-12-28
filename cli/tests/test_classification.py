@@ -26,7 +26,7 @@ DRAFT = "/drafts/catalogue.json"
 SAVED = "/reports/saved.json"
 
 
-def recording(kernel_fails=False, soc=None, files=None) -> dict:
+def recording(kernel_fails=False, soc=None, board="j416c", model=None, files=None) -> dict:
     """The M2 Max recording, optionally with `uname -r` failing (so system.identity fails) or another SoC."""
     rec = copy.deepcopy(M2_MAX)
     if kernel_fails:
@@ -34,7 +34,9 @@ def recording(kernel_fails=False, soc=None, files=None) -> dict:
             if command["argv"] == ["uname", "-r"]:
                 command.update(returncode=1, stdout="", stderr="uname: failed\n")
     if soc:
-        rec["files"]["/proc/device-tree/compatible"] = {"text": f"apple,j416c\0apple,{soc}\0apple,arm-platform\0"}
+        rec["files"]["/proc/device-tree/compatible"] = {"text": f"apple,{board}\0apple,{soc}\0apple,arm-platform\0"}
+    if model:
+        rec["files"]["/proc/device-tree/model"] = {"text": f"{model}\0"}
     rec["files"].update(files or {})
     return rec
 
@@ -172,6 +174,24 @@ class FailureClassificationTest(unittest.TestCase):
         _, mac = run(recording(soc="t8142"))
 
         self.assertEqual(written(mac)["machine"]["chip"], "M5")
+
+    def test_t6050_boards_name_m5_pro_and_m5_max(self):
+        cases = (
+            ("j714s", "t6050", "Apple MacBook Pro (14-inch, M5 Pro, 2026)", "M5 Pro"),
+            ("j714c", "t6050", "Apple MacBook Pro (14-inch, M5 Max, 2026)", "M5 Max"),
+            ("j716c", "t6050", "Apple MacBook Pro (16-inch, M5 Max, 2026)", "M5 Max"),
+            ("j775c", "t6050", "Apple Mac Studio (M5 Max, 2026)", "M5 Max"),
+            ("j714c", "t6050", "Apple Generic", "M5 Max"),
+            ("j775d", "t6050", "Apple Generic", "M5 Ultra"),
+            ("j714s", "t6050", "Apple Generic", "M5 Pro"),
+            ("j714c", "t6051", "Apple MacBook Pro (14-inch, M5 Max, 2026)", "M5 Max"),
+        )
+        for board, soc, model, want in cases:
+            with self.subTest(board=board, soc=soc, model=model):
+                _, mac = run(recording(soc=soc, board=board, model=model))
+
+                self.assertEqual(written(mac)["machine"]["chip"], want)
+                self.assertEqual(Catalogue(CATALOGUE).chip_for_soc(soc), "m5-pro-max")
 
     def test_missing_temperatures_on_a_mac_asahi_supports_are_a_failure_that_can_regress(self):
         found = Catalogue(CATALOGUE).classify({"id": "thermal.sensors", "status": "fail"}, "t6021", "j416c")

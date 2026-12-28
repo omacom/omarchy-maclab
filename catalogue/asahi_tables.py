@@ -38,9 +38,10 @@ PAGES = ("m1", "m2", "m3", "m4")
 PAGE_URL = "https://raw.githubusercontent.com/AsahiLinux/docs/{ref}/docs/platform/feature-support/{page}.md"
 DEVICES = "device-list"
 DEVICES_URL = "https://raw.githubusercontent.com/AsahiLinux/docs/{ref}/docs/hw/devices/device-list.md"
-# Asahi's device list prints the MacBook Neo's SoC as T8040; its feature table,
-# its device tree and the catalogue say t8140.
-SOC_FIXES = {"j700": "t8140"}
+# Asahi's device list prints the MacBook Neo's SoC as T8040 and the M5 Max
+# boards (J714c, J716c, J775c) as T6051; their device trees and hardware
+# reports say t8140 and t6050.
+SOC_FIXES = {"j700": "t8140", "j714c": "t6050", "j716c": "t6050", "j775c": "t6050"}
 NOT_IN_TABLES = {"status": "no", "cell": "not in Asahi's tables"}
 
 # Asahi column header (as printed, <br> -> space) -> the chip generations it covers

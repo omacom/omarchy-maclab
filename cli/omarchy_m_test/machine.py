@@ -42,6 +42,21 @@ CHIPS = {
     "t8152": "M6",
 }
 
+
+def _chip_name(soc: str, board: str, model: str) -> str:
+    # M5 Pro, Max and Ultra share SoC t6050; distinguish them from the model
+    # string or board suffix.
+    if soc == "t6050":
+        for label in ("M5 Ultra", "M5 Max", "M5 Pro"):
+            if label in model:
+                return label
+        if board.endswith("d"):
+            return "M5 Ultra"
+        if board.endswith("c"):
+            return "M5 Max"
+        return "M5 Pro"
+    return CHIPS.get(soc, "unknown")
+
 _BOARD = re.compile(r"^apple,(j[0-9]{3}[a-z]{0,2})$")
 _SOC = re.compile(r"^apple,(t[0-9]{4})$")
 
@@ -90,7 +105,7 @@ def identify(host: Host) -> Machine:
         model=model,
         board=board,
         soc=soc,
-        chip=CHIPS.get(soc, "unknown"),
+        chip=_chip_name(soc, board, model),
         arch=arch,
         kernel=kernel.stdout.strip() if kernel.returncode == 0 and kernel.stdout.strip() else "unknown",
         compatible=tuple(compatible),

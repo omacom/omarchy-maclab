@@ -26,6 +26,10 @@ func TestBoardChip(t *testing.T) {
 		"j514m": {Generation: "M3", Name: "M3 Max", Rank: 2, Row: "M3"},
 		"j575d": {Generation: "M3", Name: "M3 Ultra", Rank: 3, Row: "M3"},
 		"j614c": {Generation: "M4", Name: "M4 Max", Rank: 2, Row: "M4"},
+		"j714s": {Generation: "M5", Name: "M5 Pro", Rank: 1, Row: "M5"},
+		"j714c": {Generation: "M5", Name: "M5 Max", Rank: 2, Row: "M5"},
+		"j716c": {Generation: "M5", Name: "M5 Max", Rank: 2, Row: "M5"},
+		"j775c": {Generation: "M5", Name: "M5 Max", Rank: 2, Row: "M5"},
 		"j775d": {Generation: "M5", Name: "M5 Ultra", Rank: 3, Row: "M5"},
 		"j873g": {Generation: "M6", Name: "M6", Rank: 0, Row: "M6"},
 		"j700":  {Generation: "A18", Name: "A18 Pro", Rank: 1, Row: "Neo (A18 Pro)"},
@@ -119,6 +123,10 @@ func TestChipRows(t *testing.T) {
 	m4 := rows[3]
 	if !m4.M || m4.Slots != [4]string{"M4", "M4 Pro", "M4 Max", "M4 Ultra"} || m4.Made != [4]bool{true, true, true, false} {
 		t.Errorf("M4 row %+v", m4)
+	}
+	m5 := rows[4]
+	if !m5.M || m5.Slots != [4]string{"M5", "M5 Pro", "M5 Max", "M5 Ultra"} || m5.Made != [4]bool{true, true, true, true} {
+		t.Errorf("M5 row %+v", m5)
 	}
 	if neo := rows[6]; neo.M || neo.Slots[1] != "A18 Pro" || !neo.Made[1] {
 		t.Errorf("Neo row %+v", neo)

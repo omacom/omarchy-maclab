@@ -2851,14 +2851,14 @@
     "j714c": {
       "name": "MacBook Pro (14-inch, M5 Max, 2026)",
       "chip": "m5-pro-max",
-      "soc": "t6051",
+      "soc": "t6050",
       "lineup": "MacBook Pro 14\"/16\" M5 Max",
       "hardware": {"fans": true, "notch": true, "camera": true, "lid": true, "battery": true}
     },
     "j716c": {
       "name": "MacBook Pro (16-inch, M5 Max, 2026)",
       "chip": "m5-pro-max",
-      "soc": "t6051",
+      "soc": "t6050",
       "lineup": "MacBook Pro 14\"/16\" M5 Max",
       "hardware": {"fans": true, "notch": true, "camera": true, "lid": true, "battery": true}
     },
@@ -2879,7 +2879,7 @@
     "j775c": {
       "name": "Mac Studio (M5 Max, 2026)",
       "chip": "m5-pro-max",
-      "soc": "t6051",
+      "soc": "t6050",
       "lineup": "Mac Studio M5 Max (2026)",
       "hardware": {"fans": true, "notch": false, "camera": false, "lid": false, "battery": false}
     },

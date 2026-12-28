@@ -41,6 +41,18 @@ func (c *Catalogue) BoardChip(board string) (Chip, bool) {
 				words = parts[i]
 			}
 		}
+		if name, _ := member(c.Boards(), board, "name").(string); name != "" {
+			for _, part := range parts {
+				_, tier, ok := strings.Cut(part, " ")
+				if !ok {
+					tier = part
+				}
+				if strings.Contains(name, strings.TrimSpace(gen+" "+tier)) {
+					words = tier
+					break
+				}
+			}
+		}
 	}
 	chip := Chip{Generation: gen, Name: strings.TrimSpace(gen + " " + words), Rank: rankOf(words), Row: gen}
 	if !inMSeries(gen) {

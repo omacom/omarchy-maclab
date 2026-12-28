@@ -91,7 +91,7 @@ export default async function GapsPage({ searchParams }: PageProps<"/results/gap
                   </thead>
                   <tbody>
                     {group.Gaps.map((g) => (
-                      <tr key={`${g.Feature}-${g.Chip}`}>
+                      <tr key={`${g.Feature}-${g.Chip}-${g.SoC}`}>
                         <td className={td}>
                           <LabLink href={g.FeatureHref}>{g.FeatureName}</LabLink>
                         </td>
