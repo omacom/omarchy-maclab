@@ -19,6 +19,10 @@ export type GlobeMac = {
   expires?: number;
   extended?: boolean;
   online?: boolean;
+  macosSeen?: number;
+  switching?: string;
+  restart?: import("@/lib/labd/contract").Schemas["FleetBootBody"];
+  restartFailed?: boolean;
   memoryKiB?: number;
   job?: string;
   canLease?: boolean;

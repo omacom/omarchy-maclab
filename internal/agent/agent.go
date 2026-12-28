@@ -533,7 +533,7 @@ func (a *Agent) poke() {
 
 func (a *Agent) poll(ctx context.Context) error {
 	bootID, kernel, cmdline := a.sys.Identity()
-	ci := api.Checkin{BootID: bootID, Kernel: kernel, Cmdline: cmdline, Health: a.sys.Health(),
+	ci := api.Checkin{FleetBoot: true, BootID: bootID, Kernel: kernel, Cmdline: cmdline, Health: a.sys.Health(),
 		SnapshotEligible: a.sys.SnapshotEligible() == nil, AgentStart: a.runID}
 	a.mu.Lock()
 	factsRevision := a.factsRevision
@@ -1038,8 +1038,17 @@ func (a *Agent) exec(ctx context.Context, c api.Command) (any, *afterAck, error)
 		}
 		res, err := ms.StageMesa(ctx, c.JobID, args, fetch)
 		return res, nil, err
-	case api.CmdBootMacOS:
-		after, err := a.bootMacOS(ctx)
+	case api.CmdBootMacOS, api.CmdFleetMacOS:
+		var req api.FleetBootRequest
+		if c.Kind == api.CmdFleetMacOS {
+			if a.volunteer() {
+				return nil, nil, fmt.Errorf("Fleet restarts require a Lab-owned Mac")
+			}
+			if err := json.Unmarshal(c.Args, &req); err != nil || req.Request == "" {
+				return nil, nil, fmt.Errorf("missing Fleet restart request")
+			}
+		}
+		after, err := a.bootMacOS(ctx, req)
 		return nil, after, err
 	case api.CmdCandidateResolve, api.CmdCandidateStage, api.CmdCandidateCheck, api.CmdCandidateResult, api.CmdCandidateCleanup:
 		res, err := a.candidate(ctx, c)

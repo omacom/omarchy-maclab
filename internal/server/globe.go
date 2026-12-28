@@ -43,21 +43,25 @@ func pinKey(account int64) string {
 }
 
 type globePlace struct {
-	Activity    []globeJob  `json:"activity,omitempty"`
-	Passed      int         `json:"passed_tests,omitempty"`
-	HostKey     string      `json:"host_key,omitempty"`
-	BorrowerKey string      `json:"borrower_key,omitempty"`
-	Joined      int64       `json:"joined_ms,omitempty"`
-	History     []globeSpan `json:"history,omitempty"`
-	Leases      []globeSpan `json:"leases,omitempty"`
-	Online      bool        `json:"online"`
-	MemoryKiB   int64       `json:"memory_kib,omitempty"`
-	Expires     int64       `json:"expires_ms,omitempty"`
-	Extended    bool        `json:"extended,omitempty"`
-	City        string      `json:"city"`
-	Host        string      `json:"host,omitempty"`
-	Basis       string      `json:"basis,omitempty"`
-	Borrower    string      `json:"borrower,omitempty"`
+	MacOSSeen     int64          `json:"macos_seen_ms,omitempty"`
+	Switching     string         `json:"switching,omitempty"`
+	Restart       *fleetBootBody `json:"restart,omitempty"`
+	RestartFailed bool           `json:"restart_failed,omitempty"`
+	Activity      []globeJob     `json:"activity,omitempty"`
+	Passed        int            `json:"passed_tests,omitempty"`
+	HostKey       string         `json:"host_key,omitempty"`
+	BorrowerKey   string         `json:"borrower_key,omitempty"`
+	Joined        int64          `json:"joined_ms,omitempty"`
+	History       []globeSpan    `json:"history,omitempty"`
+	Leases        []globeSpan    `json:"leases,omitempty"`
+	Online        bool           `json:"online"`
+	MemoryKiB     int64          `json:"memory_kib,omitempty"`
+	Expires       int64          `json:"expires_ms,omitempty"`
+	Extended      bool           `json:"extended,omitempty"`
+	City          string         `json:"city"`
+	Host          string         `json:"host,omitempty"`
+	Basis         string         `json:"basis,omitempty"`
+	Borrower      string         `json:"borrower,omitempty"`
 	// Only the web needs the account number to resolve the picture.
 	AvatarID  int64  `json:"avatar_id,omitempty"`
 	EditID    string `json:"edit_id,omitempty"`
@@ -74,6 +78,12 @@ func (st *store) globeSettings(id string) (globeBody, error) {
 // the enrollment whose row was built, even if the name has been reused.
 func (s *Server) globeOf(p Person, v *dev, d DeviceView, row macRow) *globePlace {
 	place := globePlace{Online: d.Alive, MemoryKiB: d.Facts.MemoryKiB}
+	m := s.macOS()
+	v.mu.Lock()
+	if d.ID == v.d.ID {
+		v.fleetOSLocked(m, p, &place)
+	}
+	v.mu.Unlock()
 	var avatar bool
 	var host int64
 	err := s.store.db.QueryRow("SELECT globe_city, globe_avatar, COALESCE(globe_host, 0), globe_basis FROM devices WHERE id=?", d.ID).Scan(&place.City, &avatar, &host, &place.Basis)

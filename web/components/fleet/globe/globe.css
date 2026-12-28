@@ -428,6 +428,28 @@
   & [data-health="running"] { --light: #57abff; }
   & [data-health="leased"] { --light: #c099ff; }
   & [data-health="attention"] { --light: #ffab50; }
+  & [data-health="macos"] { --light: #54e6cd; }
+  & [data-health="switching"] { --light: #ffca76; }
+  & .detail-heading .macos { color: #64efd3; }
+  & .detail-heading .restarting { color: #ffca76; }
+  & .os-controls:not(:empty) {
+    margin-top: 12px;
+    display: grid;
+    gap: 10px;
+    line-height: 1.5;
+    color: #c7d9e9;
+  }
+  & .os-controls [role="alert"] { color: #ffca76; }
+  & .orbits .os-beacon { color: #54e6cd; pointer-events: none; }
+  & .orbits .os-beacon[data-restarting="true"] { color: #ffca76; }
+  & .orbits .os-beacon circle { fill: #061828; stroke: currentColor; stroke-width: 1.15; }
+  & .orbits .os-beacon path { stroke: currentColor; fill: none; stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; }
+  @media (prefers-reduced-motion: no-preference) {
+    & .orbits .os-beacon circle, & .detail-heading :is(.macos, .restarting)::before {
+      animation: mac-pulse 2.3s ease-in-out infinite;
+    }
+    & .os-controls:not(:empty) { animation: fleet-arrive 220ms ease-out; }
+  }
   & [data-health="offline"] { --light: #ff6275; }
   & [data-health="unknown"] { --light: #93a5b8; }
   & [data-health="joined"] { --light: var(--brand); }
@@ -589,4 +611,9 @@
     & .lease-route { animation: fleet-arrive 350ms ease-out; }
     & .machine { transition: border-color var(--settle), background var(--settle); }
   }
+}
+
+@keyframes mac-pulse {
+  0%, 45%, 100% { filter: drop-shadow(0 0 1px currentColor); }
+  12%, 28% { filter: drop-shadow(0 0 4px currentColor); }
 }

@@ -27,12 +27,16 @@ type dev struct {
 	// volunteer's Macs under s.mu alone, without each Mac's mu.
 	volunteeredBy string
 
-	mu           sync.Mutex
-	d            api.Device
-	history      []fleetInterval
-	mapHistory   []fleetInterval
-	historySince time.Time       // earliest time the next checkpoint must revisit
-	storedState  api.DeviceState // awaiting evidence from this run
+	mu            sync.Mutex
+	d             api.Device
+	fleetBoot     *fleetBoot
+	fleetFailed   time.Time
+	fleetAgent    bool
+	macOSPresence *macosRuns
+	history       []fleetInterval
+	mapHistory    []fleetInterval
+	historySince  time.Time       // earliest time the next checkpoint must revisit
+	storedState   api.DeviceState // awaiting evidence from this run
 	// owedDone is a job's done notice that waited for the Mac to be back (needs hands or recovering at the job's end). It is memory
 	// only: if labd restarts while one is held, the job is already closed and that notice is lost.
 	owedDone *Notification
@@ -536,6 +540,7 @@ func (v *dev) heartbeat(ci api.Checkin) (taken bool) {
 	if v.heard.After(now) {
 		now = v.heard
 	}
+	v.omarchySeenLocked(ci)
 	name, rebooted = v.d.Name, v.d.BootID != "" && ci.BootID != v.d.BootID
 	if v.d.BootID == "" {
 		if err := v.s.store.spendTokens(v.d.Name); err != nil {

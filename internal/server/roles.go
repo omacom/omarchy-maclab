@@ -74,11 +74,21 @@ func (s *Server) fillIn(p *Person) {
 // person is the Person the lab keeps under this account id, with their
 // roles at this moment; sql.ErrNoRows when the lab does not know them.
 func (s *Server) person(accountID int64) (Person, error) {
+	p, err := s.operator(accountID)
+	if err == nil {
+		p.Volunteer = len(s.macsLentBy(p.AccountID)) > 0
+	}
+	return p, err
+}
+
+// operator reads the current roles and Block without consulting the fleet
+// for Volunteer status. A handoff under a Mac's lock cannot walk the Macs.
+func (s *Server) operator(accountID int64) (Person, error) {
 	k, err := s.store.knownPerson(accountID)
 	if err != nil {
 		return Person{}, err
 	}
-	s.fillIn(&k.Person)
+	k.Person.Admin = slices.Contains(s.cfg.Admins, accountID)
 	return k.Person, nil
 }
 

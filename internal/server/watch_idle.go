@@ -62,7 +62,7 @@ func (s *Server) restoreIdleReset(devID, prev string) {
 // out to v because a person took a Lease, work started, the Mac left, or it
 // already returned online. Caller holds v.mu.
 func (v *dev) idleResetFencedLocked() bool {
-	return v.d.State != api.StateOffline || v.s.mayLocked(theLab(labIdleReset), v, toReset) != nil ||
+	return v.macOSGuardedLocked() || v.switchingLocked() || v.d.State != api.StateOffline || v.s.mayLocked(theLab(labIdleReset), v, toReset) != nil ||
 		v.d.ActiveJob != "" || v.proving || v.updating != nil ||
 		v.cleaning || v.forgotten
 }
@@ -102,7 +102,7 @@ func (s *Server) lookOffline(ctx context.Context, now time.Time) {
 		v.mu.Lock()
 		d := v.d
 		leased := s.mayLocked(theLab(labIdleReset), v, toReset) != nil
-		busy := d.ActiveJob != "" || v.proving || v.resetting || v.updating != nil || v.cleaning || v.forgotten
+		busy := v.macOSGuardedLocked() || v.switchingLocked() || d.ActiveJob != "" || v.proving || v.resetting || v.updating != nil || v.cleaning || v.forgotten
 		noReset := v.noHardResetLocked()
 		oldBoot := d.BootID
 		v.mu.Unlock()

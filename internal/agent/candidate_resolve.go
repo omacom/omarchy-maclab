@@ -94,12 +94,15 @@ func (l *Linux) BootMacOS(ctx context.Context, started func() error) error {
 	return blessMacOSNext(ctx, MacOSBoot{}, started)
 }
 
-func (a *Agent) bootMacOS(ctx context.Context) (*afterAck, error) {
+func (a *Agent) bootMacOS(ctx context.Context, req api.FleetBootRequest) (*afterAck, error) {
 	mb, ok := a.sys.(macOSBooter)
 	if !ok {
 		return nil, errors.New("agent system cannot boot macOS")
 	}
 	started := func() error {
+		if req.Request != "" {
+			return postJSON(ctx, a.cfg.client(15*time.Second), strings.TrimRight(a.cfg.Server, "/")+"/api/agent/fleet-boot", a.cfg.Secret, req, nil)
+		}
 		var run api.MacOSRun
 		if err := postJSON(ctx, a.cfg.client(30*time.Second), strings.TrimRight(a.cfg.Server, "/")+"/api/agent/macos-started", a.cfg.Secret, struct{}{}, &run); err != nil {
 			return fmt.Errorf("labd: %w", err)

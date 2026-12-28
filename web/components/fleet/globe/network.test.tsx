@@ -28,3 +28,14 @@ test.each([false, true])("both rings use the Omarchy startup icon for MacBooks (
   expect(root.querySelectorAll(".model-label")).toHaveLength(compact ? 0 : 4);
   if (!compact) expect(root.querySelector(".loan-node .model-label")?.textContent).toBe("MacBook Pro 14″ · M4");
 });
+
+test.each([true, false])("marks macOS on both rings (compact %s)", (compact) => {
+  const air: GlobeMac = { name: "air", host: "sam", lab: true, chip: "M3", picture: "air-13", state: "macOS", stateClass: "macos", macosSeen: 123 };
+  const { list } = groupFleet([air, { ...air, name: "pro", host: "other", borrower: "sam" }]);
+  const root = document.createElement("div");
+  root.innerHTML = renderToStaticMarkup(
+    <Network host={list.find((h) => h.leases.length)!} compact={compact} inspect={() => {}}>Sam</Network>,
+  );
+  expect(root.querySelectorAll('[data-health="macos"] .os-beacon')).toHaveLength(2);
+  expect(root.querySelectorAll('[aria-label$=", macOS"]')).toHaveLength(2);
+});

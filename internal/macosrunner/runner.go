@@ -38,6 +38,7 @@ const WorkDir = "/Library/Application Support/Omarchy Mac Lab/work"
 
 // Config is the enrolled runner.
 type Config struct {
+	Fleet   string `json:"fleet,omitempty"` // off (default), presence or switch
 	Server  string `json:"server"`
 	Mac     string `json:"mac"`
 	Secret  string `json:"secret"`
@@ -75,15 +76,24 @@ func Enroll(ctx context.Context, server, token, guiUser, path string, host Host)
 	if err := call(ctx, http.DefaultClient, "POST", u, token, nil, &e); err != nil {
 		return err
 	}
-	b, _ := json.MarshalIndent(Config{Server: server, Mac: e.Mac, Secret: e.Secret, GUIUser: guiUser}, "", "  ")
+	return saveConfig(path, Config{Server: server, Mac: e.Mac, Secret: e.Secret, GUIUser: guiUser})
+}
+
+func saveConfig(path string, cfg Config) error {
+	b, _ := json.MarshalIndent(cfg, "", "  ")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), ".enrollment-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	defer os.Remove(f.Name())
+	_, err = f.Write(b)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // Runner is one boot's run.

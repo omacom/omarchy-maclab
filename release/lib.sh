@@ -40,7 +40,7 @@ release_without || return 1
 RELEASE_AGENT="lab-server/bin/lab-agent-linux-arm64"
 # What the macOS runner's install.sh checks against its own signature before
 # it installs anything.
-RELEASE_RUNNER_SIGNED=(lab-macos-runner/bin/lab-macos-runner lab-macos-runner/org.omarchy.maclab.macos-runner.plist)
+RELEASE_RUNNER_SIGNED=(lab-macos-runner/bin/lab-macos-runner lab-macos-runner/org.omarchy.maclab.macos-runner.plist lab-macos-runner/org.omarchy.maclab.fleet-heartbeat.plist)
 RELEASE_TAG='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'
 
 # The lab's web (ADR 0007) rides in the mini's bundle, built by release/web.sh:

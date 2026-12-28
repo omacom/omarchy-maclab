@@ -86,3 +86,14 @@ test("a Lease can outlive a reading without filling a recording gap", () => {
   expect(gap.state).toBe("No reading");
   expect(healthOf(gap)).toBe("unknown");
 });
+
+test("macOS is distinct from availability, and live controls stay out of playback", () => {
+  const current = { ...mac, online: false, macosSeen: 1234, restart: { ticket: "a1", target: "omarchy" } };
+  expect(healthOf(current)).toBe("macos");
+  expect(healthOf({ ...current, stateClass: "hands" })).toBe("attention");
+  expect(healthOf({ ...current, job: "busy" })).toBe("running");
+  expect(healthOf({ ...current, switching: "omarchy" })).toBe("switching");
+  const [past] = fleetAt([{ ...current, switching: "omarchy", restartFailed: true }], 35);
+  expect(healthOf(past)).toBe("offline");
+  expect([past.macosSeen, past.restart, past.restartFailed, past.switching].every((value) => value === undefined)).toBe(true);
+});

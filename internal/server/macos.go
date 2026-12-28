@@ -80,10 +80,14 @@ type macosToken struct {
 // macosRunner is an enrolled runner: the Mac and the enrollment its secret
 // belongs to, and whether the runner said the Mac is Unattended, and when.
 type macosRunner struct {
-	Mac        string    `json:"mac"`
-	Enrollment string    `json:"enrollment"`
-	Unattended bool      `json:"unattended,omitempty"`
-	Said       time.Time `json:"said,omitempty"`
+	FleetSwitch bool      `json:"fleet_switch,omitempty"`
+	FleetHold   bool      `json:"fleet_hold,omitempty"` // no automatic idle resets until Omarchy checks in
+	seen        time.Time // presence and session never go on disk
+	session     string
+	Mac         string    `json:"mac"`
+	Enrollment  string    `json:"enrollment"`
+	Unattended  bool      `json:"unattended,omitempty"`
+	Said        time.Time `json:"said,omitempty"`
 }
 
 // macosByEnrollment keeps entries without a current Mac name separate
@@ -602,6 +606,8 @@ func (s *Server) macOSDeadlinePassed(enrollment, id string) {
 func (s *Server) macosRoutes() []route {
 	s.macOS()
 	return []route{
+		{"POST /api/agent/fleet-boot", ownMac, s.hFleetBoot},
+		{"POST /api/macos/runner/heartbeat", anyone, s.macosRunner(s.hFleetHeartbeat)},
 		{"POST /api/agent/macos-started", ownMac, s.hMacOSStarted},
 		{"POST /api/macos/enroll-tokens", maintainers, s.hMacOSEnrollToken},
 		{"GET /api/devices/{name}/macos-runs", maintainers, s.hMacOSRun},

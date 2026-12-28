@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "c812289ea8970891bfcbce4cf36e76d573385dc98b49cd762e1ecc36249dd74d";
+export const contractSHA256 = "d39b10a38d5b147511502e3a8c121c84e433714c0ddf28a000287d8370c3371c";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -910,6 +910,10 @@ export type Schemas = {
     job?: string;
     outcome?: string;
   };
+  FleetBootBody: {
+    target: string;
+    ticket: string;
+  };
   FleetInterval: {
     start: string;
     end: string;
@@ -977,6 +981,10 @@ export type Schemas = {
     avatar_id?: number;
   };
   GlobePlace: {
+    macos_seen_ms?: number;
+    switching?: string;
+    restart?: Schemas["FleetBootBody"];
+    restart_failed?: boolean;
     activity?: Schemas["GlobeJob"][];
     passed_tests?: number;
     host_key?: string;
@@ -3858,6 +3866,15 @@ export type Routes = {
     body: Schemas["ConfirmBody"];
     answer: Schemas["FormAsked"] | Schemas["FormDone"];
   };
+  /** Restart a consenting Lab-owned Mac into the other OS under the Maintainer's own Lease. */
+  "POST /api/macs/{name}/boot": {
+    params: {
+      name: string;
+    };
+    query: Record<string, never>;
+    body: Schemas["FleetBootBody"];
+    answer: Schemas["FormDone"];
+  };
   /** Set or clear a Fleet location and GitHub avatar for this enrollment, by its Volunteer or a Maintainer for a Lab-owned Mac. */
   "POST /api/macs/{name}/globe": {
     params: {
@@ -4334,6 +4351,7 @@ export const routes: {
   "POST /api/lend/confirm/cancel": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/lend/request": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/lend/request/withdraw": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/macs/{name}/boot": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/macs/{name}/globe": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/macs/{name}/hard-reset": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/macs/{name}/window": { credential: "Web pass", media: "json", relay: false, tells: [] },

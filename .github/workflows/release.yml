@@ -168,10 +168,10 @@ jobs:
           for f in node/bin/node web/server.mjs web/.next/BUILD_ID; do
             grep -qx "lab-server/$f" "$RUNNER_TEMP/bundle-files"
           done
-      - name: The macOS runner carries its install script and LaunchDaemon
+      - name: The macOS runner carries its install script and both LaunchDaemons
         run: |
           tar -tzf dist/lab-macos-runner-darwin-arm64.tar.gz > "$RUNNER_TEMP/runner-files"
-          for f in bin/lab-macos-runner install.sh org.omarchy.maclab.macos-runner.plist; do
+          for f in bin/lab-macos-runner install.sh org.omarchy.maclab.macos-runner.plist org.omarchy.maclab.fleet-heartbeat.plist; do
             grep -qx "lab-macos-runner/$f" "$RUNNER_TEMP/runner-files"
           done
       - name: One file, so the modes survive

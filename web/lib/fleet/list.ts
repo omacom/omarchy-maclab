@@ -64,7 +64,7 @@ export function query(v: View): string {
 }
 
 // labd's order of states, a Mac waiting for a person first (page_macs.go).
-const stateOrder = ["hands", "recovering", "running", "baseline", "ready", "paused", "offline", "left"];
+const stateOrder = ["hands", "recovering", "running", "baseline", "ready", "paused", "macos", "switching", "offline", "left"];
 function rank(m: Listed): number {
   const at = stateOrder.indexOf(stateClass(m.state, m.stateClass));
   return at < 0 ? stateOrder.length : at;

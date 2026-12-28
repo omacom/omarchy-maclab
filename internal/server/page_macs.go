@@ -337,7 +337,7 @@ func (s *Server) macMenuOf(v *dev, d DeviceView, p Person) macMenu {
 
 // macStateOrder is the order of Macs by state, in each Chip's slot: a Mac
 // waiting for a person first, one that left the lab last.
-var macStateOrder = []string{"hands", "recovering", "running", "baseline", "ready", "paused", "offline", "left"}
+var macStateOrder = []string{"hands", "recovering", "running", "baseline", "ready", "paused", "macos", "switching", "offline", "left"}
 
 // macState is a Mac's state in plain words, and the class that colours it.
 func (s *Server) macState(v *dev, d DeviceView) (words, class string) {
@@ -356,6 +356,19 @@ func (s *Server) macState(v *dev, d DeviceView) (words, class string) {
 		return "Paused", "paused"
 	case d.IsVolunteer() && v.windowClosed():
 		return "Outside its window", "paused"
+	case d.State == api.StateReady || d.State == api.StateOffline:
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		if v.switchingLocked() {
+			return "Restarting", "switching"
+		}
+		if m := v.macOSPresence; m != nil && !v.aliveLocked() {
+			if e, ok := m.runnerFor(v.d.Name, v.d.ID); ok && !e.seen.IsZero() && s.since(e.seen) < fleetFresh {
+				return "macOS", "macos"
+			}
+		}
+	}
+	switch {
 	case d.State == api.StateReady && d.Lease != nil:
 		return "Leased", "ready"
 	case d.State == api.StateReady:

@@ -139,7 +139,7 @@ export function HealthKey({ mode, fleet, select }: { mode: Playback; fleet: Glob
       </button>
       {statuses.map(
         (h) =>
-          (h !== "unknown" || counts.has(h) || h === mode.isolate) && (
+          (!["unknown", "macos", "switching"].includes(h) || counts.has(h) || h === mode.isolate) && (
             <button
               key={h}
               data-health={h}

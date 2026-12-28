@@ -1,19 +1,31 @@
-# Showing macOS in Fleet
+# macOS in Fleet
 
-**Proposal for review.** A Mac can be online in macOS while unavailable for Omarchy work. Keep its location, owner, current Lease and history in the same enrollment. Answer “which OS just checked in?” separately from “can I run a job?”.
+The 2D and 3D maps show a teal heartbeat on a Mac running macOS, on both the host and Lease holder's rings. Select the Mac for the last check-in in UTC. The table and Health filter count macOS separately. Active jobs and Needs hands take priority. A heartbeat never makes an Omarchy job eligible.
 
-## What Fleet can tell today
+## At the Mac
 
-- [Fleet](../../internal/server/page_macs.go) keeps offline enrollments in the unfiltered list. A missing pin means the enrollment has no shared location. The Omarchy agent’s last heartbeat drives [liveness](../../internal/server/device.go).
-- At boot the [macOS runner](../../cmd/lab-macos-runner/main.go) may report whether the desktop opened unattended. It then [polls for a run](../../internal/macosrunner/runner.go) and exits when there is none. The [server](../../internal/server/macos.go) records attendance and OS build reports separately. Neither timestamp is a continuous presence signal. A queued benchmark, a cable sighting and a silent Omarchy agent cannot identify the active OS.
+Install and enroll the signed macOS runner for this enrollment using the Lab's macOS setup instructions. Installing or upgrading alone leaves reporting off for existing enrollments. The heartbeat has its own signed LaunchDaemon. It runs once per minute while awake and never calls the benchmark poll. These settings do not change FileVault, automatic login or the startup disk.
 
-## Proposed behavior
+For presence only, run `sudo /usr/local/lab/bin/lab-macos-runner fleet presence` in macOS.
 
-1. Offer a separate, explicit macOS presence opt-in at enrollment or setup. An already enrolled Mac stays unchanged until enabled at the Mac. Use a lightweight periodic task independent of the benchmark runner. Never call the benchmark poll, launch a job, change login settings or wake the Mac for presence.
-2. Send an authenticated empty check-in once per minute while awake. Use the existing runner identity scoped to the current enrollment. Record only the server receive time in memory. No username, desktop activity, location or identifiers in the body. Drop the observation on opt-out, revocation, retirement or re-enrollment. A labd restart waits for a fresh observation.
-3. Show **macOS · unavailable for Omarchy jobs** in the team table, map details and owner’s Mac page only for a check-in less than three minutes old. A fresh Omarchy heartbeat wins and clears the prior macOS signal immediately. Expiry returns to the ordinary agent state. Retain any Needs hands warning, active job or Lease. Keep macOS out of the Available count and show a distinct OS indicator on both maps.
-4. Never write a macOS check-in to the Omarchy agent’s last-seen time. Keep the scheduler, remote commands, recovery, watchdogs and existing Lease permissions independent of this signal. Do not project a live observation into historical playback.
+For a dedicated Lab-owned Mac only, first verify that Omarchy is the persistent startup disk and that this Mac can boot macOS once and return to Omarchy on a normal restart. Save work and arrange for someone to be present if FileVault needs a password. Run `sudo /usr/local/lab/bin/lab-macos-runner fleet switch --omarchy-default` in macOS to authorize both presence and Fleet restarts. The flag is a local confirmation of the default. Return to presence only if the startup disk will change.
 
-## Verification before enabling
+Run `sudo /usr/local/lab/bin/lab-macos-runner fleet off` to stop reporting and withdraw consent. If labd cannot be reached, the setting applies locally. Reconnect and repeat the command to confirm withdrawal with labd before leaving macOS. Rotating or revoking the runner also ends its consent.
 
-Use a fake clock for expiry, concurrent reports and rapid OS switches. Exercise a disconnected Mac, revocation, a reused name, the no-run boot path, a scheduled benchmark and an unchanged older runner. Check team, owner and signed-out visibility. On one consenting, idle test Mac, observe Omarchy → macOS → sleep → wake → Omarchy in both views, with no benchmark or recovery action triggered.
+## From Fleet
+
+A Maintainer, including Admin, must hold their own current Lease. Use either map, select the Mac, choose **Restart into macOS** or **Restart into Omarchy**, then confirm. Save work on the other OS first. A Volunteer Mac can report presence only. A Mac running a job or undergoing maintenance cannot switch. Restarting shows in amber until the destination checks in. If the switch is unconfirmed, inspect the Mac before requesting another restart.
+
+- From Omarchy, an updated lab-agent checks the persistent default and selects macOS for one boot. The agent requests final authorization after setting the one-shot. A refusal restores the previous target. The existing macOS benchmark flow stays separate.
+- From macOS, the enrolled runner receives a single restart instruction for its current boot. It rechecks local consent and performs a normal restart to the confirmed default. A machine configured to start macOS by default cannot use this route to select Omarchy.
+- A request expires after 90 seconds without pickup. An accepted switch waits up to five minutes for the other OS. A lost reply, a sleeping Mac or a labd restart cannot turn into a delayed restart request on a later boot.
+
+## What the Lab keeps
+
+The existing runner identity authenticates the check-in. Only switch consent and a flag preventing automatic idle resets persist alongside the runner's enrollment. labd records receive time in memory. Switch mode also supplies a hash of the boot session scoped to that boot. The browser receives a short-lived confirmation tied to the session and Lease. No desktop activity, username, raw session ID or exact location is sent. The People record names the person requesting a switch, the Mac and the target OS.
+
+A current Omarchy heartbeat takes priority. After three minutes without a macOS heartbeat the live marker expires. A sleeping Mac stays protected from the idle reset watchdog until Omarchy checks in, the runner opts out or its enrollment ends. Live status and restart controls stay out of historical playback.
+
+## Physical acceptance
+
+On an idle, consenting Lab-owned Mac, verify the persistent default locally and take a Lease. Verify presence, opt-out, sleep and wake. Check the same pin, Lease, job and Health status on both projections. Request one switch each way, verify the actual operating system at the Mac after each check-in, and confirm no benchmark started. Release the Lease when finished.

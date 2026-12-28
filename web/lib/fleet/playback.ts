@@ -5,6 +5,8 @@ export const healthNames = {
   running: "Running",
   leased: "Leased",
   attention: "Needs attention",
+  macos: "macOS",
+  switching: "Restarting",
   offline: "Offline",
   unknown: "No reading",
 };
@@ -17,6 +19,8 @@ export function healthOf(m: GlobeMac): Health {
   if (m.stateClass === "unknown") return "unknown";
   if (["hands", "recovering", "baseline"].includes(m.stateClass)) return "attention";
   if (m.job || m.stateClass === "running") return "running";
+  if (m.switching) return "switching";
+  if (m.macosSeen) return "macos";
   if (m.online === false || m.stateClass === "offline") return "offline";
   if (m.borrower || m.state === "Leased") return "leased";
   if (m.stateClass === "paused") return "attention";
@@ -75,6 +79,10 @@ export function fleetAt(macs: GlobeMac[], at: number): GlobeMac[] {
         canLease: false,
         warning: undefined,
         edit: undefined,
+        macosSeen: undefined,
+        switching: undefined,
+        restart: undefined,
+        restartFailed: undefined,
         memoryKiB: undefined,
       };
     });

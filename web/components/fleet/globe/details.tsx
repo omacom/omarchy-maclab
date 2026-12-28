@@ -1,6 +1,7 @@
 import { currentJob, phaseName, phaseOf } from "@/lib/fleet/activity";
 import { ArrowRight, ChevronLeft, ChevronRight, Clock3, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { restartMac } from "@/app/(lab)/fleet/place";
 import { endLease, takeLease } from "@/app/(lab)/fleet/actions";
 import Link from "@/components/link";
 import { type GlobeMac, type Host, leaseTime, modelOf } from "@/lib/fleet/globe";
@@ -44,6 +45,11 @@ export function Details({ at, inspection, macs, people, pick, close }: Props) {
     choices.findIndex((m) => m.name === name),
   );
   const mac = choices[index];
+  // A live Health filter can remove the last choice mid-restart. Unblock
+  // Mission Control too, so the camera follows the next visible event.
+  useEffect(() => {
+    if (!mac) close();
+  }, [mac, close]);
   const borrower = people.find((person) => person.leases.includes(mac));
   const owner = people.find((person) => person.macs.includes(mac));
 
@@ -82,6 +88,8 @@ export function Details({ at, inspection, macs, people, pick, close }: Props) {
   }, [anchor, flight]);
 
   if (!mac) return null;
+  const restart = at === undefined ? mac.restart : undefined;
+  const target = (mac.switching || restart?.target) === "macos" ? "macOS" : "Omarchy";
   const phase = phaseOf(mac);
   const job = currentJob(mac);
   return (
@@ -108,13 +116,15 @@ export function Details({ at, inspection, macs, people, pick, close }: Props) {
       }}
     >
       <div className="detail-heading">
-        <span className={mac.online ? "online" : "offline"}>
+        <span className={mac.switching ? "restarting" : mac.macosSeen ? "macos" : mac.online ? "online" : "offline"}>
           {at !== undefined
             ? "Replay · " + new Date(at).toISOString().slice(0, 19).replace("T", " ") + " UTC"
+            : mac.switching ? "Restarting into " + target
+            : mac.macosSeen ? "macOS online"
             : mac.online === undefined
               ? "Status unknown"
               : mac.online
-                ? "Online"
+                ? "Omarchy online"
                 : "Offline"}
         </span>
         <button className="close-detail" aria-label="Close Mac details" onClick={() => panel.current?.hidePopover()}>
@@ -182,6 +192,28 @@ export function Details({ at, inspection, macs, people, pick, close }: Props) {
             </>
           )}
         </div>
+        {at === undefined && (
+          <div className="os-controls">
+            {mac.macosSeen && !mac.switching && (
+              <p title={new Date(mac.macosSeen).toISOString()}>
+                Last heartbeat at {new Date(mac.macosSeen).toISOString().slice(11, 19)} UTC. Omarchy jobs wait until this Mac returns.
+              </p>
+            )}
+            {mac.switching && <p role="status">Waiting for {target} to check in…</p>}
+            {mac.restartFailed && <p role="alert">Restart unconfirmed. Check the Mac before trying again.</p>}
+            {restart && (
+              <Ask
+                key={restart.ticket}
+                label={"Restart into " + target}
+                name={"Restart " + mac.name + " into " + target}
+                sentence={`Restart ${mac.name} into ${target}? Unsaved work will be lost. ${target === "macOS" ? "This is a one-time boot. FileVault may require someone at the Mac." : "The Mac will restart from its default startup disk."}`}
+                go={"Restart into " + target}
+                risky
+                act={() => restartMac(mac.name, restart)}
+              />
+            )}
+          </div>
+        )}
         <div className="detail-actions">
           <Link href={"/macs/" + encodeURIComponent(mac.name)}>
             {at === undefined ? "Inspect Mac" : "Open live Mac"} <ArrowRight size={14} />
@@ -191,7 +223,7 @@ export function Details({ at, inspection, macs, people, pick, close }: Props) {
               label="Take a Lease"
               name={`Take a Lease on ${mac.name}`}
               primary
-              gone={!mac.canLease}
+              gone={!mac.canLease || !!mac.switching}
               act={() => takeLease(mac.name, 0)}
               undo={() => endLease(mac.name)}
               says={mac.warning}

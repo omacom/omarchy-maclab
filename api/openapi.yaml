@@ -684,6 +684,33 @@ paths:
                 $ref: "#/components/schemas/FormDone"
         default:
           $ref: "#/components/responses/Refusal"
+  /api/macs/{name}/boot:
+    post:
+      tags: [fleet]
+      summary: "Restart a consenting Lab-owned Mac into the other OS under the Maintainer's own Lease."
+      x-lab-viewers: [Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FleetBootBody"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
   /api/macs/{name}/globe:
     post:
       tags: [fleet]
@@ -5872,6 +5899,17 @@ components:
         outcome:
           type: string
       additionalProperties: false
+    FleetBootBody:
+      type: object
+      properties:
+        target:
+          type: string
+        ticket:
+          type: string
+      required:
+        - target
+        - ticket
+      additionalProperties: false
     FleetInterval:
       type: object
       properties:
@@ -6075,6 +6113,14 @@ components:
     GlobePlace:
       type: object
       properties:
+        macos_seen_ms:
+          type: integer
+        switching:
+          type: string
+        restart:
+          $ref: "#/components/schemas/FleetBootBody"
+        restart_failed:
+          type: boolean
         activity:
           type: array
           items:

@@ -73,7 +73,7 @@ var noActOnAMac = map[string]string{
 	"the Mac's own agent, its macOS runner, the Builder or a Mac that is joining asks, by its own secret": `
 		POST /api/agent/enroll, POST /api/agent/checkin, POST /api/agent/report, GET /api/agent/enrollment, POST /api/agent/left,
 		GET /api/agent/artifacts/{sha}, POST /api/agent/leave, GET /api/agent/published, POST /api/agent/screen,
-		GET /api/agent/lab-agent, GET /api/agent/lab-agent.sig, POST /api/agent/macos-started, POST /api/agent/performance/{run}/results,
+		GET /api/agent/lab-agent, GET /api/agent/lab-agent.sig, POST /api/agent/fleet-boot, POST /api/macos/runner/heartbeat, POST /api/agent/macos-started, POST /api/agent/performance/{run}/results,
 		GET /api/join/lab-agent, GET /api/join/lab-agent.sig, GET /api/join/terms, POST /api/join/check,
 		POST /api/lend/start, POST /api/lend/session/proof, GET /api/lend/session,
 		POST /api/macos/runner/enroll, GET /api/macos/runner/poll, GET /api/macos/runner/artifacts/{sha}, POST /api/macos/runner/attendance,

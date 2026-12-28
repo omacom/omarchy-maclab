@@ -1177,6 +1177,27 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	asked(linus, "POST", "/api/macs/linus-mac/globe", `{"device_id":"`+p.s.dev("linus-mac").snapshot().ID+`","city":"2174003","avatar":true}`)
 	asked(ravi, "POST", "/api/me/globe", `{"city":"4736286","avatar":true}`)
 	asked(ravi, "GET", "/api/macs?globe=1", "")
+	// Simulate a consenting, idle macOS runner. No machine is contacted.
+	returning := p.lrMac("fleet-return", "j314s", func(d *api.Device) {
+		d.State, d.LastSeen = api.StateOffline, time.Time{}
+		d.Lease = &api.Lease{AccountID: ravi, Expires: p.s.now().Add(time.Hour)}
+	})
+	m := p.s.macOS()
+	m.mu.Lock()
+	m.st.Enrolled["contract-runner"] = macosRunner{Mac: "fleet-return", Enrollment: "d-fleet-return", FleetSwitch: true, seen: p.s.now(), session: "contract"}
+	m.mu.Unlock()
+	person, err := p.s.person(ravi)
+	if err != nil {
+		t.Fatal(err)
+	}
+	returning.mu.Lock()
+	bootTicket := returning.bootOfferLocked(m, person)
+	returning.mu.Unlock()
+	if bootTicket == nil {
+		t.Fatal("no restart offered to the Lease holder")
+	}
+	payload, _ := json.Marshal(bootTicket)
+	asked(ravi, "POST", "/api/macs/fleet-return/boot", string(payload))
 	asked(linus, "GET", "/api/my-macs", "")
 	twice(linus, "/api/my-macs/linus-mac/pause", `{"until":"2030-01-01T07:00"}`)
 	asked(linus, "POST", "/api/my-macs/linus-mac/resume", "")

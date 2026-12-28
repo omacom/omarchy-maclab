@@ -1,0 +1,245 @@
+package server
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/omacom/omarchy-maclab/internal/api"
+)
+
+const fleetRunnerSecret = "mos_test_fleet"
+const fleetSession = "0123456789abcdef0123456789abcdef"
+
+func fleetLab(t *testing.T) (*passLab, *dev) {
+	t.Helper()
+	l := newPassLab(t)
+	v := l.lrMac("desk", "j314s", func(d *api.Device) {
+		d.BootID = "om-1"
+		d.Lease = &api.Lease{Holder: "ravi", AccountID: maintainerID, Expires: l.s.now().Add(time.Hour)}
+	})
+	if err := l.s.macOS().enrolSecret("desk", "d-desk", fleetRunnerSecret); err != nil {
+		t.Fatal(err)
+	}
+	return l, v
+}
+
+func (l *passLab) pulse(mode, boot string) api.FleetRestart {
+	l.t.Helper()
+	b, _ := json.Marshal(api.FleetHeartbeat{Mode: mode, Boot: boot})
+	w := l.asMac("POST", "/api/macos/runner/heartbeat", fleetRunnerSecret, string(b))
+	if w.Code != 200 {
+		l.t.Fatalf("heartbeat: %d %s", w.Code, w.Body)
+	}
+	return decodeInto[api.FleetRestart](l.t, w.Body.String())
+}
+
+func (l *passLab) fleetPin(v *dev) globePlace {
+	l.t.Helper()
+	who, err := l.s.person(maintainerID)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return *l.s.globeOf(who, v, l.s.view(v), macRow{})
+}
+
+func (l *passLab) requestBoot(body *fleetBootBody, want int) {
+	l.t.Helper()
+	b, _ := json.Marshal(body)
+	w := l.withPass(l.key, maintainerID, "POST", "/api/macs/desk/boot", string(b))
+	if w.Code != want {
+		l.t.Fatalf("Fleet restart: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestFleetPresenceIsSeparateFromAgent(t *testing.T) {
+	l, v := fleetLab(t)
+	if w := l.asMac("POST", "/api/macos/runner/heartbeat", "mos_invalid", "{}"); w.Code != 401 {
+		t.Fatal(w.Code)
+	}
+	l.pulse("presence", "")
+	if g := l.fleetPin(v); g.MacOSSeen != 0 || !g.Online || g.Restart != nil {
+		t.Fatalf("agent must win: %+v", g)
+	}
+	last := v.snapshot().LastSeen
+	l.clock.Advance(time.Minute)
+	l.pulse("presence", "")
+	if g := l.fleetPin(v); g.MacOSSeen != l.s.now().UnixMilli() || g.Online || g.Restart != nil {
+		t.Fatalf("presence: %+v", g)
+	}
+	if !v.snapshot().LastSeen.Equal(last) {
+		t.Fatal("macOS touched agent time")
+	}
+	l.clock.Advance(fleetFresh)
+	if g := l.fleetPin(v); g.MacOSSeen != 0 || g.Online {
+		t.Fatalf("stale: %+v", g)
+	}
+	v.mu.Lock()
+	guarded := v.macOSGuardedLocked()
+	v.mu.Unlock()
+	if !guarded {
+		t.Fatal("automatic reset of a sleeping Mac was possible")
+	}
+	l.pulse("switch", fleetSession)
+	if l.fleetPin(v).Restart == nil {
+		t.Fatal("no return offered")
+	}
+	l.pulse("off", "")
+	if g := l.fleetPin(v); g.MacOSSeen != 0 || g.Restart != nil {
+		t.Fatalf("opt-out: %+v", g)
+	}
+	l.pulse("switch", fleetSession)
+	if err := l.s.macOS().enrolSecret("desk", "d-desk", "mos_new"); err != nil {
+		t.Fatal(err)
+	}
+	if g := l.fleetPin(v); g.MacOSSeen != 0 || g.Restart != nil {
+		t.Fatalf("rotated: %+v", g)
+	}
+}
+
+func TestFleetSleepGuardSurvivesRestartWithoutPresence(t *testing.T) {
+	l, _ := fleetLab(t)
+	l.clock.Advance(time.Minute)
+	l.pulse("switch", fleetSession)
+	stopLabd(t, l.s)
+	idleAfterStop(t, l.s)
+	again := restartLabd(t, l.s)
+	v, m := again.dev("desk"), again.macOS()
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	e, ok := m.runnerFor("desk", v.d.ID)
+	if !ok || !v.macOSGuardedLocked() || !e.seen.IsZero() || e.session != "" || v.fleetBoot != nil {
+		t.Fatal("a sleeping Mac must keep only consent and the reset guard")
+	}
+	v.omarchySeenLocked(api.Checkin{BootID: "om-2"})
+	saved, ok := openMacOSRuns(again.cfg.DataDir).runnerFor("desk", v.d.ID)
+	if !ok || !saved.FleetSwitch || saved.FleetHold || v.macOSGuardedLocked() {
+		t.Fatal("the agent did not clear the reset guard")
+	}
+}
+
+func TestFleetRestartsBothWays(t *testing.T) {
+	l, v := fleetLab(t)
+	l.pulse("switch", fleetSession)
+	check := func(boot string, results ...api.CommandResult) api.CheckinResponse {
+		t.Helper()
+		w := l.checkin("dev_desk", api.Checkin{BootID: boot, Kernel: lrKnownGood, FleetBoot: true, Results: results})
+		if w.Code != 200 {
+			t.Fatalf("agent: %d %s", w.Code, w.Body)
+		}
+		return decodeInto[api.CheckinResponse](t, w.Body.String())
+	}
+	check("om-1")
+	first := l.fleetPin(v).Restart
+	if first == nil || first.Target != "macos" {
+		t.Fatal("no one-shot offered")
+	}
+	l.requestBoot(first, 200)
+	l.requestBoot(first, 409)
+	who, err := l.s.person(maintainerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.s.mayLease(v, who, "ravi"); err == nil {
+		t.Fatal("Lease change allowed while restarting")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	var cmd api.Command
+	for time.Now().Before(deadline) {
+		if cmds := check("om-1").Commands; len(cmds) > 0 {
+			cmd = cmds[0]
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if cmd.Kind != api.CmdFleetMacOS || cmd.JobID != "" {
+		t.Fatalf("command %+v", cmd)
+	}
+	for _, want := range []int{200, 409} {
+		w := l.asMac("POST", "/api/agent/fleet-boot", "dev_desk", string(cmd.Args))
+		if w.Code != want {
+			t.Fatalf("one-shot confirmation: %d %s", w.Code, w.Body)
+		}
+	}
+	check("om-1", api.CommandResult{ID: cmd.ID, OK: true})
+	if l.fleetPin(v).Switching != "macos" {
+		t.Fatal("early release")
+	}
+	l.clock.Advance(time.Minute)
+	v.mu.Lock()
+	v.dirty = true // pending Linux clean-up after a server restart
+	v.mu.Unlock()
+	l.pulse("switch", fleetSession)
+	g := l.fleetPin(v)
+	if _, err := l.s.macOS().queueRun("d-desk", &api.MacOSRun{Mac: "desk", PerfRun: 42}, l.s.now()); err != nil {
+		t.Fatal(err)
+	}
+	if l.fleetPin(v).Restart == nil {
+		t.Fatal("future benchmark prevented manual return")
+	}
+	if g.Restart == nil || g.Restart.Target != "omarchy" || g.Switching != "" {
+		t.Fatalf("return: %+v", g)
+	}
+	encoded, _ := json.Marshal(g)
+	if strings.Contains(string(encoded), fleetSession) || strings.Contains(string(encoded), fleetRunnerSecret) {
+		t.Fatal("runner details escaped")
+	}
+	l.requestBoot(first, 409)
+	l.requestBoot(g.Restart, 200)
+	if l.pulse("switch", fleetSession).Boot != fleetSession {
+		t.Fatal("restart not delivered")
+	}
+	if l.pulse("switch", fleetSession).Boot != "" {
+		t.Fatal("restart replayed")
+	}
+	check("om-2")
+	if g := l.fleetPin(v); g.MacOSSeen != 0 || !g.Online || g.Switching != "" {
+		t.Fatalf("return to agent: %+v", g)
+	}
+	if run := l.s.macOS().run("d-desk"); run == nil || run.State != api.MacOSQueued {
+		t.Fatal("restart started the queued benchmark")
+	}
+}
+
+func TestFleetPendingReturnRechecksConsentAndLease(t *testing.T) {
+	for _, reason := range []string{"lost Lease", "job", "timeout", "boot", "consent", "runner", "volunteer"} {
+		t.Run(reason, func(t *testing.T) {
+			l, v := fleetLab(t)
+			l.clock.Advance(time.Minute)
+			l.pulse("switch", fleetSession)
+			l.requestBoot(l.fleetPin(v).Restart, 200)
+			session, mode := fleetSession, "switch"
+			v.mu.Lock()
+			switch reason {
+			case "lost Lease":
+				v.d.Lease.AccountID = ownerID
+			case "job":
+				v.d.ActiveJob = "busy"
+			case "boot":
+				session = strings.Repeat("a", 32)
+			case "consent":
+				mode = "presence"
+				session = ""
+			case "volunteer":
+				v.d.Kind = api.KindVolunteer
+			}
+			v.mu.Unlock()
+			if reason == "timeout" {
+				l.clock.Advance(fleetPickup)
+			}
+			if reason == "runner" {
+				if _, err := l.s.macOS().revoke("desk", "d-desk"); err != nil {
+					t.Fatal(err)
+				}
+				if w := l.asMac("POST", "/api/macos/runner/heartbeat", fleetRunnerSecret, "{}"); w.Code != 401 {
+					t.Fatal(w.Code)
+				}
+				return
+			}
+			if l.pulse(mode, session).Boot != "" {
+				t.Fatal("unsafe restart")
+			}
+		})
+	}
+}

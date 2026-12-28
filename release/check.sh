@@ -399,6 +399,7 @@ r="$t/runner/lab-macos-runner"
 [[ "$(<"$r/VERSION")" == "$tag" ]] || fail "the macOS runner's VERSION says $(<"$r/VERSION"), not $tag"
 cmp -s "$repo/release/macos-runner/install.sh" "$r/install.sh" && [[ -x $r/install.sh ]] || fail "the macOS runner's install.sh is missing, different or not executable"
 cmp -s "$repo/release/macos-runner/org.omarchy.maclab.macos-runner.plist" "$r/org.omarchy.maclab.macos-runner.plist" || fail "the macOS runner's LaunchDaemon plist is missing or different"
+cmp -s "$repo/release/macos-runner/org.omarchy.maclab.fleet-heartbeat.plist" "$r/org.omarchy.maclab.fleet-heartbeat.plist" || fail "the macOS heartbeat LaunchDaemon plist is missing or different"
 [[ ! -e $r/bin/lab-macos-runner.sig ]] || fail "an unsigned build's macOS runner carries a signature"
 
 # The Mac lab controller: oobd and the reset tool the bundle carries, and its install.
