@@ -535,7 +535,7 @@ func (a *Agent) poke() {
 
 func (a *Agent) poll(ctx context.Context) error {
 	bootID, kernel, cmdline := a.sys.Identity()
-	ci := api.Checkin{BootID: bootID, Kernel: kernel, Cmdline: cmdline, Health: a.sys.Health(),
+	ci := api.Checkin{FleetBoot: true, BootID: bootID, Kernel: kernel, Cmdline: cmdline, Health: a.sys.Health(),
 		SnapshotEligible: a.sys.SnapshotEligible() == nil, AgentStart: a.runID}
 	a.mu.Lock()
 	factsRevision := a.factsRevision
@@ -544,6 +544,13 @@ func (a *Agent) poll(ctx context.Context) error {
 		a.factsBoot != bootID
 	for id := range a.running {
 		ci.Running = append(ci.Running, id)
+	}
+	// A boot_once leaves running before its result is sent. report holds
+	// repMu until the last afterAck, including a dropped arm's cancel, has
+	// returned. Never block a check-in behind a report on the network.
+	if len(a.running) == 0 && len(a.after) == 0 && a.repMu.TryLock() {
+		ci.BootOnceIdle = true
+		a.repMu.Unlock()
 	}
 	a.mu.Unlock()
 	// A Volunteer's Mac with no settings sends empty ones, so labd's copy
@@ -759,25 +766,31 @@ func (a *Agent) post(ctx context.Context, rep api.Report) error {
 	if err != nil {
 		return err
 	}
-	var reply api.ReportReply // an older labd answers "ok"
-	if json.Valid(body) && json.Unmarshal(body, &reply) == nil {
-		a.mu.Lock()
-		if reply.Proto >= 1 {
-			// labd says which of these results it wants: refuse the rest, as
-			// if forgotten (one it lost track of must not reboot the Mac).
-			for _, r := range rep.Results {
-				if !slices.Contains(reply.Wanted, r.ID) && slices.ContainsFunc(a.after, func(f afterAck) bool { return f.id == r.ID }) {
-					a.forgotten[r.ID] = true
-				}
-			}
-		}
-		for _, id := range reply.Forgotten {
-			if slices.ContainsFunc(a.after, func(f afterAck) bool { return f.id == id }) {
-				a.forgotten[id] = true
-			}
-		}
-		a.mu.Unlock()
+	if string(bytes.TrimSpace(body)) == "ok" { // an older labd
+		return nil
 	}
+	// A damaged reply may have said Forgotten. Keep the result queued and
+	// retry it, without running the action that waits on its acknowledgement.
+	var reply *api.ReportReply
+	if json.Unmarshal(body, &reply) != nil || reply == nil {
+		return errors.New("invalid reply to the command report")
+	}
+	a.mu.Lock()
+	if reply.Proto >= 1 {
+		// labd says which of these results it wants: refuse the rest, as
+		// if forgotten (one it lost track of must not reboot the Mac).
+		for _, r := range rep.Results {
+			if !slices.Contains(reply.Wanted, r.ID) && slices.ContainsFunc(a.after, func(f afterAck) bool { return f.id == r.ID }) {
+				a.forgotten[r.ID] = true
+			}
+		}
+	}
+	for _, id := range reply.Forgotten {
+		if slices.ContainsFunc(a.after, func(f afterAck) bool { return f.id == id }) {
+			a.forgotten[id] = true
+		}
+	}
+	a.mu.Unlock()
 	return nil
 }
 
@@ -1048,6 +1061,15 @@ func (a *Agent) exec(ctx context.Context, c api.Command) (any, *afterAck, error)
 		}
 		res, err := ms.StageMesa(ctx, c.JobID, args, fetch)
 		return res, nil, err
+	case api.CmdFleetMacOS:
+		if a.volunteer() {
+			return nil, nil, fmt.Errorf("Fleet restarts require a Lab-owned Mac")
+		}
+		var req api.FleetBootRequest
+		if err := json.Unmarshal(c.Args, &req); err != nil || req.Request == "" {
+			return nil, nil, fmt.Errorf("missing Fleet restart request")
+		}
+		return nil, a.fleetAfterAck(req), nil
 	case api.CmdBootMacOS:
 		after, err := a.bootMacOS(ctx)
 		return nil, after, err
@@ -1664,11 +1686,11 @@ func doBody(c *http.Client, req *http.Request, secret string) ([]byte, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
 	if resp.StatusCode != 200 {
 		return nil, &statusError{Code: resp.StatusCode, Header: resp.Header, msg: fmt.Sprintf("%s: %s", resp.Status, strings.TrimSpace(string(body)))}
 	}
-	return body, nil
+	return body, err
 }
 
 // tooLarge reports whether labd refused a request as too large (413).

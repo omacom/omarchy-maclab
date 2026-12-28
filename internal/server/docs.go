@@ -48,9 +48,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // DocsConfig is where labd publishes the docs pages and what it trusts a
@@ -340,6 +343,10 @@ func (s *Server) docsStep(j docsJob) (docsOutcome, string) {
 			fmt.Sprintf("%s is not fetched: what is published cannot be told: %v", sha, err)
 	}
 	if current == sha {
+		if err := docsLinkMode(filepath.Join(dir, "current")); err != nil {
+			return docsOutcome{http.StatusInternalServerError, "Cannot set the docs link's mode: " + err.Error()},
+				fmt.Sprintf("cannot set the docs link's mode for %s: %v", sha, err)
+		}
 		if j.done != nil {
 			return docsOutcome{http.StatusOK, "The docs pages of " + sha + " are published already."}, sha + " is published already"
 		}
@@ -410,10 +417,23 @@ func docsCurrent(dir string) (string, error) {
 	return target, nil
 }
 
+// macOS applies labd's umask to the link itself and checks that the web
+// can read it. Leave the set it points to alone.
+func docsLinkMode(link string) error {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	return unix.Fchmodat(unix.AT_FDCWD, link, 0o750, unix.AT_SYMLINK_NOFOLLOW)
+}
+
 // swapCurrent points current at the set sha, in one rename.
 func swapCurrent(dir, sha string) error {
 	link := filepath.Join(dir, ".current-"+randHex(8))
 	if err := os.Symlink(sha, link); err != nil {
+		return err
+	}
+	if err := docsLinkMode(link); err != nil {
+		os.Remove(link)
 		return err
 	}
 	if err := os.Rename(link, filepath.Join(dir, "current")); err != nil {

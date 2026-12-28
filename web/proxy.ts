@@ -5,6 +5,8 @@ import { contentSecurityPolicy } from "@/lib/csp";
 import { docsPath, onDocsAddress } from "@/lib/docs/address";
 import { relayPrefix } from "@/lib/labd/relay-prefix";
 import { notFoundAhead, notFoundOf } from "@/lib/not-found";
+import { shellHeader } from "@/lib/shell/summary";
+import { gate } from "@/lib/shell/gate";
 import { originAllows, refusedWrite } from "@/lib/origin";
 
 // Next makes one document ahead of any request: its own page for a failure of
@@ -43,26 +45,45 @@ export async function proxy(request: NextRequest) {
       headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store" },
     });
   }
+  const headers = new Headers(request.headers);
+  headers.delete(shellHeader);
+  const access = await gate(request, headers);
+  if (access instanceof NextResponse) return access;
   // The relay's answers carry a policy of their own (lib/labd/relay.ts). The
   // Docs address has no relay.
   const { pathname } = request.nextUrl;
   const relayed = pathname.startsWith(`${relayPrefix}/`);
-  if (relayed && !onDocsAddress(request.headers.get("host"))) return NextResponse.next();
+  if (relayed && !onDocsAddress(request.headers.get("host"))) {
+    headers.delete(shellHeader);
+    return NextResponse.next({ request: { headers } });
+  }
 
   const policy = contentSecurityPolicy(randomBytes(16).toString("base64"), {
     development: process.env.NODE_ENV === "development",
     signIn: signInOn() && !onDocsAddress(request.headers.get("host")) ? gitHubWeb() : "",
   });
 
-  const headers = new Headers(request.headers);
   headers.set("Content-Security-Policy", policy);
   headers.delete(notFoundOf);
   // The Docs address shows the docs pages at its root, and nothing else.
   const docs = onDocsAddress(request.headers.get("host")) ? docsPath(request.nextUrl.pathname) : undefined;
+  if (!docs && /^(?:GET|HEAD)$/.test(request.method)) {
+    // Keep old addresses reversible until the switch settles and the old site can retire.
+    const temporary = (url: NextRequest["nextUrl"]) =>
+      NextResponse.redirect(url, { status: 307, headers: { "Cache-Control": "private, no-store" } });
+    if (pathname === "/auth/github/callback") {
+      // A callback for labd's retired flow cannot finish a new sign-in.
+      const fresh = to(request, "/sign-in");
+      fresh.search = "";
+      return temporary(fresh);
+    }
+    const target = oldPage(pathname);
+    if (target) return temporary(to(request, target));
+  }
   // A page known to be not found is answered by the not-found page from the
   // start (lib/not-found.ts).
   const { searchParams } = request.nextUrl;
-  const missing = pathname === builtAhead ? (docs ? "docs" : "lab") : await notFoundAhead(docs ?? pathname, searchParams);
+  const missing = access === "missing" || pathname === builtAhead ? (docs ? "docs" : "lab") : await notFoundAhead(docs ?? pathname, searchParams, headers);
   if (missing) headers.set(notFoundOf, missing);
   const response = missing
     ? NextResponse.rewrite(noPage(request), { request: { headers } })
@@ -101,4 +122,15 @@ function to(request: NextRequest, pathname: string) {
   const url = request.nextUrl.clone();
   url.pathname = pathname;
   return url;
+}
+
+// Keep the query, the destination's own access check.
+// Match only page shapes, never a deletion link or an old form submission.
+function oldPage(path: string) {
+  if (path === "/macs") return "/fleet";
+  if (path === "/benchmarks") return "/performance";
+  if (/^\/reports\/[^/]+$/.test(path)) return "/results" + path;
+  if (path === "/matrix") return "/results";
+  if (/^\/r\/[^/]+$/.test(path)) return "/results/reports/" + path.slice(3);
+  if (/^\/(?:aurora|data|gaps|reports|(?:models|features|compares)(?:\/[^/]+)?)$/.test(path)) return "/results" + path;
 }

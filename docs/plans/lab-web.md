@@ -1,6 +1,6 @@
 # The lab's new web and the Docs address
 
-This plan replaces the lab's web pages with a Next.js app, adds the Docs address (`docs.omarchy-mac.org`), and retires what is left of the Rails site. ADR 0007 records the decision; `docs/design/DESIGN.md` is the design. Nothing here is built yet; each ticket is its own pull request ("Tickets", below).
+This plan replaces the lab's web pages with a Next.js app, adds the Docs address (`docs.omarchy-mac.org`), and retires what is left of the Rails site. ADR 0007 records the decision; `docs/design/DESIGN.md` is the design. **Done on 2026-12-23.** The switch was v0.2.101 (`docs/acceptance/2026-12-23-the-switch.md`), and the Go pages left in v0.2.102. The side-by-side week (5.1) was cut short by the owner. Each ticket was its own pull request ("Tickets", below).
 
 ## What the owner decided (2026-12-13 to 2026-12-19)
 
@@ -338,7 +338,7 @@ Gate: a docs-only pull request is live within 2 minutes of merge, with no Lab re
 
 5.2 **Before the switch.**
 - The gate tests that sign a person in through labd's pages, or fetch a page from labd, move first: the hardening gates' shared helpers (`lib.sh`) and the tests that use a browser session and post to labd's forms (`h02`, `h07` to `h11`, `h13`, `h14`) call labd's JSON through Web passes that the probe mints, and under `--lab`, where the owner pasted labd's session cookie, each says which end-to-end check of the web took its place; the front-door tests that fetch a page or ask labd for a made-up page path (`fd08`, `fd09`, `fd13`, `fd16`), `scripts/mini/page-times`, the smoke scripts and the layout test check the web's pages or labd's JSON. `tools/fake-mini`, which signs a Volunteer in and walks the lend forms for the Out-of-band gate, moves to JSON under a probe-minted pass. `release/smoke.sh` posts the deletion to the deletion address. The `omarchy-m-test` wire test in CI, which opens a report's page on a bare labd, and the Out-of-band gates' helper that reads the Status page, read labd's JSON. labd gains a switch that serves no page of its own but the report-deletion ones. Every gate, smoke script and CI job passes with labd's browser sign-in and its pages turned off.
-- The edge's page-cache rules in `scripts/cloud/edge.json` are turned off (assets stay cached), with the rule that skips the cache for labd's session cookie, and the change is checked.
+- The owner applies `scripts/cloud/edge.json` and checks the zone. Pages bypass the cache with or without labd's session cookie. Fingerprinted files, anonymous exports and install scripts keep their lifetimes. Front door test 13 asks each public page twice.
 
 5.3 **The switch.** One Lab release whose `cloudflared.yml` sends every page path of the Lab address to `web`, `/auth/*` included, and in which labd stops accepting its own browser sessions and serves no page of its own but the report-deletion ones, so that one way in is left. The owner has added the new callback to the GitHub OAuth app beforehand.
 - **Rollback:** the previous Lab release, which still has the Go pages.

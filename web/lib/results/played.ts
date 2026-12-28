@@ -1,13 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-// Until the labd client (#143) lands, the Results pages read labd's answers
-// from fixtures: web/test/fixtures/<page>/, each file one answer as the
-// contract (or, where the contract has no route yet, the Go page) gives it.
-// Fixtures are read only when LAB_WEB_FIXTURES=1, as the tests and
-// `LAB_WEB_FIXTURES=1 pnpm dev` set it. Without it every page is "not
-// found": a build of the web shows no made-up report.
-//
+// In a fixture preview the Results pages read labd's answers
+// from web/test/fixtures only when LAB_WEB_FIXTURES=1.
 // Who asks, and how, is played from the address: ?as= names the viewer and
 // ?fixture= a state (empty, error). Neither is read without fixtures.
 

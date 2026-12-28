@@ -85,8 +85,8 @@ func TestTheRehearsalsAndTheRecordingsDryRunsSendNothing(t *testing.T) {
 			"alias.sh --apply --remove", "rehearsal-alias deployed", "alias-rehearsal.md",
 		}},
 		"dark-recordings": {nil, []string{
-			"the name of every cookie an answer sets, Cloudflare's included", "until cf-cache-status says HIT", "hold cloudflared 150", "hold labd 150",
-			labURL + "/status (never cached)", "its number and ray id", "dark-recordings.md", "as seen",
+			"the name of every cookie an answer sets, Cloudflare's included", "twice and record cf-cache-status", "hold cloudflared 150", "hold labd 150",
+			"/results/reports /results /terms /results/data", labURL + "/status (never cached)", "its number and ray id", "dark-recordings.md", "as seen",
 		}},
 	} {
 		out, code := run(t, env, "", cutover(t, name), c.args...)
@@ -240,7 +240,7 @@ func newPlayed(t *testing.T, bin string) *played {
 	t.Cleanup(func() { os.RemoveAll(sockets) })
 	socket := filepath.Join(sockets, "labd.sock")
 	start(t, regexp127, filepath.Join(bin, "labd"), "--listen=127.0.0.1:0", "--socket="+socket, "--data="+filepath.Join(t.TempDir(), "data"),
-		"--public-url="+labURL, "--alias="+rehearsal, "--omt=false", "--pages=false")
+		"--public-url="+labURL, "--alias="+rehearsal, "--omt=false")
 
 	// The edge and the tunnel: a name is asked at /NAME/...; the tunnel
 	// routes the Lab address and, once the mini was told, the rehearsal's

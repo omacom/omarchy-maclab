@@ -72,6 +72,32 @@ type meMac struct {
 	May  []string `json:"may"`
 }
 
+var navAccess = map[string]roles.Access{
+	"GET /aurora":      roles.Anyone,
+	"GET /boot":        roles.MTeamUp,
+	"GET /builds":      roles.Maintainers,
+	"GET /builds/sets": roles.Maintainers,
+	"GET /candidates":  roles.Anyone,
+	"GET /compares":    roles.Maintainers,
+	"GET /data":        roles.Anyone,
+	"GET /features":    roles.Anyone,
+	"GET /gaps":        roles.Anyone,
+	"GET /jobs":        roles.MTeamUp,
+	"GET /lend":        roles.Anyone,
+	"GET /macs":        roles.MTeamUp,
+	"GET /matrix":      roles.Anyone,
+	"GET /me":          roles.SignedIn,
+	"GET /models":      roles.Anyone,
+	"GET /my-macs":     roles.SignedIn,
+	"GET /people":      roles.Maintainers,
+	"GET /performance": roles.Anyone,
+	"GET /releases":    roles.MTeamUp,
+	"GET /reports":     roles.Anyone,
+	"GET /status":      roles.Anyone,
+	"GET /terms":       roles.Anyone,
+	"GET /{$}":         roles.Anyone,
+}
+
 // navSections are the sections of the lab's navigation, each with the
 // pages it opens. A section is the person's when one of its pages is.
 var navSections = []struct {
@@ -167,7 +193,7 @@ func (s *Server) whoIsAsking(p *Person) meAnswer {
 	for _, sec := range navSections {
 		var pages []string
 		for _, pattern := range sec.pages {
-			if pageOf(pattern).who.Allows(kind) && (pattern != "GET /my-macs" || s.opensMyMacs(p)) {
+			if navAccess[pattern].Allows(kind) && (pattern != "GET /my-macs" || s.opensMyMacs(p)) {
 				pages = append(pages, strings.TrimSuffix(strings.TrimPrefix(pattern, "GET "), "{$}"))
 			}
 		}

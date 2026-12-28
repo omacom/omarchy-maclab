@@ -1,5 +1,5 @@
 import { BookOpen, Cpu, Laptop, Layers, Package } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import type { Nav, icons } from "@/lib/docs/nav";
 import { cn } from "@/lib/utils";
 

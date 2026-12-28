@@ -39,7 +39,7 @@ func TestStageSaysWhetherTheLabOpened(t *testing.T) {
 	defer cancel()
 	key := bytes.Repeat([]byte{7}, 64)
 	s, err := server.New(ctx, server.Config{DataDir: dir, Preview: true, MachineIDKey: key,
-		GitHub: &server.GitHubApp{ClientID: "id", ClientSecret: "secret", WebURL: "http://127.0.0.1:1", APIURL: "http://127.0.0.1:1"}}, log.New(io.Discard, "", 0))
+		GitHub: &server.GitHubApp{ClientID: "id", ClientSecret: "secret", APIURL: "http://127.0.0.1:1"}}, log.New(io.Discard, "", 0))
 	if err != nil {
 		t.Fatal(err)
 	}

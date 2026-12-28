@@ -14,8 +14,7 @@
 #    green; healthchecks.io has the view from outside, which is yours to
 #    read.
 #
-# It ends with a line for each, "name=value", which scripts/cutover/confirmed
-# puts in the record. It refuses on a lab that has not opened.
+# It ends with a line for each, "name=value", for the record. It refuses on a lab that has not opened.
 #
 #   --dry-run  say what would run, and run nothing
 set -euo pipefail

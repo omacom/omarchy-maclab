@@ -2,6 +2,22 @@ package api
 
 import "time"
 
+// A separate handshake from benchmarks. Boot is a hash scoped to this
+// boot session. A heartbeat reply can request only a normal restart.
+const CmdFleetMacOS = "fleet_boot_macos_once"
+
+type FleetHeartbeat struct {
+	Revision uint64 `json:"revision"`
+	Mode     string `json:"mode"`
+	Boot     string `json:"boot,omitempty"`
+}
+type FleetRestart struct {
+	Boot string `json:"restart_boot,omitempty"`
+}
+type FleetBootRequest struct {
+	Request string `json:"request"`
+}
+
 // macOS runs: the same benchmarks, run in macOS on the same Mac. labd queues
 // a run; lab-agent boot-macos-once boots macOS once (asahi-bless --next);
 // lab-macos-runner, a LaunchDaemon enrolled once per Mac, asks labd at boot

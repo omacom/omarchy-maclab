@@ -1,6 +1,6 @@
 import type { Root } from "hast";
 import { type Components, toJsxRuntime } from "hast-util-to-jsx-runtime";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { Kbd } from "@/components/ui/kbd";
 import { Callout, Chart, Command } from "./lab-elements";

@@ -12,10 +12,12 @@ import { forget as forgetJobs } from "@/app/(lab)/jobs/fixtures";
 import MacsLayout from "@/app/(lab)/macs/layout";
 import MacLoading from "@/app/(lab)/macs/[name]/loading";
 import MacPage from "@/app/(lab)/macs/[name]/page";
-import { LatencyChart } from "@/components/fleet/charts";
+import { render as mount } from "@/test/dom";
+import { LatencyChart, TimelineChart } from "@/components/fleet/charts";
 import { Inspector } from "@/components/fleet/inspector";
+import { timelineTicks } from "@/lib/fleet/charts";
 import { forget, labdWhen } from "@/lib/fleet/played";
-import type { BootLatency } from "@/lib/fleet/types";
+import type { BootLatency, TimelineState } from "@/lib/fleet/types";
 import latency from "@/test/fixtures/fleet/latency.json";
 import type { Job } from "@/lib/jobs/types";
 import jobs from "@/test/fixtures/jobs/jobs.json";
@@ -41,7 +43,9 @@ afterEach(() => vi.unstubAllEnvs());
 const fleet = async (params: Record<string, string> = {}) => render(await FleetPage({ searchParams: Promise.resolve(params) } as never));
 const mac = async (name: string, tab?: string) =>
   render(await MacPage({ params: Promise.resolve({ name }), searchParams: Promise.resolve(tab ? { tab } : {}) } as never));
-const rows = (root: HTMLElement) => [...root.querySelectorAll("tbody tr")].map((r) => r.querySelector("td a .font-mono")?.textContent);
+const macRows = (root: ParentNode) => [...root.querySelectorAll("tbody tr")].filter((r) => !r.querySelector("th[scope=rowgroup]"));
+const chips = (root: ParentNode) => [...root.querySelectorAll("th[scope=rowgroup]")].map((r) => text(r));
+const rows = (root: HTMLElement) => macRows(root).map((r) => r.querySelector("td a .font-mono")?.textContent);
 const rowOf = (root: HTMLElement, name: string) =>
   [...root.querySelectorAll<HTMLTableRowElement>("table[class] tbody tr")].find((r) => r.querySelector("td a .font-mono")?.textContent === name)!;
 const text = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -87,13 +91,32 @@ describe("Fleet", () => {
   });
 
   test("says who holds each Lease until when, and what each Mac runs", async () => {
-    as("m-team");
-    const root = await fleet();
-    expect(text(rowOf(root, "m1-pro").querySelectorAll("td")[4])).toMatch(/^You until \w{3} \d\d:\d\d AEST$/);
-    expect(text(rowOf(root, "m2-max").querySelectorAll("td")[4])).toMatch(/^@ada until /);
-    expect(text(rowOf(root, "m2-max").querySelectorAll("td")[5])).toMatch(/^job 1047\d\d:\d\d:\d\d$/);
-    expect(text(rowOf(root, "m4-max").querySelectorAll("td")[4])).toBe("—");
-    expect(root.textContent).toContain("m1-mini needs hands: stopped answering");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-20T04:10:00Z"));
+      as("m-team");
+      const root = await fleet();
+      expect(text(rowOf(root, "m1-pro").querySelectorAll("td")[4])).toMatch(/^You until \w{3} \d\d:\d\d AEST$/);
+      expect(text(rowOf(root, "m2-max").querySelectorAll("td")[4])).toMatch(/^@ada until /);
+      expect(text(rowOf(root, "m2-max").querySelectorAll("td")[5])).toMatch(/^job 1047\d\d:\d\d:\d\d$/);
+      expect(text(rowOf(root, "m4-max").querySelectorAll("td")[4])).toBe("—");
+      expect(root.textContent).toContain("m1-mini needs hands: stopped answering");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("Mine keeps its heading when My Macs fails after Fleet loads", async () => {
+    as("maintainer");
+    const root = await fleet({ show: "mine", fixture: "error" });
+    expect(root.textContent).toContain("labd is not answering.");
+    expect(text(root.querySelector("h1"))).toBe("My Macs");
+  });
+
+  test("Mine gives the Notice anchor to the Mac's row", async () => {
+    as("volunteer");
+    const root = await fleet({ show: "mine" });
+    expect(rowOf(root, "m2-air").id).toBe("mac-m2-air");
   });
 
   test("shows a Volunteer only their own Mac, with who holds its Lease until when, and no chart", async () => {
@@ -141,8 +164,7 @@ describe("Fleet", () => {
     const head = root.querySelector("th[aria-sort]")!;
     expect([text(head), head.getAttribute("aria-sort")]).toEqual(["Machine↑", "ascending"]);
     expect(head.querySelector("a")!.getAttribute("href")).toBe("/fleet?sort=-name");
-    expect(rows(await fleet({ sort: "holder" })).slice(0, 3)).toEqual(["m2-max", "m1-pro", "m2-air"]);
-    expect(rows(await fleet({ sort: "-holder" })).slice(-3)).toEqual(["m2-air", "m1-pro", "m2-max"]);
+    expect(rows(await fleet({ sort: "-name" })).slice(0, 3)).toEqual(["m1-pro", "m1-mini", "m1-air"]);
   });
 
   test("moves between rows with the arrow keys", async () => {
@@ -156,10 +178,32 @@ describe("Fleet", () => {
     expect(document.activeElement).toBe(links.at(-1));
   });
 
+  test("heads each chip's Macs with the chip, M1 first, whatever the sort", async () => {
+    as("maintainer");
+    const every = ["M1", "M2", "M3", "M4"];
+    const root = await fleet();
+    const table = root.querySelector("table")!;
+    expect(chips(table)).toEqual(every);
+    expect(chips((await fleet({ sort: "-holder" })).querySelector("table")!)).toEqual(every);
+    expect(chips((await fleet({ state: "needs-hands" })).querySelector("table")!)).toEqual(["M1"]);
+    expect([...root.querySelectorAll("[aria-labelledby=timeline-title] h3")].map((h) => text(h))).toContain("M1");
+  });
+
   test("a Mac's name opens its job in the side panel, kept in the address", async () => {
     as("maintainer");
     const root = await fleet();
     expect(rowOf(root, "m2-max").querySelector("a")!.getAttribute("href")).toBe("/fleet?mac=m2-max");
+  });
+
+  test.each(["map", "globe"])("keeps %s for an empty Fleet and empty filters during playback", async (view) => {
+    const page = async (params: Record<string, string>) =>
+      renderToString(await FleetPage({ searchParams: Promise.resolve({ view, ...params }) } as never));
+    as("maintainer", "empty");
+    expect(await page({})).toContain("fleet-globe");
+    as("maintainer");
+    const html = await page({ history: "1", state: "not-a-state" });
+    expect(html).toContain("fleet-globe");
+    expect(html).toContain('name="history" value="1"');
   });
 
   test("empty: says no Mac is enrolled", async () => {
@@ -247,6 +291,17 @@ describe("the Lease, from the list", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test("the Fleet row waits for a second press before a Hard reset", async () => {
+    as("admin");
+    const row = rowOf(await fleet(), "m4-max");
+    await click(enabled(row, "Hard reset m4-max"));
+    expect(row.textContent).toContain("m4-max is forced to restart");
+    expect(row.textContent).not.toContain("A Hard reset went");
+    await click(byText(row, "button", "Hard reset m4-max"));
+    await once(() => row.textContent.includes("A Hard reset went"));
+    expect(row.textContent).toContain("A Hard reset went to m4-max.");
   });
 
   test("a row's Hard reset follows its Lease", async () => {
@@ -393,8 +448,10 @@ describe("the job side panel", () => {
       await act(async () => vi.advanceTimersByTime(60_000));
       expect(router.refresh).toHaveBeenCalledTimes(1);
       await act(async () => on.event("device", "{}"));
+      await act(async () => vi.advanceTimersByTime(1000));
       expect(router.refresh).toHaveBeenCalledTimes(2);
       await act(async () => on.reconnected());
+      await act(async () => vi.advanceTimersByTime(1000));
       expect(router.refresh).toHaveBeenCalledTimes(3);
     } finally {
       vi.useRealTimers();
@@ -403,8 +460,254 @@ describe("the job side panel", () => {
 });
 
 describe("the charts", () => {
+  const history = (values: number[], other: number[] = []) => <LatencyChart latency={{
+    from: latency.from, to: latency.to,
+    macs: [{ name: "other", samples: other.map(seconds => ({ seconds, job: "other", time: latency.from })) }, ...(values.length ? [{ name: "chosen", samples: values.map((seconds, i) => ({
+      seconds, job: String(i), time: new Date(Date.parse(latency.from) + i * 60000).toISOString(),
+    })) }] : [])],
+  }} />;
+
+  test("a live refresh keeps the chosen Mac and updates its figures in whole seconds", async () => {
+    const page = await mount(history([34, 35]));
+    const row = enabled(page.container, /chosen/)!;
+    expect(text(row.querySelector(".sr-only"))).toContain("median 35 s");
+    await click(row);
+    expect(text(page.container.querySelector("dl"))).toContain("35 s");
+    await page.rerender(history([34, 35, 20]));
+    expect(text(page.container.querySelector("h3"))).toBe("chosen");
+    const facts = page.container.querySelectorAll("dd");
+    expect([...facts].map(text)).toEqual(["34 s", "23 s to 35 s", expect.stringContaining("20 s"), expect.stringContaining("35 s"), "3"]);
+    expect(text(page.container)).not.toMatch(/\d+\.\d+ s/);
+    page.unmount();
+  });
+
+  test("a focused row follows fresh boots too", async () => {
+    const page = await mount(history([34, 35]));
+    await act(async () => enabled(page.container, /chosen/)!.focus());
+    await page.rerender(history([34, 35, 36]));
+    expect(text(page.container.querySelector("p.font-mono"))).toContain("latest 36 s");
+    page.unmount();
+  });
+
+  test("a Mac leaving on refresh returns to every Mac and stays there when it rejoins", async () => {
+    const page = await mount(history([30]));
+    await click(enabled(page.container, /chosen/));
+    expect(document.activeElement?.textContent).toContain("Every Mac");
+    await page.rerender(history([]));
+    expect(document.activeElement).toBe(page.container.querySelector("h2"));
+    expect(text(page.container.querySelector("ul"))).toContain("other");
+    await page.rerender(history([32]));
+    expect(enabled(page.container, /chosen, median/)).toBeDefined();
+    page.unmount();
+  });
+
+  test("a Mac leaving does not take focus from another control", async () => {
+    const page = await mount(history([30]));
+    await click(enabled(page.container, /chosen/));
+    const table = enabled(page.container, /^Table$/)!;
+    table.focus();
+    await page.rerender(history([]));
+    expect(document.activeElement).toBe(table);
+    page.unmount();
+  });
+
+  test.each([
+    { boots: [493, 29, 30], other: [], dots: ["72.5%", "75%"], marks: 1, gutter: "" },
+    { boots: [493, 29, 30, 500], other: [30], dots: ["72.5%", "75%"], marks: 1, gutter: "500 s →" },
+    { boots: [28, 29, 30], other: [], dots: ["70%", "72.5%", "75%"], marks: 0, gutter: "" },
+  ])("under five boots, only boots within the scale get dots for $boots", async ({ boots, other, dots, marks, gutter }) => {
+    const root = await render(history(boots, other));
+    const row = enabled(root, /chosen/)!;
+    expect([...root.querySelectorAll("svg text")].map(text).at(-1)).toBe("40 s");
+    expect([...row.querySelectorAll("circle")].map(dot => dot.getAttribute("cx")).sort()).toEqual(dots);
+    expect(row.querySelectorAll("svg path")).toHaveLength(marks);
+    expect(text(row.querySelector("svg + span"))).toBe(gutter);
+    expect(text(root)).toContain("Past the last tick");
+  });
+
+  test("a five-boot band continues past the last tick even when the latest boot fits", async () => {
+    const root = await render(history([493, 29, 30, 31, 32]));
+    const row = enabled(root, /chosen/)!;
+    expect(text(row)).toContain("middle 80% 29 s to 309 s");
+    expect(row.querySelector("svg path")).not.toBeNull();
+    expect([...root.querySelectorAll("svg text")].map(text)).toEqual(["0", "10", "20", "30", "40 s"]);
+  });
+
   test("serve no style attribute, which the production policy refuses", () => {
     expect(renderToString(<LatencyChart latency={latency as BootLatency} />)).not.toMatch(/\sstyle="/);
+  });
+
+  function measureAxis(width: () => number) {
+    const bounds = vi.spyOn(SVGSVGElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => new DOMRect(0, 0, width(), 36));
+    Object.defineProperty(SVGElement.prototype, "getComputedTextLength", { configurable: true, value: () => 3 });
+    return () => {
+      bounds.mockRestore();
+      Reflect.deleteProperty(SVGElement.prototype, "getComputedTextLength");
+    };
+  }
+
+  describe("24 hours in 320 px", () => {
+    beforeEach(() => measureAxis(() => 320));
+
+    async function track(parts: [TimelineState, number, number][]) {
+      const at = (minute: number) => new Date(Date.UTC(2026, 11, 21) + minute * 60_000).toISOString();
+      const intervals = parts.map(([state, start, end]) => ({ state, start: at(start), end: at(end) }));
+      const timeline = { from: at(0), to: at(1440), macs: [{ name: "m1-mini", intervals }] };
+      const root = await render(<TimelineChart timeline={timeline} />);
+      const svg = root.querySelector("svg[role=group]")!;
+      const paint = [...svg.querySelectorAll("rect")].filter(r => r.getAttribute("fill") !== "transparent");
+      return { root, svg, paint };
+    }
+
+    test("three minutes busy in every ten keep their share of four hours under one contour", async () => {
+      const parts: [TimelineState, number, number][] = [];
+      for (let t = 0; t < 240; t += 10) parts.push(["busy", t, t + 3], ["idle", t + 3, t + 10]);
+      const { paint, svg } = await track(parts);
+      expect(paint.filter(r => r.getAttribute("stroke") === "var(--status-idle)")).toHaveLength(1);
+      expect(paint.slice(1)).toHaveLength(24);
+      paint.slice(1).forEach((r, i) => {
+        expect(r.getAttribute("fill")).toBe("var(--status-leased)");
+        expect(Number(r.getAttribute("x"))).toBe(i * 10);
+        expect(Number(r.getAttribute("width"))).toBe(3);
+      });
+      expect(svg.querySelectorAll("rect[tabindex='0'] title")).toHaveLength(48);
+    });
+
+    test("one minute of Needs hands shows above both busy stretches and keeps its times", async () => {
+      const { paint, root, svg } = await track([["busy", 0, 60], ["needs_hands", 60, 61], ["busy", 61, 120]]);
+      expect(paint.at(-1)!.getAttribute("fill")).toBe("var(--status-needs-hands)");
+      expect(Number(paint.at(-1)!.getAttribute("width"))).toBe(4.5);
+      const mark = svg.querySelectorAll("rect[tabindex='0']")[1];
+      expect(mark.getAttribute("width")).toBe("1");
+      expect(text(mark.querySelector("title"))).toBe("m1-mini: Needs hands from Dec 21, 11:00 to Dec 21, 11:01");
+      await click(enabled(root, "Table"));
+      expect(macRows(root)[1].textContent).toContain("Needs handsDec 21, 11:00Dec 21, 11:01");
+    });
+
+    test("neighbouring minute marks paint in severity order and focus in time order", async () => {
+      const { paint, svg } = await track([
+        ["idle", 0, 59], ["needs_hands", 59, 60], ["recovering", 60, 61], ["busy", 61, 62], ["idle", 62, 1440],
+      ]);
+      expect(paint.slice(1).map(r => r.getAttribute("fill"))).toEqual([
+        "var(--status-leased)", "var(--status-recovering)", "var(--status-needs-hands)",
+      ]);
+      expect(paint.slice(1).map(r => Number(r.getAttribute("width")))).toEqual([4.5, 4.5, 4.5]);
+      expect([...svg.querySelectorAll("rect[tabindex='0']")].map(r => r.getAttribute("x"))).toEqual(["0", "59", "60", "61", "62"]);
+    });
+
+    test("six seconds of silence cannot put busy over a minute of Needs hands", async () => {
+      const { paint, root } = await track([["needs_hands", 60, 61], ["busy", 61.1, 120]]);
+      expect(paint.at(-1)!.getAttribute("fill")).toBe("var(--status-needs-hands)");
+      await click(enabled(root, "Table"));
+      expect(macRows(root)).toHaveLength(5);
+    });
+
+    test("a minute of idle between gaps still has a wash", async () => {
+      const { paint } = await track([["idle", 60, 61]]);
+      expect(paint).toHaveLength(1);
+      expect(paint[0].getAttribute("fill")).toBe("var(--status-idle)");
+    });
+
+    test("a wide gap stays clear up to both edges", async () => {
+      const { paint } = await track([["idle", 0, 59], ["busy", 59, 60], ["recovering", 120, 121], ["idle", 121, 180]]);
+      expect(paint.filter(r => r.getAttribute("stroke") === "var(--status-idle)")).toHaveLength(2);
+      for (const r of paint) {
+        const x = Number(r.getAttribute("x"));
+        const w = Number(r.getAttribute("width"));
+        const edge = r.getAttribute("stroke") === "var(--status-idle)" ? 2.25 : 0;
+        expect(x + w + edge <= 60 || x - edge >= 120).toBe(true);
+        expect(w).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+
+    test("a day idle keeps its mint wash and contour", async () => {
+      const { paint } = await track([["idle", 0, 1440]]);
+      expect(paint).toHaveLength(1);
+      expect(paint[0].getAttribute("fill-opacity")).toBe("0.3");
+      expect(paint[0].getAttribute("stroke")).toBe("var(--status-idle)");
+    });
+  });
+
+  test("returning from Table fits the new track before any resize notification", async ({ onTestFinished }) => {
+    let width = 120;
+    onTestFinished(measureAxis(() => width));
+    const timeline = {
+      from: "2026-12-21T13:42:00+10:00", to: "2026-12-22T13:42:00+10:00",
+      macs: [{ name: "m1-mini", intervals: [] }],
+    };
+    const root = await render(<TimelineChart timeline={timeline} />);
+    expect(byText(root, "text", "12:00")).toBeDefined();
+    await click(enabled(root, "Table"));
+    width = 36;
+    await click(enabled(root, "Chart"));
+    expect([...root.querySelectorAll("svg text")].map(text)).toEqual(["18:00", "00:00", "Dec 22", "06:00", "now"]);
+  });
+
+  test.each([
+    ["13:42", ["18:00", "00:00", "Dec 22", "06:00", "now"], [258, 618, 978]],
+    ["00:00", ["00:00", "Dec 21", "12:00", "18:00", "now"], [0, 720, 1080]],
+    ["05:57", ["06:00", "12:00", "18:00", "00:00", "Dec 22", "now"], [3, 363, 723, 1083]],
+    ["06:03", ["12:00", "18:00", "00:00", "Dec 22", "now"], [357, 717, 1077]],
+  ] as const)("the last 24 hours ending at %s in Brisbane", async (clock, labels, minutes) => {
+    const from = `2026-12-21T${clock}:00+10:00`;
+    const to = `2026-12-22T${clock}:00+10:00`;
+    const root = await render(<TimelineChart timeline={{ from, to, macs: [{ name: "m1-mini", intervals: [] }] }} />);
+    expect(text(root)).toContain(`Last 24 hours, Dec 21, ${clock} to Dec 22, ${clock}`);
+    expect([...root.querySelectorAll("svg text")].map(text)).toEqual(labels);
+    expect([...root.querySelectorAll("li line")].map(line => Number(line.getAttribute("x1")))).toEqual(minutes);
+    const groups = root.querySelectorAll("svg g");
+    expect(groups).toHaveLength(minutes.length);
+    groups.forEach((group, i) => {
+      expect(group.getAttribute("text-anchor")).toBe(minutes[i] <= 3 ? "start" : "middle");
+      for (const label of group.querySelectorAll("text")) {
+        expect(parseFloat(label.getAttribute("x")!)).toBeCloseTo(minutes[i] / 14.4, 8);
+      }
+    });
+  });
+
+  test("a midnight start fits all four ticks once the date clears the next clock", () => {
+    const from = Date.parse("2026-12-21T00:00:00+10:00");
+    const ticks = timelineTicks(from, from + 86_400_000, 40);
+    expect(ticks.map(tick => tick.clock)).toEqual(["00:00", "06:00", "12:00", "18:00"]);
+    expect(ticks.map(tick => (tick.t - from) / 60_000)).toEqual([0, 360, 720, 1080]);
+  });
+
+  test("a wide track keeps noon at its real position before 13:42", () => {
+    const from = Date.parse("2026-12-21T13:42:00+10:00");
+    const ticks = timelineTicks(from, from + 86_400_000, 120);
+    expect(ticks.map(tick => tick.clock)).toEqual(["18:00", "00:00", "06:00", "12:00"]);
+    expect(ticks.map(tick => tick.x)).toEqual([21.5, 51.5, 81.5, 111.5]);
+  });
+
+  test("clock labels fit at every minute, including midnight at the left edge", () => {
+    const start = Date.parse("2026-12-21T00:00:00+10:00");
+    for (const width of [24, 30, 36, 38, 64, 120]) {
+      for (let minute = 0; minute < 1440; minute++) {
+        const from = start + minute * 60_000;
+        const ticks = timelineTicks(from, from + 86_400_000, width);
+        if (minute === 0) expect(ticks[0].date).toBe("Dec 21");
+        let right = -1;
+        for (const tick of ticks) {
+          const size = Math.max(tick.clock.length, tick.date.length);
+          expect(tick.x).toBeCloseTo((tick.t - from) * width / 86_400_000, 8);
+          expect(tick.anchor).toBe(tick.x < size / 2 ? "start" : "middle");
+          const left = tick.anchor === "start" ? tick.x : tick.x - size / 2;
+          expect(left).toBeGreaterThanOrEqual(right + 1);
+          right = left + size;
+        }
+        expect(right + 1).toBeLessThanOrEqual(width - "now".length);
+      }
+    }
+  });
+
+  test("a busy interval across midnight names both days", async () => {
+    as("maintainer");
+    const root = await fleet();
+    const rect = root.querySelector("rect[aria-label^='m1-pro: Busy']")!;
+    const words = "m1-pro: Busy from Dec 18, 22:42 to Dec 19, 01:12";
+    expect(rect.getAttribute("aria-label")).toBe(words);
+    expect(text(rect.querySelector("title"))).toBe(words);
   });
 
   test("a focused interval is said under the tracks too", async () => {
@@ -412,7 +715,36 @@ describe("the charts", () => {
     const root = await fleet();
     const rect = root.querySelector<SVGRectElement>("rect[aria-label^='m1-mini: Needs hands']")!;
     await act(async () => rect.dispatchEvent(new FocusEvent("focusin", { bubbles: true })));
-    expect(text(root.querySelector("[aria-labelledby=timeline-title] p.font-mono"))).toBe("m1-mini: Needs hands from 08:00 to 24:00");
+    expect(text(root.querySelector("[aria-labelledby=timeline-title] p.font-mono"))).toBe("m1-mini: Needs hands from Dec 18, 21:42 to now");
+  });
+
+  test("a large fleet keeps the hung boot, sparse boots and full names in both views", async () => {
+    as("m-team");
+    const root = await fleet();
+    const panel = root.querySelector("[aria-labelledby=latency-title]")!;
+    const name = "macbook-pro-14-m3-max-nov-2023";
+    expect(panel.querySelectorAll("li li")).toHaveLength(23);
+    expect(root.querySelectorAll("[aria-labelledby=timeline-title] li svg[role=group]")).toHaveLength(23);
+    expect(text(panel)).toContain("No boots");
+    const row = enabled(panel, /macbook-pro-14-m3-max-nov-2023/)!;
+    expect(text(row.querySelector(".sr-only"))).toContain("slowest 493 s");
+    expect(text(row.querySelector("svg + span"))).toContain("493 s");
+    expect(enabled(panel, /macbook-air-13-m2-jul-2022/)!.querySelectorAll("circle")).toHaveLength(2);
+    await act(async () => row.focus());
+    expect(text(panel.querySelector("p.font-mono"))).toContain("1500 boots");
+    await click(row);
+    expect(panel.querySelector("[aria-expanded=true]")).not.toBeNull();
+    expect(panel.querySelector("[role=figure]")?.getAttribute("aria-label")).toContain(name);
+    await click(enabled(panel, /Every Mac/));
+    expect(document.activeElement?.textContent).toContain(name);
+    await click(enabled(panel, "Table"));
+    expect(macRows(panel)).toHaveLength(23);
+    await click(enabled(panel, name));
+    const boots = () => panel.querySelectorAll("tbody tr");
+    expect(boots()).toHaveLength(50);
+    expect(text(boots()[0])).toContain("493 s");
+    await click(enabled(panel, /more boots/));
+    expect(boots()).toHaveLength(100);
   });
 
   test("draw boot latency and the fleet timeline for M team, each with its table", async () => {
@@ -422,13 +754,23 @@ describe("the charts", () => {
     expect(root.querySelector("#timeline-title")).not.toBeNull();
     await click(enabled(root.querySelector("[aria-labelledby=latency-title]")!, "Table"));
     const latency = root.querySelector("[aria-labelledby=latency-title] table")!;
-    expect(latency.querySelectorAll("tbody tr")).toHaveLength(42);
-    expect(cells(latency.querySelector("tbody tr"))).toMatch(/^m1-mini Dec \d+, \d\d:\d\d [\d.]+ s \d+$/);
+    const panel = root.querySelector("[aria-labelledby=latency-title]")!;
+    expect(macRows(latency)).toHaveLength(23);
+    let count = 0;
+    for (const name of ["m1-mini", "m1-pro", "m2-max", "m2-air", "m3-pro", "m4-max"]) {
+      await click(enabled(panel, name));
+      const boots = panel.querySelectorAll("tbody tr");
+      count += boots.length;
+      expect(cells(boots[0])).toMatch(/^Dec \d+, \d\d:\d\d [\d.]+ s \d+$/);
+      await click(enabled(panel, /Every Mac/));
+    }
+    expect(count).toBe(42);
     await click(enabled(root.querySelector("[aria-labelledby=timeline-title]")!, "Table"));
     const intervals = root.querySelector("[aria-labelledby=timeline-title] table")!;
     const said = [...intervals.querySelectorAll("tbody tr")].map((r) => [...r.children].map((c) => text(c)));
-    expect(said).toContainEqual(["m4-max", "Unknown", "Dec 19, 03:00", "Dec 19, 05:00"]);
-    expect(said).toContainEqual(["m1-mini", "Needs hands", "Dec 19, 08:00", "Dec 19, 24:00"]);
+    expect(said).toContainEqual(["m4-max", "Unknown", "Dec 18, 16:42", "Dec 18, 18:42"]);
+    expect(said).toContainEqual(["m1-pro", "Busy", "Dec 18, 22:42", "Dec 19, 01:12"]);
+    expect(said).toContainEqual(["m1-mini", "Needs hands", "Dec 18, 21:42", "now"]);
     expect(await axeViolations(root)).toEqual([]);
   });
 
@@ -437,7 +779,8 @@ describe("the charts", () => {
     const root = await fleet();
     const rect = root.querySelector("rect[aria-label^='m1-mini: Needs hands']")!;
     expect(rect.getAttribute("tabindex")).toBe("0");
-    expect(rect.querySelector("title")!.textContent).toBe("m1-mini: Needs hands from 08:00 to 24:00");
+    expect(rect.getAttribute("aria-label")).toBe("m1-mini: Needs hands from Dec 18, 21:42 to now");
+    expect(rect.querySelector("title")!.textContent).toBe("m1-mini: Needs hands from Dec 18, 21:42 to now");
   });
 });
 

@@ -1,0 +1,56 @@
+{
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "description": "Repository contract: hard safety, privacy, kept-name, Node, and mini-host invariants, verification command, and pointers to architecture and skills."
+    },
+    {
+      "path": "docs/architecture.md",
+      "description": "System overview: Go daemons (labd, oobd, lab-builder, lab-agent), lab CLI, lab test suite, Next.js web, trust boundaries, and cross-repo links."
+    },
+    {
+      "path": "GLOSSARY.md",
+      "description": "Authoritative domain vocabulary and avoided synonyms for Omarchy Mac Lab."
+    },
+    {
+      "path": "CONTRIBUTING.md",
+      "description": "Contributor onboarding, ownership routing, verification workflow, and privacy/PR standards."
+    },
+    {
+      "path": "agents/skills/cutover-and-gates.md",
+      "description": "Front door, Alias, Out-of-band, Builder, and Hardening gate test rules and scripts/cutover/ready contract.",
+      "scope": [
+        "scripts/cutover/**",
+        "internal/cutovertest/**",
+        "internal/carrytest/**",
+        "docs/acceptance/**"
+      ]
+    },
+    {
+      "path": "agents/skills/lab-releases.md",
+      "description": "Lab release build, pinned benchmark and Node web bundle verification, and release workflow rules.",
+      "scope": [
+        "release/**",
+        ".github/workflows/release.yml",
+        "web/**"
+      ]
+    },
+    {
+      "path": "docs/adr/0007-the-lab-web-in-nextjs.md",
+      "description": "ADR governing the Next.js web app, Node isolation, docs webhook, and Lab release web bundle.",
+      "scope": [
+        "web/**",
+        "release/web.sh",
+        "internal/server/docs.go"
+      ]
+    },
+    {
+      "path": "docs/adr/0008-only-admin-acts-without-a-lease.md",
+      "description": "ADR requiring a person's own Lease for fenced Mac actions (Admin may act on a free Mac except Installed/freeze/recovery; Maintainers/Volunteers keep listed narrow Lease-free actions, including Maintainer Hard reset of an unleased Needs-hands Mac).",
+      "scope": [
+        "internal/server/**",
+        "cmd/lab/**"
+      ]
+    }
+  ]
+}

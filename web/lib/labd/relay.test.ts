@@ -41,6 +41,7 @@ test("the relay passes on exactly the routes the contract marks for it", () => {
   expect(relayedRoute("/api/jobs/7/files/logs/a.txt")).toBe("GET /api/jobs/{id}/files/{name...}");
   expect(relayedRoute("/api/builds/3/log")).toBe("GET /api/builds/{id}/log");
   for (const refused of [
+    "/api/perf/macs",
     "/api/people", // a route the web calls, not marked for the relay
     "/api/status", // open to anyone, and still not the relay's
     "/api/stream", // the live stream is /live's
@@ -61,7 +62,7 @@ test("the relay passes on exactly the routes the contract marks for it", () => {
 });
 
 test("a route outside the list never reaches labd", async () => {
-  for (const path of ["/relay/api/people", "/relay/api/devices/m1/reset", "/api/devices", "/relayapi/devices"]) {
+  for (const path of ["/relay/api/perf/macs", "/relay/api/people", "/relay/api/devices/m1/reset", "/api/devices", "/relayapi/devices"]) {
     const res = await relay(signedOut, path, "", new Headers());
     expect(res.status, path).toBe(404);
     expect(res.headers.get("Cache-Control")).toBe("private, no-store");

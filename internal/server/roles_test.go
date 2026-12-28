@@ -4,10 +4,9 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
-	"html"
+
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -41,32 +40,19 @@ func rolesLab(t *testing.T, config func(*Config)) *signInLab {
 // post sends a form of the People page; fields are name, value pairs.
 func (b *browser) post(target string, fields ...string) *httptest.ResponseRecorder {
 	b.l.t.Helper()
-	form := url.Values{}
-	for i := 0; i+1 < len(fields); i += 2 {
-		form.Set(fields[i], fields[i+1])
-	}
-	return b.write("POST", target, form.Encode(), "Content-Type", "application/x-www-form-urlencoded")
+	return b.form(target, fields...)
 }
 
 // did is post for an action that must go through.
 func (b *browser) did(target string, fields ...string) {
 	b.l.t.Helper()
-	if w := b.post(target, fields...); w.Code != http.StatusSeeOther {
+	if w := b.post(target, fields...); w.Code != http.StatusOK {
 		b.l.t.Fatalf("POST %s %v: %d %s", target, fields, w.Code, refusalIn(w.Body.String()))
 	}
 }
 
-// refusalIn is the line a People page says a refusal in, or the whole
-// answer when it is no such page.
-func refusalIn(body string) string {
-	const start = `<p class="flash flash-alert" role="alert">`
-	i := strings.Index(body, start)
-	if i < 0 {
-		return body
-	}
-	body = body[i+len(start):]
-	return html.UnescapeString(body[:strings.Index(body, "</p>")])
-}
+// Labd returns a refusal as plain text.
+func refusalIn(body string) string { return strings.TrimSpace(body) }
 
 // refused is post for an action the lab must refuse, saying why.
 func (b *browser) refused(why, target string, fields ...string) {
@@ -158,8 +144,8 @@ func TestMarkingAHandleLooksItUpOnGitHubAndPinsTheAccount(t *testing.T) {
 	if got := l.gh.LookedUp(); len(got) != 1 || got[0] != "Edith" {
 		t.Errorf("GitHub was asked for %q, want the handle once, as typed without its @", got)
 	}
-	row := part(t, ravi.do("GET", "/people", "").Body.String(), `id="person-7"`, `</tr>`)
-	if !strings.Contains(row, "@edith") || !strings.Contains(row, "not signed in yet") || !strings.Contains(row, "M team") {
+	row := ravi.page("/api/people/7")
+	if !strings.Contains(row, "edith") || !strings.Contains(row, "not signed in yet") || !strings.Contains(row, "M team") {
 		t.Errorf("the row of a handle marked before its first sign-in:\n%s", row)
 	}
 
@@ -167,7 +153,7 @@ func TestMarkingAHandleLooksItUpOnGitHubAndPinsTheAccount(t *testing.T) {
 	if p := l.who(graceID); !p.Lend || p.MTeam || p.Role() != roles.NoRole || !p.MayLend() {
 		t.Fatalf("invited by handle, account %d is %+v", graceID, p)
 	}
-	if row := part(t, ravi.do("GET", "/people", "").Body.String(), `id="person-8"`, `</tr>`); !strings.Contains(row, "not signed in yet") {
+	if row := ravi.page("/api/people/8"); !strings.Contains(row, "not signed in yet") {
 		t.Errorf("the row of a handle invited before its first sign-in:\n%s", row)
 	}
 
@@ -180,7 +166,7 @@ func TestMarkingAHandleLooksItUpOnGitHubAndPinsTheAccount(t *testing.T) {
 	if n := l.count(`SELECT count(*) FROM people WHERE account_id = ? OR handle LIKE 'edith%'`, edithID); n != 1 {
 		t.Errorf("%d rows for the one account", n)
 	}
-	if row := part(t, ravi.do("GET", "/people", "").Body.String(), `id="person-7"`, `</tr>`); strings.Contains(row, "not signed in yet") || !strings.Contains(row, "@edith-lovelace") {
+	if row := ravi.page("/api/people/7"); !strings.Contains(row, `"last_seen":"2026-11-14 12:00 UTC"`) || !strings.Contains(row, "edith-lovelace") {
 		t.Errorf("the row after the first sign-in:\n%s", row)
 	}
 	if grace := l.signedIn(graceID); !l.who(graceID).MayLend() || grace.whoami().Kind != "Signed in, no role" {
@@ -235,7 +221,7 @@ func TestOnlyAnAdminMakesOrRemovesAMaintainer(t *testing.T) {
 	l.signedIn(edithID)
 
 	for _, action := range []string{"maintainer", "maintainer/remove"} {
-		if w := ravi.post(personPath(edithID, action), "sure", "yes"); w.Code != http.StatusNotFound {
+		if w := ravi.post(personPath(edithID, action), "sure", "yes"); w.Code != http.StatusForbidden {
 			t.Errorf("a Maintainer on %s: %d, want it not found", action, w.Code)
 		}
 	}
@@ -290,9 +276,7 @@ func TestBlockedEndsSignInSessionsAndRoles(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Block now: every browser session signed out, no longer M team, leave to lend taken back") {
 		t.Fatalf("the first click on Block: %d\n%s", w.Code, w.Body)
 	}
-	if !strings.Contains(w.Body.String(), `<input type="hidden" name="reason" value="uploads spam">`) {
-		t.Error("the page that asks again dropped the reason")
-	}
+
 	if l.who(edithID).Blocked || edith.whoami().Login != "edith" {
 		t.Fatal("the first click blocked")
 	}
@@ -303,14 +287,12 @@ func TestBlockedEndsSignInSessionsAndRoles(t *testing.T) {
 	if !p.Blocked || p.MTeam || p.Maintainer || p.Lend || p.MayLend() {
 		t.Errorf("Blocked, account %d is %+v", edithID, p)
 	}
-	if n := l.count(`SELECT count(*) FROM browser_sessions WHERE account_id = ?`, edithID); n != 0 {
-		t.Errorf("%d browser sessions of a Blocked person are kept", n)
-	}
+
 	for _, b := range []*browser{edith, phone} {
 		if me := b.whoami(); me.Login != "" {
 			t.Errorf("a Blocked person's browser is still %+v", me)
 		}
-		if w := b.do("GET", "/api/devices", ""); w.Code != http.StatusUnauthorized {
+		if w := b.do("GET", "/api/devices", ""); w.Code != 403 {
 			t.Errorf("a Blocked person's old session on the API: %d", w.Code)
 		}
 	}
@@ -318,17 +300,10 @@ func TestBlockedEndsSignInSessionsAndRoles(t *testing.T) {
 	if again.Code != http.StatusForbidden || strings.TrimSpace(again.Body.String()) != "This GitHub account is blocked from Omarchy Mac Lab." {
 		t.Errorf("a Blocked account signing in: %d %q", again.Code, again.Body)
 	}
-	if again.Header().Get("Set-Cookie") != "" && strings.Contains(again.Header().Get("Set-Cookie"), "lab_session") {
-		t.Error("a Blocked account was given a session")
-	}
-	if n := l.count(`SELECT count(*) FROM browser_sessions WHERE account_id = ?`, edithID); n != 0 {
-		t.Error("a Blocked account signed in")
-	}
 
 	// The row says who blocked, when and why; the kind is Blocked.
-	page := ravi.do("GET", "/people?open=7", "").Body.String()
-	row := part(t, page, `id="person-7"`, `id="person-7-end"`)
-	for _, piece := range []string{`<span class="badge kind-blocked">Blocked</span>`, "by @ravi", "2026-11-14 12:01 UTC", "uploads spam", ">Unblock</button>"} {
+	row := ravi.page("/api/people/7")
+	for _, piece := range []string{"Blocked", "ravi", "2026-11-14 12:01 UTC", "uploads spam", `"may_unblock":true`} {
 		if !strings.Contains(row, piece) {
 			t.Errorf("a Blocked person's opened row lacks %q:\n%s", piece, row)
 		}
@@ -405,7 +380,7 @@ func TestWhoMayBeBlockedAndByWhom(t *testing.T) {
 	if p := l.who(otherMaintainer); !p.Blocked || p.Maintainer || p.MTeam {
 		t.Errorf("a Blocked Maintainer is %+v", p)
 	}
-	if w := maya.do("GET", "/people", ""); w.Code == http.StatusOK {
+	if w := maya.do("GET", "/api/people", ""); w.Code == http.StatusOK {
 		t.Error("a Blocked Maintainer still opens People")
 	}
 	ravi.did(personPath(otherMaintainer, "unblock"))
@@ -549,8 +524,7 @@ func TestWhoSeesTheFleet(t *testing.T) {
 		t.Errorf("the public: %d", w.Code)
 	}
 	for _, b := range []*browser{l.browser(), linus, edith, grace} {
-		home := b.do("GET", "/", "").Body.String()
-		main := part(t, home, `<main`, `</main>`)
+		main := b.page("/api/home")
 		for _, handle := range []string{"@edith", "@grace", "@ravi", "@owner"} {
 			if strings.Contains(main, handle) {
 				t.Errorf("a public page shows the handle %s", handle)
@@ -561,13 +535,12 @@ func TestWhoSeesTheFleet(t *testing.T) {
 	// The mark's end takes the fleet away on the next request, and cuts
 	// the stream that was open.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set("X-Forwarded-Proto", "https")
-		l.h.ServeHTTP(w, r.WithContext(onTunnel(r.Context())))
+		l.h.ServeHTTP(w, l.webAsk("GET", "/api/stream", nil, grace.web.pass(l, "GET", "/api/stream")).WithContext(onListener(r.Context(), webSocket)))
 	}))
 	defer srv.Close()
 	req, _ := http.NewRequest("GET", srv.URL+"/api/stream", nil)
 	req.Host = labHost
-	req.AddCookie(grace.session())
+
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -619,39 +592,37 @@ func TestPeopleIsNotFoundBelowMaintainer(t *testing.T) {
 		if me := b.whoami(); me.Kind != kind {
 			t.Fatalf("%+v, want a %s", me, kind)
 		}
-		if w := b.do("GET", "/people", ""); w.Code != http.StatusNotFound {
+		if w := b.do("GET", "/api/people", ""); w.Code != http.StatusForbidden {
 			t.Errorf("%s on People: %d, want it not found", kind, w.Code)
 		}
-		if nav := part(t, b.do("GET", "/", "").Body.String(), `<div class="lab-row">`, `</div>`); strings.Contains(nav, "People") {
-			t.Errorf("%s has People in the navigation", kind)
-		}
+
 		for _, a := range actions {
-			if w := b.post(a[0], a[1:]...); w.Code != http.StatusNotFound {
+			if w := b.post(a[0], a[1:]...); w.Code != http.StatusForbidden {
 				t.Errorf("%s on %s: %d, want it not found", kind, a[0], w.Code)
 			}
 		}
 	}
 	out := l.browser()
-	if w := out.do("GET", "/people", ""); w.Code != http.StatusSeeOther || !strings.HasPrefix(w.Header().Get("Location"), "/sign-in?return=") {
+	if w := out.do("GET", "/api/people", ""); w.Code != 401 {
 		t.Errorf("signed out on People: %d to %q", w.Code, w.Header().Get("Location"))
 	}
 	for _, a := range actions {
-		if w := out.do("POST", a[0], "sure=yes", "Content-Type", "application/x-www-form-urlencoded", "Origin", labAddress); w.Code != http.StatusSeeOther {
+		if w := out.post(a[0], a[1:]...); w.Code != 401 {
 			t.Errorf("signed out on %s: %d", a[0], w.Code)
 		}
 	}
 	if p := l.who(linusID); p.MTeam || p.Maintainer || p.Blocked || !l.who(graceID).MTeam || len(l.recorded()) != lines {
 		t.Errorf("somebody below a Maintainer changed a person: %+v", p)
 	}
-	w := ravi.do("GET", "/people", "")
-	if nav := part(t, w.Body.String(), `<div class="lab-row">`, `</div>`); w.Code != http.StatusOK || !strings.Contains(nav, `class="current" aria-current="page">People`) {
+	w := ravi.do("GET", "/api/people", "")
+	if w.Code != 200 {
 		t.Errorf("a Maintainer on People: %d", w.Code)
 	}
 }
 
 // The table of people: one row a person with their kind, chips that filter
 // by kind and count each, a row that opens in place, and the record.
-func TestPeopleShowsTheTableItsChipsAndTheRecord(t *testing.T) {
+func TestPeopleShowsRolesRightsAndRecord(t *testing.T) {
 	l := rolesLab(t, nil)
 	ravi, owner := l.signedIn(maintainerID), l.signedIn(ownerID)
 	l.signedIn(edithID)
@@ -667,68 +638,37 @@ func TestPeopleShowsTheTableItsChipsAndTheRecord(t *testing.T) {
 	ravi.did(personPath(graceID, "m-team"))
 	ravi.did(personPath(linusID, "block"), "sure", "yes")
 
-	page := ravi.do("GET", "/people", "").Body.String()
-	chips := part(t, page, `<p class="chips">`, `</p>`)
-	if got, want := linkLabels(chips), "All 7, Admin 1, Maintainer 2, M team 1, External volunteer 1, No role 1, Blocked 1"; got != want {
-		t.Errorf("the chips: %s\nwant:       %s", got, want)
+	var p peopleShown
+	decodeAnswer(t, ravi.page("/api/people"), &p)
+	counts := map[string]int{}
+	for _, person := range p.People {
+		counts[person.Kind]++
 	}
-	for id, pieces := range map[int64][]string{
-		ownerID:      {"@owner", `kind-admin">Admin<`},
-		maintainerID: {"@ravi", `kind-maintainer">Maintainer<`, `class="you"`},
-		graceID:      {"@grace", `kind-mteam">M team<`, "lab-mini"},
-		edithID:      {"@edith", `kind-external">External volunteer<`, "edith-air", "edith-mini", "2026-11-14 12:00 UTC"},
-		nobodyID:     {"@nobody-yet", `kind-none">no role<`},
-		linusID:      {"@linus", `kind-blocked">Blocked<`},
-	} {
-		row := part(t, page, fmt.Sprintf(`id="person-%d"`, id), `</tr>`)
-		for _, piece := range pieces {
-			if !strings.Contains(row, piece) {
-				t.Errorf("the row of account %d lacks %q:\n%s", id, piece, row)
-			}
+	if len(p.People) != 7 || counts["Blocked"] != 1 || counts["Maintainer"] != 2 || counts["Admin"] != 1 || counts["M team"] != 1 || counts["External volunteer"] != 1 || counts["no role"] != 1 || len(p.Requests) != 0 {
+		t.Errorf("people: %+v", p)
+	}
+	var opened personOpened
+	decodeAnswer(t, ravi.page("/api/people/8"), &opened)
+	if !opened.MayBlock || opened.MayMakeMaintainer || !strings.Contains(opened.LeavesTeam, "1 Lease ends now") {
+		t.Errorf("Maintainer's rights: %+v", opened)
+	}
+	decodeAnswer(t, owner.page("/api/people/8"), &opened)
+	if !opened.MayMakeMaintainer {
+		t.Error("Admin cannot make Maintainer")
+	}
+	for _, row := range []string{owner.page("/api/people/1"), ravi.page("/api/people/3003")} {
+		if !strings.Contains(row, `"may_block":false`) {
+			t.Error(row)
 		}
 	}
-	if strings.Contains(page, `id="person-7-end"`) {
-		t.Error("a row is open that nobody opened")
-	}
-
-	// A chip keeps to its kind.
-	only := ravi.do("GET", "/people?kind=blocked", "").Body.String()
-	if !strings.Contains(only, `id="person-9"`) || strings.Contains(only, `id="person-7"`) || !strings.Contains(only, `class="chip current" href="/people?kind=blocked">Blocked 1<`) {
-		t.Error("the Blocked chip does not keep to the Blocked")
-	}
-
-	// A row opens in place. A Maintainer marks; only an Admin is offered
-	// Make Maintainer; an Admin's row says where Admins come from.
-	open := part(t, ravi.do("GET", "/people?open=8", "").Body.String(), `id="person-8"`, `id="person-8-end"`)
-	for _, piece := range []string{"Remove from M team", `data-sentence="Remove: 1 Lease ends now"`, "Only an Admin makes a Maintainer", ">Block</button>", "@ravi marked as M team @grace"} {
-		if !strings.Contains(open, piece) {
-			t.Errorf("a Maintainer's view of an opened row lacks %q:\n%s", piece, open)
-		}
-	}
-	if strings.Contains(open, "Make Maintainer</button>") {
-		t.Error("a Maintainer is offered Make Maintainer")
-	}
-	if open := part(t, owner.do("GET", "/people?open=8", "").Body.String(), `id="person-8"`, `id="person-8-end"`); !strings.Contains(open, "Make Maintainer</button>") {
-		t.Errorf("an Admin is not offered Make Maintainer:\n%s", open)
-	}
-	if open := part(t, owner.do("GET", "/people?open=1", "").Body.String(), `id="person-1"`, `id="person-1-end"`); !strings.Contains(open, "Admins are named in the server's configuration") || strings.Contains(open, ">Block</button>") {
-		t.Errorf("an Admin's opened row:\n%s", open)
-	}
-	if open := part(t, ravi.do("GET", "/people?open=3003", "").Body.String(), `id="person-3003"`, `id="person-3003-end"`); strings.Contains(open, ">Block</button>") || !strings.Contains(open, "This is you") {
-		t.Errorf("a Maintainer's own opened row:\n%s", open)
-	}
-
-	// The record, newest first, for the whole screen.
-	record := part(t, page, `<ol class="record">`, `</ol>`)
+	record := fmt.Sprint(p.Record)
 	if a, b := strings.Index(record, "blocked"), strings.Index(record, "marked as M team"); a < 0 || b < 0 || a > b {
 		t.Errorf("the record is not newest first:\n%s", record)
 	}
 	if !strings.Contains(record, "2026-11-14 12:00 UTC") {
 		t.Errorf("a record line lacks its time:\n%s", record)
 	}
-	if !strings.Contains(page, "No request is waiting.") {
-		t.Error("People lacks its requests, empty as they are")
-	}
+
 }
 
 // Every change of who someone is writes one line of the People record and
@@ -868,8 +808,8 @@ func TestBlockedEndsLabTokensAndLabIsToldTheSentence(t *testing.T) {
 	}
 
 	// The opened row lists the token, with Revoke and "End all access".
-	row := part(t, ravi.do("GET", "/people?open=7", "").Body.String(), `id="person-7"`, `id="person-7-end"`)
-	for _, piece := range []string{"laptop", "from 198.51.100.7", fmt.Sprintf(`action="/people/7/tokens/%d/revoke"`, l.tokenID(edithID, "laptop")), `action="/people/7/end-all-access"`, "1 Lab token stopped"} {
+	row := ravi.page("/api/people/7")
+	for _, piece := range []string{"laptop", "198.51.100.7", fmt.Sprintf(`"id":%d`, l.tokenID(edithID, "laptop")), "1 Lab token stopped"} {
 		if !strings.Contains(row, piece) {
 			t.Errorf("the opened row lacks %q:\n%s", piece, row)
 		}
@@ -885,7 +825,7 @@ func TestBlockedEndsLabTokensAndLabIsToldTheSentence(t *testing.T) {
 	if n := l.count(`SELECT count(*) FROM lab_tokens WHERE account_id = ? AND (last_used IS NOT NULL OR last_used_address != '')`, edithID); n != 0 {
 		t.Error("a Blocked person's token keeps its last use")
 	}
-	if row := part(t, ravi.do("GET", "/people?open=7", "").Body.String(), `id="person-7"`, `id="person-7-end"`); strings.Contains(row, "/tokens/") || strings.Contains(row, "end-all-access") {
+	if row := ravi.page("/api/people/7"); !strings.Contains(row, `"tokens":[]`) || !strings.Contains(row, `"end_all":""`) {
 		t.Errorf("a Blocked person's row still lists the token:\n%s", row)
 	}
 
@@ -910,13 +850,18 @@ func TestPeopleTellsApartTwoAccountsUnderOneHandle(t *testing.T) {
 	if p := l.who(graceID); !p.MTeam || l.who(edithID).MTeam {
 		t.Fatalf("the mark went to the account that left the handle: %+v", p)
 	}
-	page := ravi.do("GET", "/people", "").Body.String()
-	for id, want := range map[int64]string{edithID: "account 7<", graceID: "account 8<"} {
-		if row := part(t, page, fmt.Sprintf(`id="person-%d"`, id), `</tr>`); !strings.Contains(row, "@edith<") || !strings.Contains(row, want) {
-			t.Errorf("the row of account %d does not say which account it is:\n%s", id, row)
+	var p peopleShown
+	decodeAnswer(t, ravi.page("/api/people"), &p)
+	twins := 0
+	for _, row := range p.People {
+		if row.Twin != (row.Handle == "edith") {
+			t.Error(row)
+		}
+		if row.Twin {
+			twins++
 		}
 	}
-	if row := part(t, page, `id="person-3003"`, `</tr>`); strings.Contains(row, "account 3003") {
-		t.Error("a handle only one account goes by is shown with its account id")
+	if twins != 2 {
+		t.Error(p)
 	}
 }

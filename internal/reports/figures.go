@@ -122,6 +122,7 @@ type PerfColumn struct {
 	Overall       *float64
 	OverallColour string
 	OverallTrend  *float64
+	TrendFrom     string
 	Coverage      PerfCoverage
 	Excluded      []PerfExcluded
 	Stack         map[string]string
@@ -154,6 +155,7 @@ type PerfRow struct {
 	Colour         string
 	Trend          *float64
 	macs           []string
+	base           *PerfRow
 }
 
 // PerfCategory is a category's figure, the geometric mean of its rows with a
@@ -208,6 +210,7 @@ type PerfOnlyRow struct {
 	Value          *float64
 	Reason         string
 	Change         *float64
+	base           *PerfOnlyRow
 	macs           []string
 }
 
@@ -371,7 +374,7 @@ func (f *PerfFigures) configuration(x perfIndex, board string, cpu, gpu int, mac
 	}
 	c.Headline = f.group(x, headline, c.VolunteerHeadline)
 	c.Volunteers = f.group(x, others, true)
-	c.OmarchyOnly = f.omarchyOnly(x, headline)
+	c.OmarchyOnly = f.omarchyOnly(x, headline, c.Comparison())
 	c.Added = f.addedRows(x, headline)
 	return c
 }
@@ -544,12 +547,27 @@ func (f *PerfFigures) cohort(x perfIndex, macs []string, version, build string, 
 			c.Columns = append(c.Columns, f.column(x, r, in, build))
 		}
 	}
-	for i, col := range c.Columns {
-		for _, older := range c.Columns[i+1:] {
-			if older.Release.Verdict == PerfQualified {
-				col.trend(older)
-				break
+	// A trend starts at the previous qualified Release. A benchmark's
+	// Base is its first score in the same macOS cohort.
+	var older *PerfColumn
+	bases := map[string]*PerfRow{}
+	for i := len(c.Columns) - 1; i >= 0; i-- {
+		col := c.Columns[i]
+		if older != nil {
+			col.trend(older)
+		}
+		if col.Release.Verdict == PerfQualified {
+			older = col
+		}
+		for _, row := range col.Rows {
+			if row.Omarchy == nil {
+				continue
 			}
+			key := row.key()
+			if bases[key] == nil {
+				bases[key] = row
+			}
+			row.base = bases[key]
 		}
 	}
 	return c
@@ -653,6 +671,7 @@ func (f *PerfFigures) column(x perfIndex, r PerfRelease, macs []string, build st
 // each. The macOS build is the cohort's, and Storage's rows are per SSD
 // capacity.
 func (col *PerfColumn) trend(older *PerfColumn) {
+	col.TrendFrom = older.Release.Kernel
 	rows := map[string]*PerfRow{}
 	for _, row := range older.Rows {
 		rows[row.key()] = row
@@ -778,7 +797,7 @@ func perfRows(m sets.Metric, macs []string, macOSColumn bool, values func(string
 	return out
 }
 
-func (f *PerfFigures) omarchyOnly(x perfIndex, macs []string) []*PerfOnlyColumn {
+func (f *PerfFigures) omarchyOnly(x perfIndex, macs []string, cohort *PerfCohort) []*PerfOnlyColumn {
 	var metrics []sets.Metric
 	for _, m := range f.Set.Metrics {
 		if m.Category == sets.OmarchyOnly {
@@ -816,6 +835,21 @@ func (f *PerfFigures) omarchyOnly(x perfIndex, macs []string) []*PerfOnlyColumn 
 		}
 		if measured {
 			out = append(out, col)
+		}
+	}
+	// Only Releases in the newest macOS group appear in the chart.
+	bases := make([]*PerfOnlyRow, len(metrics))
+	for i := len(out) - 1; i >= 0; i-- {
+		if cohort.Column(out[i].Release.Key) == nil {
+			continue
+		}
+		for j, row := range out[i].Rows {
+			if row.Value != nil {
+				if bases[j] == nil {
+					bases[j] = row
+				}
+				row.base = bases[j]
+			}
 		}
 	}
 	for i, col := range out {
@@ -999,6 +1033,11 @@ func (c *PerfConfiguration) Comparison() *PerfCohort {
 		return nil
 	}
 	return c.Headline.Cohorts[0]
+}
+
+// OlderThan reports whether this macOS run predates the comparison.
+func (c *PerfCohort) OlderThan(other *PerfCohort) bool {
+	return other != nil && compareMacOS(c.MacOSVersion, c.MacOSBuild, other.MacOSVersion, other.MacOSBuild) < 0
 }
 
 // Column is the headline comparison's column for the Release of that key,

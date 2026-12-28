@@ -202,21 +202,31 @@ def _asahi_vulkan_device(device: dict[str, str]) -> bool:
     return "HONEYKRISP" in driver_id or "BOREALIS" in driver_id or device.get("driverName", "").strip().lower() == "borealis"
 
 
+VULKAN_ICD_NAMES = frozenset({
+    "aurora_icd.aarch64.json",
+    "aurora_icd.json",
+    "asahi_icd.aarch64.json",
+    "asahi_icd.json",
+})
+
+
 def gpu_vulkan(host: Host, system: System) -> dict:
     icds = _list(host, VULKAN_ICDS) or []
-    asahi = [name for name in icds if name.startswith("asahi_icd")]
+    asahi = sorted((name for name in icds if name in VULKAN_ICD_NAMES), key=lambda name: (not name.startswith("aurora_icd"), name))
     if not asahi:
-        evidence = ["no Asahi Vulkan driver in /usr/share/vulkan/icd.d" + (f" (only {', '.join(icds)})" if icds else "")]
+        extra = f" ({len(icds)} unrecognized {'manifest' if len(icds) == 1 else 'manifests'})" if icds else ""
+        evidence = ["no Asahi/Aurora Vulkan driver in /usr/share/vulkan/icd.d" + extra]
         vulkan = next(names for names in HARDWARE_REQUIREMENTS if names[0] == "vulkan-asahi")
         if system.has_pacman and not any(name in system.packages for name in vulkan):
             evidence.append(f"neither {' nor '.join(vulkan)} is installed")
         return _result("gpu.vulkan", "fail", evidence)
     info = host.run(VULKANINFO)
     if info.returncode == 127:
-        installed = [f"Asahi Vulkan driver installed ({asahi[0]})", "vulkaninfo (vulkan-tools) isn't installed, so the Vulkan version wasn't read"]
-        # The driver file alone isn't a GPU: on a Mac whose GPU the asahi driver doesn't bind (the M3), it has nothing to drive.
+        driver_label = "Aurora" if asahi[0].startswith("aurora_icd") else "Asahi"
+        installed = [f"{driver_label} Vulkan driver installed ({asahi[0]})", "vulkaninfo (vulkan-tools) isn't installed, so the Vulkan version wasn't read"]
+        # The driver file alone isn't a GPU: on a Mac whose GPU the asahi/aurora driver doesn't bind (the M3), it has nothing to drive.
         if not _gpu_bound(host):
-            return _result("gpu.vulkan", "fail", [*installed, "no GPU is bound to the asahi GPU driver, so it has no Apple GPU to use"])
+            return _result("gpu.vulkan", "fail", [*installed, "no GPU is bound to the asahi or aurora GPU driver, so it has no Apple GPU to use"])
         return _result("gpu.vulkan", "pass", installed)
     devices = _vulkan_devices(info.stdout)
     apple = [d for d in devices if _asahi_vulkan_device(d)]

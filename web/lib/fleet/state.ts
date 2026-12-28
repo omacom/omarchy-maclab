@@ -39,6 +39,10 @@ export function stateLook(words: string, cls?: string): StateLook {
       return { words: shown, dot: "bg-status-leased", quiet: false };
     case "ready":
       return { words: shown, dot: words === "Free" ? "bg-status-idle" : "bg-status-leased", quiet: false };
+    case "macos":
+      return { words: shown, dot: "bg-teal-400", quiet: false };
+    case "switching":
+      return { words: shown, dot: "bg-amber-400 motion-safe:animate-pulse", quiet: false };
     case "offline":
     case "left":
       return { words: shown, dot: "", quiet: true };

@@ -178,6 +178,16 @@ func (l *signInLab) macSignIns(account int64) []reports.SignIn {
 }
 
 func (b *browser) page(target string) string {
+	switch {
+	case target == "/me":
+		target = "/api/me/account"
+	case strings.HasPrefix(target, "/reports"):
+		target = "/api/results" + target
+	case strings.HasPrefix(target, "/people?open="):
+		target = "/api/people/" + strings.TrimPrefix(target, "/people?open=")
+	case !strings.HasPrefix(target, "/api/"):
+		target = "/api" + target
+	}
 	b.l.t.Helper()
 	w := b.do("GET", target, "")
 	if w.Code != http.StatusOK {
@@ -275,11 +285,11 @@ func TestARunIsVerifiedOnlyWhenItsMacIsSignedInAsAnMTeamMemberAtUpload(t *testin
 	verified := l.macUpload("a", "m2-max-converged")
 	before := l.storedReport(verified)
 	page := l.browser().page(pathOf(t, verified.body["report_url"].(string)))
-	if !strings.Contains(page, `<span class="badge badge-tester"`) || !strings.Contains(page, ">Verified run</span>") {
+	if !strings.Contains(page, `"Verified":true`) {
 		t.Errorf("a Verified run's page carries no badge saying so")
 	}
 	// Its Mac's handle is public, validated while edith is on the M team.
-	if !strings.Contains(page, `<span class="mac-handle-name">@edith</span> <span class="mac-handle-state">validated</span>`) {
+	if !strings.Contains(page, `"handle":"edith"`) || !strings.Contains(page, "validated") {
 		t.Error("a report's page does not show its Mac's handle, validated")
 	}
 
@@ -288,14 +298,14 @@ func TestARunIsVerifiedOnlyWhenItsMacIsSignedInAsAnMTeamMemberAtUpload(t *testin
 	if !after.Verified || after.Handle != "edith" || after.AccountID != edithID || !bytes.Equal(after.Body, before.Body) {
 		t.Errorf("removing the mark changed the stored report to %+v", after)
 	}
-	if page := l.browser().page(pathOf(t, verified.body["report_url"].(string))); !strings.Contains(page, ">Verified run</span>") {
+	if page := l.browser().page(pathOf(t, verified.body["report_url"].(string))); !strings.Contains(page, `"Verified":true`) {
 		t.Error("the earlier run's page stopped saying Verified run")
 	}
 	later := l.macUpload("a", "m1-pro-converged")
 	if report := l.storedReport(later); later.body["tester"] != false || report.Verified || report.Handle != "edith" || report.AccountID != edithID {
 		t.Errorf("a run after the mark was removed: tester %v, stored %+v", later.body["tester"], report)
 	}
-	if page := l.browser().page(pathOf(t, later.body["report_url"].(string))); !strings.Contains(page, `<span class="badge badge-community"`) || !strings.Contains(page, ">Community run</span>") {
+	if page := l.browser().page(pathOf(t, later.body["report_url"].(string))); !strings.Contains(page, `"Verified":false`) {
 		t.Error("a Community run's page carries no badge saying so")
 	}
 	if status := l.macStatus("a"); status["signed_in"] != true || status["tester"] != false {
@@ -329,9 +339,18 @@ func TestASignInFromOutsideTheMTeamStaysAndPeopleShowsItNotCounted(t *testing.T)
 
 	people := ravi.page("/people")
 	cell := func(id int) string {
-		row := part(t, people, `id="person-`+strconv.Itoa(id)+`"`, `</tr>`)
-		_, inside, _ := strings.Cut(part(t, row, `data-label="Signed in for Verified runs">`, `</td>`), ">")
-		return strings.Join(strings.Fields(reTag.ReplaceAllString(inside, " ")), " ")
+		var p peopleShown
+		decodeAnswer(t, people, &p)
+		for _, row := range p.People {
+			if row.AccountID == int64(id) {
+				n := strconv.Itoa(row.SignedIn)
+				if !row.Counted && row.SignedIn > 0 {
+					n += " not counted"
+				}
+				return n
+			}
+		}
+		return "missing"
 	}
 	if got := cell(graceID); got != "1 not counted" {
 		t.Errorf("grace's cell reads %q", got)
@@ -343,8 +362,8 @@ func TestASignInFromOutsideTheMTeamStaysAndPeopleShowsItNotCounted(t *testing.T)
 		t.Errorf("the cell of someone with no Mac signed in reads %q", got)
 	}
 	open := ravi.page("/people?open=" + strconv.Itoa(graceID))
-	block := part(t, open, "<h3>Signed in for Verified runs</h3>", "</div>")
-	for _, want := range []string{"MacBook Pro", "1 report", "not counted", "Sign out"} {
+	block := open
+	for _, want := range []string{"MacBook Pro", "1 report", `"counted":false`, `"macs_signed_in":[{`} {
 		if !strings.Contains(block, want) {
 			t.Errorf("the opened row lacks %q:\n%s", want, block)
 		}
@@ -366,7 +385,7 @@ func TestABlockEndsMacSignInsAndABlockedPersonGetsTheSentence(t *testing.T) {
 
 	open := ravi.page("/people?open=" + strconv.Itoa(edithID))
 	if !strings.Contains(open, "2 Macs signed out") {
-		t.Errorf("the Block's sentence does not count the Mac sign-ins it ends:\n%s", part(t, open, "<h3>Block</h3>", "</div>"))
+		t.Errorf("the Block's sentence does not count the Mac sign-ins it ends:\n%s", open)
 	}
 	ravi.did(personPath(edithID, "block"), "sure", "yes")
 	if n := len(l.macSignIns(edithID)); n != 0 {
@@ -476,8 +495,8 @@ func TestThePersonAndAMaintainerEachEndAMacSignIn(t *testing.T) {
 		t.Fatalf("%d Macs signed in as edith", len(macs))
 	}
 
-	own := part(t, edith.page("/me"), "macs signed in as you", "</section>")
-	for _, want := range []string{"MacBook Pro", "1 report", "no report yet", "2026-11-14 12:00 UTC", "2026-11-14 12:01 UTC", "Verified runs", "Sign out"} {
+	own := edith.page("/me")
+	for _, want := range []string{"MacBook Pro", "1 report", "2026-11-14 12:00 UTC", "2026-11-14 12:01 UTC", `"counted":true`} {
 		if !strings.Contains(own, want) {
 			t.Errorf("the own page lacks %q:\n%s", want, own)
 		}
@@ -485,16 +504,16 @@ func TestThePersonAndAMaintainerEachEndAMacSignIn(t *testing.T) {
 	if strings.Contains(own, macs[0].MachineID) || strings.Contains(own, "key:") {
 		t.Error("the own page shows a machine id")
 	}
-	if theirs := part(t, grace.page("/me"), "macs signed in as you", "</section>"); !strings.Contains(theirs, "Community runs") || strings.Count(theirs, "<tr>") != 2 {
+	if theirs := grace.page("/me"); !strings.Contains(theirs, `"counted":false`) || strings.Contains(theirs, macs[0].MachineID) {
 		t.Errorf("the own page of someone outside the M team:\n%s", theirs)
 	}
-	if none := part(t, ravi.page("/me"), "macs signed in as you", "</section>"); !strings.Contains(none, "No Mac is signed in as you.") {
+	if none := ravi.page("/me"); !strings.Contains(none, `"macs":[]`) {
 		t.Errorf("the own page of someone with no Mac:\n%s", none)
 	}
 
 	// The first click asks; nothing ends until the second.
 	mine := "/me/macs/" + strconv.FormatInt(macs[0].ID, 10) + "/sign-out"
-	if w := edith.post(mine); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Sign out: this Mac&#39;s runs are Community runs from now on") {
+	if w := edith.post(mine); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Sign out: this Mac's runs are Community runs from now on") {
 		t.Errorf("the first click: %d", w.Code)
 	}
 	if len(l.macSignIns(edithID)) != 2 {
@@ -507,7 +526,7 @@ func TestThePersonAndAMaintainerEachEndAMacSignIn(t *testing.T) {
 	if w := grace.post(mine, "sure", "yes"); w.Code != http.StatusNotFound || len(l.macSignIns(edithID)) != 2 {
 		t.Errorf("grace signing edith's Mac out from her own page: %d", w.Code)
 	}
-	if w := l.browser().do("POST", mine, "sure=yes", "Content-Type", "application/x-www-form-urlencoded"); w.Code == http.StatusSeeOther && len(l.macSignIns(edithID)) != 2 {
+	if w := l.browser().post(mine, "sure", "yes"); w.Code != 401 {
 		t.Error("a signed-out browser signed a Mac out")
 	}
 	edith.did(mine, "sure", "yes")
@@ -523,7 +542,7 @@ func TestThePersonAndAMaintainerEachEndAMacSignIn(t *testing.T) {
 
 	// A Maintainer, from People. Anyone else gets the page that is not there.
 	theirs := macPath(edithID, macs[1].ID)
-	if w := grace.post(theirs, "sure", "yes"); w.Code != http.StatusNotFound || len(l.macSignIns(edithID)) != 1 {
+	if w := grace.post(theirs, "sure", "yes"); w.Code != 403 || len(l.macSignIns(edithID)) != 1 {
 		t.Errorf("someone who is no Maintainer signing a Mac out from People: %d", w.Code)
 	}
 	if w := ravi.post(macPath(graceID, macs[1].ID), "sure", "yes"); w.Code != http.StatusNotFound || len(l.macSignIns(edithID)) != 1 {

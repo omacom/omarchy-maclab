@@ -201,7 +201,7 @@ finish() {
 # The owner's part of the move to the lab's web (docs/plans/lab-web.md), on
 # the owner's Mac, ready before the code that needs it lands:
 #
-#   1. the preview's sign-in callback in the lab's GitHub OAuth app   (#149)
+#   1. the web's sign-in callback in the lab's GitHub OAuth app   (#149)
 #   2. the Docs address's DNS record, through scripts/cloud/tunnel.sh (#149)
 #   3. the docs hook's secret, made on the mini for labd alone        (#165)
 #   4. the GitHub webhook that points at the docs hook                (#165)
@@ -245,8 +245,7 @@ LAB_HOST="lab.omarchy-mac.org"
 DOCS_HOST="docs.omarchy-mac.org"
 # The lab's OAuth app. A client id is public: it is in every sign-in link.
 CLIENT_ID="Ov23liyct9clXDWu2d42"
-LABD_CALLBACK="https://$LAB_HOST/auth/github/callback"
-NEXT_CALLBACK="https://$LAB_HOST/next/auth/callback/github"
+WEB_CALLBACK="https://$LAB_HOST/auth/callback/github"
 HOOK_URL="https://$LAB_HOST/api/docs/hook"
 # Where labd's --docs-hook-secret-file reads it (deploy/org.omarchy-mac.lab.labd.plist).
 SECRET_FILE="/var/lab/secrets/docs-hook-secret"
@@ -466,10 +465,10 @@ if [[ $mode == dry ]]; then
   cat <<EOF
 $ME: a dry run. Nothing is asked, sent or opened. --run walks these:
 
-1/4  The preview's sign-in callback ($ISSUES/149)
+1/4  The web's sign-in callback ($ISSUES/149)
      you: GitHub > Settings > Developer settings > OAuth Apps > the lab's app ($CLIENT_ID):
-          keep $LABD_CALLBACK, add $NEXT_CALLBACK, Update application
-     checked: nothing can be read of it; you say yes, or that the page takes one callback only
+          check $WEB_CALLBACK. Removing old callbacks is separate ($ISSUES/177).
+     checked: nothing can be read of it; you confirm the web callback
 2/4  The Docs address's DNS record ($ISSUES/149)
      waits until scripts/cloud/tunnel.sh names $DOCS_HOST
      you: scripts/cloud/tunnel.sh --apply$(token_opt)
@@ -488,7 +487,7 @@ EOF
 fi
 
 if [[ $mode == where ]]; then
-  for s in callback dns secret hook; do
+  for s in web-callback dns secret hook; do
     if is_done "$s"; then say "$s: done $(done_at "$s")"; else say "$s: not done"; fi
   done
   exit 0
@@ -499,25 +498,18 @@ fi
 command -v jq > /dev/null || fail "needs jq"
 banner "Omarchy Mac Lab: your part of the lab's web (#149, #165)"
 
-stage "The preview's sign-in callback ($ISSUES/149)"
-if is_done callback; then
-  say "done $(done_at callback)"
+stage "The web's sign-in callback ($ISSUES/149)"
+if is_done web-callback; then
+  say "done $(done_at web-callback)"
 else
-  say "The preview at /next signs people in with the lab's GitHub OAuth app."
-  say "GitHub must know its callback address before the Deploy that opens /next."
+  say "Check the callback for the Lab address. Old callbacks are a separate step ($ISSUES/177)."
   open_url "https://github.com/settings/developers"
   step "OAuth Apps > the lab's app, Omarchy Mac Lab (client id $CLIENT_ID)."
   note "  (If the app is the omacom organization's: https://github.com/organizations/omacom/settings/applications)"
-  step "Keep the callback URL it has: $LABD_CALLBACK"
-  step "Add a second one: $NEXT_CALLBACK"
+  step "Check the callback URL: $WEB_CALLBACK"
   step "Update application. No new client secret: nothing else changes."
-  if confirm "Is the second callback URL saved?"; then
-    mark callback
-  elif confirm "Does the page take one callback URL only?"; then
-    say "Then leave it as it is: GitHub also takes a callback under the registered one,"
-    say "and the web's callback goes under labd's. Say so on $ISSUES/149:"
-    say "  \"The OAuth app takes one callback URL only.\""
-    mark callback one-field
+  if confirm "Is the web callback URL saved?"; then
+    mark web-callback
   else
     fail "the callback is not added: run this again when it is"
   fi
@@ -531,7 +523,6 @@ elif ! tunnel_knows_docs; then
   waits dns "scripts/cloud/tunnel.sh does not make $DOCS_HOST's record yet; that comes with $ISSUES/149. Run this again once it has merged"
 else
   say "$DOCS_HOST gets a record pointing at the lab's one tunnel, as $LAB_HOST has."
-  say "The preview needs none: it is /next on $LAB_HOST."
   type_line "scripts/cloud/tunnel.sh --apply$(token_opt)"
   note "It asks for the Cloudflare token at its own hidden prompt unless given --token-file."
   pause "Press Enter once it has run."

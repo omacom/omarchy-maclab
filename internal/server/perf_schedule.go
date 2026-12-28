@@ -240,6 +240,8 @@ func (v *dev) perfIdleLocked(who actor, length time.Duration) string {
 		return "it left the lab"
 	case !perfMacWanted(*d):
 		return "it takes no Performance runs"
+	case v.macOSGuardedLocked():
+		return "it is in macOS"
 	case !v.aliveLocked() || d.State != api.StateReady:
 		return fmt.Sprintf("it is %s", d.State)
 	case d.ActiveJob != "":
@@ -248,7 +250,7 @@ func (v *dev) perfIdleLocked(who actor, length time.Duration) string {
 		return "it is leased"
 	case v.perfClaim != "":
 		return "a Performance run claims it"
-	case v.termsWait || v.updating != nil || v.resetting || v.proving:
+	case v.switchingLocked() || v.termsWait || v.updating != nil || v.resetting || v.proving:
 		return "it is busy"
 	case v.s.rolloutOverdueFor(*d):
 		return "it waits for the lab's lab-agent"

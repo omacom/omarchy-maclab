@@ -30,7 +30,7 @@ export default async function ComparePage({ params, searchParams }: PageProps<"/
         ) : (
           <Quiet>Private to Maintainers until published.</Quiet>
         )}
-        {c.CanPublish && !c.Published ? <Publish id={c.ID} /> : null}
+        {c.CanPublish ? <Publish id={c.ID} /> : null}
       </div>
 
       <Section id="benchmarks" title="Benchmarks" className="[--panel-bg:var(--panel-comparison)]">
@@ -139,8 +139,8 @@ export default async function ComparePage({ params, searchParams }: PageProps<"/
                 <p className="text-caption text-muted-foreground">{s.Side} installed:</p>
                 <ul className="grid gap-0.5 font-mono text-id">
                   {s.Packages.map((p) => (
-                    <li key={p.name}>
-                      {p.name} {p.version} <Quiet>{p.sha256}</Quiet>
+                    <li key={p.Name}>
+                      {p.Name} {p.Version} <Quiet>{p.SHA256}</Quiet>
                     </li>
                   ))}
                 </ul>

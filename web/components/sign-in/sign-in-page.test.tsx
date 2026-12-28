@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { approve, load } from "@/app/(lab)/sign-in/mac/[id]/data";
 import { ApprovalEnded } from "@/components/sign-in/approval";
+import { SignInForm } from "./sign-in-form";
 import { SignInPage } from "@/components/sign-in/sign-in-page";
 import { axeViolations, render } from "@/test/static-render";
 
@@ -15,6 +16,14 @@ beforeEach(() => {
 const never = async () => {
   throw new Error("approved while rendering");
 };
+
+test("GitHub sign-in shows the Omarchy mark and preserves the requested page", () => {
+  const { document } = render(<SignInForm back="/fleet?view=globe" />);
+  expect(document.querySelector("svg .fill-omarchy")).toBeTruthy();
+  expect(document.querySelector("form")?.getAttribute("action")).toBe("/auth/sign-in/social");
+  expect(document.querySelector('[name="return"]')?.getAttribute("value")).toBe("/fleet?view=globe");
+  expect(document.querySelector("button")?.textContent).toBe("Sign in with GitHub");
+});
 
 async function page(id: string) {
   return render(<SignInPage view={(await load(id))!} approve={never} back={`/sign-in/mac/${id}`} />);

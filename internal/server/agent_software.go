@@ -318,6 +318,9 @@ func (v *dev) endUpdating(mark *agentUpdating) {
 // updatingRefusalLocked is the refusal of a Lease or an exec while lab
 // agent-update holds the Mac, or nil. Caller holds v.mu.
 func (v *dev) updatingRefusalLocked(what string) error {
+	if v.switchingLocked() {
+		return refuse(409, "A Fleet restart is in progress, so %s.", what)
+	}
 	if v.updating == nil {
 		return nil
 	}

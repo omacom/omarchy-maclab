@@ -74,11 +74,21 @@ func (s *Server) fillIn(p *Person) {
 // person is the Person the lab keeps under this account id, with their
 // roles at this moment; sql.ErrNoRows when the lab does not know them.
 func (s *Server) person(accountID int64) (Person, error) {
+	p, err := s.operator(accountID)
+	if err == nil {
+		p.Volunteer = len(s.macsLentBy(p.AccountID)) > 0
+	}
+	return p, err
+}
+
+// operator reads the current roles and Block without consulting the fleet
+// for Volunteer status. A handoff under a Mac's lock cannot walk the Macs.
+func (s *Server) operator(accountID int64) (Person, error) {
 	k, err := s.store.knownPerson(accountID)
 	if err != nil {
 		return Person{}, err
 	}
-	s.fillIn(&k.Person)
+	k.Person.Admin = slices.Contains(s.cfg.Admins, accountID)
 	return k.Person, nil
 }
 
@@ -173,7 +183,11 @@ func (st *store) setMark(accountID int64, column string, on bool) error {
 	if !slices.Contains([]string{"maintainer", "m_team", "leave_to_lend"}, column) {
 		return fmt.Errorf("people has no mark %q", column)
 	}
-	res, err := st.db.Exec(`UPDATE people SET `+column+` = ? WHERE account_id = ? AND blocked_at IS NULL`, on, accountID)
+	extra := ""
+	if column == "m_team" && !on {
+		extra = ", globe_city='', globe_avatar=0"
+	}
+	res, err := st.db.Exec(`UPDATE people SET `+column+` = ?`+extra+` WHERE account_id = ? AND blocked_at IS NULL`, on, accountID)
 	if err != nil {
 		return err
 	}
@@ -181,6 +195,28 @@ func (st *store) setMark(accountID int64, column string, on bool) error {
 		return sql.ErrNoRows
 	}
 	return nil
+}
+
+// setGlobeShare persists the choice authorized by mayLocked for this enrollment.
+func (st *store) setGlobeShare(who Person, id, city string, avatar, volunteer bool) (sql.Result, error) {
+	// An editor can only name themselves. Changing the city can never move
+	// someone else's portrait to a new place.
+	var host any
+	if avatar && !volunteer {
+		host = who.AccountID
+	}
+	// A Block or role removal can commit after the form was authorized.
+	// Recheck the stored marks in the write that publishes the share.
+	return st.db.Exec(`UPDATE devices SET globe_city=?, globe_avatar=?, globe_host=?, globe_basis='' WHERE id=?
+		AND EXISTS (SELECT 1 FROM people WHERE account_id=? AND blocked_at IS NULL AND (? OR maintainer=1))`,
+		city, avatar && volunteer, host, id, who.AccountID, volunteer || who.Admin)
+}
+
+// setPersonalPin requires current team membership at the time of the update.
+// Admins are named in the configuration and need no stored mark.
+func (st *store) setPersonalPin(p Person, city string, avatar bool) (sql.Result, error) {
+	return st.db.Exec(`UPDATE people SET globe_city=?, globe_avatar=? WHERE account_id=?
+		AND blocked_at IS NULL AND (? OR maintainer=1 OR m_team=1)`, city, avatar, p.AccountID, p.Admin)
 }
 
 // block shuts the account out: its marks and its leave to lend go, and so
@@ -193,7 +229,7 @@ func (st *store) block(accountID, by int64, reason string, now time.Time) error 
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE people SET blocked_at = ?, blocked_by = ?, blocked_reason = ?, maintainer = 0, m_team = 0, leave_to_lend = 0
+	res, err := tx.Exec(`UPDATE people SET blocked_at = ?, blocked_by = ?, blocked_reason = ?, globe_city = '', globe_avatar = 0, maintainer = 0, m_team = 0, leave_to_lend = 0
 		WHERE account_id = ? AND blocked_at IS NULL`, now.UnixMicro(), by, reason, accountID)
 	if err != nil {
 		return err
@@ -201,7 +237,8 @@ func (st *store) block(accountID, by int64, reason string, now time.Time) error 
 	if n, _ := res.RowsAffected(); n == 0 {
 		return sql.ErrNoRows
 	}
-	if err := endBrowserSessionsOf(tx, accountID); err != nil {
+	if _, err := tx.Exec(`UPDATE devices SET globe_city='', globe_avatar=0, globe_basis='', globe_host=NULL
+		WHERE globe_host=?1 OR json_extract(data, '$.volunteer_id')=?1`, accountID); err != nil {
 		return err
 	}
 	if err := st.cutWebSessions(tx, accountID, false); err != nil {

@@ -6,14 +6,7 @@ import (
 	"strings"
 
 	"github.com/omacom/omarchy-maclab/internal/reports"
-	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("GET /models", roles.Anyone, (*Server).pModels)
-	addPage("GET /models/{board}", roles.Anyone, (*Server).pModel)
-}
 
 type badgeView struct{ State, Label string }
 
@@ -127,7 +120,7 @@ func (s *Server) pModels(w http.ResponseWriter, r *http.Request) {
 		page.Models[i].Labels += row.Configuration.Label()
 		page.Models[i].Reports += len(row.Runs)
 	}
-	s.render(w, r, "models/index", web.Page{Title: "Models", Nav: "models", Data: page})
+	writePageJSON(w, 0, page)
 }
 
 type configurationView struct {
@@ -229,5 +222,5 @@ func (s *Server) pModel(w http.ResponseWriter, r *http.Request) {
 		}
 		page.Features = append(page.Features, f)
 	}
-	s.render(w, r, "models/show", web.Page{Title: page.Name, Nav: "models", Data: page})
+	writePageJSON(w, 0, page)
 }

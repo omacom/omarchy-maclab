@@ -25,6 +25,11 @@ const usage = `lab-macos-runner: the macOS side of Omarchy Mac Lab's macOS runs
                           asks, at the Mac, whether to turn FileVault off and whether to log you
                           in automatically, so that a macOS run needs nobody; changes nothing
                           without your yes
+  sudo lab-macos-runner fleet presence|off
+                          report presence once a minute while awake, or stop
+  sudo lab-macos-runner fleet switch --omarchy-default
+                          also allow your lab to restart this Mac. Only for a Lab-owned
+                          Mac with Omarchy selected as the persistent startup disk.
   lab-macos-runner boot   what the LaunchDaemon runs at boot: tells the lab whether this boot
                           reached the desktop with nobody typing; with a macOS run queued for this
                           Mac, runs it, uploads the results and reboots back to Omarchy
@@ -70,6 +75,17 @@ func main() {
 		defer tty.Close()
 		s := &macosrunner.Setup{In: tty, Out: tty, User: os.Getenv("SUDO_USER")}
 		err = s.Run(ctx)
+	case "fleet", "heartbeat":
+		fs.Parse(os.Args[2:])
+		if os.Geteuid() != 0 {
+			err = fmt.Errorf("Fleet settings and check-ins require root")
+			break
+		}
+		if os.Args[1] == "fleet" {
+			err = macosrunner.ConfigureFleet(ctx, *config, fs.Args())
+		} else {
+			err = macosrunner.Heartbeat(ctx, *config)
+		}
 	case "boot":
 		fs.Parse(os.Args[2:])
 		var cfg macosrunner.Config

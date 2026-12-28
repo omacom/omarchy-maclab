@@ -8,6 +8,7 @@ import { callLabd, webItself } from "../lib/labd/client";
 import { forgetKey, mintPass } from "../lib/labd/pass";
 import { type Cut, pollCuts, type SessionStore, signIn, signOut, setSessionStore } from "../lib/labd/sessions";
 import { signedOut, type Viewer } from "../lib/labd/viewer";
+import { recordsFor } from "../lib/shell/records";
 import { admin, ask, type Labd, startLabd } from "./labd";
 
 // Where a page is sent, in place of Next's own redirect.
@@ -75,6 +76,17 @@ describe("the web calls a real labd", { timeout: 3 * minute }, () => {
     delete process.env.LAB_WEB_LABD_SOCKET;
     delete process.env.LAB_WEB_PASS_KEY;
     await labd?.stop();
+  });
+
+  test("search lists labd's builds and people only for a viewer who can open them", async () => {
+    const build = await labd.queueBuild();
+    const first = await signIn(1004, "hedy", () => store.make(1004));
+    if (!first.ok) throw new Error("sign-in failed");
+    expect(await recordsFor(signedOut, new Headers())).toEqual([]);
+    expect(await recordsFor(first.session, new Headers())).toEqual([]);
+    const links = await recordsFor(ada, new Headers());
+    expect(links.map(item => item.href)).toContain("/builds/" + build);
+    expect(links).toContainEqual({ label: "Person · @hedy", href: "/people?open=1004" });
   });
 
   test("Status is read for a signed-out viewer", async () => {
@@ -148,7 +160,9 @@ describe("the web calls a real labd", { timeout: 3 * minute }, () => {
   });
 
   test("a sign-in applies the person's cuts before the web makes the session, which then counts", async () => {
-    const before = await store.make(bob.account);
+    const initial = await signIn(bob.account, bob.handle, () => store.make(bob.account));
+    if (!initial.ok) throw new Error(JSON.stringify(initial.called));
+    const before = initial.session;
     const ended = await callLabd(ada, "POST /api/people/{account}/end-all-access", {
       params: { account: String(bob.account) },
       body: { confirm: true },
@@ -175,15 +189,19 @@ describe("the web calls a real labd", { timeout: 3 * minute }, () => {
   });
 
   test("a Blocked account gets no session", async () => {
+    const grace = { account: 3, handle: "grace" };
+    const initial = await signIn(grace.account, grace.handle, () => store.make(grace.account));
+    if (!initial.ok) throw new Error(JSON.stringify(initial.called));
     const blocked = await callLabd(ada, "POST /api/people/{id}/block", {
-      params: { id: String(bob.account) },
+      params: { id: String(grace.account) },
       body: { reason: "a test", confirm: true },
     });
     expect(blocked, JSON.stringify(blocked)).toMatchObject({ ok: true, data: { done: true } });
-    const make = vi.fn(() => store.make(bob.account));
-    const signedIn = await signIn(bob.account, bob.handle, make);
+    const make = vi.fn(() => store.make(grace.account));
+    const signedIn = await signIn(grace.account, grace.handle, make);
     expect(signedIn).toMatchObject({ ok: false, called: { ok: false, refusal: { kind: "refused", status: 403 } } });
     expect(make).not.toHaveBeenCalled();
+    expect((await pollCuts()).ok).toBe(true);
   });
 
   test("no pass is in a line labd writes", () => {

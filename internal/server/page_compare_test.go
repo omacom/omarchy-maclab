@@ -1,8 +1,6 @@
 package server
 
 import (
-	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -49,45 +47,6 @@ func (l *signInLab) pcCompare(id string, at time.Time, cs api.CompareSpec, chang
 	})
 }
 
-// A Compare's job page says what the Compare is (its sets, tier, macOS and
-// hands), not a kernel and tests it does not have, and how long it ran, not
-// how long until it was published.
-func TestACompareJobPageSaysWhatTheCompareIs(t *testing.T) {
-	l := leaseLab(t)
-	l.lrMac("m1-pro", "j316s", nil)
-	ravi := l.lrMaintainer()
-	_, after := l.pcSets()
-	at := l.s.now().Add(-3 * time.Hour)
-	l.pcCompare("j-cmp", at, api.CompareSpec{Before: api.CompareCurrent, After: "kernel-aurora16", AfterSet: after, Tier: api.TierDefault, MacOS: true}, func(j *api.Job) {
-		published := at.Add(2*time.Hour + 13*time.Minute)
-		j.Result.Compare.Published, j.Result.Compare.PublishedBy = &published, "ravi"
-		j.Updated = published
-	})
-	page := ravi.page("/jobs/j-cmp")
-	facts := rowText(part(t, page, `<dl class="facts">`, `</dl>`))
-	for _, want := range []string{"Took 20 min 0 s", "Before (A) current: the Mac's known-good system", "After (B) kernel-aurora16",
-		"Tier default", "macOS yes", "A person at the Mac no"} {
-		if !strings.Contains(facts, want) {
-			t.Errorf("the Compare's facts lack %q:\n%s", want, facts)
-		}
-	}
-	for _, unwanted := range []string{"2 h 13 min", "Kernel", "Known-good kernel", "boot-health", "Tests"} {
-		if strings.Contains(facts, unwanted) {
-			t.Errorf("the Compare's facts say %q:\n%s", unwanted, facts)
-		}
-	}
-	if !strings.Contains(page, `href="/builds/sets/kernel-aurora16"`) {
-		t.Error("the Compare's job page does not link its after set")
-	}
-	main := part(t, page, `<main`, `</main>`)
-	if got := buttons(main); got != "Retry" {
-		t.Errorf("a finished, published Compare's buttons: %q", got)
-	}
-	if text := rowText(main); !strings.Contains(text, "Queues the same Compare again") || strings.Contains(text, "kernel, tests and arguments") {
-		t.Errorf("Retry on a Compare says:\n%s", text)
-	}
-}
-
 // Retry of a Compare queues the same Compare: the same Mac, Package sets,
 // Benchmark set (not the one current now), tier and flags, as whoever asks,
 // under a Lease labd takes for them. Only a Maintainer is offered it.
@@ -103,19 +62,15 @@ func TestRetryOfACompareQueuesTheSameCompare(t *testing.T) {
 		j.Result.Compare.Published, j.Result.Compare.PublishedBy = &published, "ravi"
 	})
 
-	if got := buttons(part(t, grace.page("/jobs/"+old.ID), `<main`, `</main>`)); got != "" {
-		t.Errorf("an M team member's buttons on a published Compare: %q", got)
+	path := "/api/jobs/" + old.ID + "/retry"
+	if w := grace.do("POST", path, ""); w.Code != 403 {
+		t.Errorf("member retry: %d", w.Code)
 	}
-	if w := grace.form("/jobs/" + old.ID + "/retry"); w.Code != http.StatusForbidden {
-		t.Errorf("an M team member retrying a Compare: %d", w.Code)
+	w := ravi.do("POST", path, "")
+	if w.Code != 200 {
+		t.Fatalf("retry: %d %s", w.Code, w.Body)
 	}
-
-	w := ravi.form("/jobs/" + old.ID + "/retry")
-	again := strings.TrimPrefix(w.Header().Get("Location"), "/jobs/")
-	j, err := l.s.store.job(again)
-	if w.Code != http.StatusSeeOther || err != nil {
-		t.Fatalf("Retry: %d to %q: %v %s", w.Code, w.Header().Get("Location"), err, w.Body)
-	}
+	j := decodeInto[api.Job](t, w.Body.String())
 	cs := j.Spec.Compare
 	if cs == nil || j.RetryOf != old.ID || j.AccountID != maintainerID || j.Spec.Device != "m1-pro" || j.Spec.Holder != compareHolder {
 		t.Fatalf("the retry: %+v", j)
@@ -127,13 +82,8 @@ func TestRetryOfACompareQueuesTheSameCompare(t *testing.T) {
 	if !cs.LeaseTaken || !l.s.holdsLease(l.s.dev("m1-pro"), *l.personOf(maintainerID)) {
 		t.Errorf("the retry runs without a Lease of ravi's: taken %v", cs.LeaseTaken)
 	}
-	if !strings.Contains(rowText(ravi.page("/jobs/"+again)), "Compare 7.2 and kernel-aurora16") {
-		t.Error("the retry's page is not the Compare's")
-	}
 }
 
-// Compares lists every Compare for Maintainers, private and published,
-// newest first, and is reached from the lab's row. Nobody else has it.
 func TestCompares(t *testing.T) {
 	l := leaseLab(t)
 	l.lrMac("m1-pro", "j316s", nil)
@@ -151,33 +101,53 @@ func TestCompares(t *testing.T) {
 	})
 	l.pjJob("j-boot", "m1-pro", maintainerID, "ravi", now.Add(-5*time.Minute), nil)
 
-	page := ravi.page("/compares")
-	if got := currentInLabNav(t, page); got != "Compares" {
-		t.Errorf("Compares is under %q in the lab's row", got)
+	rows := decodeInto[comparesPage](t, ravi.do("GET", "/api/compares", "").Body.String()).Compares
+	if len(rows) != 3 {
+		t.Fatalf("got %d Compares", len(rows))
 	}
-	rows, order := pageRows(page)
-	if strings.Join(order, " ") != "j-running j-private j-published" {
-		t.Fatalf("Compares lists %v", order)
+	if rows[0].ID != "j-running" || !rows[0].Hands || rows[0].State != "testing" ||
+		rows[1].Tier != "default" || rows[0].Tier != "default" || rows[2].Published == "" || rows[1].ID != "j-private" || rows[1].Href != "" || rows[1].Published != "" || rows[1].Verdicts != "1 better, 1 worse, 1 not compared; omarchy-m-test 1 regressed, 0 fixed" ||
+		rows[2].ID != "j-published" || rows[2].Href != "/compares/j-published" || !rows[2].MacOS || rows[2].Tier != "extended" {
+		t.Fatalf("Compare rows: %+v", rows)
 	}
-	for id, wants := range map[string][]string{
-		"j-private":   {"m1-pro", "current → kernel-aurora16", "default", "1 better, 1 worse, 1 not compared", "1 regressed", "private"},
-		"j-published": {"m1-pro", "current → kernel-aurora16", "extended", "macOS", "published"},
-		"j-running":   {"m1-pro", "current → kernel-aurora16", "default", "a person", "testing"},
-	} {
-		text := rowText(rows[id])
-		for _, want := range wants {
-			if !strings.Contains(text, want) {
-				t.Errorf("the row of %s lacks %q: %s", id, want, text)
-			}
-		}
-		if !strings.Contains(rows[id], `href="/jobs/`+id+`"`) {
-			t.Errorf("the row of %s does not link its job", id)
+	for _, r := range rows {
+		if r.Mac != "m1-pro" || r.Before != "current" || r.After != "kernel-aurora16" {
+			t.Errorf("wrong sets: %+v", r)
 		}
 	}
-	if !strings.Contains(rows["j-published"], `href="/compares/j-published"`) || strings.Contains(rows["j-private"], `href="/compares/`) {
-		t.Error("only a published Compare links its public page")
+	running := decodeInto[jobShown](t, ravi.page("/api/jobs/j-running/view"))
+	same(t, "waiting for a person", running.Job.Spec.Compare, &webCompare{Before: "current", After: "kernel-aurora16", Tier: "default", Hands: true})
+	if w := grace.do("GET", "/api/compares", ""); w.Code != 403 {
+		t.Errorf("member listing Compares: %d", w.Code)
 	}
-	if w := grace.do("GET", "/compares", ""); w.Code != http.StatusNotFound {
-		t.Errorf("an M team member on Compares: %d", w.Code)
+}
+
+func TestCompareJobView(t *testing.T) {
+	l := leaseLab(t)
+	l.lrMac("m1-pro", "j316s", nil)
+	ravi := l.lrMaintainer()
+	_, after := l.pcSets()
+	at := l.s.now().Add(-3 * time.Hour)
+	l.pcCompare("j-cmp", at, api.CompareSpec{Before: api.CompareCurrent, After: "kernel-aurora16", AfterSet: after, Tier: api.TierDefault, MacOS: true}, func(j *api.Job) {
+		published := at.Add(2*time.Hour + 13*time.Minute)
+		j.Result.Compare.Published, j.Result.Compare.PublishedBy = &published, "ravi"
+		j.Updated = published
+	})
+
+	member := decodeInto[jobShown](t, l.lrMember(lrGrace).page("/api/jobs/j-cmp/view"))
+	if member.Acts.Retry || member.Acts.Cancel || member.Acts.PublishCompare != "" {
+		t.Errorf("member: %+v", member.Acts)
+	}
+	view := decodeInto[jobShown](t, ravi.page("/api/jobs/j-cmp/view"))
+	j := view.Job
+	same(t, "Compare", j.Spec.Compare, &webCompare{Before: "current", After: "kernel-aurora16", Tier: "default", MacOS: true, Hands: false})
+	if j.Kind != "compare" || j.What != "Compare current and kernel-aurora16" || j.Spec.Kernel != "" || len(j.Spec.Tests) != 0 ||
+		!view.Acts.Retry || view.Acts.Cancel || view.Acts.PublishCompare != "" {
+		t.Errorf("Compare spec or actions: %+v %+v", j.Spec, view.Acts)
+	}
+	// The web measures to the done event, even after publication moves Updated.
+	if len(j.Events) != 2 || j.Events[1].Msg != "done: pass: Compare current and kernel-aurora16: 1 better, 1 worse" ||
+		!j.Created.Equal(at) || j.Events[1].Time.Sub(at) != 20*time.Minute || j.Updated.Sub(at) != 133*time.Minute {
+		t.Errorf("created %s, events %+v, updated %s", j.Created, j.Events, j.Updated)
 	}
 }

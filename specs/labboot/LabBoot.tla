@@ -128,13 +128,13 @@ VARIABLES
     ladderRet,   \* which wait the ladder serves
     ladderUsed,  \* the ladder ran for this wait: a "detected:" step
     neverLeft,   \* ... because the Mac was still up on the boot it should have left
-    devState,    \* "pool", or out of it: "needs_hands", "new"
+    devState,    \* "pool", or out of it: "needs_hands", "new", "settling"
     cmd,         \* the command labd has queued for the Mac
     cmdLost,     \* labd failed that command with errDeviceLost
     labdBoot,    \* the BootID of the last check-in
     labdTag,     \* that boot's kernel: "Test" if its JobTag is the job
     labdSeenAt,  \* when labd last heard a check-in
-    armVerdict,  \* "none", "ok", "agent_failed", "timeout", "lost"
+    armVerdict,  \* "none", "ok", "agent_failed", "timeout", "lost", "canceled"
     restoreErr,  \* restore failed
     \* the Mac
     boot,        \* boot counter; 0 is the boot labd arms
@@ -353,14 +353,20 @@ StartLadder(ret) ==
 -----------------------------------------------------------------------------
 (* labd *)
 
-LArmTimeout ==
-    /\ lphase = "arming" /\ now >= wdl
-    /\ armVerdict' = "timeout"
+\* callWhile (device.go) forgets an arm that timed out or was canceled
+\* before labd took its result. A late report gets Forgotten. If the OK
+\* report won, AgentReport already put labd in waitback and Cancel waits.
+ForgetArm(verdict, result) ==
+    /\ lphase = "arming"
+    /\ armVerdict' = verdict
     /\ cmd' = NoCmd
-    /\ EnterRestoreIf("infra_error", "WaitAfterForgottenArm" \in Bugs)
+    /\ EnterRestoreIf(result, "WaitAfterForgottenArm" \in Bugs)
     /\ UNCHANGED <<ladderStep, ladderRet, ladderUsed, neverLeft, devState, cmdLost, labdBoot,
                    labdTag, labdSeenAt, restoreErr>>
     /\ UNCHANGED <<now, macVars, espVars, recVars, agentVars, wdVars, histVars>>
+
+LArmTimeout == now >= wdl /\ ForgetArm("timeout", "infra_error")
+CancelArm == "Cancel" \in Faults /\ ForgetArm("canceled", "canceled")
 
 \* The Mac rebooted before boot_once's result reached labd: errDeviceLost.
 LArmLost ==
@@ -673,12 +679,15 @@ DoReboot ==
                    armVerdict, restoreErr, espVars, recVars, agentVars, wdVars, histVars>>
 
 \* cleanup: disarm, remove the stage and the block (stage.go Cleanup).
+\* As in device.go setStateLocked, a canceled arm with an outstanding
+\* result keeps the Mac out of the pool until the agent has settled it.
 DoCleanup ==
     /\ cmd' = NoCmd
     /\ oneShot' = FALSE /\ block' = FALSE /\ staged' = FALSE
     /\ IF lphase = "cleanup" THEN lphase' = "done" ELSE UNCHANGED lphase
+    /\ devState' = IF armVerdict = "canceled" /\ ares /= "none" THEN "settling" ELSE devState
     /\ UNCHANGED <<nvWrites, outcome, wdl, rdl, waitFrom, ladderStep, ladderRet,
-                   ladderUsed, neverLeft, devState, cmdLost, labdBoot, labdTag, labdSeenAt,
+                   ladderUsed, neverLeft, cmdLost, labdBoot, labdTag, labdSeenAt,
                    armVerdict, restoreErr, macVars, recVars, agentVars, wdVars, histVars>>
 
 Deliver ==
@@ -703,7 +712,9 @@ CheckIn ==
     /\ IF labdBoot /= boot /\ cmd /= NoCmd /\ cmd.target /= boot
          THEN cmd' = NoCmd /\ cmdLost' = TRUE
          ELSE UNCHANGED <<cmd, cmdLost>>
-    /\ devState' = IF devState = "needs_hands" THEN "pool" ELSE devState
+    /\ devState' = IF devState = "needs_hands" \/
+                       (devState = "settling" /\ (labdBoot /= boot \/ (ares = "none" /\ ~runAfter)))
+                   THEN "pool" ELSE devState
     \* callNote's clock stops while the Mac is silent: back, the test's
     \* deadline moves by the time it was away (device.go)
     /\ wdl' = IF lphase = "testing" /\ ~Alive THEN wdl + (now - labdSeenAt) ELSE wdl
@@ -733,7 +744,7 @@ AgentReport ==
              \* labd gave up on the arm and answers it forgotten: the agent
              \* cancels the one-shot instead of rebooting (4a5a608)
              forgotten == delivered /\ net /\ lphase /= "arming" /\ after2
-                          /\ armVerdict \in {"timeout", "lost"}
+                          /\ armVerdict \in {"timeout", "lost", "canceled"}
                           /\ "LateAckReboots" \notin Bugs
          IN  /\ oneShot' = IF forgotten /\ c = "ok" THEN FALSE ELSE a.os
              /\ block' = a.bl /\ nvWrites' = a.nv
@@ -981,7 +992,7 @@ Init ==
 Next ==
     \/ Urgent
     \/ Userspace \/ TestEnd
-    \/ SnapperSync \/ NetDropInTest \/ NetBack \/ KernelCrash \/ Cancel
+    \/ SnapperSync \/ NetDropInTest \/ NetBack \/ KernelCrash \/ Cancel \/ CancelArm
     \/ Tick
 
 Spec == Init /\ [][Next]_vars
@@ -996,10 +1007,10 @@ TypeOK ==
     /\ outcome \in {"none", "pass", "infra_error", "canceled", "lost_contact"} \cup KernelBlame
     /\ ladderStep \in {"none", "soft", "oob", "oob2"}
     /\ ladderRet \in {"none", "boot", "test"} \cup RestoreRets
-    /\ devState \in {"pool", "needs_hands", "new"}
+    /\ devState \in {"pool", "needs_hands", "new", "settling"}
     /\ cmd.kind \in {"none", "boot_once", "capture", "run_test", "collect", "reboot",
                     "cleanup"}
-    /\ armVerdict \in {"none", "ok", "agent_failed", "timeout", "lost"}
+    /\ armVerdict \in {"none", "ok", "agent_failed", "timeout", "lost", "canceled"}
     /\ kernel \in {"KG", "Test"} /\ labdTag \in {"KG", "Test"}
     /\ mac \in {"running", "shutdown"}
     /\ seen \in {"none", ""} \cup Deadlines
@@ -1044,6 +1055,12 @@ ArmFailedMeansDisarmed ==
 \* through a one-shot left set, nor a reboot restore waited for (693811d).
 NoUnwatchedLabBoot == ~strayBoot
 
+\* Before an OK result, a cancel neither waits for nor starts the Lab boot.
+CancelBeforeArm == armVerdict = "canceled" => (lphase /= "restore_wait" /\ ~runAfter /\ ~testBooted)
+CancelBeforeReuse ==
+    (armVerdict = "canceled" /\ lphase = "done" /\ ~restoreErr /\ devState = "pool") =>
+        (ares = "none" /\ ~staged)
+
 \* The no-contact deadline, not the agent's watchdog, ends a Lab boot that
 \* never reached labd, so labd hears why (2f2e337). It needs Skew below
 \* NoContactMargin plus the time from the arm to lab-agent opening the
@@ -1079,6 +1096,9 @@ NoBootFailed  == outcome /= "boot_failed"
 NoHung        == outcome /= "hung"
 NoCrash       == outcome /= "crashed_or_hung"
 NoCancel      == outcome /= "canceled"
+NoArmCancel   == armVerdict /= "canceled"
+NoArmSettling == devState /= "settling"
+NoAcceptedCancel == ~(outcome = "canceled" /\ armVerdict = "ok")
 NoInfra       == outcome /= "infra_error"
 NoAgentFailed == armVerdict /= "agent_failed"
 NoNeverLeft   == ~(neverLeft /\ outcome = "infra_error")

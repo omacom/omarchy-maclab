@@ -2,12 +2,14 @@ package minitest
 
 import (
 	"bytes"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -933,4 +935,202 @@ exec "$@"
 	if exists(m.path("usr/local/lab/.deploying")) {
 		t.Error("the Deploy's lock was left behind")
 	}
+}
+
+// Rolling back from a release whose Signal sender LaunchDaemon runs
+// signal-daemon to an earlier build that carries none: refused before
+// switching if that build has no fallback LaunchDaemon file; disclosed on a
+// dry run; restores that build's file and reloads the sender on success; and
+// puts the original signal-daemon file back on way_back if the rollback fails
+// its check or if reloading the sender fails.
+func TestRollbackToABuildWithoutSignalDaemonRestoresItsSenderPlist(t *testing.T) {
+	oldPlist := "<plist><string>/usr/local/lab/tools/current/signal-cli/bin/signal-cli</string></plist>\n"
+	newPlist := read(t, filepath.Join(repo(t), "deploy", signalLabel+".plist"))
+	wrapperSrc := read(t, filepath.Join(repo(t), "scripts", "mini", "signal-daemon"))
+
+	setupRollback := func(t *testing.T, withOldPlist bool) (*mini, *ops, string, string) {
+		t.Helper()
+		m, o, _, old, next := twoDeployed(t)
+		write(t, m.path("usr/local/lab/builds/"+next+"/scripts/mini/signal-daemon"), wrapperSrc, 0o755)
+		if withOldPlist {
+			write(t, m.path("usr/local/lab/builds/"+old+"/deploy/"+signalLabel+".plist"), oldPlist, 0o644)
+		}
+		write(t, m.path(signalPlist), newPlist, 0o644)
+		write(t, filepath.Join(filepath.Dir(m.root), "state", "loaded."+signalLabel), "", 0o644)
+		return m, o, old, next
+	}
+
+	// 1. Target build has no signal-daemon and no fallback plist: refused
+	// before switching and nothing changes.
+	t.Run("missing fallback plist refused", func(t *testing.T) {
+		m, _, old, next := setupRollback(t, false)
+		out := m.refused("deploy", "--rollback", old)
+		if !strings.Contains(out, "has no deploy/"+signalLabel+".plist") || m.current() != next {
+			t.Fatalf("missing fallback plist: current=%q\n%s", m.current(), out)
+		}
+		if got := read(t, m.path(signalPlist)); got != newPlist {
+			t.Errorf("installed sender plist changed on refused rollback")
+		}
+	})
+
+	// 2. Dry run discloses restoring the sender's plist; real rollback
+	// restores it and reloads the sender.
+	t.Run("dry run and successful rollback", func(t *testing.T) {
+		m, _, old, _ := setupRollback(t, true)
+		dry := m.ok("deploy", "--dry-run", "--rollback", old)
+		if !strings.Contains(dry, "put "+signalLabel+" back on "+old+"'s LaunchDaemon file") || strings.Contains(dry, "and no tool") {
+			t.Errorf("dry run did not disclose restoring %s:\n%s", signalLabel, dry)
+		}
+		os.Remove(m.log)
+		out := m.ok("deploy", "--rollback", old)
+		if got := read(t, m.path(signalPlist)); got != oldPlist {
+			t.Errorf("the sender's LaunchDaemon file was not restored:\n%s", got)
+		}
+		if got := mode(t, m.path(signalPlist)); got != 0o644 {
+			t.Errorf("the restored LaunchDaemon file mode is %v, want 644", got)
+		}
+		calls := m.calls()
+		if outIdx, inIdx := strings.Index(calls, "launchctl bootout system/"+signalLabel), strings.Index(calls, "launchctl bootstrap system "+m.path(signalPlist)); outIdx < 0 || inIdx < outIdx || !m.senderLoaded() {
+			t.Errorf("the sender was not reloaded with %s's LaunchDaemon file:\n%s\n%s", old, calls, out)
+		}
+	})
+
+	// 3. Rollback fails verification: way_back switches back to next and
+	// restores next's original signal-daemon LaunchDaemon file.
+	t.Run("failed verification restores original signal-daemon plist", func(t *testing.T) {
+		m, _, old, next := setupRollback(t, true)
+		m.unwell(old)
+		out := m.refused("deploy", "--rollback", old)
+		if m.current() != next {
+			t.Fatalf("way_back did not return to %s (got %q):\n%s", next, m.current(), out)
+		}
+		if got := read(t, m.path(signalPlist)); got != newPlist {
+			t.Errorf("way_back did not restore the original signal-daemon plist:\n%s", got)
+		}
+		if !m.senderLoaded() {
+			t.Errorf("way_back left %s unloaded:\n%s", signalLabel, out)
+		}
+	})
+
+	// 4. Reloading the sender fails on the older plist: deploy fails (does
+	// not leave Signal offline on success) and way_back restores next's
+	// original signal-daemon plist and brings the sender back up.
+	t.Run("sender reload failure rolls back and restores sender", func(t *testing.T) {
+		m, _, old, next := setupRollback(t, true)
+		// Fail the first bootstrap of signalPlist (oldPlist), then allow
+		// way_back's bootstrap of signalPlist (newPlist).
+		origLaunchctl := read(t, m.bin+"/launchctl")
+		write(t, m.bin+"/launchctl", `#!/bin/bash
+if [[ "$1" == bootstrap && "$3" == *"`+signalLabel+`.plist" && ! -f "$STUB_STATE/signal-boot-failed" ]]; then
+  echo "launchctl $*" >> "$STUB_LOG"
+  : > "$STUB_STATE/signal-boot-failed"
+  exit 1
+fi
+`+strings.TrimPrefix(origLaunchctl, "#!/bin/bash\n"), 0o755)
+		out := m.refused("deploy", "--rollback", old)
+		if m.current() != next {
+			t.Fatalf("failed sender reload did not roll back to %s (got %q):\n%s", next, m.current(), out)
+		}
+		if got := read(t, m.path(signalPlist)); got != newPlist {
+			t.Errorf("way_back did not restore original signal-daemon plist:\n%s", got)
+		}
+		if !m.senderLoaded() {
+			t.Errorf("way_back did not bring %s back up:\n%s", signalLabel, out)
+		}
+	})
+
+	// 5. If restoring the sender's plist fails during way_back, labd is
+	// still brought back up and the sender failure is reported.
+	t.Run("failed plist restoration still recovers labd", func(t *testing.T) {
+		m, o, old, next := setupRollback(t, true)
+		m.unwell(old)
+		// Fail the second cp to signalPlist (way_back restoring the saved copy).
+		cpPath, err := exec.LookPath("cp")
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, m.bin+"/cp", `#!/bin/bash
+if [[ "$2" == *"`+signalLabel+`.plist" ]]; then
+  if [[ -f "$STUB_STATE/signal-cp-once" ]]; then
+    echo "cp: permission denied" >&2
+    exit 1
+  fi
+  : > "$STUB_STATE/signal-cp-once"
+fi
+exec `+cpPath+` "$@"
+`, 0o755)
+		out := m.refused("deploy", "--rollback", old)
+		if m.current() != next || !m.loaded() {
+			t.Fatalf("way_back did not recover labd on %s (current=%q loaded=%v):\n%s", next, m.current(), m.loaded(), out)
+		}
+		if got := o.told(); len(got) < 2 || !strings.Contains(got[len(got)-1], next+" is back and answers") || !strings.Contains(got[len(got)-1], signalLabel+" of "+next+" did not start either") {
+			t.Errorf("\"Agents\" was told %q\n%s", got, out)
+		}
+	})
+
+	// 6. If the sender was answering before rollback and does not answer
+	// after reload on the older plist, rollback fails and way_back restores
+	// the original signal-daemon plist.
+	t.Run("unresponsive sender socket fails rollback", func(t *testing.T) {
+		need(t, "nc")
+		m, _, old, next := setupRollback(t, true)
+		if err := os.MkdirAll(m.path("var/lab/run"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		sock := m.path("var/lab/run/signal-cli.sock")
+		ln, err := net.Listen("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var closeOnce sync.Once
+		closeListener := func() { closeOnce.Do(func() { ln.Close() }) }
+		// Stop answering synchronously during launchctl bootout so the
+		// listener is guaranteed closed before reload_sender_plist probes it.
+		origLaunchctl := read(t, m.bin+"/launchctl")
+		flagFile := filepath.Join(filepath.Dir(m.root), "state", "sender-booted-out")
+		closedFile := filepath.Join(filepath.Dir(m.root), "state", "sender-closed")
+		write(t, m.bin+"/launchctl", `#!/bin/bash
+if [[ "$1" == bootout && "$2" == "system/`+signalLabel+`" && ! -f "`+closedFile+`" ]]; then
+  : > "`+flagFile+`"
+  for (( i = 0; i < 500; i++ )); do
+    [[ -f "`+closedFile+`" ]] && break
+    sleep 0.01
+  done
+fi
+`+strings.TrimPrefix(origLaunchctl, "#!/bin/bash\n"), 0o755)
+		stop := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				if exists(flagFile) {
+					closeListener()
+					_ = os.WriteFile(closedFile, nil, 0o644)
+					return
+				}
+				select {
+				case <-stop:
+					closeListener()
+					return
+				case <-time.After(5 * time.Millisecond):
+				}
+			}
+		}()
+		t.Cleanup(func() {
+			close(stop)
+			<-done
+			closeListener()
+		})
+		m.env = append(m.env, "LAB_SENDER_WAIT=1")
+		out := m.refused("deploy", "--rollback", old)
+		if m.current() != next {
+			t.Fatalf("unresponsive sender did not roll back to %s (got %q):\n%s", next, m.current(), out)
+		}
+		if !strings.Contains(out, "does not answer after") {
+			t.Errorf("rollback did not report unresponsive sender socket:\n%s", out)
+		}
+		if got := read(t, m.path(signalPlist)); got != newPlist {
+			t.Errorf("way_back did not restore original signal-daemon plist:\n%s", got)
+		}
+	})
 }

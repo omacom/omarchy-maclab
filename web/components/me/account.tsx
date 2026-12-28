@@ -1,8 +1,12 @@
 "use client";
 
+import { useRefresh } from "@/lib/live";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Act } from "@/components/act";
+import { ChipRow } from "@/components/chip-head";
+import { byChip, chipIn } from "@/lib/chips";
+import { useOnce } from "@/lib/people/use-once";
 import { CopyButton } from "@/components/docs/copy-button";
 import { TermsChanged } from "@/components/my-macs/terms-changed";
 import { Button } from "@/components/ui/button";
@@ -19,7 +23,7 @@ export type AccountActions = {
   signOutEverywhere: (confirm: boolean) => Promise<FormAnswer>;
   endAllAccess: (confirm: boolean) => Promise<FormAnswer>;
   forget: (confirm: boolean) => Promise<FormAnswer>;
-  acceptTerms: () => Promise<FormAnswer>;
+  acceptTerms: (sha256: string) => Promise<FormAnswer>;
 };
 
 const th = "pr-4 text-left font-normal";
@@ -52,7 +56,7 @@ function TokenShown({ made, putAway }: { made: TokenMade; putAway: () => void })
         “{made.name}” {made.expires}. This is the only time the lab shows it: copy it now.
       </p>
       <div className="flex items-center gap-2 rounded-md border bg-panel-code p-2">
-        <code className="min-w-0 flex-1 overflow-x-auto font-mono text-id whitespace-pre">{made.secret}</code>
+        <code className="min-w-0 flex-1 font-mono text-id wrap-anywhere whitespace-pre-wrap">{made.secret}</code>
         <CopyButton text={made.secret} />
       </div>
       <p className="text-caption text-ink-secondary">
@@ -81,11 +85,12 @@ export function AccountView({
 }) {
   useLive();
   const router = useRouter();
+  const refresh = useRefresh();
   const home = goHome ?? (() => router.push("/"));
   const { account: a, sessions } = data;
-  const [made, setMade] = useState<TokenMade>();
+  const [made, setMade] = useOnce<TokenMade>();
   const [name, setName] = useState("");
-  const [period, setPeriod] = useState(a.periods.find((p) => p.default)?.value ?? "");
+  const [period, setPeriod] = useState(a.periods?.find((p) => p.default)?.value ?? "");
   const [making, setMaking] = useState(false);
   const [refusal, setRefusal] = useState<string>();
 
@@ -99,7 +104,7 @@ export function AccountView({
       else {
         setMade(answer);
         setName("");
-        router.refresh();
+        refresh();
       }
     } catch {
       setRefusal("The lab's web could not send that: nothing has changed.");
@@ -143,8 +148,8 @@ export function AccountView({
           and your agents act as you. Each use moves its date out; one left unused past its period stops working until
           you renew it.
         </p>
-        {a.tokens.length ? (
-          <div className="overflow-x-auto">
+        {a.tokens?.length ? (
+          <div tabIndex={0} className="overflow-x-auto">
             <table className="w-full text-ui">
               <thead>
                 <tr className="h-10 border-b border-rule-grid text-caption text-ink-secondary">
@@ -198,7 +203,7 @@ export function AccountView({
             <label className="grid gap-1 text-caption text-ink-secondary">
               Lasts
               <select name="period" value={period} onChange={(e) => setPeriod(e.target.value)} className={field}>
-                {a.periods.map((p) => (
+                {a.periods?.map((p) => (
                   <option key={p.value} value={p.value}>
                     {p.label}
                   </option>
@@ -266,8 +271,8 @@ export function AccountView({
             : "Its runs are published as Community runs: Verified runs come from Macs of the Omarchy M team."}{" "}
           Signing a Mac out changes no report it already sent.
         </p>
-        {a.macs.length ? (
-          <div className="overflow-x-auto">
+        {a.macs?.length ? (
+          <div tabIndex={0} className="overflow-x-auto">
             <table className="w-full text-ui">
               <thead>
                 <tr className="h-10 border-b border-rule-grid text-caption text-ink-secondary">
@@ -277,22 +282,25 @@ export function AccountView({
                   <th scope="col" className={th}><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
-              <tbody>
-                {a.macs.map((m) => (
-                  <tr key={m.id} className="border-b border-rule-grid align-top">
-                    <td className="py-2 pr-4">{m.model || <span className="text-muted-foreground">no report yet</span>}</td>
-                    <td className="py-2 pr-4 whitespace-nowrap">{m.since}</td>
-                    <td className="py-2 pr-4">{m.reports}</td>
-                    <td className="py-2">
-                      <Act
-                        label="Sign out"
-                        name={`Sign out ${m.model || `the Mac signed in ${m.since}`}`}
-                        run={(c) => actions.signMacOut(m.id, c)}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
+              {byChip(a.macs, (m) => chipIn(m.model)).map(([chip, macs]) => (
+                <tbody key={chip}>
+                  <ChipRow chip={chip} columns={4} />
+                  {macs.map((m) => (
+                    <tr key={m.id} className="border-b border-rule-grid align-top">
+                      <td className="py-2 pr-4">{m.model || <span className="text-muted-foreground">no report yet</span>}</td>
+                      <td className="py-2 pr-4 whitespace-nowrap">{m.since}</td>
+                      <td className="py-2 pr-4">{m.reports}</td>
+                      <td className="py-2">
+                        <Act
+                          label="Sign out"
+                          name={`Sign out ${m.model || `the Mac signed in ${m.since}`}`}
+                          run={(c) => actions.signMacOut(m.id, c)}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
             </table>
           </div>
         ) : (

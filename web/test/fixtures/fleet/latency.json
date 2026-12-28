@@ -1,6 +1,25 @@
 {
-  "from": "2026-12-14T00:10:00.000Z",
+  "from": "2026-11-20T04:10:00.000Z",
   "to": "2026-12-20T04:10:00.000Z",
+  "extra": [
+    ["macbook-pro-14-m3-max-nov-2023", 1500, 58],
+    ["macbook-air-13-m2-jul-2022", 2, 29],
+    ["macbook-air-15-m3-mar-2024", 0, 0],
+    ["macbook-air-13-m3-mar-2024", 8, 24],
+    ["macbook-pro-16-m3-max-nov-2023", 12, 27],
+    ["macbook-pro-16-m3-pro-nov-2023", 53, 28],
+    ["macbook-pro-14-m3-pro-nov-2023", 60, 29],
+    ["macbook-pro-14-m3-nov-2023", 37, 30],
+    ["macbook-pro-16-m2-max-jan-2023", 22, 30],
+    ["macbook-pro-16-m2-pro-jan-2023", 11, 31],
+    ["macbook-pro-14-m2-max-jan-2023", 24, 33],
+    ["macbook-pro-14-m2-pro-jan-2023", 16, 34],
+    ["macbook-pro-16-m1-max-oct-2021", 42, 34],
+    ["macbook-pro-16-m1-pro-oct-2021", 17, 36],
+    ["macbook-pro-14-m1-max-oct-2021", 64, 37],
+    ["macbook-pro-14-m1-pro-oct-2021", 32, 41],
+    ["macbook-air-15-m2-jun-2023", 19, 45]
+  ],
   "macs": [
     {
       "name": "m1-pro",

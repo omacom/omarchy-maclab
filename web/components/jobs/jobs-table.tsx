@@ -1,15 +1,15 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { KeyRows } from "@/components/key-rows";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { jobState, jobWhat } from "@/lib/jobs/job";
-import type { Job } from "@/lib/jobs/types";
+import type { JobSummary as Job } from "@/lib/jobs/types";
 import { whenDay } from "@/lib/when";
 import { By, Mac, State } from "./parts";
 
 // Jobs as a table, newest first unless the address sorts it otherwise.
 export function JobsTable({ jobs }: { jobs: Job[] }) {
   return (
-    <KeyRows>
+    <KeyRows className="min-w-0">
       <Table className="text-ui">
         <TableHeader>
           <TableRow className="h-(--table-head) border-rule-grid hover:bg-transparent">
@@ -41,9 +41,7 @@ export function JobsTable({ jobs }: { jobs: Job[] }) {
                 <TableCell>
                   <State tone={state.tone}>{state.words}</State>
                 </TableCell>
-                <TableCell className="font-mono text-id whitespace-nowrap text-muted-foreground">
-                  {whenDay(j.created)}
-                </TableCell>
+                <TableCell className="font-mono text-id whitespace-nowrap text-muted-foreground">{whenDay(j.created)}</TableCell>
               </TableRow>
             );
           })}

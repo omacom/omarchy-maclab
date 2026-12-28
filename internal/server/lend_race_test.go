@@ -23,17 +23,17 @@ type cutters struct{ ravi, graceElsewhere *browser }
 // run beside the request, so it fails the test without stopping it.
 var lendCuts = map[string]func(l *signInLab, by cutters, mac string){
 	"End all access by a Maintainer": func(l *signInLab, by cutters, _ string) {
-		if w := by.ravi.post(personPath(graceID, "end-all-access"), "sure", "yes"); w.Code != http.StatusSeeOther {
+		if w := by.ravi.post(personPath(graceID, "end-all-access"), "sure", "yes"); w.Code != http.StatusOK {
 			l.t.Errorf("End all access: %d %s", w.Code, refusalIn(w.Body.String()))
 		}
 	},
 	"End all access by the Volunteer in another browser": func(l *signInLab, by cutters, _ string) {
-		if w := by.graceElsewhere.form("/me/end-all-access", "sure", "yes"); w.Code != http.StatusSeeOther {
+		if w := by.graceElsewhere.form("/me/end-all-access", "sure", "yes"); w.Code != http.StatusOK {
 			l.t.Errorf("End all access: %d %s", w.Code, refusalIn(w.Body.String()))
 		}
 	},
 	"a Block": func(l *signInLab, by cutters, _ string) {
-		if w := by.ravi.post(personPath(graceID, "block"), "sure", "yes"); w.Code != http.StatusSeeOther {
+		if w := by.ravi.post(personPath(graceID, "block"), "sure", "yes"); w.Code != http.StatusOK {
 			l.t.Errorf("Block: %d %s", w.Code, refusalIn(w.Body.String()))
 		}
 	},
@@ -126,7 +126,7 @@ func TestAJoinCommandCancelledBeforeTheMacIsToldIsNeverTold(t *testing.T) {
 			}
 			finished(t, done)
 			body := w.Body.String()
-			if strings.Contains(body, `id="lend-done"`) || strings.Contains(body, "Confirmed for race-mac") {
+			if strings.Contains(body, `"done":"Confirmed`) || strings.Contains(body, "Confirmed for race-mac") {
 				t.Errorf("the Volunteer is told lending was confirmed for a Join command that was cancelled: %d", w.Code)
 			}
 			if w.Code != http.StatusConflict || !strings.Contains(body, lendCancelledSentence) {
@@ -151,7 +151,7 @@ func TestACutAfterTheMacIsToldEndsItsLendSession(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l, grace, by, start, proof := lendingVolunteer(t)
 			w := grace.post("/lend/confirm/approve", "code", start.Code, "name", "told-mac", "accept_terms", termsSum())
-			if !strings.Contains(w.Body.String(), `id="lend-done"`) {
+			if !strings.Contains(w.Body.String(), `"done":"Confirmed`) {
 				t.Fatalf("the approval: %d %s", w.Code, refusalIn(w.Body.String()))
 			}
 			told := l.pollLend(start.ID)
@@ -173,7 +173,7 @@ func TestACutAfterTheMacIsToldEndsItsLendSession(t *testing.T) {
 // enrollments above are refused for the cut, not for a missing proof.
 func TestTheLineAMacIsToldEnrollsItWithNoCut(t *testing.T) {
 	l, grace, _, start, proof := lendingVolunteer(t)
-	if w := grace.post("/lend/confirm/approve", "code", start.Code, "name", "kept-mac", "accept_terms", termsSum()); !strings.Contains(w.Body.String(), `id="lend-done"`) {
+	if w := grace.post("/lend/confirm/approve", "code", start.Code, "name", "kept-mac", "accept_terms", termsSum()); !strings.Contains(w.Body.String(), `"done":"Confirmed`) {
 		t.Fatalf("the approval: %d %s", w.Code, refusalIn(w.Body.String()))
 	}
 	if told := l.pollLend(start.ID); !l.enrolls(told.Token, proof) {
@@ -209,7 +209,7 @@ func TestACutAsTheMacIsToldEndsItsLendSessionAfterTheTelling(t *testing.T) {
 			if done == nil {
 				t.Fatalf("the approval never came to tell the Mac: %d %s", w.Code, refusalIn(w.Body.String()))
 			}
-			if !strings.Contains(w.Body.String(), `id="lend-done"`) {
+			if !strings.Contains(w.Body.String(), `"done":"Confirmed`) {
 				t.Errorf("the Volunteer is not told lending was confirmed: %d", w.Code)
 			}
 			finished(t, done)
@@ -246,13 +246,13 @@ func TestForgettingTheReplacedSignInEndsTheLendSessionThatReplacesIt(t *testing.
 	}
 	start, proof := l.startLendWithKey([]string{"apple," + lendModelID}, true, priv, pubStr)
 	page := edith.post("/lend/confirm", "code", start.Code).Body.String()
-	acct := regexp.MustCompile(`name="replace_account_id" value="([0-9]+)"`).FindStringSubmatch(page)
-	at := regexp.MustCompile(`name="replace_signed_at" value="([0-9]+)"`).FindStringSubmatch(page)
+	acct := regexp.MustCompile(`"replacing_account_id":([0-9]+)`).FindStringSubmatch(page)
+	at := regexp.MustCompile(`"replacing_signed_at":([0-9]+)`).FindStringSubmatch(page)
 	if acct == nil || at == nil {
 		t.Fatalf("the confirm page asks for no replacement:\n%s", refusalIn(page))
 	}
 	if w := edith.post("/lend/confirm/approve", "code", start.Code, "name", "replacing-mac", "accept_terms", termsSum(),
-		"replace_signin", "yes", "replace_account_id", acct[1], "replace_signed_at", at[1]); !strings.Contains(w.Body.String(), `id="lend-done"`) {
+		"replace_signin", "yes", "replace_account_id", acct[1], "replace_signed_at", at[1]); !strings.Contains(w.Body.String(), `"done":"Confirmed`) {
 		t.Fatalf("the approval: %d %s", w.Code, refusalIn(w.Body.String()))
 	}
 	told := l.pollLend(start.ID)

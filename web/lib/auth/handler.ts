@@ -10,16 +10,11 @@
 //                               ended, then it is deleted
 //   GET  /auth/viewer           who is signed in, for the header after a
 //                               move between pages
-//
-// Next strips the build's base path (/next for the preview) from the path a
-// route handler sees; Better Auth's own base path holds it, so it is put
-// back in front of what Better Auth is handed.
 
-import { basePath } from "@/lib/base-path";
 import { labURL } from "@/lib/lab-url";
 import { signOut } from "@/lib/labd/sessions";
 import { auth } from "./auth";
-import { viewerOf } from "./session";
+import { carriesSession } from "./session";
 import { whoIsSignedIn } from "./who";
 import { cookiePrefix, signInOn } from "./settings";
 
@@ -56,7 +51,7 @@ export function returnPath(asked: unknown): string | undefined {
 // path still on it, with the body given.
 async function toBetterAuth(request: Request, path: string, init: { method: string; body?: string; type?: string }) {
   const url = new URL(request.url);
-  url.pathname = `${basePath}/auth${path}`;
+  url.pathname = `/auth${path}`;
   const headers = new Headers(request.headers);
   headers.delete("content-length");
   if (init.type) headers.set("content-type", init.type);
@@ -78,7 +73,7 @@ function onTo(location: string, from?: Response): Response {
   return new Response(null, { status: 303, headers });
 }
 
-const page = (path: string) => `${labURL().origin}${basePath}${path}`;
+const page = (path: string) => `${labURL().origin}${path}`;
 
 async function signInWithGitHub(request: Request): Promise<Response> {
   const form = await request.formData().catch(() => undefined);
@@ -109,21 +104,30 @@ function clearedCookie() {
 }
 
 async function signOutHere(request: Request): Promise<Response> {
-  const viewer = await viewerOf(request.headers);
-  const ended = viewer.signedIn ? await signOut(viewer.session) : undefined;
-  // Better Auth clears the browser's cookies; the session is gone already.
-  const answer = await toBetterAuth(request, "/sign-out", { method: "POST", type: "application/json", body: "{}" });
-  if (answer.status === 503) {
-    return plain(503, "Sign-out did not reach the lab's sign-in store: this browser's session is cleared.", {
-      "Set-Cookie": clearedCookie(),
-    });
+  const failed = () => plain(
+    503,
+    "Sign-out did not reach the sign-in store or could not finish. This browser’s cookie is cleared, but the session may still be active. Sign in again and choose Sign out everywhere.",
+    { "Set-Cookie": clearedCookie() },
+  );
+  try {
+    // An unavailable store cannot count as a signed-out viewer. Ending a
+    // session needs only its id, even if the account has since gone.
+    const headers = request.headers;
+    const current = carriesSession(headers)
+      ? await (await auth()).api.getSession({ headers, query: { disableRefresh: true } })
+      : null;
+    const ended = current ? await signOut(current.session.id) : undefined;
+    const answer = await toBetterAuth(request, "/sign-out", { method: "POST", type: "application/json", body: "{}" });
+    if (!answer.ok) return failed();
+    if (ended && !ended.ok) {
+      const warning = plain(503, "Sign-out is incomplete. This browser’s session ended, but we could not reach the lab to confirm it. The web will try again.");
+      for (const cookie of answer.headers.getSetCookie()) warning.headers.append("Set-Cookie", cookie);
+      return warning;
+    }
+    return onTo(page("/"), answer);
+  } catch {
+    return failed();
   }
-  if (ended && !ended.ok) {
-    const warning = plain(503, "You signed out of this browser. We could not reach the lab to confirm sign-out.");
-    for (const cookie of answer.headers.getSetCookie()) warning.headers.append("Set-Cookie", cookie);
-    return warning;
-  }
-  return onTo(page("/"), answer);
 }
 
 export async function handle(request: Request, path: string): Promise<Response> {

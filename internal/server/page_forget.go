@@ -6,14 +6,7 @@ package server
 import (
 	"errors"
 	"net/http"
-
-	"github.com/omacom/omarchy-maclab/internal/roles"
 )
-
-func init() {
-	addPage("POST /me/forget", roles.SignedIn, (*Server).pAskToBeForgotten)
-	addPage("POST /people/{id}/forget", roles.Maintainers, (*Server).pForget)
-}
 
 const askToBeForgotten = "Ask to be forgotten: a Maintainer erases what the lab keeps of you within 30 days. It cannot be undone"
 
@@ -24,13 +17,11 @@ func (s *Server) pAskToBeForgotten(w http.ResponseWriter, r *http.Request) {
 		return
 	} else if !asked.IsZero() {
 		refused := "You asked already, on " + asked.UTC().Format(pageDate) + "."
-		if formRefused(w, r, http.StatusConflict, refused) {
-			return
-		}
-		s.renderMe(w, r, http.StatusConflict, func(page *mePage) { page.ForgetRefused = refused })
+		httpErr(w, http.StatusConflict, "%s", refused)
+
 		return
 	}
-	if !s.sure(w, r, askToBeForgotten, "/me") {
+	if !s.sure(w, r, askToBeForgotten) {
 		return
 	}
 	if _, err := s.store.askToBeForgotten(p.AccountID, s.now()); err != nil {
@@ -40,7 +31,7 @@ func (s *Server) pAskToBeForgotten(w http.ResponseWriter, r *http.Request) {
 	if err := s.record(r, "asked to be forgotten", nil); err != nil {
 		s.log.Printf("the People record: %v", err)
 	}
-	http.Redirect(w, r, s.basePath()+"/me", http.StatusSeeOther)
+	writeJSON(w, formDone{Done: true})
 }
 
 // pForget is Forget, on a request or in a person's row. Its address names
@@ -52,7 +43,7 @@ func (s *Server) pForget(w http.ResponseWriter, r *http.Request) {
 		err = mayForget(PersonOf(r), k)
 	}
 	if err == nil {
-		if !s.sure(w, r, s.forgetEnds(k), "/people?open="+r.PathValue("id")) {
+		if !s.sure(w, r, s.forgetEnds(k)) {
 			return
 		}
 		err = s.forgetPerson(r, k)

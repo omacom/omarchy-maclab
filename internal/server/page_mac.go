@@ -23,15 +23,7 @@ import (
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
-	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("GET /macs/{name}", roles.SignedIn, (*Server).pMac)
-	addPage("POST /macs/{name}/hard-reset", roles.MTeamUp, (*Server).pMacHardReset)
-	addPage("POST /macs/{name}/window", roles.Admins, (*Server).pMacWindow)
-}
 
 const (
 	tabOverview = "overview"
@@ -96,10 +88,10 @@ type macFacts struct {
 	Counted string
 	Marked  bool
 	// Availability drives the Admin's Availability window editor on Overview.
-	DeviceID     string
+	DeviceID      string
 	WindowPending string
-	SitePaused   bool
-	Availability *availabilityEditor
+	SitePaused    bool
+	Availability  *availabilityEditor
 }
 
 type macJobRow struct {
@@ -119,7 +111,9 @@ type liveFence struct {
 }
 
 type liveData struct {
-	API, CSRF string
+	API   string
+	CSRF  string // Always empty in the published JSON contract.
+	Until string `json:"Until,omitempty"`
 	// ViewOnly is a Volunteer's Live: nothing on it asks the Mac for a
 	// capture.
 	ViewOnly bool
@@ -174,15 +168,6 @@ func logsOf(raw string) string {
 		return raw
 	}
 	return logsJournal
-}
-
-// macPagePath is a Mac's page under a tab.
-func macPagePath(name, tab string) string {
-	p := "/macs/" + url.PathEscape(name)
-	if tab != tabOverview && tab != "" {
-		p += "?tab=" + tab
-	}
-	return p
 }
 
 // macChanges is what of a Mac a page shows that the stream can tell has
@@ -250,7 +235,7 @@ func (s *Server) pMacWindow(w http.ResponseWriter, r *http.Request) {
 	var no *refusal
 	switch {
 	case err == nil:
-		http.Redirect(w, r, s.basePath()+macPagePath(v.snapshot().Name, tabOverview), http.StatusSeeOther)
+		writeJSON(w, formDone{Done: true})
 	case errors.As(err, &no) && no.code == http.StatusNotFound:
 		s.notFound(w, r)
 	case errors.As(err, &no):
@@ -264,7 +249,8 @@ func (s *Server) pMacWindow(w http.ResponseWriter, r *http.Request) {
 // renderMac writes a Mac's page; with a refusal of one of its buttons, it
 // is said above the tabs under its own status.
 func (s *Server) renderMac(w http.ResponseWriter, r *http.Request, v *dev, tab string, refused error) {
-	if refused != nil && formRefused(w, r, statusOf(refused), refused.Error()) {
+	if refused != nil {
+		httpErr(w, statusOf(refused), "%s", refused.Error())
 		return
 	}
 	who := actorFor(leaser(r))
@@ -275,20 +261,16 @@ func (s *Server) renderMac(w http.ResponseWriter, r *http.Request, v *dev, tab s
 		Back: "/macs", BackLabel: "Macs", Team: p.OnMTeam(), Maintainer: p.isMaintainer(), Admin: s.may(who, v, toOverrideWindow) == nil,
 		MayCount: s.may(who, v, toMarkCounted) == nil, MayUpdate: s.may(who, v, toBeOfferedUpdate) == nil,
 		Stream: "/api/stream?device=" + url.QueryEscape(d.Name), Changes: macChanges(d)}
-	page := web.Page{Title: d.Name, Nav: "macs"}
+	if data.Team {
+		data.Mac.Menu = s.macMenuOf(v, d, p)
+	}
+
 	if !data.Team {
-		data.Back, data.BackLabel, page.Nav = "/my-macs", "My Macs", "my-macs"
+		data.Back, data.BackLabel = "/my-macs", "My Macs"
 		data.Mac.CanLease, data.Mac.Why, data.Mac.Warning = false, "", ""
 	}
-	if refused != nil {
-		data.Flash, page.Status = refused.Error(), statusOf(refused)
-	}
-	if id := s.handsWaiting(v); id != "" {
-		if j, err := s.store.job(id); err == nil && s.may(who, v, toPressDone(j)) == nil {
-			data.Hands = id
-		}
-	}
-	data.MacOSWait = s.macOSWaitWords(v, p)
+
+	data.Hands, data.MacOSWait = data.Mac.HandsJob, data.Mac.AtMac
 	switch tab {
 	case tabLive:
 		data.Fence, data.Live = s.macLive(r, v, d, who, data.Mac)
@@ -304,8 +286,7 @@ func (s *Server) renderMac(w http.ResponseWriter, r *http.Request, v *dev, tab s
 			data.Facts.UpdateLine = agentUpdateLine(d)
 		}
 	}
-	page.Data = data
-	s.render(w, r, "mac", page)
+	writePageJSON(w, 0, data)
 }
 
 func (s *Server) macFacts(v *dev, d DeviceView) macFacts {
@@ -328,7 +309,7 @@ func (s *Server) macFacts(v *dev, d DeviceView) macFacts {
 		f.DeviceID = d.ID
 		_, f.WindowPending = cardRules(d.Device)
 		f.SitePaused = d.SitePause != nil && d.SitePause.Active(s.now())
-		f.Availability = availabilityEditorFor("mac-"+d.Name, "/macs/"+url.PathEscape(d.Name)+"/window", "", d.ID, d.Device)
+		f.Availability = availabilityEditorFor("mac-"+d.Name, "/macs/"+url.PathEscape(d.Name)+"/window", d.ID, d.Device)
 		v.mu.Lock()
 		settings, st := v.windowStateLocked()
 		v.mu.Unlock()
@@ -368,7 +349,7 @@ func (s *Server) macJobs(c caller, d DeviceView) []macJobRow {
 	}
 	var out []macJobRow
 	for _, j := range jobs {
-		if !c.reads() && (j.DeviceID == "" || j.DeviceID != d.ID) {
+		if !s.seesJob(c, j) {
 			continue
 		}
 		row := macJobRow{ID: j.ID, What: jobWhat(j), By: j.Maintainer, When: whenDay(j.Created)}
@@ -385,9 +366,8 @@ const macEventsShown = 100
 // under their own Lease, else what the page's script shows and keeps fresh.
 func (s *Server) macLive(r *http.Request, v *dev, d DeviceView, who actor, row macRow) (*liveFence, *liveData) {
 	c := who.as
-	watch := s.may(who, v, toWatch)
-	var fenced needsLease
-	if watch != nil && (c.team != "" || errors.As(watch, &fenced)) {
+	watch := s.may(who, v, watchRead(r))
+	if watchFenced(who, watch) {
 		f := &liveFence{CanLease: row.CanLease}
 		if d.Lease != nil {
 			f.Holder, f.Until = row.Holder, row.Until
@@ -398,11 +378,15 @@ func (s *Server) macLive(r *http.Request, v *dev, d DeviceView, who actor, row m
 	}
 	base := s.basePath() + "/api/devices/" + url.PathEscape(d.Name)
 	live := &liveData{API: base, ViewOnly: !c.reads() || watch == nil && s.may(who, v, toCapture) != nil, Logs: logsOf(r.URL.Query().Get("logs"))}
-	if !live.ViewOnly {
-		live.CSRF = CSRFToken(r)
+	if viaWeb(r) && row.Mine && d.Lease != nil && !d.Lease.Extended && d.Lease.Job == "" {
+		live.Until = d.Lease.Expires.Format(time.RFC3339Nano)
 	}
+
 	if watch != nil {
 		live.NotNow = watch.Error()
+		if viaWeb(r) && s.may(who, v, toSeeScreens) != nil {
+			return nil, live
+		}
 	}
 	if kept := s.screens(d.Name); len(kept) > 0 {
 		live.Screen, live.ScreenAt = base+"/screens/"+url.PathEscape(kept[0].Name), whenDay(kept[0].Time)
@@ -495,11 +479,22 @@ func (s *Server) pMacHardReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := v.snapshot().Name
-	if !s.sure(w, r, hardResetSentence(name), macPagePath(name, tabLive)) {
+	if r.PostFormValue("confirm") != "" {
+		if r.PostFormValue("confirm") != hardResetSentence(name) {
+			httpErr(w, 400, "Confirm the Hard reset of %s.", name)
+			return
+		}
+		r.PostForm.Set("sure", "yes")
+	}
+	if !s.sure(w, r, hardResetSentence(name)) {
 		return
 	}
 	_, err := s.hardResetBy(r.Context(), v, actorFor(leaser(r)))
-	s.backToMacs(w, r, err)
+	if err != nil {
+		httpErr(w, statusOf(err), "%v", err)
+		return
+	}
+	writeJSON(w, formDone{Done: true})
 }
 
 // auditTailMax is the most of labd's copy of an Audit log a page reads:

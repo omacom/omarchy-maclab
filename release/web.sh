@@ -4,13 +4,12 @@
 #   OUTDIR/node-vX.Y.Z-darwin-arm64.tar.gz
 #                     the Node release/node-pin pins, as nodejs.org serves it
 #   OUTDIR/web/       the web at the root (release/lib.sh)
-#   OUTDIR/web-next/  the web under /next
 #
-# Each build is web/ after next build, as pnpm deploy --prod lays it out: its
+# The build is web/ after next build, as pnpm deploy --prod lays it out: its
 # .next, its server.mjs and its production dependencies, from the frozen
 # lockfile. Left out is what names the machine it was built on and nothing
 # reads: Next's build cache, pnpm's command links and its notes of the
-# install. Every file of web-next/ that is web/'s too is a second name of it.
+# install.
 #
 # The web is built and checked on the Node it ships with, by the Corepack
 # release/node-pin pins and the pnpm package.json pins: each is checked
@@ -63,14 +62,11 @@ pnpm() {
     "$node" "$t/corepack/package/dist/corepack.js" pnpm "$@")
 }
 pnpm install --frozen-lockfile
-# The root build last, so that web/.next is left as pnpm build makes it.
-for b in web-next web; do
-  LAB_WEB_BASE_PATH="$(web_base "$b")" pnpm --filter web build
-  pnpm --filter ./web deploy --prod "$out/$b"
-  rm -rf "${out:?}/$b/test" "${out:?}/$b/.next/cache" "${out:?}/$b/node_modules/.modules.yaml" "${out:?}/$b/node_modules/.pnpm-workspace-state-v1.json"
-  find "$out/$b/node_modules" -type d -name .bin -prune -exec rm -rf {} +
-done
-web_links "$out"
+b=web
+pnpm --filter web build
+pnpm --filter ./web deploy --prod "$out/$b"
+rm -rf "${out:?}/$b/test" "${out:?}/$b/.next/cache" "${out:?}/$b/node_modules/.modules.yaml" "${out:?}/$b/node_modules/.pnpm-workspace-state-v1.json"
+find "$out/$b/node_modules" -type d -name .bin -prune -exec rm -rf {} +
 for b in "${RELEASE_WEB_BUILDS[@]}"; do
   why="$(web_refused "$out/$b" "$b")"
   [[ -z $why ]] || die "$why"

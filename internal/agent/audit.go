@@ -185,6 +185,8 @@ func describe(c api.Command) string {
 		var s api.AddsResolveArgs
 		_ = json.Unmarshal(c.Args, &s)
 		return fmt.Sprintf("download %s and what they need beyond your installed packages, into a folder of their own (pacman -Sw against a copy of its database), and send the files to the lab", strings.Join(s.Packages, ", "))
+	case api.CmdFleetMacOS:
+		return "restart into macOS once from Fleet"
 	case api.CmdBootMacOS:
 		return "boot macOS once for the lab's macOS benchmark run, then come back"
 	case api.CmdCandidateCheck:

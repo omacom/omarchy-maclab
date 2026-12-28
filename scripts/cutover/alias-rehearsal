@@ -229,7 +229,7 @@ if [[ $MODE == local ]]; then
   trap 'rm -rf "$SOCKETS"; cleanup' EXIT
   export HOME="$WORK/home" TMPDIR="$WORK/tmp"
   mkdir -p "$HOME" "$TMPDIR"
-  "$BIN/labd" --listen=127.0.0.1:0 --socket="$SOCKETS/labd.sock" --data="$WORK/data" --public-url="$LAB_URL" --alias="$NAME" --omt=false --pages=false > "$WORK/labd.log" 2>&1 &
+  "$BIN/labd" --listen=127.0.0.1:0 --socket="$SOCKETS/labd.sock" --data="$WORK/data" --public-url="$LAB_URL" --alias="$NAME" --omt=false > "$WORK/labd.log" 2>&1 &
   LABD_PID=$!
   VIA=(--unix-socket "$SOCKETS/labd.sock" -H 'X-Forwarded-Proto: https')
   for _ in $(seq 100); do

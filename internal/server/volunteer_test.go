@@ -423,7 +423,7 @@ func TestTheSiteOnlyTakesAwayAndUndoesOnlyWhatItTook(t *testing.T) {
 	l.signedIn(maintainerID).did("/people/mark", "handle", "edith", "as", "invite")
 	for who, b := range map[string]*browser{"another Volunteer": l.signedIn(edithID), "a Maintainer": ravi} {
 		for _, action := range []string{"pause", "resume", "limit", "remove-limit", "leave"} {
-			if w := b.post(at(action), "sure", "yes"); w.Code != http.StatusNotFound {
+			if w := b.post(at(action), "sure", "yes"); w.Code != map[string]int{"a Maintainer": 404, "another Volunteer": 403}[who] {
 				t.Errorf("%s pressed %s on a Mac that is not theirs: %d", who, action, w.Code)
 			}
 		}
@@ -933,7 +933,7 @@ func TestFirstBaselineRetriesAfterTermsClearedAndAdoptsExisting(t *testing.T) {
 
 	// Once the Volunteer accepts the current terms, the next clean check-in
 	// queues the first baseline.
-	if w := l.signedIn(graceID).post("/my-macs/accept-terms"); w.Code != http.StatusSeeOther {
+	if w := l.signedIn(graceID).post("/my-macs/accept-terms", "accept_terms", termsSum()); w.Code != http.StatusOK {
 		t.Fatalf("accept-terms: %d %s", w.Code, w.Body)
 	}
 	if l.s.view(v).TermsWaiting {

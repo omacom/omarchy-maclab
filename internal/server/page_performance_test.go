@@ -1,7 +1,7 @@
 package server
 
 import (
-	"net/http"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -114,277 +114,219 @@ func perfPagesLab(t *testing.T) (*publicLab, *perfFixture) {
 	return l, f
 }
 
-// noMacNamed fails when a page carries any Mac's or Release's opaque key, or
-// an inline style the content security policy would refuse.
-func noMacNamed(t *testing.T, l *publicLab, f *perfFixture, target string) {
-	t.Helper()
-	code, body, _ := l.get(target)
-	if code != http.StatusOK {
-		t.Fatalf("GET %s: %d", target, code)
-	}
-	for _, c := range []byte("abcdef123") {
-		if strings.Contains(body, f.key(c)) {
-			t.Errorf("%s carries the key %s", target, f.key(c))
-		}
-	}
-	if page := parseHTML(t, body); page.count(t, "[style]") != 0 {
-		t.Errorf("%s has a style attribute", target)
-	}
-}
-
-func TestThePerformanceOverviewGroupsConfigurationsByChipFamily(t *testing.T) {
+func TestPublicPerformanceKeepsKeysOutOfFigures(t *testing.T) {
 	l, f := perfPagesLab(t)
-	noMacNamed(t, l, f, "/performance")
-	page := l.page("/performance")
-	if !page.hasText(t, ".site-nav a.current", "Performance") || page.count(t, `.site-nav a[href="/benchmarks"]`) != 0 {
-		t.Error("row 1 does not have Performance in place of Benchmarks")
-	}
-	if page.count(t, `select[name="release"] option[selected][value="6.18.1-1"]`) != 1 || page.count(t, `select[name="set"] option[selected][value="`+testSet+`"]`) != 1 ||
-		page.count(t, `input[type="checkbox"][name="volunteers"][checked]`) != 1 {
-		t.Error("the pickers: the newest qualified Release, the set and Show Volunteer Macs on")
-	}
-
-	family := func(name string) *node {
-		for _, d := range page.all(t, "details.perf-family") {
-			if d.sole(t, ".perf-family-name").words() == name {
-				return d
+	for _, target := range []string{"/api/performance", "/api/performance?volunteers=false", "/api/performance/j314s/10c-16g"} {
+		code, body, _ := l.get(target)
+		if code != 200 {
+			t.Fatalf("%s: %d", target, code)
+		}
+		// The API names the selected Release by key. The web displays
+		// its kernel. No key belongs in the figures, links or labels.
+		var result map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(body), &result); err != nil {
+			t.Fatal(err)
+		}
+		var release reports.PerfRelease
+		if err := json.Unmarshal(result["Release"], &release); err != nil || release.Key != f.key('2') {
+			t.Fatalf("%s: selected Release %s", target, result["Release"])
+		}
+		delete(result, "Release")
+		rest, err := json.Marshal(result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []byte("abcdef123") {
+			if strings.Contains(string(rest), f.key(c)) {
+				t.Errorf("%s carries the key %s", target, f.key(c))
 			}
 		}
-		t.Fatalf("no family %s", name)
-		return nil
-	}
-	pro := family("M1 Pro/Max/Ultra")
-	if !pro.has["open"] {
-		t.Error("a family with runs is closed")
-	}
-	row := rowLinking(t, pro, "/performance/j314s/10c-16g")
-	if !row.says(t, "td", "2 Lab-owned · 1 Counted · 1 Volunteer") || !row.says(t, "td", "macOS 27.2.1 and 27.1") || !row.says(t, "td", "SSD 512 GB · 1 TB") {
-		t.Errorf("the j314s row: %q", row.words())
-	}
-	if !row.hasText(t, ".perf-overall .perf-text", "80%") || row.sole(t, ".perf-overall rect.perf-orange").attr("width") != "80.0" ||
-		!row.says(t, ".perf-overall", "of macOS 27.2.1") || row.count(t, "td.perf-num .perf-text") != 8 {
-		t.Errorf("the j314s row's figures: %q", row.words())
-	}
-	if pro.count(t, "line.perf-tick[x1=\"100\"]") == 0 {
-		t.Error("no tick at 100%")
-	}
-
-	m1 := family("M1")
-	volunteer := rowLinking(t, m1, "/performance/j313/8c-7g")
-	if !volunteer.hasText(t, ".badge-volunteer", "Volunteer only") || !volunteer.hasText(t, ".perf-overall .perf-text", "74%") || !volunteer.hasText(t, "td.perf-num .perf-text", "72%") {
-		t.Errorf("the Volunteer-only row: %q", volunteer.words())
-	}
-	waiting := rowLinking(t, m1, "/performance/j274/8c-8g")
-	if !waiting.says(t, "td", "Its Macs wait for their macOS result.") {
-		t.Errorf("a Configuration with no macOS result: %q", waiting.words())
-	}
-	unmeasured := rowNamed(t, m1, "j293")
-	if unmeasured.count(t, `a[href="/lend"]`) != 1 || !unmeasured.says(t, ".row-meta", "j293 · 8 CPU · 8 GPU") || !unmeasured.says(t, "td", "No runs yet.") {
-		t.Errorf("a Configuration with no runs: %q", unmeasured.words())
-	}
-	if !strings.Contains(family("M2").words(), "0 with runs") {
-		t.Error("the M2 family's header")
-	}
-	for _, d := range page.all(t, "details.perf-family") {
-		open := d.has["open"]
-		withRuns := !strings.Contains(d.sole(t, "summary").words(), " 0 with runs")
-		if open != withRuns {
-			t.Errorf("%s: open %v, with runs %v", d.sole(t, ".perf-family-name").words(), open, withRuns)
-		}
-	}
-
-	gaps := page.all(t, ".perf-lab-gaps .perf-gaps li")
-	if len(gaps) == 0 || !gaps[0].says(t, ".perf-gap-where", "MacBook") {
-		t.Fatalf("the biggest gaps across the lab: %d", len(gaps))
-	}
-	if page.count(t, `a[href="/api/v1/performance.json"]`) != 1 {
-		t.Error("no link to performance.json")
-	}
-	if page.count(t, "table") != page.count(t, "div.scroll table") {
-		t.Error("a table outside a box that scrolls")
 	}
 }
 
-func TestHidingVolunteerMacsHidesAVolunteerOnlyHeadline(t *testing.T) {
-	l, f := perfPagesLab(t)
-	noMacNamed(t, l, f, "/performance?volunteers=false")
-	page := l.page("/performance?volunteers=false&volunteers=false")
-	if page.count(t, `input[type="checkbox"][name="volunteers"][checked]`) != 0 || page.count(t, ".badge-volunteer") != 0 ||
-		page.count(t, `a[href^="/performance/j313/"]`) != 0 {
-		t.Error("a Volunteer-only headline shows with Volunteers hidden")
-	}
-	row := rowLinking(t, page, "/performance/j314s/10c-16g?volunteers=false")
-	if !row.says(t, "td", "2 Lab-owned · 1 Counted") || strings.Contains(row.words(), "Volunteer") {
-		t.Errorf("the j314s row with Volunteers hidden: %q", row.words())
-	}
-	// The form's hidden field and its checkbox: the checkbox, last, says.
-	if page := l.page("/performance?volunteers=false&volunteers=true"); page.count(t, ".badge-volunteer") == 0 {
-		t.Error("the checkbox ticked does not show Volunteers")
-	}
-	if code, _, _ := l.get("/performance/j313/8c-7g?volunteers=false"); code != http.StatusNotFound {
-		t.Errorf("the Volunteer-only Configuration with Volunteers hidden: %d", code)
-	}
-}
-
-func TestAConfigurationsPageShowsItsColumnsBuildsCapacitiesAndVolunteers(t *testing.T) {
-	l, f := perfPagesLab(t)
-	target := "/performance/j314s/10c-16g"
-	noMacNamed(t, l, f, target)
-	page := l.page(target)
-	if !page.hasText(t, "h1", "MacBook Pro (14-inch, M1 Pro, 2021)") || !page.says(t, ".crumb", "10-core CPU · 16-core GPU") || page.count(t, `.crumb a[href="/models/j314s"]`) != 1 {
-		t.Errorf("the title: %q", page.sole(t, "h1").words())
-	}
-	facts := page.sole(t, ".perf-facts")
-	if !facts.says(t, ".perf-fact", "macOS 27.2.1 build 27C101") || !facts.says(t, ".perf-fact", "measured 2026-11-18 · 2 Macs paired") ||
-		!facts.says(t, ".perf-fact", "1 Mac on macOS 27.1 (27B5), shown apart: it waits for its macOS run on the newer build") {
-		t.Errorf("the macOS facts: %q", facts.words())
-	}
-	if !page.says(t, "#perf-summary-title", "6.18.1-1 against macOS 27.2.1 · overall 80%") || page.count(t, ".perf-tiles .perf-tile") != 8 {
-		t.Errorf("the summary: %q", page.sole(t, "#perf-summary-title").words())
-	}
-
-	cpu := page.sole(t, "details#category-cpu")
-	if !cpu.has["open"] {
-		t.Error("CPU is closed")
-	}
-	for id, open := range map[string]bool{"category-gpu": true, "category-ai": true, "category-storage": false, "category-power": false} {
-		if got := page.sole(t, "details#"+id).has["open"]; got != open {
-			t.Errorf("%s: open %v", id, got)
-		}
-	}
-	heads := cpu.all(t, "thead th")
-	var names []string
-	for _, h := range heads[1:] {
-		names = append(names, h.sole(t, ".mono").words())
-	}
-	same(t, "the columns", names, []string{"macOS 27.2.1", "6.18.2-1", "6.18.1-1", "6.18.0-1"})
-	if !heads[2].hasText(t, ".badge-no-verdict", "no verdict yet") || strings.Contains(heads[2].attr("class"), "perf-current") {
-		t.Errorf("the no-verdict column and the highlighted one: %q, %q", heads[2].attr("class"), heads[3].attr("class"))
-	}
-	if !strings.Contains(heads[3].attr("class"), "perf-current") {
-		t.Error("the newest qualified Release is not highlighted")
-	}
-	if !heads[2].says(t, ".perf-flag", "its Macs booted different mesa") {
-		t.Errorf("the no-verdict column does not say its Macs booted different Mesa: %q", heads[2].words())
-	}
-	if !heads[3].hasText(t, ".perf-flag", "other mesa than 6.18.0-1") || heads[4].count(t, ".perf-flag") != 0 {
-		t.Errorf("the column whose Mesa changed from the one before: %q, %q", heads[3].words(), heads[4].words())
-	}
-	if cpu.hasText(t, "th", "RC") || page.says(t, "main", "not qualified") || page.says(t, "main", "baseline") {
-		t.Error("the mock-up's words")
-	}
-
-	core := cpu.all(t, "tr.perf-metric")[0]
-	cells := core.all(t, "td")
-	if !core.says(t, "td", "CoreMark, one core") || cells[1].words() != "30,000" || !cells[3].says(t, ".perf-text", "80%") || !cells[2].says(t, ".perf-text", "85%") {
-		t.Errorf("CoreMark's row: %q", core.words())
-	}
-	if !cells[2].says(t, ".perf-trend", "+5 pts") {
-		t.Errorf("the no-verdict column's trend: %q", cells[2].words())
-	}
-	line := cpu.sole(t, "tr.perf-volunteer-line")
-	if !line.hasText(t, ".badge-volunteer", "Volunteer") || !line.says(t, "td", "1 Volunteer Mac · macOS 27.2.1") || !line.says(t, ".perf-cell .perf-text", "72%") {
-		t.Errorf("the Volunteer line: %q", line.words())
-	}
-	if core.sole(t, "button[data-volunteer-line]").attr("aria-controls") != line.attr("id") {
-		t.Error("the Volunteer line's button")
-	}
-
-	storage := page.sole(t, "details#category-storage")
-	var groups []string
-	for _, g := range storage.all(t, "tr.perf-group th") {
-		groups = append(groups, g.words())
-	}
-	same(t, "Storage per SSD capacity", groups, []string{"SSD 512 GB", "SSD 1 TB"})
-	if storage.count(t, "tr.perf-metric") != 8 {
-		t.Errorf("%d Storage rows, want bench-1's four per capacity", storage.count(t, "tr.perf-metric"))
-	}
-
-	if !page.says(t, "#omarchy-only", "Boot time") || !page.says(t, "#omarchy-only", "9.50 s") || !page.says(t, "#omarchy-only", "−5.0% on the Release before") {
-		t.Errorf("Omarchy only: %q", page.sole(t, "#omarchy-only").words())
-	}
-	stacks := page.sole(t, "details#stacks")
-	var packages, newest []string
-	for _, th := range stacks.all(t, "thead th") {
-		packages = append(packages, th.words())
-	}
-	for _, td := range stacks.all(t, "tbody tr")[0].all(t, "td") {
-		newest = append(newest, td.words())
-	}
-	same(t, "the Stacks' packages", packages, []string{"Release", "linux-asahi", "mesa"})
-	same(t, "what 6.18.2-1 booted", newest, []string{"6.18.2-1", "6.18.2", "differs between its Macs"})
-	if page.count(t, "table") != page.count(t, "div.scroll table") {
-		t.Error("a table outside a box that scrolls")
-	}
-	if strings.Contains(page.words(), "of macOS on") || strings.Contains(page.words(), "of macOS ·") {
-		t.Error("an \"of macOS\" that names no version")
-	}
-}
-
-func TestAVolunteerOnlyConfigurationSaysSoAndUnknownOnesAreNotFound(t *testing.T) {
+func TestPerformanceFiguresAndVolunteerFilter(t *testing.T) {
 	l, _ := perfPagesLab(t)
-	page := l.page("/performance/j313/8c-7g")
-	if !page.hasText(t, ".perf-facts .badge-volunteer", "Volunteer only") || page.count(t, "tr.perf-volunteer-line") != 0 {
-		t.Error("the Volunteer-only Configuration")
-	}
-	for _, target := range []string{"/performance/j314s/8c-14g", "/performance/j314s/10-16", "/performance/nope/1c-1g", "/performance?set=99"} {
-		if code, _, _ := l.get(target); code != http.StatusNotFound {
-			t.Errorf("GET %s: %d", target, code)
+	for _, query := range []string{"", "?volunteers=false"} {
+		page := decodeInto[perfPage](t, l.export("/api/performance"+query))
+		if page.Picker.Volunteers != (query == "") || page.DataHref != "/api/v1/performance.json"+query {
+			t.Errorf("picker or download for %q: %+v %s", query, page.Picker, page.DataHref)
 		}
+		var sets []string
+		for _, set := range page.Picker.Sets {
+			if set.Selected {
+				sets = append(sets, set.Value)
+			}
+		}
+		same(t, "Benchmark set", sets, []string{"bench-3"})
+		seen := map[string]string{}
+		for _, family := range page.Families {
+			for _, r := range family.Rows {
+				if r.Href == "/performance/j314s/10c-16g"+query {
+					kinds := "2 Lab-owned · 1 Counted"
+					if query == "" {
+						kinds = "2 Lab-owned · 1 Counted · 1 Volunteer"
+					}
+					if r.Kinds != kinds || r.SSD != "512 GB · 1 TB" || r.MacOS != "27.2.1 and 27.1" || r.Of != "of macOS 27.2.1" ||
+						r.Overall.Width != "80.0" || len(r.Categories) != 8 || !family.Open {
+						t.Errorf("Pro for %q: %+v", query, r)
+					}
+				}
+				if r.Measured {
+					seen[r.Href] = r.Overall.Text
+				}
+				if r.Board == "j313" && r.Measured && !r.VolunteerOnly {
+					t.Error("Air is Volunteer only")
+				}
+			}
+		}
+		air := seen["/performance/j313/8c-7g"+query]
+		if seen["/performance/j314s/10c-16g"+query] != "80%" || (query == "" && air != "74%") || (query != "" && air != "") {
+			t.Errorf("measured %s: %v", query, seen)
+		}
+		c := decodeInto[perfConfigPage](t, l.export("/api/performance/j314s/10c-16g"+query))
+		if len(c.Tiles) != 8 || c.Overall.Text != "80%" {
+			t.Errorf("summary: %d tiles, %s", len(c.Tiles), c.Overall.Text)
+		}
+		if c.Name != "MacBook Pro (14-inch, M1 Pro, 2021)" || c.Cores != "10-core CPU · 16-core GPU" ||
+			c.ModelHref != "/models/j314s" || c.MacOS != "macOS 27.2.1" {
+			t.Errorf("Configuration: %s %s %s %s", c.Name, c.Cores, c.ModelHref, c.MacOS)
+		}
+		same(t, "paired", c.Comparison, &perfCohortView{Version: "27.2.1", Build: "27C101", Measured: "2026-11-18", Macs: "2 Macs paired"})
+		same(t, "older", c.Older, []perfCohortView{{Version: "27.1", Build: "27B5", Measured: "2026-11-18", Macs: "1 Mac", Note: "it waits for its macOS run on the newer build"}})
+		same(t, "Release flags", c.Columns, []perfColumnHead{
+			{Kernel: "6.18.2-1", Verdict: "no verdict yet", NoVerdict: true, Macs: "2 Macs", Differs: "its Macs booted different mesa"},
+			{Kernel: "6.18.1-1", Verdict: "qualified", Current: true, Macs: "2 Macs", Changed: "other mesa than 6.18.0-1"},
+			{Kernel: "6.18.0-1", Verdict: "qualified", Macs: "2 Macs"},
+		})
+		var groups []string
+		same(t, "packages", c.Packages, []string{"linux-asahi", "mesa"})
+		if len(c.Stacks) != 3 || len(c.OmarchyOnly) != 1 || len(c.OmarchyOnly[0].Cells) != 3 {
+			t.Fatalf("stacks %d, Omarchy only %+v", len(c.Stacks), c.OmarchyOnly)
+		}
+		boot := c.OmarchyOnly[0].Cells[0]
+		if c.OmarchyOnly[0].Name != "Boot time" || boot.Value != "9.50 s" || boot.Change != "−5.0% on the Release before" {
+			t.Errorf("boot time: %+v", boot)
+		}
+		same(t, "newest stack", c.Stacks[0].Versions, []string{"6.18.2", "differs between its Macs"})
+		var open []string
+		storage := 0
+		found := false
+		for _, section := range c.Sections {
+			if section.Open {
+				open = append(open, section.ID)
+			}
+			if section.ID == "category-storage" {
+				storage = len(section.Lines)
+			}
+			for _, line := range section.Lines {
+				if line.Group != "" {
+					groups = append(groups, line.Group)
+				}
+				if line.Key == "coremark-single" {
+					found = true
+					if line.Name != "CoreMark, one core" || len(line.Cells) != 3 || line.Cells[0].Figure.Trend != "+5 pts" ||
+						line.Volunteer != nil && line.Volunteer.Label != "1 Volunteer Mac · macOS 27.2.1" {
+						t.Errorf("CoreMark trend or label: %+v", line)
+					}
+					if len(line.Cells) != 3 || line.MacOS != "30,000" || line.Cells[0].Figure.Text != "85%" || line.Cells[1].Figure.Text != "80%" || (line.Volunteer != nil) != (query == "") || line.Volunteer != nil && (len(line.Volunteer.Cells) != 3 || line.Volunteer.Cells[1].Figure.Text != "72%") {
+						t.Errorf("CoreMark: %+v", line)
+					}
+				}
+			}
+		}
+		if !found {
+			t.Error("no CoreMark")
+		}
+		same(t, "open sections", open, []string{"category-cpu", "category-gpu", "category-ai"})
+		same(t, "storage rows", storage, 8)
+		same(t, "storage", groups, []string{"SSD 512 GB", "SSD 1 TB"})
 	}
-	// A Release the set does not have falls back to the newest qualified.
-	if page := l.page("/performance?release=9.9"); page.count(t, `select[name="release"] option[selected][value="6.18.1-1"]`) != 1 {
-		t.Error("an unknown Release")
-	}
-	// The no-verdict Release picked.
-	page = l.page("/performance?release=6.18.2-1")
-	if !rowLinking(t, page, "/performance/j314s/10c-16g?release=6.18.2-1").hasText(t, ".perf-overall .perf-text", "85%") {
-		t.Error("the no-verdict Release's figures")
+	for _, target := range []string{"/api/performance/j313/8c-7g?volunteers=false", "/api/performance/j314s/8c-14g", "/api/performance/j314s/10-16", "/api/performance/nope/1c-1g", "/api/performance?set=99"} {
+		if got := l.status(target); got != 404 {
+			t.Errorf("%s: %d", target, got)
+		}
 	}
 }
 
-func TestBenchmarksRedirectsToPerformanceAndModelsLinkTheirConfigurations(t *testing.T) {
+func TestPerformanceReleaseSelection(t *testing.T) {
 	l, _ := perfPagesLab(t)
-	w := l.do("GET", "/benchmarks", "")
-	if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/performance" {
-		t.Errorf("GET /benchmarks: %d %s", w.Code, w.Header().Get("Location"))
+	for _, tc := range []struct{ release, kernel, href, overall string }{
+		{"9.9", "6.18.1-1", "/performance/j314s/10c-16g", "80%"},
+		{"6.18.2-1", "6.18.2-1", "/performance/j314s/10c-16g?release=6.18.2-1", "85%"},
+	} {
+		page := decodeInto[perfPage](t, l.export("/api/performance?release="+tc.release))
+		var selected []string
+		for _, o := range page.Picker.Releases {
+			if o.Selected {
+				selected = append(selected, o.Value)
+			}
+		}
+		same(t, "selected Release", selected, []string{tc.kernel})
+		if page.Release == nil || page.Release.Kernel != tc.kernel {
+			t.Errorf("Release %s: %+v", tc.release, page.Release)
+		}
+		var figures []string
+		for _, f := range page.Families {
+			for _, r := range f.Rows {
+				if r.Href == tc.href {
+					figures = append(figures, r.Overall.Text)
+				}
+			}
+		}
+		same(t, tc.href, figures, []string{tc.overall})
+	}
+}
+
+func TestPerformanceWaitingAndVolunteerRows(t *testing.T) {
+	l, _ := perfPagesLab(t)
+	p := decodeInto[perfPage](t, l.export("/api/performance?volunteers=false&volunteers=true"))
+	if !p.Picker.Volunteers || len(p.Gaps) == 0 || p.Gaps[0].Where != "MacBook Air (M1, 2020) · 8 CPU · 7 GPU" {
+		t.Errorf("Volunteer gaps: %+v", p.Gaps)
+	}
+	rows := map[string]perfConfigRowView{}
+	for _, f := range p.Families {
+		if f.Name == "M2" && (f.Open || f.Count != "4 Configurations · 0 with runs") {
+			t.Errorf("%s: %s, open %v", f.Name, f.Count, f.Open)
+		}
+		for _, r := range f.Rows {
+			rows[r.Board] = r
+		}
+	}
+	hidden := decodeInto[perfPage](t, l.export("/api/performance?volunteers=false&volunteers=false"))
+	if hidden.Picker.Volunteers {
+		t.Error("Volunteer filter ignored")
+	}
+	for _, f := range hidden.Families {
+		for _, r := range f.Rows {
+			if r.VolunteerOnly || r.Board == "j313" && r.Href != "" {
+				t.Errorf("hidden Volunteer: %+v", r)
+			}
+		}
+	}
+	if r := rows["j274"]; r.Waiting != "Its Macs wait for their macOS result." || r.Href != "/performance/j274/8c-8g" {
+		t.Errorf("waiting: %+v", r)
+	}
+	if r := rows["j293"]; r.Waiting != "No runs yet." || r.Cores != "8 CPU · 8 GPU" || r.LendHref != "/lend" {
+		t.Errorf("untested: %+v", r)
+	}
+	if r := rows["j313"]; !r.VolunteerOnly || len(r.Categories) != 8 || r.Categories[0].Text != "72%" {
+		t.Errorf("Air: %+v", r)
+	}
+	c := decodeInto[perfConfigPage](t, l.export("/api/performance/j313/8c-7g"))
+	if !c.VolunteerHeadline {
+		t.Error("missing Volunteer headline")
+	}
+	for _, s := range c.Sections {
+		for _, line := range s.Lines {
+			if line.Volunteer != nil {
+				t.Errorf("duplicate Volunteer line for %s", line.Key)
+			}
+		}
 	}
 	l.add(runWith(t, 0.6, "m1-pro-converged", 0), "b")
-	page := l.page("/models/j314s")
-	if page.count(t, `a[href="/performance/j314s/10c-16g"]`) != 1 || !page.says(t, ".card", "80% of macOS 27.2.1 on 6.18.1-1") {
-		t.Error("the model's page does not link its Configuration's Performance page")
+	m := decodeInto[modelPage](t, l.export("/api/models/j314s"))
+	if len(m.Performance) != 1 || m.Performance[0].Href != "/performance/j314s/10c-16g" ||
+		m.Performance[0].Overall.Text != "80%" || m.Performance[0].Of != "of macOS 27.2.1 on 6.18.1-1" {
+		t.Errorf("model link: %+v", m.Performance)
 	}
-	if page.count(t, `a[href^="/benchmarks"]`) != 0 {
-		t.Error("the model's page links the old Benchmarks page")
-	}
-}
-
-// rowNamed is the one Configuration row under n of that board.
-func rowNamed(t *testing.T, n *node, board string) *node {
-	t.Helper()
-	var found []*node
-	for _, row := range n.all(t, "tr.perf-config-row") {
-		if strings.HasPrefix(row.sole(t, ".row-meta.mono").words(), board+" ") || row.sole(t, ".row-meta.mono").words() == board {
-			found = append(found, row)
-		}
-	}
-	if len(found) != 1 {
-		t.Fatalf("%d rows of %s, want 1", len(found), board)
-	}
-	return found[0]
-}
-
-// rowLinking is the one Configuration row under n with a link to href.
-func rowLinking(t *testing.T, n *node, href string) *node {
-	t.Helper()
-	var found []*node
-	for _, row := range n.all(t, "tr.perf-config-row") {
-		if row.count(t, `a[href="`+href+`"]`) > 0 {
-			found = append(found, row)
-		}
-	}
-	if len(found) != 1 {
-		t.Fatalf("%d rows link %s, want 1", len(found), href)
-	}
-	return found[0]
 }

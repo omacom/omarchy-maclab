@@ -50,7 +50,6 @@ func main() {
 	webPassKeys := flag.String("web-pass-keys", "", "the file of the web's public keys (PEM, one, or two for a change of key), which sign the Web passes the lab's web sends on its socket for a signed-in person: a plain file of the account labd runs as that no other account may write. Read at start and again whenever it changes; without it labd takes no pass")
 	publicURL := flag.String("public-url", "", "the Lab address people and Macs reach labd at, e.g. https://lab.omarchy-mac.org: every link labd builds names it, and through the tunnel labd answers to no other name but --alias")
 	alias := flag.String("alias", "", "the Alias, e.g. maclab.omarchy.org: the one other name the tunnel carries. A page request on it gets a 308 to the same path at the Lab address; anything under /api/ is refused")
-	pages := flag.Bool("pages", true, "serve labd's own pages and its own browser sign-in. Off, as at the switch to the lab's web, labd serves no page of its own but a report's deletion link's two and takes no browser session of its own: only the API, the Mac and install paths, those two pages and the health check remain")
 	preview := flag.Bool("preview", false, "the lab is in Preview: answering at the Lab address, closed, before it opens. Every answer tells crawlers not to index it")
 	signIn := flag.String("sign-in", "", "the folder with the lab's sign-in configuration: github-client-id and github-client-secret (the OAuth app; the secret readable by labd's account alone) and admins (the Admins' GitHub account ids, one a line). Without the app's two files sign-in is off")
 	machineIDKey := flag.String("machine-id-key", "", "the file with the machine-id key, which tells one Mac's reports from another's: 64 bytes as 128 hex digits, readable by labd's account alone. Without the file labd takes no reports")
@@ -193,7 +192,7 @@ func main() {
 		docsConfig.API = app.APIURL
 	}
 	s, err := server.New(ctx, server.Config{DataDir: *data, Clock: labClock(), Docs: docsConfig,
-		PublicURL: pub, Alias: *alias, Preview: *preview, PagesOff: !*pages, Release: version, GitHub: app, Admins: admins, OOB: controller, MachineIDKey: idKey, Signal: sender, SignalDir: *signalDir, Watch: watch, WebPassKeys: *webPassKeys,
+		PublicURL: pub, Alias: *alias, Preview: *preview, Release: version, GitHub: app, Admins: admins, OOB: controller, MachineIDKey: idKey, Signal: sender, SignalDir: *signalDir, Watch: watch, WebPassKeys: *webPassKeys,
 		OMT: *omt, OMTPublish: *omtPublish, OMTEvery: *omtEvery,
 		BootTimeout: *bootTimeout, OfflineAfter: *offlineAfter, AliveWindow: *aliveWindow, QuietGrace: *quietGrace, StageTimeout: *stageTimeout, WatchdogOpenTimeout: *watchdogOpenTimeout, RebootWarning: *rebootWarning, NtfyURL: *ntfy, NotifyCmd: *notifyCmd,
 		SourceHosts: hosts, ArtifactBudget: *artifactGB << 30, Transfers: server.Transfers{AtOnce: *partsAtOnce},

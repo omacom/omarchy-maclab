@@ -22,6 +22,7 @@
   --brand: #CAFF04;
   --brand-hover: #D5FF40;
   --brand-pressed: #B8E800;
+  --omarchy: #9ECE6A;
   --on-brand: var(--canvas);
   --link: #78BEFF;
   --link-hover: #ACD8FF;
@@ -197,6 +198,7 @@
   --color-brand: var(--brand);
   --color-brand-hover: var(--brand-hover);
   --color-brand-pressed: var(--brand-pressed);
+  --color-omarchy: var(--omarchy);
   --color-on-brand: var(--on-brand);
   --color-link: var(--link);
   --color-link-hover: var(--link-hover);
@@ -431,5 +433,145 @@
     width: var(--icon-size);
     height: var(--icon-size);
     stroke-width: var(--icon-stroke);
+  }
+}
+
+/* Only the matrix can grow past the Results column. Use the space inside
+   the shell gutters so a vertical scrollbar takes its share first. */
+main:has(> #matrix) {
+  --results-column: min(100%, calc(var(--container-7xl) - 2 * var(--shell-gutter)));
+  max-width: none;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+
+main:has(> #matrix) > :not(#matrix) {
+  width: var(--results-column);
+  min-width: 0;
+}
+
+main > #matrix {
+  width: max-content;
+  min-width: var(--results-column);
+  max-width: 100%;
+}
+
+/* A chip's Macs in a table: a section, its title over a box of their rows. */
+table:has(> tbody > [data-chip-head] ~ tr) {
+  border-collapse: separate;
+  border-spacing: 0;
+
+  > * > tr > :first-child {
+    padding-inline-start: 12px;
+  }
+
+  > tbody > [data-chip-head] > :first-child {
+    padding-inline-start: 0;
+  }
+
+  > thead > tr > * {
+    border: 0;
+  }
+
+  [data-chip-head] ~ tr > * {
+    border: 0 solid var(--rule-panel);
+    border-block-end-width: 1px;
+
+    &:first-child {
+      border-inline-start-width: 1px;
+    }
+
+    &:last-child {
+      border-inline-end-width: 1px;
+    }
+  }
+
+  [data-chip-head] + tr > * {
+    border-block-start-width: 1px;
+
+    &:first-child {
+      border-start-start-radius: 6px;
+    }
+
+    &:last-child {
+      border-start-end-radius: 6px;
+    }
+  }
+
+  [data-chip-head] ~ tr:last-child > * {
+    &:first-child {
+      border-end-start-radius: 6px;
+    }
+
+    &:last-child {
+      border-end-end-radius: 6px;
+    }
+  }
+}
+
+@layer base {
+  [data-chip-head] ~ tr > * {
+    background: var(--surface-card);
+  }
+}
+
+@media (width < 40rem) {
+  /* Intrinsic widths of filter options and nowrap cells belong inside the panel. */
+  main.grid, main .grid {
+    grid-auto-columns: minmax(0, 1fr);
+  }
+
+  main .lab-panel {
+    --panel-padding: 14px;
+  }
+
+  main .overflow-x-auto, main form.flex > label {
+    max-inline-size: 100%;
+  }
+
+  main {
+    --shell-gutter: 16px;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (width < 40rem), (pointer: coarse) {
+  /* Let a wide table or log scroll in its own panel. Leave space for
+     the focus ring when the browser scrolls a control into view. */
+  :where(main, main .grid, main .flex) > * {
+    min-inline-size: 0;
+  }
+
+  :where(main, header, footer, aside) :focus-visible {
+    scroll-margin: 6px;
+  }
+
+  :where(main, header, footer, aside, nav) :is(a:where([href]):not(:where(p:not(.flex, .grid) a, article li a, article blockquote a, #terms-changed a)), button, summary, input, select, textarea) {
+    min-block-size: 24px;
+    min-inline-size: 24px;
+  }
+
+  @layer base {
+    :where(main, header, footer, aside, nav) a[href]:not(:where(p:not(.flex, .grid) a, article li a, article blockquote a, #terms-changed a)) {
+      display: inline-block;
+    }
+  }
+
+  button[aria-controls="_pages"],
+  :is(main, header, aside) :is(button, summary, select, input:not([type="checkbox"], [type="radio"])) {
+    min-block-size: 44px;
+    max-inline-size: 100%;
+  }
+
+  :is(main, header, aside) :is(button, summary) {
+    min-inline-size: 44px;
+    block-size: auto;
+    white-space: normal;
+  }
+
+  main :is(a[href^="/jobs/"], a[href^="/fleet?"]):not(:where(p:not(.flex, .grid) a, article li a, article blockquote a, #terms-changed a)), header a[href^="/sign-in"] {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    align-content: center;
   }
 }

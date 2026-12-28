@@ -1,35 +1,26 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
-import { withBase } from "@/lib/base-path";
-import { Connection, Interests, type LiveKey, type LiveState, touches, useLive } from "@/lib/live";
+import { Connection, Interests, LiveRequest, type LiveKey, type LiveState, touches, useLiveQueue } from "@/lib/live";
 
 // One EventSource for the shell. Only labd decides what it carries.
 export function LiveProvider({ role, children }: { role?: string; children: ReactNode }) {
-  useLive();
+  const queue = useLiveQueue();
+  const refresh = queue.request;
   const enabled = Boolean(role && role !== "Signed in, no role");
   const [interests] = useState(() => new Set<readonly LiveKey[]>());
   const [state, setState] = useState<LiveState>("reconnecting");
-  const router = useRouter();
 
   useEffect(() => {
     if (!enabled) return;
-    let pending: ReturnType<typeof setTimeout> | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const stop = new AbortController();
     let stable: ReturnType<typeof setTimeout> | undefined;
     let ceiling = 2000;
     let source: EventSource;
     let recovering = false;
-    const refresh = () => {
-      clearTimeout(pending);
-      pending = setTimeout(() => {
-        if (document.visibilityState === "visible") router.refresh();
-      }, 150);
-    };
     function connect() {
-      source = new EventSource(withBase("/live"));
+      source = new EventSource("/live");
       source.addEventListener("open", () => {
         stable = setTimeout(() => { ceiling = 2000; }, 30_000);
         setState("connected");
@@ -48,7 +39,7 @@ export function LiveProvider({ role, children }: { role?: string; children: Reac
           if (closed) {
             // EventSource hides the HTTP status. Check capacity without
             // opening another relay or disturbing a different tab.
-            const check = await fetch(withBase("/live?capacity"), {
+            const check = await fetch("/live?capacity", {
               signal: stop.signal,
             }).catch(() => undefined);
             if (stop.signal.aborted) return;
@@ -76,13 +67,12 @@ export function LiveProvider({ role, children }: { role?: string; children: Reac
       source.close();
       clearTimeout(stable);
       clearTimeout(retry);
-      clearTimeout(pending);
     };
-  }, [enabled, interests, router]);
+  }, [enabled, interests, refresh]);
 
   return (
     <Connection value={enabled ? state : "refresh-only"}>
-      <Interests value={interests}>{children}</Interests>
+      <Interests value={interests}><LiveRequest value={queue}>{children}</LiveRequest></Interests>
     </Connection>
   );
 }

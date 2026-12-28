@@ -368,12 +368,10 @@ func TestAVolunteerOnTheMTeamWatchesTheirOwnMacWithoutALease(t *testing.T) {
 	linus, grace := l.lrMember(lrLinus), l.lrMember(lrGrace)
 	grace.mustLease("vol-air", "grace@laptop", 0)
 	page := linus.macPage("vol-air", "live")
-	if got := cards(page); got != "live-screen live-logs" {
-		t.Fatalf("the Live of their own Mac another person holds: %q in %s", got, page)
-	}
-	live := part(t, page, "<div data-live", ">")
-	if strings.Contains(live, "data-not-now") || !strings.Contains(live, "data-view-only") {
-		t.Errorf("their own Mac's Live, read-only and its journal read: %s", live)
+	var data macPageData
+	decodeAnswer(t, page, &data)
+	if data.Live == nil || !data.Live.ViewOnly || data.Live.NotNow != "" {
+		t.Fatal(page)
 	}
 	p, err := l.s.person(lrLinus)
 	if err != nil {

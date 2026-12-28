@@ -21,6 +21,6 @@ export const docsBase = (host: string | null | undefined) => (onDocsAddress(host
 // The path a request to the Docs address is answered from, or undefined for a
 // path that is not a page's: Next's own files are where they always are.
 export function docsPath(pathname: string): string | undefined {
-  if (pathname.startsWith("/_next/")) return undefined;
+  if (pathname.startsWith("/_next/") || pathname === "/favicon.ico" || pathname === "/icon.svg") return undefined;
   return pathname === "/" ? "/docs" : `/docs${pathname}`;
 }

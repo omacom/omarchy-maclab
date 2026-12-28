@@ -17,6 +17,7 @@ export default async function MePage({ searchParams }: PageProps<"/me">) {
         <LoadFailed title="My account" said={loaded.failed} />
       ) : (
         <AccountView
+          key={loaded.data.account.handle}
           data={loaded.data}
           actions={{
             makeToken: actions.makeToken,

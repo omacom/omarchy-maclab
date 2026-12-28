@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { LabPage, Quiet, t } from "@/components/lab-page";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Build } from "@/lib/shapes";
@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { AskedBy, BuildState } from "./parts";
 import { rowOf } from "./words";
 
-const link = "text-link hover:text-link-hover";
+const link = "text-link underline underline-offset-2 hover:text-link-hover";
 
 // Builds, for Maintainers: the kernel and package builds of the lab's
 // Builder, and who asked for each.
@@ -29,7 +29,7 @@ export function BuildsView({ builds }: { builds: Build[] }) {
         <CardHeader>
           <CardTitle>Builds ({rows.length})</CardTitle>
         </CardHeader>
-        <div className={cn(t.scroll, "mt-4")}>
+        <div tabIndex={0} className={cn(t.scroll, "mt-4")}>
           {rows.length ? (
             <table className={t.table}>
               <thead>

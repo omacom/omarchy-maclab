@@ -6,7 +6,6 @@ import { type PerfAsk, askQuery } from "@/lib/performance/ask";
 import { metricAcross, rowKey, signed, value } from "@/lib/performance/shape";
 import type { PerfExport, PerfExportMetric } from "@/lib/performance/types";
 import { Bar, Change } from "./parts";
-import { withBase } from "@/lib/base-path";
 
 const select =
   "h-8 max-w-full rounded-md border border-input bg-card px-2 text-ui text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring";
@@ -36,17 +35,18 @@ export function MetricTable({
   const { unit, higher, rows } = metricAcross(exports, configKey, metric);
   const max = Math.max(0, ...rows.map((r) => r.score ?? 0));
   return (
-    <section aria-labelledby="metric-title" className="lab-panel grid content-start gap-4 [--panel-bg:var(--panel-comparison)]">
+    <section aria-labelledby="metric-title" className="lab-panel grid min-w-0 content-start gap-4 [--panel-bg:var(--panel-comparison)]">
       <div className="grid gap-1">
         <h2 id="metric-title" className="text-panel font-medium">
           A benchmark across Releases
         </h2>
         <p className="text-caption text-muted-foreground">
           Omarchy&apos;s score{unit ? ` in ${unit}` : ""}, {higher ? "higher" : "lower"} is better; the change is
-          from the Base, the first Release measured, where it is on as many Macs and the same macOS build.
+          from the Base, the first Release measured, where it is on the same Macs and the same macOS build.
         </p>
       </div>
-      <form method="get" action={withBase(path)} onSubmit={(e) => e.preventDefault()}>
+      <form method="get" action={path} onSubmit={(e) => e.preventDefault()}>
+        {ask.older && <input type="hidden" name="older" value="1" />}
         {ask.set ? <input type="hidden" name="set" value={ask.set} /> : null}
         {ask.release ? <input type="hidden" name="release" value={ask.release} /> : null}
         {ask.volunteers ? null : <input type="hidden" name="volunteers" value="false" />}

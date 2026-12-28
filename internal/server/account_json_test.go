@@ -327,7 +327,7 @@ func TestTheForgottenRequestIsRecordedAsJSONAsOnThePage(t *testing.T) {
 		t.Fatal("asking once, unconfirmed, recorded the request")
 	}
 	wantSaid(t, "Ask to be forgotten, confirmed", wl.fw.json(wl.lena, "POST", "/api/me/forget", `{"confirm":true}`), `200 {"done":true}`)
-	if a := wl.fw.form(wl.ravi, "/me/forget", "sure", "yes"); a.status != http.StatusSeeOther {
+	if a := wl.fw.form(wl.ravi, "/me/forget", "sure", "yes"); a.status != http.StatusOK {
 		t.Fatalf("the page's form: %d %s", a.status, a.body)
 	}
 	asJSON, _ := wl.s.store.forgetAsked(webLenderID)

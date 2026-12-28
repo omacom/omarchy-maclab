@@ -2,12 +2,12 @@ openapi: "3.1.0"
 info:
   title: "labd, as the lab's web calls it"
   version: "1"
-  description: "Every route of labd that the lab's web calls, with what it takes and what it answers. It is written from labd and held to it by a test: change labd, then write this file again with `go test ./internal/server -run TestTheContract -update`. Each route says which kinds of viewer may call it (x-lab-viewers), with which credential (x-lab-credential), and whether the web's read relay passes it on for a browser (x-lab-relay). The shapes are those of labd's Go types. Where labd writes JSON from no Go type, as it does the exports of the public results, the shape is the one its answers have in that test, which asks for each in every form it takes: a member every answer had is required, and the shape stays open to more. A body's shape is what labd reads: a required member is one that `lab` always sends, labd reads a missing one as empty, and it may still refuse a value the shape allows, saying why. x-lab-pages is every page route labd serves today, each with who may reach it (access), the routes of this contract that take its place (json), the tickets that bring what those do not give yet (tickets) and the page of the web that takes its place (page), empty until the web has it. What only a browser session reaches today says so (credential): what takes its place is called with a Web pass and never a Lab token, but for the routes it names under either."
+  description: "Every route of labd that the lab's web calls, with what it takes and what it answers. It is written from labd and held to it by a test: change labd, then write this file again with `go test ./internal/server -run TestTheContract -update`. Each route says which kinds of viewer may call it (x-lab-viewers), with which credential (x-lab-credential), and whether the web's read relay passes it on for a browser (x-lab-relay). The shapes are those of labd's Go types. Where labd writes JSON from no Go type, as it does the exports of the public results, the shape is the one its answers have in that test, which asks for each in every form it takes: a member every answer had is required, and the shape stays open to more. A body's shape is what labd reads: a required member is one that `lab` always sends, labd reads a missing one as empty, and it may still refuse a value the shape allows, saying why. x-lab-pages lists the page routes labd serves and who may reach them."
 x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
 x-lab-credentials:
   none: "No credential: anyone may call."
   "Lab token": "A Lab token, and no Web pass."
-  "Web pass": "A Web pass, which the lab's web makes for a signed-in person, and never a Lab token. What only a browser session reaches today is reached this way: making a Lab token, approving a request to lend, marking a person and the like. So is every route that joins this contract, but one that `lab` or MCP is to call too. It goes in the X-Lab-Web-Pass header, on the web's socket only. A pass labd does not take is answered with X-Lab-Pass-Refused: `pass` (401: that pass was not taken, and a new one may be), `session` (401: the session has ended) or `blocked` (403: the person is Blocked). A pass refused as `pass` or `session` counts as a refused credential from the browser's address: past the limit, labd answers such a pass 429 with no X-Lab-Pass-Refused until the limit lifts. A Blocked person's pass is answered 403 all the same."
+  "Web pass": "A Web pass, which the lab's web makes for a signed-in person, and never a Lab token. The web uses it for personal actions such as making a Lab token, approving a request to lend or marking a person. It goes in the X-Lab-Web-Pass header, on the web's socket only. A pass labd does not take is answered with X-Lab-Pass-Refused: `pass` (401: that pass was not taken, and a new one may be), `session` (401: the session has ended) or `blocked` (403: the person is Blocked). A pass refused as `pass` or `session` counts as a refused credential from the browser's address: past the limit, labd answers such a pass 429 with no X-Lab-Pass-Refused until the limit lifts. A Blocked person's pass is answered 403 all the same."
   either: "A Lab token or a Web pass."
   "the web's own pass": "The web's own pass, which names no person, for the web's own calls under /api/web/ alone: the Web pass's form with the type lab-web-own-pass+jwt, sub `web` and no sid or auth_time, in the same header, on the web's socket only. Its refusals are a Web pass's."
 tags:
@@ -244,13 +244,17 @@ paths:
   /api/devices/{name}/reset:
     post:
       tags: [fleet]
-      summary: "Hard reset the Mac."
+      summary: "Hard reset the Mac, or prove a port (left, middle or right)."
       x-lab-viewers: ["M team member", Maintainer, Admin]
       x-lab-credential: either
       parameters:
         - name: name
           in: path
           required: true
+          schema:
+            type: string
+        - name: prove
+          in: query
           schema:
             type: string
       responses:
@@ -476,14 +480,62 @@ paths:
                 $ref: "#/components/schemas/MacSignIn"
         default:
           $ref: "#/components/responses/Refusal"
+  /api/fleet-own:
+    get:
+      tags: [fleet]
+      summary: "The Macs a Volunteer lends, for Fleet."
+      x-lab-viewers: ["External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyMacs"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/macs/{name}/hard-reset:
+    post:
+      tags: [fleet]
+      summary: "Hard reset a Mac. Send the returned sentence as confirm to restart it."
+      x-lab-viewers: ["M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FormAsked"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/FormAsked"
+                  - $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
   /api/macs:
     get:
       tags: [fleet]
-      summary: "Macs by Chip: every Mac, or with show=leased those the viewer leases, as the Macs page groups them, and the Macs waiting for a person."
+      summary: "Macs by Chip: every Mac, or with show=leased those the viewer leases, as the Macs page groups them, and the Macs waiting for a person. With globe=live include location, host and assignment source when available. With globe=1 also include playback history."
       x-lab-viewers: ["M team member", Maintainer, Admin]
       x-lab-credential: "Web pass"
       parameters:
         - name: show
+          in: query
+          schema:
+            type: string
+        - name: globe
           in: query
           schema:
             type: string
@@ -602,6 +654,81 @@ paths:
           required: true
           schema:
             type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/me/globe:
+    post:
+      tags: [fleet]
+      summary: "Set or remove the signed-in M team member's own location and GitHub portrait, independent of Macs and Leases."
+      x-lab-viewers: ["M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GlobeProfile"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/macs/{name}/boot:
+    post:
+      tags: [fleet]
+      summary: "Restart a consenting Lab-owned Mac into the other OS under the Maintainer's own Lease."
+      x-lab-viewers: [Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FleetBootBody"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/macs/{name}/globe:
+    post:
+      tags: [fleet]
+      summary: "Set or clear a Fleet location and GitHub avatar for this enrollment, by its Volunteer or a Maintainer for a Lab-owned Mac."
+      x-lab-viewers: ["External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GlobeBody"
       responses:
         "200":
           description: "The answer."
@@ -751,6 +878,76 @@ paths:
           $ref: "#/components/responses/Refusal"
 
   # jobs
+  /api/job-list:
+    get:
+      tags: [jobs]
+      summary: "The Jobs page, newest first, without logs."
+      x-lab-viewers: ["M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      parameters:
+        - name: device
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ListedJob"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/jobs/{id}/log:
+    get:
+      tags: [jobs]
+      summary: "A job's complete event log."
+      x-lab-viewers: ["External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      x-lab-relay: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            text/plain:
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/jobs/{id}/view:
+    get:
+      tags: [jobs]
+      summary: "A job and its actions, with up to 256 events from offset or the latest events. Resume at next."
+      x-lab-viewers: ["External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      x-lab-relay: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: offset
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobShown"
+        default:
+          $ref: "#/components/responses/Refusal"
   /api/jobs:
     post:
       tags: [jobs]
@@ -849,13 +1046,17 @@ paths:
   /api/jobs/{id}/cancel:
     post:
       tags: [jobs]
-      summary: "Cancel a job."
+      summary: "Cancel a job. With queued=true undo only while it waits."
       x-lab-viewers: ["M team member", Maintainer, Admin]
       x-lab-credential: either
       parameters:
         - name: id
           in: path
           required: true
+          schema:
+            type: string
+        - name: queued
+          in: query
           schema:
             type: string
       responses:
@@ -1121,6 +1322,117 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HomePage"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/aurora:
+    get:
+      tags: [reports]
+      summary: "Aurora support with the Verified runs behind each result."
+      x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: none
+      x-lab-relay: true
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuroraPage"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/results/reports:
+    get:
+      tags: [reports]
+      summary: "The filtered runs and, for Maintainers, every report."
+      x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: none
+      x-lab-relay: true
+      parameters:
+        - name: build
+          in: query
+          schema:
+            type: string
+        - name: set
+          in: query
+          schema:
+            type: string
+        - name: release
+          in: query
+          schema:
+            type: string
+        - name: kernel
+          in: query
+          schema:
+            type: string
+        - name: stack
+          in: query
+          schema:
+            type: string
+        - name: model
+          in: query
+          schema:
+            type: string
+        - name: gen
+          in: query
+          schema:
+            type: string
+        - name: chip
+          in: query
+          schema:
+            type: string
+        - name: soc
+          in: query
+          schema:
+            type: string
+        - name: runs
+          in: query
+          schema:
+            type: string
+        - name: tool
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+        - name: to
+          in: query
+          schema:
+            type: string
+        - name: confirmed
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportsPage"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/results/reports/{id}:
+    get:
+      tags: [reports]
+      summary: "A report with catalogue words and evidence. Only Maintainers see a Hidden report."
+      x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: none
+      x-lab-relay: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportPage"
         default:
           $ref: "#/components/responses/Refusal"
   /api/matrix:
@@ -1444,12 +1756,49 @@ paths:
           $ref: "#/components/responses/Refusal"
 
   # performance
+  /api/compares:
+    post:
+      tags: [performance]
+      summary: "Queue a Compare."
+      x-lab-viewers: [Maintainer, Admin]
+      x-lab-credential: either
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompareRequest"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        default:
+          $ref: "#/components/responses/Refusal"
+    get:
+      tags: [performance]
+      summary: "The Compares, the newest first."
+      x-lab-viewers: [Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      x-lab-relay: true
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComparesPage"
+        default:
+          $ref: "#/components/responses/Refusal"
   /api/v1/performance.json:
     get:
       tags: [performance]
       summary: "Omarchy against macOS on the same Macs, per Configuration, for one Benchmark set and Release."
       x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
       x-lab-credential: none
+      x-lab-relay: true
       parameters:
         - name: set
           in: query
@@ -1505,6 +1854,53 @@ paths:
           required: true
           schema:
             type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/perf/macs:
+    get:
+      tags: [performance]
+      summary: "Each Mac against macOS, and the Performance reruns offered to the viewer."
+      x-lab-viewers: ["M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      parameters:
+        - name: set
+          in: query
+          schema:
+            type: string
+        - name: volunteers
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MacPerf"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/perf/rerun:
+    post:
+      tags: [performance]
+      summary: "Queue a Performance rerun."
+      x-lab-viewers: ["M team member", Maintainer, Admin]
+      x-lab-credential: either
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PerfRerunRequest"
       responses:
         "200":
           description: "The answer."
@@ -1590,26 +1986,10 @@ paths:
                 $ref: "#/components/schemas/PerfConfigPage"
         default:
           $ref: "#/components/responses/Refusal"
-  /api/compares:
-    get:
-      tags: [performance]
-      summary: "The Compares, the newest first."
-      x-lab-viewers: [Maintainer, Admin]
-      x-lab-credential: "Web pass"
-      x-lab-relay: true
-      responses:
-        "200":
-          description: "The answer."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ComparesPage"
-        default:
-          $ref: "#/components/responses/Refusal"
   /api/compares/{id}:
     get:
       tags: [performance]
-      summary: "A published Compare, as its public page shows it; one not published is not found."
+      summary: "A Compare with its results. Only Maintainers see an unpublished Compare and may publish it."
       x-lab-viewers: ["Signed out", "Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
       x-lab-credential: none
       x-lab-relay: true
@@ -2471,9 +2851,15 @@ paths:
   /api/my-macs/accept-terms:
     post:
       tags: [lending]
-      summary: "Accept the lab's changed terms for all of one's Macs that wait for them: each one's row keeps the sha256 of the text and the time, its record says so, and each takes from the lab again. Refused (409) when none waits."
+      summary: "Accept the lab's changed terms for all of one's Macs that wait for them: each one's row keeps the sha256 of the text and the time, its record says so, and each takes from the lab again. Send the sha256 shown as accept_terms. Refused (409) when the terms changed again or none waits."
       x-lab-viewers: ["Signed in, no role", "External volunteer", "M team member", Maintainer, Admin]
       x-lab-credential: "Web pass"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AcceptTermsBody"
       responses:
         "200":
           description: "The answer."
@@ -2533,7 +2919,7 @@ paths:
   /api/builds/{id}/log:
     get:
       tags: [releases]
-      summary: "A build's log: all of it, or with offset what it holds from that byte on, with where it now ends (X-Log-Offset) and the build's state (X-Build-State). With wait, in seconds, an answer with nothing new is held until there is more or the build ends."
+      summary: "A build's log: all of it, with tail=1 the last 64 KiB, or with offset what it holds from that byte on, with where it now ends (X-Log-Offset) and the build's state (X-Build-State). With wait, in seconds, an answer with nothing new is held until there is more or the build ends."
       x-lab-viewers: [Maintainer, Admin]
       x-lab-credential: either
       x-lab-relay: true
@@ -2548,6 +2934,10 @@ paths:
           schema:
             type: string
         - name: wait
+          in: query
+          schema:
+            type: string
+        - name: tail
           in: query
           schema:
             type: string
@@ -3030,6 +3420,14 @@ components:
           schema:
             type: string
   schemas:
+    AcceptTermsBody:
+      type: object
+      properties:
+        accept_terms:
+          type: string
+      required:
+        - accept_terms
+      additionalProperties: false
     AgentOutcome:
       type: object
       properties:
@@ -3051,6 +3449,26 @@ components:
         - to_sha256
         - outcome
         - at
+      additionalProperties: false
+    ArrivedView:
+      type: object
+      properties:
+        Job:
+          type: string
+        JobHref:
+          type: string
+        Asked:
+          type: string
+        Mac:
+          type: string
+        Queued:
+          type: string
+      required:
+        - Job
+        - JobHref
+        - Asked
+        - Mac
+        - Queued
       additionalProperties: false
     AuditEntry:
       type: object
@@ -3075,6 +3493,25 @@ components:
       required:
         - time
         - action
+      additionalProperties: false
+    AuroraChipView:
+      type: object
+      properties:
+        Key:
+          type: string
+        Name:
+          type: string
+        Line:
+          type: string
+        Rows:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/AuroraRowView"
+      required:
+        - Key
+        - Name
+        - Line
+        - Rows
       additionalProperties: false
     AuroraExport:
       type: object
@@ -3245,6 +3682,84 @@ components:
         - method
         - sources
         - untested_chips
+    AuroraPage:
+      type: object
+      properties:
+        Empty:
+          type: boolean
+        Chips:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/AuroraChipView"
+        Untested:
+          type: string
+        Package:
+          type: string
+        SourceURL:
+          type: string
+        SourceTitle:
+          type: string
+        Note:
+          type: string
+        Version:
+          type: integer
+      required:
+        - Empty
+        - Chips
+        - Untested
+        - Package
+        - SourceURL
+        - SourceTitle
+        - Note
+        - Version
+      additionalProperties: false
+    AuroraRowView:
+      type: object
+      properties:
+        Chip:
+          type: string
+        Feature:
+          type: string
+        State:
+          type: string
+        FeatureHref:
+          type: string
+        FeatureName:
+          type: string
+        Layer:
+          type: string
+        Title:
+          type: string
+        Badge:
+          $ref: "#/components/schemas/BadgeView"
+        Tested:
+          type: boolean
+        Machines:
+          type: string
+        Aurora:
+          $ref: "#/components/schemas/ExpectedView"
+        Asahi:
+          $ref: "#/components/schemas/ExpectedView"
+        Runs:
+          $ref: "#/components/schemas/RunLinksView"
+        Versions:
+          type: string
+      required:
+        - Chip
+        - Feature
+        - State
+        - FeatureHref
+        - FeatureName
+        - Layer
+        - Title
+        - Badge
+        - Tested
+        - Machines
+        - Aurora
+        - Asahi
+        - Runs
+        - Versions
+      additionalProperties: false
     AvailabilityBody:
       type: object
       properties:
@@ -3460,6 +3975,24 @@ components:
         - BuildsClosed
         - CrashSentence
       additionalProperties: false
+    BootLatency:
+      type: object
+      properties:
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        macs:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/MacBoots"
+      required:
+        - from
+        - to
+        - macs
+      additionalProperties: false
     BootMac:
       type: object
       properties:
@@ -3467,12 +4000,30 @@ components:
           type: string
         About:
           type: string
+        Chip:
+          type: string
         Chosen:
           type: boolean
       required:
         - Name
         - About
+        - Chip
         - Chosen
+      additionalProperties: false
+    BootSample:
+      type: object
+      properties:
+        time:
+          type: string
+          format: date-time
+        seconds:
+          type: number
+        job:
+          type: string
+      required:
+        - time
+        - seconds
+        - job
       additionalProperties: false
     BootTest:
       type: object
@@ -3483,10 +4034,13 @@ components:
           type: string
         Checked:
           type: boolean
+        GUI:
+          type: boolean
       required:
         - Name
         - About
         - Checked
+        - GUI
       additionalProperties: false
     Build:
       type: object
@@ -4061,6 +4615,30 @@ components:
         - Mac
         - C
       additionalProperties: false
+    CompareRequest:
+      type: object
+      properties:
+        mac:
+          type: string
+        before:
+          type: string
+        after:
+          type: string
+        macos:
+          type: boolean
+        force_macos:
+          type: boolean
+        tier:
+          type: string
+        hands:
+          type: boolean
+        bench:
+          type: string
+      required:
+        - mac
+        - before
+        - after
+      additionalProperties: false
     CompareResult:
       type: object
       properties:
@@ -4419,6 +4997,20 @@ components:
         - Published
         - Href
         - When
+      additionalProperties: false
+    ConfigDifference:
+      type: object
+      properties:
+        Option:
+          type: string
+        Asahi:
+          type: string
+        Kernel:
+          type: string
+      required:
+        - Option
+        - Asahi
+        - Kernel
       additionalProperties: false
     Configuration:
       type: object
@@ -4854,6 +5446,19 @@ components:
         confirm:
           type: boolean
       additionalProperties: false
+    EveryReport:
+      type: object
+      properties:
+        Count:
+          type: string
+        Rows:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/MaintainerRow"
+      required:
+        - Count
+        - Rows
+      additionalProperties: false
     ExecEvent:
       type: object
       properties:
@@ -4899,6 +5504,8 @@ components:
     Facts:
       type: object
       properties:
+        memory_kib:
+          type: integer
         hostname:
           type: string
         machine:
@@ -5292,6 +5899,51 @@ components:
         outcome:
           type: string
       additionalProperties: false
+    FleetBootBody:
+      type: object
+      properties:
+        target:
+          type: string
+        ticket:
+          type: string
+      required:
+        - target
+        - ticket
+      additionalProperties: false
+    FleetInterval:
+      type: object
+      properties:
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        state:
+          type: string
+      required:
+        - start
+        - end
+        - state
+      additionalProperties: false
+    FleetTimeline:
+      type: object
+      properties:
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        macs:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/MacIntervals"
+      required:
+        - from
+        - to
+        - macs
+      additionalProperties: false
     ForgetRequest:
       type: object
       properties:
@@ -5411,6 +6063,138 @@ components:
         - by
         - reason
         - time
+      additionalProperties: false
+    GlobeBody:
+      type: object
+      properties:
+        device_id:
+          type: string
+        city:
+          type: string
+        avatar:
+          type: boolean
+      required:
+        - device_id
+        - city
+        - avatar
+      additionalProperties: false
+    GlobeJob:
+      type: object
+      properties:
+        id:
+          type: string
+        phase:
+          type: string
+        at_ms:
+          type: integer
+        outcome:
+          type: string
+      required:
+        - id
+        - phase
+        - at_ms
+      additionalProperties: false
+    GlobePerson:
+      type: object
+      properties:
+        key:
+          type: string
+        handle:
+          type: string
+        city:
+          type: string
+        avatar_id:
+          type: integer
+      required:
+        - key
+        - handle
+        - city
+      additionalProperties: false
+    GlobePlace:
+      type: object
+      properties:
+        macos_seen_ms:
+          type: integer
+        switching:
+          type: string
+        restart:
+          $ref: "#/components/schemas/FleetBootBody"
+        restart_failed:
+          type: boolean
+        activity:
+          type: array
+          items:
+            $ref: "#/components/schemas/GlobeJob"
+        passed_tests:
+          type: integer
+        host_key:
+          type: string
+        borrower_key:
+          type: string
+        joined_ms:
+          type: integer
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/GlobeSpan"
+        leases:
+          type: array
+          items:
+            $ref: "#/components/schemas/GlobeSpan"
+        online:
+          type: boolean
+        memory_kib:
+          type: integer
+        expires_ms:
+          type: integer
+        extended:
+          type: boolean
+        city:
+          type: string
+        host:
+          type: string
+        basis:
+          type: string
+        borrower:
+          type: string
+        avatar_id:
+          type: integer
+        edit_id:
+          type: string
+        other_host:
+          type: boolean
+      required:
+        - online
+        - city
+      additionalProperties: false
+    GlobeProfile:
+      type: object
+      properties:
+        city:
+          type: string
+        avatar:
+          type: boolean
+      required:
+        - city
+        - avatar
+      additionalProperties: false
+    GlobeSpan:
+      type: object
+      properties:
+        borrower_key:
+          type: string
+        start_ms:
+          type: integer
+        end_ms:
+          type: integer
+        state:
+          type: string
+        borrower:
+          type: string
+      required:
+        - start_ms
+        - end_ms
+        - state
       additionalProperties: false
     HandsRow:
       type: object
@@ -5543,6 +6327,70 @@ components:
         - installer_entry_sha256
         - verdicts
       additionalProperties: false
+    InventoryEntry:
+      type: object
+      properties:
+        Compatible:
+          type: string
+        Nodes:
+          type: string
+        Outcome:
+          type: string
+        OutcomeWords:
+          type: string
+        Feature:
+          type: string
+        Layer:
+          type: string
+      required:
+        - Compatible
+        - Nodes
+        - Outcome
+        - OutcomeWords
+        - Feature
+        - Layer
+      additionalProperties: false
+    InventoryView:
+      type: object
+      properties:
+        HasNodes:
+          type: boolean
+        Nodes:
+          type: integer
+        Bound:
+          type: integer
+        None:
+          type: integer
+        Containers:
+          type: integer
+        Disabled:
+          type: integer
+        Unclaimed:
+          type: integer
+        Unknown:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/InventoryEntry"
+        Known:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/InventoryEntry"
+        Config:
+          anyOf:
+            - $ref: "#/components/schemas/KernelConfigView"
+            - type: "null"
+      required:
+        - HasNodes
+        - Nodes
+        - Bound
+        - None
+        - Containers
+        - Disabled
+        - Unclaimed
+        - Unknown
+        - Known
+        - Config
+      additionalProperties: false
     IssueView:
       type: object
       properties:
@@ -5611,6 +6459,23 @@ components:
         - events
         - result
       additionalProperties: false
+    JobActs:
+      type: object
+      properties:
+        done:
+          type: boolean
+        publish_compare:
+          type: string
+        publish:
+          type: boolean
+        cancel:
+          type: boolean
+        retry:
+          type: boolean
+      required:
+        - cancel
+        - retry
+      additionalProperties: false
     JobEvent:
       type: object
       properties:
@@ -5669,6 +6534,26 @@ components:
       required:
         - booted
       additionalProperties: false
+    JobShown:
+      type: object
+      properties:
+        start:
+          type: integer
+        job:
+          $ref: "#/components/schemas/WebJob"
+        acts:
+          $ref: "#/components/schemas/JobActs"
+        next:
+          type: integer
+        more:
+          type: boolean
+      required:
+        - start
+        - job
+        - acts
+        - next
+        - more
+      additionalProperties: false
     JobSpec:
       type: object
       properties:
@@ -5726,6 +6611,25 @@ components:
           $ref: "#/components/schemas/PerformanceSpec"
       required:
         - device
+      additionalProperties: false
+    KernelConfigView:
+      type: object
+      properties:
+        Options:
+          type: string
+        Reference:
+          type: string
+        Listed:
+          type: string
+        Differences:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ConfigDifference"
+      required:
+        - Options
+        - Reference
+        - Listed
+        - Differences
       additionalProperties: false
     KernelEvent:
       type: object
@@ -6184,12 +7088,42 @@ components:
         - Name
         - Href
       additionalProperties: false
+    ListedJob:
+      type: object
+      properties:
+        what:
+          type: string
+        kind:
+          type: string
+        device:
+          type: string
+        id:
+          type: string
+        state:
+          type: string
+        outcome:
+          type: string
+        created:
+          type: string
+          format: date-time
+        maintainer:
+          type: string
+      required:
+        - what
+        - kind
+        - device
+        - id
+        - state
+        - created
+      additionalProperties: false
     LiveData:
       type: object
       properties:
         API:
           type: string
         CSRF:
+          type: string
+        Until:
           type: string
         ViewOnly:
           type: boolean
@@ -6248,14 +7182,63 @@ components:
         - Why
         - Sentence
       additionalProperties: false
+    MacActsShown:
+      type: object
+      properties:
+        run:
+          type: string
+        boot:
+          type: string
+        compare:
+          type: string
+        performance:
+          type: string
+        reset:
+          type: string
+        prove:
+          type: string
+        handle:
+          type: string
+        end_lease:
+          type: string
+      additionalProperties: false
+    MacBoots:
+      type: object
+      properties:
+        name:
+          type: string
+        samples:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/BootSample"
+      required:
+        - name
+        - samples
+      additionalProperties: false
     MacCard:
       type: object
       properties:
+        globe:
+          $ref: "#/components/schemas/GlobeBody"
+        done_compare:
+          type: string
+        hands_job:
+          type: string
+        state_class:
+          type: string
+        kernel:
+          type: string
+        job:
+          type: string
+        since:
+          type: string
         device_id:
           type: string
         name:
           type: string
         configuration:
+          type: string
+        chip:
           type: string
         state:
           type: string
@@ -6348,9 +7331,15 @@ components:
         leave_sentence:
           type: string
       required:
+        - done_compare
+        - state_class
+        - kernel
+        - job
+        - since
         - device_id
         - name
         - configuration
+        - chip
         - state
         - reason
         - hands
@@ -6464,6 +7453,19 @@ components:
       required:
         - state
         - words
+      additionalProperties: false
+    MacIntervals:
+      type: object
+      properties:
+        name:
+          type: string
+        intervals:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/FleetInterval"
+      required:
+        - name
+        - intervals
       additionalProperties: false
     MacJobRow:
       type: object
@@ -6722,9 +7724,57 @@ components:
         - Exec
         - ShowAudit
       additionalProperties: false
+    MacPerf:
+      type: object
+      properties:
+        macos_version:
+          type: string
+        older_build:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+        chip:
+          type: string
+        release:
+          type: string
+        overall:
+          type: [number, "null"]
+        trend_from:
+          type: string
+        rerun:
+          type: string
+      required:
+        - name
+        - kind
+        - chip
+        - release
+        - overall
+      additionalProperties: false
     MacRow:
       type: object
       properties:
+        globe:
+          $ref: "#/components/schemas/GlobePlace"
+        hands_job:
+          type: string
+        publish_compare:
+          type: string
+        at_mac:
+          type: string
+        lent:
+          type: boolean
+        acts:
+          $ref: "#/components/schemas/MacActsShown"
+        hours:
+          type: boolean
+        kernel:
+          type: string
+        job:
+          type: string
+        since:
+          type: string
         name:
           type: string
         kind:
@@ -6763,6 +7813,8 @@ components:
           type: string
         board:
           type: string
+        chip:
+          type: string
         picture:
           type: string
         menu:
@@ -6772,6 +7824,11 @@ components:
             - $ref: "#/components/schemas/MacHandle"
             - type: "null"
       required:
+        - acts
+        - hours
+        - kernel
+        - job
+        - since
         - name
         - kind
         - volunteer
@@ -6791,6 +7848,7 @@ components:
         - why
         - warning
         - board
+        - chip
         - picture
         - menu
         - handle
@@ -6881,6 +7939,20 @@ components:
     MacsShown:
       type: object
       properties:
+        globe_people:
+          type: array
+          items:
+            $ref: "#/components/schemas/GlobePerson"
+        globe_me:
+          $ref: "#/components/schemas/GlobeProfile"
+        enroll:
+          type: boolean
+        lend:
+          type: boolean
+        timeline:
+          $ref: "#/components/schemas/FleetTimeline"
+        latency:
+          $ref: "#/components/schemas/BootLatency"
         rows:
           type: [array, "null"]
           items:
@@ -6892,6 +7964,8 @@ components:
         empty:
           type: string
       required:
+        - timeline
+        - latency
         - rows
         - needs_hands
         - empty
@@ -6914,6 +7988,57 @@ components:
         - made
         - wide
         - macs
+      additionalProperties: false
+    MaintainerRow:
+      type: object
+      properties:
+        PublicID:
+          type: string
+        Uploaded:
+          type: string
+        Href:
+          type: string
+        Model:
+          type: string
+        Label:
+          type: string
+        Kernel:
+          type: string
+        BuildID:
+          type: string
+        Build:
+          anyOf:
+            - $ref: "#/components/schemas/BuildView"
+            - type: "null"
+        Counts:
+          $ref: "#/components/schemas/Counts"
+        Verified:
+          type: boolean
+        Mac:
+          anyOf:
+            - $ref: "#/components/schemas/MacHandle"
+            - type: "null"
+        Short:
+          type: string
+        Hidden:
+          type: boolean
+        Arrived:
+          $ref: "#/components/schemas/ArrivedView"
+      required:
+        - PublicID
+        - Uploaded
+        - Href
+        - Model
+        - Label
+        - Kernel
+        - BuildID
+        - Build
+        - Counts
+        - Verified
+        - Mac
+        - Short
+        - Hidden
+        - Arrived
       additionalProperties: false
     MarkBody:
       type: object
@@ -7980,6 +9105,10 @@ components:
     PerfConfigPage:
       type: object
       properties:
+        Charts:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/PerfExport"
         Name:
           type: string
         Board:
@@ -8065,6 +9194,7 @@ components:
         DataHref:
           type: string
       required:
+        - Charts
         - Name
         - Board
         - Cores
@@ -8240,6 +9370,8 @@ components:
     PerfExportCategory:
       type: object
       properties:
+        trend:
+          type: number
         name:
           type: string
         figure:
@@ -8259,6 +9391,12 @@ components:
     PerfExportComparison:
       type: object
       properties:
+        overall_way:
+          type: string
+        trend_from:
+          type: string
+        overall_trend:
+          type: number
         volunteer:
           type: boolean
         macos_version:
@@ -8323,6 +9461,10 @@ components:
     PerfExportMetric:
       type: object
       properties:
+        base_change:
+          type: number
+        unlike:
+          type: boolean
         metric:
           type: string
         category:
@@ -8453,6 +9595,8 @@ components:
     PerfLineView:
       type: object
       properties:
+        Key:
+          type: string
         Group:
           type: string
         Name:
@@ -8472,6 +9616,7 @@ components:
             - $ref: "#/components/schemas/PerfVolunteerLine"
             - type: "null"
       required:
+        - Key
         - Group
         - Name
         - Unit
@@ -8544,6 +9689,10 @@ components:
     PerfPage:
       type: object
       properties:
+        Charts:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/PerfExport"
         Picker:
           $ref: "#/components/schemas/PerfPickerView"
         Release:
@@ -8569,6 +9718,7 @@ components:
         DataHref:
           type: string
       required:
+        - Charts
         - Picker
         - Release
         - Categories
@@ -8618,6 +9768,17 @@ components:
         - kernel
         - verdict
         - position
+      additionalProperties: false
+    PerfRerunRequest:
+      type: object
+      properties:
+        mac:
+          type: string
+        release:
+          type: string
+      required:
+        - mac
+        - release
       additionalProperties: false
     PerfSectionView:
       type: object
@@ -8781,6 +9942,16 @@ components:
     PersonOpened:
       type: object
       properties:
+        may_make_maintainer:
+          type: boolean
+        may_remove_maintainer:
+          type: boolean
+        may_mark_team:
+          type: boolean
+        may_raise_cap:
+          type: boolean
+        may_unblock:
+          type: boolean
         account_id:
           type: integer
         handle:
@@ -8854,6 +10025,11 @@ components:
         join_command:
           type: string
       required:
+        - may_make_maintainer
+        - may_remove_maintainer
+        - may_mark_team
+        - may_raise_cap
+        - may_unblock
         - account_id
         - handle
         - kind
@@ -9087,6 +10263,17 @@ components:
         - Runs
         - Issue
       additionalProperties: false
+    RegressionView:
+      type: object
+      properties:
+        Href:
+          type: string
+        Title:
+          type: string
+      required:
+        - Href
+        - Title
+      additionalProperties: false
     Release:
       type: object
       properties:
@@ -9213,11 +10400,17 @@ components:
     ReleaseMacRow:
       type: object
       properties:
+        PassedRun:
+          type: string
+        MayPromote:
+          type: boolean
         ID:
           type: string
         Mac:
           type: string
         Configuration:
+          type: string
+        Chip:
           type: string
         Run:
           type: string
@@ -9238,9 +10431,12 @@ components:
         Never:
           type: string
       required:
+        - PassedRun
+        - MayPromote
         - ID
         - Mac
         - Configuration
+        - Chip
         - Run
         - RunPath
         - RunWords
@@ -9284,6 +10480,8 @@ components:
           type: boolean
         Change:
           type: boolean
+        Revoke:
+          type: boolean
         Told:
           type: string
         Asking:
@@ -9301,6 +10499,7 @@ components:
         - VerdictAction
         - Record
         - Change
+        - Revoke
         - Told
         - Asking
       additionalProperties: false
@@ -9444,6 +10643,62 @@ components:
         - mac
         - queued
       additionalProperties: false
+    ReportCheck:
+      type: object
+      properties:
+        ID:
+          type: string
+        StatusClass:
+          type: string
+        StatusLabel:
+          type: string
+        Classified:
+          type: boolean
+        Unconfirmed:
+          type: boolean
+        Outcome:
+          type: string
+        OutcomeWords:
+          type: string
+        State:
+          type: string
+        Feature:
+          type: string
+        FeatureHref:
+          type: string
+        Layer:
+          type: string
+        Regression:
+          anyOf:
+            - $ref: "#/components/schemas/RegressionView"
+            - type: "null"
+        Issue:
+          anyOf:
+            - $ref: "#/components/schemas/IssueView"
+            - type: "null"
+        Score:
+          anyOf:
+            - $ref: "#/components/schemas/ScoreView"
+            - type: "null"
+        Evidence:
+          type: string
+      required:
+        - ID
+        - StatusClass
+        - StatusLabel
+        - Classified
+        - Unconfirmed
+        - Outcome
+        - OutcomeWords
+        - State
+        - Feature
+        - FeatureHref
+        - Layer
+        - Regression
+        - Issue
+        - Score
+        - Evidence
+      additionalProperties: false
     ReportDeleted:
       type: object
       properties:
@@ -9493,6 +10748,135 @@ components:
         - mac_handle
         - hidden
         - arrived
+      additionalProperties: false
+    ReportPackage:
+      type: object
+      properties:
+        Name:
+          type: string
+        Version:
+          type: string
+      required:
+        - Name
+        - Version
+      additionalProperties: false
+    ReportPage:
+      type: object
+      properties:
+        Title:
+          type: string
+        PublicID:
+          type: string
+        Model:
+          type: string
+        Verified:
+          type: boolean
+        Chip:
+          type: string
+        SoC:
+          type: string
+        Board:
+          type: string
+        Storage:
+          type: string
+        Kernel:
+          type: string
+        Stack:
+          type: string
+        CandidateSet:
+          type: string
+        CandidateHref:
+          type: string
+        Build:
+          anyOf:
+            - $ref: "#/components/schemas/BuildView"
+            - type: "null"
+        Image:
+          type: string
+        Distro:
+          type: string
+        BootLoader:
+          type: string
+        Encryption:
+          type: string
+        ToolName:
+          type: string
+        ToolVersion:
+          type: string
+        CatalogueVersion:
+          type: string
+        Uploaded:
+          type: string
+        Counts:
+          $ref: "#/components/schemas/Counts"
+        Unattended:
+          type: boolean
+        ByLab:
+          type: boolean
+        Packages:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ReportPackage"
+        Sections:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ReportSection"
+        Inventory:
+          anyOf:
+            - $ref: "#/components/schemas/InventoryView"
+            - type: "null"
+        ModelHref:
+          type: string
+        Mac:
+          anyOf:
+            - $ref: "#/components/schemas/MacHandle"
+            - type: "null"
+        Hidden:
+          type: boolean
+      required:
+        - Title
+        - PublicID
+        - Model
+        - Verified
+        - Chip
+        - SoC
+        - Board
+        - Storage
+        - Kernel
+        - Stack
+        - CandidateSet
+        - CandidateHref
+        - Build
+        - Image
+        - Distro
+        - BootLoader
+        - Encryption
+        - ToolName
+        - ToolVersion
+        - CatalogueVersion
+        - Uploaded
+        - Counts
+        - Unattended
+        - ByLab
+        - Packages
+        - Sections
+        - Inventory
+        - ModelHref
+        - Mac
+        - Hidden
+      additionalProperties: false
+    ReportSection:
+      type: object
+      properties:
+        Name:
+          type: string
+        Checks:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ReportCheck"
+      required:
+        - Name
+        - Checks
       additionalProperties: false
     ReportShown:
       type: object
@@ -9655,6 +11039,27 @@ components:
         - generated_at
         - license
         - reports
+    ReportsPage:
+      type: object
+      properties:
+        Bar:
+          $ref: "#/components/schemas/FilterBarView"
+        Count:
+          type: string
+        Any:
+          type: boolean
+        Reports:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/RunView"
+        Every:
+          $ref: "#/components/schemas/EveryReport"
+      required:
+        - Bar
+        - Count
+        - Any
+        - Reports
+      additionalProperties: false
     RunLink:
       type: object
       properties:
@@ -9800,6 +11205,26 @@ components:
         - Runs
         - Verified
         - Tools
+      additionalProperties: false
+    ScoreView:
+      type: object
+      properties:
+        Value:
+          type: string
+        Unit:
+          type: string
+        Tool:
+          type: string
+        Suite:
+          type: string
+        Compare:
+          type: string
+      required:
+        - Value
+        - Unit
+        - Tool
+        - Suite
+        - Compare
       additionalProperties: false
     ScreenFile:
       type: object
@@ -10187,6 +11612,94 @@ components:
         - Href
         - Current
       additionalProperties: false
+    WebCheck:
+      type: object
+      properties:
+        id:
+          type: string
+        evidence:
+          type: string
+      required:
+        - id
+      additionalProperties: false
+    WebChecks:
+      type: object
+      properties:
+        report_deleted:
+          $ref: "#/components/schemas/WebDeletion"
+        regressions:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebCheck"
+        fixed:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebCheck"
+        allowed:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebCheck"
+        lab_boot:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebCheck"
+        tool:
+          type: string
+        pass:
+          type: integer
+        fail:
+          type: integer
+        skip:
+          type: integer
+        compared_to:
+          type: string
+        report_id:
+          type: string
+        report_state:
+          type: string
+        publish_note:
+          type: string
+      required:
+        - tool
+        - pass
+        - fail
+        - skip
+      additionalProperties: false
+    WebCompare:
+      type: object
+      properties:
+        before:
+          type: string
+        after:
+          type: string
+        tier:
+          type: string
+        macos:
+          type: boolean
+        hands:
+          type: boolean
+      required:
+        - before
+        - after
+        - tier
+      additionalProperties: false
+    WebComparison:
+      type: object
+      properties:
+        before:
+          type: string
+        after:
+          type: string
+        regressed:
+          type: integer
+        fixed:
+          type: integer
+      required:
+        - before
+        - after
+        - regressed
+        - fixed
+      additionalProperties: false
     WebCut:
       type: object
       properties:
@@ -10214,6 +11727,116 @@ components:
             $ref: "#/components/schemas/WebCut"
       required:
         - cuts
+      additionalProperties: false
+    WebDeletion:
+      type: object
+      properties:
+        by:
+          type: string
+        time:
+          type: string
+          format: date-time
+      required:
+        - by
+        - time
+      additionalProperties: false
+    WebJob:
+      type: object
+      properties:
+        what:
+          type: string
+        kind:
+          type: string
+        spec:
+          $ref: "#/components/schemas/WebSpec"
+        result:
+          $ref: "#/components/schemas/WebResult"
+        id:
+          type: string
+        state:
+          type: string
+        outcome:
+          type: string
+        created:
+          type: string
+          format: date-time
+        maintainer:
+          type: string
+        updated:
+          type: string
+          format: date-time
+        events:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/JobEvent"
+        summary:
+          type: string
+        under_lease:
+          type: boolean
+        without_lease:
+          type: boolean
+        retry_of:
+          type: string
+      required:
+        - what
+        - kind
+        - spec
+        - result
+        - id
+        - state
+        - created
+        - updated
+        - events
+      additionalProperties: false
+    WebKernelEvent:
+      type: object
+      properties:
+        kind:
+          type: string
+        source:
+          type: string
+        line:
+          type: string
+      required:
+        - kind
+        - source
+        - line
+      additionalProperties: false
+    WebResult:
+      type: object
+      properties:
+        tests:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebTestResult"
+        kernel_events:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebKernelEvent"
+        compare:
+          $ref: "#/components/schemas/WebComparison"
+        omt:
+          $ref: "#/components/schemas/WebChecks"
+        booted:
+          type: boolean
+        boot_seconds:
+          type: number
+        fell_back:
+          type: boolean
+        recovery:
+          type: array
+          items:
+            type: string
+        new_error_lines:
+          type: array
+          items:
+            type: string
+        logs:
+          type: array
+          items:
+            type: string
+      required:
+        - booted
       additionalProperties: false
     WebSessionEnded:
       type: object
@@ -10249,6 +11872,69 @@ components:
         - account
         - handle
         - cuts
+      additionalProperties: false
+    WebSpec:
+      type: object
+      properties:
+        tests:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebTest"
+        compare:
+          $ref: "#/components/schemas/WebCompare"
+        device:
+          type: string
+        kernel:
+          type: string
+        source:
+          type: string
+        build:
+          type: string
+        cmdline:
+          type: string
+        boot_timeout_sec:
+          type: integer
+      required:
+        - device
+      additionalProperties: false
+    WebTest:
+      type: object
+      properties:
+        name:
+          type: string
+        gui:
+          type: boolean
+      required:
+        - name
+      additionalProperties: false
+    WebTestResult:
+      type: object
+      properties:
+        name:
+          type: string
+        passed:
+          type: boolean
+        exit_code:
+          type: integer
+        seconds:
+          type: number
+        timed_out:
+          type: boolean
+        skipped:
+          type: boolean
+        error:
+          type: string
+        tail:
+          type: string
+        files:
+          type: array
+          items:
+            type: string
+      required:
+        - name
+        - passed
+        - exit_code
+        - seconds
       additionalProperties: false
     WhyBody:
       type: object
@@ -10291,574 +11977,9 @@ components:
         - at
       additionalProperties: false
 x-lab-pages:
-  - route: "GET /{$}"
-    access: Anyone
-    json:
-      - "GET /api/home"
-      - "GET /api/v1/matrix.json"
-    page: ""
-  - route: "GET /matrix"
-    access: Anyone
-    json:
-      - "GET /api/matrix"
-      - "GET /api/v1/matrix.json"
-    page: ""
-  - route: "GET /gaps"
-    access: Anyone
-    json:
-      - "GET /api/gaps"
-    page: ""
-  - route: "GET /features"
-    access: Anyone
-    json:
-      - "GET /api/features"
-    page: ""
-  - route: "GET /features/{id}"
-    access: Anyone
-    json:
-      - "GET /api/features/{id}"
-    page: ""
-  - route: "GET /models"
-    access: Anyone
-    json:
-      - "GET /api/models"
-    page: ""
-  - route: "GET /models/{board}"
-    access: Anyone
-    json:
-      - "GET /api/models/{board}"
-    page: ""
-  - route: "GET /aurora"
-    access: Anyone
-    json:
-      - "GET /api/v1/aurora.json"
-    page: ""
-  - route: "GET /candidates"
-    access: Anyone
-    json:
-      - "GET /api/candidates"
-    page: ""
-  - route: "GET /candidates/{set}"
-    access: Anyone
-    json:
-      - "GET /api/candidates/{set}"
-    page: ""
-  - route: "GET /performance"
-    access: Anyone
-    json:
-      - "GET /api/performance"
-      - "GET /api/v1/performance.json"
-    page: ""
-  - route: "GET /performance/{board}/{cores}"
-    access: Anyone
-    json:
-      - "GET /api/performance/{board}/{cores}"
-      - "GET /api/v1/performance.json"
-    page: ""
-  - route: "GET /benchmarks"
-    access: Anyone
-    note: "It moved to /performance: the web sends its visitors on."
-    page: ""
-  - route: "GET /data"
-    access: Anyone
-    json:
-      - "GET /api/data"
-    page: ""
-  - route: "GET /status"
-    access: Anyone
-    json:
-      - "GET /api/status"
-    page: "/status"
-  - route: "GET /reports"
-    access: Anyone
-    json:
-      - "GET /api/v1/reports.json"
-      - "GET /api/reports"
-    page: ""
-  - route: "GET /reports/{id}"
-    access: Anyone
-    json:
-      - "GET /api/reports/{id}"
-    page: ""
   - route: "GET /reports/{id}/deletion"
     access: Anyone
-    note: "labd keeps it: the one browser page it still serves."
-    page: ""
   - route: "POST /reports/{id}/deletion"
     access: Anyone
-    note: "labd keeps it: the deletion page's confirmation."
-    page: ""
   - route: "POST /reports/{id}"
     access: Anyone
-    note: "The confirmation as a deletion page opened before sent it: labd takes it for as long as the report's address is its own to answer."
-    page: ""
-  - route: "POST /reports/{id}/hide"
-    access: Maintainers
-    json:
-      - "POST /api/reports/{id}/hide"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /reports/{id}/show"
-    access: Maintainers
-    json:
-      - "POST /api/reports/{id}/show"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /reports/{id}/delete"
-    access: Maintainers
-    json:
-      - "POST /api/reports/{id}/delete"
-    credential: "Web pass"
-    page: ""
-  - route: "GET /sign-in"
-    access: Anyone
-    tickets: [144]
-    note: "Sign-in is the web's own."
-    page: ""
-  - route: "GET /auth/github/callback"
-    access: Anyone
-    tickets: [144]
-    note: "Sign-in is the web's own."
-    page: ""
-  - route: "POST /sign-out"
-    access: Anyone
-    tickets: [144]
-    note: "Sign-in is the web's own."
-    page: ""
-  - route: "GET /sign-in/mac/{id}"
-    access: Anyone
-    json:
-      - "GET /api/sign-in/mac/{id}"
-      - "POST /api/sign-in/mac/{id}/approve"
-    tickets: [162]
-    credential: "Web pass"
-    page: ""
-  - route: "GET /me"
-    access: SignedIn
-    json:
-      - "GET /api/me"
-      - "GET /api/me/account"
-    credential: "Web pass"
-    either: ["GET /api/me"]
-    page: ""
-  - route: "POST /me/tokens"
-    access: SignedIn
-    json:
-      - "POST /api/me/tokens"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /me/tokens/{token}/renew"
-    access: SignedIn
-    json:
-      - "POST /api/me/tokens/{token}/renew"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /me/tokens/{token}/revoke"
-    access: SignedIn
-    json:
-      - "POST /api/me/tokens/{token}/revoke"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /me/macs/{signin}/sign-out"
-    access: SignedIn
-    json:
-      - "POST /api/me/macs/{signin}/sign-out"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /me/sign-out-everywhere"
-    access: SignedIn
-    json:
-      - "POST /api/me/sign-out-everywhere"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /me/end-all-access"
-    access: SignedIn
-    json:
-      - "POST /api/me/end-all-access"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /me/forget"
-    access: SignedIn
-    json:
-      - "POST /api/me/forget"
-    credential: "Web pass"
-    page: ""
-  - route: "GET /terms"
-    access: Anyone
-    json:
-      - "GET /api/terms"
-    page: ""
-  - route: "GET /lend"
-    access: Anyone
-    json:
-      - "GET /api/lend"
-    page: ""
-  - route: "POST /lend/request"
-    access: SignedIn
-    json:
-      - "POST /api/lend/request"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /lend/request/withdraw"
-    access: SignedIn
-    json:
-      - "POST /api/lend/request/withdraw"
-    credential: "Web pass"
-    page: ""
-  - route: "GET /lend/confirm"
-    access: SignedIn
-    json:
-      - "GET /api/lend/confirm"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /lend/confirm"
-    access: SignedIn
-    json:
-      - "POST /api/lend/confirm"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /lend/confirm/approve"
-    access: SignedIn
-    json:
-      - "POST /api/lend/confirm/approve"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /lend/confirm/cancel"
-    access: SignedIn
-    json:
-      - "POST /api/lend/confirm/cancel"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /my-macs/accept-terms"
-    access: SignedIn
-    json:
-      - "POST /api/my-macs/accept-terms"
-    credential: "Web pass"
-    page: ""
-  - route: "GET /my-macs"
-    access: SignedIn
-    json:
-      - "GET /api/my-macs"
-    credential: "Web pass"
-    page: ""
-  - route: "GET /my-macs/{name}"
-    access: SignedIn
-    note: "The link of a Notice, which leads to the Mac's card on My Macs: the web sends its visitors on."
-    page: ""
-  - route: "POST /my-macs/{name}/window"
-    access: SignedIn
-    json:
-      - "POST /api/my-macs/{name}/window"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /my-macs/{name}/pause"
-    access: SignedIn
-    json:
-      - "POST /api/my-macs/{name}/pause"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /my-macs/{name}/resume"
-    access: SignedIn
-    json:
-      - "POST /api/my-macs/{name}/resume"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /my-macs/{name}/limit"
-    access: SignedIn
-    json:
-      - "POST /api/my-macs/{name}/limit"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /my-macs/{name}/remove-limit"
-    access: SignedIn
-    json:
-      - "POST /api/my-macs/{name}/remove-limit"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /my-macs/{name}/leave"
-    access: SignedIn
-    json:
-      - "POST /api/my-macs/{name}/leave"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /my-macs/{name}/macos"
-    access: SignedIn
-    json:
-      - "POST /api/my-macs/{name}/macos"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /my-macs/{name}/reports/{id}/delete"
-    access: SignedIn
-    json:
-      - "POST /api/my-macs/{name}/reports/{id}/delete"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /macs/{name}/macos/at-mac"
-    access: SignedIn
-    json:
-      - "POST /api/devices/{name}/macos/at-mac"
-    page: ""
-  - route: "POST /compares/{id}/done"
-    access: SignedIn
-    json:
-      - "POST /api/compares/{id}/done"
-    page: ""
-  - route: "GET /macs"
-    access: MTeamUp
-    json:
-      - "GET /api/macs"
-      - "GET /api/my-macs"
-    credential: "Web pass"
-    page: ""
-  - route: "GET /macs/{name}"
-    access: SignedIn
-    json:
-      - "GET /api/devices/{name}"
-      - "GET /api/devices/{name}/leases"
-      - "GET /api/devices/{name}/audit"
-      - "GET /api/devices/{name}/execs"
-      - "GET /api/devices/{name}/macos-runs"
-      - "GET /api/devices/{name}/screens"
-      - "GET /api/devices/{name}/screens/{file}"
-      - "GET /api/devices/{name}/logs"
-      - "POST /api/devices/{name}/screenshot"
-      - "GET /api/jobs"
-      - "GET /api/stream"
-      - "GET /api/macs/{name}"
-      - "GET /api/me"
-    page: ""
-  - route: "POST /macs/{name}/lease"
-    access: MTeamUp
-    json:
-      - "POST /api/devices/{name}/lease"
-    page: ""
-  - route: "POST /macs/{name}/renew"
-    access: MTeamUp
-    json:
-      - "POST /api/devices/{name}/lease"
-    page: ""
-  - route: "POST /macs/{name}/release"
-    access: MTeamUp
-    json:
-      - "DELETE /api/devices/{name}/lease"
-    page: ""
-  - route: "POST /macs/{name}/hard-reset"
-    access: MTeamUp
-    json:
-      - "POST /api/devices/{name}/reset"
-    page: ""
-  - route: "POST /macs/{name}/handle"
-    access: Maintainers
-    json:
-      - "PATCH /api/devices/{name}"
-    page: ""
-  - route: "POST /macs/{name}/counted"
-    access: Maintainers
-    json:
-      - "POST /api/devices/{name}/counted"
-    page: ""
-  - route: "POST /macs/{name}/window"
-    access: Admins
-    json:
-      - "POST /api/macs/{name}/window"
-    page: ""
-  - route: "GET /boot"
-    access: MTeamUp
-    json:
-      - "GET /api/boot"
-      - "GET /api/devices"
-    page: ""
-  - route: "POST /boot"
-    access: MTeamUp
-    json:
-      - "POST /api/jobs"
-    page: ""
-  - route: "GET /jobs"
-    access: MTeamUp
-    json:
-      - "GET /api/jobs"
-    page: ""
-  - route: "GET /jobs/{id}"
-    access: SignedIn
-    json:
-      - "GET /api/jobs/{id}"
-      - "GET /api/jobs/{id}/files/{name...}"
-    page: ""
-  - route: "POST /jobs/{id}/cancel"
-    access: MTeamUp
-    json:
-      - "POST /api/jobs/{id}/cancel"
-    page: ""
-  - route: "POST /jobs/{id}/retry"
-    access: MTeamUp
-    json:
-      - "POST /api/jobs/{id}/retry"
-    page: ""
-  - route: "POST /jobs/{id}/publish"
-    access: MTeamUp
-    json:
-      - "POST /api/jobs/{id}/publish"
-    page: ""
-  - route: "GET /compares"
-    access: Maintainers
-    json:
-      - "GET /api/compares"
-      - "GET /api/jobs"
-    page: ""
-  - route: "GET /compares/{id}"
-    access: Anyone
-    json:
-      - "GET /api/compares/{id}"
-      - "GET /api/jobs/{id}"
-    page: ""
-  - route: "POST /compares/{id}/publish"
-    access: Maintainers
-    json:
-      - "POST /api/compares/{id}/publish"
-    page: ""
-  - route: "GET /builds"
-    access: Maintainers
-    json:
-      - "GET /api/builds"
-    page: ""
-  - route: "GET /builds/{id}"
-    access: Maintainers
-    json:
-      - "GET /api/builds/{id}"
-      - "GET /api/builds/{id}/log"
-      - "GET /api/builds/{id}/files/{name}"
-    page: ""
-  - route: "POST /builds/{id}/cancel"
-    access: Maintainers
-    json:
-      - "POST /api/builds/{id}/cancel"
-    page: ""
-  - route: "GET /builds/sets"
-    access: Maintainers
-    json:
-      - "GET /api/sets"
-    page: ""
-  - route: "GET /builds/sets/{name}"
-    access: Maintainers
-    json:
-      - "GET /api/sets/{name}"
-    page: ""
-  - route: "GET /releases"
-    access: MTeamUp
-    json:
-      - "GET /api/releases"
-      - "GET /api/installed"
-    page: ""
-  - route: "POST /releases/{release}/verdict"
-    access: MTeamUp
-    json:
-      - "POST /api/installed/{release}/verdict"
-    page: ""
-  - route: "POST /releases/{release}/macs/{mac}/promote"
-    access: Maintainers
-    json:
-      - "POST /api/installed/{release}/promote"
-    page: ""
-  - route: "GET /people"
-    access: Maintainers
-    json:
-      - "GET /api/people"
-      - "GET /api/people/{id}"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /people/mark"
-    access: Maintainers
-    json:
-      - "POST /api/people/mark"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /people/{id}/m-team"
-    access: Maintainers
-    json:
-      - "POST /api/people/{id}/m-team"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /people/{id}/m-team/remove"
-    access: Maintainers
-    json:
-      - "POST /api/people/{id}/m-team/remove"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /people/{id}/maintainer"
-    access: Admins
-    json:
-      - "POST /api/people/{id}/maintainer"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /people/{id}/maintainer/remove"
-    access: Admins
-    json:
-      - "POST /api/people/{id}/maintainer/remove"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /people/{id}/request/approve"
-    access: Maintainers
-    json:
-      - "POST /api/people/{id}/request/approve"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /people/{id}/request/decline"
-    access: Maintainers
-    json:
-      - "POST /api/people/{id}/request/decline"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /people/{id}/cap"
-    access: Maintainers
-    json:
-      - "POST /api/people/{id}/cap"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /people/{id}/block"
-    access: Maintainers
-    json:
-      - "POST /api/people/{id}/block"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /people/{id}/unblock"
-    access: Maintainers
-    json:
-      - "POST /api/people/{id}/unblock"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /people/{id}/forget"
-    access: Maintainers
-    json:
-      - "POST /api/people/{id}/forget"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /people/{account}/end-all-access"
-    access: Maintainers
-    json:
-      - "POST /api/people/{account}/end-all-access"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /people/{account}/tokens/{token}/revoke"
-    access: Maintainers
-    json:
-      - "POST /api/people/{account}/tokens/{token}/revoke"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /people/{id}/macs/{signin}/sign-out"
-    access: Maintainers
-    json:
-      - "POST /api/people/{id}/macs/{signin}/sign-out"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /people/{id}/leases/{mac}/end"
-    access: Maintainers
-    json:
-      - "POST /api/people/{id}/leases/{mac}/end"
-    credential: "Web pass"
-    page: ""
-  - route: "POST /people/{id}/enrollments/{mac}/end"
-    access: Maintainers
-    json:
-      - "POST /api/people/{id}/enrollments/{mac}/end"
-    credential: "Web pass"
-    page: ""

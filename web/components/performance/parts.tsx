@@ -16,9 +16,9 @@ export function PerfLegend() {
   const items: [string, string][] = [
     ["green", "Faster than macOS"],
     ["grey", "Within the benchmark's tolerance"],
-    ["yellow", "85% and over"],
-    ["orange", "60% to 85%"],
-    ["red", "Under 60%"],
+    ["yellow", "Slower, 85% or more"],
+    ["orange", "Slower, 60% to under 85%"],
+    ["red", "Slower, under 60%"],
   ];
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-caption text-ink-secondary" aria-label="Colours">
@@ -71,7 +71,7 @@ export function Change({ text, way }: { text: string; way: Way | null }) {
 // A series across Releases, small: each run of joined values its own
 // stroke, a lone value a point, so a gap or a change of basis stays one.
 // Its figures are in the chart's table.
-export function Sparkline({ series, className }: { series: Pick<Series, "values" | "joined">; className?: string }) {
+export function Sparkline({ series, className }: { series: Pick<Series, "values" | "joined" | "bridges">; className?: string }) {
   const got = series.values.filter((v): v is number => v !== null);
   if (got.length === 0) return <span className={cn("inline-block h-6 w-24", className)} aria-hidden="true" />;
   const lo = Math.min(...got);
@@ -80,6 +80,9 @@ export function Sparkline({ series, className }: { series: Pick<Series, "values"
   const at = (i: number) => [(96 * i) / n, 23 - (22 * ((series.values[i] as number) - lo)) / span] as const;
   return (
     <svg viewBox="0 0 96 24" aria-hidden="true" className={cn("h-6 w-24 shrink-0 overflow-visible", className)}>
+      {series.bridges?.map(([from, to]) => (
+        <line key={to} x1={at(from)[0]} y1={at(from)[1]} x2={at(to)[0]} y2={at(to)[1]} className="stroke-chart-1" />
+      ))}
       {segments(series).map(([first, last]) =>
         first === last ? (
           <circle key={first} cx={at(first)[0]} cy={at(first)[1]} r="1.5" className="fill-chart-1" />

@@ -5,8 +5,7 @@
 #   ready [--records DIR]
 #
 # It runs nothing and reaches nothing: it reads files. Exit 0 only when all
-# nine are green; the day's script (scripts/cutover/day) asks it before
-# step 18.
+# nine are green.
 #
 # An item is green by its results file, where its tests keep one
 # (out-of-band.results, hardening.results, builder-gate.results: a line for

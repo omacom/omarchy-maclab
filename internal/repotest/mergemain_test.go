@@ -99,10 +99,14 @@ func mergeMainRepo(t *testing.T) string {
 	dir := t.TempDir()
 	seed, work := filepath.Join(dir, "seed"), filepath.Join(dir, "work")
 	// Stand in for the web build, reading the contract the tests just wrote.
-	writeFile(t, dir, "pnpm", `#!/bin/sh
-[ "$*" = "--filter web contract" ] || exit 1
+	writeFile(t, dir, "corepack", `#!/bin/sh
+[ "$*" = "pnpm --filter web contract" ] || exit 1
 sed '1s/paths:/client:/' api/openapi.yaml > web/lib/labd/contract.ts
 `)
+	if err := os.Chmod(filepath.Join(dir, "corepack"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "pnpm", "#!/bin/sh\nexit 127\n")
 	if err := os.Chmod(filepath.Join(dir, "pnpm"), 0o755); err != nil {
 		t.Fatal(err)
 	}

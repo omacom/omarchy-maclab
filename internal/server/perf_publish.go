@@ -24,12 +24,7 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/perf"
 	"github.com/omacom/omarchy-maclab/internal/reports"
-	"github.com/omacom/omarchy-maclab/internal/roles"
 )
-
-func init() {
-	addPage("POST /macs/{name}/counted", roles.Maintainers, (*Server).pMacCounted)
-}
 
 func (s *Server) perfPublishRoutes() []route {
 	return []route{
@@ -309,22 +304,4 @@ func (s *Server) hCounted(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, s.view(v))
 	}
-}
-
-// pMacCounted is the Counted mark's button on a Mac's page.
-func (s *Server) pMacCounted(w http.ResponseWriter, r *http.Request) {
-	v := s.macOr404(w, r)
-	if v == nil {
-		return
-	}
-	var err error
-	switch r.PostFormValue("counted") {
-	case "on":
-		err = s.setCounted(v, leaser(r), true)
-	case "off":
-		err = s.setCounted(v, leaser(r), false)
-	default:
-		err = refuse(http.StatusBadRequest, "Say counted on or off.")
-	}
-	s.backToMacs(w, r, err)
 }

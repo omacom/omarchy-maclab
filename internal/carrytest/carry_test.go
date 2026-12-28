@@ -202,7 +202,7 @@ case "$1" in
     [[ -f $3 ]] || exit 5
     : > "$state"
     if [[ $label == org.omarchy-mac.lab.labd && -n ${STUB_LABD:-} ]]; then
-      "$STUB_LABD" --listen 127.0.0.1:0 --data "$STUB_DATA" --pages=false > "$STUB_STATE/labd.out" 2>&1 &
+      "$STUB_LABD" --listen 127.0.0.1:0 --data "$STUB_DATA" > "$STUB_STATE/labd.out" 2>&1 &
       for n in $(seq 100); do
         [[ ! -f $STUB_DATA/reports.db ]] || break
         sleep 0.1
@@ -348,7 +348,7 @@ func newMini(t *testing.T, shape oldlabtest.Shape) *mini {
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	if _, err := server.New(ctx, server.Config{DataDir: m.path("var/lab/data"), PagesOff: true}, log.New(io.Discard, "", 0)); err != nil {
+	if _, err := server.New(ctx, server.Config{DataDir: m.path("var/lab/data")}, log.New(io.Discard, "", 0)); err != nil {
 		t.Fatal(err)
 	}
 	cancel()

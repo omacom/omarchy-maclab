@@ -97,8 +97,7 @@ func accountConnKey(accountID int64) string { return "account:" + strconv.Format
 func browsersConnKey(accountID int64) string {
 	return "browsers:" + strconv.FormatInt(accountID, 10)
 }
-func sessionConnKey(hash string) string { return "session:" + hash }
-func tokenConnKey(id int64) string      { return "token:" + strconv.FormatInt(id, 10) }
+func tokenConnKey(id int64) string { return "token:" + strconv.FormatInt(id, 10) }
 
 // labTokenRequest finds the person r's Lab token belongs to and passes them
 // on (see tokenUseOf). A use is written down with its time and address, and
@@ -360,9 +359,6 @@ func (st *store) endSessions(accountID int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err := endBrowserSessionsOf(tx, accountID); err != nil {
-		return err
-	}
 	if err := st.cutWebSessions(tx, accountID, false); err != nil {
 		return err
 	}
@@ -377,9 +373,6 @@ func (st *store) endAllAccess(accountID int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err := endBrowserSessionsOf(tx, accountID); err != nil {
-		return err
-	}
 	if err := st.cutWebSessions(tx, accountID, false); err != nil {
 		return err
 	}

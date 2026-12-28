@@ -113,14 +113,12 @@ LABD_LOG="$LAB_HOME/log/labd.log"
 # the web.
 LAB_WEB="$SYSROOT/var/lab-web"
 WEB_LABD_SOCKET="$LAB_WEB/run/labd.sock"
-# The lab's web: two jobs, each run by launchd as the web's account from the
-# build Deploy switched to, and each serving on its own socket in web/, which
-# the tunnel's account may enter. The root build is the Docs address's and,
-# after the switch, the Lab address's; the preview serves /next until the
-# clean-up. What only the web reads, its secrets and its sign-in store, is
+# The web serves the Lab and Docs addresses on one socket.
+# What only the web reads, its secrets and its sign-in store, is
 # in data/ and secrets/, which no other account may enter: the backups run
 # as the lab account and carry none of it. Each job's log is in data/.
 WEB_LABEL="org.omarchy-mac.lab.web"
+# Deploy alone must still retire or restore the preceding release’s job.
 WEB_NEXT_LABEL="org.omarchy-mac.lab.web-next"
 WEB_DATA="$LAB_WEB/data"
 WEB_SECRETS="$LAB_WEB/secrets"
@@ -215,9 +213,8 @@ SSHD_KEYS_ONLY="$SYSROOT/etc/ssh/sshd_config.d/000-lab.conf"
 UPDATE_PREFS="$SYSROOT/Library/Preferences/com.apple.SoftwareUpdate"
 # Every daemon of the lab and the account it runs as (the spec's table).
 LAB_DAEMONS="$LABD_LABEL:lab $LITESTREAM_LABEL:lab $BACKUP_LABEL:lab $DRILL_LABEL:lab $DEAD_MAN_LABEL:lab $CLOUDFLARED_LABEL:lab $SIGNAL_LABEL:lab $OOBD_LABEL:root $CONTAINER_LABEL:root $BUILDER_LABEL:root $TAILSCALED_LABEL:root $AUTO_DEPLOY_LABEL:root"
-# The web's two daemons, on a mini set up for the web, as a build carries
-# them (web_jobs), and the account they run as.
-WEB_DAEMONS="$WEB_LABEL:_labweb $WEB_NEXT_LABEL:_labweb"
+# The web's current daemon and account.
+WEB_DAEMONS="$WEB_LABEL:_labweb"
 
 umask 022
 ME="$(basename "$0")"
@@ -444,6 +441,23 @@ looks() {
 # account does it, which reaches only what it could already write, and a
 # symbolic link found there is refused.
 
+# clear_snapshot_pins COPY [as_lab]: only on an offline copy of labd.db.
+# A backup cannot know which shares have since been withdrawn. Accept older
+# schemas, but never publish a copy if reading or clearing the pins failed.
+clear_snapshot_pins() {
+  local copy="$1" present
+  shift
+  present="$("$@" sqlite3 "$copy" "SELECT count(*) FROM pragma_table_info('devices') WHERE name='globe_city'")" || return 1
+  [[ $present != 0 ]] || return 0
+  [[ $present == 1 ]] || return 1
+  "$@" sqlite3 -bail "$copy" "
+    BEGIN;
+    UPDATE devices SET globe_city='', globe_avatar=0, globe_basis='', globe_host=NULL;
+    UPDATE people SET globe_city='', globe_avatar=0;
+    COMMIT;
+    PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
+}
+
 # as_lab COMMAND...: run a program as the lab account.
 as_lab() { (cd / && "${AS_LAB[@]}" "$@"); }
 
@@ -559,6 +573,47 @@ spki_keys() {
   [[ $state == out ]] && (( n >= 1 && n <= 2 )) && printf '%s' "$keys"
   return 0
 }
+
+# hex_bytes HEX: the bytes HEX spells, with no program run on them.
+hex_bytes() {
+  local hex="$1" i esc=""
+  for (( i = 0; i < ${#hex}; i += 2 )); do esc+="\\x${hex:i:2}"; done
+  # shellcheck disable=SC2059
+  printf "$esc"
+}
+
+# pem_hex PEM: the bytes of PEM's one block, in hex.
+pem_hex() { printf '%s\n' "$1" | awk 'NF && !/^-----/' | tr -d '\r\n' | base64 -d 2>/dev/null | od -An -v -tx1 | tr -d ' \n'; }
+
+# pass_pair_ok KEY PUB: the web's key (PKCS #8) and its public half (SPKI)
+# are one pair. Neither form tells the other, and no program here does
+# Ed25519 but ssh-keygen: the two are put back into OpenSSH's own form, in a
+# folder only root reads, and a line signed with the key is checked against
+# the public half.
+pass_pair_ok() (
+  local d seed pub type none blob check=0000000000000000 ok=1
+  seed="$(pem_hex "$1")" pub="$(pem_hex "$2")"
+  seed="${seed:32:64}" pub="${pub:24:64}"
+  [[ ${#seed} == 64 && ${#pub} == 64 ]] || return 1
+  type=0000000b7373682d6564323535313900000020 none=000000046e6f6e65
+  blob="$type$pub"
+  umask 077
+  d="$(mktemp -d "${TMPDIR:-/tmp}/lab-pair.XXXXXX")" || return 1
+  trap 'rm -rf "$d"' EXIT
+  { echo "-----BEGIN OPENSSH PRIVATE KEY-----"
+    hex_bytes "6f70656e7373682d6b65792d763100${none}${none}000000000000000100000033${blob}00000088${check}${type}${pub}00000040${seed}${pub}000000000102030405" | base64 | tr -d '\n' | fold -w 70
+    echo
+    echo "-----END OPENSSH PRIVATE KEY-----"; } > "$d/key"
+  seed=""
+  chmod 600 "$d/key"
+  printf 'web pass\n' > "$d/line"
+  printf 'web namespaces="lab-web-pass" ssh-ed25519 %s\n' "$(hex_bytes "$blob" | base64 | tr -d '\n')" > "$d/signers"
+  if ssh-keygen -q -Y sign -f "$d/key" -n lab-web-pass "$d/line" </dev/null >/dev/null 2>&1 &&
+    ssh-keygen -q -Y verify -f "$d/signers" -I web -n lab-web-pass -s "$d/line.sig" < "$d/line" >/dev/null 2>&1; then
+    ok=0
+  fi
+  return $ok
+)
 
 # pkcs8_key PEM: PEM is one Ed25519 private key in the form the web reads
 # (PKCS #8, "PRIVATE KEY"), and nothing else. Nothing of it is shown.

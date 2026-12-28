@@ -15,6 +15,7 @@ import (
 func TestMain(m *testing.M) { testhome.Main(m) }
 
 const runnerLabel = "org.omarchy.maclab.macos-runner"
+const heartbeatLabel = "org.omarchy.maclab.fleet-heartbeat"
 
 func repoRoot(t *testing.T) string {
 	t.Helper()
@@ -107,7 +108,15 @@ func signedRunnerBundle(t *testing.T) (bundleDir string, runnerBytes, plistBytes
 	if err := os.WriteFile(plistPath, plistBytes, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{runnerPath, plistPath} {
+	pulsePath := filepath.Join(bundleDir, heartbeatLabel+".plist")
+	pulse, err := os.ReadFile(filepath.Join(top, "release", "macos-runner", heartbeatLabel+".plist"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pulsePath, pulse, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{runnerPath, plistPath, pulsePath} {
 		if out, err := exec.Command("ssh-keygen", "-Y", "sign", "-f", keyPath, "-n", "omarchy-m-test-release", p).CombinedOutput(); err != nil {
 			t.Fatalf("sign %s: %v\n%s", p, err, out)
 		}
@@ -201,7 +210,7 @@ fi
 exec `+realInstall+` "${args[@]}"
 `)
 		if opts.quarantineSrc {
-			for _, rel := range []string{"bin/lab-macos-runner", runnerLabel + ".plist"} {
+			for _, rel := range []string{"bin/lab-macos-runner", runnerLabel + ".plist", heartbeatLabel + ".plist"} {
 				p := filepath.Join(bundleDir, rel)
 				if out, err := exec.Command("/usr/bin/xattr", "-w", "com.apple.quarantine", "0081;67500000;Safari;1234", p).CombinedOutput(); err != nil {
 					t.Fatalf("xattr -w %s: %v\n%s", p, err, out)
@@ -224,7 +233,7 @@ exec `+realInstall+` "${args[@]}"
 			return strings.ReplaceAll(filepath.Join(dir, filepath.Base(p)), "/", "_")
 		}
 		if opts.quarantineSrc {
-			for _, rel := range []string{"bin/lab-macos-runner", runnerLabel + ".plist"} {
+			for _, rel := range []string{"bin/lab-macos-runner", runnerLabel + ".plist", heartbeatLabel + ".plist"} {
 				p := filepath.Join(bundleDir, rel)
 				if err := os.WriteFile(filepath.Join(xattrDir, xkeyGo(p)), []byte("com.apple.quarantine\n"), 0o644); err != nil {
 					t.Fatal(err)
@@ -386,6 +395,14 @@ func TestInstallScriptInstallsClearsQuarantineAndWaitsForBootout(t *testing.T) {
 
 		dstRunner := filepath.Join(sysroot, "usr/local/lab/bin/lab-macos-runner")
 		dstPlist := filepath.Join(sysroot, "Library/LaunchDaemons", runnerLabel+".plist")
+		dstPulse := filepath.Join(filepath.Dir(dstPlist), heartbeatLabel+".plist")
+		wantPulse, err := os.ReadFile(filepath.Join(bundleDir, heartbeatLabel+".plist"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(dstPulse); err != nil || !bytes.Equal(got, wantPulse) {
+			t.Fatalf("installed heartbeat mismatch: %v", err)
+		}
 		gotRunner, err := os.ReadFile(dstRunner)
 		if err != nil || !bytes.Equal(gotRunner, wantRunner) {
 			t.Fatalf("installed runner mismatch: %v", err)
@@ -402,7 +419,7 @@ func TestInstallScriptInstallsClearsQuarantineAndWaitsForBootout(t *testing.T) {
 		}
 
 		if useRealXattr {
-			for _, p := range []string{dstRunner, dstPlist} {
+			for _, p := range []string{dstRunner, dstPlist, dstPulse} {
 				if out, err := exec.Command("/usr/bin/xattr", "-p", "com.apple.quarantine", p).CombinedOutput(); err == nil {
 					t.Errorf("%s still carries com.apple.quarantine: %s", p, out)
 				}
@@ -414,7 +431,7 @@ func TestInstallScriptInstallsClearsQuarantineAndWaitsForBootout(t *testing.T) {
 					xattrDir = v
 				}
 			}
-			for _, p := range []string{dstRunner, dstPlist} {
+			for _, p := range []string{dstRunner, dstPlist, dstPulse} {
 				dir, err := filepath.EvalSymlinks(filepath.Dir(p))
 				if err != nil {
 					dir = filepath.Dir(p)
@@ -436,6 +453,9 @@ func TestInstallScriptInstallsClearsQuarantineAndWaitsForBootout(t *testing.T) {
 		bootoutIdx := strings.Index(logText, "launchctl bootout system/"+runnerLabel+"\n")
 		enableIdx := strings.Index(logText, "launchctl enable system/"+runnerLabel+"\n")
 		bootstrapIdx := strings.Index(logText, "launchctl bootstrap system "+dstPlist+"\n")
+		if !strings.Contains(logText, "launchctl bootstrap system "+dstPulse+"\n") {
+			t.Error("heartbeat not loaded")
+		}
 		if bootoutIdx < 0 || enableIdx < 0 || bootstrapIdx < 0 {
 			t.Fatalf("missing expected launchctl calls:\n%s", logText)
 		}
@@ -571,6 +591,32 @@ func TestInstallScriptRefusesSymlinkSource(t *testing.T) {
 	}
 }
 
+func TestInstallScriptUninstallNeedsWithdrawalOnlyAfterOptIn(t *testing.T) {
+	bundleDir, _, _ := signedRunnerBundle(t)
+	sysroot, _, env := setupInstallEnv(t, bundleDir, fakeEnvOpts{})
+	bin := filepath.Join(sysroot, "usr/local/lab/bin")
+	support := filepath.Join(sysroot, "Library/Application Support/Omarchy Mac Lab")
+	for _, path := range []string{bin, support} {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An older runner cannot withdraw consent. Even without its plist,
+	// preserve a pending opt-out, but let an untouched enrollment go.
+	writeExec(t, filepath.Join(bin, "lab-macos-runner"), "#!/bin/sh\nexit 1\n")
+	for _, config := range []string{`{"fleet":"switch"}`, `{"fleet":"off","fleet_revision":2}`, `{"mac":"desk"}`} {
+		if err := os.WriteFile(filepath.Join(support, "macos-runner.json"), []byte(config), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(filepath.Join(bundleDir, "install.sh"), "--uninstall")
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if (err != nil) != strings.Contains(config, "fleet") {
+			t.Fatalf("uninstall %s: %v %s", config, err, out)
+		}
+	}
+}
+
 func TestInstallScriptUninstallWaitsForBootout(t *testing.T) {
 	t.Run("removes files once unloaded", func(t *testing.T) {
 		bundleDir, _, _ := signedRunnerBundle(t)
@@ -588,13 +634,17 @@ func TestInstallScriptUninstallWaitsForBootout(t *testing.T) {
 		if err := os.MkdirAll(supportDir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(dstRunner, []byte("runner"), 0o755); err != nil {
+		if err := os.WriteFile(dstRunner, []byte("#!/bin/sh\n[ \"$1\" = fleet ] && [ \"$4\" = off ]\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(dstPlist, []byte("plist"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(supportDir, "macos-runner.json"), []byte("{}"), 0o600); err != nil {
+		dstPulse := filepath.Join(filepath.Dir(dstPlist), heartbeatLabel+".plist")
+		if err := os.WriteFile(dstPulse, []byte("pulse"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(supportDir, "macos-runner.json"), []byte(`{"fleet":"switch","fleet_revision":1}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
 
@@ -603,7 +653,7 @@ func TestInstallScriptUninstallWaitsForBootout(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("--uninstall failed: %v\n%s", err, out)
 		}
-		for _, p := range []string{dstRunner, dstPlist, supportDir} {
+		for _, p := range []string{dstRunner, dstPlist, dstPulse, supportDir} {
 			if _, err := os.Stat(p); !os.IsNotExist(err) {
 				t.Errorf("%s was not removed", p)
 			}

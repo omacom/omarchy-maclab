@@ -16,6 +16,7 @@ export const navigation = {
 };
 
 export function Link({ href, children, ...rest }: { href: string; children: ReactNode } & Record<string, unknown>) {
+  delete rest.prefetch;
   return (
     <a href={href} {...rest}>
       {children}

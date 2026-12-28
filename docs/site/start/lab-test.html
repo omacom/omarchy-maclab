@@ -4,13 +4,13 @@
 <h2>Procedure</h2>
 <ol>
   <li>On the Mac, install <code>lab</code>. The line takes the latest Lab release's <code>lab</code> for the machine (while the lab is in Preview, the Release candidate the lab server runs), checks its signature and puts it in <code>.local/bin</code> in your home folder, with no root. Run it again to update.
-    <lab-code prompt="$">curl -fsSL https://lab.omarchy-mac.org/install/lab | bash</lab-code></li>
+    <lab-code prompt="$">curl -fsSL https://lab.omarchy-mac.org/install/lab | LAB_NO_PROMPT=1 bash</lab-code></li>
   <li>Run the suite. It first asks you to accept what it does, and runs nothing until you do; then answer what it asks of you as it goes:
     <lab-code prompt="$">lab test</lab-code></li>
   <li>Read the report it shows: it is exactly what would be uploaded. It asks before uploading, and uploads only when you say so. If the report could not be signed, it says why; the lab accepts only signed reports.</li>
 </ol>
 <p>While the lab is in Preview it takes no upload yet, and says so: until it opens, omarchy-m-testing.org is the live site.</p>
-<p>The install line can also lend the Mac to the lab. On an Omarchy Mac not yet in the lab it offers a choice: lend the Mac (the default, for Test machines only), test it (it runs <code>lab test</code> for you), lend and test it, or exit. To only test, choose 2.</p>
+<p>The line above skips the menu. Without <code>LAB_NO_PROMPT=1</code>, the installer can also lend the Mac to the lab. On an Omarchy Mac not yet in the lab it offers a choice: lend the Mac (the default, for Test machines only), test it (it runs <code>lab test</code> for you), lend and test it, or exit. To only test, choose 2.</p>
 <p>The suite needs <code>python3</code> and <code>ssh-keygen</code>, both on a stock Omarchy install. On macOS, or with a <code>lab</code> built for another machine, <code>lab test</code> says where it runs and does nothing.</p>
 
 <h2>Options</h2>
@@ -27,7 +27,7 @@
 <h2>Verified runs and Community runs</h2>
 <p>A published report is a Verified run when its Mac was signed in as a member of the Omarchy M team when it was uploaded; any other published report is a Community run. Sign a Mac in one of two ways:</p>
 <ul>
-  <li>A Mac in the lab, from your own computer: <code>lab sign-in &lt;mac&gt;</code> opens GitHub in your browser, and the Mac's <code>lab-agent</code> signs the lab's challenge with its Machine key. Nothing is typed at the Mac. See <a href="the-lab-command.html#signing-a-mac-in">The lab command</a>.</li>
+  <li>A Mac in the lab, from your own computer: <code>lab sign-in &lt;mac&gt;</code> opens the approval page in your browser. Approve the Mac as the owner of the Lab token, and the Mac's <code>lab-agent</code> signs the lab's challenge with its Machine key. Nothing is typed at the Mac. See <a href="the-lab-command.html#signing-a-mac-in">The lab command</a>.</li>
   <li>Any Mac, at the Mac, with GitHub's device flow:
     <lab-code prompt="$">lab test --sign-in</lab-code>
     <code>--status</code> says who the Mac is signed in as, and <code>--sign-out</code> signs it out.</li>

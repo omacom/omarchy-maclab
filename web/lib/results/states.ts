@@ -15,17 +15,6 @@ export const stateWords: Record<string, string> = {
   "not-tested": "not tested",
 };
 
-export const stateGlyphs: Record<string, string> = {
-  works: "✓",
-  partial: "~",
-  regression: "✗",
-  fails: "!",
-  missing: "·",
-  unknown: "?",
-  "not-applicable": "–",
-  "not-tested": "",
-};
-
 // The tone of a state: its ink, a solid square's fill, and an outlined
 // square's edge.
 const tones: Record<string, { ink: string; fill: string; edge: string }> = {
@@ -46,13 +35,14 @@ export function tone(state: string) {
 // A result square as labd describes it (CellView, FeatureResult): the state
 // it shows, whether it is only a hint until machines agree, hidden by the
 // confirmed-only filter, or from Verified runs.
-export type Square = { state: string; outlined: boolean; hidden: boolean; verified: boolean };
+export type Square = { glyph: string; state: string; outlined: boolean; hidden: boolean; verified: boolean };
 
-export function squareOf(cell: { Class: string; State?: string; Verified?: string; Tip: { State: string } }): Square {
+export function squareOf(cell: { Glyph: string; Class: string; State?: string; Verified?: string; Tip: { State: string } }): Square {
   const classes = cell.Class.split(/\s+/);
   const hidden = cell.State === "hidden" || classes.includes("cell-hidden");
   const outlined = cell.State === "unconfirmed" || classes.includes("cell-unconfirmed");
   return {
+    glyph: cell.Glyph,
     state: hidden ? "not-tested" : cell.Tip.State || "not-tested",
     outlined,
     hidden,

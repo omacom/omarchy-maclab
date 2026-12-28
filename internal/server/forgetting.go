@@ -571,9 +571,12 @@ func (f forgetting) job(j *api.Job) {
 // the handle until each line is 12 months old, the web's cut list the
 // account id until the web has erased the account and acknowledged it, and
 // the sessions reported ended are ids the web made, which name nobody: one
-// that held a handle by chance must still be refused. labd's own browser
-// sessions of the person are ended, and the rest are others'.
-var unscrubbed = map[string]bool{"exec_record": true, "web_cuts": true, "web_sessions_ended": true, browserSessionsTable: true}
+// that held a handle by chance must still be refused. Every start empties
+// labd's retired browser sessions, even after rollback. This release adds
+// none, so cuts have nothing to delete there. Fleet intervals hold only
+// enrollment ids, times and fixed states such as busy, which can also be
+// a handle.
+var unscrubbed = map[string]bool{"exec_record": true, "web_cuts": true, "web_sessions_ended": true, "browser_sessions": true, "fleet_intervals": true, "globe_intervals": true}
 
 // forget erases the person's record, or for a Blocked person keeps only the
 // Blocked state, and takes their handle and account id off every other
@@ -610,12 +613,7 @@ func (st *store) forget(f forgetting) error {
 			_, err = tx.Exec(q, args...)
 		}
 	}
-	err = endBrowserSessionsOf(tx, f.id)
-	if err == nil {
-		// The web erases the account, made before now, with its sessions,
-		// if it has it.
-		err = st.cutWebSessions(tx, f.id, true)
-	}
+	err = st.cutWebSessions(tx, f.id, true)
 	var blocked bool
 	if err == nil {
 		// After a write: no Block commits between this read and the rest.
@@ -624,6 +622,7 @@ func (st *store) forget(f forgetting) error {
 			err = nil
 		}
 	}
+	exec(clearGlobeHost, f.id)
 	exec(`DELETE FROM lab_tokens WHERE account_id = ?`, f.id)
 	exec(`DELETE FROM requests_to_lend WHERE account_id = ?`, f.id)
 	// A frozen manifest keeps its bytes; the lab stops showing them as its approver.
@@ -637,7 +636,7 @@ func (st *store) forget(f forgetting) error {
 	// What others typed about them goes with the handle: a Block's reason.
 	exec(`UPDATE people_record SET note = '' WHERE about_id = ?`, f.id)
 	if blocked {
-		exec(`UPDATE people SET handle = '', blocked_reason = '', last_seen = NULL, added = blocked_at, lend_cap = NULL, forget_asked = NULL,
+		exec(`UPDATE people SET handle = '', globe_city = '', globe_avatar = 0, blocked_reason = '', last_seen = NULL, added = blocked_at, lend_cap = NULL, forget_asked = NULL,
 			maintainer = 0, m_team = 0, leave_to_lend = 0, web_signed_in = 0 WHERE account_id = ?`, f.id)
 	} else {
 		exec(`DELETE FROM people WHERE account_id = ?`, f.id)

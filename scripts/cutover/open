@@ -29,7 +29,7 @@
 #   stage      only say where the lab is: preview, or live and since when
 #
 # The edge's cache, the old name's redirect and the release's tag are not
-# the mini's: scripts/cutover/day asks for them on the owner's Mac.
+# the mini's. The owner checks them separately.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

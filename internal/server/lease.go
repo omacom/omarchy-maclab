@@ -147,6 +147,8 @@ func (s *Server) mayLease(v *dev, p Person, holder string) (leaseAsked, error) {
 	switch l := v.liveLeaseLocked(); {
 	case v.forgotten || v.d.State == api.StateLeft:
 		err = refuse(409, "%s has left the lab", name)
+	case v.switchingLocked():
+		err = refuse(409, "Wait for the Fleet restart to finish.")
 	case v.d.KnownGood == "":
 		err = refuse(409, "%s has not passed its baseline yet, so it takes no Lease", name)
 	case claim != "" && v.perfClaim != "":
@@ -254,6 +256,10 @@ func (s *Server) takeLease(v *dev, p Person, holder string, ttl time.Duration, a
 	if err := v.updatingRefusalLocked("no Lease was taken"); err != nil {
 		v.mu.Unlock()
 		return api.Lease{}, err
+	}
+	if v.switchingLocked() {
+		v.mu.Unlock()
+		return api.Lease{}, refuse(409, "Wait for the Fleet restart to finish.")
 	}
 	if v.promoting && v.liveLeaseLocked() == nil {
 		name := v.d.Name
@@ -822,6 +828,14 @@ func (s *Server) cancelJob(id, why string) bool {
 	if running() {
 		return true
 	}
+	canceled := s.cancelQueued(id, why)
+	// A Mac's loop takes a job from the queue by setting its cancel and then
+	// reading it once more: if it read the job as queued before it was marked
+	// done above, its cancel is set by now.
+	return running() || canceled
+}
+
+func (s *Server) cancelQueued(id, why string) bool {
 	canceled := false
 	s.updateJobByID(id, func(j *api.Job) {
 		if j.State != api.JobQueued {
@@ -833,10 +847,7 @@ func (s *Server) cancelJob(id, why string) bool {
 			j.Summary += ": " + why
 		}
 	})
-	// A Mac's loop takes a job from the queue by setting its cancel and then
-	// reading it once more: if it read the job as queued before it was marked
-	// done above, its cancel is set by now.
-	return running() || canceled
+	return canceled
 }
 
 // canceledWhy is why job id was canceled, when whoever canceled it said.

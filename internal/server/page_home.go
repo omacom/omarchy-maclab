@@ -4,14 +4,7 @@ import (
 	"net/http"
 
 	"github.com/omacom/omarchy-maclab/internal/reports"
-	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("GET /{$}", roles.Anyone, (*Server).pHome)
-	addPage("GET /matrix", roles.Anyone, (*Server).pMatrix)
-}
 
 type homePage struct {
 	// MovedHere puts the banner naming the old site on the page: for 30
@@ -32,8 +25,8 @@ func (s *Server) pHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	matrix := p.Matrix(reports.ByModel, nil)
-	s.render(w, r, "home", web.Page{Wide: true, Data: homePage{MovedHere: s.movedHere(), OldSite: oldSite, InstallURL: s.publicBase(r) + "/install/lab", Empty: matrix.Empty(),
-		Matrix: s.matrixTable(matrix, p.Matrix(reports.ByBuild, nil).History()), Legend: legend()}})
+	writePageJSON(w, 0, homePage{MovedHere: s.movedHere(), OldSite: oldSite, InstallURL: s.publicBase(r) + "/install/lab", Empty: matrix.Empty(),
+		Matrix: s.matrixTable(matrix, p.Matrix(reports.ByBuild, nil).History()), Legend: legend()})
 }
 
 type matrixPage struct {
@@ -85,5 +78,5 @@ func (s *Server) pMatrix(w http.ResponseWriter, r *http.Request) {
 	if !page.Empty {
 		page.Matrix = s.matrixTable(matrix, history)
 	}
-	s.render(w, r, "matrix", web.Page{Title: "Compatibility matrix", Nav: "matrix", Wide: true, Data: page})
+	writePageJSON(w, 0, page)
 }

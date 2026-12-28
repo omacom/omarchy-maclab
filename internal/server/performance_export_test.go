@@ -56,7 +56,7 @@ func TestThePerformanceDataTakesItsSetReleaseAndVolunteers(t *testing.T) {
 		if code != http.StatusOK || !strings.HasPrefix(header.Get("Content-Type"), "application/json") {
 			t.Fatalf("GET %s: %d %s", target, code, body)
 		}
-		for _, secret := range []string{key('a'), key('b'), key('1'), key('2')} {
+		for _, secret := range []string{key('a'), key('b'), key('1'), key('2'), `"trend_from":`, `"overall_trend":`, `"overall_way":`, `"trend":`, `"base_change":`, `"unlike":`} {
 			if strings.Contains(body, secret) {
 				t.Errorf("GET %s names %s", target, secret)
 			}

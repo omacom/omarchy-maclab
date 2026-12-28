@@ -290,7 +290,7 @@ func TestALabdOnTheOldLabsDataHasNoMacAndHonoursNothingOfTheOldLab(t *testing.T)
 			if err := json.Unmarshal(w.Body.Bytes(), &fleet); err != nil || w.Code != 200 || len(fleet) != 0 {
 				t.Errorf("the fleet list: %d %s (%v)", w.Code, w.Body, err)
 			}
-			if w := owner.do("GET", "/macs", ""); w.Code != 200 || strings.Contains(w.Body.String(), "m1pro") {
+			if w := owner.do("GET", "/api/macs", ""); w.Code != 200 || strings.Contains(w.Body.String(), "m1pro") {
 				t.Errorf("Macs names a Retired record: %d", w.Code)
 			}
 			for _, r := range old.Records {
@@ -322,10 +322,10 @@ func TestALabdOnTheOldLabsDataHasNoMacAndHonoursNothingOfTheOldLab(t *testing.T)
 			if err := json.Unmarshal(w.Body.Bytes(), &j); err != nil || j.Maintainer != "owner" || j.AccountID != ownerID || j.Spec.Device != "m1pro2" {
 				t.Errorf("the job j-000001: %d %s (%v)", w.Code, w.Body, err)
 			}
-			if w := owner.do("GET", "/jobs/j-000001", ""); w.Code != 200 || !strings.Contains(w.Body.String(), "owner") {
+			if w := owner.do("GET", "/api/jobs/j-000001/view", ""); w.Code != 200 || !strings.Contains(w.Body.String(), "owner") {
 				t.Errorf("the page of j-000001 does not show the owner: %d", w.Code)
 			}
-			if w := owner.do("GET", "/jobs?mac=m1pro2", ""); w.Code != 200 || !strings.Contains(w.Body.String(), "/jobs/j-000") || !strings.Contains(w.Body.String(), "owner") {
+			if w := owner.do("GET", "/api/job-list?mac=m1pro2", ""); w.Code != 200 || !strings.Contains(w.Body.String(), "j-000") || !strings.Contains(w.Body.String(), "owner") {
 				t.Errorf("Jobs does not list the old lab's jobs: %d", w.Code)
 			}
 			w = owner.do("GET", "/api/builds", "")

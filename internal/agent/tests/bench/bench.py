@@ -102,6 +102,10 @@ class ParseError(Exception):
     pass
 
 
+class PageError(RuntimeError):
+    """A JavaScript exception thrown while driving a benchmark page."""
+
+
 class Cancelled(BaseException):
     """SIGTERM: lab-agent cancelled the run. Not an Exception, so that no
     benchmark's own handling swallows it and every finally runs."""
@@ -783,9 +787,13 @@ class CDP:
                     raise RuntimeError(f"{method}: {msg['error']}")
                 return msg.get("result", {})
 
-    def eval(self, expr):
+    def eval(self, expr, strict=False):
         r = self.call("Runtime.evaluate", expression=expr, returnByValue=True, awaitPromise=True)
         if "exceptionDetails" in r:
+            if strict:
+                ed = r["exceptionDetails"]
+                msg = (ed.get("exception") or {}).get("description") or ed.get("text") or "page threw"
+                raise PageError(msg)
             return None
         return r.get("result", {}).get("value")
 
@@ -854,8 +862,8 @@ APPS = {
     },
     "motionmark": {
         "url": "MotionMark/index.html",
-        "ready": "!!(document.getElementById('start-button') && !document.getElementById('start-button').disabled)",
-        "start": "benchmarkController.startBenchmark(); true",
+        "ready": "!!(globalThis.benchmarkController && benchmarkController._startButton && !benchmarkController._startButton.disabled)",
+        "start": "benchmarkController.startBenchmark().then(() => true)",
         "done": "document.body.classList.contains('showing-results')",
         "result": "(() => { const r = benchmarkRunnerClient.results;"
                   " return {value: r.score, spread: r.score - r.scoreLowerBound}; })()",
@@ -991,10 +999,17 @@ def browser(app):
             why = browser_verdict(probe, fps)
             if why:
                 raise Reason(why)
-            cdp.call("Page.navigate", url=base + a["url"])
+            nav = cdp.call("Page.navigate", url=base + a["url"])
+            if isinstance(nav, dict) and nav.get("errorText"):
+                raise Reason("error", f"Page.navigate: {nav['errorText']}")
             if "ready" in a:
                 _wait(h, lambda: cdp.eval(a["ready"]), 300, 2, "the benchmark's start button")
-                cdp.eval(a["start"])
+                try:
+                    started = cdp.eval(a["start"], strict=True)
+                except PageError as e:
+                    raise Reason("error", f"{app}: start threw: {e}") from None
+                if not started:
+                    raise Reason("error", f"{app}: start did not succeed")
             _wait(h, lambda: cdp.eval(a["done"]), a["timeout"], 5, app)
             value, spread = page_result(cdp.eval(a["result"]))
         finally:

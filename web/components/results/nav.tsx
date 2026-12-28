@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
@@ -22,7 +22,7 @@ export function ResultsNav() {
   const current = (href: string) => (href === "/results" ? path === href : path === href || path.startsWith(`${href}/`));
   return (
     <nav aria-label="Results" className="border-b">
-      <ul className="flex flex-wrap gap-x-5">
+      <ul className="flex flex-wrap gap-x-5 gap-y-1">
         {pages.map(({ href, label }) => (
           <li key={href}>
             <Link

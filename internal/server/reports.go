@@ -18,7 +18,6 @@ import (
 	"github.com/omacom/omarchy-maclab/catalogue"
 	"github.com/omacom/omarchy-maclab/internal/linkpages"
 	"github.com/omacom/omarchy-maclab/internal/reports"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
 
 // oldSite is the live site until the lab opens.
@@ -63,7 +62,7 @@ func (s *Server) hReportPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page := s.reportPage(r, p, run)
-	s.render(w, r, "reports/show", web.Page{Title: page.Title, Nav: "reports", Public: true, Data: page})
+	writePageJSON(w, 0, page)
 }
 
 func (s *Server) pageFailed(w http.ResponseWriter, err error) {
@@ -101,7 +100,7 @@ func (s *Server) hReportDeletion(w http.ResponseWriter, r *http.Request) {
 	}
 	model, _ := member(report.Document(), "machine", "model").(string)
 	if err := linkpages.Ask(w, linkpages.Deletion{Lab: s.linkLab(), Action: s.basePath() + "/reports/" + report.PublicID + "/deletion",
-		Model: model, Uploaded: uploadedAt(report), Token: token, CSRF: CSRFToken(r)}); err != nil {
+		Model: model, Uploaded: uploadedAt(report), Token: token}); err != nil {
 		s.pageFailed(w, err)
 	}
 }

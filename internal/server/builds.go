@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
 )
@@ -632,7 +633,8 @@ func (s *Server) hBuild(w http.ResponseWriter, r *http.Request) {
 }
 
 // hBuildLog serves the build log: all of it, or with ?offset= what it holds
-// from that byte on, with where it now ends (X-Log-Offset) and the build's
+// from that byte on, or with ?tail=1 its last 64 KiB. Both partial reads
+// return where it now ends (X-Log-Offset) and the build's
 // state (X-Build-State). A caller following a build asks again from there.
 // With ?wait= (seconds, 50 at most) an answer with nothing new is held until
 // the log grows or the build ends.
@@ -646,7 +648,8 @@ func (s *Server) hBuildLog(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	path := filepath.Join(s.buildDir(id), "build.log")
 	q := r.URL.Query()
-	if !q.Has("offset") {
+	tail := q.Get("tail") == "1"
+	if !tail && !q.Has("offset") {
 		http.ServeFile(w, r, path)
 		return
 	}
@@ -663,6 +666,9 @@ func (s *Server) hBuildLog(w http.ResponseWriter, r *http.Request) {
 		if info, err := os.Stat(path); err == nil {
 			size = info.Size()
 		}
+		if tail {
+			from = size - (64 << 10)
+		}
 		from = max(0, min(from, size))
 		left := deadline.Sub(s.now())
 		if size > from || left <= 0 || (b.State != api.BuildQueued && b.State != api.BuildRunning) {
@@ -670,6 +676,16 @@ func (s *Server) hBuildLog(w http.ResponseWriter, r *http.Request) {
 			if size > from {
 				if f, err = os.Open(path); err != nil {
 					size = from
+				} else if tail && from > 0 {
+					// The cut can leave up to three bytes of a character.
+					var start [utf8.UTFMax - 1]byte
+					n, _ := f.ReadAt(start[:], from)
+					for _, b := range start[:n] {
+						if utf8.RuneStart(b) {
+							break
+						}
+						from++
+					}
 				}
 			}
 			w.Header().Set("X-Log-Offset", strconv.FormatInt(size, 10))

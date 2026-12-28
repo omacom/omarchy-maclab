@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import { idleStreams } from "./live";
 vi.mock("node:timers/promises", () => ({ setTimeout: (ms: number) => new Promise((done) => setTimeout(done, ms)) }));
 
-test("the short check accepts a delayed first keepalive within the stall limit", async () => {
+test.each([false, true])("the short check accepts a delayed keepalive or one joined to a split opening: %s", async (split) => {
   vi.useFakeTimers();
   vi.stubEnv("LAB_WEB_SOAK", "0");
   let count = 0;
@@ -10,8 +10,13 @@ test("the short check accepts a delayed first keepalive within the stall limit",
     start(controller) {
       count++;
       const send = (text: string) => controller.enqueue(new TextEncoder().encode(text));
-      send(": maclab stream\n\n");
-      setTimeout(() => send(": keepalive\n\n"), 19_000);
+      if (split) {
+        send(": maclab");
+        send(" stream\n\n: keepalive\n\n");
+      } else {
+        send(": maclab stream\n\n");
+        setTimeout(() => send(": keepalive\n\n"), 19_000);
+      }
       signal!.addEventListener("abort", () => {
         count--;
         controller.close();

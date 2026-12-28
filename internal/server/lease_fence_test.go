@@ -281,11 +281,11 @@ func TestPeopleEndsALeaseAndKeepsItOnThePersonsRecord(t *testing.T) {
 	l.lrMac("m1-pro", "j316s", nil)
 	grace, ravi := l.lrMember(lrGrace), l.lrMaintainer()
 	grace.mustLease("m1-pro", "grace@laptop", 0)
-	open := "/people?open=" + strconv.Itoa(lrGrace)
+	open := "/api/people/" + strconv.Itoa(lrGrace)
 	end := "/people/" + strconv.Itoa(lrGrace) + "/leases/m1-pro/end"
 
 	page := ravi.do("GET", open, "").Body.String()
-	if !strings.Contains(page, end) || !strings.Contains(page, "End Lease") {
+	if !strings.Contains(page, `"leases":["m1-pro"]`) {
 		t.Fatalf("grace's row offers no End Lease for m1-pro:\n%s", page)
 	}
 	if w := ravi.post(end, "why", "needed for the release"); w.Code != 200 || !strings.Contains(w.Body.String(), "End @grace&#39;s Lease on m1-pro") && !strings.Contains(w.Body.String(), "End @grace's Lease on m1-pro") {
@@ -294,7 +294,7 @@ func TestPeopleEndsALeaseAndKeepsItOnThePersonsRecord(t *testing.T) {
 	if l.leaseOn("m1-pro") == nil {
 		t.Fatal("the first click ended the Lease")
 	}
-	if w := grace.post(end, "sure", "yes"); w.Code == http.StatusSeeOther {
+	if w := grace.post(end, "sure", "yes"); w.Code == http.StatusOK {
 		t.Fatal("an M team member ended a Lease on People")
 	}
 	ravi.did(end, "why", "needed for the release", "sure", "yes")
@@ -305,7 +305,7 @@ func TestPeopleEndsALeaseAndKeepsItOnThePersonsRecord(t *testing.T) {
 	wantLines(t, "the Lease record", l.leaseRecordOf("m1-pro"), "@grace took a Lease on m1-pro", ended)
 	wantLines(t, "the Lab group's lines", l.labLinesRecorded(), "grace leased m1-pro until ", "ravi ended grace's Lease on m1-pro: needed for the release.")
 	page = ravi.do("GET", open, "").Body.String()
-	for _, want := range []string{"@grace took a Lease on m1-pro", "was ended by @ravi: needed for the release", "Holds no Lease."} {
+	for _, want := range []string{"@grace took a Lease on m1-pro", "was ended by @ravi: needed for the release", `"leases":[]`} {
 		if !strings.Contains(html2text(page), want) {
 			t.Errorf("grace's row on People lacks %q", want)
 		}

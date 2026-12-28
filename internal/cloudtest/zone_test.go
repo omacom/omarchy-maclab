@@ -162,47 +162,26 @@ func TestTheRulesAreTheSpecs(t *testing.T) {
 
 	cache := rule(t, e, "http_request_cache_settings")
 	if len(cache) != 3 {
-		t.Fatalf("%d cache rules, want the public pages, /api/* and a Lab token or the session cookie", len(cache))
+		t.Fatalf("%d cache rules, want exports and install scripts, the bypass and a Lab token", len(cache))
 	}
 	public, bypass, guard := cache[0], cache[1], cache[2]
 	px := public["expression"].(string)
 	const token = `any(lower(http.request.headers.names[*])[*] eq "authorization")`
-	for _, want := range []string{onLab, `not http.cookie contains "lab_session="`, `not ` + token, `"/terms"`, `"/install"`} {
-		if !strings.Contains(px, want) {
-			t.Errorf("the public pages' cache rule lacks %s", want)
+	paths := regexp.MustCompile(`http\.request\.uri\.path in (\{[^}]*\})`).FindStringSubmatch(px)
+	if paths == nil || px != `(`+onLab+` and not http.cookie contains "lab_session=" and not `+token+` and http.request.uri.path in `+paths[1]+`)` || public["action_parameters"].(map[string]any)["cache"] != true {
+		t.Fatalf("only anonymous exports and install scripts may be cached: %v", public)
+	}
+	for _, path := range strings.Fields(strings.Trim(paths[1], "{}")) {
+		if path != `"/install"` && path != `"/install/lab"` && !strings.HasPrefix(path, `"/api/v1/`) {
+			t.Errorf("the edge may cache a page: %s", path)
 		}
 	}
-	if strings.Contains(px, `"/privacy"`) {
-		t.Error("the public pages' cache rule names /privacy, which is gone")
+	wantBypass := `(` + onLab + ` and not starts_with(http.request.uri.path, "/assets/") and not starts_with(http.request.uri.path, "/_next/static/") and not starts_with(http.request.uri.path, "/next/_next/static/") and (http.cookie contains "lab_session=" or not http.request.uri.path in ` + paths[1] + `))`
+	if bypass["expression"] != wantBypass || bypass["action_parameters"].(map[string]any)["cache"] != false {
+		t.Errorf("the bypass must cover pages and leave fingerprinted files alone: %v", bypass)
 	}
-	// Under /api/ the rule names the exports and nothing else: each by its
-	// whole path, never a prefix.
-	if px == "true" || strings.Contains(px, `"/api/"`) || strings.Contains(strings.ReplaceAll(px, `"/api/v1/`, ""), "/api") {
-		t.Errorf("the public pages' cache rule reaches beyond public paths: %s", px)
-	}
-	if public["action_parameters"].(map[string]any)["cache"] != true {
-		t.Error("the public pages' rule does not make them cacheable")
-	}
-	bx := bypass["expression"].(string)
-	if !strings.Contains(bx, api) || bypass["action_parameters"].(map[string]any)["cache"] != false {
-		t.Errorf("the last cache rule does not bypass cache on /api/*: %v", bypass)
-	}
-	// The exports are cached as the public pages are, so the bypass leaves
-	// out exactly the paths under /api/ the first rule names, and only for
-	// a request without the session cookie.
-	inSet := regexp.MustCompile(`http\.request\.uri\.path in \{([^}]*)\}`)
-	exports := regexp.MustCompile(`"/api/v1/[^"]*"`).FindAllString(inSet.FindStringSubmatch(px)[1], -1)
-	left := inSet.FindStringSubmatch(bx)
-	if len(exports) == 0 || left == nil || strings.Join(exports, " ") != left[1] {
-		t.Errorf("the bypass leaves out %v; the exports the first rule names are %v", left, exports)
-	}
-	if !strings.HasSuffix(bx, ` and (http.cookie contains "lab_session=" or not http.request.uri.path in {`+strings.Join(exports, " ")+`}))`) {
-		t.Errorf("the bypass does not cover an export asked for with the session cookie: %s", bx)
-	}
-	// Last, so it wins over both: whatever the path or the name, a request
-	// with a Lab token or the session cookie is never answered from the cache.
-	if x := guard["expression"]; x != `(`+token+` or http.cookie contains "lab_session=")` || guard["action_parameters"].(map[string]any)["cache"] != false {
-		t.Errorf("the last cache rule does not bypass cache for a Lab token or the session cookie: %v", guard)
+	if guard["expression"] != `(`+token+`)` || guard["action_parameters"].(map[string]any)["cache"] != false {
+		t.Errorf("the last rule must bypass cache for a Lab token: %v", guard)
 	}
 	// Never a forced edge lifetime, never "cache everything".
 	all, _ := json.Marshal(cache)
@@ -303,6 +282,10 @@ func drifts(t *testing.T) []drift {
 			return r
 		})},
 		drift{"the rate rule", edit(rate, func(r []map[string]any) []map[string]any { return append(r, another) })},
+		drift{"the cache rules", edit(cache, func(r []map[string]any) []map[string]any {
+			r[0]["expression"] = strings.Replace(r[0]["expression"].(string), "{", `{"/" `, 1)
+			return r
+		})},
 		drift{"the cache rules", func(f *fake) { delete(f.rules, cache) }},
 		drift{"the cache rules", edit(cache, func(r []map[string]any) []map[string]any { return r[:1] })},
 		drift{"the cache rules", edit(cache, func(r []map[string]any) []map[string]any { return r[:2] })},
@@ -377,6 +360,12 @@ func TestEachDriftIsNamedAndPutRight(t *testing.T) {
 			}
 			if len(w) != 1 {
 				t.Errorf("%d writes, want the one that puts %s right:\n%s", len(w), d.name, describe(w))
+			}
+			if d.name == "the cache rules" {
+				out, code = f.run(zoneScript, "--check")
+				if code != 0 || strings.Contains(out, "drifted") || len(writes(f.sent())) != 0 {
+					t.Errorf("check after apply: exit %d\n%s", code, out)
+				}
 			}
 		})
 	}

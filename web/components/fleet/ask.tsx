@@ -1,8 +1,9 @@
 "use client";
 
 import { Check } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useId, useRef, useState, useTransition } from "react";
+import { useRefresh } from "@/lib/live";
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState, useTransition } from "react";
+import { useCommand } from "@/components/shell/commands";
 import { Button } from "@/components/ui/button";
 import type { Done } from "@/lib/fleet/types";
 import { cn } from "@/lib/utils";
@@ -19,6 +20,7 @@ type Props = {
   // Asked twice: the first press says this sentence and offers go and
   // "Keep it"; only the second acts.
   sentence?: string;
+  askLab?: boolean;
   go?: string;
   // With a sentence, a field for why, sent with the second press.
   askWhy?: boolean;
@@ -42,8 +44,8 @@ type Props = {
 
 // One action on a Mac. What labd answers is said in a polite live region,
 // with Undo where the action is safe to undo, and the page asks labd again.
-export function Ask({ label, name, sentence, go, askWhy, risky, primary, act, undo, why, says, check, gone, className }: Props) {
-  const router = useRouter();
+export function Ask({ label, name, sentence, askLab, go, askWhy, risky, primary, act, undo, why, says, check, gone, className }: Props) {
+  const refresh = useRefresh();
   const [asking, setAsking] = useState(false);
   // Undo keeps the undo it was given when the action was done: after the
   // page asks labd again, the same button may stand for another action (Take
@@ -52,19 +54,31 @@ export function Ask({ label, name, sentence, go, askWhy, risky, primary, act, un
   const [undoable, setUndoable] = useState(false);
   const [held, setHeld] = useState(false);
   const [busy, start] = useTransition();
+  const [confirmation, setConfirmation] = useState("");
   const [reason, setReason] = useState("");
   const first = useRef<HTMLButtonElement>(null);
   const sure = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
   const whyId = useId();
+  const press = useCallback(() => {
+    const button = first.current;
+    if (!button || button.disabled) return;
+    const menu = button.closest("details");
+    if (menu) menu.open = true;
+    button.focus();
+    button.click();
+  }, []);
+  const command = name ?? (typeof label === "string" ? label : undefined);
+  useCommand(command && !why && !gone && !busy && !asking ? { label: command, run: press } : undefined);
 
   useEffect(() => {
+    if (busy) return;
     if (asking) sure.current?.focus();
     else if (refocus.current) {
       refocus.current = false;
       first.current?.focus();
     }
-  }, [asking]);
+  }, [asking, busy]);
 
   useEffect(() => {
     if (!undoable || held) return;
@@ -86,7 +100,13 @@ export function Ask({ label, name, sentence, go, askWhy, risky, primary, act, un
     start(async () => {
       let done: Done;
       try {
-        done = await act(reason);
+        done = await act(askLab ? (asking ? confirmation : "") : reason);
+        if (askLab && !done.done && done.confirm) {
+          setSaid(null);
+          setConfirmation(done.confirm);
+          setAsking(true);
+          return;
+        }
       } catch {
         done = { done: false, said: "The lab's web could not send that: nothing has changed." };
       }
@@ -95,7 +115,7 @@ export function Ask({ label, name, sentence, go, askWhy, risky, primary, act, un
       setReason("");
       setSaid({ words: done.said, refused: !done.done, undo: done.done && undo ? () => undo(done) : undefined });
       setUndoable(done.done && !!undo);
-      if (done.done) router.refresh();
+      if (done.done) refresh();
     });
   }
 
@@ -109,7 +129,7 @@ export function Ask({ label, name, sentence, go, askWhy, risky, primary, act, un
       }
       setUndoable(false);
       setSaid({ words: back.said, refused: !back.done });
-      router.refresh();
+      refresh();
     });
   }
 
@@ -123,7 +143,7 @@ export function Ask({ label, name, sentence, go, askWhy, risky, primary, act, un
             aria-label={name}
             aria-describedby={why ? whyId : undefined}
             disabled={busy || !!why}
-            onClick={() => (sentence ? setAsking(true) : run())}
+            onClick={() => (sentence && !askLab ? setAsking(true) : run())}
           >
             {label}
           </Button>
@@ -140,9 +160,14 @@ export function Ask({ label, name, sentence, go, askWhy, risky, primary, act, un
           role="group"
           aria-label={`Confirm: ${name ?? String(label)}`}
           className="grid gap-3 rounded-md border border-rule-essential p-3"
-          onKeyDown={(e) => e.key === "Escape" && keep()}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              keep();
+            }
+          }}
         >
-          <p className="text-ink-body">{sentence}</p>
+          <p className="text-ink-body">{askLab ? confirmation : sentence}</p>
           {askWhy ? (
             <label className="grid gap-1 text-caption text-ink-secondary">
               Why (kept in the Lease record)

@@ -727,7 +727,7 @@ class Browser(Case):
                 calls.append(method)
                 return {}
 
-            def eval(self, expr):
+            def eval(self, expr, strict=False):
                 calls.append(expr)
                 if expr == bench.PROBE:
                     return {"renderer": "ANGLE (Mesa, AGX G13/G14, OpenGL ES 3.2)", "dpr": 2}
@@ -792,6 +792,200 @@ class Browser(Case):
         with tempfile.TemporaryDirectory() as d:
             pathlib.Path(d, "DevToolsActivePort").write_text("41234\n/devtools/browser/abc\n")
             self.assertEqual(bench.devtools_port(d), 41234)
+
+    def _run_browser_with_cdp_call(self, mid, call_fn):
+        """Drive bench.browser(mid) through a real bench.CDP instance whose
+        CDP.call is backed by call_fn(method, params)."""
+        class StubCDP(bench.CDP):
+            def __init__(self, url):
+                self.n = 0
+
+            def call(self, method, **params):
+                return call_fn(method, params)
+
+            def close(self):
+                pass
+
+        class Listing(io.StringIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                pass
+
+        self.ctx.program = lambda fid, name: "chrome"
+        self.ctx.serve = lambda fid: ("http://127.0.0.1:1/", lambda: None)
+        self.h.spawn = lambda *a, **k: types.SimpleNamespace(wait=lambda t: 0)
+        listing = '[{"type": "page", "webSocketDebuggerUrl": "ws://127.0.0.1:2/devtools/page/1"}]'
+        with mock.patch.object(bench, "CDP", StubCDP), mock.patch.object(bench, "devtools_port", lambda p: 2), \
+                mock.patch.object(bench.urllib.request, "urlopen", lambda *a, **k: Listing(listing)):
+            return self.run1(mid)
+
+    def test_motionmark_waits_for_benchmark_controller_before_starting(self):
+        # The static DOM button #start-button exists and is enabled from the
+        # start, before MotionMark's scripts define benchmarkController or
+        # finish calibration. MotionMark must wait until benchmarkController's
+        # own _startButton is present and enabled.
+        states = ["absent", "disabled", "enabled"]
+        state = [states[0]]
+        ready_checks = [0]
+        started = [False]
+        mm = bench.APPS["motionmark"]
+
+        def call(method, params):
+            if method == "Page.navigate":
+                return {}
+            if method != "Runtime.evaluate":
+                return {}
+            expr = params["expression"]
+            if expr == bench.PROBE:
+                return {"result": {"value": {"renderer": "ANGLE (Mesa, AGX G13/G14, OpenGL ES 3.2)", "dpr": 2}}}
+            if expr == bench.FRAME_RATE:
+                return {"result": {"value": 60.0}}
+            if expr == mm["ready"]:
+                cur = states[min(ready_checks[0], len(states) - 1)]
+                state[0] = cur
+                ready_checks[0] += 1
+                # A broken check that only looks at document.getElementById('start-button')
+                # sees the static enabled DOM button immediately while state is 'absent'.
+                if "benchmarkController._startButton" not in expr:
+                    return {"result": {"value": True}}
+                # A broken check that omits !benchmarkController._startButton.disabled
+                # fires while MotionMark's frame-rate check still holds the button disabled.
+                if "disabled" not in expr and cur == "disabled":
+                    return {"result": {"value": True}}
+                return {"result": {"value": cur == "enabled"}}
+            if expr == mm["start"]:
+                if not params.get("awaitPromise"):
+                    return {"exceptionDetails": {"text": "start call did not awaitPromise"}}
+                if state[0] != "enabled":
+                    return {"exceptionDetails": {
+                        "text": "Uncaught",
+                        "exception": {"description": "ReferenceError: benchmarkController is not defined"},
+                    }}
+                started[0] = True
+                return {"result": {"value": True}}
+            if expr == mm["done"]:
+                return {"result": {"value": started[0]}}
+            if expr == mm["result"]:
+                return {"result": {"value": {"value": 950.25, "spread": 30.0}}}
+            return {"result": {"value": None}}
+
+        t0 = self.h.t
+        e = self._run_browser_with_cdp_call("motionmark", call)
+        self.assertIsNone(e["reason"], self.log.getvalue())
+        self.assertEqual((e["value"], e["spread"]), (950.25, 30.0))
+        self.assertEqual(ready_checks[0], 3)
+        self.assertTrue(started[0])
+        self.assertLess(self.h.t - t0, 20)
+
+    def test_motionmark_ready_and_start_js_expressions_in_qjs(self):
+        qjs = shutil.which("qjs")
+        if not qjs:
+            self.skipTest("qjs is not installed")
+        mm = bench.APPS["motionmark"]
+
+        # Readiness rule: false when controller is absent (even with an enabled
+        # DOM #start-button), false while _startButton is disabled during the
+        # frame-rate check, and true only once _startButton is enabled.
+        for name, setup, want in (
+            ("absent controller with enabled DOM button",
+             "var document = {getElementById: () => ({disabled: false})};", "false"),
+            ("calibrating with _startButton disabled",
+             "var document = {getElementById: () => ({disabled: false})};"
+             " globalThis.benchmarkController = {_startButton: {disabled: true}};", "false"),
+            ("ready with _startButton enabled",
+             "var document = {getElementById: () => ({disabled: false})};"
+             " globalThis.benchmarkController = {_startButton: {disabled: false}};", "true"),
+        ):
+            with self.subTest(ready_case=name):
+                r = subprocess.run([qjs, "--std", "-e", f"{setup} console.log(Boolean({mm['ready']}));"],
+                                   capture_output=True, text=True, check=True)
+                self.assertEqual(r.stdout.strip(), want)
+
+        # Start expression: resolves promptly to true on a healthy async
+        # startBenchmark() and rejects on an inner error inside it (unlike
+        # discarding the returned promise). Evaluating via eval() mirrors
+        # CDP Runtime.evaluate(..., awaitPromise=True).
+        start_lit = json.dumps(mm["start"])
+        ok_js = (
+            "let kicked = false;"
+            " globalThis.benchmarkController = { startBenchmark: async function() { kicked = true; } };"
+            f" Promise.resolve(eval({start_lit})).then(v => console.log(JSON.stringify({{ok: v, kicked}})));"
+        )
+        r = subprocess.run([qjs, "--std", "-e", ok_js], capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(r.stdout.strip()), {"ok": True, "kicked": True})
+
+        err_js = (
+            "globalThis.benchmarkController = { startBenchmark: async function() { throw new Error('inner boom'); } };"
+            f" Promise.resolve(eval({start_lit}))"
+            ".then(v => console.log('RESOLVED:' + v), e => console.log('REJECTED:' + e.message));"
+        )
+        r = subprocess.run([qjs, "--std", "-e", err_js], capture_output=True, text=True, check=True)
+        self.assertEqual(r.stdout.strip(), "REJECTED:inner boom")
+
+    def test_start_exception_fails_immediately_without_waiting_out_timeout(self):
+        for mid in ("motionmark", "jetstream"):
+            with self.subTest(app=mid):
+                self.log.seek(0)
+                self.log.truncate()
+                app = bench.APPS[mid]
+                polled_done = [False]
+
+                def call(method, params, app=app, polled_done=polled_done):
+                    if method == "Page.navigate":
+                        return {}
+                    if method != "Runtime.evaluate":
+                        return {}
+                    expr = params["expression"]
+                    if expr == bench.PROBE:
+                        return {"result": {"value": {"renderer": "ANGLE (Mesa, AGX G13/G14, OpenGL ES 3.2)", "dpr": 2}}}
+                    if expr == bench.FRAME_RATE:
+                        return {"result": {"value": 60.0}}
+                    if expr == app["ready"]:
+                        return {"result": {"value": True}}
+                    if expr == app["start"]:
+                        return {"exceptionDetails": {
+                            "text": "Uncaught",
+                            "exception": {"description": "ReferenceError: controller is not defined (/home/alice/page.js)"},
+                        }}
+                    if expr == app["done"]:
+                        polled_done[0] = True
+                        return {"result": {"value": False}}
+                    return {"result": {"value": None}}
+
+                t0 = self.h.t
+                e = self._run_browser_with_cdp_call(mid, call)
+                self.assertEqual(e["reason"], "error")
+                self.assertIsNone(e["value"])
+                self.assertFalse(polled_done[0], "polled done after start threw")
+                self.assertLess(self.h.t - t0, 10)
+                self.assertNotIn("alice", json.dumps(e))
+                self.assertIn("ReferenceError: controller is not defined", self.log.getvalue())
+
+    def test_page_navigate_error_fails_immediately(self):
+        polled = [False]
+
+        def call(method, params):
+            if method == "Page.navigate":
+                return {"errorText": "net::ERR_CONNECTION_REFUSED"}
+            if method != "Runtime.evaluate":
+                return {}
+            expr = params["expression"]
+            if expr == bench.PROBE:
+                return {"result": {"value": {"renderer": "ANGLE (Mesa, AGX G13/G14, OpenGL ES 3.2)", "dpr": 2}}}
+            if expr == bench.FRAME_RATE:
+                return {"result": {"value": 60.0}}
+            polled[0] = True
+            return {"result": {"value": False}}
+
+        t0 = self.h.t
+        e = self._run_browser_with_cdp_call("motionmark", call)
+        self.assertEqual(e["reason"], "error")
+        self.assertIsNone(e["value"])
+        self.assertFalse(polled[0])
+        self.assertLess(self.h.t - t0, 10)
+        self.assertIn("ERR_CONNECTION_REFUSED", self.log.getvalue())
 
 
 class Conditions(Case):

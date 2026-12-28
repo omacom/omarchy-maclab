@@ -31,5 +31,6 @@
   "Record": false,
   "Change": false,
   "Told": "Only a Maintainer records a verdict again after a revoke.",
-  "Asking": null
+  "Asking": null,
+  "Revoke": false
 }

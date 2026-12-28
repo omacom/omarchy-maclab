@@ -28,13 +28,11 @@ const canceled = new Map<string, string>();
 type Retries = Map<string, { from: string; at: string }>;
 const preview = globalThis as typeof globalThis & { labFixtureRetries?: Retries };
 const retried: Retries = (preview.labFixtureRetries ??= new Map());
-let next = 1048;
 
 // forget undoes every Cancel and Retry, for the tests.
 export function forget() {
   canceled.clear();
   retried.clear();
-  next = 1048;
 }
 
 function base(p: Played, id: string): Job | undefined {
@@ -48,7 +46,7 @@ function base(p: Played, id: string): Job | undefined {
       state: "queued",
       outcome: undefined,
       summary: undefined,
-      canceled: undefined,
+
       created: now,
       updated: now,
       events: [{ time: now, msg: "queued" }],
@@ -82,7 +80,7 @@ function answer(p: Played, id: string): Answered {
   if (now) {
     job.state = "done";
     job.outcome = "canceled";
-    job.canceled = true;
+
     job.summary = "canceled";
     job.updated = now;
     job.events = [...(job.events ?? []), { time: now, msg: "done: canceled" }];
@@ -124,7 +122,7 @@ export async function undo(id: string): Promise<boolean> {
 export async function retry(id: string): Promise<string | null> {
   const r = await jobOf(id);
   if (!r.job || !r.acts.retry) return null;
-  const again = String(next++);
+  const again = String(1048 + retried.size);
   retried.set(again, { from: id, at: new Date().toISOString() });
   return again;
 }

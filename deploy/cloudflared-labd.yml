@@ -1,0 +1,23 @@
+# The tunnel's routes before the web had any: the Lab address and the Alias go
+# to labd, and any other name gets 404 from cloudflared itself. cloudflared
+# reads cloudflared.yml, so a release that puts these rules there closes the
+# preview and the Docs address.
+
+# The transport to Cloudflare, written out so that it is never cloudflared's
+# own choice. The Front door's test 15 moves 1 GB each way under QUIC and
+# under HTTP/2 and scripts/cutover/front-door/settle writes the faster here;
+# within 10% QUIC stays. Under QUIC the mini's set-up raises the UDP buffer
+# limit. Not measured yet: QUIC.
+protocol: http2
+
+originRequest:
+  # An idle connection to labd is dropped after 90 s; labd keeps its side
+  # open for 2 minutes, so labd never closes one cloudflared is about to use.
+  keepAliveTimeout: 90s
+
+ingress:
+  - hostname: lab.omarchy-mac.org
+    service: unix:/var/lab/run/labd.sock
+  - hostname: maclab.omarchy.org
+    service: unix:/var/lab/run/labd.sock
+  - service: http_status:404

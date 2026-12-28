@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
@@ -239,5 +240,42 @@ func TestLabBootOldLabdAnsweringOkStillBoots(t *testing.T) {
 	defer sys.mu.Unlock()
 	if sys.reboots != 1 || sys.cancels != 0 || len(a.after) != 0 {
 		t.Fatalf("%d reboots, %d cancels, %d left to run; want 1, 0, 0", sys.reboots, sys.cancels, len(a.after))
+	}
+}
+
+// A 200 without a whole report reply must not be mistaken for permission
+// to reboot. The retry can still be told that labd forgot this command.
+func TestLabBootRetriesADamagedReportReply(t *testing.T) {
+	for _, body := range []string{"", "null", `{"forgotten":["c1"`, "ok"} {
+		t.Run(body, func(t *testing.T) {
+			var requests atomic.Int32
+			hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if requests.Add(1) == 1 {
+					if body == "ok" {
+						// The bytes so far match the old response, but more were promised.
+						w.Header().Set("Content-Length", "20")
+					}
+					w.Write([]byte(body))
+					return
+				}
+				json.NewEncoder(w).Encode(api.ReportReply{Proto: 1, Forgotten: []string{"c1"}})
+			}))
+			t.Cleanup(hs.Close)
+			sys := &rearmSystem{Sim: NewSim(t.TempDir())}
+			a := New(&Config{Server: hs.URL}, sys, log.New(io.Discard, "", 0))
+			after := a.labBootAfterAck(entryPrefix + "j1")
+			after.id = "c1"
+			a.results = []api.CommandResult{{ID: "c1", OK: true}}
+			a.after = []afterAck{*after}
+			if err := a.report(context.Background()); err == nil || len(a.after) != 1 || len(a.results) != 1 || sys.reboots != 0 {
+				t.Fatalf("damaged reply acknowledged the arm: err=%v reboots=%d", err, sys.reboots)
+			}
+			if err := a.report(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if sys.arms != 1 || sys.cancels != 1 || sys.reboots != 0 || len(a.results) != 0 || len(a.after) != 0 {
+				t.Fatalf("after retry: arms=%d cancels=%d reboots=%d", sys.arms, sys.cancels, sys.reboots)
+			}
+		})
 	}
 }

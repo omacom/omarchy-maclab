@@ -6,23 +6,14 @@ package server
 // the form only offers what would pass.
 
 import (
-	"errors"
 	"net/http"
-	"net/url"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
-	"github.com/omacom/omarchy-maclab/internal/roles"
-	"github.com/omacom/omarchy-maclab/internal/web"
 )
-
-func init() {
-	addPage("GET /boot", roles.MTeamUp, (*Server).pBoot)
-	addPage("POST /boot", roles.MTeamUp, (*Server).pBootIt)
-}
 
 // The three places a kernel comes from.
 const (
@@ -81,13 +72,13 @@ type bootData struct {
 }
 
 type bootMac struct {
-	Name, About string
-	Chosen      bool
+	Name, About, Chip string
+	Chosen            bool
 }
 
 type bootTest struct {
-	Name, About string
-	Checked     bool
+	Name, About  string
+	Checked, GUI bool
 }
 
 func (s *Server) pBoot(w http.ResponseWriter, r *http.Request) {
@@ -119,10 +110,7 @@ func (s *Server) renderBoot(w http.ResponseWriter, r *http.Request, form bootFor
 	who := actorFor(p)
 	data := bootData{bootForm: form, Maintainer: p.isMaintainer(), Admin: p.Admin && !p.Blocked, MaySource: s.may(who, nil, toBeOfferedSource) == nil, MayCrash: s.may(who, nil, toCrash) == nil,
 		BuildsClosed: teamBuildsClosed, CrashSentence: crashSentence}
-	page := web.Page{Title: "Boot a kernel", Nav: "jobs"}
-	if refused != nil {
-		data.Flash, page.Status = refused.Error(), statusOf(refused)
-	}
+
 	devs := s.allDevs()
 	sort.Slice(devs, func(i, j int) bool { return devs[i].snapshot().Name < devs[j].snapshot().Name })
 	chosen := false
@@ -135,11 +123,12 @@ func (s *Server) renderBoot(w http.ResponseWriter, r *http.Request, form bootFor
 			}
 			continue
 		}
-		about := s.configuration(v).String() + " · Lab-owned"
+		conf := s.configuration(v)
+		about := conf.String() + " · Lab-owned"
 		if d.IsVolunteer() {
-			about = s.configuration(v).String() + " · a Volunteer's, Access level " + d.AccessLevel
+			about = conf.String() + " · a Volunteer's, Access level " + d.AccessLevel
 		}
-		data.Macs = append(data.Macs, bootMac{Name: d.Name, About: about, Chosen: d.Name == form.Mac})
+		data.Macs = append(data.Macs, bootMac{Name: d.Name, About: about, Chip: s.chipName(conf.Board), Chosen: d.Name == form.Mac})
 		chosen = chosen || d.Name == form.Mac
 	}
 	// A Mac asked for and not offered leaves the choice to the person:
@@ -155,10 +144,9 @@ func (s *Server) renderBoot(w http.ResponseWriter, r *http.Request, form bootFor
 		}
 	}
 	for _, t := range bootTests {
-		data.Offered = append(data.Offered, bootTest{t.name, t.about, slices.Contains(form.Tests, t.name)})
+		data.Offered = append(data.Offered, bootTest{t.name, t.about, slices.Contains(form.Tests, t.name), t.gui})
 	}
-	page.Data = data
-	s.render(w, r, "jobs/boot", page)
+	writePageJSON(w, 0, data)
 }
 
 // spec is the job the form asks for, or why it is none.
@@ -207,48 +195,4 @@ func (f bootForm) spec(holder string) (api.JobSpec, error) {
 		spec.BootTimeoutSec = sec
 	}
 	return spec, nil
-}
-
-func (s *Server) pBootIt(w http.ResponseWriter, r *http.Request) {
-	who := actorFor(leaser(r))
-	p := who.Person
-	field := func(name string) string { return strings.TrimSpace(r.PostFormValue(name)) }
-	form := bootForm{Mac: field("mac"), Kernel: field("kernel"), SHA: field("sha"), Source: field("source"), Cmdline: field("cmdline"),
-		Scripts: strings.TrimSpace(strings.ReplaceAll(r.PostFormValue("scripts"), "\r", "")), Timeout: field("timeout"),
-		ScriptsGUI: r.PostFormValue("scripts_gui") != ""}
-	form.Tests = r.PostForm["test"]
-	// A job queued on the site has the person's handle as its label, as a
-	// Lease taken there has.
-	var (
-		spec api.JobSpec
-		err  error
-	)
-	if r.PostFormValue("crash") != "" {
-		if err = s.may(who, s.dev(form.Mac), toCrash); err == nil && form.Mac == "" {
-			err = refuse(400, "Choose a Mac.")
-		}
-		spec = api.JobSpec{Device: form.Mac, Holder: p.Handle, Crash: "panic"}
-	} else {
-		spec, err = form.spec(p.Handle)
-	}
-	if err == nil && s.dev(form.Mac) == nil {
-		err = refuse(404, "The lab has no Mac called %q.", form.Mac)
-	}
-	if err != nil {
-		s.renderBoot(w, r, form, err)
-		return
-	}
-	if spec.Crash != "" && !s.sure(w, r, crashSentence, "/boot?mac="+url.QueryEscape(form.Mac)) {
-		return
-	}
-	j, code, err := s.submit(who, spec, "")
-	if err != nil {
-		var refused *refusal
-		if !errors.As(err, &refused) {
-			err = refuse(code, "%v", err)
-		}
-		s.renderBoot(w, r, form, err)
-		return
-	}
-	s.toJob(w, j.ID)
 }

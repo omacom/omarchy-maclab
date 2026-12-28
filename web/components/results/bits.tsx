@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type * as React from "react";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { webHref } from "@/lib/results/href";
@@ -32,7 +32,7 @@ export function Section({
 }) {
   const heading = id ? `${id}-title` : undefined;
   return (
-    <section id={id} aria-labelledby={heading}>
+    <section id={id} aria-labelledby={heading} className="min-w-0">
       <Card className={cn("grid gap-4", className)}>
         <CardHeader>
           <CardTitle id={heading}>{title}</CardTitle>
@@ -46,7 +46,7 @@ export function Section({
 
 // A link to a page of the lab, given as labd gives it.
 export function LabLink({ href, className, ...props }: Omit<React.ComponentProps<typeof Link>, "href"> & { href: string }) {
-  return <Link href={webHref(href)} className={cn("text-link hover:text-link-hover", className)} {...props} />;
+  return <Link href={webHref(href)} className={cn("text-link underline underline-offset-2 hover:text-link-hover", className)} {...props} />;
 }
 
 export function Quiet({ children, className }: { children: React.ReactNode; className?: string }) {
@@ -62,7 +62,7 @@ export function Scroll({ children, label }: { children: React.ReactNode; label?:
   return (
     // A region that scrolls is reachable from the keyboard. Its name is the
     // table's, apart from the section's around it.
-    <div className="overflow-x-auto" tabIndex={label ? 0 : undefined} role={label ? "region" : undefined} aria-label={label ? `${label} table` : undefined}>
+    <div className="relative overflow-x-auto" tabIndex={0} role={label ? "region" : undefined} aria-label={label ? `${label} table` : undefined}>
       {children}
     </div>
   );
@@ -166,7 +166,7 @@ export function IssueLink({ issue }: { issue: IssueView | null }) {
   if (!issue) return null;
   return (
     <a
-      className="text-link hover:text-link-hover"
+      className="text-link underline underline-offset-2 hover:text-link-hover"
       href={issue.URL}
       target="_blank"
       rel="noopener noreferrer"

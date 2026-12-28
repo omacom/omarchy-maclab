@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 
 // The foot of every page of the Lab address: the terms and Status, for anyone.
 export function LabFooter() {

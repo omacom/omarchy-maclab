@@ -281,6 +281,31 @@ func rows(t *testing.T, file string) []string {
 
 func same(a, b []string) bool { return strings.Join(a, "\n") == strings.Join(b, "\n") }
 
+func TestFleetSharingStaysOutOfBackups(t *testing.T) {
+	b := newBackedUp(t)
+	if _, err := b.labd.Exec(`
+		CREATE TABLE devices(globe_city TEXT, globe_avatar INTEGER, globe_basis TEXT, globe_host INTEGER);
+		CREATE TABLE people(globe_city TEXT, globe_avatar INTEGER);
+		INSERT INTO devices VALUES ('1850147',1,'profile',123);
+		INSERT INTO people VALUES ('1850147',1);`); err != nil {
+		t.Fatal(err)
+	}
+	b.ok("backup")
+	snapshot, err := sql.Open("sqlite", b.path("var/lab/data/snapshots/labd.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snapshot.Close()
+	for db, want := range map[*sql.DB]int{b.labd: 2, snapshot: 0} {
+		var n int
+		if err := db.QueryRow(`SELECT
+			(SELECT count(*) FROM devices WHERE globe_city<>'' OR globe_avatar OR globe_basis<>'' OR globe_host IS NOT NULL) +
+			(SELECT count(*) FROM people WHERE globe_city<>'' OR globe_avatar)`).Scan(&n); err != nil || n != want {
+			t.Fatalf("expected %d pins, got %d: %v", want, n, err)
+		}
+	}
+}
+
 func TestTheNightlyRunCarriesACopyOfEachDatabaseAndLeavesTheLiveFilesOut(t *testing.T) {
 	b := newBackedUp(t)
 	// Written after the last checkpoint: it is in the -wal file only.

@@ -1,13 +1,9 @@
-import { handleWords } from "./states";
+import type { Schemas } from "@/lib/labd/contract";
+import { handleWords, stateWords } from "./states";
 import type { Counts, MacHandle, ReportCheckDocument, ReportDocument, ReportShown, ReportsExport } from "./types";
 
-// A report's page and the public list, from the report as it was uploaded
-// (GET /api/reports/{id}, GET /api/v1/reports.json). What labd's own page
-// adds from the feature catalogue (an outcome's words, a feature's name, a
-// regression's link, a Maintainer's issue links) these answers do not
-// carry: the page names the outcome by the lab's colour code and the
-// feature by its id.
-
+// The older played uploads have no catalogue. Only the fixture path
+// interprets them. For connected pages labd supplies each result below.
 const omarchyPackages = ["omarchy", "omarchy-dev", "omarchy-mac"];
 
 const outcomeStates: Record<string, string> = {
@@ -78,8 +74,10 @@ export type CheckView = {
   id: string;
   status: string;
   statusLabel: string;
-  outcome?: { key: string; state: string; unconfirmed: boolean; feature: string; layer: string };
-  score?: { value: string; unit: string; tool: string; suite: string };
+  regression?: Schemas["RegressionView"] | null;
+  issue?: Schemas["IssueView"] | null;
+  outcome?: { words?: string; href?: string; key: string; state: string; unconfirmed: boolean; feature: string; layer: string };
+  score?: { compare?: string; value: string; unit: string; tool: string; suite: string };
   evidence: string;
 };
 
@@ -93,14 +91,15 @@ export type ReportView = {
   byLab: boolean;
   tool: string;
   machine: { label: string; value: string; href?: string }[];
-  mac: MacHandle;
+  build?: Schemas["BuildView"] | null;
+  mac: MacHandle | null;
   counts: Counts;
   unattended: boolean;
   packages: { name: string; version: string }[];
   sections: { name: string; checks: CheckView[] }[];
   inventory?: {
     nodes?: { total: number; bound: number; none: number; containers: number; disabled: number; unclaimed: number };
-    unknown: { compatible: string; nodes: string }[];
+    unknown: { compatible: string; nodes: string; outcome: string }[];
     known: { compatible: string; nodes: string; outcome: string; feature: string; layer: string }[];
     config?: { options: string; reference: string; listed: string; differences: { option: string; asahi: string; kernel: string }[] };
   };
@@ -201,7 +200,7 @@ function inventoryOf(doc: ReportDocument): ReportView["inventory"] {
     for (const entry of inv.unclaimed ?? []) {
       unclaimed += entry.count;
       const e = { compatible: entry.compatible, nodes: plural(entry.count, "node") };
-      if (entry.outcome === "unknown-hardware") out.unknown.push(e);
+      if (entry.outcome === "unknown-hardware") out.unknown.push({ ...e, outcome: stateWords.unknown });
       else out.known.push({ ...e, outcome: entry.outcome, feature: entry.feature ?? "", layer: entry.layer ?? "" });
     }
     out.nodes = {
@@ -258,4 +257,58 @@ export function listed(exported: ReportsExport): ListedRun[] {
       counts: counts(r.report, confirmed),
       mac: handleOf(r.mac_handle, r.mac_handle_state),
     }));
+}
+
+// Keep the catalogue's words and links together, including the earlier
+// Verified run behind a regression and any issue labd offers the viewer.
+export function catalogueReport(page: Schemas["ReportPage"]): ReportView {
+  const inv = page.Inventory;
+  const config = inv?.Config;
+  return {
+    id: page.PublicID, title: page.Title, model: page.Model, board: page.Board,
+    verified: page.Verified, hidden: page.Hidden, byLab: page.ByLab, unattended: page.Unattended,
+    tool: page.ToolName === "lab" ? "lab test" : page.ToolName,
+    mac: page.Mac, counts: page.Counts, build: page.Build,
+    machine: [
+      { label: "chip", value: `${page.Chip} (${page.SoC}, board ${page.Board})` },
+      ...(page.Storage ? [{ label: "SSD", value: page.Storage }] : []),
+      { label: "kernel", value: page.Kernel },
+      { label: "stack", value: page.Stack },
+      ...(page.CandidateSet ? [{ label: "candidate set", value: page.CandidateSet, href: page.CandidateHref }] : []),
+      ...(page.Image ? [{ label: "image", value: page.Image }] : []),
+      { label: "system", value: `${page.Distro}, ${page.BootLoader}, encryption ${page.Encryption}` },
+      { label: "tool", value: `${page.ToolName} ${page.ToolVersion}` },
+      { label: "catalogue", value: `feature catalogue v${page.CatalogueVersion}` },
+      { label: "uploaded", value: page.Uploaded },
+    ],
+    packages: (page.Packages ?? []).map((p) => ({ name: p.Name, version: p.Version })),
+    sections: (page.Sections ?? []).map((section) => ({
+      name: section.Name,
+      checks: (section.Checks ?? []).map((c) => ({
+        id: c.ID, status: c.StatusClass, statusLabel: c.StatusLabel, evidence: c.Evidence,
+        regression: c.Regression, issue: c.Issue,
+        outcome: c.Classified ? {
+          key: c.Outcome, state: c.State, words: c.OutcomeWords, unconfirmed: c.Unconfirmed,
+          feature: c.Feature, href: c.FeatureHref, layer: c.Layer,
+        } : undefined,
+        score: c.Score ? {
+          value: c.Score.Value, unit: c.Score.Unit, tool: c.Score.Tool, suite: c.Score.Suite, compare: c.Score.Compare,
+        } : undefined,
+      })),
+    })),
+    inventory: inv ? {
+      nodes: inv.HasNodes ? {
+        total: inv.Nodes, bound: inv.Bound, none: inv.None, containers: inv.Containers,
+        disabled: inv.Disabled, unclaimed: inv.Unclaimed,
+      } : undefined,
+      unknown: (inv.Unknown ?? []).map((u) => ({ compatible: u.Compatible, nodes: u.Nodes, outcome: u.OutcomeWords })),
+      known: (inv.Known ?? []).map((k) => ({
+        compatible: k.Compatible, nodes: k.Nodes, outcome: k.OutcomeWords, feature: k.Feature, layer: k.Layer,
+      })),
+      config: config ? {
+        options: config.Options, reference: config.Reference, listed: config.Listed,
+        differences: (config.Differences ?? []).map((d) => ({ option: d.Option, asahi: d.Asahi, kernel: d.Kernel })),
+      } : undefined,
+    } : undefined,
+  };
 }

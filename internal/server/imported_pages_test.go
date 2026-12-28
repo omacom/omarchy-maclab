@@ -40,18 +40,20 @@ func TestTheOldSitesReportsOnceImportedAreServedLikeAnyOthers(t *testing.T) {
 	}
 
 	// Every public page and export answers, and counts the published reports alone.
-	for _, target := range []string{"/", "/matrix", "/matrix?group=build", "/models", "/features", "/gaps", "/aurora", "/performance", "/candidates", "/data",
+	for _, target := range []string{"/api/home", "/api/matrix", "/api/matrix?group=build", "/api/models", "/api/features", "/api/gaps", "/api/aurora", "/api/performance", "/api/candidates", "/api/data",
 		"/api/v1/reports.csv", "/api/v1/checks.csv", "/api/v1/matrix.json", "/api/v1/benchmarks.json", "/api/v1/aurora.json"} {
 		if w := l.do("GET", target, ""); w.Code != http.StatusOK {
 			t.Errorf("GET %s: %d", target, w.Code)
 		}
 	}
-	if got := l.page("/reports").count(t, "tr.report-row"); got != len(published) {
+	var public reportsPage
+	decodeAnswer(t, l.do("GET", "/api/results/reports", "").Body.String(), &public)
+	if got := len(public.Reports); got != len(published) {
 		t.Errorf("the public list has %d rows, want the %d published", got, len(published))
 	}
 	export := l.do("GET", "/api/v1/reports.json", "").Body.String()
 	for _, id := range published {
-		if got := l.status("/reports/" + id); got != http.StatusOK {
+		if got := l.status("/api/results/reports/" + id); got != http.StatusOK {
 			t.Errorf("the published report %s: %d", id, got)
 		}
 		if !strings.Contains(export, `"`+id+`"`) {
@@ -59,11 +61,11 @@ func TestTheOldSitesReportsOnceImportedAreServedLikeAnyOthers(t *testing.T) {
 		}
 	}
 	// A report with a check the catalogue has since lost is shown, check and all.
-	if page := l.page("/reports/" + oldsitetest.UnknownCheck); page.count(t, `li[id="check-`+oldsitetest.GoneCheck+`"]`) != 1 {
+	if page := l.do("GET", "/api/results/reports/"+oldsitetest.UnknownCheck, ""); !strings.Contains(page.Body.String(), oldsitetest.GoneCheck) {
 		t.Error("a report today's rules would refuse does not show its check")
 	}
 	for _, id := range hidden {
-		if got := l.status("/reports/" + id); got != http.StatusNotFound {
+		if got := l.status("/api/results/reports/" + id); got != http.StatusNotFound {
 			t.Errorf("the hidden report %s, signed out: %d", id, got)
 		}
 		if strings.Contains(export, id) {
@@ -72,11 +74,20 @@ func TestTheOldSitesReportsOnceImportedAreServedLikeAnyOthers(t *testing.T) {
 	}
 
 	// A Maintainer lists them all, hidden ones too, each with who uploaded it.
-	list := l.seen("/reports")
-	if got := list.count(t, "tr.admin-row"); got != len(corpus.Reports) {
+	var list reportsPage
+	decodeAnswer(t, l.maintainer.page("/reports"), &list)
+	handles := map[string]string{}
+	masked := 0
+	for _, row := range list.Every.Rows {
+		handles[row.PublicID] = row.Mac.Handle
+		if row.Hidden {
+			masked++
+		}
+	}
+	if got := len(list.Every.Rows); got != len(corpus.Reports) {
 		t.Errorf("the Maintainer's list has %d rows, want %d", got, len(corpus.Reports))
 	}
-	if got := list.count(t, `tr.admin-row[data-state="hidden"]`); got != len(hidden) {
+	if got := masked; got != len(hidden) {
 		t.Errorf("the Maintainer's list has %d hidden rows, want %d", got, len(hidden))
 	}
 	// Each row names its Mac's handle: the old site's sign-in of its key,
@@ -87,11 +98,11 @@ func TestTheOldSitesReportsOnceImportedAreServedLikeAnyOthers(t *testing.T) {
 	}
 	named := 0
 	for _, row := range corpus.Reports {
-		want := "no handle"
+		want := ""
 		if row.MachineID != nil && signedInAs[*row.MachineID] != "" {
-			want, named = "@"+signedInAs[*row.MachineID], named+1
+			want, named = signedInAs[*row.MachineID], named+1
 		}
-		if got := list.sole(t, `tr[id="admin-report-`+row.PublicID+`"] .mac-handle-cell`).words(); got != want && !strings.HasPrefix(got, want+" ") {
+		if got, ok := handles[row.PublicID]; !ok || got != want {
 			t.Errorf("the Mac handle of %s: %q, want %s", row.PublicID, got, want)
 		}
 	}
@@ -106,12 +117,12 @@ func TestTheOldSitesReportsOnceImportedAreServedLikeAnyOthers(t *testing.T) {
 		}
 	}
 	for _, id := range hidden {
-		if !l.seen("/reports/"+id).hasText(t, "#hidden", "hidden by a Maintainer") {
+		if !strings.Contains(l.maintainer.page("/reports/"+id), `"Hidden":true`) {
 			t.Errorf("the Maintainer's view of the hidden report %s", id)
 		}
 	}
 	l.maintainer.did("/reports/" + hidden[0] + "/show")
-	if got := l.status("/reports/" + hidden[0]); got != http.StatusOK {
+	if got := l.status("/api/results/reports/" + hidden[0]); got != http.StatusOK {
 		t.Errorf("an imported report shown again: %d", got)
 	}
 

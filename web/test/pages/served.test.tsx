@@ -62,3 +62,9 @@ describe("a served page", () => {
     expect(refusedStyles('<style nonce="old">a{}</style><style nonce="n">b{}</style>', "n")).toEqual(['<style nonce="old">']);
   });
 });
+
+test("Mine includes Accept when labd sends changed terms", async () => {
+  const html = await served(FleetPage, "m-team", {}, { show: "mine", fixture: "terms" });
+  expect(html).toContain('id="terms-changed"');
+  expect(html).toContain("Accept");
+});

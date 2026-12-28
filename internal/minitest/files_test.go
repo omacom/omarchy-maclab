@@ -71,7 +71,7 @@ func TestNoLaunchDaemonFileHoldsASecretOrIsHomebrewsOwn(t *testing.T) {
 			t.Errorf("%s is a service file of Homebrew's or of tailscaled's own", base)
 		}
 		// The web's jobs alone are told where the docs pages are, a folder.
-		web := label == webLabel || label == webNextLabel
+		web := label == webLabel
 		if strings.Contains(text, "EnvironmentVariables") && !(web && strings.Count(text, "EnvironmentVariables") == 1 && strings.Contains(text, "\n"+webEnvironment+"\n")) {
 			t.Errorf("%s sets an environment: a secret is in a file the daemon is told the name of", base)
 		}
@@ -105,8 +105,8 @@ func TestNoLaunchDaemonFileHoldsASecretOrIsHomebrewsOwn(t *testing.T) {
 		}
 		want[label] = account
 	}
-	if len(want) != 14 {
-		t.Errorf("scripts/mini/lib.sh knows %d daemons, want twelve and the web's two: %v", len(want), want)
+	if len(want) != 13 {
+		t.Errorf("scripts/mini/lib.sh knows %d daemons, want twelve and the web: %v", len(want), want)
 	}
 	for label, account := range want {
 		if labels[label] != account {
@@ -122,7 +122,7 @@ func TestNoLaunchDaemonFileHoldsASecretOrIsHomebrewsOwn(t *testing.T) {
 	for label, account := range map[string]string{
 		labdLabel: "lab", litestreamLabel: "lab", backupLabel: "lab", deadManLabel: "lab", cloudflaredLabel: "lab",
 		oobdLabel: "root", builderLabel: "root", tailscaledLabel: "root", containerLabel: "root", autoDeployLabel: "root",
-		webLabel: "_labweb", webNextLabel: "_labweb",
+		webLabel: "_labweb",
 	} {
 		if want[label] != account {
 			t.Errorf("scripts/mini/lib.sh has %s as %q; the spec's table says %s", label, want[label], account)
@@ -243,7 +243,9 @@ func TestLabdsLaunchDaemon(t *testing.T) {
 		if !strings.HasPrefix(args[i], "--") {
 			t.Fatalf("argument %q is no flag", args[i])
 		}
-		if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
+		if name, value, ok := strings.Cut(args[i], "="); ok {
+			flags[name] = value
+		} else if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
 			flags[args[i]] = args[i+1]
 			i++
 		} else {

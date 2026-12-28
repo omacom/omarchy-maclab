@@ -8,6 +8,7 @@ import { type BootForm, crashSpec, jobWrite, load, specOf, submit } from "@/app/
 import type { Reply } from "@/components/ask-twice";
 import { BootView } from "@/components/boot/boot-view";
 import { type FixtureState, forPage, type ViewerKind, viewers } from "@/lib/fixture-labd";
+import { Offered } from "./fixtures/boot/boot.maintainer.json";
 import refusals from "./fixtures/boot/refusals.json";
 import { byText, press, render, soon, type } from "./dom";
 
@@ -53,7 +54,7 @@ const form = (f: Partial<BootForm> = {}): BootForm => ({
 function sendAs(viewer: ViewerKind, state: FixtureState = "", sent: unknown[] = []) {
   return {
     boot: async (f: BootForm): Promise<BootReply> => {
-      const spec = specOf(f, "ada");
+      const spec = specOf(f, "ada", Offered);
       if (!spec.ok) return { sentence: spec.sentence };
       sent.push(spec.spec);
       const r = await submit(viewer, spec.spec, state);
@@ -90,6 +91,7 @@ describe("the Lease rule, said", () => {
     document.body.innerHTML = "";
     const none = (await render(<BootView data={await shown("m-team", { state: "empty" })} {...sendAs("m-team")} />)).container;
     expect(none.textContent).toContain("You hold no Lease. Lease a Mac first: a job runs only on a Mac you hold.");
+    expect(byText(none, "a", "Macs")?.getAttribute("href")).toBe("/fleet");
     expect(byText(none, "button", "Boot it")).toBeUndefined();
     document.body.innerHTML = "";
     const adminNone = (await render(<BootView data={await shown("admin", { state: "empty" })} {...sendAs("admin")} />)).container;
@@ -215,4 +217,14 @@ describe("the form", () => {
       body: { device: "m2-max", holder: "ada", crash: "panic" },
     });
   });
+});
+
+test("Boot keeps entered kernel arguments and script settings", async () => {
+  const data = { ...await shown("maintainer"), Source: "main", Cmdline: "debug", Scripts: "check " + sha, ScriptsGUI: true };
+  const root = (await render(<BootView data={data} {...sendAs("maintainer")} />)).container;
+  const value = (label: string) => root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)?.value;
+  expect(value("GitHub address")).toBe("main");
+  expect(value("Extra kernel arguments")).toBe("debug");
+  expect(value("Your own scripts")).toBe("check " + sha);
+  expect([...root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].at(-1)?.checked).toBe(true);
 });

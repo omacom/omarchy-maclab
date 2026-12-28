@@ -1,5 +1,6 @@
 "use client";
 
+import { useRefresh } from "@/lib/live";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -9,7 +10,7 @@ import { cn } from "@/lib/utils";
 // confirm, done, or labd's refusal in its own words.
 export type Reply =
   | { ok: true; confirm: string; warnings?: string[] | null }
-  | { ok: true; done: true; said?: string }
+  | { ok: true; done: true; said?: string; replace?: string }
   | { ok: false; sentence: string };
 
 // A write sent with confirm false, then with confirm true once the person has
@@ -28,6 +29,7 @@ type Step =
 // that sentence, does it. Nothing changes before the second.
 export function useTwice() {
   const router = useRouter();
+  const refresh = useRefresh();
   const [step, setStep] = useState<Step>({ at: "idle" });
   // The control the person asked from, focused again if they leave it as it is.
   const from = useRef<HTMLElement | null>(null);
@@ -37,7 +39,8 @@ export function useTwice() {
     else if ("confirm" in reply) setStep({ at: "armed", sentence: reply.confirm, warnings: reply.warnings ?? [], send });
     else {
       setStep({ at: "done", said: reply.said || "Done." });
-      router.refresh();
+      if (reply.replace) router.replace(reply.replace);
+      else refresh();
     }
   };
 
