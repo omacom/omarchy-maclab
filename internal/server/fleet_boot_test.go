@@ -2,6 +2,8 @@ package server
 
 import (
 	"encoding/json"
+	"io"
+	"log"
 	"os"
 	"strings"
 	"testing"
@@ -363,5 +365,22 @@ func TestFleetFailedEnrollmentKeepsConsent(t *testing.T) {
 	l.pulse("off", "")
 	if e, _ := openMacOSRuns(l.s.cfg.DataDir).runnerOf(fleetRunnerSecret); e.FleetMode != "off" {
 		t.Fatal("opt-out didn't persist")
+	}
+}
+
+func TestFleetUnreadableGuardsStopStartup(t *testing.T) {
+	for _, invalid := range []string{"null", `{"enrolled":{`} {
+		dir := t.TempDir()
+		path := dir + "/macos-runs.json"
+		if err := os.WriteFile(path, []byte(invalid), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := New(t.Context(), Config{DataDir: dir}, log.New(io.Discard, "", 0))
+		if s != nil || err == nil || !strings.Contains(err.Error(), "macos-runs.json") {
+			t.Fatalf("started without reset protection: %v", err)
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != invalid {
+			t.Fatal("replaced unreadable state")
+		}
 	}
 }

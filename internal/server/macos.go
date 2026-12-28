@@ -130,15 +130,19 @@ type macosRuns struct {
 	// dropped is the Performance runs of runs revoke dropped.
 	dropped []int64
 	// A failed read or write makes a missing credential inconclusive.
-	storageError bool
+	storageError error
 }
 
 func openMacOSRuns(dir string) *macosRuns {
 	m := &macosRuns{path: filepath.Join(dir, "macos-runs.json"), timers: map[string]chan struct{}{}}
 	if b, err := os.ReadFile(m.path); err == nil {
-		m.storageError = json.Unmarshal(b, &m.st) != nil
+		if strings.TrimSpace(string(b)) == "null" {
+			m.storageError = errors.New("empty macOS state")
+		} else {
+			m.storageError = json.Unmarshal(b, &m.st)
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		m.storageError = true
+		m.storageError = err
 	}
 	if m.st.Tokens == nil {
 		m.st.Tokens = map[string]macosToken{}
@@ -195,7 +199,7 @@ func (m *macosRuns) takeBack(enrollment string) error {
 }
 
 func (m *macosRuns) saveLocked() (err error) {
-	defer func() { m.storageError = err != nil }()
+	defer func() { m.storageError = err }()
 	// The previous labd looks up runs and sets aside by name.
 	disk := m.st
 	disk.Runs = make(map[string]*api.MacOSRun)
@@ -497,11 +501,13 @@ func (s *Server) restoreMacOSRuns(m *macosRuns) {
 	}
 }
 
-// macOS is labd's macOS runs, opened at the first use; it arms the deadline
+// macOS restores the runs on first use and arms the deadline
 // of a run that was started before labd restarted.
 func (s *Server) macOS() *macosRuns {
 	s.macosOnce.Do(func() {
-		s.macos = openMacOSRuns(s.cfg.DataDir)
+		if s.macos == nil { // standalone test servers built without New
+			s.macos = openMacOSRuns(s.cfg.DataDir)
+		}
 		m := s.macos
 		s.restoreMacOSRuns(m)
 		for enrollment, r := range m.st.Runs {
@@ -665,7 +671,7 @@ func (s *Server) macosRunner(h http.HandlerFunc) http.HandlerFunc {
 			// proceed without an acknowledged Fleet opt-out.
 			m := s.macOS()
 			m.mu.Lock()
-			if !m.storageError {
+			if m.storageError == nil {
 				w.Header().Set("X-Lab-Runner-Revoked", "1")
 			}
 			m.mu.Unlock()

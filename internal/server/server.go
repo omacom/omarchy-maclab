@@ -715,6 +715,12 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 			return nil, err
 		}
 	}
+	// A sleeping Mac's reset guard lives with its runner. Do not start
+	// recovery or write a fresh file over state we could not read.
+	runners := openMacOSRuns(cfg.DataDir)
+	if runners.storageError != nil {
+		return nil, fmt.Errorf("reading macos-runs.json: %w", runners.storageError)
+	}
 	features, err := loadCatalogue()
 	if err != nil {
 		return nil, err
@@ -756,7 +762,7 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 		st.db.Close()
 		return nil, err
 	}
-	s := &Server{cfg: cfg, store: st, reports: rep, catalogue: features, installScript: installLine, installLabScript: installLabLine, installOpen: installOpen, installLabOpen: installLabOpen, log: logger, ctx: ctx, devs: map[string]*dev{}, cancels: map[string]context.CancelFunc{}, cancelWhy: map[string]string{}, callers: callers, perfWake: make(chan struct{}, 1), docs: make(chan docsJob, 8)}
+	s := &Server{cfg: cfg, macos: runners, store: st, reports: rep, catalogue: features, installScript: installLine, installLabScript: installLabLine, installOpen: installOpen, installLabOpen: installLabOpen, log: logger, ctx: ctx, devs: map[string]*dev{}, cancels: map[string]context.CancelFunc{}, cancelWhy: map[string]string{}, callers: callers, perfWake: make(chan struct{}, 1), docs: make(chan docsJob, 8)}
 	s.start = s.now()
 	s.passes = newWebPasses(cfg.WebPassKeys, logger, time.Now())
 	opened, err := st.liveAt()
