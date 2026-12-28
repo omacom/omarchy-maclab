@@ -179,6 +179,15 @@ class MacCheckAuroraBootTest(unittest.TestCase):
         lines = self.run_mac_check()
         self.assertIn("FAIL  boot-check       missing boot-ctxr.bin", lines)
 
+    def test_silent_aurora_boot_update_verify_failure_has_a_default_reason(self):
+        self.write_root_file(
+            "usr/lib/omarchy/aurora-boot/update-verify",
+            f"#!{BASH}\nexit 1\n",
+            executable=True,
+        )
+        lines = self.run_mac_check()
+        self.assertIn("FAIL  boot-check       aurora-boot update-verify failed", lines)
+
     def test_omarchy_boot_check_takes_precedence_over_aurora_boot(self):
         sentinel = os.path.join(self.tmp, "aurora-called")
         self.write_stub(
@@ -192,6 +201,21 @@ class MacCheckAuroraBootTest(unittest.TestCase):
         )
         lines = self.run_mac_check()
         self.assertIn("PASS  boot-check       canonical ok", lines)
+        self.assertFalse(os.path.exists(sentinel))
+
+    def test_failing_omarchy_boot_check_does_not_fall_back_to_aurora_boot(self):
+        sentinel = os.path.join(self.tmp, "aurora-called")
+        self.write_stub(
+            "omarchy-apple-silicon-boot-check",
+            'printf "Apple Silicon boot check: canonical failed\\n" >&2\nexit 1\n',
+        )
+        self.write_root_file(
+            "usr/lib/omarchy/aurora-boot/update-verify",
+            f"#!{BASH}\nprintf called >'{sentinel}'\nexit 0\n",
+            executable=True,
+        )
+        lines = self.run_mac_check()
+        self.assertIn("FAIL  boot-check       canonical failed", lines)
         self.assertFalse(os.path.exists(sentinel))
 
     def test_omarchy_limine_active_nonzero_overrides_limine_gate_files(self):
