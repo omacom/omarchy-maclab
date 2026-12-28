@@ -1,3 +1,4 @@
+import { totals } from "@/lib/fleet/activity";
 import { FleetViews } from "@/components/fleet/views";
 import { FleetGlobe } from "@/components/fleet/globe/fleet-globe";
 import { globeData, globePeople } from "@/lib/fleet/globe-data";
@@ -110,7 +111,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
         !map && all.length === 0 ? (
           <p className="text-muted-foreground">{data.empty}</p>
         ) : map ? (
-          <FleetGlobe observed={data.charts?.timeline.to ?? data.at} view={view} macs={map[0]} people={map[1]} myPin={data.myPin} filtered={!!view.state || !!view.show} />
+          <FleetGlobe stats={totals(all.map((m) => m.row))} observed={data.charts?.timeline.to ?? data.at} view={view} macs={map[0]} people={map[1]} myPin={data.myPin} filtered={!!view.state || !!view.show} />
         ) : (
           <div className={inspected ? "grid gap-6 lg:grid-cols-(--fleet-grid)" : "grid gap-6"}>
             <div className="grid min-w-0 content-start gap-3">

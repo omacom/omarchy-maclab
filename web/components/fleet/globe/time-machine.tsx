@@ -102,7 +102,7 @@ export function usePlayback(macs: GlobeMac[], observed: string, view: View) {
 
 type Playback = ReturnType<typeof usePlayback>;
 
-export function MapLayers({ mode, stopTour }: { mode: Playback; stopTour: () => void }) {
+export function MapLayers({ mode, stopTour, children }: { mode: Playback; stopTour: () => void; children: React.ReactNode }) {
   return (
     <div className="map-layers">
       <button aria-label="Health" aria-pressed={mode.health} onClick={mode.toggleHealth} title="Fleet health">
@@ -121,6 +121,7 @@ export function MapLayers({ mode, stopTour }: { mode: Playback; stopTour: () => 
         <History />
         <span>Time Machine</span>
       </button>
+      {children}
     </div>
   );
 }

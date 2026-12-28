@@ -52,11 +52,15 @@ func playbackSpans(history []fleetInterval, from, now time.Time) []globeSpan {
 	return spans
 }
 
+func (st *store) globeJoined(place *globePlace, id string) error {
+	return st.db.QueryRow("SELECT coalesce(min(at),0)/1000 FROM mac_record WHERE device_id=? AND event=?", id, macJoined).Scan(&place.Joined)
+}
+
 // Read back to the last non-extension before the window. It can be a Lease already
 // in progress. Join on the account rather than trusting a free-form label,
 // an old handle or a previous enrollment under the same Mac name.
 func (st *store) globeRecords(place *globePlace, id string, from, now time.Time) error {
-	if err := st.db.QueryRow("SELECT coalesce(min(at),0)/1000 FROM mac_record WHERE device_id=? AND event=?", id, macJoined).Scan(&place.Joined); err != nil {
+	if err := st.globeJoined(place, id); err != nil {
 		return err
 	}
 	rows, err := st.db.Query(`SELECT l.at,l.event,coalesce(p.handle,''),l.until,coalesce(p.account_id,0),l.account_id

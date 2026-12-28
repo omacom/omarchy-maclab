@@ -43,6 +43,8 @@ func pinKey(account int64) string {
 }
 
 type globePlace struct {
+	Activity    []globeJob  `json:"activity,omitempty"`
+	Passed      int         `json:"passed_tests,omitempty"`
 	HostKey     string      `json:"host_key,omitempty"`
 	BorrowerKey string      `json:"borrower_key,omitempty"`
 	Joined      int64       `json:"joined_ms,omitempty"`

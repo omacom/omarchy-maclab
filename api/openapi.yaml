@@ -6040,6 +6040,22 @@ components:
         - city
         - avatar
       additionalProperties: false
+    GlobeJob:
+      type: object
+      properties:
+        id:
+          type: string
+        phase:
+          type: string
+        at_ms:
+          type: integer
+        outcome:
+          type: string
+      required:
+        - id
+        - phase
+        - at_ms
+      additionalProperties: false
     GlobePerson:
       type: object
       properties:
@@ -6059,6 +6075,12 @@ components:
     GlobePlace:
       type: object
       properties:
+        activity:
+          type: array
+          items:
+            $ref: "#/components/schemas/GlobeJob"
+        passed_tests:
+          type: integer
         host_key:
           type: string
         borrower_key:

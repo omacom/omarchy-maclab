@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Radio,
   ChevronLeft,
   ChevronRight,
   Crosshair,
@@ -22,6 +23,7 @@ import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "rea
 import Link from "@/components/link";
 import {
   count,
+  type City,
   type GlobeMac,
   groupFleet,
   leaseRoutes,
@@ -40,6 +42,7 @@ import type { createGlobe } from "./renderer";
 import { Network, LeaseLight, type Inspect } from "./network";
 import { Details, type Inspection } from "./details";
 import { fleetAt, healthOf, type Health } from "@/lib/fleet/playback";
+import { Mission, useSignals, type Stats } from "./mission";
 import { HealthKey, MapLayers, TimeMachine, usePlayback } from "./time-machine";
 import { skyAt } from "./sun";
 import { GlobeSetting } from "./setting";
@@ -89,6 +92,7 @@ function Sky({ host, now }: { host: Host; now?: Date }) {
 
 type Props = {
   observed: string;
+  stats: Stats;
   view: View;
   macs: GlobeMac[];
   people: PersonPin[];
@@ -98,7 +102,7 @@ type Props = {
 
 const noHost: Host = { id: "", name: "", lab: false, macs: [], leases: [] };
 
-export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed }: Props) {
+export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed, stats }: Props) {
   const mode = usePlayback(live, observed, view);
   const { at, isolate } = mode;
   const replay = at !== undefined;
@@ -106,7 +110,7 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
   const macs = useMemo(() => (isolate ? scene.filter((m) => healthOf(m) === isolate) : scene), [scene, isolate]);
   const flat = view.projection === "map";
   const title = flat ? "Fleet map" : "Fleet globe";
-  const { places, list, missing } = useMemo(
+  const { places, list, initial, missing } = useMemo(
     () => groupFleet(macs, people, (filtered && !!macs.length) || !!isolate || replay),
     [macs, people, filtered, isolate, replay],
   );
@@ -114,12 +118,15 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
   const pathID = useId();
   const [inspection, inspect] = useState<Inspection>();
   const inspecting = inspection?.name ?? inspection?.names[0];
-  const [chosen, choose] = useState(() => (list.find((h) => h.city && !h.macs.length && h.leases.length) ?? list[0] ?? noHost).id);
+  const [chosen, choose] = useState(() => initial?.id ?? "");
   const [outgoing, leave] = useState<string>();
   const [term, search] = useState("");
   const [unplaced, onlyUnplaced] = useState(false);
   const [tour, play] = useState(false);
   const [expanded, expand] = useState(false);
+  const [mission, setMission] = useState(false);
+  const [target, setTarget] = useState<string>();
+  const enteredFull = useRef(false);
   const [failedView, fail] = useState<View["projection"]>();
   const failed = !!failedView && failedView === view.projection;
   const [today, tick] = useState<Date>();
@@ -127,7 +134,7 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
   const root = useRef<HTMLDivElement>(null);
   const globe = useRef<ReturnType<typeof createGlobe>>(null);
   const directory = useRef<HTMLDivElement>(null);
-  const selected = list.find((h) => h.id === chosen) ?? list.find((h) => h.macs.some((m) => m.name === chosen)) ?? list[0] ?? noHost;
+  const selected = list.find((h) => h.id === chosen) ?? list.find((h) => h.macs.some((m) => m.name === chosen)) ?? initial ?? noHost;
   const previous = list.find((h) => h.id === outgoing && h !== selected);
   const visible = list.filter((h) => (!unplaced || !h.city) && matches(h, term));
   const leaseCount = macs.filter((m) => m.borrower).length;
@@ -136,6 +143,59 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
   const touring = tour && index >= 0 && places.length > 1 && !failed;
 
   const stopTour = () => play(false);
+  const signals = useSignals({
+    live,
+    observed,
+    replay,
+    mission,
+    blocked: !!inspection,
+    focus: (e) => {
+      const m = live.find((mac) => mac.name === e.name);
+      if (m) visit(m);
+    },
+  });
+  const flash = signals.flash;
+  const featured = live.find((m) => m.name === (flash?.name ?? target));
+  function visit(mac: GlobeMac) {
+    const host = list.find((h) => h.macs.some((m) => m.name === mac.name));
+    if (!host) return;
+    setTarget(mac.name);
+    changeHost(host);
+    if (host.city) globe.current?.locate(host.city.id);
+  }
+  const resetMission = useEffectEvent(() => {
+    signals.stop();
+    setMission(false);
+    setTarget(undefined);
+    enteredFull.current = false;
+  });
+  function leaveMission() {
+    signals.stop();
+    setMission(false);
+    setTarget(undefined);
+    if (enteredFull.current && document.fullscreenElement === root.current) void document.exitFullscreen();
+    enteredFull.current = false;
+  }
+  function enterMission() {
+    stopTour();
+    inspect(undefined);
+    mode.filter(undefined);
+    if (mode.open) mode.toggleTime();
+    enteredFull.current = !document.fullscreenElement;
+    setMission(true);
+    if (enteredFull.current)
+      void root.current?.requestFullscreen?.().catch(() => {
+        enteredFull.current = false;
+      });
+  }
+  useEffect(() => {
+    if (!mission) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !document.fullscreenElement && !root.current?.querySelector(":popover-open")) resetMission();
+    };
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [mission]);
   function chooseHealth(h?: Health) {
     stopTour();
     inspect(undefined);
@@ -163,6 +223,8 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
   }
   function select(host: Host) {
     play(false);
+    signals.manual();
+    if (mission) setTarget(host.macs[0]?.name);
     const sidebar = root.current?.querySelector("aside");
     sidebar?.scrollTo?.({ top: 0 });
     if (selected.city && selected.city.id === host.city?.id) globe.current?.home();
@@ -183,30 +245,47 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
     }
   });
 
+  const manual = useEffectEvent(() => {
+    play(false);
+    signals.manual();
+  });
+  const unavailable = useEffectEvent(() => fail(flat ? "map" : "globe"));
+  const initialize = useEffectEvent((create: typeof createGlobe) => {
+    if (!globe.current) {
+      globe.current = create(root.current!, flat, manual, unavailable);
+      if (globe.current) {
+        fail(undefined);
+        updatePins(true);
+        globe.current.drift(mission && !signals.paused && !inspection);
+      } else unavailable();
+    } else globe.current.projection(flat);
+  });
+  useEffect(
+    () => () => {
+      globe.current?.dispose();
+      globe.current = null;
+    },
+    [],
+  );
   useEffect(() => {
     let disposed = false;
-    function unavailable() {
-      if (!disposed) fail(flat ? "map" : "globe");
-    }
     if (!flat && !window.WebGL2RenderingContext) {
-      unavailable();
-      return;
+      queueMicrotask(() => {
+        if (!disposed) unavailable();
+      });
+      return () => {
+        disposed = true;
+      };
     }
     import("./renderer")
       .then(({ createGlobe }) => {
-        if (disposed) return;
-        globe.current = createGlobe(root.current!, flat, () => play(false), unavailable);
-        if (!globe.current) unavailable();
-        else {
-          fail(undefined);
-          updatePins(true);
-        }
+        if (!disposed) initialize(createGlobe);
       })
-      .catch(unavailable);
+      .catch(() => {
+        if (!disposed) unavailable();
+      });
     return () => {
       disposed = true;
-      globe.current?.dispose();
-      globe.current = null;
     };
   }, [flat]);
   useEffect(() => {
@@ -215,7 +294,14 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
       globe.current = null;
     }
     updatePins();
-  }, [places, selected.id, failed, inspection]);
+  }, [places, selected.id, failed, inspection, flat, mission]);
+  useEffect(() => {
+    globe.current?.drift(mission && !signals.paused && !inspection);
+  }, [mission, signals.paused, inspection]);
+  const focusedCity = selected.city?.id;
+  useEffect(() => {
+    if (mission && target && focusedCity) globe.current?.locate(focusedCity);
+  }, [mission, target, focusedCity]);
   useEffect(() => {
     globe.current?.time(at, mode.playing);
   }, [at, mode.playing]);
@@ -236,7 +322,11 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
     const sync = () => tick(new Date());
     sync();
     const timer = setInterval(sync, 15000);
-    const changed = () => expand(document.fullscreenElement === root.current);
+    const changed = () => {
+      const on = document.fullscreenElement === root.current;
+      expand(on);
+      if (!on) resetMission();
+    };
     document.addEventListener("fullscreenchange", changed);
     return () => {
       clearInterval(timer);
@@ -245,7 +335,14 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
   }, []);
 
   return (
-    <div className="fleet-globe" ref={root} data-health-mode={mode.health} data-replay={replay} data-full={expanded}>
+    <div
+      className="fleet-globe"
+      ref={root}
+      data-health-mode={mode.health}
+      data-replay={replay}
+      data-full={expanded || mission}
+      data-mission={mission}
+    >
       <div className="map-stage">
         <div className="layer-drawer" data-open={mode.health} inert={!mode.health}>
           <div>
@@ -266,9 +363,14 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
             tabIndex={flat && !failed ? 0 : -1}
             aria-label="Pan the map with arrow keys, zoom with plus and minus, reset with Home"
           />
-          <canvas data-paths key={title} aria-hidden />
-          <MapLayers mode={mode} stopTour={stopTour} />
-          {expanded && <FleetViews view={view} fullscreen />}
+          <canvas data-paths aria-hidden />
+          <MapLayers mode={mode} stopTour={stopTour}>
+            <button aria-label="Mission Control" title="Mission Control" onClick={enterMission}>
+              <Radio />
+              <span>Mission Control</span>
+            </button>
+          </MapLayers>
+          {(expanded || mission) && <FleetViews view={view} fullscreen />}
           {!failed && (
             <svg className="lease-lines" data-touring={touring} aria-hidden={touring}>
               {routes.map(({ from, to, macs: group }, i) => {
@@ -304,6 +406,7 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
           <div className="caption">
             <h2>
               {title}
+              {mission && <span className="on-air">LIVE</span>}
               {replay && <span className="replay-flag">Replay</span>}
               {flat && <small>{selected.city?.city ?? "Unplaced"}</small>}
             </h2>
@@ -359,10 +462,29 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
               {places.map((place) => {
                 const active = selected.city?.id === place.id;
                 const host = active ? selected : place.hosts[0];
+                const event = flash && featured?.city?.id === place.id ? flash : undefined;
                 const next = place.hosts[active ? (place.hosts.indexOf(host) + 1) % place.hosts.length : 0];
                 return (
-                  <div key={title + place.id} className="map-pin" hidden data-leased={!!host.leases.length} data-active={active}>
-                    <Network host={host} compact={!active} inspect={openMac} selected={inspecting}>
+                  <div
+                    key={place.id}
+                    className="map-pin"
+                    data-signal={event?.signal}
+                    hidden
+                    data-leased={!!host.leases.length}
+                    data-active={active}
+                  >
+                    {event && (
+                      <svg key={event.id} className="wave" viewBox="0 0 100 100" aria-hidden>
+                        <circle cx="50" cy="50" r="46" vectorEffect="non-scaling-stroke" />
+                      </svg>
+                    )}
+                    <Network
+                      welcome={event?.signal === "join" ? event.name : undefined}
+                      host={host}
+                      compact={!active}
+                      inspect={openMac}
+                      selected={inspecting}
+                    >
                       <Portrait host={host} />
                     </Network>
                     <button
@@ -371,8 +493,11 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
                       aria-pressed={active}
                       aria-label={[
                         place.city,
-                        ...place.hosts.map((h) => h.name + ", " + h.macs.length + " hosted, " + h.leases.length + " leased"),
-                      ].join(", ")}
+                        localTime(host, now),
+                        ...[host, ...place.hosts.filter((h) => h !== host)].map(
+                          (h) => h.name + ", " + h.macs.length + " hosted, " + h.leases.length + " leased",
+                        ),
+                      ].filter(Boolean).join(", ")}
                       onClick={() => select(next)}
                     >
                       {place.hosts.length > 1 && (
@@ -381,11 +506,11 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
                         </span>
                       )}
                       <span className="tag">
-                        {place.city}
-                        <Sky host={host} now={now} />
-                        <small>{host.name}</small>
+                        {place.city}{" "}
+                        <Sky host={host} now={now} />{" "}
+                        <small>{host.name}</small>{" "}
                         <span className="pin-count">
-                          {host.macs.length} hosted
+                          {host.macs.length} hosted{" "}
                           {!!host.leases.length && (
                             <b>
                               <LeaseLight />
@@ -461,6 +586,14 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
               </div>
             </>
           )}
+          {flash && featured && (
+            <div className="signal-toast" key={flash.id} data-signal={flash.signal} role="status">
+              <b>{flash.signal === "join" ? "Welcome to the Fleet" : flash.text}</b>
+              <span>
+                {modelOf(featured)} · {featured.city?.city ?? featured.name}
+              </span>
+            </div>
+          )}
           <button
             className="expand"
             aria-label={expanded ? "Exit full screen" : "Full screen"}
@@ -479,81 +612,98 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
         </div>
       </div>
 
-      <aside aria-label="Fleet hosts">
-        <div className="profile-frame" hidden={!list.length}>
-          {!!list.length &&
-            (previous ? [selected, previous] : [selected]).map((host) => (
-              <Profile
-                key={host.id}
-                selected={host}
-                inspect={openMac}
-                inspecting={inspecting}
-                term={term}
-                now={now}
-                exiting={host === previous}
-                onExit={() => leave(undefined)}
-                onEdit={(name) => {
-                  play(false);
-                  choose(name);
-                }}
+      {mission ? (
+        <Mission
+          stats={stats}
+          signals={signals}
+          observed={observed}
+          live={live}
+          filtered={filtered}
+          selected={target}
+          exit={leaveMission}
+          onFocus={(mac) => {
+            signals.manual();
+            visit(mac);
+          }}
+        />
+      ) : (
+        <aside aria-label="Fleet hosts">
+          <div className="profile-frame" hidden={!list.length}>
+            {!!list.length &&
+              (previous ? [selected, previous] : [selected]).map((host) => (
+                <Profile
+                  key={host.id}
+                  selected={host}
+                  locations={places}
+                  inspect={openMac}
+                  inspecting={inspecting}
+                  term={term}
+                  now={now}
+                  exiting={host === previous}
+                  onExit={() => leave(undefined)}
+                  onEdit={(name) => {
+                    play(false);
+                    choose(name);
+                  }}
+                />
+              ))}
+          </div>
+          <div className="directory" ref={directory}>
+            <div className="heading">
+              <h3>
+                {unplaced ? "Unplaced" : "People"} <small>{visible.length}</small>
+              </h3>
+              {unplaced ? (
+                <button onClick={() => onlyUnplaced(false)}>Show all</button>
+              ) : myPin && !replay ? (
+                <GlobeSetting personal name="My pin" lab={false} edit={{ device_id: "", ...myPin }} onEdit={() => play(false)} />
+              ) : (
+                <small>Local time</small>
+              )}
+            </div>
+            <label className="search">
+              <Search size={16} />
+              <input
+                type="search"
+                value={term}
+                aria-label="Find a host, city or Mac"
+                placeholder="Find a host, city or Mac"
+                onChange={(e) => search(e.target.value)}
               />
-            ))}
-        </div>
-        <div className="directory" ref={directory}>
-          <div className="heading">
-            <h3>
-              {unplaced ? "Unplaced" : "People"} <small>{visible.length}</small>
-            </h3>
-            {unplaced ? (
-              <button onClick={() => onlyUnplaced(false)}>Show all</button>
-            ) : myPin && !replay ? (
-              <GlobeSetting personal name="My pin" lab={false} edit={{ device_id: "", ...myPin }} onEdit={() => play(false)} />
-            ) : (
-              <small>Local time</small>
-            )}
+            </label>
+            <div className="roster">
+              {visible.length ? (
+                visible.map((h) => (
+                  <button className="person" key={h.id} aria-pressed={h === selected} onClick={() => select(h)}>
+                    <span className="person-face">
+                      <Portrait host={h} />
+                      {!!h.leases.length && <LeaseLight />}
+                    </span>
+                    <span>
+                      <strong>{h.name}</strong>
+                      <small>
+                        {h.city?.city ?? "Unplaced"}
+                        {h.macs.some((m) => m.basis === "profile") && " · Profile"}
+                      </small>
+                    </span>
+                    <span>
+                      <Sky host={h} now={now} />
+                      <small>
+                        {h.macs.length} hosted{!!h.leases.length && <b> · {h.leases.length} leased</b>}
+                      </small>
+                    </span>
+                  </button>
+                ))
+              ) : (
+                <p>No people match.</p>
+              )}
+            </div>
           </div>
-          <label className="search">
-            <Search size={16} />
-            <input
-              type="search"
-              value={term}
-              aria-label="Find a host, city or Mac"
-              placeholder="Find a host, city or Mac"
-              onChange={(e) => search(e.target.value)}
-            />
-          </label>
-          <div className="roster">
-            {visible.length ? (
-              visible.map((h) => (
-                <button className="person" key={h.id} aria-pressed={h === selected} onClick={() => select(h)}>
-                  <span className="person-face">
-                    <Portrait host={h} />
-                    {!!h.leases.length && <LeaseLight />}
-                  </span>
-                  <span>
-                    <strong>{h.name}</strong>
-                    <small>
-                      {h.city?.city ?? "Unplaced"}
-                      {h.macs.some((m) => m.basis === "profile") && " · Profile"}
-                    </small>
-                  </span>
-                  <span>
-                    <Sky host={h} now={now} />
-                    <small>
-                      {h.macs.length} hosted{!!h.leases.length && <b> · {h.leases.length} leased</b>}
-                    </small>
-                  </span>
-                </button>
-              ))
-            ) : (
-              <p>No people match.</p>
-            )}
-          </div>
-        </div>
-        <footer>
-          {replay ? "Current shared pins · Gaps in health data show as “No reading”" : "Host locations · Earth imagery by NASA"}
-        </footer>
-      </aside>
+          <footer>
+            {replay ? "Current shared pins · Gaps in health data show as “No reading”" : "Host locations · Earth imagery by NASA"}
+          </footer>
+        </aside>
+      )}
       {inspection && (
         <Details
           key={inspection.names.join("/")}
@@ -582,6 +732,7 @@ function fitProfile(profile: HTMLDivElement | null) {
 }
 
 type ProfileProps = {
+  locations: City[];
   inspect: Inspect;
   inspecting?: string;
   selected: Host;
@@ -592,7 +743,7 @@ type ProfileProps = {
   onEdit: (name: string) => void;
 };
 
-function Profile({ selected, inspect, inspecting, term, now, exiting, onExit, onEdit }: ProfileProps) {
+function Profile({ selected, locations, inspect, inspecting, term, now, exiting, onExit, onEdit }: ProfileProps) {
   const all = machinesOf(selected);
   const matching = all.filter((m) => matches({ ...selected, macs: [m], leases: [] }, term));
   const machines = matching.length ? matching : all;
@@ -666,7 +817,7 @@ function Profile({ selected, inspect, inspecting, term, now, exiting, onExit, on
               <FleetState words={m.state} cls={m.stateClass} />
             </Link>
             {m.edit && selected.macs.includes(m) && (
-              <GlobeSetting onEdit={() => onEdit(m.name)} name={m.name} edit={m.edit} lab={m.lab} compact={!!m.city} />
+              <GlobeSetting onEdit={() => onEdit(m.name)} name={m.name} edit={m.edit} lab={m.lab} compact={!!m.city} locations={locations} />
             )}
           </div>
         ))}

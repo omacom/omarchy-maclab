@@ -31,10 +31,13 @@ const pages: Record<string, [string, string?]> = {
 export type Destination = { label: string; href: string };
 export type Section = Destination & { pages: Destination[] };
 
-export function navigation(sections: Schemas["MeAnswer"]["sections"]): Section[] {
+export const installHome = "/?home=1";
+
+export function navigation(sections: Schemas["MeAnswer"]["sections"], fleet = false): Section[] {
   return (sections ?? []).flatMap(({ name, pages: paths }) => {
     const links = (paths ?? []).flatMap((path) => {
       if (!Object.hasOwn(pages, path)) return [];
+      if (fleet && path === "/") return [{ label: "Home", href: installHome }];
       const [label, href = path] = pages[path];
       return [{ label, href }];
     });

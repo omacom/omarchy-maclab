@@ -245,6 +245,16 @@ func (s *Server) fleetCharts(out *macsShown, c caller, playback bool) error {
 					}
 				}
 				v.mu.Unlock()
+				if row.Globe != nil {
+					if err := s.globeActivity(row.Globe, row.Name, id, row.Job, c, now); err != nil {
+						return err
+					}
+					if !playback {
+						if err := s.store.globeJoined(row.Globe, id); err != nil {
+							return err
+						}
+					}
+				}
 				if playback && row.Globe != nil {
 					if err := s.store.globeRecords(row.Globe, id, now.Add(-mapTable.retention), now); err != nil {
 						return err
@@ -282,17 +292,7 @@ func (s *Server) fleetBoots(boots *macBoots, id string, c caller, from, to time.
 		if err := rows.Scan(&created, &b.Job, &b.Seconds, &compare, &published); err != nil {
 			return err
 		}
-		j := api.Job{ID: b.Job, DeviceID: id, Spec: api.JobSpec{Device: boots.Name}}
-		if compare {
-			j.Spec.Compare = &api.CompareSpec{}
-			if published != nil {
-				var at time.Time
-				if err := at.UnmarshalText([]byte(*published)); err == nil {
-					j.Result.Compare = &api.CompareResult{Published: &at}
-				}
-			}
-		}
-		if s.seesJob(c, &j) {
+		if s.visibleFleetJob(c, b.Job, id, boots.Name, compare, published) {
 			b.Time = time.Unix(0, created).UTC()
 			boots.Samples = append(boots.Samples, b)
 		}

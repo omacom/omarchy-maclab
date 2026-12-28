@@ -1,6 +1,6 @@
 # Fleet globe
 
-**Omarchy Mac Lab.** Open **Fleet → Globe** at `/fleet?view=globe`. Table remains the default. On a dark Earth, each portrait answers two questions at a glance. Where is this Mac, and who hosts it? Select the face to see the Macs there. Select a Mac to open its existing page.
+**Omarchy Mac Lab.** The Lab address opens the 2D map at `/fleet?view=map` for signed-in members with Fleet access. Home still has the install instructions. Open `/fleet` for the table or `/fleet?view=globe` for 3D. Select a portrait to see hosted and leased Macs.
 
 [Interactive design](../design/fleet-globe/index.html) · [Phone view](../design/fleet-globe/phone.png) · [Design system](../design/DESIGN.md)
 
@@ -10,7 +10,8 @@ The design study uses 16 fictional Macs, ten city locations and one Mac with no 
 
 ### Implementation notes
 
-- Each enrollment starts unplaced. Choose a nearby city or US state from My Macs or from the selected host in Fleet. Volunteers can share their GitHub avatar independently. Maintainers can identify themselves as the host of a Lab-owned Mac. A change of Lease leaves the location and photo alone.
+- Each enrollment starts unplaced. In either map, select **Unplaced**, then **Lab-owned**, and use **Set location** on the Mac. Pick an existing location or search for a city or US state. Confirm **I host this Mac** only for your own machines. **Save sharing** updates both maps. Use **Edit sharing** to move or remove a pin. A Volunteer manages each enrollment from **My Macs**.
+- The team map reads active sharing choices from labd on each refresh. A Lease, a report handle or a public profile never supplies a new pin. A new enrollment needs a new choice, even when it reuses a name. Backup copies deliberately omit shares, so after a restore check **Unplaced** with the hosts.
 - **My pin** adds your location even if you host no Macs. The green ring shows hosted Macs. Select a person to read model and chip labels on their ring. These come from the board catalogue. Hover over an icon for the Mac’s name. Active Leases appear on the outer cyan ring with a pulsing border. A Mac that you host and lease appears once on the outer ring. Reduced motion keeps the indicator steady.
 - A cyan arc connects the holder to the host when both locations are known and different. World tour replaces the Lease arcs with its itinerary until you stop it.
 - The web retrieves GitHub thumbnails server-side by account ID and caches them for one minute. The browser gets an inline picture only when the current team response permits it. A missing picture falls back to initials. There are no uploads.

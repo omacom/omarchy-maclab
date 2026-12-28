@@ -73,11 +73,21 @@ export async function walk(page: Page, at: (path: string) => string, viewer: num
     if (answer === "sign-in") {
       expect(url.pathname, where).toBe("/sign-in");
       expect(url.searchParams.get("return"), where).toBe(path);
+    } else if ((path === "/" || path === "/sign-in") && member) {
+      expect(page.url(), where).toBe(at("/fleet?view=map"));
     } else if (path === "/my-macs" && member) expect(page.url()).toBe(at("/fleet?show=mine"));
     else if (path.endsWith(hidden)) expect(url.pathname).toBe("/results/reports/" + hidden);
     else if (path === "/compares/c-public") expect(url.pathname).toBe("/results/compares/c-public");
     else expect(url.pathname, where).toBe(path === "/sign-in" && viewer ? "/" : path.split("?")[0]);
     const main = await readyMain(page);
+    if ((path === "/" || path === "/sign-in") && member) {
+      // Next can stream a hidden copy during a redirect. Check the visible
+      // map and measure contrast after the initial profile fade has settled.
+      await hydrated(main.getByRole("region", { name: "Fleet map", exact: true }));
+      await main.locator(".profile:visible").evaluateAll((profiles) =>
+        Promise.allSettled(profiles.flatMap((profile) => profile.getAnimations().map((animation) => animation.finished))),
+      );
+    }
     const text = await main.innerText();
     expect(text, where).not.toContain("labd is not answering");
     if (answer === "missing") expect(text, where).toContain("Not found");

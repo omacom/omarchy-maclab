@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "c50366a1149269a079ab31fbce33e582dbe52ca532b0dabb9528eaed54c39620";
+export const contractSHA256 = "c812289ea8970891bfcbce4cf36e76d573385dc98b49cd762e1ecc36249dd74d";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -964,6 +964,12 @@ export type Schemas = {
     city: string;
     avatar: boolean;
   };
+  GlobeJob: {
+    id: string;
+    phase: string;
+    at_ms: number;
+    outcome?: string;
+  };
   GlobePerson: {
     key: string;
     handle: string;
@@ -971,6 +977,8 @@ export type Schemas = {
     avatar_id?: number;
   };
   GlobePlace: {
+    activity?: Schemas["GlobeJob"][];
+    passed_tests?: number;
     host_key?: string;
     borrower_key?: string;
     joined_ms?: number;

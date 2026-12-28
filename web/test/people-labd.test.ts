@@ -285,7 +285,7 @@ test("labd's pages render for the viewer with accessible controls", async () => 
   };
   viewer = viewers.signedOut;
   const approval = () => Approval({ params: Promise.resolve({ id: "expired" }), searchParams: props.searchParams });
-  await check(Home(), "Omarchy Mac Lab");
+  await check(Home(props), "Omarchy Mac Lab");
   await check(Terms(), "Terms");
   await check(Lend(props), "Lend a Mac");
   for (const ask of [People, Account, Macs, Confirm]) await expect(ask(props)).rejects.toThrow("NEXT_REDIRECT");
@@ -298,6 +298,11 @@ test("labd's pages render for the viewer with accessible controls", async () => 
     if (role === "Maintainer")
       expect((await callLabd(owner, "POST /api/people/{id}/maintainer", { params })).ok).toBe(true);
     viewer = role === "Admin" ? owner : member;
+    if (role === "no role") await check(Home(props), "Omarchy Mac Lab");
+    else {
+      await expect(Home(props)).rejects.toThrow("NEXT_REDIRECT");
+      await check(Home({ ...props, searchParams: Promise.resolve({ home: "1" }) }), "Omarchy Mac Lab");
+    }
     if (role === "Admin" || role === "Maintainer") {
       await check(People({ ...props, searchParams: Promise.resolve({ open: "6" }) }), "People");
     } else await expect(People(props)).rejects.toThrow("404");

@@ -1,3 +1,4 @@
+import { currentJob, phaseName, phaseOf } from "@/lib/fleet/activity";
 import { ArrowRight, ChevronLeft, ChevronRight, Clock3, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { endLease, takeLease } from "@/app/(lab)/fleet/actions";
@@ -81,6 +82,8 @@ export function Details({ at, inspection, macs, people, pick, close }: Props) {
   }, [anchor, flight]);
 
   if (!mac) return null;
+  const phase = phaseOf(mac);
+  const job = currentJob(mac);
   return (
     <div
       className="mac-details"
@@ -126,6 +129,17 @@ export function Details({ at, inspection, macs, people, pick, close }: Props) {
             <small>{mac.name}</small>
           </div>
         </div>
+        {at === undefined && phase && (
+          <div className="job-status" data-phase={phase} role="status">
+            <span />
+            {phaseName(phase)}
+            {job && (
+              <Link href={"/jobs/" + encodeURIComponent(job)}>
+                Follow job <ArrowRight size={13} />
+              </Link>
+            )}
+          </div>
+        )}
         <dl>
           {at === undefined && (
             <>
@@ -139,8 +153,8 @@ export function Details({ at, inspection, macs, people, pick, close }: Props) {
           </dd>
           <dt>{at === undefined ? "Current job" : "Job"}</dt>
           <dd>
-            {mac.job ? (
-              <Link href={"/jobs/" + encodeURIComponent(mac.job)}>{mac.job}</Link>
+            {job ? (
+              <Link href={"/jobs/" + encodeURIComponent(job)}>{job}</Link>
             ) : mac.stateClass === "running" ? (
               "Running"
             ) : at !== undefined ? (

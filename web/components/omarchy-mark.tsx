@@ -2,9 +2,9 @@
 // with each 1.6 px line and gap at 1.5 so every line starts on a whole pixel.
 // The headers' bottom rule centres their row on half a pixel, so the mark sits
 // half a pixel lower.
-export function OmarchyMark() {
+export function OmarchyMark({ className = "relative top-[0.5px] size-6 shrink-0" }: { className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="relative top-[0.5px] size-6 shrink-0">
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
       <path
         className="fill-omarchy"
         fillRule="evenodd"

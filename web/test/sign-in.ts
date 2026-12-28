@@ -551,6 +551,11 @@ export function signingIn(
               ...(!account ? ["/sign-in", "/results/compares"] : [])].includes(path)) continue;
             const answer = answerFor(access, account);
             const res = await fetch((await web.listening) + path, { headers: { cookie }, redirect: "manual" });
+            if (path === "/" && [1, 2, 3].includes(account)) {
+              expect(res.status).toBe(307);
+              expect(res.headers.get("location")).toBe("/fleet?view=map");
+              continue;
+            }
             expect(res.status, path).toBe(answer === "sign-in" ? 307 : answer === "missing" ? 404 : 200);
             if (answer === "sign-in") expect(res.headers.get("location")).toContain("/sign-in");
             const html = await res.text();

@@ -1,6 +1,7 @@
 import type { Stop, leaseRoutes } from "@/lib/fleet/globe";
 import { cameraAt, clamp, type Layout, type Move, positionPin, routeCamera, wrap } from "./motion";
-import { createMap, flatRoute, mapLatitude, mapRadius, projectFlat } from "./flat";
+import { projected, bentPoint } from "./projection";
+import { createMap, flatRoute, mapLatitude, mapRadius } from "./flat";
 import { createSphere } from "./sphere";
 import night from "./earth.jpg";
 import day from "./day.jpg";
@@ -11,10 +12,33 @@ type Marker = Stop & { labelWidth: number; edge: number; ring: number };
 // The two projections share the camera controls, host layouts and route styles.
 // The flat map uses a regular canvas, even on devices without WebGL.
 export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => void, onFailure: () => void) {
-  const earth = root.querySelector<HTMLCanvasElement>(flat ? "[data-map]" : "[data-earth]")!;
-  const layer = flat ? createMap(earth) : createSphere(earth);
-  if (!layer) return null;
-  const surface = layer;
+  const globeCanvas = root.querySelector<HTMLCanvasElement>("[data-earth]")!;
+  const mapCanvas = root.querySelector<HTMLCanvasElement>("[data-map]")!;
+  let earth = flat ? mapCanvas : globeCanvas;
+  let sphere: ReturnType<typeof createSphere> = null;
+  let map: ReturnType<typeof createMap> = null;
+  let blend = flat ? 1 : 0;
+  let unfolding: { from: number; to: number; start: number; duration: number } | undefined;
+  let drifting = false,
+    resumeAt = 0,
+    lastFrame = 0;
+  function prepare(flatView: boolean) {
+    if (flatView && !map) {
+      map = createMap(mapCanvas);
+      map?.prepare(dark, bright);
+      map?.illuminate(light);
+    }
+    if (!flatView && !sphere) {
+      sphere = createSphere(globeCanvas);
+      sphere?.prepare(dark, bright);
+      sphere?.illuminate(light);
+    }
+    return flatView ? !!map : !!sphere;
+  }
+  function shade() {
+    if (blend < 1) sphere?.illuminate(light);
+    if (blend > 0.8) map?.illuminate(light);
+  }
   const events = new AbortController();
   let touring = false,
     tourStart = 0;
@@ -27,14 +51,14 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
   function illuminate() {
     twilight = undefined;
     light = sunAt(playback ?? Date.now());
-    surface.illuminate(light);
+    shade();
     draw();
   }
   let loaded = 0;
   dark.onload = bright.onload = () => {
     if (++loaded !== 2) return;
     try {
-      surface.prepare(dark, bright);
+      if (!prepare(flat)) return onFailure();
       ready = true;
       illuminate();
     } catch {
@@ -47,15 +71,34 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
   const clock = setInterval(() => {
     if (ready && !document.hidden && playback === undefined) illuminate();
   }, 30000);
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && ready) illuminate();
-  }, { signal: events.signal });
-  earth.addEventListener("webglcontextlost", onFailure, { signal: events.signal });
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (!document.hidden && ready) {
+        illuminate();
+        schedule();
+      }
+    },
+    { signal: events.signal },
+  );
+  globeCanvas.addEventListener(
+    "webglcontextlost",
+    () => {
+      if (!flat) onFailure();
+      else {
+        sphere = null;
+        unfolding = undefined;
+        blend = 1;
+        draw();
+      }
+    },
+    { signal: events.signal },
+  );
 
-  const sky = flat ? null : root.querySelector<HTMLCanvasElement>("[data-stars]")!.getContext("2d")!;
+  const sky = root.querySelector<HTMLCanvasElement>("[data-stars]")!.getContext("2d")!;
   const pen = root.querySelector<HTMLCanvasElement>("[data-paths]")!.getContext("2d")!;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const rad = Math.PI / 180;
+
   let width = 0,
     height = 0,
     dpr = 1,
@@ -79,7 +122,7 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
     height = earth.clientHeight;
     if (!width || !height) return;
     dpr = Math.min(devicePixelRatio, 2);
-    for (const c of [earth, pen.canvas]) {
+    for (const c of [globeCanvas, mapCanvas, pen.canvas]) {
       c.width = Math.round(width * dpr);
       c.height = Math.round(height * dpr);
     }
@@ -112,18 +155,15 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
     }
   }
 
-  function project(city: Marker) {
-    if (flat) return projectFlat(city, lon, lat);
-    const a = (city.lon - lon) * rad,
-      b = city.lat * rad;
-    const x = Math.sin(a) * Math.cos(b),
-      y = Math.sin(b),
-      z = Math.cos(a) * Math.cos(b);
-    return [x, y * Math.cos(lat * rad) - z * Math.sin(lat * rad), z * Math.cos(lat * rad) + y * Math.sin(lat * rad)];
-  }
-
   // A cyan arc links a borrower to a host. During a tour, show only the itinerary.
-  function arc(a: number[], b: number[], kind: "lease" | "current" | "itinerary", group?: SVGGElement) {
+  function arc(
+    first: ReturnType<typeof projected>,
+    second: ReturnType<typeof projected>,
+    kind: "lease" | "current" | "itinerary",
+    group?: SVGGElement,
+  ) {
+    const a = first.sphere,
+      b = second.sphere;
     const active = kind !== "itinerary";
     const lease = kind === "lease";
     const angle = Math.acos(
@@ -133,28 +173,36 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
         1,
       ),
     );
-    if (!flat && (angle < 0.001 || Math.PI - angle < 0.001)) {
+    if (blend === 0 && (angle < 0.001 || Math.PI - angle < 0.001)) {
       if (group) group.style.display = "none";
       return;
     }
     const point = (t: number): [number, number] | null => {
-      if (flat) {
-        const [x, y] = flatRoute(a, b, t);
-        return [width / 2 + x * radius, height / 2 - y * radius];
+      const [fx, fy] = flatRoute(first.map, second.map, t);
+      let px = fx,
+        py = fy;
+      if (blend < 1 && angle > 0.001 && Math.PI - angle > 0.001) {
+        const u = Math.sin((1 - t) * angle) / Math.sin(angle);
+        const v = Math.sin(t * angle) / Math.sin(angle);
+        const [x, y, z] = a.map((n, i) => n * u + b[i] * v);
+        const lift = 1 + Math.sin(Math.PI * t) * angle * (lease ? 0.25 : 0.108) * (1 - blend);
+        const [bx, by, facing] = bentPoint(x, y, z, blend, lat);
+        if (facing < 0 && (blend > 0.15 || (x * x + y * y) * lift * lift < 1)) return null;
+        // Approach the wrapped atlas arc without sweeping a line across
+        // the screen when a route crosses the date line.
+        const k = blend * blend;
+        px = bx * lift + (wrap((fx - bx * lift) * 180) / 180) * k;
+        if (blend > 0.6) px = wrap(px * 180) / 180;
+        py = by * lift * (1 - k) + fy * k;
       }
-      const lift = 1 + Math.sin(Math.PI * t) * angle * (lease ? 0.25 : 0.108);
-      const u = (lift * Math.sin((1 - t) * angle)) / Math.sin(angle);
-      const v = (lift * Math.sin(t * angle)) / Math.sin(angle);
-      const [x, y, z] = a.map((n, i) => n * u + b[i] * v);
-      if (z < 0 && x * x + y * y < 1) return null;
-      return [width / 2 + x * radius, height / 2 - y * radius];
+      return [width / 2 + px * radius, height / 2 - py * radius];
     };
     pen.beginPath();
     let path = "";
     let previous: [number, number] | null = null;
     for (let i = 0; i <= 120; i++) {
       const p = point(i / 120);
-      const join = previous && p && (!flat || Math.abs(p[0] - previous[0]) < radius);
+      const join = previous && p && Math.abs(p[0] - previous[0]) < radius;
       if (p && group) path += (join ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1);
       else if (p && join) pen.lineTo(...p);
       else if (p) pen.moveTo(...p);
@@ -205,12 +253,31 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
   }
   function animate(now: number) {
     frame = 0;
+    if (unfolding) {
+      const { from, to, start, duration } = unfolding;
+      const t = reduced.matches ? 1 : clamp((now - start) / duration, 0, 1);
+      blend = from + (to - from) * t * t * (3 - 2 * t);
+      if (t === 1) {
+        blend = to;
+        unfolding = undefined;
+        rearrange = flat;
+      } else schedule();
+      repaint = true;
+    }
+    if (drifting && !reduced.matches && !document.hidden) {
+      if (!move && !drag && !unfolding && now >= resumeAt) {
+        lon = wrap(lon + Math.min(50, now - lastFrame) * (flat ? 0.0016 : 0.0028));
+        repaint = true;
+      }
+      lastFrame = now;
+      schedule();
+    }
     if (twilight) {
       const { start, duration, from, to } = twilight;
       const t = reduced.matches ? 1 : clamp((now - start) / duration, 0, 1);
       const p = duration > 100 ? t * t * (3 - 2 * t) : t;
       light = { lat: from.lat + (to.lat - from.lat) * p, lon: wrap(from.lon + wrap(to.lon - from.lon) * p) };
-      surface.illuminate(light);
+      shade();
       repaint = true;
       if (t < 1) schedule();
       else twilight = undefined;
@@ -228,13 +295,15 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
   function draw() {
     repaint = false;
     if (!ready || !width || !height) return;
-    if (flat) {
-      radius = mapRadius(width, height) * scale;
-      lat = mapLatitude(lat, radius, height);
-    } else {
-      radius = Math.max(1, Math.min(width * 0.438, height * 0.426, height / 2 - (width < 760 ? 70 : 54))) * scale;
-    }
-    surface.draw(lon, lat, radius * dpr);
+    const sphereSize = Math.max(1, Math.min(width * 0.438, height * 0.426, height / 2 - (width < 760 ? 70 : 54)));
+    radius = (sphereSize * (1 - blend) + mapRadius(width, height) * blend) * scale;
+    if (blend === 1) lat = mapLatitude(lat, radius, height);
+    const alpha = clamp((blend - 0.84) / 0.16, 0, 1);
+    globeCanvas.style.opacity = String(1 - alpha * alpha);
+    mapCanvas.style.opacity = String(alpha);
+    if (sky) sky.canvas.style.opacity = String(1 - blend);
+    if (blend < 1) sphere?.draw(lon, lat, radius * dpr, blend);
+    if (alpha > 0) map?.draw(lon, lat, radius * dpr);
     overlays();
   }
   function overlays() {
@@ -244,7 +313,8 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
     // While inspecting a flight, reserve the map for its two endpoints.
     // Keep the same pin identities so the rest fade back in on dismissal.
     const flight = touring ? undefined : leaseLinks.find(({ group }) => group.dataset.selected === "true");
-    const points = places.map(project);
+    const geometry = places.map((city) => projected(city, lon, lat, blend));
+    const points = geometry.map((p) => p.screen);
     if (flight) {
       for (const [i, point] of points.entries()) {
         if (i !== flight.from && i !== flight.to) point[2] = -1;
@@ -254,12 +324,12 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
       for (const link of leaseLinks) {
         const { from, to, group } = link;
         if (flight && link !== flight) group.style.display = "none";
-        else arc(points[from], points[to], "lease", group);
+        else arc(geometry[from], geometry[to], "lease", group);
       }
     } else if (places.length > 1) {
       const index = current ? places.indexOf(current) : -1;
-      points.forEach((point, i) => {
-        if (points.length > 2 || i === index) arc(point, points[(i + 1) % points.length], i === index ? "current" : "itinerary");
+      geometry.forEach((point, i) => {
+        if (points.length > 2 || i === index) arc(point, geometry[(i + 1) % points.length], i === index ? "current" : "itinerary");
       });
     }
 
@@ -268,7 +338,11 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
     const boxes = [{ x: 0, y: 0, w: cap.offsetLeft + cap.offsetWidth + 12, h: cap.offsetTop + cap.offsetHeight + 8 }];
     function fits(x: number, y: number, w: number, h: number) {
       if (x < 6 || x + w > width - 6 || y < 7 || y + h > height - 7) return false;
-      if ((y < 70 && x + w > width - controls) || y + h > height - 65 || (innerWidth <= 435 && y + h > height - 150 && x + w > width - 56))
+      if (
+        (y < 70 && x + w > width - controls) ||
+        y + h > height - 65 ||
+        (innerWidth <= 435 && y + h > height - 150 && x + w > width - 56)
+      )
         return false;
       return boxes.every((b) => x > b.x + b.w + 3 || x + w + 3 < b.x || y > b.y + b.h + 3 || y + h + 3 < b.y);
     }
@@ -284,7 +358,7 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
         dy = height / 2 - radius * y;
       // While panning at world scale, let a marker fade before it wraps
       // from one edge of the atlas to the other.
-      const edge = flat ? clamp((1 - Math.abs(x)) * radius / 32, 0, 1) : 1;
+      const edge = blend > 0.7 ? clamp(((1 - Math.abs(x)) * radius) / 32, 0, 1) : 1;
       const facing = edge > 0 && z >= 0.025 && dx >= 0 && dy >= 0 && dx <= width && dy <= height;
       const last = layouts.get(pin);
       if (!facing && !last) continue;
@@ -352,9 +426,13 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
           if (!fits(dx + a - half, dy + b - half, half * 2, half * 2)) continue;
           fallback ??= pair;
           if (!active && !flat) return pair;
-          if (points.every(([px, py, pz], j) =>
-            j === i || pz < 0.025 || Math.abs((px - x) * radius - a) > clearance || Math.abs((y - py) * radius - b) > clearance,
-          )) return pair;
+          if (
+            points.every(
+              ([px, py, pz], j) =>
+                j === i || pz < 0.025 || Math.abs((px - x) * radius - a) > clearance || Math.abs((y - py) * radius - b) > clearance,
+            )
+          )
+            return pair;
         }
         return fallback;
       };
@@ -392,7 +470,8 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
       pin.style.width = pin.style.height = size * 2 + "px";
       pin.style.transform = `translate3d(${dx + a - size}px,${dy + b - size}px,0)`;
       if (!target) continue;
-      const cx = dx + target.x, center = dy + target.y;
+      const cx = dx + target.x,
+        center = dy + target.y;
       boxes.push({ x: cx - half, y: center - half, w: half * 2, h: half * 2 });
       visible.push({ pin, dx: cx, center, x, city, margin: half + 10, active });
     }
@@ -412,7 +491,10 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
       // aligned to its left or right edge instead of centred on it.
       if (flat) {
         const half = margin - 10;
-        for (const [side, top] of [["north", center - margin - h], ["south", center + margin]] as const) {
+        for (const [side, top] of [
+          ["north", center - margin - h],
+          ["south", center + margin],
+        ] as const) {
           sides.push({ side: side + "-start", x: dx - half, y: top }, { side: side + "-end", x: dx + half - w, y: top });
         }
       }
@@ -441,7 +523,7 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
       // levels, pan to the next host without losing the chosen magnification.
       if (!city) {
         fly({ lon: 10, lat: 0, scale: 1 }, "pan", 470);
-      } else if (instant || scale <= 1) {
+      } else if (instant || (scale <= 1 && !drifting)) {
         move = undefined;
         draw();
       } else {
@@ -475,7 +557,8 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
   }
   function manual() {
     move = undefined;
-    if (touring) onManual();
+    resumeAt = performance.now() + 12000;
+    if (touring || drifting) onManual();
   }
   function nudge(x: number, y: number, factor: number, pointer?: WheelEvent) {
     // Repeated wheel ticks and keystrokes accumulate against the destination.
@@ -495,7 +578,7 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
           const rect = earth.getBoundingClientRect();
           dx = (pointer.clientX - rect.left - width / 2) * degrees;
           dy = (height / 2 - pointer.clientY + rect.top) * degrees;
-        } else if (Math.abs(dx) > width / 2 * degrees || Math.abs(dy) > height / 2 * degrees) {
+        } else if (Math.abs(dx) > (width / 2) * degrees || Math.abs(dy) > (height / 2) * degrees) {
           dx = dy = 0;
         }
         x += dx * (1 - base.scale / next);
@@ -510,51 +593,71 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
   const space = earth.parentElement!;
   const signal = events.signal;
   let drag: { x: number; y: number; id: number; time: number; vx: number; vy: number } | undefined;
-  space.addEventListener("pointerdown", (e) => {
-    if (drag || !ready || e.button !== 0 || !(e.target instanceof Element)) return;
-    if (e.target.closest(".mac-target")) return;
-    const source = e.target.closest(".pin-target, [data-earth], [data-map]");
-    if (!source) return;
-    manual();
-    drag = { x: e.clientX, y: e.clientY, id: e.pointerId, time: e.timeStamp, vx: 0, vy: 0 };
-    // A press on a pin can still become a click until the pointer moves.
-    source.setPointerCapture(e.pointerId);
-  }, { signal });
-  space.addEventListener("pointermove", (e) => {
-    if (drag?.id !== e.pointerId) return;
-    const x = e.clientX - drag.x;
-    const y = e.clientY - drag.y;
-    if (!earth.hasPointerCapture(e.pointerId)) {
-      if (Math.hypot(x, y) < 5) return;
-      earth.setPointerCapture(e.pointerId);
-    }
-    const dt = Math.max(4, e.timeStamp - drag.time);
-    const factor = (flat ? 180 : 60) / radius;
-    const amount = 1 - Math.exp(-dt / 32);
-    drag.vx += (-x * factor / dt - drag.vx) * amount;
-    drag.vy += (y * factor / dt - drag.vy) * amount;
-    drag.x = e.clientX;
-    drag.y = e.clientY;
-    drag.time = e.timeStamp;
-    lon = wrap(lon - x * factor);
-    lat = flat ? mapLatitude(lat + y * factor, radius, height) : clamp(lat + y * factor, -86, 86);
-    repaint = true;
-    schedule();
-  }, { signal });
-  space.addEventListener("pointerup", (e) => {
-    if (drag?.id !== e.pointerId) return;
-    const { vx, vy, time } = drag;
-    drag = undefined;
-    const speed = Math.hypot(vx, vy);
-    if (reduced.matches || speed < 0.008 || e.timeStamp - time > 70) return;
-    // A cubic ease-out travels for one third its duration at launch speed.
-    const coast = Math.min(135, 28 / speed) * Math.exp(-(e.timeStamp - time) / 45);
-    const endLat = lat + vy * coast;
-    fly({ lon: wrap(lon + vx * coast), lat: flat ? mapLatitude(endLat, radius, height) : clamp(endLat, -86, 86), scale }, "coast", 405);
-  }, { signal });
-  space.addEventListener("lostpointercapture", (e) => {
-    if (drag?.id === e.pointerId && !earth.hasPointerCapture(e.pointerId)) drag = undefined;
-  }, { signal });
+  space.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (drag || !ready || e.button !== 0 || !(e.target instanceof Element)) return;
+      if (e.target.closest(".mac-target")) return;
+      const source = e.target.closest(".pin-target, [data-earth], [data-map]");
+      if (!source) return;
+      manual();
+      drag = { x: e.clientX, y: e.clientY, id: e.pointerId, time: e.timeStamp, vx: 0, vy: 0 };
+      // A press on a pin can still become a click until the pointer moves.
+      source.setPointerCapture(e.pointerId);
+    },
+    { signal },
+  );
+  space.addEventListener(
+    "pointermove",
+    (e) => {
+      if (drag?.id !== e.pointerId) return;
+      const x = e.clientX - drag.x;
+      const y = e.clientY - drag.y;
+      if (!earth.hasPointerCapture(e.pointerId)) {
+        if (Math.hypot(x, y) < 5) return;
+        earth.setPointerCapture(e.pointerId);
+      }
+      const dt = Math.max(4, e.timeStamp - drag.time);
+      const factor = (60 + 120 * blend) / radius;
+      const amount = 1 - Math.exp(-dt / 32);
+      drag.vx += ((-x * factor) / dt - drag.vx) * amount;
+      drag.vy += ((y * factor) / dt - drag.vy) * amount;
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      drag.time = e.timeStamp;
+      lon = wrap(lon - x * factor);
+      lat = flat ? mapLatitude(lat + y * factor, radius, height) : clamp(lat + y * factor, -86, 86);
+      repaint = true;
+      schedule();
+    },
+    { signal },
+  );
+  space.addEventListener(
+    "pointerup",
+    (e) => {
+      if (drag?.id !== e.pointerId) return;
+      const { vx, vy, time } = drag;
+      drag = undefined;
+      const speed = Math.hypot(vx, vy);
+      if (reduced.matches || speed < 0.008 || e.timeStamp - time > 70) return;
+      // A cubic ease-out travels for one third its duration at launch speed.
+      const coast = Math.min(135, 28 / speed) * Math.exp(-(e.timeStamp - time) / 45);
+      const endLat = lat + vy * coast;
+      fly(
+        { lon: wrap(lon + vx * coast), lat: flat ? mapLatitude(endLat, radius, height) : clamp(endLat, -86, 86), scale },
+        "coast",
+        405,
+      );
+    },
+    { signal },
+  );
+  space.addEventListener(
+    "lostpointercapture",
+    (e) => {
+      if (drag?.id === e.pointerId && !earth.hasPointerCapture(e.pointerId)) drag = undefined;
+    },
+    { signal },
+  );
   space.addEventListener(
     "wheel",
     (e) => {
@@ -566,7 +669,7 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
     { passive: false, signal },
   );
   reduced.addEventListener("change", schedule, { signal });
-  earth.onkeydown = (e) => {
+  const keydown = (e: KeyboardEvent) => {
     const arrows: Record<string, number[]> = { ArrowUp: [0, 12], ArrowDown: [0, -12], ArrowLeft: [-18, 0], ArrowRight: [18, 0] };
     if (Object.hasOwn(arrows, e.key)) {
       const [x, y] = arrows[e.key];
@@ -578,10 +681,66 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
     else return;
     e.preventDefault();
   };
+  globeCanvas.addEventListener("keydown", keydown, { signal });
+  mapCanvas.addEventListener("keydown", keydown, { signal });
   const observer = new ResizeObserver(resize);
   observer.observe(earth);
   return {
     zoom,
+    drift(on: boolean) {
+      drifting = on;
+      lastFrame = performance.now();
+      if (on) schedule();
+    },
+    locate(id: string) {
+      const city = places.find((p) => p.id === id);
+      if (!city) return;
+      resumeAt = performance.now() + 6500;
+      fly(
+        {
+          lon: city.lon,
+          lat: flat ? mapLatitude(city.lat, mapRadius(width, height) * 1.38, height) : city.lat,
+          scale: flat ? 1.38 : 1.08,
+        },
+        flat ? "pan" : "focus",
+        1150,
+      );
+    },
+    projection(next: boolean) {
+      if (flat === next) return;
+      flat = next;
+      earth = flat ? mapCanvas : globeCanvas;
+      if (!ready) {
+        blend = Number(flat);
+        return;
+      }
+      try {
+        if (!prepare(flat)) return onFailure();
+      } catch {
+        return onFailure();
+      }
+      map?.illuminate(light);
+      sphere?.illuminate(light);
+      drag = undefined;
+      const to = Number(flat);
+      const duration = 1320 * Math.max(0.15, Math.abs(to - blend));
+      unfolding = { from: blend, to, start: performance.now(), duration };
+      // Keep the chosen longitude inside the map. Return to the pin
+      // when rolling the atlas back into a globe.
+      let targetLon = lon;
+      if (current) {
+        const delta = wrap(current.lon - lon);
+        targetLon = flat ? wrap(lon + delta - clamp(delta, -105, 105)) : wrap(current.lon - 10);
+      }
+      const targetLat = flat ? 0 : current ? current.lat * 0.85 : lat;
+      const target = { lon: targetLon, lat: targetLat, scale: 1 };
+      if (reduced.matches) {
+        blend = to;
+        unfolding = undefined;
+      }
+      fly(target, "pan", duration);
+      schedule();
+    },
     time(at?: number, continuous = false) {
       if (playback === at) return;
       playback = at;
@@ -633,10 +792,11 @@ export function createGlobe(root: HTMLElement, flat: boolean, onManual: () => vo
       observer.disconnect();
       events.abort();
       cancelAnimationFrame(frame);
-      earth.onkeydown = null;
+      for (const canvas of [globeCanvas, mapCanvas, sky?.canvas]) canvas?.style.removeProperty("opacity");
       clearInterval(clock);
       bright.onload = bright.onerror = dark.onload = dark.onerror = null;
-      surface.dispose();
+      sphere?.dispose();
+      map?.dispose();
     },
   };
 }

@@ -22,6 +22,23 @@ test("a US state is a broad location, separate from a city or a public profile",
   expect(cityOf("2174003")?.state).toBe(false);
 });
 
+test("open the largest placed Marcelo fleet first, never infer a location from a lease", () => {
+  const mac: GlobeMac = {
+    name: "air", chip: "M3", host: "MaralcBR", lab: true, picture: "air",
+    state: "Free", stateClass: "ready", city: cityOf("1850147"), borrower: "guest",
+  };
+  const guests = [{ handle: "guest", city: cityOf("4736286") }];
+  const other = { ...mac, name: "other", city: cityOf("2174003") };
+  const { initial, list, places } = groupFleet([other, mac, { ...mac, name: "pro" }], guests);
+  expect(initial).toBe(list[0]);
+  expect(initial.macs.map((m) => m.name)).toEqual(["air", "pro"]);
+  expect(places[0].city).toBe("Brisbane");
+  const unplaced = groupFleet([{ ...mac, city: undefined }], guests);
+  expect(unplaced.missing).toBe(1);
+  expect(unplaced.initial.name).toBe("@guest");
+  expect(groupFleet([]).initial).toBeUndefined();
+});
+
 test("one pin per city, one entry per host at that city, no inferred locations", () => {
   const tokyo = cityOf("1850147");
   const base: GlobeMac = {

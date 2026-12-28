@@ -5,6 +5,7 @@ export type GlobeSpan = { start_ms: number; end_ms: number; state: string; borro
 export type GlobeMac = {
   hostKey?: string;
   borrowerKey?: string;
+  activity?: import("./activity").JobSignal[];
   joined?: number;
   history?: GlobeSpan[];
   leases?: GlobeSpan[];
@@ -106,7 +107,14 @@ export function groupFleet(macs: GlobeMac[], people: PersonPin[] = [], filtered 
   const byName = (a: Host, b: Host) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
   unplaced.sort(byName);
   const list = places.flatMap((p) => p.hosts.sort(byName)).concat(unplaced);
-  return { places, list, unplaced, missing: unplaced.reduce((n, h) => n + h.macs.length, 0) };
+  // Only prefer a shared, physical host. A lease or personal pin alone
+  // must never locate a Mac. Keep the tour in geographic order.
+  const featured = list
+    .filter((h) => h.city && h.macs.length && h.name.toLowerCase() === "@maralcbr")
+    .sort((a, b) => b.macs.length - a.macs.length)[0];
+  if (featured) list.unshift(...list.splice(list.indexOf(featured), 1));
+  const initial = featured ?? list.find((h) => h.city && !h.macs.length && h.leases.length) ?? list[0];
+  return { places, list, initial, unplaced, missing: unplaced.reduce((n, h) => n + h.macs.length, 0) };
 }
 
 export function orbitOf(h: Host) {

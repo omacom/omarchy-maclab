@@ -1,3 +1,4 @@
+import { phaseName, phaseOf } from "@/lib/fleet/activity";
 import type { ReactNode } from "react";
 import { Monitor, Radio } from "lucide-react";
 import { type GlobeMac, type Host, modelOf, orbitOf } from "@/lib/fleet/globe";
@@ -24,11 +25,19 @@ function Computer({ picture }: { picture: string }) {
   return <image href={macbook} x={-16} y={-12} width={32} height={24} />;
 }
 
-type Ring = { selected?: string; macs: GlobeMac[]; radius: number; outer?: boolean; compact: boolean; inspect: Inspect };
+type Ring = {
+  welcome?: string;
+  selected?: string;
+  macs: GlobeMac[];
+  radius: number;
+  outer?: boolean;
+  compact: boolean;
+  inspect: Inspect;
+};
 
 export type Inspect = (macs: GlobeMac[], anchor: Element) => void;
 
-function Nodes({ macs, radius, outer = false, compact, inspect, selected }: Ring) {
+function Nodes({ macs, radius, outer = false, compact, inspect, selected, welcome }: Ring) {
   const limit = outer ? 10 : 8;
   const visible = macs.slice(0, limit);
   // Two outer nodes sit at opposite poles with room for full model names.
@@ -43,6 +52,7 @@ function Nodes({ macs, radius, outer = false, compact, inspect, selected }: Ring
       y = radius * Math.sin(angle);
     const overflow = macs.length > limit && i === limit - 1;
     const group = overflow ? macs.slice(i) : [mac];
+    const phase = group.map(phaseOf).find(Boolean);
     const label = modelOf(mac, !full);
     const width = Math.max(42, label.length * (full ? 6.6 : 5.65) + 10);
     return (
@@ -52,10 +62,17 @@ function Nodes({ macs, radius, outer = false, compact, inspect, selected }: Ring
         <g
           transform={`translate(${x},${y})`}
           className="mac-target"
+          data-machine={mac.name}
+          data-welcome={welcome === mac.name}
+          data-phase={phase}
           data-selected={group.some((m) => m.name === selected)}
           role="button"
           tabIndex={0}
-          aria-label={overflow ? `Inspect ${group.length} more Macs` : `Inspect ${mac.name}, ${modelOf(mac)}`}
+          aria-label={
+            overflow
+              ? `Inspect ${group.length} more Macs`
+              : `Inspect ${mac.name}, ${modelOf(mac)}${phase ? ", " + phaseName(phase) : ""}`
+          }
           aria-haspopup="dialog"
           onClick={(event) => inspect(group, event.currentTarget)}
           onKeyDown={(event) => {
@@ -66,6 +83,12 @@ function Nodes({ macs, radius, outer = false, compact, inspect, selected }: Ring
           }}
         >
           <circle r={size} />
+          {phase && (
+            <g className="job-track" aria-hidden>
+              <circle r={size + 4} opacity=".23" />
+              <circle r={size + 4} pathLength="100" className="job-orbit" />
+            </g>
+          )}
           {overflow ? (
             <text y="4" textAnchor="middle" fontSize={12} fill="currentColor" stroke="none">
               +{macs.length - limit + 1}
@@ -91,9 +114,9 @@ function Nodes({ macs, radius, outer = false, compact, inspect, selected }: Ring
   });
 }
 
-type NetworkProps = { selected?: string; host: Host; compact?: boolean; children: ReactNode; inspect: Inspect };
+type NetworkProps = { welcome?: string; selected?: string; host: Host; compact?: boolean; children: ReactNode; inspect: Inspect };
 
-export function Network({ host, compact = false, children, inspect, selected }: NetworkProps) {
+export function Network({ host, compact = false, children, inspect, selected, welcome }: NetworkProps) {
   const { inner, outer } = orbitOf(host);
   // Keep the SVG coordinate system stable when a pin opens. Scaling the two
   // tracks independently lets their nodes follow them into the compact layout.
@@ -110,12 +133,12 @@ export function Network({ host, compact = false, children, inspect, selected }: 
           <circle r={home} className="track" />
           <circle r={home - 8} className="ticks" strokeDasharray="1 4" />
           <circle r={home} pathLength="100" className="runner" strokeDasharray="7 43" />
-          <Nodes selected={selected} inspect={inspect} macs={inner} radius={home} compact={compact} />
+          <Nodes welcome={welcome} selected={selected} inspect={inspect} macs={inner} radius={home} compact={compact} />
         </g>
         {!!outer.length && (
           <g transform={`scale(${scale(loan, 75)})`}>
             <circle r={loan} className="loan-track" strokeDasharray="3 5" />
-            <Nodes selected={selected} inspect={inspect} macs={outer} radius={loan} compact={compact} outer />
+            <Nodes welcome={welcome} selected={selected} inspect={inspect} macs={outer} radius={loan} compact={compact} outer />
           </g>
         )}
       </svg>

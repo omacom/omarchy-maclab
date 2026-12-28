@@ -14,7 +14,7 @@ import { useRefresh, useLiveState } from "@/lib/live";
 import { TermsChanged } from "@/components/my-macs/terms-changed";
 import { acceptTerms, lookUp } from "@/lib/shell/actions";
 import type { ShellData } from "@/lib/shell/data";
-import { commands, type Destination, type Section } from "@/lib/shell/navigation";
+import { commands, installHome, type Destination, type Section } from "@/lib/shell/navigation";
 
 import { CommandRegistry, useActions } from "./commands";
 
@@ -69,6 +69,7 @@ function current(section: Section, path: string) {
   return section.pages.some(
     ({ href }) =>
       path === href ||
+      (path === "/" && href === installHome) ||
       path.startsWith(href + "/") ||
       (href === "/fleet" && path.startsWith("/macs/")) ||
       (href === "/results" && path.startsWith("/reports/")),

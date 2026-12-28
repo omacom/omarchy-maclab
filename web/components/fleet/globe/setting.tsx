@@ -3,8 +3,15 @@
 import { MapPin } from "lucide-react";
 import { lazy, Suspense, useId, useRef, useState } from "react";
 import type { Schemas } from "@/lib/labd/contract";
+import type { City } from "@/lib/fleet/globe";
 
-export type Setting = { name: string; lab: boolean; personal?: boolean; edit: Schemas["GlobeBody"] & { otherHost?: boolean } };
+export type Setting = {
+  name: string;
+  lab: boolean;
+  personal?: boolean;
+  locations?: City[];
+  edit: Schemas["GlobeBody"] & { otherHost?: boolean };
+};
 
 const CityPicker = lazy(() => import("./city-picker"));
 

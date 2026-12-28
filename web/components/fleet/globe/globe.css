@@ -88,7 +88,7 @@
   & .orbits .ticks { stroke: #c1d9ff91; stroke-width: 2.5; }
   & .orbits .runner { stroke: var(--brand); stroke-width: 2; stroke-linecap: round; }
   & .orbits .home-node line { stroke: #d6f7fe78; stroke-width: 1.1; }
-  & .orbits .home-node circle { fill: #102237; stroke-width: 1.25; }
+  & .orbits .home-node .mac-target > circle { fill: #102237; stroke-width: 1.25; }
   & .orbits .model-label rect { fill: #07111f; stroke: currentColor; stroke-width: .8; stroke-opacity: .55; }
   & .orbits .model-label text { stroke: none; fill: #f0f7ff; font-weight: 570; letter-spacing: -.18px; }
   & .orbits .loan-node .model-label rect { fill: #032632; stroke-opacity: .9; }
@@ -97,7 +97,7 @@
   & .map-pin[data-active="true"] .home-node, & .portrait-network .home-node {color: var(--brand);}
   & .orbits .loan-track { stroke-width: 1.6; stroke: #53e1ff; }
   & .orbits .loan-node { color: #6fe7ff; }
-  & .orbits .loan-node circle { fill: #032632; stroke-width: 2.5; filter: drop-shadow(0 0 4px #56eaff); }
+  & .orbits .loan-node .mac-target > circle { fill: #032632; stroke-width: 2.5; filter: drop-shadow(0 0 4px #56eaff); }
   & .lease-light, & .lease-idle { display: inline; color: #6fe7ff; flex-shrink: 0; }
   & .lease-idle { color: var(--text-quiet); }
   & .pin-count {display: none; font: 500 11px/1.3 var(--font-mono); color: white; margin-top: 3px;}
@@ -143,14 +143,14 @@
   & .expand { position: absolute; right: var(--edge); top: var(--edge); }
   & :is(.zoom,.tour) button, & .expand {
     display: flex; align-items: center; justify-content: center; gap: 8px;
-    min-width: 40px; height: 40px;
+    min-width: 44px; height: 44px;
     border-radius: 7px; border: 1px solid #ffffff26; background: #101319e8;
     color: var(--text-secondary);
   }
   & .space button:not(.map-pin) svg { width: 17px; height: 17px; }
   & :is(.zoom,.tour) button:first-child { margin-right: 8px; }
   & :is(.zoom,.tour) button:nth-child(2) { border-radius: 7px 0 0 7px; }
-  & :is(.zoom,.tour) button:last-child { border-radius: 0 7px 7px 0; margin-left: -1px; }
+  & :is(.zoom,.tour) button:last-child { border-radius: 0 7px 7px 0; border-left: none; }
   & :is(.zoom,.tour) button:hover, & .expand:hover { color: white; background: var(--surface-selected); }
   & .tour .play { background: var(--brand); color: var(--canvas); padding-inline: 14px; font-weight: 550; }
   & .tour .play:hover { background: var(--brand-hover); color: black; }
@@ -243,7 +243,7 @@
   .fleet-globe {
     --edge: 10px;
     & .zoom { flex-direction: column; gap: 6px; }
-    & .zoom button:nth-child(n) { margin: 0; border-radius: 7px; }
+    & .zoom button:nth-child(n) { margin: 0; border-radius: 7px; border-left: 1px solid #ffffff26; }
     & .map-note { width: 70%; left: 43%; }
     & .machine img { display: none; }
     & .caption span { margin: 0 1px; }
@@ -267,7 +267,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .fleet-globe {
     --settle: 320ms cubic-bezier(.22,.68,.24,1);
-    & :is([data-earth], [data-stars], [data-map]) { transition: opacity var(--settle); }
+
     & [data-paths] { animation: fleet-arrive var(--settle); }
     & aside { transition: opacity var(--settle); scroll-behavior: smooth; overflow-anchor: none; }
     & .profile-frame { transition: height var(--settle); }
@@ -548,8 +548,6 @@
 @container (max-width: 830px) {
   .fleet-globe .health-key { gap: 3px; padding: 7px 4px; }
   .fleet-globe .health-key button { font-size: 11px; gap: 5px; padding: 5px; }
-  .fleet-globe .map-layers span { display: none; }
-  .fleet-globe .map-layers button { width: 34px; padding: 0; }
   .fleet-globe .replay-top { gap: 6px; }
   .fleet-globe .replay-readout strong { font-size: 11px; }
 }
@@ -563,10 +561,10 @@
   .fleet-globe .health-key button { padding: 4px 6px; }
   .fleet-globe .scrubber { height: 27px; }
   .fleet-globe .replay-flag { display: none; }
-  .fleet-globe .caption h2 small { max-width: calc(100cqw - 255px); }
-  .fleet-globe .caption p { margin-top: 20px; }
-  .fleet-globe .map-layers { right: calc(var(--edge) + 47px); }
-  .fleet-globe .map-layers button { min-width: 33px; min-height: 32px; }
+  .fleet-globe .caption h2 small { display: block; margin: 0; max-width: calc(100cqw - 225px); }
+  .fleet-globe .caption h2 { min-height: 52px; }
+  .fleet-globe .caption p { margin-top: 0; }
+  .fleet-globe .map-layers button { min-width: 44px; min-height: 44px; }
   .fleet-globe[data-full="true"] .map-layers { top: 58px; right: var(--edge); }
 }
 @container (max-width: 430px) {

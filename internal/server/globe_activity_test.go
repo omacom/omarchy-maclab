@@ -1,0 +1,78 @@
+package server
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/omacom/omarchy-maclab/internal/api"
+)
+
+func TestFleetActivity(t *testing.T) {
+	l := newPassLab(t)
+	l.lrMac("desk", "j314s", nil)
+	now := l.s.now().UTC()
+	for i, job := range []string{"build", "testing", "pass", "failed", "private", "old", "other", "future"} {
+		j := api.Job{ID: job, DeviceID: "d-desk", Spec: api.JobSpec{Device: "desk"}, State: api.JobDone, Outcome: api.OutcomePass, Created: now.Add(-time.Duration(i+1) * time.Minute), Updated: now, Summary: "private text"}
+		j.Result.Tests = []api.TestResult{{Name: "secret name", Passed: true}, {Passed: false}}
+		switch job {
+		case "build":
+			j.State = api.JobBuilding
+			j.Outcome = ""
+		case "testing":
+			j.State = api.JobTesting
+			j.Outcome = ""
+		case "failed":
+			j.Outcome = api.OutcomeTestsFailed
+		case "private":
+			j.Spec.Compare = &api.CompareSpec{}
+		case "old":
+			j.Created = now.Add(-48 * time.Hour)
+		case "other":
+			j.DeviceID = "old-desk"
+		case "future":
+			j.Created = now.Add(time.Hour)
+		}
+		if err := l.s.store.saveJob(&j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		viewer       caller
+		jobs, passed int
+	}{{caller{team: "member"}, 4, 2}, {caller{maintainer: "keeper"}, 5, 3}} {
+		var g globePlace
+		if err := l.s.globeActivity(&g, "desk", "d-desk", "testing", tc.viewer, now); err != nil {
+			t.Fatal(err)
+		}
+		if len(g.Activity) != tc.jobs || g.Passed != tc.passed || g.Activity[0].Phase != "building" || g.Activity[1].Phase != "testing" || g.Activity[3].Outcome != api.OutcomeTestsFailed {
+			t.Fatalf("unexpected feed: %+v", g)
+		}
+		b, _ := json.Marshal(g)
+		for _, word := range []string{"private text", "secret name", "old-desk", "other", "future"} {
+			if strings.Contains(string(b), word) {
+				t.Fatalf("unexpected field %s", word)
+			}
+		}
+	}
+}
+
+func TestGlobeFeedLimitDoesNotCapDailyTestCount(t *testing.T) {
+	l := newPassLab(t)
+	now := l.s.now().UTC()
+	for i := range 12 {
+		j := api.Job{ID: "result-" + string(rune('a'+i)), DeviceID: "d-desk", Spec: api.JobSpec{Device: "desk"}, State: api.JobDone, Outcome: api.OutcomePass, Created: now.Add(-time.Duration(i+1) * time.Minute), Updated: now}
+		j.Result.Tests = []api.TestResult{{Passed: true}}
+		if err := l.s.store.saveJob(&j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var g globePlace
+	if err := l.s.globeActivity(&g, "desk", "d-desk", "", caller{team: "member"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Activity) != 10 || g.Activity[0].ID != "result-a" || g.Passed != 12 {
+		t.Fatalf("feed size or total incorrect: %+v", g)
+	}
+}

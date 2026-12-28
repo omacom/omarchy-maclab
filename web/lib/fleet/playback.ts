@@ -71,6 +71,7 @@ export function fleetAt(macs: GlobeMac[], at: number): GlobeMac[] {
         extended: undefined,
         until: undefined,
         job: undefined,
+        activity: undefined,
         canLease: false,
         warning: undefined,
         edit: undefined,

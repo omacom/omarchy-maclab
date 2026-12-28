@@ -5,7 +5,7 @@ import { cityOf, findCities } from "@/lib/fleet/cities";
 import { useRefresh } from "@/lib/live";
 import type { Setting } from "./setting";
 
-export default function CityPicker({ name, lab, edit, personal, close }: Setting & { close: () => void }) {
+export default function CityPicker({ name, lab, edit, personal, locations, close }: Setting & { close: () => void }) {
   const refresh = useRefresh();
   const [term, setTerm] = useState("");
   const [city, setCity] = useState(cityOf(edit.city));
@@ -41,6 +41,23 @@ export default function CityPicker({ name, lab, edit, personal, close }: Setting
               onChange={(e) => setTerm(e.target.value)}
             />
           </label>
+          {!term.trim() && !!locations?.length && (
+            <fieldset className="mt-2">
+              <legend className="mb-2 text-caption text-ink-secondary">Already on this map</legend>
+              <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+                {locations.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className="cursor-pointer rounded-md border border-input px-2 py-1 text-caption hover:bg-muted hover:text-link"
+                    onClick={() => setCity(c)}
+                  >
+                    {c.city}, {c.country}{c.state && " (state)"}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          )}
           {term.trim().length >= 2 && (
             <div className="grid max-h-44 overflow-y-auto rounded-md border border-input">
               {results.length ? (
