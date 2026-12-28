@@ -11,9 +11,9 @@
 # CoreMark at its newest commit (2025-05-01), after v1.01.
 coremark 1f483d5b8316753a742cbf5590caf5bd0a4e4777 b0d0a51768399ebaa98e206becaee16ac19f3c93833c57f7ee31b21f41283b24 https://github.com/eembc/coremark
 #
-# STREAM 5.10, John McCalpin's own copy, and its licence.
-stream 5.10 a52bae5e175bea3f7832112af9c085adab47117f7d2ce219165379849231692b https://www.cs.virginia.edu/stream/FTP/Code/stream.c
-stream-licence 5.10 8649dd650343de1426d8d134f139734a9b70ee7bdc347c626b8c6d9029301287 https://www.cs.virginia.edu/stream/FTP/Code/LICENSE.txt
+# STREAM 5.10 and its licence, mirrored unchanged from John McCalpin's UVA files.
+stream 5.10 a52bae5e175bea3f7832112af9c085adab47117f7d2ce219165379849231692b https://raw.githubusercontent.com/jeffhammond/STREAM/d994be39b5b915e398cd870be2f2cfb0776a854f/stream.c
+stream-licence 5.10 8649dd650343de1426d8d134f139734a9b70ee7bdc347c626b8c6d9029301287 https://raw.githubusercontent.com/jeffhammond/STREAM/d994be39b5b915e398cd870be2f2cfb0776a854f/LICENSE.txt
 #
 # clpeak 3.0.5, its OpenCL backend alone, with Khronos's headers and C++
 # bindings of 2026-05-29 (clpeak would otherwise fetch the OpenCL SDK's main).
