@@ -70,6 +70,22 @@ func TestGlobeFeedLimitDoesNotCapDailyTestCount(t *testing.T) {
 			j.Updated = now.Add(-time.Second)
 		}
 		j.Result.Tests = []api.TestResult{{Passed: true}}
+		if i <= 1 {
+			j.Spec.Compare = &api.CompareSpec{}
+			j.Result.Compare = &api.CompareResult{}
+			j.Updated = now.Add(-time.Hour)
+			if err := l.s.store.saveJob(&j); err != nil {
+				t.Fatal(err)
+			}
+			if i == 1 {
+				// A pre-migration job that ended without a runner event.
+				if _, err := l.s.store.db.Exec("UPDATE jobs SET completed=NULL WHERE id=?", j.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			j.Result.Compare.Published = &now
+			j.Updated = now
+		}
 		if err := l.s.store.saveJob(&j); err != nil {
 			t.Fatal(err)
 		}
@@ -77,6 +93,11 @@ func TestGlobeFeedLimitDoesNotCapDailyTestCount(t *testing.T) {
 	var g globePlace
 	if err := l.s.globeActivity(&g, "desk", "d-desk", "", caller{team: "member"}, now); err != nil {
 		t.Fatal(err)
+	}
+	for _, item := range g.Activity {
+		if item.ID == "result-a" || item.ID == "result-b" {
+			t.Fatal("publishing bumped an old result into the feed")
+		}
 	}
 	if len(g.Activity) != 10 || g.Activity[0].ID != "result-l" || g.Passed != 12 {
 		t.Fatalf("feed size or total incorrect: %+v", g)

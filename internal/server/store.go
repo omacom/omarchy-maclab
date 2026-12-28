@@ -521,8 +521,13 @@ func (s *store) dropTokens(name string) (gone []string, err error) {
 
 func (s *store) saveJob(j *api.Job) error {
 	b, _ := json.Marshal(j)
-	_, err := s.db.Exec(`INSERT INTO jobs(id,device,created,state,data) VALUES(?,?,?,?,?)
-ON CONFLICT(id) DO UPDATE SET state=excluded.state, data=excluded.data`, j.ID, j.Spec.Device, j.Created.UnixNano(), string(j.State), string(b))
+	_, err := s.db.Exec(`INSERT INTO jobs(id,device,created,state,data,completed)
+VALUES(?1,?2,?3,?4,?5,CASE WHEN ?4='done' THEN json_extract(?5,'$.updated') END)
+ON CONFLICT(id) DO UPDATE SET state=excluded.state, data=excluded.data,
+ completed=CASE WHEN jobs.state='done' AND excluded.state='done' THEN
+ coalesce(jobs.completed, CASE WHEN json_extract(jobs.data,'$.events[#-1].msg') LIKE 'done: %'
+ THEN json_extract(jobs.data,'$.events[#-1].time') END, json_extract(jobs.data,'$.updated'))
+ ELSE excluded.completed END`, j.ID, j.Spec.Device, j.Created.UnixNano(), string(j.State), string(b))
 	return err
 }
 

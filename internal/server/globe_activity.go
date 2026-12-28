@@ -20,17 +20,19 @@ type globeJob struct {
 func (s *Server) globeActivity(place *globePlace, name, id, active string, c caller, now time.Time) error {
 	from := now.Add(-24 * time.Hour).UnixNano()
 	rows, err := s.store.db.Query(`WITH recent AS (
- SELECT id,created,state,data FROM jobs WHERE device=?1 AND created>=?2 AND created<=?3
- UNION ALL SELECT id,created,state,data FROM jobs WHERE id=?4 AND device=?1 AND created<?2 AND state NOT IN ('done','building')
- UNION ALL SELECT id,created,state,data FROM jobs WHERE device=?1 AND created<?2 AND state='building'
- UNION ALL SELECT id,created,state,data FROM jobs WHERE device=?1 AND created<?2 AND state='done'
+ SELECT id,created,state,data,completed FROM jobs WHERE device=?1 AND created>=?2 AND created<=?3
+ UNION ALL SELECT id,created,state,data,completed FROM jobs WHERE id=?4 AND device=?1 AND created<?2 AND state NOT IN ('done','building')
+ UNION ALL SELECT id,created,state,data,completed FROM jobs WHERE device=?1 AND created<?2 AND state='building'
+ UNION ALL SELECT id,created,state,data,completed FROM jobs WHERE device=?1 AND created<?2 AND state='done'
    AND julianday(json_extract(data,'$.updated'))>=julianday(?6)
  )
- SELECT id,created,state,coalesce(json_extract(data,'$.outcome'),''),json_extract(data,'$.updated'),
+ SELECT id,created,state,coalesce(json_extract(data,'$.outcome'),''),coalesce(completed,
+ CASE WHEN state='done' AND json_extract(data,'$.events[#-1].msg') LIKE 'done: %'
+ THEN json_extract(data,'$.events[#-1].time') END, json_extract(data,'$.updated')) AS observed,
  coalesce(json_type(data,'$.spec.compare')='object',0),json_extract(data,'$.result.compare.published'),
  (SELECT count(*) FROM json_each(data,'$.result.tests') WHERE json_extract(value,'$.passed')=1)
  FROM recent WHERE json_extract(data,'$.device_id')=?5 AND state!='queued'
- ORDER BY state='done', julianday(json_extract(data,'$.updated')) DESC, created DESC, id`,
+ ORDER BY state='done', julianday(observed) DESC, created DESC, id`,
 		name, from, now.UnixNano(), active, id, time.Unix(0, from).UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return err

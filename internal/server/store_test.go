@@ -117,6 +117,10 @@ func snap(t *testing.T, path string) snapshot {
 		if table == "devices" && s.version == "0" && len(names) == 4 {
 			names = append(names, "''", "0", "NULL", "''")
 		}
+		// Migration 28 leaves the completion time of legacy jobs unknown.
+		if table == "jobs" && s.version == "0" && len(names) == 5 {
+			names = append(names, "NULL")
+		}
 		// A table with no row says nothing of what is stored: later
 		// migrations add tables, and maclab's rows must read the same.
 		if all := list(`SELECT json_group_array(json_array(` + strings.Join(names, ",") + `)) FROM "` + table + `"`)[0]; all != "[]" {
