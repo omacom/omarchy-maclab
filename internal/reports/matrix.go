@@ -215,7 +215,7 @@ func (m *Matrix) inState(cell *Cell) bool {
 }
 
 func (m *Matrix) compare(a, b *Row) int {
-	if c := cmpInt(m.pub.cat.chipRank(a.SoC), m.pub.cat.chipRank(b.SoC)); c != 0 {
+	if c := cmpInt(m.pub.cat.rowChipRank(a), m.pub.cat.rowChipRank(b)); c != 0 {
 		return c
 	}
 	if a.ModelName != b.ModelName {
@@ -248,10 +248,14 @@ func stackRank(stack string) int {
 	return len(Stacks)
 }
 
-// chipRank is where a SoC's chip generation comes in the catalogue; a SoC it
-// doesn't know comes last.
-func (c *Catalogue) chipRank(soc string) int {
-	return c.generationRank(c.ChipForSoC(soc))
+// rowChipRank is where a row's chip generation comes in the catalogue; a board
+// or SoC it doesn't know comes last.
+func (c *Catalogue) rowChipRank(r *Row) int {
+	board := ""
+	if len(r.Runs) > 0 {
+		board = r.Runs[0].Board()
+	}
+	return c.generationRank(c.ChipForBoard(board, r.SoC))
 }
 
 func (c *Catalogue) generationRank(chip string) int {

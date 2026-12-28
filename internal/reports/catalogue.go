@@ -152,6 +152,22 @@ func (c *Catalogue) ChipForSoC(soc string) string {
 	return ""
 }
 
+// ChipForBoard gives the chip generation key of a board when the catalogue
+// lists it with a matching SoC, falling back to ChipForSoC(soc) otherwise.
+// This keeps boards sharing a SoC across chip entries (such as M5 Ultra j775d
+// and M5 Pro/Max on t6050) in their own generation.
+func (c *Catalogue) ChipForBoard(board, soc string) string {
+	if key, _ := member(c.Boards(), board, "chip").(string); key != "" {
+		socs, _ := member(c.Chips(), key, "socs").([]any)
+		for _, known := range socs {
+			if known == soc {
+				return key
+			}
+		}
+	}
+	return c.ChipForSoC(soc)
+}
+
 func (c *Catalogue) ChipName(key string) string {
 	if name, ok := member(c.Chips(), key, "name").(string); ok {
 		return name

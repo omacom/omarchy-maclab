@@ -66,7 +66,7 @@ def absent(ctx: Context, check_id: str) -> bool:
     feature = ctx.catalogue.feature_for_check(check_id)
     if feature is None:
         return False
-    states = ctx.catalogue.expected(feature, ctx.catalogue.chip_for_soc(ctx.machine.soc), ctx.machine.board)
+    states = ctx.catalogue.expected(feature, ctx.catalogue.chip_for_board(ctx.machine.board, ctx.machine.soc), ctx.machine.board)
     return any(state.get("status") == "absent" for state in (states or {}).values())
 
 

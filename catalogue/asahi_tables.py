@@ -38,10 +38,12 @@ PAGES = ("m1", "m2", "m3", "m4")
 PAGE_URL = "https://raw.githubusercontent.com/AsahiLinux/docs/{ref}/docs/platform/feature-support/{page}.md"
 DEVICES = "device-list"
 DEVICES_URL = "https://raw.githubusercontent.com/AsahiLinux/docs/{ref}/docs/hw/devices/device-list.md"
-# Asahi's device list prints the MacBook Neo's SoC as T8040 and the M5 Max
-# boards (J714c, J716c, J775c) as T6051; their device trees and hardware
-# reports say t8140 and t6050.
-SOC_FIXES = {"j700": "t8140", "j714c": "t6050", "j716c": "t6050", "j775c": "t6050"}
+# Asahi's device list prints the MacBook Neo's SoC as T8040, the M5 Max boards
+# (J714c, J716c, J775c) as T6051, and the M5 Ultra (J775d) as T6052; their
+# device trees and hardware reports say t8140 and t6050.
+SOC_FIXES = {"j700": "t8140", "j714c": "t6050", "j716c": "t6050", "j775c": "t6050", "j775d": "t6050"}
+# Boards whose shared SoC (t6050) maps to a distinct chip entry in the catalogue.
+CHIP_FIXES = {"j775d": "m5-ultra"}
 NOT_IN_TABLES = {"status": "no", "cell": "not in Asahi's tables"}
 
 # Asahi column header (as printed, <br> -> space) -> the chip generations it covers
@@ -287,7 +289,7 @@ def parse_devices(text: str, chips: dict) -> dict[str, dict]:
             continue
         board = cells[2][0].lower() + cells[2][1:-2]
         soc = SOC_FIXES.get(board, cells[3].lower())
-        chip = next((key for key, info in chips.items() if soc in info["socs"]), None)
+        chip = CHIP_FIXES.get(board) or next((key for key, info in chips.items() if soc in info["socs"]), None)
         if chip is None:
             raise Drift(f"{DEVICES}.md: {board} has SoC {soc}, which no catalogue chip lists (a new chip?)")
         if board in boards:

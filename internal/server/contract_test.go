@@ -1289,6 +1289,16 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 		socs, _ := about.(*reports.Object).Get("socs")
 		onChip := goldenDoc(t, "m2-max-converged")
 		onChip["machine"].(doc)["soc"] = socs.([]any)[0]
+		for _, board := range cat.Boards().Keys() {
+			info, _ := cat.Boards().Get(board)
+			if bchip, _ := info.(*reports.Object).Get("chip"); bchip == chip {
+				onChip["machine"].(doc)["board"] = board
+				if bsoc, _ := info.(*reports.Object).Get("soc"); bsoc != "" {
+					onChip["machine"].(doc)["soc"] = bsoc
+				}
+				break
+			}
+		}
 		results.add(onChip, fmt.Sprintf("verified:%c", 'f'+i))
 	}
 	results.export("/api/v1/aurora.json")

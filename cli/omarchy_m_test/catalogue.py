@@ -86,6 +86,12 @@ class Catalogue:
     def chip_for_soc(self, soc: str) -> str | None:
         return next((chip for chip, info in self.data["chips"].items() if soc in info["socs"]), None)
 
+    def chip_for_board(self, board: str, soc: str) -> str | None:
+        chip = self.data.get("boards", {}).get(board, {}).get("chip")
+        if chip and soc in self.data.get("chips", {}).get(chip, {}).get("socs", ()):
+            return chip
+        return self.chip_for_soc(soc)
+
     @property
     def _features(self) -> dict[str, dict]:
         return {f["id"]: f for f in self.data["features"]}
@@ -117,7 +123,7 @@ class Catalogue:
         feature = self.feature_for_hardware(compatibles)
         if feature is None:
             return {"outcome": "unknown-hardware"}
-        states = self.expected(feature, self.chip_for_soc(soc), board)
+        states = self.expected(feature, self.chip_for_board(board, soc), board)
         return {"outcome": _outcome("fail", feature["layer"], states), "feature": feature["id"], "layer": feature["layer"]}
 
     def classify(self, check: dict, soc: str, board: str) -> dict:
@@ -125,7 +131,7 @@ class Catalogue:
         feature = self.feature_for_check(check["id"])
         if feature is None:
             raise CatalogueError(f"check {check['id']!r} isn't in catalogue v{self.version}")
-        states = self.expected(feature, self.chip_for_soc(soc), board)
+        states = self.expected(feature, self.chip_for_board(board, soc), board)
         result = {
             "outcome": _outcome(check["status"], feature["layer"], states),
             "feature": feature["id"],

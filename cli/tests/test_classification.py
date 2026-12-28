@@ -12,8 +12,10 @@ from __future__ import annotations
 import copy
 import json
 import os
+from types import SimpleNamespace
 import unittest
 
+from omarchy_m_test import human
 from omarchy_m_test.app import main
 from omarchy_m_test.catalogue import Catalogue, status_label
 from omarchy_m_test.recording import ENDED, RecordedHost
@@ -177,21 +179,36 @@ class FailureClassificationTest(unittest.TestCase):
 
     def test_t6050_boards_name_m5_pro_and_m5_max(self):
         cases = (
-            ("j714s", "t6050", "Apple MacBook Pro (14-inch, M5 Pro, 2026)", "M5 Pro"),
-            ("j714c", "t6050", "Apple MacBook Pro (14-inch, M5 Max, 2026)", "M5 Max"),
-            ("j716c", "t6050", "Apple MacBook Pro (16-inch, M5 Max, 2026)", "M5 Max"),
-            ("j775c", "t6050", "Apple Mac Studio (M5 Max, 2026)", "M5 Max"),
-            ("j714c", "t6050", "Apple Generic", "M5 Max"),
-            ("j775d", "t6050", "Apple Generic", "M5 Ultra"),
-            ("j714s", "t6050", "Apple Generic", "M5 Pro"),
-            ("j714c", "t6051", "Apple MacBook Pro (14-inch, M5 Max, 2026)", "M5 Max"),
+            ("j714s", "t6050", "Apple MacBook Pro (14-inch, M5 Pro, 2026)", "M5 Pro", "m5-pro-max"),
+            ("j714c", "t6050", "Apple MacBook Pro (14-inch, M5 Max, 2026)", "M5 Max", "m5-pro-max"),
+            ("j716c", "t6050", "Apple MacBook Pro (16-inch, M5 Max, 2026)", "M5 Max", "m5-pro-max"),
+            ("j775c", "t6050", "Apple Mac Studio (M5 Max, 2026)", "M5 Max", "m5-pro-max"),
+            ("j775d", "t6050", "Apple Mac Studio (M5 Ultra, 2026)", "M5 Ultra", "m5-ultra"),
+            ("j714c", "t6050", "Apple Generic", "M5 Max", "m5-pro-max"),
+            ("j775d", "t6050", "Apple Generic", "M5 Ultra", "m5-ultra"),
+            ("j714s", "t6050", "Apple Generic", "M5 Pro", "m5-pro-max"),
+            ("j714c", "t6051", "Apple MacBook Pro (14-inch, M5 Max, 2026)", "M5 Max", "m5-pro-max"),
+            ("j775d", "t6052", "Apple Mac Studio (M5 Ultra, 2026)", "M5 Ultra", "m5-ultra"),
         )
-        for board, soc, model, want in cases:
+        cat = Catalogue(CATALOGUE)
+        for board, soc, model, want, want_group in cases:
             with self.subTest(board=board, soc=soc, model=model):
                 _, mac = run(recording(soc=soc, board=board, model=model))
 
                 self.assertEqual(written(mac)["machine"]["chip"], want)
-                self.assertEqual(Catalogue(CATALOGUE).chip_for_soc(soc), "m5-pro-max")
+                self.assertEqual(cat.chip_for_board(board, soc), want_group)
+        self.assertIsNone(cat.chip_for_board("j775d", ""))
+
+    def test_human_absent_uses_board_chip_for_shared_t6050(self):
+        cat = Catalogue(draft(lambda c: feature(c, "notch-bar")["chips"].update({
+            "m5-pro-max": {"omarchy": {"status": "supported"}},
+            "m5-ultra": {"omarchy": {"status": "absent"}},
+        })))
+        ultra = SimpleNamespace(catalogue=cat, machine=SimpleNamespace(board="j775d", soc="t6050"))
+        max_mbp = SimpleNamespace(catalogue=cat, machine=SimpleNamespace(board="j714c", soc="t6050"))
+
+        self.assertTrue(human.absent(ultra, "display.notch-bar"))
+        self.assertFalse(human.absent(max_mbp, "display.notch-bar"))
 
     def test_missing_temperatures_on_a_mac_asahi_supports_are_a_failure_that_can_regress(self):
         found = Catalogue(CATALOGUE).classify({"id": "thermal.sensors", "status": "fail"}, "t6021", "j416c")

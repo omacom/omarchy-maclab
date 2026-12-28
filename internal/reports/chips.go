@@ -27,7 +27,7 @@ const UltraRank = 3
 // Pro/Max/Ultra"), so a SoC's place in its generation's list picks its name.
 func (c *Catalogue) BoardChip(board string) (Chip, bool) {
 	soc, _ := member(c.Boards(), board, "soc").(string)
-	key := c.ChipForSoC(soc)
+	key := c.ChipForBoard(board, soc)
 	if board == "" || key == "" {
 		return Chip{}, false
 	}

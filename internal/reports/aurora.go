@@ -108,7 +108,7 @@ func (a *AuroraSupport) Chips() []*AuroraChip {
 	groups := map[string][]*Run{}
 	var keys []string
 	for _, run := range a.runs {
-		key := cat.ChipForSoC(run.SoC())
+		key := cat.ChipForBoard(run.Board(), run.SoC())
 		if key == "" {
 			continue
 		}

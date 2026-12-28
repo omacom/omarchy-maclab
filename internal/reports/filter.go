@@ -179,7 +179,7 @@ func (f *Filter) Passes(run *Run) bool {
 		case "model":
 			ok = run.Board() == value
 		case "gen":
-			ok = generation(f.cat.ChipForSoC(run.SoC())) == value
+			ok = generation(f.cat.ChipForBoard(run.Board(), run.SoC())) == value
 		case "chip":
 			ok = run.Chip() == value
 		case "soc":
@@ -411,7 +411,7 @@ func (o *Options) For(key string) []Choice {
 		return choices
 	case "gen":
 		tested := map[string]bool{}
-		for _, gen := range o.values(func(run *Run) string { return generation(o.pub.cat.ChipForSoC(run.SoC())) }) {
+		for _, gen := range o.values(func(run *Run) string { return generation(o.pub.cat.ChipForBoard(run.Board(), run.SoC())) }) {
 			tested[gen] = true
 		}
 		var choices []Choice

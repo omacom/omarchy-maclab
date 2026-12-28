@@ -28,7 +28,7 @@
     "a18-pro": {"name": "A18 Pro", "socs": ["t8140"]},
     "m5": {"name": "M5", "socs": ["t8142"], "asahi_tables": false},
     "m5-pro-max": {"name": "M5 Pro/Max", "socs": ["t6050", "t6051"], "asahi_tables": false},
-    "m5-ultra": {"name": "M5 Ultra", "socs": ["t6052"], "asahi_tables": false},
+    "m5-ultra": {"name": "M5 Ultra", "socs": ["t6050", "t6052"], "asahi_tables": false},
     "m6": {"name": "M6", "socs": ["t8152"], "asahi_tables": false}
   },
   "outcomes": {
@@ -2886,7 +2886,7 @@
     "j775d": {
       "name": "Mac Studio (M5 Ultra, 2026)",
       "chip": "m5-ultra",
-      "soc": "t6052",
+      "soc": "t6050",
       "lineup": "Mac Studio M5 Ultra (2026)",
       "hardware": {"fans": true, "notch": false, "camera": false, "lid": false, "battery": false}
     },

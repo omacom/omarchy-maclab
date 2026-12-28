@@ -205,7 +205,7 @@ func (s *Server) pModel(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sort.SliceStable(runs, func(i, j int) bool { return runs[i].CreatedAt.After(runs[j].CreatedAt) })
-	chip := s.catalogue.ChipForSoC(latest.SoC())
+	chip := s.catalogue.ChipForBoard(latest.Board(), latest.SoC())
 	page := modelPage{Name: latest.ShortModel(), Chip: latest.Chip(), Generation: s.catalogue.ChipName(chip), SoC: latest.SoC(), Board: latest.Board(),
 		Legend: legend(), Scores: s.boardScores(p, r.PathValue("board")), Reports: s.runList(p, runs, false),
 		Performance: s.modelPerformance(r.PathValue("board")), PerformanceHref: s.href("/performance")}

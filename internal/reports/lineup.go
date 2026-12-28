@@ -145,7 +145,7 @@ func (l *Lineup) Rows() []*LineupRow {
 	for _, board := range l.seen {
 		if !known[board] {
 			latest := l.runs[board][len(l.runs[board])-1]
-			unlisted = append(unlisted, l.row(latest.ShortModel(), l.pub.cat.ChipForSoC(latest.SoC()), []string{board}))
+			unlisted = append(unlisted, l.row(latest.ShortModel(), l.pub.cat.ChipForBoard(board, latest.SoC()), []string{board}))
 		}
 	}
 	sort.SliceStable(unlisted, func(i, j int) bool {

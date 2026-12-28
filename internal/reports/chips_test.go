@@ -132,3 +132,51 @@ func TestChipRows(t *testing.T) {
 		t.Errorf("Neo row %+v", neo)
 	}
 }
+
+func TestChipForBoardAndAuroraT6050Separation(t *testing.T) {
+	c := loaded(t)
+	for _, tc := range []struct {
+		board, soc, want string
+	}{
+		{"j714s", "t6050", "m5-pro-max"},
+		{"j714c", "t6050", "m5-pro-max"},
+		{"j716c", "t6050", "m5-pro-max"},
+		{"j775c", "t6050", "m5-pro-max"},
+		{"j714c", "t6051", "m5-pro-max"},
+		{"j775d", "t6050", "m5-ultra"},
+		{"j775d", "t6052", "m5-ultra"},
+		{"j775d", "", ""},
+		{"j416c", "t9999", ""},
+		{"j999", "t6050", "m5-pro-max"},
+	} {
+		if got := c.ChipForBoard(tc.board, tc.soc); got != tc.want {
+			t.Errorf("ChipForBoard(%q, %q) = %q, want %q", tc.board, tc.soc, got, tc.want)
+		}
+	}
+
+	s := newShelf(t)
+	m5Max := goldenWith(t, "m2-max-image2")
+	m5Max.members["machine"].(*Object).set("board", "j714c").set("soc", "t6050").set("chip", "M5 Max").set("model", "Apple MacBook Pro (14-inch, M5 Max, 2026)")
+	s.add(m5Max, "verified:max")
+
+	m5Ultra := goldenWith(t, "m2-max-image2")
+	m5Ultra.members["machine"].(*Object).set("board", "j775d").set("soc", "t6050").set("chip", "M5 Ultra").set("model", "Apple Mac Studio (M5 Ultra, 2026)")
+	s.add(m5Ultra, "verified:ultra")
+
+	aurora := s.published().Aurora()
+	var keys []string
+	for _, chip := range aurora.Chips() {
+		keys = append(keys, chip.Key)
+	}
+	if len(keys) != 2 || keys[0] != "m5-pro-max" || keys[1] != "m5-ultra" {
+		t.Fatalf("Aurora().Chips() = %v, want [m5-pro-max m5-ultra]", keys)
+	}
+	for _, chip := range aurora.Chips() {
+		if chip.Key == "m5-pro-max" && (len(chip.Runs) != 1 || chip.Runs[0].Board() != "j714c") {
+			t.Errorf("m5-pro-max runs = %d, want 1 j714c run", len(chip.Runs))
+		}
+		if chip.Key == "m5-ultra" && (len(chip.Runs) != 1 || chip.Runs[0].Board() != "j775d") {
+			t.Errorf("m5-ultra runs = %d, want 1 j775d run", len(chip.Runs))
+		}
+	}
+}
