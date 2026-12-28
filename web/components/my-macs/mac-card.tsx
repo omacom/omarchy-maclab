@@ -2,6 +2,7 @@
 
 import Link from "@/components/link";
 import { type ReactNode, useRef, useState } from "react";
+import { GlobeSetting } from "@/components/fleet/globe/setting";
 import { Act } from "@/components/act";
 import { CopyButton } from "@/components/docs/copy-button";
 import type { FormAnswer, FormRefused } from "@/lib/forms";
@@ -165,6 +166,11 @@ export function MacCard({ card, compare, actions }: { card: Card; compare: strin
             </>
           ) : null}
         </Fact>
+        {card.globe ? (
+          <Fact term="Fleet globe">
+            <GlobeSetting name={name} edit={card.globe} lab={false} />
+          </Fact>
+        ) : null}
         <Fact term="Access level">{card.access_level}</Fact>
         <Fact term="Publishing">
           {card.publishing ? (

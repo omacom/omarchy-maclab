@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "29e70373475b228e0387917039f6e30a0f5f1738ec6061ce874133d0b97c538f";
+export const contractSHA256 = "efe8893c1ca2a66f4c233d8bb5d2bb9df271cb8fb3f5834f2aaf2747f0ec2191";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -778,6 +778,7 @@ export type Schemas = {
     Words: string;
   };
   Facts: {
+    memory_kib?: number;
     hostname: string;
     machine: string;
     dt_model: string;
@@ -957,6 +958,42 @@ export type Schemas = {
     by: string;
     reason: string;
     time: string;
+  };
+  GlobeBody: {
+    device_id: string;
+    city: string;
+    avatar: boolean;
+  };
+  GlobePerson: {
+    handle: string;
+    city: string;
+    avatar_id?: number;
+  };
+  GlobePlace: {
+    joined_ms?: number;
+    history?: Schemas["GlobeSpan"][];
+    leases?: Schemas["GlobeSpan"][];
+    online: boolean;
+    memory_kib?: number;
+    expires_ms?: number;
+    extended?: boolean;
+    city: string;
+    host?: string;
+    basis?: string;
+    borrower?: string;
+    avatar_id?: number;
+    edit_id?: string;
+    other_host?: boolean;
+  };
+  GlobeProfile: {
+    city: string;
+    avatar: boolean;
+  };
+  GlobeSpan: {
+    start_ms: number;
+    end_ms: number;
+    state: string;
+    borrower?: string;
   };
   HandsRow: {
     name: string;
@@ -1324,6 +1361,7 @@ export type Schemas = {
     samples: Schemas["BootSample"][] | null;
   };
   MacCard: {
+    globe?: Schemas["GlobeBody"];
     done_compare: string;
     hands_job?: string;
     state_class: string;
@@ -1499,6 +1537,7 @@ export type Schemas = {
     rerun?: string;
   };
   MacRow: {
+    globe?: Schemas["GlobePlace"];
     hands_job?: string;
     publish_compare?: string;
     at_mac?: string;
@@ -1565,6 +1604,8 @@ export type Schemas = {
     slots: Schemas["MacsSlot"][] | null;
   };
   MacsShown: {
+    globe_people?: Schemas["GlobePerson"][];
+    globe_me?: Schemas["GlobeProfile"];
     enroll?: boolean;
     lend?: boolean;
     timeline: Schemas["FleetTimeline"];
@@ -3293,11 +3334,12 @@ export type Routes = {
     body: undefined;
     answer: Schemas["LendConfirmOpened"];
   };
-  /** Macs by Chip: every Mac, or with show=leased those the viewer leases, as the Macs page groups them, and the Macs waiting for a person. */
+  /** Macs by Chip: every Mac, or with show=leased those the viewer leases, as the Macs page groups them, and the Macs waiting for a person. With globe=1 include location, host and assignment source when available. */
   "GET /api/macs": {
     params: Record<string, never>;
     query: {
       show?: string;
+      globe?: string;
     };
     body: undefined;
     answer: Schemas["MacsShown"];
@@ -3804,6 +3846,15 @@ export type Routes = {
     body: Schemas["ConfirmBody"];
     answer: Schemas["FormAsked"] | Schemas["FormDone"];
   };
+  /** Set or clear a Fleet location and GitHub avatar for this enrollment, by its Volunteer or a Maintainer for a Lab-owned Mac. */
+  "POST /api/macs/{name}/globe": {
+    params: {
+      name: string;
+    };
+    query: Record<string, never>;
+    body: Schemas["GlobeBody"];
+    answer: Schemas["FormDone"];
+  };
   /** Hard reset a Mac. Send the returned sentence as confirm to restart it. */
   "POST /api/macs/{name}/hard-reset": {
     params: {
@@ -3835,6 +3886,13 @@ export type Routes = {
     query: Record<string, never>;
     body: Schemas["ConfirmBody"];
     answer: Schemas["FormAsked"] | Schemas["FormDone"];
+  };
+  /** Set or remove the signed-in M team member's own location and GitHub portrait, independent of Macs and Leases. */
+  "POST /api/me/globe": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: Schemas["GlobeProfile"];
+    answer: Schemas["FormDone"];
   };
   /** Sign a Mac signed in as oneself out: its runs are Community runs from then on. It asks twice. */
   "POST /api/me/macs/{signin}/sign-out": {
@@ -4264,10 +4322,12 @@ export const routes: {
   "POST /api/lend/confirm/cancel": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/lend/request": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/lend/request/withdraw": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/macs/{name}/globe": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/macs/{name}/hard-reset": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/macs/{name}/window": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/me/end-all-access": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/me/forget": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/me/globe": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/me/macs/{signin}/sign-out": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/me/sign-out-everywhere": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/me/tokens": { credential: "Web pass", media: "json", relay: false, tells: [] },

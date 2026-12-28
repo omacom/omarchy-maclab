@@ -166,6 +166,7 @@ const (
 	uploadForAct      actKind = "an upload for a job on the Mac"
 	agentUploadAct    actKind = "a file the Mac adds to its job"
 	configAct         actKind = "the Mac's kernel config, for a build"
+	globeAct          actKind = "the city and portrait on Fleet"
 	ownMacAct         actKind = "the Volunteer's controls of their Mac"
 	windowAct         actKind = "a change to the Availability window"
 	windowOverrideAct actKind = "an Admin's override of the window"
@@ -358,6 +359,7 @@ var macActs = map[string]actKind{
 
 	"POST /api/macs/{name}/hard-reset": resetAct,
 
+	"POST /api/macs/{name}/globe":  globeAct,
 	"POST /api/macs/{name}/window": windowAct,
 	"GET /api/boot":                bootAct,
 	"GET /api/macs/{name}":         watchAct,
@@ -736,6 +738,17 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 		}
 	case agentUploadAct:
 		return s.mayDoLocked(who.as, v, actUpload)
+	case globeAct:
+		if v.forgotten || v.d.State == api.StateLeft || v.d.ID != a.enrollment || a.enrollment == "" || who.Blocked || who.AccountID == 0 {
+			return errNotTheirs
+		}
+		if v.d.IsVolunteer() {
+			if who.AccountID != v.d.VolunteerID {
+				return errNotTheirs
+			}
+		} else if !who.isMaintainer() {
+			return errNotTheirs
+		}
 	case ownMacAct:
 		if v.forgotten || v.d.State == api.StateLeft || !v.d.IsVolunteer() || who.Blocked || who.AccountID == 0 || v.d.VolunteerID != who.AccountID {
 			return refuse(http.StatusNotFound, "No Mac of yours has that name.")

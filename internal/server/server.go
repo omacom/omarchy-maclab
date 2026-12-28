@@ -822,7 +822,11 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	history, err := st.fleetHistory(s.start)
+	history, err := st.fleetHistory(s.start, chartTable)
+	if err != nil {
+		return nil, err
+	}
+	mapHistory, err := st.fleetHistory(s.start, mapTable)
 	if err != nil {
 		return nil, err
 	}
@@ -855,6 +859,7 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 		}
 		v := newDev(s, d, row.secretHash)
 		v.history = history[d.ID]
+		v.mapHistory = mapHistory[d.ID]
 		v.storedState = d.State
 		v.dirty = !unused || d.PendingCandidateJob != "" // labd may have stopped mid-job or with candidate restore outstanding
 		if d.BootID == "" {
@@ -1248,12 +1253,14 @@ var webRoutes = []webRoute{
 	// What a page's form does, as JSON (form_json.go): its fields in the
 	// body, and confirm for what asks twice. Without confirm nothing
 	// changes and the answer is the sentence to confirm; with it, done.
-	{route: "GET /api/macs", area: inFleet, says: "Macs by Chip: every Mac, or with show=leased those the viewer leases, as the Macs page groups them, and the Macs waiting for a person.", query: []string{"show"}, gives: macsShown{}},
+	{route: "GET /api/macs", area: inFleet, says: "Macs by Chip: every Mac, or with show=leased those the viewer leases, as the Macs page groups them, and the Macs waiting for a person. With globe=1 include location, host and assignment source when available.", query: []string{"show", "globe"}, gives: macsShown{}},
 	{route: "GET /api/my-macs", area: inFleet, says: "My Macs: a card for each Mac the viewer lends, as its Volunteer sees it, its macOS side and the wait of its macOS run among it, and the Macs that left.", gives: &myMacs{}},
 	{route: "POST /api/my-macs/{name}/pause", area: inFleet, says: "Pause one's own Mac, until Resume or until a time. It asks twice.", takes: pauseBody{}, gives: oneOf{formAsked{}, formDone{}}},
 	{route: "POST /api/my-macs/{name}/resume", area: inFleet, says: "End the Pause taken on the site.", gives: formDone{}},
 	{route: "POST /api/my-macs/{name}/limit", area: inFleet, says: "Limit one's own Mac to Qualification. It asks twice.", takes: confirmBody{}, gives: oneOf{formAsked{}, formDone{}}},
 	{route: "POST /api/my-macs/{name}/remove-limit", area: inFleet, says: "End the Limit taken on the site.", gives: formDone{}},
+	{route: "POST /api/me/globe", area: inFleet, says: "Set or remove the signed-in M team member's own location and GitHub portrait, independent of Macs and Leases.", takes: globeProfile{}, gives: formDone{}},
+	{route: "POST /api/macs/{name}/globe", area: inFleet, says: "Set or clear a Fleet location and GitHub avatar for this enrollment, by its Volunteer or a Maintainer for a Lab-owned Mac.", takes: globeBody{}, gives: formDone{}},
 	{route: "POST /api/macs/{name}/window", area: inFleet, says: "An Admin's change of a Volunteer's Mac's Availability window, as the Mac's page makes it: device_id is the enrollment the page showed, and a Mac enrolled again since is not changed.", takes: macWindowBody{}, gives: formDone{}, refuses: "Maintainer"},
 	{route: "POST /api/my-macs/{name}/window", area: inFleet, says: "Set one's own Mac's weekly Availability window: always, closed, or custom days and hours.", takes: availabilityBody{}, gives: formDone{}},
 	{route: "POST /api/my-macs/{name}/leave", area: inFleet, says: "One's own Mac leaves the lab. Send the device_id shown with the Mac again with confirm.", takes: enrollmentBody{}, gives: oneOf{enrollmentAsked{}, formDone{}}},

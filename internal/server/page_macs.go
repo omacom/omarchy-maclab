@@ -80,6 +80,7 @@ type macMenu struct {
 }
 
 type macRow struct {
+	Globe          *globePlace  `json:"globe,omitempty"`
 	HandsJob       string       `json:"hands_job,omitempty"`
 	PublishCompare string       `json:"publish_compare,omitempty"`
 	AtMac          string       `json:"at_mac,omitempty"`
@@ -152,7 +153,7 @@ func macsPath(show string) string {
 
 // macsOf fills in data the Macs under the filter show, all or leased, as p
 // sees them.
-func (s *Server) macsOf(p Person, show string, data *macsData) {
+func (s *Server) macsOf(p Person, show string, data *macsData, globe bool) {
 	type mac struct {
 		v *dev
 		d DeviceView
@@ -183,6 +184,9 @@ func (s *Server) macsOf(p Person, show string, data *macsData) {
 			continue
 		}
 		row := s.macRow(v, d, p, mine)
+		if globe {
+			row.Globe = s.globeOf(p, v, d, row)
+		}
 		row.Menu = s.macMenuOf(v, d, p)
 		data.Macs = append(data.Macs, row)
 		if d.State == api.StateNeedsHands {
@@ -386,13 +390,15 @@ func (s *Server) macOr404(w http.ResponseWriter, r *http.Request) *dev {
 // viewer leases, grouped by Chip, and those waiting for a person. Empty is
 // said in place of the Macs when there is none.
 type macsShown struct {
-	Enroll     bool          `json:"enroll,omitempty"`
-	Lend       bool          `json:"lend,omitempty"`
-	Timeline   fleetTimeline `json:"timeline"`
-	Latency    bootLatency   `json:"latency"`
-	Rows       []macsRow     `json:"rows"`
-	NeedsHands []handsRow    `json:"needs_hands"`
-	Empty      string        `json:"empty"`
+	GlobePeople []globePerson `json:"globe_people,omitempty"`
+	GlobeMe     *globeProfile `json:"globe_me,omitempty"`
+	Enroll      bool          `json:"enroll,omitempty"`
+	Lend        bool          `json:"lend,omitempty"`
+	Timeline    fleetTimeline `json:"timeline"`
+	Latency     bootLatency   `json:"latency"`
+	Rows        []macsRow     `json:"rows"`
+	NeedsHands  []handsRow    `json:"needs_hands"`
+	Empty       string        `json:"empty"`
 }
 
 func (s *Server) hMacs(w http.ResponseWriter, r *http.Request) {
@@ -406,8 +412,14 @@ func (s *Server) hMacs(w http.ResponseWriter, r *http.Request) {
 	}
 	var data macsData
 	p := leaser(r)
-	s.macsOf(p, show, &data)
+	s.macsOf(p, show, &data, r.URL.Query().Get("globe") == "1")
 	out := macsShown{Enroll: p.isMaintainer(), Lend: p.MayLend() && !p.isMaintainer(), Rows: data.Rows, NeedsHands: data.NeedsHands, Empty: data.Empty}
+	if r.URL.Query().Get("globe") == "1" {
+		if err := s.globeProfiles(p, &out); err != nil {
+			s.pageFailed(w, err)
+			return
+		}
+	}
 	if out.Rows == nil {
 		out.Rows = []macsRow{}
 	}

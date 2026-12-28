@@ -102,7 +102,7 @@ var noActOnAMac = map[string]string{
 		POST /api/people/{id}/forget, POST /api/people/{id}/cap, POST /api/people/{id}/request/approve, POST /api/people/{id}/request/decline,
 		POST /api/people/{id}/macs/{signin}/sign-out, POST /api/people/{account}/tokens/{token}/revoke, POST /api/people/{account}/end-all-access,
 		GET /api/status, GET /api/reports, GET /api/reports/{id}, POST /api/reports/{id}/hide, POST /api/reports/{id}/show, POST /api/reports/{id}/delete,
-		GET /api/me/account, POST /api/me/tokens, POST /api/me/tokens/{token}/renew, POST /api/me/tokens/{token}/revoke, POST /api/me/macs/{signin}/sign-out,
+		GET /api/me/account, POST /api/me/globe, POST /api/me/tokens, POST /api/me/tokens/{token}/renew, POST /api/me/tokens/{token}/revoke, POST /api/me/macs/{signin}/sign-out,
 		POST /api/me/sign-out-everywhere, POST /api/me/end-all-access, POST /api/me/forget,
 		GET /api/terms, GET /api/lend, POST /api/lend/request, POST /api/lend/request/withdraw, GET /api/lend/confirm, POST /api/lend/confirm,
 		POST /api/lend/confirm/approve, POST /api/lend/confirm/cancel, POST /api/my-macs/accept-terms`,
@@ -718,7 +718,7 @@ var readsWhoAsks = map[string]string{
 	"a Release's verdict and a Verified run: of no Mac": `
 		releases.go verdict 3, page_releases.go openRelease 1, mac_signin.go onMTeam 2`,
 	"people, what they lend and the terms: of no Mac": `
-		forgetting.go mayForget 2, lend.go lendsOf 1, lend.go mayEnroll 1, lend.go raiseCap 1, terms.go acceptsNoTerms 1,
+		forgetting.go mayForget 2, globe.go globeProfiles 1, lend.go lendsOf 1, lend.go mayEnroll 1, lend.go raiseCap 1, terms.go acceptsNoTerms 1,
 		page_me.go me 1, page_me.go pEndAccess 2, page_people.go openPerson 3, page_people.go peopleOf 5, people_json.go hPerson 5, page_people.go kindID 1,
 		labtokens.go tokenCut 2, webpass.go passCut 2,
 		leaving.go lenderRole 1, lend.go askerOf 1`,

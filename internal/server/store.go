@@ -98,7 +98,11 @@ func fromMaclab(db *sqlitedb.DB) error {
 func (s *store) saveDevice(d *api.Device, secretHash string) error {
 	b, _ := json.Marshal(d)
 	_, err := s.db.Exec(`INSERT INTO devices(id,name,secret_hash,data) VALUES(?,?,?,?)
-ON CONFLICT(id) DO UPDATE SET name=excluded.name, secret_hash=excluded.secret_hash, data=excluded.data`, d.ID, d.Name, secretHash, string(b))
+ON CONFLICT(id) DO UPDATE SET name=excluded.name, secret_hash=excluded.secret_hash, data=excluded.data,
+ globe_basis=CASE WHEN ?5 THEN '' ELSE devices.globe_basis END,
+ globe_city=CASE WHEN ?5 THEN '' ELSE devices.globe_city END,
+ globe_avatar=CASE WHEN ?5 THEN 0 ELSE devices.globe_avatar END,
+ globe_host=CASE WHEN ?5 THEN NULL ELSE devices.globe_host END`, d.ID, d.Name, secretHash, string(b), d.State == api.StateLeft)
 	return err
 }
 

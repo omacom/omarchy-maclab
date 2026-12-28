@@ -1,3 +1,6 @@
+import { FleetViews } from "@/components/fleet/views";
+import { FleetGlobe } from "@/components/fleet/globe/fleet-globe";
+import { globeData, globePeople } from "@/lib/fleet/globe-data";
 import type { Metadata } from "next";
 import Link from "@/components/link";
 import { notFound } from "next/navigation";
@@ -35,7 +38,7 @@ const listed = (m: FleetMac): Listed => ({
 export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
   const params = await searchParams;
   const view = readView(params);
-  const answer = await load();
+  const answer = await load(!!view.projection);
   if (answer.kind === "not-found") notFound();
   if (answer.kind === "sign-in") return <SignInFirst />;
   const data = answer.kind === "ok" ? answer.data : null;
@@ -56,11 +59,13 @@ export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
   }
   const shown = narrow(all, listed, view);
   const chips = Object.fromEntries(all.map((m) => [m.row.name, fleetChip(m)]));
-  const selected = all.find((m) => m.row.name === view.mac);
+  const globe = team && !!view.projection;
+  const selected = !globe && all.find((m) => m.row.name === view.mac);
   const inspected = selected ? await inspect(selected.row.name, selected.job?.id) : null;
 
+  const map = globe && shown.length ? await Promise.all([globeData(shown), globePeople(data?.people)]) : null;
   return (
-    <main className="mx-auto grid max-w-7xl gap-6 px-(--shell-gutter) pt-(--page-top) pb-16">
+    <main className={`mx-auto grid px-(--shell-gutter) pt-(--page-top) pb-16 ${globe ? "max-w-[112rem] gap-4" : "max-w-7xl gap-6"}`}>
       <LiveRefresh kinds={["device", "job"]} />
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-wrap items-baseline gap-x-3">
@@ -68,11 +73,12 @@ export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
           <span className="text-ink-secondary" aria-live="polite">
             {shown.length === all.length ? `${all.length} ${all.length === 1 ? "Mac" : "Macs"}` : `${shown.length} of ${all.length} Macs`}
           </span>
+          {team && data ? <FleetViews view={view} /> : null}
         </div>
         {data && all.length > 0 ? <FleetFilters key={query(view)} view={view} states={stateChoices(all.map(listed))} leased={team} /> : null}
       </div>
 
-      {data?.enroll ? (
+      {globe ? null : data?.enroll ? (
         <details className="text-caption">
           <summary className="cursor-pointer text-link">Enroll a Mac</summary>
           <p>
@@ -103,6 +109,8 @@ export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
       {data ? (
         all.length === 0 ? (
           <p className="text-muted-foreground">{data.empty}</p>
+        ) : map ? (
+          <FleetGlobe observed={data.charts?.timeline.to ?? data.at} view={view} macs={map[0]} people={map[1]} myPin={data.myPin} filtered={!!view.state || !!view.show} />
         ) : (
           <div className={inspected ? "grid gap-6 lg:grid-cols-(--fleet-grid)" : "grid gap-6"}>
             <div className="grid min-w-0 content-start gap-3">
@@ -120,7 +128,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/fleet">) {
         )
       ) : null}
 
-      {data?.charts ? (
+      {!globe && data?.charts ? (
         <div className="grid gap-4 lg:grid-cols-2">
           <LatencyChart latency={data.charts.latency} chips={chips} />
           <TimelineChart timeline={data.charts.timeline} chips={chips} />

@@ -1174,6 +1174,9 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 		t.Fatalf("the report of j-linus, published: %d %s", w.Code, w.Body)
 	}
 	report := published.ReportURL[strings.LastIndex(published.ReportURL, "/")+1:]
+	asked(linus, "POST", "/api/macs/linus-mac/globe", `{"device_id":"`+p.s.dev("linus-mac").snapshot().ID+`","city":"2174003","avatar":true}`)
+	asked(ravi, "POST", "/api/me/globe", `{"city":"4736286","avatar":true}`)
+	asked(ravi, "GET", "/api/macs?globe=1", "")
 	asked(linus, "GET", "/api/my-macs", "")
 	twice(linus, "/api/my-macs/linus-mac/pause", `{"until":"2030-01-01T07:00"}`)
 	asked(linus, "POST", "/api/my-macs/linus-mac/resume", "")

@@ -1,4 +1,4 @@
-// Fleet's filters and sort, kept in the address: ?state= (a state's words,
+// Fleet's filters and sort, kept in the address: ?view=globe or map, ?state= (a state's words,
 // as a slug), ?show=leased (the Macs the viewer leases), ?sort= (a column,
 // "-" first for the other way) and ?mac= (the Mac whose job the side panel
 // shows). The table groups the Macs by their chip's generation whatever the
@@ -9,7 +9,7 @@ import { stateClass, stateLook } from "./state";
 export const sortKeys = { name: "Machine", state: "State", chip: "Chip", kernel: "Kernel", holder: "Lease holder" } as const;
 export type SortKey = keyof typeof sortKeys;
 
-export type View = { state: string; show: "" | "leased" | "mine"; sort: "" | SortKey; desc: boolean; mac: string };
+export type View = { projection?: "globe" | "map"; state: string; show: "" | "leased" | "mine"; sort: "" | SortKey; desc: boolean; mac: string };
 
 type Params = Record<string, string | string[] | undefined>;
 
@@ -37,9 +37,11 @@ export type Listed = {
 };
 
 export function readView(params: Params): View {
+  const projection = one(params, "view");
   const sort = one(params, "sort");
   const key = sort.replace(/^-/, "");
   return {
+    ...((projection === "globe" || projection === "map") && one(params, "show") !== "mine" ? { projection } : {}),
     state: slug(one(params, "state")),
     show: one(params, "show") === "leased" ? "leased" : one(params, "show") === "mine" ? "mine" : "",
     sort: key in sortKeys ? (key as SortKey) : "",
@@ -51,6 +53,7 @@ export function readView(params: Params): View {
 // query is the address of a view, leaving out what is the default.
 export function query(v: View): string {
   const q = new URLSearchParams();
+  if (v.projection) q.set("view", v.projection);
   if (v.state) q.set("state", v.state);
   if (v.show) q.set("show", v.show);
   if (v.sort) q.set("sort", `${v.desc ? "-" : ""}${v.sort}`);

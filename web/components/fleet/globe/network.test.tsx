@@ -1,0 +1,30 @@
+// @vitest-environment jsdom
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, test } from "vitest";
+import { groupFleet, type GlobeMac } from "@/lib/fleet/globe";
+import { Network } from "./network";
+import startup from "./omarchy-startup.svg";
+
+test.each([false, true])("both rings use the Omarchy startup icon for MacBooks (compact %s)", (compact) => {
+  const air: GlobeMac = { name: "air", host: "sam", lab: true, chip: "M3", picture: "air-13", state: "Ready", stateClass: "ready" };
+  const { list } = groupFleet([
+    air,
+    { ...air, name: "mini", picture: "mini-flat" },
+    { ...air, name: "pro", picture: "pro-14", chip: "M4", borrower: "sam" },
+    { ...air, name: "neo", picture: "neo", chip: "A18 Pro", borrower: "sam" },
+  ]);
+  const root = document.createElement("div");
+  root.innerHTML = renderToStaticMarkup(
+    <Network host={list[0]} compact={compact} inspect={() => {}}>
+      Sam
+    </Network>,
+  );
+  const targets = root.querySelectorAll('[role="button"][aria-haspopup="dialog"][tabindex="0"]');
+  expect(targets).toHaveLength(4);
+  expect(targets[2].getAttribute("aria-label")).toBe("Inspect pro, MacBook Pro 14″ · M4");
+  const icons = (ring: string) => Array.from(root.querySelectorAll(ring + " image"), (node) => node.getAttribute("href"));
+  expect(icons(".home-node")).toEqual([startup]);
+  expect(icons(".loan-node")).toEqual([startup, startup]);
+  expect(root.querySelectorAll(".model-label")).toHaveLength(compact ? 0 : 4);
+  if (!compact) expect(root.querySelector(".loan-node .model-label")?.textContent).toBe("MacBook Pro 14″ · M4");
+});

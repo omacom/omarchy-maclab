@@ -12,6 +12,9 @@ The web under `web/` holds these third-party files, which keep their own license
 |---|---|---|
 | `web/app/fonts/Geist-Variable.woff2`, `GeistMono-Variable.woff2` | [Geist and Geist Mono](https://github.com/vercel/geist-font), as the `geist` package 1.10.0 carries them | SIL OFL 1.1, see `Geist-OFL.txt` beside them |
 | `web/components/ui/` | Components begun from [shadcn/ui](https://github.com/shadcn-ui/ui)'s and restyled to the lab's design | MIT, Copyright (c) 2023 shadcn, see `LICENSE-shadcn-ui` beside them |
+| `web/components/fleet/globe/day.jpg` | [Blue Marble, September 2004, with topography](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography/), NASA Earth Observatory. Resized for the Fleet maps. | [NASA media guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/) |
+| `web/components/fleet/globe/earth.jpg`, `docs/design/fleet-globe/earth.jpg` | [Earth at Night, 2016](https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/), NASA Earth Observatory. Resized and shaded for the globe. | [NASA media guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/) |
+| `internal/server/globe-cities.json` | [GeoNames cities15000 and US](https://download.geonames.org/export/dump/), filtered to large cities, capitals and US states. The catalogue keeps place IDs, names, country codes, rounded coordinates and time zones. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 ## The test tool
 

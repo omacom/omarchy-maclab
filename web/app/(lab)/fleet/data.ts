@@ -1,3 +1,4 @@
+import type { Schemas } from "@/lib/labd/contract";
 import { missingRecord } from "@/lib/labd/ahead";
 import { timelineStates, type Interval, type MacCard } from "@/lib/fleet/types";
 import { callLabd } from "@/lib/labd/client";
@@ -27,6 +28,8 @@ export type FleetData = {
   enroll?: boolean;
   lend?: boolean;
   team?: boolean;
+  people?: Schemas["GlobePerson"][];
+  myPin?: Schemas["GlobeProfile"];
   macs: FleetMac[];
   needsHands: HandsRow[];
   empty: string;
@@ -36,13 +39,13 @@ export type FleetData = {
   at: string;
 };
 
-export async function load(): Promise<Answer<FleetData>> {
+export async function load(globe = false): Promise<Answer<FleetData>> {
   if (fixturesOn()) {
     return playedFleet();
   }
   if (!connected()) return { kind: "not-found" };
   const { viewer, from } = await reading("/fleet");
-  const got = await callLabd(viewer, "GET /api/macs", {}, from);
+  const got = await callLabd(viewer, "GET /api/macs", globe ? { query: { globe: "1" } } : {}, from);
   const at = new Date().toISOString();
   if (got.ok) {
     const { rows, needs_hands, empty, latency, timeline } = got.data;
@@ -61,6 +64,8 @@ export async function load(): Promise<Answer<FleetData>> {
       kind: "ok",
       data: {
         team: true,
+        people: got.data.globe_people,
+        myPin: got.data.globe_me,
         enroll: got.data.enroll,
         lend: got.data.lend,
         macs,

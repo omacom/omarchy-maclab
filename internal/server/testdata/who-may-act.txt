@@ -890,6 +890,17 @@ the end of the Mac's enrollment on the People page | a Volunteer's Mac | M team 
 the end of the Mac's enrollment on the People page | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this needs a Maintainer
 the end of the Mac's enrollment on the People page | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this needs a Maintainer
 the end of the Mac's enrollment on the People page | a Volunteer's Mac | the lab itself | any | -
+a city on Fleet | a Lab-owned Mac | Admin | any | 200
+a city on Fleet | a Lab-owned Mac | Maintainer | any | 200
+a city on Fleet | a Lab-owned Mac | M team member | any | 404 Not found.
+a city on Fleet | a Lab-owned Mac | another Volunteer | any | 404 no device "MAC"
+a city on Fleet | a Lab-owned Mac | the lab itself | any | -
+a city on Fleet | a Volunteer's Mac | Admin | any | 404 Not found.
+a city on Fleet | a Volunteer's Mac | Maintainer | any | 404 Not found.
+a city on Fleet | a Volunteer's Mac | M team member | any | 404 Not found.
+a city on Fleet | a Volunteer's Mac | the Mac's Volunteer | any | 200
+a city on Fleet | a Volunteer's Mac | another Volunteer | any | 404 no device "MAC"
+a city on Fleet | a Volunteer's Mac | the lab itself | any | -
 a Pause, as JSON | a Lab-owned Mac | Admin | any | 404 Not found.
 a Pause, as JSON | a Lab-owned Mac | Maintainer | any | 404 Not found.
 a Pause, as JSON | a Lab-owned Mac | M team member | any | 404 Not found.

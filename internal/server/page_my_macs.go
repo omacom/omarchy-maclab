@@ -60,17 +60,18 @@ func (s *Server) changedTermsFor(p Person) *changedTerms {
 }
 
 type macCard struct {
-	DoneCompare   string `json:"done_compare"`
-	HandsJob      string `json:"hands_job,omitempty"`
-	StateClass    string `json:"state_class"`
-	Kernel        string `json:"kernel"`
-	Job           string `json:"job"`
-	Since         string `json:"since"`
-	DeviceID      string `json:"device_id"`
-	Name          string `json:"name"`
-	Page          string `json:"-"`
-	Configuration string `json:"configuration"`
-	Chip          string `json:"chip"`
+	Globe         *globeBody `json:"globe,omitempty"`
+	DoneCompare   string     `json:"done_compare"`
+	HandsJob      string     `json:"hands_job,omitempty"`
+	StateClass    string     `json:"state_class"`
+	Kernel        string     `json:"kernel"`
+	Job           string     `json:"job"`
+	Since         string     `json:"since"`
+	DeviceID      string     `json:"device_id"`
+	Name          string     `json:"name"`
+	Page          string     `json:"-"`
+	Configuration string     `json:"configuration"`
+	Chip          string     `json:"chip"`
 	// State is the Mac's state in plain words and Reason what the lab adds
 	// to it; Hands the steps of a Mac that Needs hands.
 	State  string     `json:"state"`
@@ -230,7 +231,13 @@ func (s *Server) myMacsOf(p Person) (*myMacs, error) {
 	m := &myMacs{Terms: s.changedTermsFor(p), Leave: p.MayLend(), Lends: len(l.Macs), Cap: l.Cap, AtCap: l.Cap != 0 && len(l.Macs) >= l.Cap}
 	for _, name := range l.Macs {
 		if v := s.dev(name); v != nil && s.lends(v, p) == nil {
-			m.Cards = append(m.Cards, s.macCard(v, p))
+			card := s.macCard(v, p)
+			settings, err := s.store.globeSettings(card.DeviceID)
+			if err != nil {
+				return nil, err
+			}
+			card.Globe = &settings
+			m.Cards = append(m.Cards, card)
 		}
 	}
 	left, err := s.store.retiredMacsOf(p.AccountID, leftMacsShown)

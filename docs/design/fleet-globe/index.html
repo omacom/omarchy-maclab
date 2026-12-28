@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fleet globe · Omarchy Mac Lab</title>
+  <link rel="stylesheet" href="screen.css">
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true" width="24" height="24">
+        <path fill="#9ECE6A" fill-rule="evenodd" d="M24 24H14.5V22.5H22.5V1.5H13V4.5H4.5V19.5H19.5V4.5H18V3H21V21H13V24H0V0H24ZM1.5 22.5H11.5V21H3V12.5H1.5ZM1.5 11H3V3H11.5V1.5H1.5Z"/>
+      </svg>
+      <span>Omarchy Mac Lab</span>
+    </div>
+    <span class="crumb">Fleet</span>
+    <nav aria-label="Fleet view">
+      <button id="list" aria-pressed="false"><i data-icon="list"></i>Table</button>
+      <button id="map" aria-pressed="true"><i data-icon="globe"></i>Globe</button>
+    </nav>
+    <div class="demo"><i data-icon="flask"></i>Sample data</div>
+    <label class="filter">
+      <select id="state" aria-label="Filter by Mac state"><option value="">All states</option></select>
+      <i data-icon="down"></i>
+    </label>
+  </header>
+  <main>
+    <section id="space" aria-labelledby="heading">
+      <div class="sky">
+        <canvas id="stars"></canvas>
+        <canvas id="earth" tabindex="0" role="group" aria-label="Earth. Drag or use arrow keys to rotate, plus and minus to zoom, Home to return to the selected host."></canvas>
+        <canvas id="paths"></canvas>
+        <div id="pins"></div>
+      </div>
+      <div class="caption">
+        <h1 id="heading">Fleet globe</h1>
+        <p id="counts"></p>
+      </div>
+      <button id="expand" class="square" title="Expand globe" aria-label="Expand globe"><i data-icon="expand"></i></button>
+      <div class="tour">
+        <button id="play"><i data-icon="play"></i><span>World tour</span></button>
+        <div class="pair">
+          <button id="prev" title="Previous stop" aria-label="Previous stop"><i data-icon="left"></i></button>
+          <button id="next" title="Next stop" aria-label="Next stop"><i data-icon="right"></i></button>
+        </div>
+        <span id="progress"></span>
+      </div>
+      <div class="zoom">
+        <button id="home" aria-label="Return to selected host" title="Return to selected host"><i data-icon="target"></i></button>
+        <div class="pair">
+          <button id="minus" aria-label="Zoom out" title="Zoom out"><i data-icon="minus"></i></button>
+          <button id="plus" aria-label="Zoom in" title="Zoom in"><i data-icon="plus"></i></button>
+        </div>
+      </div>
+      <div class="hint"><i data-icon="drag"></i>Drag to rotate</div>
+    </section>
+    <aside aria-label="Fleet hosts">
+      <div id="focus" aria-live="polite"></div>
+      <section class="directory">
+        <div class="sectionhead"><h2>Hosts <span id="total"></span></h2><span>Local time</span></div>
+        <label class="find"><i data-icon="search"></i><input type="search" id="search" aria-label="Find a host, city or Mac" placeholder="Find a host, city or Mac" autocomplete="off"></label>
+        <div id="people"></div>
+      </section>
+      <footer>Earth imagery · NASA Earth Observatory</footer>
+    </aside>
+    <section id="rows" hidden>
+      <h1>Fleet</h1>
+      <p id="message" role="status"></p>
+      <div id="table"></div>
+    </section>
+  </main>
+  <script src="globe.js"></script>
+  <script src="fleet.js"></script>
+</body>
+</html>

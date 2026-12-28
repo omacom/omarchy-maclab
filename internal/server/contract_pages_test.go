@@ -56,6 +56,8 @@ var webPassOnly = []string{
 	"POST /api/lend/confirm/cancel",
 	"POST /api/my-macs/accept-terms",
 	"GET /api/my-macs",
+	"POST /api/me/globe",
+	"POST /api/macs/{name}/globe",
 	"POST /api/my-macs/{name}/window",
 	"POST /api/my-macs/{name}/pause",
 	"POST /api/my-macs/{name}/resume",

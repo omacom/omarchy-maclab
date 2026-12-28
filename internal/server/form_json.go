@@ -211,6 +211,8 @@ func (s *Server) jsonRoutes() []route {
 		return route{"POST /api" + path, reach, s.formAsJSON(who, body, handle)}
 	}
 	return []route{
+		form("/me/globe", team, globeProfile{}, roles.MTeamUp, (*Server).pGlobeProfile),
+		form("/macs/{name}/globe", macNamed, globeBody{}, roles.SignedIn, (*Server).pGlobe),
 		form("/macs/{name}/window", maintainers, macWindowBody{}, roles.Admins, (*Server).pMacWindow),
 		{"GET /api/people", maintainers, s.hPeople},
 		{"GET /api/people/{id}", maintainers, s.hPerson},

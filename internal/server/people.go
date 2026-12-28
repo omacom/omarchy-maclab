@@ -95,12 +95,22 @@ func (st *store) signedInAs(id int64, handle string, now time.Time) error {
 }
 
 func (st *store) setMaintainer(accountID int64, on bool) error {
-	res, err := st.db.Exec(`UPDATE people SET maintainer = ? WHERE account_id = ?`, on, accountID)
+	tx, err := st.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE people SET maintainer = ? WHERE account_id = ?`, on, accountID)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return sql.ErrNoRows
 	}
-	return nil
+	if !on {
+		if _, err := tx.Exec(clearGlobeHost, accountID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

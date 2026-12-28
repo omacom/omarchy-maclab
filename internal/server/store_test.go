@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -110,6 +111,12 @@ func snap(t *testing.T, path string) snapshot {
 		cols := list(`SELECT name || ' ' || type || ' ' || "notnull" || ' ' || coalesce(dflt_value, 'NULL') || ' ' || pk FROM pragma_table_info(?) ORDER BY cid`, table)
 		shape = append(shape, "table "+table+": "+strings.Join(cols, ", "))
 		names := list(`SELECT '"' || name || '"' FROM pragma_table_info(?) ORDER BY cid`, table)
+		// Migration 26 adds sharing fields to the legacy devices table.
+		// Expect each old enrollment to start unplaced, with no portrait,
+		// host assignment or inferred location. Keep comparing every value.
+		if table == "devices" && s.version == "0" && len(names) == 4 {
+			names = append(names, "''", "0", "NULL", "''")
+		}
 		// A table with no row says nothing of what is stored: later
 		// migrations add tables, and maclab's rows must read the same.
 		if all := list(`SELECT json_group_array(json_array(` + strings.Join(names, ",") + `)) FROM "` + table + `"`)[0]; all != "[]" {
@@ -314,7 +321,7 @@ func TestPreviousReleaseCanRefillBrowserSessions(t *testing.T) {
 			t.Fatal(err)
 		}
 		if later {
-			if _, err := db.Exec("PRAGMA user_version = 26"); err != nil {
+			if _, err := db.Exec("PRAGMA user_version = " + strconv.Itoa(len(migrationFiles(t))+1)); err != nil {
 				t.Fatal(err)
 			}
 		}

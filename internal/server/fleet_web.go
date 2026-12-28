@@ -177,18 +177,8 @@ func (v *dev) observeLocked(now time.Time) {
 	if now.Before(v.historySince) {
 		v.historySince = now
 	}
-	h := v.history
-	for len(h) > 0 && !h[len(h)-1].Start.Before(now) {
-		h = h[:len(h)-1]
-	}
-	if n := len(h); n > 0 && h[n-1].End.After(now) {
-		h[n-1].End = now
-	}
-	cutoff := now.Add(-24 * time.Hour)
-	for len(h) > 0 && !h[0].End.IsZero() && !h[0].End.After(cutoff) {
-		h = h[1:]
-	}
-	v.history = h
+	v.mapHistory = recordInterval(trimHistory(v.mapHistory, now, now.Add(-mapTable.retention)), now, v.mapStateLocked(now))
+	v.history = trimHistory(v.history, now, now.Add(-chartTable.retention))
 	if v.heard.IsZero() && v.d.State == v.storedState {
 		return
 	}
@@ -202,13 +192,30 @@ func (v *dev) observeLocked(now time.Time) {
 	case api.StateBusy, api.StateNeedsHands, api.StateRecovering:
 		state = string(v.d.State)
 	}
+	v.history = recordInterval(v.history, now, state)
+}
+
+func trimHistory(h []fleetInterval, now, cutoff time.Time) []fleetInterval {
+	for len(h) > 0 && !h[len(h)-1].Start.Before(now) {
+		h = h[:len(h)-1]
+	}
+	if n := len(h); n > 0 && h[n-1].End.After(now) {
+		h[n-1].End = now
+	}
+	for len(h) > 0 && !h[0].End.IsZero() && !h[0].End.After(cutoff) {
+		h = h[1:]
+	}
+	return h
+}
+
+func recordInterval(h []fleetInterval, now time.Time, state string) []fleetInterval {
 	if n := len(h); n > 0 && h[n-1].End.IsZero() {
 		if h[n-1].State == state {
-			return
+			return h
 		}
 		h[n-1].End = now
 	}
-	v.history = append(h, fleetInterval{Start: now, State: state})
+	return append(h, fleetInterval{Start: now, State: state})
 }
 
 func (s *Server) fleetCharts(out *macsShown, c caller) error {
@@ -226,6 +233,9 @@ func (s *Server) fleetCharts(out *macsShown, c caller) error {
 				v.mu.Lock()
 				v.observeLocked(s.now())
 				id := v.d.ID
+				if row.Globe != nil {
+					row.Globe.History = playbackSpans(v.mapHistory, now.Add(-mapTable.retention), now)
+				}
 				for _, i := range v.history {
 					if i.End.IsZero() || i.End.After(now) {
 						i.End = now
@@ -235,6 +245,11 @@ func (s *Server) fleetCharts(out *macsShown, c caller) error {
 					}
 				}
 				v.mu.Unlock()
+				if row.Globe != nil {
+					if err := s.store.globeRecords(row.Globe, id, now.Add(-mapTable.retention), now); err != nil {
+						return err
+					}
+				}
 				out.Timeline.Macs = append(out.Timeline.Macs, spans)
 				boots := macBoots{row.Name, []bootSample{}}
 				if err := s.fleetBoots(&boots, id, c, out.Latency.From, now); err != nil {

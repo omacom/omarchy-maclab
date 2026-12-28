@@ -318,6 +318,7 @@ func (e Enrollment) IsVolunteer() bool { return e.Kind == KindVolunteer }
 
 // Facts are reported by the agent at startup and refreshed by preflight.
 type Facts struct {
+	MemoryKiB     int64    `json:"memory_kib,omitempty"` // Usable RAM from MemTotal, when available.
 	Hostname      string   `json:"hostname"`
 	Machine       string   `json:"machine"`              // uname -m
 	DTModel       string   `json:"dt_model"`             // /proc/device-tree/model

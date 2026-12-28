@@ -30,6 +30,7 @@ type dev struct {
 	mu           sync.Mutex
 	d            api.Device
 	history      []fleetInterval
+	mapHistory   []fleetInterval
 	historySince time.Time       // earliest time the next checkpoint must revisit
 	storedState  api.DeviceState // awaiting evidence from this run
 	// owedDone is a job's done notice that waited for the Mac to be back (needs hands or recovering at the job's end). It is memory

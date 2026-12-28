@@ -527,11 +527,15 @@ paths:
   /api/macs:
     get:
       tags: [fleet]
-      summary: "Macs by Chip: every Mac, or with show=leased those the viewer leases, as the Macs page groups them, and the Macs waiting for a person."
+      summary: "Macs by Chip: every Mac, or with show=leased those the viewer leases, as the Macs page groups them, and the Macs waiting for a person. With globe=1 include location, host and assignment source when available."
       x-lab-viewers: ["M team member", Maintainer, Admin]
       x-lab-credential: "Web pass"
       parameters:
         - name: show
+          in: query
+          schema:
+            type: string
+        - name: globe
           in: query
           schema:
             type: string
@@ -650,6 +654,54 @@ paths:
           required: true
           schema:
             type: string
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/me/globe:
+    post:
+      tags: [fleet]
+      summary: "Set or remove the signed-in M team member's own location and GitHub portrait, independent of Macs and Leases."
+      x-lab-viewers: ["M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GlobeProfile"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormDone"
+        default:
+          $ref: "#/components/responses/Refusal"
+  /api/macs/{name}/globe:
+    post:
+      tags: [fleet]
+      summary: "Set or clear a Fleet location and GitHub avatar for this enrollment, by its Volunteer or a Maintainer for a Lab-owned Mac."
+      x-lab-viewers: ["External volunteer", "M team member", Maintainer, Admin]
+      x-lab-credential: "Web pass"
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GlobeBody"
       responses:
         "200":
           description: "The answer."
@@ -5425,6 +5477,8 @@ components:
     Facts:
       type: object
       properties:
+        memory_kib:
+          type: integer
         hostname:
           type: string
         machine:
@@ -5971,6 +6025,99 @@ components:
         - by
         - reason
         - time
+      additionalProperties: false
+    GlobeBody:
+      type: object
+      properties:
+        device_id:
+          type: string
+        city:
+          type: string
+        avatar:
+          type: boolean
+      required:
+        - device_id
+        - city
+        - avatar
+      additionalProperties: false
+    GlobePerson:
+      type: object
+      properties:
+        handle:
+          type: string
+        city:
+          type: string
+        avatar_id:
+          type: integer
+      required:
+        - handle
+        - city
+      additionalProperties: false
+    GlobePlace:
+      type: object
+      properties:
+        joined_ms:
+          type: integer
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/GlobeSpan"
+        leases:
+          type: array
+          items:
+            $ref: "#/components/schemas/GlobeSpan"
+        online:
+          type: boolean
+        memory_kib:
+          type: integer
+        expires_ms:
+          type: integer
+        extended:
+          type: boolean
+        city:
+          type: string
+        host:
+          type: string
+        basis:
+          type: string
+        borrower:
+          type: string
+        avatar_id:
+          type: integer
+        edit_id:
+          type: string
+        other_host:
+          type: boolean
+      required:
+        - online
+        - city
+      additionalProperties: false
+    GlobeProfile:
+      type: object
+      properties:
+        city:
+          type: string
+        avatar:
+          type: boolean
+      required:
+        - city
+        - avatar
+      additionalProperties: false
+    GlobeSpan:
+      type: object
+      properties:
+        start_ms:
+          type: integer
+        end_ms:
+          type: integer
+        state:
+          type: string
+        borrower:
+          type: string
+      required:
+        - start_ms
+        - end_ms
+        - state
       additionalProperties: false
     HandsRow:
       type: object
@@ -6994,6 +7141,8 @@ components:
     MacCard:
       type: object
       properties:
+        globe:
+          $ref: "#/components/schemas/GlobeBody"
         done_compare:
           type: string
         hands_job:
@@ -7529,6 +7678,8 @@ components:
     MacRow:
       type: object
       properties:
+        globe:
+          $ref: "#/components/schemas/GlobePlace"
         hands_job:
           type: string
         publish_compare:
@@ -7711,6 +7862,12 @@ components:
     MacsShown:
       type: object
       properties:
+        globe_people:
+          type: array
+          items:
+            $ref: "#/components/schemas/GlobePerson"
+        globe_me:
+          $ref: "#/components/schemas/GlobeProfile"
         enroll:
           type: boolean
         lend:

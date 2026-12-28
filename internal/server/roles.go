@@ -173,7 +173,11 @@ func (st *store) setMark(accountID int64, column string, on bool) error {
 	if !slices.Contains([]string{"maintainer", "m_team", "leave_to_lend"}, column) {
 		return fmt.Errorf("people has no mark %q", column)
 	}
-	res, err := st.db.Exec(`UPDATE people SET `+column+` = ? WHERE account_id = ? AND blocked_at IS NULL`, on, accountID)
+	extra := ""
+	if column == "m_team" && !on {
+		extra = ", globe_city='', globe_avatar=0"
+	}
+	res, err := st.db.Exec(`UPDATE people SET `+column+` = ?`+extra+` WHERE account_id = ? AND blocked_at IS NULL`, on, accountID)
 	if err != nil {
 		return err
 	}
@@ -193,13 +197,16 @@ func (st *store) block(accountID, by int64, reason string, now time.Time) error 
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE people SET blocked_at = ?, blocked_by = ?, blocked_reason = ?, maintainer = 0, m_team = 0, leave_to_lend = 0
+	res, err := tx.Exec(`UPDATE people SET blocked_at = ?, blocked_by = ?, blocked_reason = ?, globe_city = '', globe_avatar = 0, maintainer = 0, m_team = 0, leave_to_lend = 0
 		WHERE account_id = ? AND blocked_at IS NULL`, now.UnixMicro(), by, reason, accountID)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return sql.ErrNoRows
+	}
+	if _, err := tx.Exec(clearGlobeHost, accountID); err != nil {
+		return err
 	}
 	if err := st.cutWebSessions(tx, accountID, false); err != nil {
 		return err

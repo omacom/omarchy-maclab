@@ -390,6 +390,9 @@ var wmActs = []wmAct{
 	{name: "the end of the Mac's enrollment on the People page", ask: func(c *wmCell) string {
 		return c.said(c.json("POST", fmt.Sprintf("/api/people/%d/enrollments/{mac}/end", lrLinus), enrollmentBody{DeviceID: c.v.snapshot().ID, Confirm: true}))
 	}},
+	{name: "a city on Fleet", ask: func(c *wmCell) string {
+		return c.said(c.json("POST", "/api/macs/{mac}/globe", globeBody{DeviceID: c.v.snapshot().ID, City: "2174003"}))
+	}},
 	wmJSON("a Pause, as JSON", "POST", "/api/my-macs/{mac}/pause", confirmBody{Confirm: true}),
 	wmJSON("the end of a Pause, as JSON", "POST", "/api/my-macs/{mac}/resume", nil),
 	wmJSON("a Limit, as JSON", "POST", "/api/my-macs/{mac}/limit", confirmBody{Confirm: true}),

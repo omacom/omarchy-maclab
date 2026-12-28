@@ -102,6 +102,72 @@ test.each([1, 2, 3, 4, 5, 0])(
   30000,
 );
 
+test("Globe uses team Fleet, with a separate sharing control for the Volunteer", async () => {
+  const { shareOnGlobe } = await import("@/app/(lab)/fleet/place");
+  const map = { ...props, searchParams: Promise.resolve({ view: "globe" }) };
+  const sharing = { device_id: "vol-air", city: "1850147", avatar: false };
+  await as(4);
+  expect(await shareOnGlobe("vol-air", sharing)).toMatchObject({ done: true });
+  try {
+    const own = await render(await Fleet(map));
+    expect(own.querySelector(".fleet-globe")).toBeNull();
+    expect(own.textContent).not.toContain("m1-pro");
+    own.remove();
+    await as(1);
+    expect(await shareOnGlobe("vol-air", sharing)).toHaveProperty("refused");
+    const el = await render(await Fleet(map));
+    expect(el.querySelector(".identity")?.textContent).toContain("Tokyo, Japan");
+    expect(el.querySelector(".identity")?.textContent).toContain("@linus");
+    expect(el.querySelector(".machines a")?.getAttribute("href")).toBe("/macs/vol-air");
+    expect(el.querySelector(".map-note")?.textContent).toContain("3D view unavailable");
+    const nav = el.querySelector('nav[aria-label="Fleet view"]')!;
+    expect(nav.querySelector("[aria-current]")?.textContent).toBe("3D");
+    expect(byText(nav, "a", "2D")?.getAttribute("href")).toBe("/fleet?view=map");
+    expect(await axeViolations(el)).toEqual([]);
+    el.remove();
+  } finally {
+    await as(4);
+    expect(await shareOnGlobe("vol-air", { ...sharing, city: "" })).toMatchObject({ done: true });
+  }
+});
+
+test("the flat Fleet view keeps the map selection and the same team access", async () => {
+  const request = { ...props, searchParams: Promise.resolve({ view: "map" }) };
+  await as(4);
+  const own = await render(await Fleet(request));
+  expect(own.querySelector(".fleet-globe")).toBeNull();
+  expect(own.textContent).not.toContain("m1-pro");
+  own.remove();
+  await as(1);
+  const el = await render(await Fleet(request));
+  expect(el.querySelector('nav[aria-label="Fleet view"] [aria-current]')?.textContent).toBe("2D");
+  expect(el.querySelector('input[name="view"]')?.getAttribute("value")).toBe("map");
+  expect(el.querySelector(".space")?.getAttribute("aria-label")).toBe("Fleet map");
+  el.remove();
+});
+
+test("a team member can place their own pin without hosting a Mac", async () => {
+  const { shareMyPin } = await import("@/app/(lab)/fleet/place");
+  const pin = { city: "4736286", avatar: false };
+  await as(4);
+  expect(await shareMyPin(pin)).toHaveProperty("refused");
+  await as(3);
+  expect(await shareMyPin(pin)).toMatchObject({ done: true });
+  try {
+    await as(1);
+    const el = await render(await Fleet({ ...props, searchParams: Promise.resolve({ view: "globe" }) }));
+    const profile = el.querySelector(".identity")?.textContent;
+    expect(profile).toContain("@grace");
+    expect(profile).toContain("Texas, United States");
+    expect(profile).toContain("0 hosted");
+    expect(el.querySelector(".machines a")).toBeNull();
+    el.remove();
+  } finally {
+    await as(3);
+    expect(await shareMyPin({ ...pin, city: "" })).toMatchObject({ done: true });
+  }
+});
+
 test("renewing a Lease keeps the holder label chosen outside the web", async () => {
   await as(2);
   const { write } = await import("@/lib/fleet/read");

@@ -28,18 +28,45 @@ func (s *Server) startFleetHistory() {
 	})
 }
 
-const pruneFleet = `DELETE FROM fleet_intervals WHERE ended<=?
- OR NOT EXISTS (SELECT 1 FROM devices WHERE id=fleet_intervals.device_id)`
+// The table chart keeps its original 24-hour semantics. The map retains
+// 30 days and distinguishes a witnessed offline state from a recording gap.
+type historyTable struct {
+	name      string
+	retention time.Duration
+}
+
+var chartTable = historyTable{"fleet_intervals", 24 * time.Hour}
+var mapTable = historyTable{"globe_intervals", 30 * 24 * time.Hour}
+
+func (t historyTable) prune() string {
+	return "DELETE FROM " + t.name + " WHERE ended<=? OR NOT EXISTS (SELECT 1 FROM devices WHERE id=" + t.name + ".device_id)"
+}
+
+func checkpointSince(history []fleetInterval, since, now time.Time) []fleetInterval {
+	var spans []fleetInterval
+	for _, span := range slices.Backward(history) {
+		if span.End.IsZero() {
+			span.End = now
+		}
+		if span.End.Before(since) {
+			break
+		}
+		if span.State != "" && span.End.After(span.Start) {
+			spans = append(spans, span)
+		}
+	}
+	return spans
+}
 
 func (s *Server) saveFleetHistory() error {
 	s.fleetSaveMu.Lock()
 	defer s.fleetSaveMu.Unlock()
 
 	type checkpoint struct {
-		v     *dev
-		id    string
-		since time.Time
-		spans []fleetInterval
+		v             *dev
+		id            string
+		since         time.Time
+		spans, health []fleetInterval
 	}
 	// A step back moves the next write back too, even if the clock
 	// catches up before the tick. Keep any earlier cut made during I/O.
@@ -66,18 +93,8 @@ func (s *Server) saveFleetHistory() error {
 		v.observeLocked(now)
 		c := checkpoint{v: v, id: v.d.ID, since: v.historySince}
 		v.historySince = now
-		for i := len(v.history) - 1; i >= 0; i-- {
-			span := v.history[i]
-			if span.End.IsZero() {
-				span.End = now
-			}
-			if span.End.Before(c.since) {
-				break
-			}
-			if span.State != "" && span.End.After(span.Start) {
-				c.spans = append(c.spans, span)
-			}
-		}
+		c.spans = checkpointSince(v.history, c.since, now)
+		c.health = checkpointSince(v.mapHistory, c.since, now)
 		v.mu.Unlock()
 		changes = append(changes, c)
 	}
@@ -86,21 +103,27 @@ func (s *Server) saveFleetHistory() error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, c := range changes {
-		if _, err := tx.Exec("DELETE FROM fleet_intervals WHERE device_id=? AND started>=?", c.id, c.since.UnixNano()); err != nil {
-			return err
-		}
-		for _, span := range slices.Backward(c.spans) {
-			if _, err := tx.Exec(`INSERT INTO fleet_intervals(device_id,started,ended,state)
- SELECT id,?,?,? FROM devices WHERE id=?
- ON CONFLICT(device_id,started) DO UPDATE SET ended=excluded.ended,state=excluded.state`,
-				span.Start.UnixNano(), span.End.UnixNano(), span.State, c.id); err != nil {
+	for _, t := range []historyTable{chartTable, mapTable} {
+		for _, c := range changes {
+			spans := c.spans
+			if t == mapTable {
+				spans = c.health
+			}
+			if _, err := tx.Exec("DELETE FROM "+t.name+" WHERE device_id=? AND started>=?", c.id, c.since.UnixNano()); err != nil {
 				return err
 			}
+			for _, span := range slices.Backward(spans) {
+				if _, err := tx.Exec(`INSERT INTO `+t.name+`(device_id,started,ended,state)
+ SELECT id,?,?,? FROM devices WHERE id=?
+ ON CONFLICT(device_id,started) DO UPDATE SET ended=excluded.ended,state=excluded.state`,
+					span.Start.UnixNano(), span.End.UnixNano(), span.State, c.id); err != nil {
+					return err
+				}
+			}
 		}
-	}
-	if _, err := tx.Exec(pruneFleet, s.now().Add(-24*time.Hour).UnixNano()); err != nil {
-		return err
+		if _, err := tx.Exec(t.prune(), s.now().Add(-t.retention).UnixNano()); err != nil {
+			return err
+		}
 	}
 	if s.now().Before(latest) {
 		return nil // The clock stepped back. Retry from the old cuts next tick.
@@ -110,17 +133,27 @@ func (s *Server) saveFleetHistory() error {
 	return err
 }
 
-func (st *store) fleetHistory(now time.Time) (map[string][]fleetInterval, error) {
-	if _, err := st.db.Exec("DELETE FROM fleet_intervals WHERE started>=?", now.UnixNano()); err != nil {
+func (st *store) fleetHistory(now time.Time, t historyTable) (map[string][]fleetInterval, error) {
+	if _, err := st.db.Exec("DELETE FROM "+t.name+" WHERE started>=?", now.UnixNano()); err != nil {
 		return nil, err
 	}
-	if _, err := st.db.Exec("UPDATE fleet_intervals SET ended=? WHERE ended>?", now.UnixNano(), now.UnixNano()); err != nil {
+	if _, err := st.db.Exec("UPDATE "+t.name+" SET ended=? WHERE ended>?", now.UnixNano(), now.UnixNano()); err != nil {
 		return nil, err
 	}
-	if _, err := st.db.Exec(pruneFleet, now.Add(-24*time.Hour).UnixNano()); err != nil {
+	if _, err := st.db.Exec(t.prune(), now.Add(-t.retention).UnixNano()); err != nil {
 		return nil, err
 	}
-	rows, err := st.db.Query("SELECT device_id,started,ended,state FROM fleet_intervals ORDER BY device_id,started")
+	// After an upgrade the map can reuse the chart's witnessed intervals.
+	// Only seed enrollments without a map history. A restart must never
+	// overwrite finer readings or bridge a period when labd was down.
+	if t == mapTable {
+		if _, err := st.db.Exec(`INSERT INTO globe_intervals(device_id,started,ended,state)
+ SELECT f.device_id,f.started,f.ended,f.state FROM fleet_intervals f
+ WHERE f.device_id NOT IN (SELECT device_id FROM globe_intervals)`); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := st.db.Query("SELECT device_id,started,ended,state FROM " + t.name + " ORDER BY device_id,started")
 	if err != nil {
 		return nil, err
 	}
