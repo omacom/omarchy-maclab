@@ -187,6 +187,28 @@ func (st *store) setMark(accountID int64, column string, on bool) error {
 	return nil
 }
 
+// setGlobeShare persists the choice authorized by mayLocked for this enrollment.
+func (st *store) setGlobeShare(who Person, id, city string, avatar, volunteer bool) (sql.Result, error) {
+	// An editor can only name themselves. Changing the city can never move
+	// someone else's portrait to a new place.
+	var host any
+	if avatar && !volunteer {
+		host = who.AccountID
+	}
+	// A Block or role removal can commit after the form was authorized.
+	// Recheck the stored marks in the write that publishes the share.
+	return st.db.Exec(`UPDATE devices SET globe_city=?, globe_avatar=?, globe_host=?, globe_basis='' WHERE id=?
+		AND EXISTS (SELECT 1 FROM people WHERE account_id=? AND blocked_at IS NULL AND (? OR maintainer=1))`,
+		city, avatar && volunteer, host, id, who.AccountID, volunteer || who.Admin)
+}
+
+// setPersonalPin requires current team membership at the time of the update.
+// Admins are named in the configuration and need no stored mark.
+func (st *store) setPersonalPin(p Person, city string, avatar bool) (sql.Result, error) {
+	return st.db.Exec(`UPDATE people SET globe_city=?, globe_avatar=? WHERE account_id=?
+		AND blocked_at IS NULL AND (? OR maintainer=1 OR m_team=1)`, city, avatar, p.AccountID, p.Admin)
+}
+
 // block shuts the account out: its marks and its leave to lend go, and so
 // does every browser session, the web's too (cutWebSessions), in one step. Its Lab tokens stay as rows that
 // open nothing, without the address of their last use, so that lab is told

@@ -137,17 +137,7 @@ func (s *Server) pGlobe(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, http.StatusUnprocessableEntity, "Choose a location from the list.")
 		return
 	}
-	// An editor can only name themselves. Changing the city can never move
-	// someone else's portrait to a new place.
-	var host any
-	if avatar && !v.d.IsVolunteer() {
-		host = who.AccountID
-	}
-	// A Block or role removal can commit after the form was authorized.
-	// Recheck the stored marks in the write that publishes the share.
-	result, err := s.store.db.Exec(`UPDATE devices SET globe_city=?, globe_avatar=?, globe_host=?, globe_basis='' WHERE id=?
-		AND EXISTS (SELECT 1 FROM people WHERE account_id=? AND blocked_at IS NULL AND (? OR maintainer=1))`,
-		city, avatar && v.d.IsVolunteer(), host, id, who.AccountID, v.d.IsVolunteer() || who.Admin)
+	result, err := s.store.setGlobeShare(who.Person, id, city, avatar, v.d.IsVolunteer())
 	if err != nil {
 		s.pageFailed(w, err)
 		return
@@ -225,8 +215,7 @@ func (s *Server) pGlobeProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := PersonOf(r)
-	res, err := s.store.db.Exec(`UPDATE people SET globe_city=?, globe_avatar=? WHERE account_id=?
-		AND blocked_at IS NULL AND (? OR maintainer=1 OR m_team=1)`, city, r.PostFormValue("avatar") == "yes", p.AccountID, p.Admin)
+	res, err := s.store.setPersonalPin(*p, city, r.PostFormValue("avatar") == "yes")
 	if err != nil {
 		s.pageFailed(w, err)
 		return
