@@ -27,7 +27,12 @@ func fleetLab(t *testing.T) (*passLab, *dev) {
 
 func (l *passLab) pulse(mode, boot string) api.FleetRestart {
 	l.t.Helper()
-	b, _ := json.Marshal(api.FleetHeartbeat{Mode: mode, Boot: boot})
+	e, _ := l.s.macOS().runnerFor("desk", "d-desk")
+	revision := e.FleetRevision
+	if e.FleetMode != mode {
+		revision++
+	}
+	b, _ := json.Marshal(api.FleetHeartbeat{Mode: mode, Boot: boot, Revision: revision})
 	w := l.asMac("POST", "/api/macos/runner/heartbeat", fleetRunnerSecret, string(b))
 	if w.Code != 200 {
 		l.t.Fatalf("heartbeat: %d %s", w.Code, w.Body)
@@ -114,7 +119,7 @@ func TestFleetSleepGuardSurvivesRestartWithoutPresence(t *testing.T) {
 	}
 	v.omarchySeenLocked(api.Checkin{BootID: "om-2"})
 	saved, ok := openMacOSRuns(again.cfg.DataDir).runnerFor("desk", v.d.ID)
-	if !ok || !saved.FleetSwitch || saved.FleetHold || v.macOSGuardedLocked() {
+	if !ok || saved.FleetMode != "switch" || saved.FleetHold || v.macOSGuardedLocked() {
 		t.Fatal("the agent did not clear the reset guard")
 	}
 }
@@ -156,13 +161,13 @@ func TestFleetRestartsBothWays(t *testing.T) {
 	if cmd.Kind != api.CmdFleetMacOS || cmd.JobID != "" {
 		t.Fatalf("command %+v", cmd)
 	}
+	check("om-1", api.CommandResult{ID: cmd.ID, OK: true})
 	for _, want := range []int{200, 409} {
 		w := l.asMac("POST", "/api/agent/fleet-boot", "dev_desk", string(cmd.Args))
 		if w.Code != want {
 			t.Fatalf("one-shot confirmation: %d %s", w.Code, w.Body)
 		}
 	}
-	check("om-1", api.CommandResult{ID: cmd.ID, OK: true})
 	if l.fleetPin(v).Switching != "macos" {
 		t.Fatal("early release")
 	}
@@ -242,4 +247,57 @@ func TestFleetPendingReturnRechecksConsentAndLease(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFleetOptOutWinsOverAnOlderHeartbeat(t *testing.T) {
+	l, v := fleetLab(t)
+	l.pulse("switch", fleetSession)
+	// The live agent still wins for display. Automatic resets must stop now.
+	if l.fleetPin(v).MacOSSeen != 0 || l.s.may(theLab(labLadder), v, toReset) == nil {
+		t.Fatal("an early heartbeat did not fence the recovery ladder")
+	}
+	l.pulse("off", "")
+	b, _ := json.Marshal(api.FleetHeartbeat{Mode: "switch", Boot: fleetSession, Revision: 1})
+	if w := l.asMac("POST", "/api/macos/runner/heartbeat", fleetRunnerSecret, string(b)); w.Code != 409 {
+		t.Fatalf("old consent restored: %d", w.Code)
+	}
+	e, _ := l.s.macOS().runnerFor("desk", "d-desk")
+	if e.FleetMode != "off" || e.FleetHold {
+		t.Fatalf("withdrawal was lost: %s", e.FleetMode)
+	}
+}
+
+func TestFleetConfirmationAndPendingWork(t *testing.T) {
+	l, v := fleetLab(t)
+	l.clock.Advance(time.Minute)
+	l.pulse("switch", fleetSession)
+	expired := l.fleetPin(v).Restart
+	l.clock.Advance(2 * time.Minute)
+	l.pulse("switch", fleetSession)
+	l.requestBoot(expired, 409)
+	v.queue <- "waiting"
+	fresh := l.fleetPin(v).Restart
+	if fresh == nil || fresh.Target != "omarchy" {
+		t.Fatal("queued Linux work prevented return from macOS")
+	}
+	l.requestBoot(fresh, 200)
+	who, err := l.s.person(maintainerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := l.s.holdForPromotion(actorFor(who), v); err == nil {
+		t.Fatal("promotion raced Fleet switch")
+	}
+	v.mu.Lock()
+	allowed := l.s.mayLocked(actorFor(who), v, toSendExec(true)) == nil
+	v.mu.Unlock()
+	if allowed {
+		t.Fatal("exec allowed during Fleet restart")
+	}
+	if _, err := l.s.atTheMac(v, who); err == nil {
+		t.Fatal("benchmark conflicted with restart")
+	}
+	l.clock.Advance(fleetPickup)
+	l.pulse("switch", fleetSession)
+	l.requestBoot(fresh, 409)
 }

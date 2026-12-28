@@ -14,6 +14,7 @@ import (
 // MacOSBoot is how boot-macos-once reaches the Mac; the zero value is the
 // real one.
 type MacOSBoot struct {
+	fleet  bool         // refuse competing next-boot choices on a Fleet restart
 	Bless  string       // asahi-bless; "" finds it on PATH
 	Volume string       // the macOS volume's name, when the Mac has more than one
 	Reboot func() error // nil is systemctl reboot
@@ -117,6 +118,17 @@ func blessMacOSNext(ctx context.Context, o MacOSBoot, started func() error) erro
 	if err != nil {
 		return err
 	}
+	if o.fleet {
+		current, err := exec.CommandContext(ctx, bless, "--get-boot", "--next").Output()
+		if err != nil {
+			return fmt.Errorf("reading the next boot: %w", err)
+		}
+		for _, v := range vs {
+			if v.Default && strings.TrimSpace(string(current)) != v.Name {
+				return fmt.Errorf("a different next boot is already selected")
+			}
+		}
+	}
 	next := func(v blessVolume) error {
 		if b, err := exec.CommandContext(ctx, bless, "--next", "--set-boot", v.Index, "--yes").CombinedOutput(); err != nil {
 			return fmt.Errorf("asahi-bless --next --set-boot %s: %v: %s", v.Index, err, strings.TrimSpace(string(b)))
@@ -127,6 +139,14 @@ func blessMacOSNext(ctx context.Context, o MacOSBoot, started func() error) erro
 		return err
 	}
 	if err := started(); err != nil {
+		if o.fleet {
+			undo, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer stop()
+			if clearErr := exec.CommandContext(undo, bless, "--clear-next").Run(); clearErr != nil {
+				return fmt.Errorf("%w; clearing the one-shot failed: %v", err, clearErr)
+			}
+			return err
+		}
 		for _, v := range vs {
 			if v.Default {
 				if uerr := next(v); uerr != nil {

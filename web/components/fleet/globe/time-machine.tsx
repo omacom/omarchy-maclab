@@ -82,7 +82,7 @@ export function usePlayback(macs: GlobeMac[], observed: string, view: View) {
       light(!health);
       filter(undefined);
     },
-    isolate,
+    isolate: at !== undefined && (isolate === "macos" || isolate === "switching") ? undefined : isolate,
     filter,
     days,
     changeRange,

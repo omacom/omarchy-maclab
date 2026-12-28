@@ -30,6 +30,7 @@ type dev struct {
 	mu            sync.Mutex
 	d             api.Device
 	fleetBoot     *fleetBoot
+	fleetOffer    *fleetOffer
 	fleetFailed   time.Time
 	fleetAgent    bool
 	macOSPresence *macosRuns

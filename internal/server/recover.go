@@ -9,6 +9,7 @@ import (
 
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/detect"
+	"github.com/omacom/omarchy-maclab/internal/oob"
 )
 
 // panicGrace is how long after a panic labd waits for the Mac to reboot by
@@ -195,6 +196,11 @@ func (v *dev) climb(ctx context.Context, reason string, bootTimeout time.Duratio
 				rctx, cancel := context.WithTimeout(ctx, time.Minute)
 				err := v.s.may(theLab(labLadder), v, toReset)
 				if err == nil {
+					rctx = oob.BeforeSending(rctx, func() bool {
+						v.mu.Lock()
+						defer v.mu.Unlock()
+						return !v.macOSGuardedLocked() && !v.switchingLocked()
+					})
 					port, err = v.resetOOB(rctx)
 				}
 				cancel()

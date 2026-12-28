@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"fmt"
-	"hash/maphash"
 	"net/http"
 	"time"
 
@@ -23,12 +22,19 @@ type fleetBootBody struct {
 
 // Only consent and the automatic reset guard survive a server restart.
 // In particular no queued restart is replayed when a Mac next wakes up.
+type fleetOffer struct {
+	body     fleetBootBody
+	identity string
+	expires  time.Time
+}
+
 type fleetBoot struct {
-	body    fleetBootBody
-	account int64
-	request string
-	until   time.Time
-	sent    bool
+	identity string
+	body     fleetBootBody
+	account  int64
+	request  string
+	until    time.Time
+	sent     bool
 }
 
 func (v *dev) switchingLocked() bool {
@@ -111,7 +117,7 @@ func (s *Server) hFleetHeartbeat(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, 1024, &pulse) {
 		return
 	}
-	if (pulse.Mode != "presence" && pulse.Mode != "switch" && pulse.Mode != "off") || (pulse.Boot != "" && (pulse.Mode != "switch" || !reBootSession.MatchString(pulse.Boot))) {
+	if pulse.Revision == 0 || (pulse.Mode != "presence" && pulse.Mode != "switch" && pulse.Mode != "off") || (pulse.Boot != "" && (pulse.Mode != "switch" || !reBootSession.MatchString(pulse.Boot))) {
 		httpErr(w, 400, "invalid Fleet heartbeat")
 		return
 	}
@@ -135,15 +141,23 @@ func (s *Server) hFleetHeartbeat(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, 401, "runner no longer enrolled")
 		return
 	}
+	// An older daemon request must not undo a subsequent opt-out.
+	if pulse.Revision < before.FleetRevision || (pulse.Revision == before.FleetRevision && pulse.Mode != before.FleetMode) {
+		m.mu.Unlock()
+		httpErr(w, 409, "Fleet settings changed")
+		return
+	}
 	e := before
-	e.FleetSwitch = pulse.Mode == "switch" && !v.d.IsVolunteer()
+	e.FleetMode, e.FleetRevision = pulse.Mode, pulse.Revision
+	e.FleetHold = pulse.Mode != "off"
 	e.seen, e.session = time.Time{}, ""
-	if pulse.Mode != "off" && !v.aliveLocked() {
+	// Keep the guard even when the last Linux check-in is still fresh.
+	// The live Linux agent takes display priority until its next poll is due.
+	if e.FleetHold {
 		e.seen, e.session = now, pulse.Boot
 	}
-	e.FleetHold = !e.seen.IsZero()
 	m.st.Enrolled[key] = e
-	if e.FleetSwitch != before.FleetSwitch || e.FleetHold != before.FleetHold {
+	if e.FleetRevision != before.FleetRevision || e.FleetHold != before.FleetHold {
 		if err := m.saveLocked(); err != nil {
 			m.st.Enrolled[key] = before
 			m.mu.Unlock()
@@ -167,9 +181,9 @@ func (s *Server) hFleetHeartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	if b := v.fleetBoot; b != nil {
 		switch {
-		case !e.FleetSwitch:
+		case e.FleetMode != "switch":
 			v.finishBootLocked(true)
-		case !e.seen.IsZero() && b.body.Target == "macos":
+		case b.sent && !e.seen.IsZero() && b.body.Target == "macos":
 			v.finishBootLocked(false)
 		case b.body.Target == "omarchy" && !b.sent:
 			// A long sleep, new boot, or new Lease cancels the request.
@@ -202,37 +216,47 @@ func (v *dev) fleetOSLocked(m *macosRuns, p Person, out *globePlace) {
 // Bind the confirmation to the enrollment, boot, Lease and caller. The
 // browser never gets a boot identifier. Recompute at each handoff.
 func (v *dev) bootOfferLocked(m *macosRuns, p Person) *fleetBootBody {
-	if v.s.mayLocked(actorFor(p), v, act{kind: fleetBootAct}) != nil {
+	target, key := v.bootIdentityLocked(m, p)
+	if key == "" {
 		return nil
+	}
+	if o := v.fleetOffer; o == nil || o.identity != key || !v.s.now().Before(o.expires) {
+		v.fleetOffer = &fleetOffer{body: fleetBootBody{Target: target, Ticket: randHex(16)}, identity: key, expires: v.s.now().Add(2 * time.Minute)}
+	}
+	return &v.fleetOffer.body
+}
+
+func (v *dev) bootIdentityLocked(m *macosRuns, p Person) (string, string) {
+	if v.s.mayLocked(actorFor(p), v, act{kind: fleetBootAct}) != nil {
+		return "", ""
 	}
 	d := v.d
 	if v.resetting || v.proving || v.promoting || v.updating != nil || v.cleaning || v.reading != nil ||
 		v.termsWait || d.PendingCandidateJob != "" || v.perfClaim != "" || d.ActiveJob != "" ||
-		len(v.queue)+len(v.parked) > 0 || v.s.drained() {
-		return nil
+		v.s.drained() {
+		return "", ""
 	}
 	e, ok := m.runnerFor(d.Name, d.ID)
-	if !ok || !e.FleetSwitch {
-		return nil
+	if !ok || e.FleetMode != "switch" {
+		return "", ""
 	}
 	// Reporting a macOS build can queue a future benchmark. Only a claimed
 	// job, an attended handoff or a running benchmark occupies the Mac.
 	if run := m.run(d.ID); run != nil && !api.MacOSEnded(run.State) && (run.State != api.MacOSQueued || run.AtMac != nil || v.s.macOSJobOpen(run)) {
-		return nil
+		return "", ""
 	}
 	var target, boot string
 	switch {
 	// labd schedules a Linux clean-up after a server restart. It can
 	// only run when the Mac has returned from macOS.
-	case v.aliveLocked() && !v.dirty && d.State == api.StateReady && d.BootID != "" && v.fleetAgent:
+	case v.aliveLocked() && len(v.queue)+len(v.parked) == 0 && !v.dirty && d.State == api.StateReady && d.BootID != "" && v.fleetAgent:
 		target, boot = "macos", d.BootID
 	case !v.aliveLocked() && (d.State == api.StateOffline || d.State == api.StateReady) && e.session != "" && !e.seen.IsZero() && v.s.since(e.seen) < fleetFresh:
 		target, boot = "omarchy", e.session
 	default:
-		return nil
+		return "", ""
 	}
-	key := fmt.Sprintf("%s/%s/%s/%d/%d", d.ID, target, boot, p.AccountID, d.Lease.Expires.UnixNano())
-	return &fleetBootBody{Target: target, Ticket: fmt.Sprintf("%x", maphash.String(pinSeed, key))}
+	return target, fmt.Sprintf("%s/%s/%s/%d/%d/%d", d.ID, target, boot, p.AccountID, d.Lease.Expires.UnixNano(), e.FleetRevision)
 }
 
 func (v *dev) validBootLocked(m *macosRuns, b *fleetBoot) bool {
@@ -243,8 +267,8 @@ func (v *dev) validBootLocked(m *macosRuns, b *fleetBoot) bool {
 	if err != nil {
 		return false
 	}
-	offer := v.bootOfferLocked(m, p)
-	return offer != nil && *offer == b.body
+	_, identity := v.bootIdentityLocked(m, p)
+	return identity != "" && identity == b.identity
 }
 
 func (v *dev) confirmBootLocked(m *macosRuns, b *fleetBoot) bool {
@@ -275,7 +299,8 @@ func (s *Server) pFleetBoot(w http.ResponseWriter, r *http.Request) {
 		s.pageFailed(w, err)
 		return
 	}
-	b := &fleetBoot{body: body, account: who.AccountID, request: randHex(16)}
+	b := &fleetBoot{body: body, identity: v.fleetOffer.identity, account: who.AccountID, request: randHex(16)}
+	v.fleetOffer = nil // consumed, even if dispatch fails
 	v.fleetBoot = b
 	v.expireBootLocked(b, fleetPickup)
 	if body.Target == "macos" {
@@ -291,8 +316,8 @@ func (s *Server) pFleetBoot(w http.ResponseWriter, r *http.Request) {
 			})
 			v.mu.Lock()
 			defer v.mu.Unlock()
-			if !v.forgotten && v.fleetBoot == b && !b.sent {
-				s.log.Printf("%s: Fleet restart was not confirmed: %v", v.d.Name, err)
+			if err != nil && !v.forgotten && v.fleetBoot == b && !b.sent {
+				s.log.Printf("%s: Fleet restart was not confirmed", v.d.Name)
 				v.finishBootLocked(true)
 			}
 		}) {

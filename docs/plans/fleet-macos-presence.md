@@ -16,13 +16,13 @@ Run `sudo /usr/local/lab/bin/lab-macos-runner fleet off` to stop reporting and w
 
 A Maintainer, including Admin, must hold their own current Lease. Use either map, select the Mac, choose **Restart into macOS** or **Restart into Omarchy**, then confirm. Save work on the other OS first. A Volunteer Mac can report presence only. A Mac running a job or undergoing maintenance cannot switch. Restarting shows in amber until the destination checks in. If the switch is unconfirmed, inspect the Mac before requesting another restart.
 
-- From Omarchy, an updated lab-agent checks the persistent default and selects macOS for one boot. The agent requests final authorization after setting the one-shot. A refusal restores the previous target. The existing macOS benchmark flow stays separate.
+- From Omarchy, an updated lab-agent acknowledges the request, checks the persistent default and refuses to replace a different next boot. It selects macOS for one boot. The agent requests final authorization after setting the one-shot. A refusal clears the one-time selection. The existing macOS benchmark flow stays separate.
 - From macOS, the enrolled runner receives a single restart instruction for its current boot. It rechecks local consent and performs a normal restart to the confirmed default. A machine configured to start macOS by default cannot use this route to select Omarchy.
-- A request expires after 90 seconds without pickup. An accepted switch waits up to five minutes for the other OS. A lost reply, a sleeping Mac or a labd restart cannot turn into a delayed restart request on a later boot.
+- A confirmation can be used once within two minutes. A submitted request expires after 90 seconds without pickup. An accepted switch waits up to five minutes for the other OS. A lost reply, a sleeping Mac or a labd restart cannot turn into a delayed restart request on a later boot.
 
 ## What the Lab keeps
 
-The existing runner identity authenticates the check-in. Only switch consent and a flag preventing automatic idle resets persist alongside the runner's enrollment. labd records receive time in memory. Switch mode also supplies a hash of the boot session scoped to that boot. The browser receives a short-lived confirmation tied to the session and Lease. No desktop activity, username, raw session ID or exact location is sent. The People record names the person requesting a switch, the Mac and the target OS.
+The existing runner identity authenticates the check-in. Only the reporting mode, its revision and a flag preventing automatic idle resets persist alongside the runner's enrollment. labd records receive time in memory. Switch mode also supplies a hash of the boot session scoped to that boot. The browser receives a short-lived confirmation tied to the session and Lease. No desktop activity, username, raw session ID or exact location is sent. The People record names the person requesting a switch, the Mac and the target OS.
 
 A current Omarchy heartbeat takes priority. After three minutes without a macOS heartbeat the live marker expires. A sleeping Mac stays protected from the idle reset watchdog until Omarchy checks in, the runner opts out or its enrollment ends. Live status and restart controls stay out of historical playback.
 

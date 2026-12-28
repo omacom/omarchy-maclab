@@ -80,14 +80,15 @@ type macosToken struct {
 // macosRunner is an enrolled runner: the Mac and the enrollment its secret
 // belongs to, and whether the runner said the Mac is Unattended, and when.
 type macosRunner struct {
-	FleetSwitch bool      `json:"fleet_switch,omitempty"`
-	FleetHold   bool      `json:"fleet_hold,omitempty"` // no automatic idle resets until Omarchy checks in
-	seen        time.Time // presence and session never go on disk
-	session     string
-	Mac         string    `json:"mac"`
-	Enrollment  string    `json:"enrollment"`
-	Unattended  bool      `json:"unattended,omitempty"`
-	Said        time.Time `json:"said,omitempty"`
+	FleetMode     string    `json:"fleet_mode,omitempty"`
+	FleetRevision uint64    `json:"fleet_revision,omitempty"`
+	FleetHold     bool      `json:"fleet_hold,omitempty"` // no automatic idle resets until Omarchy checks in
+	seen          time.Time // presence and session never go on disk
+	session       string
+	Mac           string    `json:"mac"`
+	Enrollment    string    `json:"enrollment"`
+	Unattended    bool      `json:"unattended,omitempty"`
+	Said          time.Time `json:"said,omitempty"`
 }
 
 // macosByEnrollment keeps entries without a current Mac name separate

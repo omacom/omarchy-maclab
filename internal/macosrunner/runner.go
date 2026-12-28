@@ -38,11 +38,12 @@ const WorkDir = "/Library/Application Support/Omarchy Mac Lab/work"
 
 // Config is the enrolled runner.
 type Config struct {
-	Fleet   string `json:"fleet,omitempty"` // off (default), presence or switch
-	Server  string `json:"server"`
-	Mac     string `json:"mac"`
-	Secret  string `json:"secret"`
-	GUIUser string `json:"gui_user,omitempty"` // whose desktop the browsers run in
+	FleetRevision uint64 `json:"fleet_revision,omitempty"`
+	Fleet         string `json:"fleet,omitempty"` // off (default), presence or switch
+	Server        string `json:"server"`
+	Mac           string `json:"mac"`
+	Secret        string `json:"secret"`
+	GUIUser       string `json:"gui_user,omitempty"` // whose desktop the browsers run in
 }
 
 func LoadConfig(path string) (Config, error) {

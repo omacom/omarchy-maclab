@@ -7,8 +7,9 @@ import "time"
 const CmdFleetMacOS = "fleet_boot_macos_once"
 
 type FleetHeartbeat struct {
-	Mode string `json:"mode"`
-	Boot string `json:"boot,omitempty"`
+	Revision uint64 `json:"revision"`
+	Mode     string `json:"mode"`
+	Boot     string `json:"boot,omitempty"`
 }
 type FleetRestart struct {
 	Boot string `json:"restart_boot,omitempty"`

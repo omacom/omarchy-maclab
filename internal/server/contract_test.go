@@ -1184,7 +1184,7 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	})
 	m := p.s.macOS()
 	m.mu.Lock()
-	m.st.Enrolled["contract-runner"] = macosRunner{Mac: "fleet-return", Enrollment: "d-fleet-return", FleetSwitch: true, seen: p.s.now(), session: "contract"}
+	m.st.Enrolled["contract-runner"] = macosRunner{Mac: "fleet-return", Enrollment: "d-fleet-return", FleetMode: "switch", FleetRevision: 1, seen: p.s.now(), session: "contract"}
 	m.mu.Unlock()
 	person, err := p.s.person(ravi)
 	if err != nil {

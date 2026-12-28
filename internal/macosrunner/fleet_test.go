@@ -63,6 +63,7 @@ func TestFleetDaemonDoesNotPollBenchmarksOrRestartWithoutConsent(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Fleet = "switch"
+	cfg.FleetRevision = 2
 	r := Runner{Config: cfg, Host: &fakeHost{session: "boot-session"}, Reboot: func() error { reboots.Add(1); return nil }}
 	if err := r.beat(ctx, path, true); err != nil || reboots.Load() != 1 {
 		t.Fatalf("consented restart: %v", err)

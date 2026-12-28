@@ -46,6 +46,15 @@ bootout_wait() {
 if [[ ${1:-} == --uninstall ]]; then
   [[ $(uname -s) == Darwin ]] || { echo "install.sh: for macOS" >&2; exit 1; }
   [[ -n $root || $EUID -eq 0 ]] || { echo "install.sh: run with sudo" >&2; exit 1; }
+  config="$support_dir/macos-runner.json"
+  # Withdraw switch consent while the runner still has its enrollment.
+  # Keep the installation intact if the lab cannot confirm withdrawal.
+  if [[ -f $config && -f $(dirname "$plist")/$pulse.plist ]]; then
+    "$bin_dir/lab-macos-runner" fleet --config "$config" off || {
+      echo "install.sh: could not withdraw Fleet consent. Reconnect to the lab and retry." >&2
+      exit 1
+    }
+  fi
   if ! bootout_wait "$pulse" || ! bootout_wait "$label"; then
     echo "install.sh: $label is still loaded after bootout; retry or reboot and run install.sh --uninstall again" >&2
     exit 1

@@ -576,7 +576,7 @@ func (s *Server) mayLocked(who actor, v *dev, a act) error {
 
 func (s *Server) underLock(who actor, v *dev, a act) error {
 	switch a.kind {
-	case resetAct, execAct, promoteAct, agentUpdateAct, signInAct, scheduleAct, atMacAct:
+	case resetAct, execAct, execHeldAct, execSentAct, agentUpdateAct, scheduleAct:
 		if v != nil && v.switchingLocked() {
 			return refuse(409, "Wait for the Fleet restart to finish.")
 		}
@@ -680,6 +680,9 @@ func (s *Server) underLock(who actor, v *dev, a act) error {
 	case bootAct:
 		return s.fenceLocked(v, who.Person, fenceJobs, nil)
 	case resetAct:
+		if (who.lab == labLadder || who.lab == labIdleReset) && v.macOSGuardedLocked() {
+			return refuse(409, "macOS is protected from automatic resets")
+		}
 		switch who.lab {
 		case labLadder:
 			// The recovery ladder brings a Mac back whoever holds it.
@@ -939,6 +942,9 @@ func (n needsLease) Unwrap() error { return n.error }
 // no baseline takes no Lease: its first baseline is Admin's to run, or the
 // lab's. Caller holds v.mu.
 func (s *Server) fenceLocked(v *dev, p Person, f fenced, unleased *bool) error {
+	if v.switchingLocked() {
+		return refuse(409, "Wait for the Fleet restart to finish.")
+	}
 	if !p.OnMTeam() {
 		return refuse(403, "%s on a Mac is for the M team and Maintainers", f.what)
 	}

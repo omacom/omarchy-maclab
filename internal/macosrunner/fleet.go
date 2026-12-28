@@ -25,6 +25,7 @@ func ConfigureFleet(ctx context.Context, path string, args []string) error {
 		return fmt.Errorf("use fleet presence, fleet off, or fleet switch --omarchy-default on a dedicated Mac with Omarchy as its startup disk")
 	}
 	cfg.Fleet = args[0]
+	cfg.FleetRevision++
 	if err := saveConfig(path, cfg); err != nil {
 		return err
 	}
@@ -54,7 +55,7 @@ func Heartbeat(ctx context.Context, path string) error {
 func (r *Runner) beat(ctx context.Context, path string, allowRestart bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	pulse := api.FleetHeartbeat{Mode: r.Config.Fleet}
+	pulse := api.FleetHeartbeat{Mode: r.Config.Fleet, Revision: r.Config.FleetRevision}
 	if pulse.Mode == "switch" && allowRestart {
 		pulse.Boot = r.bootFacts(ctx).Session
 	}

@@ -1038,17 +1038,17 @@ func (a *Agent) exec(ctx context.Context, c api.Command) (any, *afterAck, error)
 		}
 		res, err := ms.StageMesa(ctx, c.JobID, args, fetch)
 		return res, nil, err
-	case api.CmdBootMacOS, api.CmdFleetMacOS:
-		var req api.FleetBootRequest
-		if c.Kind == api.CmdFleetMacOS {
-			if a.volunteer() {
-				return nil, nil, fmt.Errorf("Fleet restarts require a Lab-owned Mac")
-			}
-			if err := json.Unmarshal(c.Args, &req); err != nil || req.Request == "" {
-				return nil, nil, fmt.Errorf("missing Fleet restart request")
-			}
+	case api.CmdFleetMacOS:
+		if a.volunteer() {
+			return nil, nil, fmt.Errorf("Fleet restarts require a Lab-owned Mac")
 		}
-		after, err := a.bootMacOS(ctx, req)
+		var req api.FleetBootRequest
+		if err := json.Unmarshal(c.Args, &req); err != nil || req.Request == "" {
+			return nil, nil, fmt.Errorf("missing Fleet restart request")
+		}
+		return nil, a.fleetAfterAck(req), nil
+	case api.CmdBootMacOS:
+		after, err := a.bootMacOS(ctx)
 		return nil, after, err
 	case api.CmdCandidateResolve, api.CmdCandidateStage, api.CmdCandidateCheck, api.CmdCandidateResult, api.CmdCandidateCleanup:
 		res, err := a.candidate(ctx, c)

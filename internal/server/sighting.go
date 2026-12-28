@@ -1116,7 +1116,7 @@ func (s *Server) recoverAfterStart(up []*dev) {
 	for _, v := range up {
 		v.mu.Lock()
 		returned := v.heard.After(s.start)
-		skip := returned || v.forgotten || v.d.State == api.StateLeft || v.d.State == api.StateBusy || v.d.State == api.StateRecovering || v.d.State == api.StateNeedsHands
+		skip := returned || v.switchingLocked() || v.macOSGuardedLocked() || v.forgotten || v.d.State == api.StateLeft || v.d.State == api.StateBusy || v.d.State == api.StateRecovering || v.d.State == api.StateNeedsHands
 		name := v.d.Name
 		v.mu.Unlock()
 		if skip {

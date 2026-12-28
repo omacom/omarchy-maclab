@@ -298,7 +298,13 @@ func (s *Server) atTheMac(v *dev, p Person) (*api.MacOSRun, error) {
 		return nil, err
 	}
 	now := s.now()
-	run, err := s.macOS().change(d.ID, func(m *api.MacOSRun) error {
+	runs := s.macOS()
+	v.mu.Lock()
+	if v.forgotten || v.d.ID != d.ID || v.switchingLocked() || v.macOSGuardedLocked() {
+		v.mu.Unlock()
+		return nil, refuse(409, "Wait for this Mac to return to Omarchy.")
+	}
+	run, err := runs.change(d.ID, func(m *api.MacOSRun) error {
 		if m.State != api.MacOSQueued || m.PerfRun == 0 {
 			return errNoMacOSWait
 		}
@@ -307,6 +313,7 @@ func (s *Server) atTheMac(v *dev, p Person) (*api.MacOSRun, error) {
 		}
 		return nil
 	})
+	v.mu.Unlock()
 	if err != nil {
 		return nil, refuse(409, "%s: %v", d.Name, errNoMacOSWait)
 	}
