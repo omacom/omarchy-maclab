@@ -24,7 +24,7 @@ A Maintainer, including Admin, must hold their own current Lease. Use either map
 
 The existing runner identity authenticates the check-in. Only the reporting mode, its revision and a flag preventing automatic idle resets persist alongside the runner's enrollment. labd records receive time in memory. Switch mode also supplies a hash of the boot session scoped to that boot. The browser receives a short-lived confirmation tied to the session and Lease. No desktop activity, username, raw session ID or exact location is sent. The People record names the person requesting a switch, the Mac and the target OS.
 
-A current Omarchy heartbeat takes priority. After three minutes without a macOS heartbeat the live marker expires. A sleeping Mac stays protected from the idle reset watchdog until Omarchy checks in, the runner opts out or its enrollment ends. Live status and restart controls stay out of historical playback.
+During a restart both maps show the destination and wait for its check-in. The first macOS check-in takes effect even while an earlier Omarchy check-in is still fresh. The next Omarchy check-in clears the macOS reading immediately. After three minutes without a macOS heartbeat the live marker expires. A sleeping Mac stays protected from the idle reset watchdog until Omarchy checks in, the runner opts out or its enrollment ends. Live status and restart controls stay out of historical playback.
 
 ## Physical acceptance
 

@@ -39,3 +39,19 @@ test.each([true, false])("marks macOS on both rings (compact %s)", (compact) => 
   expect(root.querySelectorAll('[data-health="macos"] .os-beacon')).toHaveLength(2);
   expect(root.querySelectorAll('[aria-label$=", macOS"]')).toHaveLength(2);
 });
+
+test.each(["omarchy", "macos"])("a restart names its target %s and keeps the beacon mounted", (target) => {
+  const mac: GlobeMac = { name: "air", host: "sam", lab: true, chip: "M3", picture: "air-13", state: "Free", stateClass: "ready" };
+  const root = document.createElement("div");
+  function show(update: Partial<GlobeMac>) {
+    const { list } = groupFleet([{ ...mac, ...update }]);
+    root.innerHTML = renderToStaticMarkup(<Network host={list[0]} inspect={() => {}}>Sam</Network>);
+    return root.querySelector(".os-beacon");
+  }
+  expect(show({ online: true })?.getAttribute("data-visible")).toBe("false");
+  expect(show({ switching: target })?.getAttribute("data-restarting")).toBe("true");
+  expect(root.querySelector(".mac-target")?.getAttribute("aria-label")).toContain(
+    "Restarting into " + (target === "omarchy" ? "Omarchy" : "macOS"),
+  );
+  expect(show({ macosSeen: 123 })?.getAttribute("data-restarting")).toBe("false");
+});

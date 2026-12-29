@@ -63,9 +63,11 @@ type globePlace struct {
 	Basis         string         `json:"basis,omitempty"`
 	Borrower      string         `json:"borrower,omitempty"`
 	// Only the web needs the account number to resolve the picture.
-	AvatarID  int64  `json:"avatar_id,omitempty"`
-	EditID    string `json:"edit_id,omitempty"`
-	OtherHost bool   `json:"other_host,omitempty"`
+	AvatarID       int64  `json:"avatar_id,omitempty"`
+	HandleKey      string `json:"handle_key,omitempty"`
+	HandleAvatarID int64  `json:"handle_avatar_id,omitempty"`
+	EditID         string `json:"edit_id,omitempty"`
+	OtherHost      bool   `json:"other_host,omitempty"`
 }
 
 func (st *store) globeSettings(id string) (globeBody, error) {
@@ -120,6 +122,15 @@ func (s *Server) globeOf(p Person, v *dev, d DeviceView, row macRow) *globePlace
 		} else {
 			// A version without sharing controls may have removed the role.
 			place.City, place.Basis = "", ""
+		}
+	} else if row.handleAccount > 0 && row.Handle != nil && row.Handle.Handle != "" {
+		// Public attribution for an otherwise unnamed Lab-owned Mac.
+		// It never assigns a host, shares a personal pin or routes a Lease.
+		var visible bool
+		err := s.store.db.QueryRow(`SELECT blocked_at IS NULL AND forget_asked IS NULL FROM people WHERE account_id = ?`, row.handleAccount).Scan(&visible)
+		if err == nil && visible {
+			place.HandleKey = pinKey(row.handleAccount)
+			place.HandleAvatarID = row.handleAccount
 		}
 	}
 	if s.may(actorFor(p), v, edit) == nil {

@@ -6159,6 +6159,10 @@ components:
           type: string
         avatar_id:
           type: integer
+        handle_key:
+          type: string
+        handle_avatar_id:
+          type: integer
         edit_id:
           type: string
         other_host:

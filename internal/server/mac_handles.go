@@ -131,6 +131,10 @@ func (s *Server) seedMacHandles() {
 
 // macHandleOf is a Mac's handle as everyone sees it.
 func (s *Server) macHandleOf(deviceKey string) *api.MacHandle {
+	return handleView(s.macHandleRecord(deviceKey))
+}
+
+func (s *Server) macHandleRecord(deviceKey string) *reports.MacHandle {
 	var h *reports.MacHandle
 	if s.reports != nil && deviceKey != "" {
 		var err error
@@ -141,7 +145,7 @@ func (s *Server) macHandleOf(deviceKey string) *api.MacHandle {
 			h = nil
 		}
 	}
-	return handleView(h)
+	return h
 }
 
 func handleView(h *reports.MacHandle) *api.MacHandle {

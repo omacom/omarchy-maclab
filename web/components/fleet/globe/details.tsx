@@ -9,6 +9,7 @@ import { Ask } from "../ask";
 import { MacPicture } from "../picture";
 import { FleetState } from "../state";
 import { clamp } from "./motion";
+import { DetailPortrait } from "./portrait";
 
 export type Inspection = { names: string[]; name?: string; anchor: Element; flight?: boolean };
 
@@ -56,7 +57,8 @@ export function Details({ at, inspection, macs, people, pick, close }: Props) {
   useLayoutEffect(() => {
     const el = panel.current;
     if (!el) return;
-    const stage = anchor.closest(".fleet-globe")!;
+    const stage = el.closest(".fleet-globe");
+    if (!stage) return;
     const bounds = anchor.getBoundingClientRect();
     const x = bounds.left + bounds.width / 2;
     const y = bounds.top + bounds.height / 2;
@@ -87,9 +89,24 @@ export function Details({ at, inspection, macs, people, pick, close }: Props) {
     };
   }, [anchor, flight]);
 
+  useLayoutEffect(() => {
+    const el = panel.current;
+    if (!el) return;
+    // Measure the inner content, animate only its parent. The existing
+    // position observer then keeps the popover anchored throughout.
+    const controls = el.querySelector<HTMLElement>(".os-controls")!;
+    const region = controls.parentElement!;
+    const fit = () => { region.style.height = controls.offsetHeight + "px"; };
+    fit();
+    const resize = new ResizeObserver(fit);
+    resize.observe(controls);
+    return () => resize.disconnect();
+  }, [mac?.name]);
+
   if (!mac) return null;
   const restart = at === undefined ? mac.restart : undefined;
   const target = (mac.switching || restart?.target) === "macos" ? "macOS" : "Omarchy";
+  const connection = mac.switching ? "restarting" : mac.macosSeen ? "macos" : mac.online ? "online" : "offline";
   const phase = phaseOf(mac);
   const job = currentJob(mac);
   return (
@@ -116,16 +133,18 @@ export function Details({ at, inspection, macs, people, pick, close }: Props) {
       }}
     >
       <div className="detail-heading">
-        <span className={mac.switching ? "restarting" : mac.macosSeen ? "macos" : mac.online ? "online" : "offline"}>
-          {at !== undefined
-            ? "Replay · " + new Date(at).toISOString().slice(0, 19).replace("T", " ") + " UTC"
-            : mac.switching ? "Restarting into " + target
-            : mac.macosSeen ? "macOS online"
-            : mac.online === undefined
-              ? "Status unknown"
-              : mac.online
-                ? "Omarchy online"
-                : "Offline"}
+        <span className={connection} role="status">
+          <b key={connection}>
+            {at !== undefined
+              ? "Replay · " + new Date(at).toISOString().slice(0, 19).replace("T", " ") + " UTC"
+              : mac.switching ? "Restarting into " + target
+              : mac.macosSeen ? "macOS online"
+              : mac.online === undefined
+                ? "Status unknown"
+                : mac.online
+                  ? "Omarchy online"
+                  : "Offline"}
+          </b>
         </span>
         <button className="close-detail" aria-label="Close Mac details" onClick={() => panel.current?.hidePopover()}>
           <X size={16} />
@@ -159,7 +178,7 @@ export function Details({ at, inspection, macs, people, pick, close }: Props) {
           )}
           <dt>State</dt>
           <dd>
-            <FleetState words={mac.state} cls={mac.stateClass} />
+            <FleetState key={mac.stateClass} className="live-state" words={mac.state} cls={mac.stateClass} />
           </dd>
           <dt>{at === undefined ? "Current job" : "Job"}</dt>
           <dd>
@@ -176,7 +195,8 @@ export function Details({ at, inspection, macs, people, pick, close }: Props) {
         </dl>
         <div className="detail-route" data-leased={!!mac.borrower}>
           <div>
-            <small>Hosted by</small>
+            {owner && <DetailPortrait host={owner} photo={mac.avatar} />}
+            <small>{owner?.macHandle ? "Mac handle" : "Hosted by"}</small>
             <strong>{owner?.name ?? "Unknown"}</strong>
             <small>{mac.city?.city ?? "Unplaced"}</small>
           </div>
@@ -184,6 +204,7 @@ export function Details({ at, inspection, macs, people, pick, close }: Props) {
             <>
               <ArrowRight size={17} aria-hidden />
               <div>
+                {borrower && <DetailPortrait host={borrower} photo={owner === borrower ? mac.avatar : borrower.personalAvatar} />}
                 <small>Leased by</small>
                 <strong>@{mac.borrower}</strong>
                 <small>{borrower?.city?.city ?? "Unplaced"}</small>
@@ -192,28 +213,39 @@ export function Details({ at, inspection, macs, people, pick, close }: Props) {
             </>
           )}
         </div>
-        {at === undefined && (
+        <div className="os-region">
           <div className="os-controls">
-            {mac.macosSeen && !mac.switching && (
-              <p title={new Date(mac.macosSeen).toISOString()}>
-                Last heartbeat at {new Date(mac.macosSeen).toISOString().slice(11, 19)} UTC. Omarchy jobs wait until this Mac returns.
-              </p>
-            )}
-            {mac.switching && <p role="status">Waiting for {target} to check in…</p>}
-            {mac.restartFailed && <p role="alert">Restart unconfirmed. Check the Mac before trying again.</p>}
-            {restart && (
-              <Ask
-                key={restart.ticket}
-                label={"Restart into " + target}
-                name={"Restart " + mac.name + " into " + target}
-                sentence={`Restart ${mac.name} into ${target}? Unsaved work will be lost. ${target === "macOS" ? "This is a one-time boot. FileVault may require someone at the Mac." : "The Mac will restart from its default startup disk."}`}
-                go={"Restart into " + target}
-                risky
-                act={() => restartMac(mac.name, restart)}
-              />
+            {at === undefined && (
+              <>
+                {(restart || mac.macosSeen || mac.switching) && (
+                  <div className="os-track" data-os={connection} data-target={mac.switching} aria-hidden>
+                    <span>Omarchy</span>
+                    <i><b /></i>
+                    <span>macOS</span>
+                  </div>
+                )}
+                {mac.macosSeen && !mac.switching && (
+                  <p title={new Date(mac.macosSeen).toISOString()}>
+                    Last heartbeat at {new Date(mac.macosSeen).toISOString().slice(11, 19)} UTC. Omarchy jobs wait until this Mac returns.
+                  </p>
+                )}
+                {mac.switching && <p>Waiting for {target} to check in…</p>}
+                {mac.restartFailed && <p role="alert">Restart unconfirmed. Check the Mac before trying again.</p>}
+                {restart && (
+                  <Ask
+                    key={restart.ticket}
+                    label={"Restart into " + target}
+                    name={"Restart " + mac.name + " into " + target}
+                    sentence={`Restart ${mac.name} into ${target}? Unsaved work will be lost. ${target === "macOS" ? "This is a one-time boot. FileVault may require someone at the Mac." : "The Mac will restart from its default startup disk."}`}
+                    go={"Restart into " + target}
+                    risky
+                    act={() => restartMac(mac.name, restart)}
+                  />
+                )}
+              </>
             )}
           </div>
-        )}
+        </div>
         <div className="detail-actions">
           <Link href={"/macs/" + encodeURIComponent(mac.name)}>
             {at === undefined ? "Inspect Mac" : "Open live Mac"} <ArrowRight size={14} />

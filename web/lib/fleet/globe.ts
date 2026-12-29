@@ -4,6 +4,7 @@ export type City = { id: string; city: string; country: string; lat: number; lon
 export type GlobeSpan = { start_ms: number; end_ms: number; state: string; borrower_key?: string; borrower?: string };
 export type GlobeMac = {
   hostKey?: string;
+  macHandleKey?: string;
   borrowerKey?: string;
   activity?: import("./activity").JobSignal[];
   joined?: number;
@@ -29,6 +30,7 @@ export type GlobeMac = {
   warning?: string;
   basis?: "profile" | "handle" | "assigned";
   host: string;
+  macHandle?: string;
   lab: boolean;
   city?: City;
   avatar?: string;
@@ -40,10 +42,12 @@ export type PersonPin = { key?: string; handle: string; city?: City; avatar?: st
 export type Host = {
   id: string;
   person?: string;
+  macHandle?: string;
   name: string;
   lab: boolean;
   city?: City;
   avatar?: string;
+  personalAvatar?: string;
   macs: GlobeMac[];
   leases: GlobeMac[];
 };
@@ -56,12 +60,14 @@ export function groupFleet(macs: GlobeMac[], people: PersonPin[] = [], filtered 
   const personal = new Map<string, Host>();
   // Display handles are not unique over time. Only legacy snapshots lack labels.
   const key = (handle: string, label?: string) => label ? "#" + label : handle.toLowerCase();
-  function pin(handle: string, city?: City, avatar?: string, lab = false, fallback = "", label?: string) {
-    const name = handle ? "@" + handle : lab ? "Lab-owned" : "Volunteer unknown";
-    const id = [city?.id ?? "", handle ? key(handle, label) : lab ? "lab" : "?" + fallback].join("/");
+  function pin(handle: string, city?: City, avatar?: string, lab = false, fallback = "", label?: string, macHandle?: string) {
+    const name = handle || macHandle ? "@" + (handle || macHandle) : lab ? "Lab-owned" : "Volunteer unknown";
+    // A public Mac handle is a label, never a host or Lease destination.
+    const group = macHandle ? "mac:" + key(macHandle, label) : handle ? key(handle, label) : lab ? "lab" : "?" + fallback;
+    const id = [city?.id ?? "", group].join("/");
     let host = hosts.get(id);
     if (!host) {
-      host = { id, person: handle ? key(handle, label) : undefined, name, lab, city, avatar, macs: [], leases: [] };
+      host = { id, person: handle ? key(handle, label) : undefined, name, macHandle, lab, city, avatar, macs: [], leases: [] };
       hosts.set(id, host);
     }
     host.avatar ??= avatar;
@@ -69,7 +75,7 @@ export function groupFleet(macs: GlobeMac[], people: PersonPin[] = [], filtered 
   }
   // Per-enrollment locations always win for physical placement. Personal
   // pins can receive Leases even when their owner has no hardware.
-  for (const m of macs) pin(m.host, m.city, m.avatar, m.lab, m.name, m.hostKey).macs.push(m);
+  for (const m of macs) pin(m.host, m.city, m.avatar, m.lab, m.name, m.macHandleKey ?? m.hostKey, m.macHandle).macs.push(m);
   const ordered = [...hosts.values()].sort((a, b) => Number(!!b.city) - Number(!!a.city) || a.id.localeCompare(b.id));
   for (const h of ordered) {
     if (!h.person) continue;
@@ -81,8 +87,10 @@ export function groupFleet(macs: GlobeMac[], people: PersonPin[] = [], filtered 
     const hosted = personal.get(handle);
     // A portrait alone supplies no new destination. Keep the route
     // to an existing host and avoid a second, unplaced entry.
-    if (!p.city && hosted) hosted.avatar ??= p.avatar;
-    else personal.set(handle, pin(p.handle, p.city, p.avatar, false, "", p.key));
+    const profile = !p.city && hosted ? hosted : pin(p.handle, p.city, p.avatar, false, "", p.key);
+    profile.avatar ??= p.avatar;
+    profile.personalAvatar = p.avatar;
+    personal.set(handle, profile);
   }
   for (const m of macs) {
     if (!m.borrower) continue;
@@ -114,7 +122,7 @@ export function groupFleet(macs: GlobeMac[], people: PersonPin[] = [], filtered 
   // Only prefer a shared, physical host. A lease or personal pin alone
   // must never locate a Mac. Keep the tour in geographic order.
   const featured = list
-    .filter((h) => h.city && h.macs.length && h.name.toLowerCase() === "@maralcbr")
+    .filter((h) => h.city && h.person && h.macs.length && h.name.toLowerCase() === "@maralcbr")
     .sort((a, b) => b.macs.length - a.macs.length)[0];
   if (featured) list.unshift(...list.splice(list.indexOf(featured), 1));
   const initial = featured ?? list.find((h) => h.city && !h.macs.length && h.leases.length) ?? list[0];
@@ -159,8 +167,13 @@ export function modelOf(mac: Pick<GlobeMac, "picture" | "chip">, short = false) 
 }
 
 export function placementNote(h: Host): string {
-  if (h.macs.some((m) => m.basis === "profile")) return "Public profile · Mac location unconfirmed";
+  const label = h.macHandle ? "Mac handle · " : "";
+  if (h.macs.some((m) => m.basis === "profile")) return label + "Public profile · Mac location unconfirmed";
   const inferred = h.macs.filter((m) => m.basis === "handle").length;
+  if (h.macHandle) {
+    if (inferred) return label + "Location inferred from the handle";
+    return label + (h.macs.some((m) => m.basis === "assigned") ? "Assigned location" : "Lab-owned");
+  }
   if (inferred)
     return inferred === h.macs.length ? "Host inferred from the Mac handle" : `Host inferred from the handle on ${count(inferred)}`;
   if (h.macs.some((m) => m.basis === "assigned")) return "Assigned host location";

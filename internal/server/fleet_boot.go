@@ -79,7 +79,7 @@ func (v *dev) omarchySeenLocked(ci api.Checkin) {
 	if m := v.macOSPresence; m != nil {
 		m.mu.Lock()
 		for key, e := range m.st.Enrolled {
-			if e.Enrollment == v.d.ID {
+			if e.Enrollment == v.d.ID && e.FleetHold {
 				e.seen, e.session, e.FleetHold = time.Time{}, "", false
 				m.st.Enrolled[key] = e
 				if err := m.saveLocked(); err != nil {
@@ -156,8 +156,8 @@ func (s *Server) hFleetHeartbeat(w http.ResponseWriter, r *http.Request) {
 	e.FleetMode, e.FleetRevision = pulse.Mode, pulse.Revision
 	e.FleetHold = pulse.Mode != "off"
 	e.seen, e.session = time.Time{}, ""
-	// Keep the guard even when the last Linux check-in is still fresh.
-	// The live Linux agent takes display priority until its next poll is due.
+	// omarchySeenLocked clears seen and session on the next agent check-in.
+	// A prior Linux check-in can still be inside its liveness window.
 	if e.FleetHold {
 		e.seen, e.session = now, pulse.Boot
 	}
@@ -172,9 +172,10 @@ func (s *Server) hFleetHeartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	m.mu.Unlock()
 	var reply api.FleetRestart
-	if e.seen.IsZero() {
-		v.macOSPresence = nil
-	} else {
+	// Opting out or revoking a runner withdraws the macOS reading. It
+	// cannot make the old Linux agent current again. Only a new check-in
+	// clears this marker. The reset guard still follows FleetHold alone.
+	if !e.seen.IsZero() {
 		v.macOSPresence = m
 		s.after(fleetFresh, func() {
 			v.mu.Lock()
@@ -204,15 +205,24 @@ func (s *Server) hFleetHeartbeat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, reply)
 }
 
+// The runner and the agent serialize their arrivals under v.mu. Linux
+// clears the runner's in-memory reading, so an unexpired reading already
+// identifies the most recent OS. LastSeen can also advance on long-poll
+// delivery and must not be used to order these arrivals.
+func (s *Server) macOSLive(e macosRunner) bool {
+	return !e.seen.IsZero() && s.since(e.seen) < fleetFresh
+}
+
 func (v *dev) fleetOSLocked(m *macosRuns, p Person, out *globePlace) {
-	e, ok := m.runnerFor(v.d.Name, v.d.ID)
-	if ok && !v.aliveLocked() && !e.seen.IsZero() && v.s.since(e.seen) < fleetFresh {
-		out.MacOSSeen = e.seen.UnixMilli()
-		out.Online = false
-	}
+	out.Online = v.macOSPresence == nil && v.aliveLocked()
 	if v.switchingLocked() {
+		out.Online = false
 		out.Switching = v.fleetBoot.body.Target
 		return
+	}
+	if e, ok := m.runnerFor(v.d.Name, v.d.ID); ok && v.s.macOSLive(e) {
+		out.MacOSSeen = e.seen.UnixMilli()
+		out.Online = false
 	}
 	out.RestartFailed = !v.fleetFailed.IsZero() && v.s.since(v.fleetFailed) < fleetArrival
 	out.Restart = v.bootOfferLocked(m, p)
@@ -254,9 +264,9 @@ func (v *dev) bootIdentityLocked(m *macosRuns, p Person) (string, string) {
 	switch {
 	// labd schedules a Linux clean-up after a server restart. It can
 	// only run when the Mac has returned from macOS.
-	case v.aliveLocked() && !e.FleetHold && len(v.queue)+len(v.parked) == 0 && !v.dirty && d.State == api.StateReady && d.BootID != "" && v.fleetAgent:
+	case v.macOSPresence == nil && v.aliveLocked() && !e.FleetHold && len(v.queue)+len(v.parked) == 0 && !v.dirty && d.State == api.StateReady && d.BootID != "" && v.fleetAgent:
 		target, boot = "macos", d.BootID
-	case !v.aliveLocked() && (d.State == api.StateOffline || d.State == api.StateReady) && e.session != "" && !e.seen.IsZero() && v.s.since(e.seen) < fleetFresh:
+	case (d.State == api.StateOffline || d.State == api.StateReady) && e.session != "" && v.s.macOSLive(e):
 		target, boot = "omarchy", e.session
 	default:
 		return "", ""

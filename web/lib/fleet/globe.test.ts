@@ -201,3 +201,28 @@ test("reused handles keep separate hosts, portraits and borrowers", () => {
   expect(list.find((h) => h.avatar === "second.jpg")?.leases).toEqual([loan]);
   expect(list.find((h) => h.avatar === "first.jpg")?.leases).toEqual([]);
 });
+
+test("a Lab-owned Mac's public picture is separate from hosting, routing and editing", async () => {
+  const get = vi.fn().mockResolvedValue(new Response(new Uint8Array([3, 4]), { headers: { "Content-Type": "image/png" } }));
+  vi.stubGlobal("fetch", get);
+  const row = {
+    name: "air", kind: "Lab-owned", handle: { handle: "kai" },
+    globe: { city: "4831725", handle_avatar_id: 8822, handle_key: "first", edit_id: "record", borrower: "kai" },
+  };
+  const [mac] = await globeData([{ row }] as unknown as FleetMac[]);
+  expect(get).toHaveBeenCalledWith("https://avatars.githubusercontent.com/u/8822?s=96", expect.anything());
+  expect(mac).toMatchObject({ host: "", macHandle: "kai", avatar: "data:image/png;base64,AwQ=", edit: { avatar: false } });
+  expect(JSON.stringify(mac)).not.toContain("8822");
+  const fleet = groupFleet([mac]);
+  expect(fleet.unplaced[0].leases).toEqual([mac]);
+  const reused = { ...mac, name: "pro", macHandleKey: "second", avatar: "other.jpg" };
+  expect(groupFleet([mac, reused]).places[0].hosts).toHaveLength(2);
+  expect(fleet.places[0].hosts[0]).toMatchObject({ name: "@kai", macHandle: "kai", leases: [] });
+  expect(placementNote(fleet.places[0].hosts[0])).toContain("Mac handle");
+  for (const [basis, note] of [["profile", "unconfirmed"], ["assigned", "Assigned"], ["handle", "inferred"]] as const) {
+    const group = groupFleet([{ ...mac, basis }]).list.find((h) => h.macHandle)!;
+    expect(placementNote(group)).toContain("Mac handle");
+    expect(placementNote(group)).toContain(note);
+  }
+  expect(leaseRoutes(fleet.places)).toEqual([]);
+});

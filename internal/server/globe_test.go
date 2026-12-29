@@ -354,3 +354,27 @@ func TestMapFirstCheckAndLateExtension(t *testing.T) {
 		}
 	}
 }
+
+func TestFleetPublicMacPortraitIsNotSharing(t *testing.T) {
+	l := newPassLab(t)
+	l.signedIn(ownerID)
+	l.lrMember(graceID)
+	admin, _ := l.s.person(ownerID)
+	v := l.lrMac("bench", "j314s", nil)
+	d := l.s.view(v)
+	row := macRow{Kind: "Lab-owned", Handle: &api.MacHandle{Handle: "grace"}, handleAccount: graceID}
+	g := l.s.globeOf(admin, v, d, row)
+	if g.HandleKey != pinKey(graceID) || g.HandleAvatarID != graceID || g.Host != "" || g.HostKey != "" || g.AvatarID != 0 || g.City != "" {
+		t.Fatalf("Mac handle must supply only the public portrait: %+v", g)
+	}
+	d.Kind, d.Volunteer, d.VolunteerID = api.KindVolunteer, true, graceID
+	if g := l.s.globeOf(admin, v, d, row); g.HandleAvatarID != 0 || g.AvatarID != 0 {
+		t.Fatal("used the Mac handle for a Volunteer")
+	}
+	if _, err := l.s.store.db.Exec("UPDATE people SET forget_asked=1 WHERE account_id=?", graceID); err != nil {
+		t.Fatal(err)
+	}
+	if g := l.s.globeOf(admin, v, l.s.view(v), row); g.HandleAvatarID != 0 || g.HandleKey != "" {
+		t.Fatal("showed a handle after a request to be forgotten")
+	}
+}

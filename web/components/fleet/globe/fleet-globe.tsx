@@ -6,7 +6,6 @@ import {
   ChevronRight,
   Crosshair,
   Hand,
-  Laptop,
   Maximize,
   Minimize,
   Minus,
@@ -46,24 +45,11 @@ import { Mission, useSignals, type Stats } from "./mission";
 import { HealthKey, MapLayers, TimeMachine, usePlayback } from "./time-machine";
 import { skyAt } from "./sun";
 import { GlobeSetting } from "./setting";
+import { Portrait } from "./portrait";
 import "./globe.css";
 
-function Portrait({ host }: { host: Host }) {
-  return (
-    <span className="portrait" aria-hidden>
-      {host.lab && !host.name.startsWith("@") ? (
-        <Laptop size="58%" />
-      ) : host.avatar ? (
-        // A small inline GitHub thumbnail, already fetched by the web.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={host.avatar} alt="" draggable={false} />
-      ) : host.name.startsWith("@") ? (
-        host.name.slice(1, 3).toUpperCase()
-      ) : (
-        "?"
-      )}
-    </span>
-  );
+function hosted(host: Host) {
+  return host.macHandle ? count(host.macs.length) : host.macs.length + " hosted";
 }
 
 function localTime(host: Host, now?: Date) {
@@ -494,7 +480,7 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
                         place.city,
                         localTime(host, now),
                         ...[host, ...place.hosts.filter((h) => h !== host)].map(
-                          (h) => h.name + ", " + h.macs.length + " hosted, " + h.leases.length + " leased",
+                          (h) => h.macHandle ? "Mac handle " + h.name + ", " + hosted(h) : h.name + ", " + hosted(h) + ", " + h.leases.length + " leased",
                         ),
                       ].filter(Boolean).join(", ")}
                       onClick={() => select(next)}
@@ -507,9 +493,9 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
                       <span className="tag">
                         {place.city}{" "}
                         <Sky host={host} now={now} />{" "}
-                        <small>{host.name}</small>{" "}
+                        <small>{host.macHandle && "Mac handle "}{host.name}</small>{" "}
                         <span className="pin-count">
-                          {host.macs.length} hosted{" "}
+                          {hosted(host)}{" "}
                           {!!host.leases.length && (
                             <b>
                               <LeaseLight />
@@ -684,13 +670,14 @@ export function FleetGlobe({ view, macs: live, people, myPin, filtered, observed
                       <strong>{h.name}</strong>
                       <small>
                         {h.city?.city ?? "Unplaced"}
+                        {h.macHandle && " · Mac handle"}
                         {h.macs.some((m) => m.basis === "profile") && " · Profile"}
                       </small>
                     </span>
                     <span>
                       <Sky host={h} now={now} />
                       <small>
-                        {h.macs.length} hosted{!!h.leases.length && <b> · {h.leases.length} leased</b>}
+                        {hosted(h)}{!!h.leases.length && <b> · {h.leases.length} leased</b>}
                       </small>
                     </span>
                   </button>
@@ -771,7 +758,7 @@ function Profile({ selected, locations, inspect, inspecting, term, now, exiting,
             <p>{selected.city ? selected.city.city + ", " + selected.city.country : "No location shared"}</p>
           </div>
           <div className="totals">
-            <span>{selected.macs.length} hosted</span>
+            <span>{hosted(selected)}</span>
             <span>
               <LeaseLight idle={!selected.leases.length} />
               {selected.leases.length} leased
@@ -815,7 +802,7 @@ function Profile({ selected, locations, inspect, inspecting, term, now, exiting,
                 )}
                 {selected.leases.includes(m) && m.until && <small>Until {m.until}</small>}
               </span>
-              <FleetState words={m.state} cls={m.stateClass} />
+              <FleetState key={m.stateClass} className="live-state" words={m.state} cls={m.stateClass} />
             </Link>
             {m.edit && selected.macs.includes(m) && (
               <GlobeSetting onEdit={() => onEdit(m.name)} name={m.name} edit={m.edit} lab={m.lab} compact={!!m.city} locations={locations} />

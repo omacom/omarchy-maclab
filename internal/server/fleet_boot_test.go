@@ -67,8 +67,8 @@ func TestFleetPresenceIsSeparateFromAgent(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 	l.pulse("presence", "")
-	if g := l.fleetPin(v); g.MacOSSeen != 0 || !g.Online || g.Restart != nil {
-		t.Fatalf("agent must win: %+v", g)
+	if g := l.fleetPin(v); g.MacOSSeen != l.s.now().UnixMilli() || g.Online || g.Restart != nil {
+		t.Fatalf("first macOS check-in: %+v", g)
 	}
 	last := v.snapshot().LastSeen
 	l.clock.Advance(time.Minute)
@@ -171,15 +171,23 @@ func TestFleetRestartsBothWays(t *testing.T) {
 			t.Fatalf("one-shot confirmation: %d %s", w.Code, w.Body)
 		}
 	}
-	if l.fleetPin(v).Switching != "macos" {
-		t.Fatal("early release")
+	if g := l.fleetPin(v); g.Switching != "macos" || g.Online || g.MacOSSeen != 0 || g.Restart != nil {
+		t.Fatalf("in transit to macOS: %+v", g)
 	}
-	l.clock.Advance(time.Minute)
+	// The last Linux check-in is still fresh. Only the first macOS pulse
+	// should be needed for the table, both projections and the return.
+	l.clock.Advance(time.Second)
+	if !v.alive() {
+		t.Fatal("test must exercise overlapping check-ins")
+	}
 	v.mu.Lock()
 	v.dirty = true // pending Linux clean-up after a server restart
 	v.mu.Unlock()
 	l.pulse("switch", fleetSession)
 	g := l.fleetPin(v)
+	if _, class := l.s.macState(v, l.s.view(v)); class != "macos" || g.Online || g.MacOSSeen != l.s.now().UnixMilli() {
+		t.Fatalf("stale agent masked arrival: class %s, %+v", class, g)
+	}
 	if _, err := l.s.macOS().queueRun("d-desk", &api.MacOSRun{Mac: "desk", PerfRun: 42}, l.s.now()); err != nil {
 		t.Fatal(err)
 	}
@@ -195,6 +203,9 @@ func TestFleetRestartsBothWays(t *testing.T) {
 	}
 	l.requestBoot(first, 409)
 	l.requestBoot(g.Restart, 200)
+	if g := l.fleetPin(v); g.Switching != "omarchy" || g.Online || g.MacOSSeen != 0 || g.Restart != nil {
+		t.Fatalf("in transit to Omarchy: %+v", g)
+	}
 	if l.pulse("switch", fleetSession).Boot != fleetSession {
 		t.Fatal("restart not delivered")
 	}
@@ -255,11 +266,17 @@ func TestFleetPendingReturnRechecksConsentAndLease(t *testing.T) {
 func TestFleetOptOutWinsOverAnOlderHeartbeat(t *testing.T) {
 	l, v := fleetLab(t)
 	l.pulse("switch", fleetSession)
-	// The live agent still wins for display. Automatic resets must stop now.
-	if l.fleetPin(v).MacOSSeen != 0 || l.s.may(theLab(labLadder), v, toReset) == nil {
+	// Both display and protection must change immediately.
+	if l.fleetPin(v).MacOSSeen == 0 || l.s.may(theLab(labLadder), v, toReset) == nil {
 		t.Fatal("an early heartbeat did not fence the recovery ladder")
 	}
 	l.pulse("off", "")
+	if g := l.fleetPin(v); g.Online || g.MacOSSeen != 0 || g.Restart != nil || !v.alive() {
+		t.Fatalf("opt-out revived a prior Linux check-in: %+v", g)
+	}
+	if _, class := l.s.macState(v, l.s.view(v)); class != "offline" {
+		t.Fatalf("opt-out left the Mac %s", class)
+	}
 	b, _ := json.Marshal(api.FleetHeartbeat{Mode: "switch", Boot: fleetSession, Revision: 1})
 	if w := l.asMac("POST", "/api/macos/runner/heartbeat", fleetRunnerSecret, string(b)); w.Code != 409 {
 		t.Fatalf("old consent restored: %d", w.Code)

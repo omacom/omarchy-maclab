@@ -80,6 +80,7 @@ type macMenu struct {
 }
 
 type macRow struct {
+	handleAccount  int64        // for the public Mac handle portrait on team maps only
 	enrollmentID   string       // binds charts to the enrollment seen by macsOf
 	Globe          *globePlace  `json:"globe,omitempty"`
 	HandsJob       string       `json:"hands_job,omitempty"`
@@ -201,7 +202,11 @@ func (s *Server) macsOf(p Person, show string, data *macsData, globe bool) {
 }
 
 func (s *Server) macRow(v *dev, d DeviceView, p Person, mine bool) macRow {
-	row := macRow{enrollmentID: d.ID, Name: d.Name, Kind: "Lab-owned", Mine: mine, Handle: s.macHandleOf(v.snapshot().DeviceKey)}
+	h := s.macHandleRecord(v.snapshot().DeviceKey)
+	row := macRow{enrollmentID: d.ID, Name: d.Name, Kind: "Lab-owned", Mine: mine, Handle: handleView(h)}
+	if h != nil && !h.Retired && !h.Standalone && h.Handle != "" {
+		row.handleAccount = h.AccountID
+	}
 	row.Lent = d.IsVolunteer() && d.VolunteerID == p.AccountID
 	s.compareControls(v, d, p, &row)
 	row.AtMac = s.macOSWaitWords(v, p)
@@ -362,10 +367,11 @@ func (s *Server) macState(v *dev, d DeviceView) (words, class string) {
 		if v.switchingLocked() {
 			return "Restarting", "switching"
 		}
-		if m := v.macOSPresence; m != nil && !v.aliveLocked() {
-			if e, ok := m.runnerFor(v.d.Name, v.d.ID); ok && !e.seen.IsZero() && s.since(e.seen) < fleetFresh {
+		if m := v.macOSPresence; m != nil {
+			if e, ok := m.runnerFor(v.d.Name, v.d.ID); ok && s.macOSLive(e) {
 				return "macOS", "macos"
 			}
+			return "Not seen", "offline"
 		}
 	}
 	switch {

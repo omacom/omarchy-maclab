@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import Link from "@/components/link";
 import { arrivals, feedOf, type EventLine, type Signal, type totals } from "@/lib/fleet/activity";
 import { modelOf, type GlobeMac } from "@/lib/fleet/globe";
+import { Face } from "./portrait";
 import "./mission.css";
 
 export type Stats = ReturnType<typeof totals>;
@@ -208,19 +209,13 @@ export function Mission({ stats, live, filtered, onFocus, exit, signals, selecte
       <ol className="activity-feed" aria-live="polite" aria-relevant="additions">
         {runs.map(({ event: e, count }) => {
           const m = machines.get(e.name)!;
+          const face = m.host || m.macHandle;
           const Icon = e.signal === "fail" ? X : e.signal === "pass" ? Check : e.signal === "join" ? Laptop : AudioLines;
           return (
             <li key={e.id} data-signal={e.signal} data-current={selected === e.name}>
               <button onClick={(event) => onFocus(m, event.currentTarget)} title={m.name + " · " + (m.city?.city ?? "Unplaced")}>
                 <span className="feed-face">
-                  {m.avatar ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={m.avatar} alt="" />
-                  ) : m.host ? (
-                    m.host.slice(0, 2).toUpperCase()
-                  ) : (
-                    <Laptop size={18} />
-                  )}
+                  {face ? <Face name={face} avatar={m.avatar} /> : <Laptop size={18} />}
                   <i>
                     <Icon size={11} />
                   </i>
@@ -228,7 +223,7 @@ export function Mission({ stats, live, filtered, onFocus, exit, signals, selecte
                 <span className="feed-label">
                   <b>{count > 1 ? count + " jobs passed" : e.text}</b>
                   <span>
-                    {modelOf(m, true)} · {m.host ? "@" + m.host : m.name}
+                    {modelOf(m, true)} · {face ? "@" + face : m.name}
                   </span>
                   <small>
                     {m.city?.city ?? "Unplaced"} ·{" "}

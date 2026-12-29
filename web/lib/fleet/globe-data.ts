@@ -3,8 +3,8 @@ import { cityOf } from "./cities";
 import type { Schemas } from "@/lib/labd/contract";
 import type { GlobeMac, PersonPin } from "./globe";
 
-// Ask only GitHub's image host, by the consenting host’s immutable
-// account number. Never send cookies, a token, a location or a Mac name.
+// Ask only GitHub's image host, by the immutable account number labd
+// supplied for a shared portrait or public Lab-owned Mac handle. Never send cookies, a token, a location or a Mac name.
 const maxBytes = 96 * 1024;
 async function githubAvatar(account: number): Promise<string | undefined> {
   if (!Number.isSafeInteger(account) || account <= 0) return;
@@ -66,6 +66,8 @@ export async function globeData(macs: FleetMac[]): Promise<GlobeMac[]> {
       const lab = row.kind === "Lab-owned";
       const host = lab ? (globe?.host ?? "") : row.volunteer;
       const setting = globe?.city ?? "";
+      const macHandle = lab && !host && globe?.handle_avatar_id ? row.handle?.handle : undefined;
+      const portrait = macHandle ? globe?.handle_avatar_id : host ? globe?.avatar_id : undefined;
       return {
         name,
         picture,
@@ -95,7 +97,9 @@ export async function globeData(macs: FleetMac[]): Promise<GlobeMac[]> {
         host,
         city: cityOf(setting),
         basis: globe?.basis === "handle" || globe?.basis === "profile" || globe?.basis === "assigned" ? globe.basis : undefined,
-        avatar: host && globe?.avatar_id ? await thumbnail(globe.avatar_id) : undefined,
+        macHandle,
+        macHandleKey: macHandle ? globe?.handle_key : undefined,
+        avatar: portrait ? await thumbnail(portrait) : undefined,
         edit: globe?.edit_id
           ? { device_id: globe.edit_id, city: setting, avatar: !!globe.avatar_id && !globe.other_host, otherHost: globe.other_host }
           : undefined,
