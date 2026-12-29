@@ -58,7 +58,7 @@ function Nodes({ macs, radius, outer = false, compact, inspect, selected, welcom
     const width = Math.max(42, label.length * (full ? 6.6 : 5.65) + 10);
     return (
       <g key={mac.name} data-health={healthOf(mac)} className={outer ? "loan-node" : "home-node"}>
-        <title>{group.map((m) => m.name + " · " + modelOf(m) + (outer ? " · leased" : " · hosted") + (m.switching ? " · Restarting" : m.macosSeen ? " · macOS" : "")).join(", ")}</title>
+        <title>{group.map((m) => m.name + " · " + modelOf(m) + (outer ? " · leased" : m.macHandle ? " · Mac handle @" + m.macHandle : m.host ? " · hosted" : " · Lab-owned") + (m.switching ? " · Restarting" : m.macosSeen ? " · macOS" : "")).join(", ")}</title>
         {!outer && <line x1={x * 0.28} y1={y * 0.28} x2={x} y2={y} />}
         <g
           transform={`translate(${x},${y})`}

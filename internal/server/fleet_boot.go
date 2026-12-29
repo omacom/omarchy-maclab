@@ -98,6 +98,12 @@ func (v *dev) omarchySeenLocked(ci api.Checkin) {
 	}
 }
 
+// A previous Linux heartbeat cannot admit work once macOS has arrived.
+// Withdrawing presence lifts reset protection but cannot resume work.
+func (v *dev) waitingForOmarchyLocked() bool {
+	return v.switchingLocked() || v.macOSPresence != nil
+}
+
 // A sleeping Mac stops being shown as present, but is not a hung
 // Omarchy agent. Only the next agent check-in or revocation lifts this
 // automatic reset fence.

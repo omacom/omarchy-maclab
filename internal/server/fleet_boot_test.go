@@ -285,6 +285,15 @@ func TestFleetOptOutWinsOverAnOlderHeartbeat(t *testing.T) {
 	if e.FleetMode != "off" || e.FleetHold {
 		t.Fatalf("withdrawal was lost: %s", e.FleetMode)
 	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if !v.waitingForOmarchyLocked() || v.macOSGuardedLocked() {
+		t.Fatal("withdrawal should allow resets but keep queued jobs waiting")
+	}
+	v.omarchySeenLocked(api.Checkin{BootID: "om-2"})
+	if v.waitingForOmarchyLocked() {
+		t.Fatal("fresh Omarchy check-in did not unblock work")
+	}
 }
 
 func TestFleetConfirmationAndPendingWork(t *testing.T) {

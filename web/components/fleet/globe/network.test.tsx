@@ -48,6 +48,9 @@ test.each(["omarchy", "macos"])("a restart names its target %s and keeps the bea
     root.innerHTML = renderToStaticMarkup(<Network host={list[0]} inspect={() => {}}>Sam</Network>);
     return root.querySelector(".os-beacon");
   }
+  show({ host: "", macHandle: "kai" });
+  expect(root.querySelector(".home-node title")?.textContent).toContain("Mac handle @kai");
+  expect(root.querySelector(".home-node title")?.textContent).not.toContain("hosted");
   expect(show({ online: true })?.getAttribute("data-visible")).toBe("false");
   expect(show({ switching: target })?.getAttribute("data-restarting")).toBe("true");
   expect(root.querySelector(".mac-target")?.getAttribute("aria-label")).toContain(

@@ -124,7 +124,7 @@ func (s *Server) deviceLoop(v *dev) {
 			// it; and one under way keeps lab agent-update off (cleaning).
 			// One whose result labd stopped waiting for may still run there:
 			// it holds cleaning until the agent says it ended (heartbeat).
-			need := !v.switchingLocked() && !v.macOSGuardedLocked() && !v.cleanupAway && (v.dirty || v.d.PendingCandidateJob != "") && !v.termsWait && v.updating == nil && v.aliveLocked() && (v.d.State == api.StateReady || v.d.State == api.StateNew)
+			need := !v.waitingForOmarchyLocked() && !v.cleanupAway && (v.dirty || v.d.PendingCandidateJob != "") && !v.termsWait && v.updating == nil && v.aliveLocked() && (v.d.State == api.StateReady || v.d.State == api.StateNew)
 			candJob := ""
 			if need {
 				candJob = v.d.PendingCandidateJob
@@ -365,7 +365,7 @@ func (s *Server) runJobAsked(ctx context.Context, v *dev, j *api.Job, c *jobCanc
 		if !v.aliveLocked() || (v.d.State != api.StateReady && v.d.State != api.StateNew) {
 			return fmt.Sprintf("waiting for %s to be ready (%s)", j.Spec.Device, v.d.State)
 		}
-		if v.switchingLocked() || v.macOSGuardedLocked() {
+		if v.waitingForOmarchyLocked() {
 			return "waiting for Omarchy to check in"
 		}
 		if v.resetting {

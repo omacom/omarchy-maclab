@@ -223,7 +223,7 @@ export function Mission({ stats, live, filtered, onFocus, exit, signals, selecte
                 <span className="feed-label">
                   <b>{count > 1 ? count + " jobs passed" : e.text}</b>
                   <span>
-                    {modelOf(m, true)} · {face ? "@" + face : m.name}
+                    {modelOf(m, true)} · {m.macHandle ? "Mac handle @" + m.macHandle : m.host ? "@" + m.host : m.name}
                   </span>
                   <small>
                     {m.city?.city ?? "Unplaced"} ·{" "}
