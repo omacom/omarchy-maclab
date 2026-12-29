@@ -115,7 +115,8 @@ const usage = `lab: run kernels and tests on the Macs of Omarchy Mac Lab
   lab lease <device> [--ttl 4h] | lab release <device> [--force [--why "…"]]
                                       take a Lease on a Mac, for 4 hours unless --ttl says otherwise (a Maintainer
                                       up to 24h). Jobs, exec, a reset, Promotion and a Mac's screen and journal
-                                      need your own, a Maintainer's too; only Admin acts on a free Mac without one.
+                                      need your own, a Maintainer's too; on a free Mac only Admin acts without one
+                                      (plus a Maintainer's plain baseline on a Lab-owned Mac with no Known-good kernel).
                                       Running it again renews the Lease: it ends 4 hours from then.
                                       An M team member holds one Mac of each Configuration. Only you release
                                       your Lease; --force ends another person's (Maintainers), and is recorded

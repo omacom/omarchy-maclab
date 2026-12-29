@@ -112,12 +112,14 @@ type act struct {
 	// Volunteer's window, a Maintainer the holder of a Lease.
 	found    *leaseAsked
 	override *bool
-	// unleased is where the fence says it let Admin act on a free Mac
-	// without a Lease: what the Lab group is told of (noting).
+	// unleased is where the fence says it let a person act on a free Mac
+	// without a Lease (Admin, or a Maintainer running a plain baseline on a
+	// Lab-owned Mac with no Known-good kernel): what the Lab group is told of
+	// (noting).
 	unleased *bool
 }
 
-// noting is a, with where the fence says that Admin acts without a Lease.
+// noting is a, with where the fence says that the person acts without a Lease.
 func (a act) noting(unleased *bool) act {
 	a.unleased = unleased
 	return a
@@ -577,7 +579,7 @@ func (s *Server) may(who actor, v *dev, a act) error {
 					if existing.Maintainer != "" {
 						by = " by @" + existing.Maintainer
 					}
-					return refuse(409, "%s already has a first baseline in progress (job %s%s)", name, existing.ID, by)
+					return refuse(409, "%s already has job %s in progress%s", name, existing.ID, by)
 				}
 			}
 		}
@@ -922,19 +924,21 @@ func (s *Server) startsLocked(who actor, v *dev, j *api.Job) error {
 // refusal for want of the Lease, as its routes answered before. baseline is
 // true only for a plain baseline job (isPlainBaseline).
 type fenced struct {
-	what     string
-	code     int
-	baseline bool
+	what          string
+	code          int
+	baseline      bool
+	extraBaseline bool
 }
 
 var (
-	fenceJobs     = fenced{what: "jobs", code: http.StatusForbidden}
-	fenceBaseline = fenced{what: "jobs", code: http.StatusForbidden, baseline: true}
-	fenceReset    = fenced{what: "a reset", code: http.StatusForbidden}
-	fenceExec     = fenced{what: "lab exec", code: http.StatusConflict}
-	fenceWatch    = fenced{what: "its screen or live journal", code: http.StatusConflict}
-	fencePromote  = fenced{what: "a Promotion", code: http.StatusForbidden}
-	fenceSignIn   = fenced{what: "lab sign-in", code: http.StatusForbidden}
+	fenceJobs             = fenced{what: "jobs", code: http.StatusForbidden}
+	fenceBaseline         = fenced{what: "jobs", code: http.StatusForbidden, baseline: true}
+	fenceNonPlainBaseline = fenced{what: "jobs", code: http.StatusForbidden, extraBaseline: true}
+	fenceReset            = fenced{what: "a reset", code: http.StatusForbidden}
+	fenceExec             = fenced{what: "lab exec", code: http.StatusConflict}
+	fenceWatch            = fenced{what: "its screen or live journal", code: http.StatusConflict}
+	fencePromote          = fenced{what: "a Promotion", code: http.StatusForbidden}
+	fenceSignIn           = fenced{what: "lab sign-in", code: http.StatusForbidden}
 )
 
 // isPlainBaseline reports whether spec is a plain baseline job and nothing
@@ -975,6 +979,9 @@ func isPlainBaselineTest(t api.TestSpec) bool {
 func jobFence(spec *api.JobSpec) fenced {
 	if isPlainBaseline(spec) {
 		return fenceBaseline
+	}
+	if spec != nil && spec.Baseline {
+		return fenceNonPlainBaseline
 	}
 	return fenceJobs
 }
@@ -1018,6 +1025,8 @@ func (s *Server) fenceLocked(v *dev, p Person, f fenced, unleased *bool) error {
 		return nil
 	case v.d.KnownGood == "" && v.d.IsVolunteer():
 		return refuse(f.code, "%s has not passed its baseline yet, so it takes no Lease: the lab runs its first baseline", name)
+	case v.d.KnownGood == "" && f.extraBaseline:
+		return refuse(f.code, "%s has not passed its baseline yet, so it takes no Lease: run its first baseline first, without extra flags or overrides (`lab baseline %s`)", name, name)
 	case v.d.KnownGood == "":
 		return refuse(f.code, "%s has not passed its baseline yet, so it takes no Lease: run its first baseline first (`lab baseline %s`)", name, name)
 	case f == fenceExec:

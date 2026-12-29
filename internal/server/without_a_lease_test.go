@@ -242,10 +242,17 @@ func TestNothingElseOpensUpOnAnUnbaselinedLabOwnedMac(t *testing.T) {
 	v.mu.Unlock()
 
 	const wantHint = "sim-mac has not passed its baseline yet, so it takes no Lease: run its first baseline first (`lab baseline sim-mac`)"
+	const wantPlainHint = "sim-mac has not passed its baseline yet, so it takes no Lease: run its first baseline first, without extra flags or overrides (`lab baseline sim-mac`)"
 	checkHint := func(what string, code int, body string, wantCode int) {
 		t.Helper()
 		if code != wantCode || !strings.Contains(body, wantHint) || strings.Contains(body, "Admin's to run") {
 			t.Errorf("%s: got %d %q, want %d containing %q", what, code, body, wantCode, wantHint)
+		}
+	}
+	checkPlainHint := func(what string, code int, body string, wantCode int) {
+		t.Helper()
+		if code != wantCode || !strings.Contains(body, wantPlainHint) || strings.Contains(body, "Admin's to run") {
+			t.Errorf("%s: got %d %q, want %d containing %q", what, code, body, wantCode, wantPlainHint)
 		}
 	}
 
@@ -274,7 +281,11 @@ func TestNothingElseOpensUpOnAnUnbaselinedLabOwnedMac(t *testing.T) {
 		"baseline + bench":         {Baseline: true, Tests: []api.TestSpec{{Name: omtTest, Builtin: omtTest, Bench: &api.BenchRun{}}}},
 	} {
 		code, _, body := l.submitAs(harnessToken, spec)
-		checkHint(name, code, body, http.StatusForbidden)
+		if spec.Baseline {
+			checkPlainHint(name, code, body, http.StatusForbidden)
+		} else {
+			checkHint(name, code, body, http.StatusForbidden)
+		}
 	}
 
 	// Mesa endpoint
@@ -567,7 +578,7 @@ func TestTwoMaintainersSubmittingFirstBaselineAtOnce(t *testing.T) {
 	if okRes.id == "" || dupRes.code != http.StatusConflict {
 		t.Fatalf("want one 200 and one 409, got %+v", out)
 	}
-	if !strings.Contains(dupRes.body, "already has a first baseline in progress") || !strings.Contains(dupRes.body, okRes.id) {
+	if !strings.Contains(dupRes.body, "already has job "+okRes.id+" in progress") {
 		t.Fatalf("second Maintainer's refusal: %q, want mention of %s", dupRes.body, okRes.id)
 	}
 	l.wantUnleasedLines("one unleased line for two concurrent first baselines",
