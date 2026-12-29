@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -270,6 +271,7 @@ func TestNothingElseOpensUpOnAnUnbaselinedLabOwnedMac(t *testing.T) {
 		"baseline + verbose boot":  {Baseline: true, VerboseBoot: true},
 		"baseline + publish":       {Baseline: true, Publish: true},
 		"baseline + omt_allow":     {Baseline: true, OMTAllow: []string{"gpu.vulkan"}},
+		"baseline + bench":         {Baseline: true, Tests: []api.TestSpec{{Name: omtTest, Builtin: omtTest, Bench: &api.BenchRun{}}}},
 	} {
 		code, _, body := l.submitAs(harnessToken, spec)
 		checkHint(name, code, body, http.StatusForbidden)
@@ -542,6 +544,140 @@ func TestFirstBaselineRespectsTermsWait(t *testing.T) {
 	}
 	if unleased {
 		t.Fatalf("termsWait refusal marked unleased")
+	}
+}
+
+// Every field of api.JobSpec and api.TestSpec must be explicitly classified
+// as allowed or refused by isPlainBaseline. Adding a field to either struct
+// breaks this test until isPlainBaseline and this table account for it.
+func TestIsPlainBaselineClassifiesEverySpecField(t *testing.T) {
+	allowedJob := map[string]bool{
+		"Device":         true,
+		"Holder":         true,
+		"Baseline":       true,
+		"BootTimeoutSec": true,
+		"Tests":          true,
+	}
+	refusedJob := map[string]bool{
+		"RecoveryTransaction": true,
+		"RecoveryMode":        true,
+		"Kernel":              true,
+		"Source":              true,
+		"Config":              true,
+		"Build":               true,
+		"Cmdline":             true,
+		"CmdlineBase":         true,
+		"CmdlineStrip":        true,
+		"VerboseBoot":         true,
+		"Crash":               true,
+		"Publish":             true,
+		"OMTAllow":            true,
+		"InstalledManifest":   true,
+		"Mesa":                true,
+		"MacOS":               true,
+		"Compare":             true,
+		"Performance":         true,
+	}
+	allowedTest := map[string]bool{
+		"Name":         true,
+		"Builtin":      true,
+		"TimeoutSec":   true,
+		"GUI":          true,
+		"SkipOnScreen": true,
+	}
+	refusedTest := map[string]bool{
+		"Script":          true,
+		"RequireWatchdog": true,
+		"Identity":        true,
+		"Payload":         true,
+		"Bench":           true,
+	}
+
+	nonZero := func(ft reflect.Type) reflect.Value {
+		switch ft.Kind() {
+		case reflect.String:
+			return reflect.ValueOf("x").Convert(ft)
+		case reflect.Bool:
+			return reflect.ValueOf(true).Convert(ft)
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			v := reflect.New(ft).Elem()
+			v.SetInt(1)
+			return v
+		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+			v := reflect.New(ft).Elem()
+			v.SetUint(1)
+			return v
+		case reflect.Slice:
+			return reflect.MakeSlice(ft, 1, 1)
+		case reflect.Pointer:
+			return reflect.New(ft.Elem())
+		default:
+			t.Fatalf("unsupported field kind %s (%s); extend nonZero in this test", ft.Kind(), ft)
+			return reflect.Value{}
+		}
+	}
+
+	jt := reflect.TypeOf(api.JobSpec{})
+	for i := range jt.NumField() {
+		f := jt.Field(i)
+		switch {
+		case allowedJob[f.Name]:
+			spec := api.JobSpec{Device: "sim-mac", Holder: "ada", Baseline: true, BootTimeoutSec: 300, Tests: []api.TestSpec{omtSpec()}}
+			if !isPlainBaseline(&spec) {
+				t.Errorf("plain baseline with allowed field %s rejected", f.Name)
+			}
+		case refusedJob[f.Name]:
+			spec := api.JobSpec{Device: "sim-mac", Baseline: true}
+			reflect.ValueOf(&spec).Elem().Field(i).Set(nonZero(f.Type))
+			if isPlainBaseline(&spec) {
+				t.Errorf("isPlainBaseline accepted JobSpec.%s without a Lease", f.Name)
+			}
+		default:
+			t.Errorf("api.JobSpec.%s is not classified in TestIsPlainBaselineClassifiesEverySpecField", f.Name)
+		}
+	}
+	for name := range allowedJob {
+		if _, ok := jt.FieldByName(name); !ok {
+			t.Errorf("stale allowedJob entry %s", name)
+		}
+	}
+	for name := range refusedJob {
+		if _, ok := jt.FieldByName(name); !ok {
+			t.Errorf("stale refusedJob entry %s", name)
+		}
+	}
+
+	tt := reflect.TypeOf(api.TestSpec{})
+	for i := range tt.NumField() {
+		f := tt.Field(i)
+		switch {
+		case allowedTest[f.Name]:
+			ts := api.TestSpec{Name: omtTest, Builtin: omtTest, TimeoutSec: 900, GUI: true, SkipOnScreen: true}
+			if !isPlainBaseline(&api.JobSpec{Device: "sim-mac", Baseline: true, Tests: []api.TestSpec{ts}}) {
+				t.Errorf("plain baseline with allowed TestSpec.%s rejected", f.Name)
+			}
+		case refusedTest[f.Name]:
+			ts := api.TestSpec{Name: omtTest, Builtin: omtTest}
+			reflect.ValueOf(&ts).Elem().Field(i).Set(nonZero(f.Type))
+			if isPlainBaseline(&api.JobSpec{Device: "sim-mac", Baseline: true, Tests: []api.TestSpec{ts}}) {
+				t.Errorf("isPlainBaseline accepted TestSpec.%s without a Lease", f.Name)
+			}
+		default:
+			t.Errorf("api.TestSpec.%s is not classified in TestIsPlainBaselineClassifiesEverySpecField", f.Name)
+		}
+	}
+	for name := range allowedTest {
+		if _, ok := tt.FieldByName(name); !ok {
+			t.Errorf("stale allowedTest entry %s", name)
+		}
+	}
+	for name := range refusedTest {
+		if _, ok := tt.FieldByName(name); !ok {
+			t.Errorf("stale refusedTest entry %s", name)
+		}
+	}
+	if isPlainBaseline(&api.JobSpec{Device: "sim-mac", Baseline: true, Tests: []api.TestSpec{{Name: "x", Builtin: "other"}}}) {
+		t.Errorf("isPlainBaseline accepted non-omt builtin test")
 	}
 }
 

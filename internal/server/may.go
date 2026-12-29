@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -937,28 +938,38 @@ var (
 )
 
 // isPlainBaseline reports whether spec is a plain baseline job and nothing
-// else (no kernel, source, custom scripts, crash, Mesa, recovery policy,
-// cmdline changes, verbose boot, publishing, allowed failures, benchmark, or
-// installed run). Only a plain baseline opens up for a
-// Maintainer on a Lab-owned Mac with no baseline yet.
+// else. It fails closed by zeroing only the allowed fields on copies of
+// JobSpec and TestSpec and requiring the rest to be zero, so any field added
+// to either struct later is refused without a Lease until classified here.
 func isPlainBaseline(spec *api.JobSpec) bool {
 	if spec == nil || !spec.Baseline {
 		return false
 	}
-	if spec.Kernel != "" || spec.Source != "" || spec.Config != "" || spec.Build != "" ||
-		spec.Cmdline != "" || spec.CmdlineBase != "" || len(spec.CmdlineStrip) > 0 ||
-		spec.Crash != "" || spec.InstalledManifest != "" ||
-		spec.Mesa != nil || spec.MacOS != nil || spec.Compare != nil || spec.Performance != nil ||
-		spec.RecoveryMode != "" || spec.RecoveryTransaction != "" ||
-		spec.VerboseBoot || spec.Publish || len(spec.OMTAllow) > 0 {
-		return false
-	}
 	for _, t := range spec.Tests {
-		if t.Builtin != omtTest || t.Script != "" || len(t.Payload) > 0 || t.Identity != nil || t.Bench != nil {
+		if !isPlainBaselineTest(t) {
 			return false
 		}
 	}
-	return true
+	rest := *spec
+	rest.Device = ""
+	rest.Holder = ""
+	rest.Baseline = false
+	rest.BootTimeoutSec = 0
+	rest.Tests = nil
+	return reflect.ValueOf(rest).IsZero()
+}
+
+func isPlainBaselineTest(t api.TestSpec) bool {
+	if t.Builtin != omtTest {
+		return false
+	}
+	rest := t
+	rest.Name = ""
+	rest.Builtin = ""
+	rest.TimeoutSec = 0
+	rest.GUI = false
+	rest.SkipOnScreen = false
+	return reflect.ValueOf(rest).IsZero()
 }
 
 func jobFence(spec *api.JobSpec) fenced {
