@@ -183,8 +183,10 @@ such act is one line to the Lab group and one in labd's log, and a watch is one
 line as it begins, none again for that Admin and Mac within the hour; a `lab
 exec` is marked in the Exec record as run without a Lease. A Mac with no
 baseline takes no Lease, so any Maintainer may run a Lab-owned Mac's first
-baseline without one (logged and posted to the Lab group with their handle);
-later baselines need the person's own Lease.
+baseline without one (logged and posted to the Lab group with their handle).
+The same goes for the next baseline after a later one failed and left the Mac
+without a Known-good kernel. A Mac that has a baseline needs the person's own
+Lease.
 
 How a Lease ends decides what happens to its holder's work:
 
