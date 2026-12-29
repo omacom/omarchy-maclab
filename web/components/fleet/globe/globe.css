@@ -221,6 +221,9 @@
     & .caption p { font-size: 12px; }
     & .map-note { font-size: 12px; bottom: 64px; }
     & .tour .play { padding-inline: 8px; font-size: 12px; gap: 4px; }
+    /* In the single-column layout the page scrolls. Keep every Mac
+       above the People controls, even when rows grow during a reboot. */
+    & .machines { max-height: none; overflow: visible; }
     & .directory { flex: auto; max-height: 460px; }
     & .search input { font-size: 16px; }
     & .tag small { display: none; }
