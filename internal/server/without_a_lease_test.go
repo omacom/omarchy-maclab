@@ -524,20 +524,25 @@ func TestTwoMaintainersSubmittingFirstBaselineAtOnce(t *testing.T) {
 	l.expect(l.wait(okRes.id, 60*time.Second), api.OutcomePass)
 }
 
-// termsWait still blocks a Maintainer's first baseline.
+// termsWait still blocks a Maintainer's first baseline. Uses a server with no
+// live check-in loop so decideTerms cannot clear the manually set defensive
+// guard on a Lab-owned Mac.
 func TestFirstBaselineRespectsTermsWait(t *testing.T) {
-	l := newLab(t, true)
-	l.waitDevice(func(d api.Device) bool { return d.BootID != "" })
-	v := l.s.dev("sim-mac")
+	l := rolesLab(t, func(c *Config) { c.AliveWindow, c.OfflineAfter = time.Hour, time.Hour })
+	v := l.lrMac("desk-mac", "j313", func(d *api.Device) { d.KnownGood = "" })
 	v.mu.Lock()
 	v.termsWait = true
 	v.mu.Unlock()
 
-	code, _, body := l.submitAs(harnessToken, api.JobSpec{Baseline: true})
-	if code != http.StatusConflict || !strings.Contains(body, termsWaitingLine("sim-mac")) {
-		t.Fatalf("first baseline during termsWait: %d %s", code, body)
+	ravi := actorFor(Person{AccountID: maintainerID, Handle: "ravi", Maintainer: true})
+	var unleased bool
+	err := l.s.may(ravi, v, toTakeJob(&api.JobSpec{Device: "desk-mac", Baseline: true}).noting(&unleased))
+	if statusOf(err) != http.StatusConflict || err == nil || !strings.Contains(err.Error(), termsWaitingLine("desk-mac")) {
+		t.Fatalf("first baseline during termsWait: %d %v", statusOf(err), err)
 	}
-	l.wantUnleasedLines("termsWait refusal")
+	if unleased {
+		t.Fatalf("termsWait refusal marked unleased")
+	}
 }
 
 // labd started on the live data as the old rule left it: a person's queued
