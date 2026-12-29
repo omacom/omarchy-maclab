@@ -467,6 +467,57 @@ func TestAMaintainerCanRetryAFailedFirstBaselineWithoutALease(t *testing.T) {
 	}
 }
 
+// When a later baseline after a kernel update clears KnownGood under a Lease
+// (rerecordKnownGood) and fails, the Lease still fences other Maintainers
+// while held; once that Lease ends, KnownGood is empty and any Maintainer may
+// re-baseline the free Lab-owned Mac without a Lease.
+func TestAMaintainerCanRebaselineAfterFailedLaterBaselineClearsKnownGood(t *testing.T) {
+	const updated = "7.2.11-good"
+	l := newLab(t, true)
+	l.baseline()
+	bob := l.addMaintainer("", "bob")
+
+	l.sim.SetDefaultKernel(updated)
+	l.sim.Reboot()
+	l.waitDevice(func(d api.Device) bool { return d.Kernel == updated && d.State == api.StateReady })
+
+	l.leased()
+	l.sim.SetKnownGoodHook(func(string) error { return nil })
+	code, failedID, body := l.submitAs(harnessToken, api.JobSpec{Baseline: true})
+	if code != http.StatusOK {
+		t.Fatalf("later baseline under Lease: %d %s", code, body)
+	}
+	failed := l.wait(failedID, 60*time.Second)
+	l.expect(failed, api.OutcomeInfra)
+	if d := l.s.dev("sim-mac").snapshot(); d.KnownGood != "" {
+		t.Fatalf("expected KnownGood cleared after failed rerecordKnownGood baseline, got %q", d.KnownGood)
+	}
+
+	// While ada's Lease is still held, bob is still fenced even though KnownGood == "".
+	if code, _, body := l.submitAs(bob.Token, api.JobSpec{Baseline: true}); code != http.StatusConflict || !strings.Contains(body, "leased by ada") {
+		t.Fatalf("bob's baseline while ada holds Lease with empty KnownGood: %d %s", code, body)
+	}
+
+	// Once ada's Lease ends, bob can run a plain baseline without a Lease.
+	l.giveBack()
+	l.sim.SetKnownGoodHook(nil)
+	l.waitDevice(func(d api.Device) bool { return d.Kernel == updated && d.BootID != "" })
+	code, recoveryID, body := l.submitAs(bob.Token, api.JobSpec{Baseline: true})
+	if code != http.StatusOK {
+		t.Fatalf("bob's recovery baseline without a Lease: %d %s", code, body)
+	}
+	passed := l.wait(recoveryID, 60*time.Second)
+	l.expect(passed, api.OutcomePass)
+	if !passed.WithoutLease {
+		t.Errorf("recovery baseline was not marked WithoutLease")
+	}
+	if d := l.s.dev("sim-mac").snapshot(); d.KnownGood != updated {
+		t.Fatalf("recovery baseline recorded KnownGood=%q, want %q", d.KnownGood, updated)
+	}
+	l.wantUnleasedLines("recovery baseline after cleared KnownGood",
+		"bob queued job "+recoveryID+" on sim-mac without a Lease.")
+}
+
 // Two Maintainers submitting a first baseline at the same time: exactly one
 // is queued, the other is told a first baseline is already in progress, and
 // only one unleased line is posted.
