@@ -37,6 +37,11 @@ type Ring = {
 
 export type Inspect = (macs: GlobeMac[], anchor: Element) => void;
 
+function osStatus(mac: GlobeMac) {
+  if (mac.switching) return "Restarting into " + (mac.switching === "macos" ? "macOS" : "Omarchy");
+  return mac.macosSeen ? "macOS" : "";
+}
+
 function Nodes({ macs, radius, outer = false, compact, inspect, selected, welcome }: Ring) {
   const limit = outer ? 10 : 8;
   const visible = macs.slice(0, limit);
@@ -54,17 +59,17 @@ function Nodes({ macs, radius, outer = false, compact, inspect, selected, welcom
     const group = overflow ? macs.slice(i) : [mac];
     const phase = group.map(phaseOf).find(Boolean);
     const label = modelOf(mac, !full);
-    const os = mac.switching ? "Restarting into " + (mac.switching === "macos" ? "macOS" : "Omarchy") : mac.macosSeen ? "macOS" : "";
+    const os = osStatus(mac);
+    const restarting = group.some((m) => m.switching);
+    const tooltip = group.map((m) => {
+      const source = outer ? "leased" : m.macHandle ? "Mac handle @" + m.macHandle
+        : m.host ? "hosted" : m.lab ? "Lab-owned" : "Volunteer unknown";
+      return [m.name, modelOf(m), source, osStatus(m)].filter(Boolean).join(" · ");
+    }).join(", ");
     const width = Math.max(42, label.length * (full ? 6.6 : 5.65) + 10);
     return (
       <g key={mac.name} data-health={healthOf(mac)} className={outer ? "loan-node" : "home-node"}>
-        <title>
-          {group.map((m) => {
-            const source = outer ? "leased" : m.macHandle ? "Mac handle @" + m.macHandle
-              : m.host ? "hosted" : m.lab ? "Lab-owned" : "Volunteer unknown";
-            return [m.name, modelOf(m), source, m.switching ? "Restarting" : m.macosSeen ? "macOS" : ""].filter(Boolean).join(" · ");
-          }).join(", ")}
-        </title>
+        <title>{tooltip}</title>
         {!outer && <line x1={x * 0.28} y1={y * 0.28} x2={x} y2={y} />}
         <g
           transform={`translate(${x},${y})`}
@@ -77,7 +82,7 @@ function Nodes({ macs, radius, outer = false, compact, inspect, selected, welcom
           tabIndex={0}
           aria-label={
             overflow
-              ? `Inspect ${group.length} more Macs`
+              ? `Inspect ${group.length} more Macs, ${tooltip}`
               : `Inspect ${mac.name}, ${modelOf(mac)}${os ? ", " + os : ""}${phase ? ", " + phaseName(phase) : ""}`
           }
           aria-haspopup="dialog"
@@ -105,16 +110,6 @@ function Nodes({ macs, radius, outer = false, compact, inspect, selected, welcom
               <g transform={`scale(${size / 18})`}>
                 <Computer picture={mac.picture} />
               </g>
-              <g className="os-beacon" data-visible={!!os} data-restarting={!!mac.switching}
-                transform={`translate(${size * 0.76},${-size * 0.76})`} aria-hidden>
-                <g className="os-disc">
-                  <circle r={compact ? 5 : 8} />
-                  <g transform={compact ? "scale(.6)" : undefined}>
-                    <path className="os-pulse" d="M-5 0h2l1.6 -4 2.5 8L3 0h2" />
-                    <path className="os-spin" d="M4 -1a4 4 0 1 0 0 3M4 -5v4H0" />
-                  </g>
-                </g>
-              </g>
               {!compact && (
                 <g className="model-label" transform={`translate(0,${size + 5})`}>
                   <rect x={-width / 2} y="-9" width={width} height="18" rx="6" />
@@ -125,6 +120,16 @@ function Nodes({ macs, radius, outer = false, compact, inspect, selected, welcom
               )}
             </>
           )}
+          <g className="os-beacon" data-visible={restarting || group.some((m) => m.macosSeen)} data-restarting={restarting}
+            transform={`translate(${size * 0.76},${-size * 0.76})`} aria-hidden>
+            <g className="os-disc">
+              <circle r={compact ? 5 : 8} />
+              <g transform={compact ? "scale(.6)" : undefined}>
+                <path className="os-pulse" d="M-5 0h2l1.6 -4 2.5 8L3 0h2" />
+                <path className="os-spin" d="M4 -1a4 4 0 1 0 0 3M4 -5v4H0" />
+              </g>
+            </g>
+          </g>
         </g>
       </g>
     );

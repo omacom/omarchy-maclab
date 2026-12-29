@@ -62,3 +62,18 @@ test.each(["omarchy", "macos"])("a restart names its target %s and keeps the bea
   );
   expect(show({ macosSeen: 123 })?.getAttribute("data-restarting")).toBe("false");
 });
+
+test.each([false, true])("overflow names each restart destination and shows a beacon (compact %s)", (compact) => {
+  const mac: GlobeMac = { name: "air", host: "sam", lab: true, chip: "M3", picture: "air-13", state: "Free", stateClass: "ready" };
+  const { list } = groupFleet(Array.from({ length: 10 }, (_, i) => ({
+    ...mac, name: "mac-" + i, switching: i === 8 ? "macos" : i === 9 ? "omarchy" : undefined,
+  })));
+  const root = document.createElement("div");
+  root.innerHTML = renderToStaticMarkup(<Network host={list[0]} compact={compact} inspect={() => {}}>Sam</Network>);
+  const overflow = root.querySelector('[aria-label^="Inspect 3 more Macs"]')!;
+  for (const label of [overflow.getAttribute("aria-label"), overflow.parentElement?.querySelector("title")?.textContent]) {
+    expect(label).toContain("Restarting into macOS");
+    expect(label).toContain("Restarting into Omarchy");
+  }
+  expect(overflow.querySelector('.os-beacon[data-visible="true"][data-restarting="true"]')).not.toBeNull();
+});
