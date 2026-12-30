@@ -64,6 +64,39 @@ func TestCoverageReconciliation(t *testing.T) {
 	}
 }
 
+func TestCoverageRegressionAcrossPackages(t *testing.T) {
+	l := newPublicLab(t, nil)
+	for i, result := range []string{"works", "fails", "fails", "works"} {
+		body := goldenWith(t, "m2-max-image2", "gpu.driver", result, "gpu.vulkan", result)
+		m := body["machine"].(doc)
+		m["kernel"], m["cpu_cores"], m["gpu_cores"] = "edge", 12, 38
+		version := "2"
+		if i == 0 || i == 3 {
+			m["kernel"], version = "stable", "1"
+		}
+		if i >= 2 {
+			m["gpu_cores"] = 30
+		}
+		setPackage(t, body, "linux-aurora", version)
+		l.add(body, "verified:a")
+		l.at = l.at.Add(24 * time.Hour)
+	}
+	p, err := l.s.reports.Published(l.s.catalogue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	channels := []api.ChannelKernel{{Channel: "edge", Version: "2", Kernel: "edge", Trees: []api.BoardFile{{Board: "j416c", GPU: "listed"}}}}
+	q := availableCoverage(reconcileCoverage(modelInventory(p, channels), channels), nil)
+	if len(q.Items) != 2 || q.Items[0].GPU != 38 || q.Items[0].Gaps[0].State != "regression" || q.Items[1].Gaps[0].State != "fails" {
+		t.Fatalf("only an earlier pass on this pair counts: %+v", q)
+	}
+	for _, task := range q.Items {
+		if task.Reports != 1 {
+			t.Errorf("credited a different package: %+v", task)
+		}
+	}
+}
+
 func TestCoverageQueueUsesLiveLeaseAndScope(t *testing.T) {
 	l := rolesLab(t, func(c *Config) { c.OMT = true; c.MachineIDKey = testMachineIDKey() })
 	member := l.lrMember(graceID)

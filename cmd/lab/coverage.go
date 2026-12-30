@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
@@ -19,14 +21,14 @@ type coverageArgs struct {
 	Feature   string `json:"feature,omitempty" jsonschema:"Show tasks including a gap for gpu, dcp, wifi, sleep.lid-suspend, s2idle or deep"`
 	ReadyOnly bool   `json:"ready_only,omitempty" jsonschema:"Only tasks with a matching Mac available to lease now"`
 	Limit     int    `json:"limit,omitempty" jsonschema:"Page size, 1 to 100 (default 10)"`
-	Offset    int    `json:"offset,omitempty" jsonschema:"Skip this many matching tasks"`
+	Cursor    string `json:"cursor,omitempty" jsonschema:"Previous next_cursor with unchanged filters. If the queue changed, restart without a cursor."`
 }
 
 type coverageResult struct {
 	api.CoverageQueue
-	Total      int `json:"total" jsonschema:"Matching tasks before pagination"`
-	Ready      int `json:"ready" jsonschema:"Matching tasks with candidates before pagination"`
-	NextOffset int `json:"next_offset,omitempty"`
+	Total      int    `json:"total" jsonschema:"Matching tasks before pagination"`
+	Ready      int    `json:"ready" jsonschema:"Matching tasks with candidates before pagination"`
+	NextCursor string `json:"next_cursor,omitempty"`
 }
 
 func coverageCmd(ctx context.Context, c *client.Client, fs *flag.FlagSet, args []string) error {
@@ -36,7 +38,7 @@ func coverageCmd(ctx context.Context, c *client.Client, fs *flag.FlagSet, args [
 	fs.StringVar(&a.Feature, "feature", "", "tasks including this feature gap")
 	fs.BoolVar(&a.ReadyOnly, "ready-only", false, "require an available Mac")
 	fs.IntVar(&a.Limit, "limit", 10, "tasks per page (1-100)")
-	fs.IntVar(&a.Offset, "offset", 0, "tasks to skip")
+	fs.StringVar(&a.Cursor, "cursor", "", "next_cursor from the previous page with the same filters")
 	if len(parse(fs, args)) != 0 {
 		return fmt.Errorf("lab coverage-queue takes flags only")
 	}
@@ -52,7 +54,10 @@ func queryCoverage(ctx context.Context, c *client.Client, a coverageArgs) (cover
 	a.Channel = strings.ToLower(a.Channel)
 	a.Feature = strings.ToLower(a.Feature)
 	a.Board = strings.ToLower(a.Board)
-	if !slices.Contains([]string{"", "all", "stable", "rc", "edge"}, a.Channel) {
+	if a.Channel == "" {
+		a.Channel = "all"
+	}
+	if !slices.Contains([]string{"all", "stable", "rc", "edge"}, a.Channel) {
 		return out, fmt.Errorf("channel must be all, stable, rc or edge")
 	}
 	if !slices.Contains([]string{"", "gpu", "dcp", "wifi", "sleep.lid-suspend", "s2idle", "deep"}, a.Feature) {
@@ -61,17 +66,34 @@ func queryCoverage(ctx context.Context, c *client.Client, a coverageArgs) (cover
 	if a.Limit == 0 {
 		a.Limit = 10
 	}
-	if a.Limit < 1 || a.Limit > 100 || a.Offset < 0 {
-		return out, fmt.Errorf("limit must be 1 to 100 and offset must be nonnegative")
+	if a.Limit < 1 || a.Limit > 100 {
+		return out, fmt.Errorf("limit must be 1 to 100")
+	}
+	offset := 0
+	var previous string
+	if a.Cursor != "" {
+		index, digest, ok := strings.Cut(a.Cursor, ".")
+		n, err := strconv.Atoi(index)
+		if !ok || err != nil || n < 1 || len(digest) != 64 {
+			return out, fmt.Errorf("invalid cursor, use next_cursor from the previous page")
+		}
+		offset, previous = n, digest
 	}
 	q, err := c.CoverageQueue(ctx)
 	if err != nil {
 		return out, err
 	}
 	out.CoverageQueue = q
+	// A Lease can move an item between pages. Bind the cursor to the
+	// ordered, filtered results, excluding the two check timestamps.
+	hash := sha256.New()
+	enc := json.NewEncoder(hash)
+	if err := enc.Encode([]any{a.Channel, a.Board, a.Feature, a.ReadyOnly, q.Unavailable}); err != nil {
+		return coverageResult{}, err
+	}
 	out.Items = []api.CoverageTask{}
 	for _, task := range q.Items {
-		if a.Channel != "" && a.Channel != "all" && !slices.Contains(task.Channels, a.Channel) ||
+		if a.Channel != "all" && !slices.Contains(task.Channels, a.Channel) ||
 			a.Board != "" && a.Board != task.Board ||
 			a.ReadyOnly && len(task.Devices) == 0 ||
 			a.Feature != "" && !slices.ContainsFunc(task.Gaps, func(g api.CoverageGap) bool { return g.Feature == a.Feature }) {
@@ -80,13 +102,20 @@ func queryCoverage(ctx context.Context, c *client.Client, a coverageArgs) (cover
 		if len(task.Devices) > 0 {
 			out.Ready++
 		}
-		if out.Total >= a.Offset && len(out.Items) < a.Limit {
+		if err := enc.Encode(task); err != nil {
+			return coverageResult{}, err
+		}
+		if out.Total >= offset && len(out.Items) < a.Limit {
 			out.Items = append(out.Items, task)
 		}
 		out.Total++
 	}
-	if out.Total-a.Offset > len(out.Items) {
-		out.NextOffset = a.Offset + len(out.Items)
+	digest := fmt.Sprintf("%x", hash.Sum(nil))
+	if a.Cursor != "" && (previous != digest || offset >= out.Total) {
+		return coverageResult{}, fmt.Errorf("coverage queue changed or cursor expired, restart without a cursor")
+	}
+	if next := offset + len(out.Items); next < out.Total {
+		out.NextCursor = strconv.Itoa(next) + "." + digest
 	}
 	return out, nil
 }

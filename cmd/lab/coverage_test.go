@@ -4,11 +4,45 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/omacom/omarchy-maclab/internal/api"
 )
+
+func TestCoverageCursorRejectsLeaseChanges(t *testing.T) {
+	var leased atomic.Bool
+	c := labAt(t, func(w http.ResponseWriter, r *http.Request) {
+		a := api.CoverageTask{Board: "j313", Devices: []string{"air"}}
+		b := api.CoverageTask{Board: "j314s", Devices: []string{"pro"}}
+		tasks := []api.CoverageTask{a, b}
+		if leased.Load() {
+			a.Devices, a.Blocked = []string{}, "unavailable"
+			tasks = []api.CoverageTask{b, a}
+		}
+		json.NewEncoder(w).Encode(api.CoverageQueue{Items: tasks})
+	})
+	for _, ready := range []bool{true, false} {
+		leased.Store(false)
+		args := coverageArgs{ReadyOnly: ready, Limit: 1}
+		first, err := queryCoverage(t.Context(), c, args)
+		if err != nil || first.NextCursor == "" {
+			t.Fatalf("first page: %+v %v", first, err)
+		}
+		leased.Store(true)
+		args.Cursor = first.NextCursor
+		if _, err := queryCoverage(t.Context(), c, args); err == nil || !strings.Contains(err.Error(), "restart") {
+			t.Fatalf("accepted stale cursor, ready_only=%t: %v", ready, err)
+		}
+		args.Cursor = ""
+		page, err := queryCoverage(t.Context(), c, args)
+		if err != nil || len(page.Items) != 1 || page.Items[0].Board != "j314s" {
+			t.Fatalf("restart: %+v %v", page, err)
+		}
+	}
+}
 
 func TestCoverageQueueMCPAndCLI(t *testing.T) {
 	task := api.CoverageTask{Channels: []string{"stable", "rc"}, Board: "j313", CPU: 8, GPU: 7, Kernel: "k", Version: "1", Devices: []string{"air"},
@@ -23,11 +57,11 @@ func TestCoverageQueueMCPAndCLI(t *testing.T) {
 	})
 	ctx := t.Context()
 	page, err := queryCoverage(ctx, c, coverageArgs{Limit: 1})
-	if err != nil || page.NextOffset != 1 || page.Total != 2 || page.Ready != 1 || len(page.Items) != 1 {
+	if err != nil || page.NextCursor == "" || page.Total != 2 || page.Ready != 1 || len(page.Items) != 1 {
 		t.Fatalf("page one: %+v %v", page, err)
 	}
-	page, err = queryCoverage(ctx, c, coverageArgs{Offset: 1})
-	if err != nil || len(page.Items) != 1 || page.Items[0].GPU != 8 || page.NextOffset != 0 {
+	page, err = queryCoverage(ctx, c, coverageArgs{Channel: "all", Cursor: page.NextCursor})
+	if err != nil || len(page.Items) != 1 || page.Items[0].GPU != 8 || page.NextCursor != "" {
 		t.Fatalf("page two: %+v %v", page, err)
 	}
 	for _, args := range []coverageArgs{{Channel: "edge"}, {Board: "j293"}, {Feature: "gpu"}} {
@@ -35,7 +69,7 @@ func TestCoverageQueueMCPAndCLI(t *testing.T) {
 			t.Fatalf("filters: %+v %v", q, err)
 		}
 	}
-	for _, args := range []coverageArgs{{Channel: "custom"}, {Offset: -1}, {Limit: 101}, {Feature: "typo"}} {
+	for _, args := range []coverageArgs{{Channel: "custom"}, {Cursor: "invalid"}, {Limit: 101}, {Feature: "typo"}} {
 		if _, err := queryCoverage(ctx, c, args); err == nil {
 			t.Errorf("accepted %+v", args)
 		}
@@ -59,6 +93,11 @@ func TestCoverageQueueMCPAndCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Close()
+	for _, phrase := range []string{"Known-good", "lab_publish", "lab test", "needs_person"} {
+		if !strings.Contains(session.InitializeResult().Instructions, phrase) {
+			t.Errorf("missing coverage guidance for %s", phrase)
+		}
+	}
 	list, err := session.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatal(err)

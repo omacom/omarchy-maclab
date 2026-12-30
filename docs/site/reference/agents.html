@@ -29,8 +29,8 @@
 <p>Use <code>lab_coverage_queue</code> with an M team or Maintainer Lab token. It groups gaps by package and Configuration, with available Macs first. Regressions are the highest priority. These arguments return up to five tasks with candidates on Edge.</p>
 <pre><code>{"channel":"edge","ready_only":true,"limit":5}</code></pre>
 <lab-code prompt="$">lab coverage-queue --channel edge --ready-only --limit 5</lab-code>
-<p>Filter by <code>board</code> or <code>feature</code>. Use <code>next_offset</code> as the next <code>offset</code>. Omit <code>ready_only</code> to include blocked tasks. Stale or missing channels appear under <code>unavailable_channels</code>.</p>
-<p>Check <code>lab_status</code> and take a Lease before testing. Verify the installed package version. Checks marked <code>needs_person</code> require someone at the Mac. Reading the queue reserves nothing and starts no tests.</p>
+<p>Filter by <code>board</code> or <code>feature</code>. Pass <code>next_cursor</code> as <code>cursor</code> with the same filters. If the results change, restart without a cursor. Omit <code>ready_only</code> to include blocked tasks. Stale or missing channels appear under <code>unavailable_channels</code>.</p>
+<p>Check <code>lab_status</code> and take a Lease before testing. Verify the installed package version. For unattended checks on the Known-good kernel, call <code>lab_run</code> with only <code>device</code>, then <code>lab_wait</code>. Inspect the report and use <code>lab_publish</code> with permission. Jobs using source or a kernel artifact cannot publish. For <code>needs_person</code>, someone must run <code>lab test</code> at the Mac and submit the report. Reading the queue reserves nothing and starts no tests.</p>
 
 <h2>Rules an agent works by</h2>
 <ul>
