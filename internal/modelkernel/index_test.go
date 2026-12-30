@@ -130,14 +130,14 @@ func TestRefreshSharesArchivesAndKeepsOnlyObservedVersions(t *testing.T) {
 	}))
 	defer srv.Close()
 	var i Index
-	update := func() []cachedChannel {
-		return i.refreshEntries(t.Context(), srv.Client(), srv.URL+"/", log.New(io.Discard, "", 0))
+	update := func() []ChannelKernel {
+		return i.refresh(t.Context(), srv.Client(), srv.URL+"/", log.New(io.Discard, "", 0))
 	}
 	got := update()
 	if len(got) != 2 || got[0].Channel != "stable" || got[1].Channel != "rc" || downloads.Load() != 1 || got[0].Kernel != "7.3.0-11-1-ARCH" || len(got[1].Trees) != 1 {
 		t.Fatalf("unexpected channels: %+v", got)
 	}
-	i.putCached(got)
+	i.put(got)
 	if next := update(); len(next) != 2 || downloads.Load() != 1 {
 		t.Error("downloaded unchanged packages")
 	}
@@ -215,6 +215,15 @@ func (d *dtbBuilder) propEmpty(key string) {
 	d.word(d.nameOff(key))
 }
 
+func (d *dtbBuilder) propU32s(key string, vals ...uint32) {
+	d.word(3)
+	d.word(uint32(len(vals) * 4))
+	d.word(d.nameOff(key))
+	for _, v := range vals {
+		d.word(v)
+	}
+}
+
 func (d *dtbBuilder) bytes() []byte {
 	d.word(9)
 	header := make([]byte, 56)
@@ -237,6 +246,7 @@ type boardSpec struct {
 	chassisType                 string
 	minimalBoot                 bool
 	displaySubsystem            bool
+	displaySubsystemIOMMUs      []uint32
 	gpuAlias                    bool
 	gpuReservedNodes            []string
 	gpuStatus                   string
@@ -275,6 +285,9 @@ func makeBoardDTB(opts boardSpec) []byte {
 	if opts.displaySubsystem {
 		d.begin("display-subsystem")
 		d.propStrings("compatible", "apple,display-subsystem")
+		if len(opts.displaySubsystemIOMMUs) > 0 {
+			d.propU32s("iommus", opts.displaySubsystemIOMMUs...)
+		}
 		d.propStrings("status", "disabled")
 		d.end()
 	}
@@ -448,6 +461,28 @@ func TestStartupEnablement(t *testing.T) {
 			wantGPU: "startup", wantDisp: "startup", wantWiFi: "listed", wantSleep: "listed",
 		},
 		{
+			name:  "m3 imac j433 gpu and panel display enabled at startup",
+			soc:   "t8122",
+			board: "j433",
+			tree: makeBoardDTB(boardSpec{
+				chassisType: "all-in-one",
+				gpuStatus:   "disabled", gpuCompat: []string{"apple,agx-t8122"},
+				dcpStatus: "disabled", dcpCompat: "apple,t8122-dcp", hasPanel: true,
+			}),
+			wantGPU: "startup", wantDisp: "startup", wantWiFi: "listed", wantSleep: "",
+		},
+		{
+			name:  "m3 imac j434 gpu and panel display enabled at startup",
+			soc:   "t8122",
+			board: "j434",
+			tree: makeBoardDTB(boardSpec{
+				chassisType: "all-in-one",
+				gpuStatus:   "disabled", gpuCompat: []string{"apple,agx-t8122"},
+				dcpStatus: "disabled", dcpCompat: "apple,t8122-dcp", hasPanel: true,
+			}),
+			wantGPU: "startup", wantDisp: "startup", wantWiFi: "listed", wantSleep: "",
+		},
+		{
 			name:  "m3 pro sleep stays disabled",
 			soc:   "t6030",
 			board: "j514s",
@@ -470,7 +505,7 @@ func TestStartupEnablement(t *testing.T) {
 			wantGPU: "startup", wantDisp: "startup", wantWiFi: "listed", wantSleep: "disabled",
 		},
 		{
-			name:  "m3 max 14-core gets 14.8.3-only partial startup state",
+			name:  "m3 max 14-core j514m gets 14.8.3-only partial startup state",
 			soc:   "t6034",
 			board: "j514m",
 			tree: makeBoardDTB(boardSpec{
@@ -481,12 +516,24 @@ func TestStartupEnablement(t *testing.T) {
 			wantGPU: "startup-14", wantDisp: "startup-14", wantWiFi: "listed", wantSleep: "disabled",
 		},
 		{
-			name:  "m4 pro display enabled at startup, gpu stays listed",
+			name:  "m3 max 14-core j516m gets 14.8.3-only partial startup state",
+			soc:   "t6034",
+			board: "j516m",
+			tree: makeBoardDTB(boardSpec{
+				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-t6034"},
+				dcpStatus: "disabled", dcpCompat: "apple,t6034-dcp", hasPanel: true,
+				sleepStatus: "disabled", sleepCompat: "apple,t6034-sleep",
+			}),
+			wantGPU: "startup-14", wantDisp: "startup-14", wantWiFi: "listed", wantSleep: "disabled",
+		},
+		{
+			name:  "m4 pro display without panel child enabled at startup, gpu stays listed",
 			soc:   "t6040",
 			board: "j616s",
 			tree: makeBoardDTB(boardSpec{
 				gpuStatus: "okay", gpuCompat: []string{"apple,agx-t6040"},
-				dcpStatus: "disabled", dcpCompat: "apple,t6041-dcp", hasPanel: true,
+				dcpStatus: "disabled", dcpCompat: "apple,t6041-dcp", hasPanel: false,
+				extDCPStatus: "disabled", extDCPCompat: "apple,t6041-dcpext",
 				sleepStatus: "okay", sleepCompat: "apple,t6040-sleep",
 			}),
 			wantGPU: "listed", wantDisp: "startup", wantWiFi: "listed", wantSleep: "listed",
@@ -551,25 +598,25 @@ func TestStartupEnablement(t *testing.T) {
 			wantGPU: "disabled", wantDisp: "disabled", wantWiFi: "startup", wantSleep: "",
 		},
 		{
-			name:  "mac studio m5 max g17c gpu and external display enable at startup",
+			name:  "mac studio m5 max g17c multi-iommu display requires HDMI at boot",
 			soc:   "t6050",
 			board: "j775c",
 			tree: makeBoardDTB(boardSpec{
-				displaySubsystem: true,
-				gpuAlias:         false, gpuReservedNodes: allT6050GPUReserved,
+				displaySubsystem: true, displaySubsystemIOMMUs: []uint32{0x39, 0, 0xb8, 0},
+				gpuAlias: false, gpuReservedNodes: allT6050GPUReserved,
 				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-g17c", "apple,agx-g17s", "apple,agx-t6050"},
 				extDCPStatus: "disabled", extDCPCompat: "apple,t6050-dcpext",
 				port0Disabled: true,
 			}),
-			wantGPU: "startup", wantDisp: "startup", wantWiFi: "startup", wantSleep: "",
+			wantGPU: "startup", wantDisp: "startup-hdmi", wantWiFi: "startup", wantSleep: "",
 		},
 		{
-			name:  "mac studio m5 ultra g17d gpu and external display enable at startup",
+			name:  "mac studio m5 ultra g17d single-iommu external display enables at startup",
 			soc:   "t6050",
 			board: "j775d",
 			tree: makeBoardDTB(boardSpec{
-				displaySubsystem: true,
-				gpuAlias:         true, gpuReservedNodes: allT6050GPUReserved,
+				displaySubsystem: true, displaySubsystemIOMMUs: []uint32{0x6c, 0},
+				gpuAlias: true, gpuReservedNodes: allT6050GPUReserved,
 				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-g17d", "apple,agx-g17s"},
 				extDCPStatus: "disabled", extDCPCompat: "apple,t6050-dcpext",
 				wifiDisabled: true,
@@ -757,7 +804,7 @@ func TestRefreshGatesStartupOnExactAuraAndCachesByAuraVersion(t *testing.T) {
 
 	var logs bytes.Buffer
 	var idx Index
-	got := idx.refreshEntries(t.Context(), srv.Client(), srv.URL+"/", log.New(&logs, "", 0))
+	got := idx.refresh(t.Context(), srv.Client(), srv.URL+"/", log.New(&logs, "", 0))
 	if len(got) != 3 {
 		t.Fatalf("expected 3 channels, got %d", len(got))
 	}
@@ -765,18 +812,18 @@ func TestRefreshGatesStartupOnExactAuraAndCachesByAuraVersion(t *testing.T) {
 	if downloads.Load() != 3 {
 		t.Fatalf("expected 3 downloads for 3 distinct aura versions, got %d", downloads.Load())
 	}
-	byCh := map[string]BoardFile{}
+	byCh := map[string]ChannelKernel{}
 	for _, c := range got {
-		byCh[c.Channel] = c.Trees[0]
+		byCh[c.Channel] = c
 	}
-	if byCh["stable"].GPU != "disabled" || byCh["stable"].Display != "disabled" {
-		t.Fatalf("stable (missing aura) got startup marks: %+v", byCh["stable"])
+	if byCh["stable"].Aura != "" || byCh["stable"].StartupRules || byCh["stable"].Trees[0].GPU != "disabled" || byCh["stable"].Trees[0].Display != "disabled" {
+		t.Fatalf("stable (missing aura) wrong state: %+v", byCh["stable"])
 	}
-	if byCh["rc"].GPU != "disabled" || byCh["rc"].Display != "disabled" {
-		t.Fatalf("rc (mismatched aura) got startup marks: %+v", byCh["rc"])
+	if byCh["rc"].Aura != "1.0.0b20-1" || byCh["rc"].StartupRules || byCh["rc"].Trees[0].GPU != "disabled" || byCh["rc"].Trees[0].Display != "disabled" {
+		t.Fatalf("rc (mismatched aura) wrong state: %+v", byCh["rc"])
 	}
-	if byCh["edge"].GPU != "startup" || byCh["edge"].Display != "startup" {
-		t.Fatalf("edge (audited aura) did not get startup marks: %+v", byCh["edge"])
+	if byCh["edge"].Aura != startupRulesAuraVersion || !byCh["edge"].StartupRules || byCh["edge"].Trees[0].GPU != "startup" || byCh["edge"].Trees[0].Display != "startup" {
+		t.Fatalf("edge (audited aura) wrong state: %+v", byCh["edge"])
 	}
 
 	logText := logs.String()
@@ -791,8 +838,8 @@ func TestRefreshGatesStartupOnExactAuraAndCachesByAuraVersion(t *testing.T) {
 	}
 
 	// Second refresh with the same (SHA256, auraVersion) pairs hits cache with 0 downloads.
-	idx.putCached(got)
-	next := idx.refreshEntries(t.Context(), srv.Client(), srv.URL+"/", log.New(io.Discard, "", 0))
+	idx.put(got)
+	next := idx.refresh(t.Context(), srv.Client(), srv.URL+"/", log.New(io.Discard, "", 0))
 	if len(next) != 3 || downloads.Load() != 3 {
 		t.Fatalf("unchanged (sha256, aura) entries triggered re-download: downloads=%d", downloads.Load())
 	}
@@ -802,17 +849,14 @@ func TestDiskCacheValidation(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "model-kernels.json")
 
-	sample := []cachedChannel{{
-		ChannelKernel: ChannelKernel{
-			Channel: "edge", Version: "7.3.0.aurora23-1", Kernel: "7.3.0-23-1-ARCH",
-			SHA256: strings.Repeat("a", 64),
-			Trees:  []BoardFile{{Board: "j613", SoC: "t8122", Model: "MacBook Air", GPU: "startup"}},
-		},
-		Aura: startupRulesAuraVersion,
+	sample := []ChannelKernel{{
+		Channel: "edge", Version: "7.3.0.aurora23-1", Kernel: "7.3.0-23-1-ARCH",
+		SHA256: strings.Repeat("a", 64), Aura: startupRulesAuraVersion, StartupRules: true,
+		Trees: []BoardFile{{Board: "j613", SoC: "t8122", Model: "MacBook Air", GPU: "startup"}},
 	}}
 
 	// 1. Old-format JSON array cache is ignored cleanly.
-	oldArray, err := json.Marshal([]ChannelKernel{sample[0].ChannelKernel})
+	oldArray, err := json.Marshal(sample)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -850,12 +894,12 @@ func TestDiskCacheValidation(t *testing.T) {
 		t.Fatal("accepted disk cache with mismatched aura version")
 	}
 
-	// 5. Current rules + revision loads cleanly, marks entries stale, and preserves Aura.
+	// 5. Current rules + revision loads cleanly, marks entries stale, and preserves Aura and StartupRules.
 	if err := saveDiskCache(file, sample); err != nil {
 		t.Fatal(err)
 	}
 	loaded, ok := loadDiskCache(file)
-	if !ok || len(loaded) != 1 || !loaded[0].Stale || loaded[0].Aura != startupRulesAuraVersion {
+	if !ok || len(loaded) != 1 || !loaded[0].Stale || loaded[0].Aura != startupRulesAuraVersion || !loaded[0].StartupRules {
 		t.Fatalf("failed to load valid disk cache: ok=%v loaded=%+v", ok, loaded)
 	}
 }

@@ -18,16 +18,17 @@ type BoardFile = api.BoardFile
 var invalidTree = errors.New("invalid device tree")
 
 type treeFacts struct {
-	minimalBoot         bool
-	chassisType         string
-	hasPanel            bool
-	hasDisplaySubsystem bool
-	hasGPUAlias         bool
-	gpuReserved         uint8
-	gpuCompat           []string
-	panelDisplayCompat  []string
-	extDisplayCompat    []string
-	wifiDisabledByPort0 bool
+	minimalBoot                 bool
+	chassisType                 string
+	hasPanel                    bool
+	hasDisplaySubsystem         bool
+	singleDisplaySubsystemIOMMU bool
+	hasGPUAlias                 bool
+	gpuReserved                 uint8
+	gpuCompat                   []string
+	panelDisplayCompat          []string
+	extDisplayCompat            []string
+	wifiDisabledByPort0         bool
 }
 
 func gpuReservedBit(name string) uint8 {
@@ -64,7 +65,11 @@ func inspect(data []byte, file *BoardFile, auraVersion string) error {
 // structure order (Devicetree Specification §5). Properties precede children,
 // so a disabled parent applies to all of them. Some Macs have several DCPs;
 // when any dcp@ node has a panel child, built-in display status comes from
-// those panel-bearing nodes rather than external-only dcpext nodes.
+// those panel-bearing nodes rather than external-only dcpext nodes. On M4 Pro
+// and M4 Max laptops (t6040/t6041), no dcp@ node carries a panel child, so
+// they take the anyDisplay path; that stays accurate today because all their
+// dcp@ nodes ship disabled and aura plus display-gate.c enable both internal
+// and external controllers at startup.
 func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 	var facts treeFacts
 	word := binary.BigEndian.Uint32
@@ -80,10 +85,11 @@ func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 	}
 	b, names := block(8, 36), block(12, 32)
 	type node struct {
-		name                  string
-		disabled, ownDisabled bool
-		sleep, hasPanel       bool
-		compat                []string
+		name                          string
+		disabled, ownDisabled         bool
+		sleep, hasPanel               bool
+		displaySubsystem, singleIOMMU bool
+		compat                        []string
 	}
 	var path []node
 	var root bool
@@ -162,6 +168,12 @@ func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 					file.Sleep = "disabled"
 				}
 			}
+			if n.displaySubsystem {
+				facts.hasDisplaySubsystem = true
+				if n.singleIOMMU {
+					facts.singleDisplaySubsystemIOMMU = true
+				}
+			}
 		case 3: // FDT_PROP
 			if len(path) == 0 || len(b) < 8 {
 				return facts, invalidTree
@@ -199,6 +211,10 @@ func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 					n.ownDisabled = true
 					n.disabled = true
 				}
+			case "iommus":
+				if size == 8 && word(b[4:]) == 0 {
+					n.singleIOMMU = true
+				}
 			case "compatible":
 				keepCompat := strings.HasPrefix(n.name, "gpu@") ||
 					strings.HasPrefix(n.name, "dcp@") ||
@@ -211,7 +227,7 @@ func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 						n.compat = append(n.compat, s)
 					}
 					if s == "apple,display-subsystem" {
-						facts.hasDisplaySubsystem = true
+						n.displaySubsystem = true
 					}
 					if strings.HasPrefix(s, "apple,") && strings.HasSuffix(s, "-sleep") {
 						n.sleep = true

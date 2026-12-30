@@ -16,8 +16,12 @@ type BoardFile struct {
 
 // ChannelKernel is the last package actually seen on a channel. Its
 // SHA256 identifies the archive, including rebuilds with the same version.
+// Aura is the channel's aura package version when present, and StartupRules
+// reports whether the audited startup rules were applied to Trees.
 type ChannelKernel struct {
 	Channel, Version, Kernel, SHA256, Checked string
+	Aura                                      string `json:",omitempty"`
+	StartupRules                              bool   `json:",omitempty"`
 	Stale                                     bool
 	Trees                                     []BoardFile
 }

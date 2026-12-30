@@ -10,7 +10,7 @@ const states: Record<string, [string, string]> = {
   works: ["✓", "Works"], partial: ["◐", "Partial"], fails: ["×", "Issue"], regression: ["↘", "Regression"],
   missing: ["×", "Missing"], unconfirmed: ["?", "Unconfirmed"], logged: ["●", "Mode logged"],
   "not-tested": ["–", "No result"], "not-applicable": ["·", "Not applicable"],
-  listed: ["✓", "Enabled"], startup: ["↗", "Switched on at startup"], "startup-14": ["↗", "Switched on at startup (14.8.3 firmware only)"], disabled: ["◐", "Disabled"], absent: ["–", "No matching node"],
+  listed: ["✓", "Enabled"], startup: ["↗", "Switched on at startup"], "startup-14": ["↗", "Switched on at startup (14.8.3 firmware only)"], "startup-hdmi": ["↗", "Switched on at startup (HDMI at boot only)"], disabled: ["◐", "Disabled"], absent: ["–", "No matching node"],
 };
 function Mark({ state = "not-tested", name, words = false }: { state?: string; name?: string; words?: boolean }) {
   const [glyph, label] = states[state] ?? ["?", state];
@@ -40,13 +40,13 @@ function BinBadge({ bin }: { bin: string }) {
   );
 }
 
-export function Key({ kernel, extended, unavailable }: Pick<Selection, "kernel" | "extended"> & { unavailable: boolean }) {
+export function Key({ kernel, extended, unavailable, startupRules = false }: Pick<Selection, "kernel" | "extended"> & { unavailable: boolean; startupRules?: boolean }) {
   const marks = (keys: string[]) => keys.map(state => <Mark key={state} state={state} words />);
   return (
     <div className={styles.legend}>
       {!unavailable && kernel && <div className={styles.key}>
         {extended && <b>Kernel</b>}
-        {marks(["listed", "startup", "startup-14", "disabled", "absent"])}
+        {marks(startupRules ? ["listed", "startup", "startup-14", "startup-hdmi", "disabled", "absent"] : ["listed", "disabled", "absent"])}
       </div>}
       {!unavailable && (!kernel || extended) && <div className={styles.key}>
         {kernel && <b>Testing</b>}

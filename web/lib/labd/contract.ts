@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "934a74baabfa4580e59f2947e0b2aadf78c7224d195ec52eb703133f09dbd715";
+export const contractSHA256 = "6d3b989977905008a317ff3afffd00663fbf84821cc03d7abc2da175dbba5adf";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -403,6 +403,8 @@ export type Schemas = {
     Kernel: string;
     SHA256: string;
     Checked: string;
+    Aura?: string;
+    StartupRules?: boolean;
     Stale: boolean;
     Trees: Schemas["BoardFile"][] | null;
   };

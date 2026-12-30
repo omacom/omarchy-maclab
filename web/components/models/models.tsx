@@ -87,7 +87,13 @@ export function Models({ signedIn = false, models, releases, today, agreement, i
         </div>
       )}
       {channel !== "all" && release && <p className={styles.context}>
-        {kernel && "Kernel icons show device tree settings, including nodes switched on at startup. "}
+        {kernel && (release.StartupRules
+          ? (release.Aura
+            ? `Kernel icons show device tree settings, including nodes switched on at startup (aura ${release.Aura}). `
+            : "Kernel icons show device tree settings, including nodes switched on at startup. ")
+          : release.Aura
+            ? `Kernel icons show packaged device tree settings only (startup rules not applied for aura ${release.Aura}). `
+            : "Kernel icons show packaged device tree settings only (no aura package in this channel). ")}
         Tests match this package and running kernel through {formatDate(day)} UTC.
       </p>}
       <section id="lineup" aria-labelledby="books-heading">
@@ -106,7 +112,7 @@ export function Models({ signedIn = false, models, releases, today, agreement, i
         {split && !unavailable && unassigned > 0 && <p className={styles.unmatched}>
           {unassigned} {unassigned === 1 ? "report has" : "reports have"} an unknown configuration. These count toward board coverage only.
         </p>}
-        <Key kernel={kernel} extended={extended} unavailable={unavailable} />
+        <Key kernel={kernel} extended={extended} unavailable={unavailable} startupRules={Boolean(release?.StartupRules)} />
         {!unavailable && !kernel && <p className={styles.context}>Sleep dots show the mode logged at suspend and a timed wake. Actual sleep depth is unconfirmed.</p>}
         {!models.some(model => model.History?.length) && <p className={styles.empty}>No reports yet.</p>}
         <ModelTable rows={books.filter(visible)} {...props} />

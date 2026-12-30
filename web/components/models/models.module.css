@@ -102,7 +102,7 @@
 .mark > span { display: inline-block; font-size: 15px; line-height: 1.1; text-align: center; font-weight: 600; color: var(--text-quiet); }
 .mark:is([data-state=works], [data-state=listed], [data-state=startup]) span { color: var(--result-passed); }
 .mark:is([data-state=missing], [data-state=fails], [data-state=regression]) span { color: var(--result-failed); }
-.mark:is([data-state=partial], [data-state=disabled], [data-state=startup-14]) span { color: var(--result-partial); }
+.mark:is([data-state=partial], [data-state=disabled], [data-state=startup-14], [data-state=startup-hdmi]) span { color: var(--result-partial); }
 .mark[data-state=unconfirmed] span { color: var(--text-secondary); }
 .mark[data-state=logged] span { color: var(--link); font-size: 12px; }
 .tables { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,490px),1fr)); align-items: start; gap: 22px; }

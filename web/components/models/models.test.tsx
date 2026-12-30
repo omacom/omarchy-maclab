@@ -23,10 +23,10 @@ const laptop: Board = {
 const gap = { ...laptop, Board: "j316s", Bin: "full", Name: "MacBook Pro (16-inch, M1 Pro, 2021)", Runs: [], History: [], Packages: [] };
 const desktop = { ...gap, Board: "j274", Name: "Mac mini (M1, 2020)" };
 const stable: Release = {
-  Channel: "stable", Version: "a", Kernel: "linux-a", Checked: "2026-12-30", SHA256: "example", Stale: false,
+  Channel: "stable", Version: "a", Kernel: "linux-a", Checked: "2026-12-30", SHA256: "example", Aura: "1.0.0b21.3-1", StartupRules: true, Stale: false,
   Trees: [
     { Board: "j314s", Model: laptop.Name, SoC: "t6000", GPU: "disabled", Display: "startup", WiFi: "", Sleep: "listed" },
-    { Board: "j316s", Model: gap.Name, SoC: "t6000", GPU: "startup-14", Display: "startup-14", WiFi: "listed", Sleep: "disabled" },
+    { Board: "j316s", Model: gap.Name, SoC: "t6000", GPU: "startup-14", Display: "startup-hdmi", WiFi: "listed", Sleep: "disabled" },
   ],
 };
 const models = [laptop, gap, desktop];
@@ -52,10 +52,14 @@ test("Kernel opens on Edge with the same symbols as Testing and a collapsed Time
   expect(root.querySelector('#model-j314s [data-state="startup"]')?.getAttribute("title")).toBe("Display controller in device tree · Switched on at startup");
   expect(root.querySelector('#model-j316s [data-state="startup-14"]')?.textContent).toBe("↗");
   expect(root.querySelector('#model-j316s [data-state="startup-14"]')?.getAttribute("title")).toBe("GPU in device tree · Switched on at startup (14.8.3 firmware only)");
+  expect(root.querySelector('#model-j316s [data-state="startup-hdmi"]')?.textContent).toBe("↗");
+  expect(root.querySelector('#model-j316s [data-state="startup-hdmi"]')?.getAttribute("title")).toBe("Display controller in device tree · Switched on at startup (HDMI at boot only)");
   expect(root.querySelector('#model-j314s [data-state="disabled"]')?.textContent).toBe("◐");
   expect(root.querySelector('#model-j314s [data-state="absent"]')?.textContent).toBe("–");
+  expect(root.textContent).toContain("including nodes switched on at startup (aura 1.0.0b21.3-1)");
   expect(root.textContent).toContain("Switched on at startup");
   expect(root.textContent).toContain("Switched on at startup (14.8.3 firmware only)");
+  expect(root.textContent).toContain("Switched on at startup (HDMI at boot only)");
   expect(root.textContent).toContain("Disabled");
   expect(button("Time Machine")?.getAttribute("aria-expanded")).toBe("false");
   expect(root.querySelector('input[type="range"]')).toBeNull();
@@ -218,4 +222,19 @@ test("extended headings track horizontal scrolling with a single accessible head
   await click(root.querySelector('input[type="checkbox"]'));
   expect(strip.textContent).not.toContain("CPU / GPU");
   expect(strip.textContent).toEqual(viewport.querySelector("thead")!.textContent);
+});
+
+test("Kernel shows fallback context and omits startup legend entries when startup rules were not applied", async () => {
+  const unaudited: Release = {
+    ...stable, Channel: "edge", Aura: "1.0.0b18.r20261203-2", StartupRules: false,
+    Trees: [{ Board: "j314s", Model: laptop.Name, SoC: "t6000", GPU: "disabled", Display: "disabled", WiFi: "listed", Sleep: "listed" }],
+  };
+  const missingAura: Release = { ...unaudited, Channel: "stable", Aura: "", StartupRules: false };
+  const root = await render(<Models models={models} today={today} releases={[unaudited, missingAura]} agreement={2} initial={{}} />);
+  expect(root.textContent).toContain("Kernel icons show packaged device tree settings only (startup rules not applied for aura 1.0.0b18.r20261203-2).");
+  expect(root.textContent).not.toContain("Switched on at startup");
+  const channel = root.querySelector<HTMLSelectElement>('[aria-label="Kernel channel"]')!;
+  await act(async () => { channel.value = "stable"; channel.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(root.textContent).toContain("Kernel icons show packaged device tree settings only (no aura package in this channel).");
+  expect(root.textContent).not.toContain("Switched on at startup");
 });

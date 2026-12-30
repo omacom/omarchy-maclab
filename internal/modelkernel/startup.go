@@ -4,20 +4,23 @@ import "slices"
 
 const (
 	// startupRulesAuraVersion is the shipped aura package version these rules
-	// were audited against (commit b31fa7f6, tag aura-1.0.0b21.3-1). U-Boot
+	// were audited against (commit b31fa7f6, tag aura-1.0.0b21.3-1). The
+	// display-gate.c gates were audited against linux-aurora 7.3.0.aurora23-1
+	// (commit 5f8bb01178d6; 7.3.0.aurora11-1 carries the same gates). U-Boot
 	// 2026.07.aurora12-1 does not enable any GPU, display, Wi-Fi, or sleep
 	// nodes on its own.
 	startupRulesAuraVersion = "1.0.0b21.3-1"
 
 	// startupRulesRevision bumps whenever startup.go or tree.go interpretation
 	// changes for the same aura version, invalidating stale disk caches.
-	startupRulesRevision = 2
+	startupRulesRevision = 3
 
 	t6050GPUReservedAll = (1 << 6) - 1
 )
 
 // applyStartup upgrades nodes that ship "disabled" in the kernel DTB to
-// "startup" (or "startup-14" when restricted to 14.8.3 firmware) when aura
+// "startup" (or a conditional state: "startup-14" when restricted to 14.8.3
+// firmware, "startup-hdmi" when aura must have driven HDMI at boot) when aura
 // (or aura's handoff marker together with linux-aurora's early display gate)
 // switches them on at startup. Absent nodes and sleep controllers are never
 // upgraded.
@@ -48,10 +51,16 @@ func hasAny(list []string, targets ...string) bool {
 
 // GPU nodes enabled by aura at startup (src/kboot.c dt_set_m3_defaults,
 // src/kboot_gpu.c, src/kboot_gpu26.c):
-//   - t8122 (all boards): apple,agx-t8122 on 14.8.3 / 27.2
+//   - t8122 (all boards, including Airs j613/j615, MBP j504, and iMacs j433/j434):
+//     aura b21.3 sets m3_air_switches with boards=NULL (src/kboot.c:458,476,528-547);
+//     14.8.3 uses dt_set_gpu_t8122_select/g15_soc_t8122_standin (src/kboot_gpu.c:2188-2204,
+//     2811-2833,5596-5606; powered identity at src/kboot_gpu_t8122_power.c:73-86) and
+//     27.2 uses dt_set_gpu_t8122_26/t8122_target (src/kboot_gpu26.c:112-122,880-895),
+//     all matching apple,agx-t8122 with no board list.
 //   - t6030 (j514s, j516s): apple,agx-t6030 on 14.8.3 / 27.2
 //   - t6031 (j514c, j516c): apple,agx-t6031 on 14.8.3 / 27.2
-//   - t6034 (j514m, j516m): apple,agx-t6034 on 14.8.3 only ("startup-14"; stays off on 27.x)
+//   - t6034 (j514m, j516m): apple,agx-t6034 on 14.8.3 only ("startup-14"; stays off on 27.x;
+//     src/kboot.c:468,480, src/kboot_t6031.c:27-30, src/kboot_gpu.c:2267-2286,3049-3061)
 //   - t6050: requires the six /reserved-memory/ UAT + firmware placeholders;
 //     t6050_g17c_node() matches apple,agx-g17c without a gpu alias (j714c, j716c, j775c),
 //     while t6050_gpu_check() matches apple,agx-g17s / apple,agx-t6050 via alias "gpu"
@@ -91,24 +100,35 @@ func startupGPUState(soc, board string, facts treeFacts) string {
 
 // Display controllers enabled at startup:
 //   - Built-in panel DCP nodes (facts.hasPanel):
-//   - t8122, t6030, t6031, t6040, t6041: aura publishes the handoff marker
+//   - t8122 (all boards, including j433/j434 iMacs): aura dcp_soc_t8122 has boards=NULL
+//     (src/kboot_display_handoff.c:337-379,2359-2367; PMP facts at src/kboot_pmp_t8122.c:49-50,
+//     303-306) and display-gate.c gate_t8122 (drivers/soc/apple/display-gate.c:277-298)
+//     enables apple,t8122-dcp on both 14.x and 27.2 with no board list.
+//   - t6030, t6031, t6040, t6041: aura publishes the handoff marker
 //     (kboot_display_handoff.c) and linux-aurora's early display gate
 //     (drivers/soc/apple/display-gate.c) sets status = "okay".
-//   - t6034 (j514m, j516m): 14.8.3 firmware only ("startup-14"); on 27.x aura
-//     does not publish the handoff and dcp.c refuses apple,t6034-dcp.
+//   - t6034 (j514m, j516m): 14.8.3 firmware only ("startup-14"); both shipped DTBs
+//     use apple,t6034-dcp, matching dcp_soc_t6034 (src/kboot_display_handoff.c:466-486,
+//     boards=NULL, 14.7 row only) and gate_t6034 (drivers/soc/apple/display-gate.c:337-357).
+//     On 27.x aura does not publish the handoff and dcp.c refuses apple,t6034-dcp.
 //   - t8140 (dt_set_display_t8140), t8142 (ESP Stage 2 dt_set_display_t8142),
 //     t6050 (t6050_handoff), t8152 (dt_set_t8152_dcp_handoff with aurora,minimal-boot):
 //     aura sets status = "okay" directly on the panel DCP node.
-//   - Panel-less desktop external DCP nodes (!facts.hasPanel):
+//   - Panel-less or non-panel-child DCP nodes (!facts.hasPanel):
 //   - t6050 (j775c, j775d): requires an apple,display-subsystem node (excludes j873s,
 //     which lacks one so t6050_headless_check/t6050_headless_engine refuse handoff);
 //     aura t6050_headless_handoff() + t6050_ext_one() set status = "okay" on
-//     apple,t6050-dcpext. Note: j775c's two-IOMMU display-subsystem fails
-//     t6050_headless_engine() (which requires len == 8), so j775c only enters
-//     t6050_headless_handoff() when aura drove HDMI at boot (t6050_scanout_engine()).
-//   - t6040/t6041 (j773s, j575c): aura t6041_ext_handoffs() + display-gate.c enable apple,t6041-dcpext.
+//     apple,t6050-dcpext. Boards whose display-subsystem lists a single stream-0
+//     IOMMU (8 bytes, e.g. j775d) match t6050_headless_engine() (kboot_display_handoff.c:
+//     6941-6944) and get "startup". Multi-IOMMU boards (j775c, 16 bytes) fail
+//     t6050_headless_engine() and only enter t6050_headless_handoff() when aura drove
+//     HDMI at boot (t6050_scanout_engine(), kboot_display_handoff.c:6971-6983,7133-7136),
+//     so they get the conditional state "startup-hdmi".
+//   - t6040/t6041 (laptops j614s/j616s/j614c/j616c and desktops j773s/j575c): aura
+//     dcp_soc_t6041/t6041_ext_handoffs() + display-gate.c enable apple,t6041-dcp and
+//     apple,t6041-dcpext.
 //   - t8132 desktop (j773g; excludes all-in-one iMacs j623/j624): aura dt_set_dcpext_handoff()
-//   - display-gate.c gate_t8132_run() enable apple,t8132-dcpext.
+//     and display-gate.c gate_t8132_run() enable apple,t8132-dcpext.
 func startupDisplayState(soc, board string, facts treeFacts) string {
 	if facts.hasPanel {
 		compat := facts.panelDisplayCompat
@@ -157,10 +177,13 @@ func startupDisplayState(soc, board string, facts treeFacts) string {
 	switch soc {
 	case "t6050":
 		if facts.hasDisplaySubsystem && hasAny(compat, "apple,t6050-dcpext") {
-			return "startup"
+			if facts.singleDisplaySubsystemIOMMU {
+				return "startup"
+			}
+			return "startup-hdmi"
 		}
 	case "t6040", "t6041":
-		if hasAny(compat, "apple,t6041-dcpext") {
+		if hasAny(compat, "apple,t6041-dcp", "apple,t6041-dcpext") {
 			return "startup"
 		}
 	case "t8132":

@@ -51,7 +51,7 @@ func (s *Server) coverageSnapshot(force bool) (api.CoverageQueue, error) {
 		return api.CoverageQueue{}, err
 	}
 	if force || c.queue.Reconciled == "" || c.generation != p.Generation() || !slices.EqualFunc(c.channels, channels, func(a, b api.ChannelKernel) bool {
-		return a.Channel == b.Channel && a.Checked == b.Checked && a.SHA256 == b.SHA256 && a.Stale == b.Stale && slices.Equal(a.Trees, b.Trees)
+		return a.Channel == b.Channel && a.Checked == b.Checked && a.SHA256 == b.SHA256 && a.Aura == b.Aura && a.StartupRules == b.StartupRules && a.Stale == b.Stale && slices.Equal(a.Trees, b.Trees)
 	}) {
 		c.queue = reconcileCoverage(modelInventory(p, channels), channels)
 		c.queue.Reconciled = s.now().UTC().Format(time.RFC3339)
@@ -60,8 +60,9 @@ func (s *Server) coverageSnapshot(force bool) (api.CoverageQueue, error) {
 	return c.queue, nil
 }
 
-// Use only features enabled in the device tree or switched on at startup for
-// current firmware. Group channels shipping the same archive and device-tree
+// Use only features enabled in the device tree or unconditionally switched on
+// at startup (conditional states such as startup-14 and startup-hdmi remain
+// kernel gaps). Group channels shipping the same archive and device-tree
 // states so one test can close both gaps.
 func reconcileCoverage(models []api.ModelSupport, channels []api.ChannelKernel) api.CoverageQueue {
 	q := api.CoverageQueue{Items: []api.CoverageTask{}, Unavailable: []string{}}
