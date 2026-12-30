@@ -6,9 +6,8 @@ const (
 	// startupRulesAuraVersion is the shipped aura package version these rules
 	// were audited against (commit b31fa7f6, tag aura-1.0.0b21.3-1). The
 	// display-gate.c gates were audited against linux-aurora 7.3.0.aurora23-1
-	// (commit 5f8bb01178d6; 7.3.0.aurora11-1 carries the same gates). U-Boot
-	// 2026.07.aurora12-1 does not enable any GPU, display, Wi-Fi, or sleep
-	// nodes on its own.
+	// (7.3.0.aurora11-1 carries the same gates). U-Boot 2026.07.aurora12-1 does
+	// not enable any GPU, display, Wi-Fi, or sleep nodes on its own.
 	startupRulesAuraVersion = "1.0.0b21.3-1"
 
 	// startupRulesRevision bumps whenever startup.go or tree.go interpretation
