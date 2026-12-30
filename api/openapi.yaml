@@ -4550,6 +4550,7 @@ components:
         - Kernel
         - SHA256
         - Checked
+        - StartupRules
         - Stale
         - Trees
       additionalProperties: false

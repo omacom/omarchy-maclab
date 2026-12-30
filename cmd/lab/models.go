@@ -48,7 +48,7 @@ type modelRelease struct {
 	SHA256       string `json:"sha256"`
 	Checked      string `json:"checked"`
 	Aura         string `json:"aura,omitempty"`
-	StartupRules bool   `json:"startup_rules,omitempty"`
+	StartupRules bool   `json:"startup_rules"`
 	Stale        bool   `json:"stale"`
 }
 

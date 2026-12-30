@@ -246,8 +246,11 @@ type boardSpec struct {
 	chassisType                 string
 	minimalBoot                 bool
 	displaySubsystem            bool
+	displaySubsystemStatus      string
 	displaySubsystemIOMMUs      []uint32
 	gpuAlias                    bool
+	dcpAlias                    bool
+	disp0Alias                  bool
 	gpuReservedNodes            []string
 	gpuStatus                   string
 	gpuCompat                   []string
@@ -277,9 +280,17 @@ func makeBoardDTB(opts boardSpec) []byte {
 	if opts.minimalBoot {
 		d.propEmpty("aurora,minimal-boot")
 	}
-	if opts.gpuAlias {
+	if opts.gpuAlias || opts.dcpAlias || opts.disp0Alias {
 		d.begin("aliases")
-		d.propStrings("gpu", "/soc/gpu@1000")
+		if opts.gpuAlias {
+			d.propStrings("gpu", "/soc/gpu@1000")
+		}
+		if opts.dcpAlias {
+			d.propStrings("dcp", "/soc/dcp@2000")
+		}
+		if opts.disp0Alias {
+			d.propStrings("disp0", "/display-subsystem")
+		}
 		d.end()
 	}
 	if opts.displaySubsystem {
@@ -288,7 +299,11 @@ func makeBoardDTB(opts boardSpec) []byte {
 		if len(opts.displaySubsystemIOMMUs) > 0 {
 			d.propU32s("iommus", opts.displaySubsystemIOMMUs...)
 		}
-		d.propStrings("status", "disabled")
+		status := opts.displaySubsystemStatus
+		if status == "" {
+			status = "disabled"
+		}
+		d.propStrings("status", status)
 		d.end()
 	}
 	if len(opts.gpuReservedNodes) > 0 {
@@ -527,16 +542,26 @@ func TestStartupEnablement(t *testing.T) {
 			wantGPU: "startup-14", wantDisp: "startup-14", wantWiFi: "listed", wantSleep: "disabled",
 		},
 		{
-			name:  "m4 pro display without panel child enabled at startup, gpu stays listed",
+			name:  "m4 pro display enabled at startup, gpu stays listed",
 			soc:   "t6040",
 			board: "j616s",
 			tree: makeBoardDTB(boardSpec{
 				gpuStatus: "okay", gpuCompat: []string{"apple,agx-t6040"},
-				dcpStatus: "disabled", dcpCompat: "apple,t6041-dcp", hasPanel: false,
-				extDCPStatus: "disabled", extDCPCompat: "apple,t6041-dcpext",
+				dcpStatus: "disabled", dcpCompat: "apple,t6041-dcp", hasPanel: true,
 				sleepStatus: "okay", sleepCompat: "apple,t6040-sleep",
 			}),
 			wantGPU: "listed", wantDisp: "startup", wantWiFi: "listed", wantSleep: "listed",
+		},
+		{
+			name:  "m4 pro panel-less stub without dcpext stays disabled",
+			soc:   "t6040",
+			board: "j773s",
+			tree: makeBoardDTB(boardSpec{
+				chassisType: "desktop",
+				gpuStatus:   "okay", gpuCompat: []string{"apple,agx-t6040"},
+				dcpStatus: "disabled", dcpCompat: "apple,t6041-dcp", hasPanel: false,
+			}),
+			wantGPU: "listed", wantDisp: "disabled", wantWiFi: "listed", wantSleep: "",
 		},
 		{
 			name:  "macbook neo display enabled at startup",
@@ -589,7 +614,8 @@ func TestStartupEnablement(t *testing.T) {
 			soc:   "t6050",
 			board: "j873s",
 			tree: makeBoardDTB(boardSpec{
-				gpuAlias: false, gpuReservedNodes: nil,
+				chassisType: "desktop",
+				gpuAlias:    false, gpuReservedNodes: nil,
 				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-t6050"},
 				dcpStatus: "disabled", dcpCompat: "apple,t6050-dcp", hasPanel: false,
 				extDCPStatus: "disabled", extDCPCompat: "apple,t6050-dcpext",
@@ -602,6 +628,7 @@ func TestStartupEnablement(t *testing.T) {
 			soc:   "t6050",
 			board: "j775c",
 			tree: makeBoardDTB(boardSpec{
+				chassisType:      "desktop",
 				displaySubsystem: true, displaySubsystemIOMMUs: []uint32{0x39, 0, 0xb8, 0},
 				gpuAlias: false, gpuReservedNodes: allT6050GPUReserved,
 				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-g17c", "apple,agx-g17s", "apple,agx-t6050"},
@@ -615,6 +642,7 @@ func TestStartupEnablement(t *testing.T) {
 			soc:   "t6050",
 			board: "j775d",
 			tree: makeBoardDTB(boardSpec{
+				chassisType:      "desktop",
 				displaySubsystem: true, displaySubsystemIOMMUs: []uint32{0x6c, 0},
 				gpuAlias: true, gpuReservedNodes: allT6050GPUReserved,
 				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-g17d", "apple,agx-g17s"},
@@ -622,6 +650,67 @@ func TestStartupEnablement(t *testing.T) {
 				wifiDisabled: true,
 			}),
 			wantGPU: "startup", wantDisp: "startup", wantWiFi: "disabled", wantSleep: "",
+		},
+		{
+			name:  "t6050 non-desktop without panel child stays disabled",
+			soc:   "t6050",
+			board: "j716c",
+			tree: makeBoardDTB(boardSpec{
+				chassisType:      "laptop",
+				displaySubsystem: true, displaySubsystemIOMMUs: []uint32{0x6c, 0},
+				extDCPStatus: "disabled", extDCPCompat: "apple,t6050-dcpext",
+			}),
+			wantGPU: "", wantDisp: "disabled", wantWiFi: "listed", wantSleep: "",
+		},
+		{
+			name:  "t6050 desktop with enabled display-subsystem stays disabled",
+			soc:   "t6050",
+			board: "j775d",
+			tree: makeBoardDTB(boardSpec{
+				chassisType:            "desktop",
+				displaySubsystem:       true,
+				displaySubsystemStatus: "okay",
+				displaySubsystemIOMMUs: []uint32{0x6c, 0},
+				extDCPStatus:           "disabled", extDCPCompat: "apple,t6050-dcpext",
+			}),
+			wantGPU: "", wantDisp: "disabled", wantWiFi: "listed", wantSleep: "",
+		},
+		{
+			name:  "t6050 desktop with missing display-subsystem iommus stays disabled",
+			soc:   "t6050",
+			board: "j775c",
+			tree: makeBoardDTB(boardSpec{
+				chassisType:      "desktop",
+				displaySubsystem: true,
+				extDCPStatus:     "disabled", extDCPCompat: "apple,t6050-dcpext",
+			}),
+			wantGPU: "", wantDisp: "disabled", wantWiFi: "listed", wantSleep: "",
+		},
+		{
+			name:  "t6050 desktop with malformed display-subsystem iommus stays disabled",
+			soc:   "t6050",
+			board: "j775c",
+			tree: makeBoardDTB(boardSpec{
+				chassisType:            "desktop",
+				displaySubsystem:       true,
+				displaySubsystemIOMMUs: []uint32{0x39, 0, 0xb8},
+				extDCPStatus:           "disabled", extDCPCompat: "apple,t6050-dcpext",
+			}),
+			wantGPU: "", wantDisp: "disabled", wantWiFi: "listed", wantSleep: "",
+		},
+		{
+			name:  "t6050 desktop with dcp and disp0 aliases stays disabled",
+			soc:   "t6050",
+			board: "j775d",
+			tree: makeBoardDTB(boardSpec{
+				chassisType:            "desktop",
+				dcpAlias:               true,
+				disp0Alias:             true,
+				displaySubsystem:       true,
+				displaySubsystemIOMMUs: []uint32{0x6c, 0},
+				extDCPStatus:           "disabled", extDCPCompat: "apple,t6050-dcpext",
+			}),
+			wantGPU: "", wantDisp: "disabled", wantWiFi: "listed", wantSleep: "",
 		},
 		{
 			name:  "t6050 gpu missing reserved-memory placeholder stays disabled",

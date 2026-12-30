@@ -49,6 +49,11 @@ export function Models({ signedIn = false, models, releases, today, agreement, i
   const visible = (row: typeof rows[number]) => !gaps || unavailable || !at(row, day);
   const props = { state: { ...state, channel, gaps }, change, day, unavailable };
   const showing = channel === "all" ? "all kernels" : channels[channel];
+  const startupApplied: boolean | undefined = release?.StartupRules;
+  const hasStartupMark = (release?.Trees ?? []).some(tree =>
+    [tree.GPU, tree.Display, tree.WiFi, tree.Sleep].some(v => v.startsWith("startup")),
+  );
+  const showStartupLegend = startupApplied ?? hasStartupMark;
   return (
     <div className={styles.page}>
       <div className={styles.heading}>
@@ -87,13 +92,15 @@ export function Models({ signedIn = false, models, releases, today, agreement, i
         </div>
       )}
       {channel !== "all" && release && <p className={styles.context}>
-        {kernel && (release.StartupRules
+        {kernel && (startupApplied === true
           ? (release.Aura
             ? `Kernel icons show device tree settings, including nodes switched on at startup (aura ${release.Aura}). `
             : "Kernel icons show device tree settings, including nodes switched on at startup. ")
-          : release.Aura
-            ? `Kernel icons show packaged device tree settings only (startup rules not applied for aura ${release.Aura}). `
-            : "Kernel icons show packaged device tree settings only (no aura package in this channel). ")}
+          : startupApplied === false
+            ? (release.Aura
+              ? `Kernel icons show packaged device tree settings only (startup rules not applied for aura ${release.Aura}). `
+              : "Kernel icons show packaged device tree settings only (no aura package in this channel). ")
+            : "Kernel icons show device tree settings for this channel. ")}
         Tests match this package and running kernel through {formatDate(day)} UTC.
       </p>}
       <section id="lineup" aria-labelledby="books-heading">
@@ -112,7 +119,7 @@ export function Models({ signedIn = false, models, releases, today, agreement, i
         {split && !unavailable && unassigned > 0 && <p className={styles.unmatched}>
           {unassigned} {unassigned === 1 ? "report has" : "reports have"} an unknown configuration. These count toward board coverage only.
         </p>}
-        <Key kernel={kernel} extended={extended} unavailable={unavailable} startupRules={Boolean(release?.StartupRules)} />
+        <Key kernel={kernel} extended={extended} unavailable={unavailable} startupRules={showStartupLegend} />
         {!unavailable && !kernel && <p className={styles.context}>Sleep dots show the mode logged at suspend and a timed wake. Actual sleep depth is unconfirmed.</p>}
         {!models.some(model => model.History?.length) && <p className={styles.empty}>No reports yet.</p>}
         <ModelTable rows={books.filter(visible)} {...props} />

@@ -21,7 +21,7 @@ type BoardFile struct {
 type ChannelKernel struct {
 	Channel, Version, Kernel, SHA256, Checked string
 	Aura                                      string `json:",omitempty"`
-	StartupRules                              bool   `json:",omitempty"`
+	StartupRules                              bool
 	Stale                                     bool
 	Trees                                     []BoardFile
 }

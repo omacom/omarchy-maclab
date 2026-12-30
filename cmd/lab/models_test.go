@@ -79,6 +79,8 @@ func TestModelsExport(t *testing.T) {
 	}
 	if st := query(modelArgs{Channel: "stable", Board: "j313"}); st.Release == nil || st.Release.Aura != "1.0.0b18.r20261203-2" || st.Release.StartupRules {
 		t.Fatalf("expected unaudited stable aura fallback metadata: %+v", st.Release)
+	} else if raw, err := json.Marshal(st.Release); err != nil || !strings.Contains(string(raw), `"startup_rules":false`) {
+		t.Fatalf("startup_rules=false must serialize explicitly in JSON: %s %v", raw, err)
 	}
 	row := out.Models[0]
 	if row.Kernel["gpu"] != "disabled" || row.Kernel["dcp"] != "startup" || row.Kernel["wifi"] != "enabled" || row.Tests["gpu"].State != "works" ||

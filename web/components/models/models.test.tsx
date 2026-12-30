@@ -238,3 +238,20 @@ test("Kernel shows fallback context and omits startup legend entries when startu
   expect(root.textContent).toContain("Kernel icons show packaged device tree settings only (no aura package in this channel).");
   expect(root.textContent).not.toContain("Switched on at startup");
 });
+
+test("Kernel treats missing StartupRules from an older server as unknown, not missing aura", async () => {
+  const olderWithMarks = { ...stable, Channel: "edge", Aura: undefined, StartupRules: undefined } as unknown as Release;
+  const olderPlain = {
+    ...stable, Channel: "stable", Aura: undefined, StartupRules: undefined,
+    Trees: [{ Board: "j314s", Model: laptop.Name, SoC: "t6000", GPU: "disabled", Display: "disabled", WiFi: "listed", Sleep: "listed" }],
+  } as unknown as Release;
+  const root = await render(<Models models={models} today={today} releases={[olderWithMarks, olderPlain]} agreement={2} initial={{}} />);
+  expect(root.textContent).toContain("Kernel icons show device tree settings for this channel.");
+  expect(root.textContent).not.toContain("no aura package");
+  expect(root.textContent).toContain("Switched on at startup");
+  const channel = root.querySelector<HTMLSelectElement>('[aria-label="Kernel channel"]')!;
+  await act(async () => { channel.value = "stable"; channel.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(root.textContent).toContain("Kernel icons show device tree settings for this channel.");
+  expect(root.textContent).not.toContain("no aura package");
+  expect(root.textContent).not.toContain("Switched on at startup");
+});

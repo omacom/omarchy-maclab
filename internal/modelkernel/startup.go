@@ -13,7 +13,7 @@ const (
 
 	// startupRulesRevision bumps whenever startup.go or tree.go interpretation
 	// changes for the same aura version, invalidating stale disk caches.
-	startupRulesRevision = 3
+	startupRulesRevision = 4
 
 	t6050GPUReservedAll = (1 << 6) - 1
 )
@@ -114,19 +114,20 @@ func startupGPUState(soc, board string, facts treeFacts) string {
 //   - t8140 (dt_set_display_t8140), t8142 (ESP Stage 2 dt_set_display_t8142),
 //     t6050 (t6050_handoff), t8152 (dt_set_t8152_dcp_handoff with aurora,minimal-boot):
 //     aura sets status = "okay" directly on the panel DCP node.
-//   - Panel-less or non-panel-child DCP nodes (!facts.hasPanel):
-//   - t6050 (j775c, j775d): requires an apple,display-subsystem node (excludes j873s,
-//     which lacks one so t6050_headless_check/t6050_headless_engine refuse handoff);
-//     aura t6050_headless_handoff() + t6050_ext_one() set status = "okay" on
-//     apple,t6050-dcpext. Boards whose display-subsystem lists a single stream-0
-//     IOMMU (8 bytes, e.g. j775d) match t6050_headless_engine() (kboot_display_handoff.c:
-//     6941-6944) and get "startup". Multi-IOMMU boards (j775c, 16 bytes) fail
-//     t6050_headless_engine() and only enter t6050_headless_handoff() when aura drove
-//     HDMI at boot (t6050_scanout_engine(), kboot_display_handoff.c:6971-6983,7133-7136),
-//     so they get the conditional state "startup-hdmi".
-//   - t6040/t6041 (laptops j614s/j616s/j614c/j616c and desktops j773s/j575c): aura
-//     dcp_soc_t6041/t6041_ext_handoffs() + display-gate.c enable apple,t6041-dcp and
-//     apple,t6041-dcpext.
+//   - Panel-less desktop external DCP nodes (!facts.hasPanel):
+//   - t6050 desktops (j775c, j775d): requires chassis-type = "desktop", no
+//     dcp+disp0 aliases (which take the internal panel path), and a disabled
+//     apple,display-subsystem node with a valid non-empty iommus list (len >= 8,
+//     len % 8 == 0; excludes j873s, which has no display-subsystem, and non-desktop
+//     or malformed trees). aura t6050_headless_handoff() + t6050_ext_one() set
+//     status = "okay" on apple,t6050-dcpext. Desktops whose display-subsystem lists
+//     a single stream-0 IOMMU (8 bytes, e.g. j775d) match t6050_headless_engine()
+//     (kboot_display_handoff.c:6941-6944) and get "startup". Multi-IOMMU desktops
+//     (j775c, 16 bytes) fail t6050_headless_engine() and only enter
+//     t6050_headless_handoff() when aura drove HDMI at boot (t6050_scanout_engine(),
+//     kboot_display_handoff.c:6971-6983,7133-7136), so they get "startup-hdmi".
+//   - t6040/t6041 desktops (j773s, j575c): aura t6041_ext_handoffs() + display-gate.c
+//     enable apple,t6041-dcpext (internal apple,t6041-dcp stays off on desktops).
 //   - t8132 desktop (j773g; excludes all-in-one iMacs j623/j624): aura dt_set_dcpext_handoff()
 //     and display-gate.c gate_t8132_run() enable apple,t8132-dcpext.
 func startupDisplayState(soc, board string, facts treeFacts) string {
@@ -176,14 +177,17 @@ func startupDisplayState(soc, board string, facts treeFacts) string {
 	compat := facts.extDisplayCompat
 	switch soc {
 	case "t6050":
-		if facts.hasDisplaySubsystem && hasAny(compat, "apple,t6050-dcpext") {
+		if facts.chassisType == "desktop" &&
+			!(facts.hasDCPAlias && facts.hasDisp0Alias) &&
+			facts.disabledDisplaySubsystem &&
+			hasAny(compat, "apple,t6050-dcpext") {
 			if facts.singleDisplaySubsystemIOMMU {
 				return "startup"
 			}
 			return "startup-hdmi"
 		}
 	case "t6040", "t6041":
-		if hasAny(compat, "apple,t6041-dcp", "apple,t6041-dcpext") {
+		if hasAny(compat, "apple,t6041-dcpext") {
 			return "startup"
 		}
 	case "t8132":
