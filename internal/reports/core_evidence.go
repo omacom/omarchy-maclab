@@ -73,6 +73,10 @@ func (r *Run) scalingCPUs() int {
 // axis. For example, ten CPUs on J314S allow both 14 and 16 GPU cores.
 func (r *Run) CoreEvidence() api.CoreEvidence {
 	var e api.CoreEvidence
+	if r.Hidden {
+		return e
+	}
+	e.CoreConflict = member(r.doc, "machine", "core_conflict") == true
 	add := func(value int, source string, count *int, origin *string) {
 		if value == 0 {
 			return
@@ -87,7 +91,7 @@ func (r *Run) CoreEvidence() api.CoreEvidence {
 	add(cpu, "report", &e.CPUCores, &e.CPUSource)
 	add(gpu, "report", &e.GPUCores, &e.GPUSource)
 	if r.ByLab() {
-		e.CoreConflict = r.cores.Conflict
+		e.CoreConflict = e.CoreConflict || r.cores.Conflict
 		add(r.cores.LogCPU, "kernel-log", &e.CPUCores, &e.CPUSource)
 		add(r.cores.LogGPU, "kernel-log", &e.GPUCores, &e.GPUSource)
 	}

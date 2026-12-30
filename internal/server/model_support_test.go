@@ -252,3 +252,19 @@ func TestModelsUncataloguedPairsStayUnknown(t *testing.T) {
 		t.Fatalf("board without a known pair: %+v", got)
 	}
 }
+
+func TestModelsRequireUniquePassingPackageCheck(t *testing.T) {
+	l := newPublicLab(t, nil)
+	body := goldenWith(t, "m2-max-image2", "boot.kernel-package", "works")
+	setPackage(t, body, "linux-aurora", "v")
+	body["machine"].(doc)["kernel"] = "k"
+	body["checks"] = append(body["checks"].([]any), checkOf(t, body, "boot.kernel-package"))
+	l.add(body, "verified:a")
+	p, err := l.s.reports.Published(l.s.catalogue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if matchesKernel(p.Runs()[0], api.ChannelKernel{Version: "v", Kernel: "k"}) {
+		t.Fatal("duplicate ownership checks credited to channel")
+	}
+}

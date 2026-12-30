@@ -95,6 +95,10 @@ func TestReportCoreBackfillUsesOnlyThePublishingJob(t *testing.T) {
 	if err := l.s.reports.Hide(logged.Result.OMT.ReportID, l.at); err != nil {
 		t.Fatal(err)
 	}
+	_, hiddenRun, err := l.s.reports.AroundAny(l.s.catalogue, logged.Result.OMT.ReportID)
+	if err != nil || hiddenRun == nil || hiddenRun.CoreEvidence() != (api.CoreEvidence{}) {
+		t.Fatal("hidden report retained derived core evidence in the Maintainer view", err)
+	}
 	if b, u := points(); b != 1 || u != 4 {
 		t.Fatal("hidden job contributed evidence")
 	}

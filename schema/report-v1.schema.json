@@ -45,6 +45,7 @@
         "chip": { "description": "Marketing chip name for the SoC, e.g. \"M2 Max\" or \"A18 Pro\"; \"unknown\" when the SoC isn't known yet.", "type": "string", "pattern": "^((M|A)[0-9]+( Pro| Max| Ultra)?|unknown)$" },
         "arch": { "const": "aarch64" },
         "kernel": { "description": "Kernel release (uname -r).", "type": "string", "minLength": 1, "maxLength": 100 },
+        "core_conflict": { "description": "Core counts in this boot disagree, so the report cannot identify a configuration.", "type": "boolean" },
         "cpu_cores": { "description": "Number of CPU cores present on this Mac, when known.", "type": "integer", "minimum": 1, "maximum": 256 },
         "gpu_cores": { "description": "Active GPU cores reported by the driver, when known.", "type": "integer", "minimum": 1, "maximum": 256 },
         "storage": { "description": "The SSD's capacity as Apple sells it, rounded from its largest namespace: storage performance differs by capacity. Absent when it couldn't be read.", "enum": ["256GB", "512GB", "1TB", "2TB", "4TB", "8TB"] }

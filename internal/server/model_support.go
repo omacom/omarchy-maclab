@@ -26,12 +26,16 @@ func matchesKernel(r *reports.Run, c modelkernel.ChannelKernel) bool {
 	if r.Kernel() != c.Kernel || r.AuroraVersion() != c.Version || c.Version == "" || c.Kernel == "" {
 		return false
 	}
+	found := false
 	for _, check := range r.Checks() {
 		if check.ID == "boot.kernel-package" {
-			return !check.AnsweredByDefault && check.Status == "pass"
+			if found || check.AnsweredByDefault || check.Status != "pass" {
+				return false
+			}
+			found = true
 		}
 	}
-	return false
+	return found
 }
 
 func modelInventory(p *reports.Published, channels []modelkernel.ChannelKernel) []api.ModelSupport {

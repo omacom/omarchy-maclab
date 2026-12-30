@@ -98,7 +98,7 @@ REPORT_ALLOWLIST: dict[str, Any] = {
     "consent_version": True,
     "catalogue_version": True,
     "machine": {"model": True, "board": True, "soc": True, "chip": True, "arch": True, "kernel": True, "storage": True,
-                "cpu_cores": True, "gpu_cores": True},
+                "cpu_cores": True, "gpu_cores": True, "core_conflict": True},
     "system": _SYSTEM,
     "unattended": True,
     "inventory": _INVENTORY,

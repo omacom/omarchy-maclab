@@ -145,6 +145,9 @@ func TestModelsConfigurationFilters(t *testing.T) {
 		b.Tests["gpu"].State != "works" || b.Tests["deep"].State != "" || all.Models[2].Tests["deep"].State != "logged" {
 		t.Fatalf("evidence crossed configurations: %+v", all.Models)
 	}
+	if unknown := run("--configurations", "--channel", "all", "--gap", "unconfirmed"); unknown.Count != 0 || unknown.UnmatchedReports != 1 {
+		t.Fatalf("unknown configuration counted as a gap: %+v", unknown)
+	}
 	gaps := run("--configurations", "--gap", "untested")
 	if gaps.Count != 1 || gaps.Models[0].Bin != "full" || gaps.UnmatchedReports != 0 || gaps.Models[0].BoardFile != nil {
 		t.Fatalf("wrong channel gaps %+v", gaps)

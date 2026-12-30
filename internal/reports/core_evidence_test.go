@@ -96,3 +96,11 @@ func TestHistoricalCoreEvidence(t *testing.T) {
 		t.Errorf("conflicting CPU list displaced observed counts: %+v", e)
 	}
 }
+
+func TestCollectorConflictStopsCatalogueInference(t *testing.T) {
+	rep := &Report{Body: []byte(`{"machine":{"board":"j414s","cpu_cores":10,"core_conflict":true}}`)}
+	r := &Run{Report: rep, doc: rep.Document()}
+	if e := r.CoreEvidence(); !e.CoreConflict || e.CPUCores != 10 || e.GPUCores != 0 {
+		t.Fatalf("inferred a GPU despite disagreement: %+v", e)
+	}
+}

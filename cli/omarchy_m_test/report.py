@@ -44,6 +44,8 @@ def build(machine: Machine, system: dict, checks: list[dict], catalogue: Catalog
         count = (cores or {}).get(key)
         if type(count) is int and 1 <= count <= 256:
             built["machine"][key] = count
+    if (cores or {}).get("core_conflict") is True:
+        built["machine"]["core_conflict"] = True
     return built
 
 

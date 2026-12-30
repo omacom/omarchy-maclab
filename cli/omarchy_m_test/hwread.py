@@ -513,7 +513,7 @@ def _present_count(value: str) -> int | None:
     return count
 
 
-def _active_gpu(log: str) -> int | None:
+def _active_gpu_counts(log: str) -> set[int]:
     counts: set[int] = set()
     for line in log.splitlines():
         if ".gpu:" not in line:
@@ -529,11 +529,7 @@ def _active_gpu(log: str) -> int | None:
         words = [w.strip() for w in match[1].strip().removesuffix(",").split(",")]
         if all(re.fullmatch(r"0[xX][0-9a-fA-F]{1,16}", word) for word in words):
             counts.add(sum(int(word, 16).bit_count() for word in words))
-    if len(counts) == 1:
-        count = counts.pop()
-        if 1 <= count <= 256:
-            return count
-    return None
+    return counts
 
 
 def _cores(host: Host) -> dict:
@@ -545,11 +541,13 @@ def _cores(host: Host) -> dict:
     log = journal.stdout if journal.returncode == 0 else ""
     if not cpu and (match := re.search(r"\bsmp: Brought up [0-9]+ nodes?, ([0-9]{1,3}) CPUs?[ \t]*$", log, re.MULTILINE)):
         cpu = int(match[1])
-    gpu = _active_gpu(log)
+    counts = _active_gpu_counts(log)
     result = {}
     if cpu and 1 <= cpu <= 256:
         result["cpu_cores"] = cpu
-    if gpu:
+    if len(counts) > 1:
+        result["core_conflict"] = True
+    elif counts and 1 <= (gpu := counts.pop()) <= 256:
         result["gpu_cores"] = gpu
     return result
 

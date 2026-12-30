@@ -245,7 +245,7 @@ func (out *modelExport) addRow(a modelArgs, row modelRow, unmatched bool) {
 			return
 		}
 		out.UnmatchedReports += row.Reports
-		if a.Gap == "untested" {
+		if a.Gap != "" {
 			return
 		}
 	} else {

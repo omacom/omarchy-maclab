@@ -56,12 +56,22 @@ class CoreCountTest(unittest.TestCase):
 
     def test_missing_malformed_or_contradictory_counts(self):
         for message in ("Number of cores: 40", "Core masks: [0xffff,", "Core masks: [0xf, broken]",
-                        "Active cores: 16\naurora 100.gpu: Core masks: [0xff]",
-                        "Core masks: [0x0]", "Core masks: [0x1]\naurora 100.gpu: Core masks: [0xff]"):
+                        "Core masks: [0x0]"):
             boot = Boot("aurora 100.gpu: " + message, "0-99999")
             self.assertEqual(hwread.collect(boot, "cores"), {"observed": True})
         boot = Boot("smp: Brought up 1 node, 12 CPUs\n")
         self.assertEqual(hwread.collect(boot, "cores"), {"observed": True, "cpu_cores": 12})
+
+    def test_conflict_blocks_inference_even_with_known_cpu(self):
+        for message in ("Active cores: 16", "Core masks: [0x1]"):
+            boot = Boot("aurora 100.gpu: " + message + "\naurora 100.gpu: Core masks: [0xff]", "0-9")
+            facts = hwread.collect(boot, "cores")
+            self.assertEqual(facts, {"observed": True, "cpu_cores": 10, "core_conflict": True})
+            rec = copy.deepcopy(M2_MAX)
+            answer(rec, [HARDWARE_SNAPSHOT, "cores"], stdout=json.dumps(facts))
+            _, _, report = run(rec)
+            self.assertIs(report["machine"]["core_conflict"], True)
+            self.assertEqual(errors(SCHEMA, report), [])
 
     def test_counts_reach_the_public_report_without_extra_snapshot_data(self):
         rec = copy.deepcopy(M2_MAX)
