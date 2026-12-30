@@ -23,7 +23,7 @@ var installerBoards = []struct{ board, name, soc string }{
 }
 
 func matchesKernel(r *reports.Run, c modelkernel.ChannelKernel) bool {
-	if r.Kernel() != c.Kernel || r.AuroraVersion() != c.Version || c.Version == "" || c.Kernel == "" {
+	if r.Kernel() != c.Kernel || r.ModelKernelVersion() != c.Version || c.Version == "" || c.Kernel == "" {
 		return false
 	}
 	found := false
@@ -78,7 +78,7 @@ func modelInventory(p *reports.Published, channels []modelkernel.ChannelKernel) 
 			continue
 		}
 		eligible[m.Board] = append(eligible[m.Board], r)
-		m.Runs = append(m.Runs, api.ModelRun{CoreEvidence: r.CoreEvidence(), ID: r.PublicID, Day: date, Kernel: r.Kernel(), Package: r.AuroraVersion(), Omarchy: r.OmarchyVersion(), Tool: r.ToolVersion(), Verified: r.Verified})
+		m.Runs = append(m.Runs, api.ModelRun{CoreEvidence: r.CoreEvidence(), ID: r.PublicID, Day: date, Kernel: r.Kernel(), Package: r.ModelKernelVersion(), Omarchy: r.OmarchyVersion(), Tool: r.ToolVersion(), Verified: r.Verified})
 	}
 	for i := range list {
 		m := &list[i]

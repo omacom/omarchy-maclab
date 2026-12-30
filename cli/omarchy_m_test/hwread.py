@@ -539,15 +539,18 @@ def _cores(host: Host) -> dict:
     if journal.returncode or not journal.stdout.strip() or journal.stdout.strip() == "-- No entries --":
         journal = host.run(["sudo", "-n", *KERNEL_LOG])
     log = journal.stdout if journal.returncode == 0 else ""
-    if not cpu and (match := re.search(r"\bsmp: Brought up [0-9]+ nodes?, ([0-9]{1,3}) CPUs?[ \t]*$", log, re.MULTILINE)):
-        cpu = int(match[1])
+    fallback = set() if cpu else {
+        int(n) for n in re.findall(r"\bsmp: Brought up [0-9]+ nodes?, ([0-9]{1,3}) CPUs?[ \t]*$", log, re.MULTILINE)
+    }
+    if len(fallback) == 1:
+        cpu = fallback.pop()
     counts = _active_gpu_counts(log)
     result = {}
     if cpu and 1 <= cpu <= 256:
         result["cpu_cores"] = cpu
-    if len(counts) > 1:
+    if len(fallback) > 1 or len(counts) > 1:
         result["core_conflict"] = True
-    elif counts and 1 <= (gpu := counts.pop()) <= 256:
+    if len(counts) == 1 and 1 <= (gpu := counts.pop()) <= 256:
         result["gpu_cores"] = gpu
     return result
 

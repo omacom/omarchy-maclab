@@ -258,13 +258,20 @@ func TestModelsRequireUniquePassingPackageCheck(t *testing.T) {
 	body := goldenWith(t, "m2-max-image2", "boot.kernel-package", "works")
 	setPackage(t, body, "linux-aurora", "v")
 	body["machine"].(doc)["kernel"] = "k"
+	system := body["system"].(doc)
+	packages := system["packages"].([]any)
+	system["packages"] = append(packages, doc{"name": "linux-aurora", "version": "different"})
+	l.add(body, "verified:a")
+	system["packages"] = packages
 	body["checks"] = append(body["checks"].([]any), checkOf(t, body, "boot.kernel-package"))
 	l.add(body, "verified:a")
 	p, err := l.s.reports.Published(l.s.catalogue)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if matchesKernel(p.Runs()[0], api.ChannelKernel{Version: "v", Kernel: "k"}) {
-		t.Fatal("duplicate ownership checks credited to channel")
+	for _, run := range p.Runs() {
+		if matchesKernel(run, api.ChannelKernel{Version: "v", Kernel: "k"}) {
+			t.Fatal("duplicate package or ownership checks credited to channel")
+		}
 	}
 }

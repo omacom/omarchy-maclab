@@ -21,6 +21,24 @@ var (
 	drainTime = regexp.MustCompile("asleep for ([0-9.]+ min)")
 )
 
+// ModelKernelVersion requires one package identity before attributing
+// evidence to a channel or labelling the source build.
+func (r *Run) ModelKernelVersion() string {
+	var version string
+	found := false
+	for _, pkg := range r.packages() {
+		if text(member(asObject(pkg), "name")) != "linux-aurora" {
+			continue
+		}
+		if found {
+			return ""
+		}
+		found = true
+		version = text(member(asObject(pkg), "version"))
+	}
+	return version
+}
+
 // ModelHistory takes a board's eligible published runs, oldest first. A
 // snapshot ends before the next day, so later reports cannot change older
 // evidence. Rebuilding from Published also respects hides and deletions.

@@ -62,6 +62,10 @@ class CoreCountTest(unittest.TestCase):
         boot = Boot("smp: Brought up 1 node, 12 CPUs\n")
         self.assertEqual(hwread.collect(boot, "cores"), {"observed": True, "cpu_cores": 12})
 
+    def test_contradictory_cpu_fallback_keeps_only_the_gpu(self):
+        boot = Boot("smp: Brought up 1 node, 10 CPUs\nsmp: Brought up 1 node, 12 CPUs\naurora 100.gpu: Active cores: 16")
+        self.assertEqual(hwread.collect(boot, "cores"), {"observed": True, "gpu_cores": 16, "core_conflict": True})
+
     def test_conflict_blocks_inference_even_with_known_cpu(self):
         for message in ("Active cores: 16", "Core masks: [0x1]"):
             boot = Boot("aurora 100.gpu: " + message + "\naurora 100.gpu: Core masks: [0xff]", "0-9")
