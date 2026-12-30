@@ -38,6 +38,8 @@ const usage = `lab: run kernels and tests on the Macs of Omarchy Mac Lab
                                       page of the lab and never give as an argument
   lab builder add <name> [--kinds kernel[,package]] [-o FILE] | remove <name> [--generation G] | list
                                       builder hosts with their own token (it may only build)
+  lab coverage-queue [--channel all|stable|rc|edge] [--board <id>] [--feature <id>]
+                     [--ready-only] [--limit N] [--cursor <next_cursor>]   prioritised testing gaps as JSON
   lab models [--channel edge|stable|rc|all] [--family macbook|desktop] [--board <id>]
              [--configurations] [--cpu-cores N] [--gpu-cores N]
              [--bin binned|mixed|full|unknown] [--date YYYY-MM-DD] [--feature <id>]
@@ -178,7 +180,7 @@ var version = "dev"
 // other word. atHome are the ones main runs itself, before dispatch.
 var (
 	commands = []string{
-		"boot-test", "login", "builder", "status", "models", "enroll", "remove", "device", "baseline", "build", "package",
+		"boot-test", "login", "builder", "status", "models", "coverage-queue", "enroll", "remove", "device", "baseline", "build", "package",
 		"builds", "build-log", "build-get", "exec", "run", "crashtest", "pack", "jobs", "job", "wait", "cancel",
 		"logs", "gate", "exclude", "retry", "publish", "lease", "release", "installed", "reset", "oob", "audit",
 		"upload", "agent-update", "macos", "controller", "mcp", "version", "set", "compare", "bench", "perf",
@@ -339,6 +341,8 @@ func dispatch(ctx context.Context, c *client.Client, cmd string, args []string) 
 	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	switch cmd {
+	case "coverage-queue":
+		return coverageCmd(ctx, c, fs, args)
 	case "models":
 		return modelsCmd(ctx, c, fs, args)
 	case "status":

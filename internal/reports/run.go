@@ -11,11 +11,16 @@ import (
 // report that is not hidden, oldest upload first, counted for one request.
 // It needs reports.db and the catalogue, nothing of labd.db.
 type Published struct {
-	cat    *Catalogue
-	runs   []*Run
-	passes map[[2]string]map[string][]*Run
-	sets   map[string]bool
+	generation int
+	cat        *Catalogue
+	runs       []*Run
+	passes     map[[2]string]map[string][]*Run
+	sets       map[string]bool
 }
+
+// Generation changes when the Store reloads reports, including after hides,
+// deletions and core count backfills. It is local to the running process.
+func (p *Published) Generation() int { return p.generation }
 
 // kept is the published reports as last read from reports.db, each with its
 // body read, for as long as nothing changes the file. Reading them is the
@@ -51,7 +56,9 @@ func (s *Store) Published(cat *Catalogue) (*Published, error) {
 		k.fresh, k.version = verr == nil, version
 		k.loads++
 	}
-	return newPublished(cat, k.reports, k.docs), nil
+	p := newPublished(cat, k.reports, k.docs)
+	p.generation = k.loads
+	return p, nil
 }
 
 // publishedWhere reads the published reports a condition picks, oldest first.

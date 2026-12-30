@@ -10,7 +10,7 @@
 </ol>
 
 <h2>The tools</h2>
-<p>The tools follow the commands one for one, each named after its command: <code>lab_models</code>, <code>lab_status</code>, <code>lab_lease</code>, <code>lab_run</code>, <code>lab_job</code>, <code>lab_wait</code>, <code>lab_logs</code>, <code>lab_exec</code>, <code>lab_build</code>, <code>lab_build_log</code>, <code>lab_gate</code> and the rest. Agents use <code>lab_exec</code> instead of SSH. Some commands have no tool: <code>login</code>, which is the person's, and <code>mcp</code> itself; <code>pack</code> and <code>boot-test</code>, which work on files of your own machine; <code>test</code>, <code>lend</code> and <code>autounlock</code>, which run at the Mac; and <code>sign-in</code>, <code>controller</code>, <code>bench</code> and <code>docs</code>.</p>
+<p>The tools follow the commands one for one, each named after its command: <code>lab_models</code>, <code>lab_coverage_queue</code>, <code>lab_status</code>, <code>lab_lease</code>, <code>lab_run</code>, <code>lab_job</code>, <code>lab_wait</code>, <code>lab_logs</code>, <code>lab_exec</code>, <code>lab_build</code>, <code>lab_build_log</code>, <code>lab_gate</code> and the rest. Agents use <code>lab_exec</code> instead of SSH. Some commands have no tool: <code>login</code>, which is the person's, and <code>mcp</code> itself; <code>pack</code> and <code>boot-test</code>, which work on files of your own machine; <code>test</code>, <code>lend</code> and <code>autounlock</code>, which run at the Mac; and <code>sign-in</code>, <code>controller</code>, <code>bench</code> and <code>docs</code>.</p>
 
 <h2>Find gaps in model support</h2>
 <p><code>lab_models</code> reads the public Models page data without taking a Lease or starting a test. It includes boards with no reports. For example, these arguments find MacBooks without a deep sleep log and timed wake across all kernels.</p>
@@ -24,6 +24,13 @@
 <pre><code>{"channel":"all","family":"macbook","configurations":true,"gap":"untested"}</code></pre>
 <p>Filter an exact pair with <code>cpu_cores</code> and <code>gpu_cores</code>. On a shared board, results without an exact match appear in an extra <code>unknown</code> row. They count toward board coverage only. The <code>unmatched_reports</code> field counts those reports. With <code>details</code> enabled, each source run includes available counts and their <code>cpu_source</code> and <code>gpu_source</code>. A <code>catalogue</code> count is inferred from a unique match. The other sources are <code>report</code>, <code>frequency-scaling</code>, <code>kernel-log</code> and <code>fleet</code>. Check <code>core_conflict</code> for conflicting evidence. Kernel nodes always apply to a whole board.</p>
 <lab-code prompt="$">lab models --channel all --board j414s --cpu-cores 10 --gpu-cores 16 --details</lab-code>
+
+<h2>Choose what to test next</h2>
+<p>Use <code>lab_coverage_queue</code> with an M team or Maintainer Lab token. It groups gaps by package and Configuration, with available Macs first. Regressions are the highest priority. These arguments return up to five tasks with candidates on Edge.</p>
+<pre><code>{"channel":"edge","ready_only":true,"limit":5}</code></pre>
+<lab-code prompt="$">lab coverage-queue --channel edge --ready-only --limit 5</lab-code>
+<p>Filter by <code>board</code> or <code>feature</code>. Pass <code>next_cursor</code> as <code>cursor</code> with the same filters. If the results change, restart without a cursor. Omit <code>ready_only</code> to include blocked tasks. Stale or missing channels appear under <code>unavailable_channels</code>.</p>
+<p>Check <code>lab_status</code> and take a Lease before testing. Verify the installed package version. For unattended checks on the Known-good kernel, call <code>lab_run</code> with only <code>device</code>, then <code>lab_wait</code>. Inspect the report and use <code>lab_publish</code> with permission. Jobs using source or a kernel artifact cannot publish. For <code>needs_person</code>, someone must run <code>lab test</code> at the Mac and submit the report. Reading the queue reserves nothing and starts no tests.</p>
 
 <h2>Rules an agent works by</h2>
 <ul>

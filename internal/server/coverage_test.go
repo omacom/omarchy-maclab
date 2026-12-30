@@ -1,0 +1,246 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/omacom/omarchy-maclab/internal/agent"
+	"github.com/omacom/omarchy-maclab/internal/api"
+)
+
+func TestCoverageReconciliation(t *testing.T) {
+	tree := api.BoardFile{Board: "j313", GPU: "listed", WiFi: "listed", Display: "disabled", Sleep: "listed"}
+	stable := api.ChannelKernel{Channel: "stable", Kernel: "kernel", Version: "1", SHA256: "archive", Trees: []api.BoardFile{tree}}
+	rc, edge := stable, stable
+	rc.Channel = "rc"
+	edge.Channel, edge.Stale = "edge", true
+	point := api.ModelPoint{Reports: 2, Evidence: []api.ModelEvidence{
+		{Feature: "gpu", State: "works"}, {Feature: "wifi", State: "regression", Sources: []string{"before", "after"}},
+		{Feature: "deep", State: "logged"}, {Feature: "sleep.lid-suspend", State: "works"},
+	}}
+	build := api.ModelPackage{Version: "1", Kernel: "kernel", History: []api.ModelPoint{{Reports: 1}, point}}
+	old := build
+	old.Version = "0"
+	m := api.ModelSupport{Board: "j313", Name: "MacBook Air", Packages: []api.ModelPackage{build},
+		Configurations: []api.ModelConfiguration{
+			{CPUCores: 8, GPUCores: 7, Bin: "binned", Packages: []api.ModelPackage{old}},
+			{CPUCores: 8, GPUCores: 8, Bin: "full", Packages: []api.ModelPackage{build}},
+			{Bin: "unknown", Packages: []api.ModelPackage{build}},
+		}}
+	q := reconcileCoverage([]api.ModelSupport{m}, []api.ChannelKernel{edge, stable, rc})
+	if len(q.Items) != 2 || !slices.Equal(q.Unavailable, []string{"edge"}) || !slices.Equal(q.Items[0].Channels, []string{"stable", "rc"}) {
+		t.Fatalf("bad grouping: %+v", q)
+	}
+	if got := q.Items[0]; got.Reports != 0 || len(got.Gaps) != 5 {
+		t.Fatalf("credited another package or pair, or included a disabled node: %+v", got)
+	}
+	if got := q.Items[1]; got.Reports != 2 || len(got.Gaps) != 2 || got.Gaps[0].State != "regression" || len(got.Gaps[0].Sources) != 2 || got.Gaps[1].Feature != "s2idle" || !got.Gaps[1].NeedsPerson {
+		t.Fatalf("bad gap ordering or sleep evidence: %+v", got)
+	}
+	fleet := []coverageMac{{name: "unknown", kernel: "kernel", config: api.Configuration{Board: "j313", CPU: 8}, ready: true},
+		{name: "seven", kernel: "kernel", config: api.Configuration{Board: "j313", CPU: 8, GPU: 7}, ready: true},
+		{name: "eight", kernel: "different", config: api.Configuration{Board: "j313", CPU: 8, GPU: 8}, ready: true}}
+	got := availableCoverage(q, fleet)
+	if got.Items[0].GPU != 7 || !slices.Equal(got.Items[0].Devices, []string{"seven"}) || got.Items[1].Blocked != "different_known_good_kernel" {
+		t.Fatalf("bad candidates: %+v", got)
+	}
+	fleet[2].kernel = "kernel"
+	got = availableCoverage(q, fleet)
+	if got.Items[0].GPU != 8 || !slices.Equal(got.Items[0].Devices, []string{"eight"}) || q.Items[0].GPU != 7 || q.Items[0].Devices != nil {
+		t.Fatalf("did not prioritise regression or changed shared queue: %+v", got)
+	}
+	if got := availableCoverage(q, fleet[:1]); got.Items[0].Blocked != "no_matching_configuration" {
+		t.Fatal("unknown Mac took a known configuration")
+	}
+	m.Configurations = []api.ModelConfiguration{{Bin: "unknown", BoardHistory: true}}
+	m.Name = "Mac mini"
+	m.Packages[0].History[1].Evidence[1].State = "works"
+	if got := reconcileCoverage([]api.ModelSupport{m}, []api.ChannelKernel{stable}); len(got.Items) != 0 || len(got.Unavailable) != 2 {
+		t.Fatalf("no tasks expected for completed desktop: %+v", got)
+	}
+}
+
+func TestCoverageRegressionAcrossPackages(t *testing.T) {
+	l := newPublicLab(t, nil)
+	for i, result := range []string{"works", "fails", "fails", "works"} {
+		body := goldenWith(t, "m2-max-image2", "gpu.driver", result, "gpu.vulkan", result)
+		m := body["machine"].(doc)
+		m["kernel"], m["cpu_cores"], m["gpu_cores"] = "edge", 12, 38
+		version := "2"
+		if i == 0 || i == 3 {
+			m["kernel"], version = "stable", "1"
+		}
+		if i >= 2 {
+			m["gpu_cores"] = 30
+		}
+		setPackage(t, body, "linux-aurora", version)
+		l.add(body, "verified:a")
+		l.at = l.at.Add(24 * time.Hour)
+	}
+	p, err := l.s.reports.Published(l.s.catalogue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	channels := []api.ChannelKernel{{Channel: "edge", Version: "2", Kernel: "edge", Trees: []api.BoardFile{{Board: "j416c", GPU: "listed"}}}}
+	q := availableCoverage(reconcileCoverage(modelInventory(p, channels), channels), nil)
+	if len(q.Items) != 2 || q.Items[0].GPU != 38 || q.Items[0].Gaps[0].State != "regression" || q.Items[1].Gaps[0].State != "fails" {
+		t.Fatalf("only an earlier pass on this pair counts: %+v", q)
+	}
+	for _, task := range q.Items {
+		if task.Reports != 1 {
+			t.Errorf("credited a different package: %+v", task)
+		}
+	}
+}
+
+func TestCoverageQueueUsesLiveLeaseAndScope(t *testing.T) {
+	l := rolesLab(t, func(c *Config) { c.OMT = true; c.MachineIDKey = testMachineIDKey() })
+	member := l.lrMember(graceID)
+	maintainer := l.lrMaintainer()
+	const path = "/api/coverage-queue"
+	if w := l.browser().do("GET", path, ""); w.Code == http.StatusOK {
+		t.Fatal("access without a Lab token")
+	}
+	if w := l.signedIn(edithID).do("GET", path, ""); w.Code == http.StatusOK {
+		t.Fatal("non-team access")
+	}
+	eligible := func(d *api.Device) {
+		d.Facts.AgentVersion = omtMinAgent
+		d.Facts.GUIUser = "test"
+		d.Configuration = &api.Configuration{CPU: 8, GPU: 7}
+	}
+	l.lrMac("free-air", "j313", eligible)
+	resetting := l.lrMac("resetting", "j313", eligible)
+	resetting.mu.Lock()
+	resetting.resetting = true
+	resetting.mu.Unlock()
+	l.lrMac("busy-air", "j313", func(d *api.Device) { eligible(d); d.ActiveJob = "j1" })
+	l.lrMac("no-preflight", "j313", func(d *api.Device) { eligible(d); d.Facts.PreflightOK = false })
+	l.lrMac("offline", "j313", func(d *api.Device) { eligible(d); d.LastSeen = time.Time{} })
+	l.lrMac("closed", "j313", func(d *api.Device) {
+		eligible(d)
+		lrVolunteers(api.AccessQualification, time.Time{})(d)
+		d.Publish = true
+	})
+	l.lrMac("private", "j313", func(d *api.Device) { eligible(d); lrVolunteers(api.AccessQualification, l.s.now().Add(8*time.Hour))(d) })
+	// Seed the public portion only. Each HTTP request must apply live eligibility.
+	l.s.refreshCoverage()
+	l.s.coverage.queue.Items = []api.CoverageTask{{Board: "j313", CPU: 8, GPU: 7, Kernel: lrKnownGood, Gaps: []api.CoverageGap{{Feature: "gpu", State: "untested"}}}}
+	read := func(b *browser) api.CoverageTask {
+		t.Helper()
+		w := b.asLab("GET", path, "")
+		var q api.CoverageQueue
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &q) != nil || len(q.Items) != 1 || q.Checked == "" || q.Reconciled == "" {
+			t.Fatalf("queue: %d %s", w.Code, w.Body)
+		}
+		return q.Items[0]
+	}
+	if task := read(member); !slices.Equal(task.Devices, []string{"free-air"}) || l.leaseOn("free-air") != nil {
+		t.Fatalf("before lease: %+v", task)
+	}
+	maintainer.mustLease("free-air", "person", time.Hour)
+	for _, b := range []*browser{member, maintainer} {
+		if task := read(b); len(task.Devices) > 0 || task.Blocked != "unavailable" {
+			t.Fatalf("leased Mac offered: %+v", task)
+		}
+	}
+}
+
+func TestCoverageRefreshAndWithdrawal(t *testing.T) {
+	l := newPublicLab(t, nil)
+	clock := agent.NewFakeClock(l.at)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s := &Server{ctx: ctx, cfg: Config{Clock: clock}, reports: l.s.reports, catalogue: l.s.catalogue, log: l.s.log}
+	read := func() string {
+		t.Helper()
+		q, err := s.coverageSnapshot(false)
+		if err != nil || len(q.Unavailable) != 3 || len(q.Items) != 0 {
+			t.Fatalf("missing channels: %+v %v", q, err)
+		}
+		return q.Reconciled
+	}
+	start := read()
+	clock.Advance(time.Minute)
+	if read() != start {
+		t.Fatal("unchanged queue recomputed")
+	}
+	id := l.add(goldenDoc(t, "m2-max-image2"), "verified:a")
+	changed := read()
+	if changed == start {
+		t.Fatal("new report ignored")
+	}
+	clock.Advance(time.Minute)
+	if err := s.reports.Hide(id, clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if read() == changed {
+		t.Fatal("withdrawn report ignored")
+	}
+	next := clock.Now().Add(24 * time.Hour)
+	done := make(chan struct{})
+	go func() { defer close(done); s.coverageLoop() }()
+	defer func() { cancel(); <-done }()
+	wait := func(f func() bool) {
+		t.Helper()
+		until := time.Now().Add(3 * time.Second)
+		for !f() {
+			if time.Now().After(until) {
+				t.Fatal("daily refresh did not run")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	wait(func() bool { return clock.Waits(next) })
+	clock.Advance(24 * time.Hour)
+	wait(func() bool { return read() == next.Format(time.RFC3339) })
+}
+
+func TestCoverageStartupNodes(t *testing.T) {
+	m := api.ModelSupport{
+		Board: "j604", Name: "MacBook Pro",
+		Configurations: []api.ModelConfiguration{{CPUCores: 10, GPUCores: 10, Bin: "full"}},
+	}
+	edge := api.ChannelKernel{
+		Channel: "edge", Kernel: "kernel", Version: "1", SHA256: "archive",
+		Trees: []api.BoardFile{{Board: "j604", GPU: "listed", Display: "startup", WiFi: "startup-14", Sleep: "startup-14"}},
+	}
+	q := reconcileCoverage([]api.ModelSupport{m}, []api.ChannelKernel{edge})
+	if len(q.Items) != 1 {
+		t.Fatalf("expected 1 task, got %+v", q)
+	}
+	var got []string
+	for _, g := range q.Items[0].Gaps {
+		got = append(got, g.Feature)
+	}
+	if !slices.Equal(got, []string{"gpu", "dcp"}) {
+		t.Fatalf("startup must count as enabled and startup-14 as a kernel gap: got %v", got)
+	}
+
+	// Startup-enabled sleep must produce the three hands-on sleep gaps.
+	edge.Trees[0].Sleep = "startup"
+	q = reconcileCoverage([]api.ModelSupport{m}, []api.ChannelKernel{edge})
+	got = nil
+	for _, g := range q.Items[0].Gaps {
+		got = append(got, g.Feature)
+	}
+	if !slices.Equal(got, []string{"gpu", "dcp", "sleep.lid-suspend", "s2idle", "deep"}) {
+		t.Fatalf("startup sleep gaps: got %v", got)
+	}
+
+	// Same kernel archive with different startup states (e.g. different aura
+	// versions across channels) must not collapse onto one channel's tree.
+	stable := api.ChannelKernel{
+		Channel: "stable", Kernel: "kernel", Version: "1", SHA256: "archive",
+		Trees: []api.BoardFile{{Board: "j604", GPU: "disabled", Display: "disabled", WiFi: "disabled", Sleep: "disabled"}},
+	}
+	edge.Trees[0] = api.BoardFile{Board: "j604", GPU: "disabled", Display: "startup", WiFi: "disabled", Sleep: "disabled"}
+	q = reconcileCoverage([]api.ModelSupport{m}, []api.ChannelKernel{stable, edge})
+	if len(q.Items) != 1 || !slices.Equal(q.Items[0].Channels, []string{"edge"}) || len(q.Items[0].Gaps) != 1 || q.Items[0].Gaps[0].Feature != "dcp" {
+		t.Fatalf("expected edge-only startup display gap when stable disables it: %+v", q.Items)
+	}
+}

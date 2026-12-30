@@ -8,6 +8,7 @@ import { address, at, channels, counts, formatDate, progress, rowsFor, selection
 import styles from "./models.module.css";
 
 type Props = {
+  signedIn?: boolean;
   models: Board[];
   releases: Release[];
   today: string;
@@ -15,16 +16,19 @@ type Props = {
   initial: Record<string, string>;
 };
 
-export function Models({ models, releases, today, agreement, initial }: Props) {
+export function Models({ signedIn = false, models, releases, today, agreement, initial }: Props) {
   const [state, setState] = useState(() => selection(initial));
   const [timelineOpen, setTimelineOpen] = useState(false);
   function change(patch: Partial<Selection>) {
     const next = { ...state, ...patch };
+    if (!signedIn) next.gaps = false;
     if (next.kernel || !next.extended || !next.board) next.config = "";
     setState(next);
     window.history.replaceState(null, "", address(new URL(window.location.href), next));
   }
-  const { kernel, metric, extended, gaps } = state;
+  const { kernel, metric, extended } = state;
+  // A shared gap link must not leave a signed-out visitor stuck in a filtered view.
+  const gaps = signedIn && state.gaps;
   // Kernel needs one concrete package. Only an explicit choice filters Testing.
   const channel = kernel && state.channel === "all" ? "edge" : state.channel;
   const release = releases.find(r => r.Channel === channel);
@@ -43,7 +47,7 @@ export function Models({ models, releases, today, agreement, initial }: Props) {
   const verified = tested.filter(row => counts(at(row, day), "verified"));
   const deep = tested.filter(row => counts(at(row, day), "deep"));
   const visible = (row: typeof rows[number]) => !gaps || unavailable || !at(row, day);
-  const props = { state: { ...state, channel }, change, day, unavailable };
+  const props = { state: { ...state, channel, gaps }, change, day, unavailable };
   const showing = channel === "all" ? "all kernels" : channels[channel];
   return (
     <div className={styles.page}>
@@ -94,9 +98,9 @@ export function Models({ models, releases, today, agreement, initial }: Props) {
             <span><b>{tested.length}</b> with reports</span>
             <span><b>{verified.length}</b> with Verified runs</span>
             {!kernel && <span><b className={styles.blue}>{deep.length}</b> logged deep sleep</span>}
-            <button type="button" aria-pressed={gaps} onClick={() => change({ gaps: !gaps })}>
+            {signedIn && <button type="button" aria-pressed={gaps} onClick={() => change({ gaps: !gaps })}>
               <b>{known.length - tested.length}</b> {known.length - tested.length === 1 ? "needs" : "need"} testing{gaps && " · Show all"}
-            </button>
+            </button>}
           </div>}
         </div>
         {split && !unavailable && unassigned > 0 && <p className={styles.unmatched}>

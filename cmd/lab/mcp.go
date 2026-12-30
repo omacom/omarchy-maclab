@@ -21,7 +21,8 @@ import (
 const mcpInstructions = `Omarchy Mac Lab: boot kernels on real Apple Silicon Macs running Omarchy and run tests on them.
 Each tool is the lab command of its name: lab_status is "lab status", lab_installed_verdict is "lab installed verdict". You act as the person whose Lab token lab is logged in with, and the lab records what you do under their name.
 Use lab_models for public model coverage and gaps, including models with no tests. It needs no Lease.
-Flow: lab_status -> lab_lease -> lab_run with source=<GitHub URL> (or a kernel artifact path) -> lab_wait until done -> read lab_job and lab_logs.
+Use lab_coverage_queue for prioritised testing gaps. Candidates are suggestions. Check lab_status, take a Lease and verify the installed package. For unattended coverage call lab_run with device alone on the Known-good kernel. Omit source, build and kernel overrides. Use lab_wait, inspect the report and call lab_publish only with permission. For needs_person checks someone must run lab test at the Mac and submit the report. Recheck the queue after publication.
+For experimental kernels only: lab_status -> lab_lease -> lab_run with source=<GitHub URL> (or a kernel artifact path) -> lab_wait until done -> read lab_job and lab_logs.
 Each job stages the kernel beside the known-good one, boots it exactly once, runs the tests, collects logs, and puts the Mac back on its known-good kernel.
 If a Mac crashes or hangs, the lab recovers it (panic reboot, watchdog, a Hard reset of a Lab-owned Mac) or tells a person exactly what to press; a Mac in state needs_hands is waiting for a person, so do not retry, tell the user.
 Kernels are best given as source: a GitHub branch, commit or pull request URL. The lab builds it on its Builder with the target Mac's own config and reuses identical builds. Use lab_exec instead of ssh to run commands on a Mac: it needs your own Lease (Admin may also act on a free Mac without one), and its text is kept for 12 months, so never put a secret in a command.
@@ -64,6 +65,15 @@ func newMCP(c *client.Client) *mcp.Server {
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, a modelArgs) (*mcp.CallToolResult, modelExport, error) {
 		data, err := queryModels(ctx, c, a)
+		return nil, data, err
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "lab_coverage_queue",
+		Description: "List prioritised Models testing gaps on current Stable, RC and Edge packages. Requires an M team or Maintainer Lab token. Tasks with available Macs come first. Gaps are ordered by severity. Check lab_status, take a Lease and verify the installed package. Use lab_run with device alone for Known-good coverage, then lab_wait and, with permission, lab_publish. Source and custom kernel jobs cannot publish. For needs_person use lab test at the Mac. Use next_cursor to paginate, restarting if results change. This tool never reserves a Mac, runs a job or publishes a report.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, a coverageArgs) (*mcp.CallToolResult, coverageResult, error) {
+		data, err := queryCoverage(ctx, c, a)
 		return nil, data, err
 	})
 

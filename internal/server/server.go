@@ -217,6 +217,7 @@ type Server struct {
 	uploads      *reports.Uploads
 	catalogue    *reports.Catalogue
 	modelKernels modelkernel.Index
+	coverage     coverageCache
 	// installScript and installLabScript are what /install and
 	// /install/lab serve while the lab is in Preview (install_line.go);
 	// installOpen and installLabOpen are what they serve once it is not.
@@ -939,7 +940,8 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	s.startBg(s.joinCommandLoop)
 	s.startBg(s.docsLoop)
 	if cfg.ModelKernels {
-		s.startBg(func() { s.modelKernels.Watch(ctx, cfg.DataDir, logger) })
+		s.startBg(s.coverageLoop)
+		s.startBg(func() { s.modelKernels.Watch(ctx, cfg.DataDir, logger, s.refreshCoverage) })
 	}
 	if cfg.Watch != nil {
 		s.startWatch()
@@ -1377,6 +1379,7 @@ func (s *Server) routes() []route {
 		{"GET /api/mesa", maintainers, func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, api.MesaCapabilities{Schema: 1, Staged: true, OfficialGPU: false, AgentMin: mesaMinAgent})
 		}},
+		{"GET /api/coverage-queue", team, s.hCoverageQueue},
 		{"GET /api/devices", scoped, s.hDevices},
 		{"GET /api/devices/{name}", macNamed, s.hDevice},
 		{"PATCH /api/devices/{name}", maintainers, s.hPatchDevice},

@@ -107,7 +107,11 @@ func saveDiskCache(file string, entries []cachedChannel) error {
 // Watch keeps the last successful inspection on disk for quick restarts.
 // Failed refreshes leave a dated, visibly stale entry. There is no invented
 // channel for a custom kernel, or when a channel has never been seen.
-func (i *Index) Watch(ctx context.Context, dir string, logger *log.Logger) {
+func (i *Index) Watch(ctx context.Context, dir string, logger *log.Logger, refreshed func()) {
+	i.watch(ctx, dir, logger, repository, refreshed)
+}
+
+func (i *Index) watch(ctx context.Context, dir string, logger *log.Logger, base string, refreshed func()) {
 	file := filepath.Join(dir, "model-kernels.json")
 	if saved, ok := loadDiskCache(file); ok {
 		i.putCached(saved)
@@ -116,11 +120,14 @@ func (i *Index) Watch(ctx context.Context, dir string, logger *log.Logger) {
 	tick := time.NewTicker(4 * time.Hour)
 	defer tick.Stop()
 	for {
-		next := i.refreshEntries(ctx, client, repository, logger)
+		next := i.refreshEntries(ctx, client, base, logger)
 		if ctx.Err() != nil {
 			return
 		}
 		i.putCached(next)
+		if refreshed != nil {
+			refreshed()
+		}
 		if err := saveDiskCache(file, next); err != nil {
 			logger.Printf("Models kernel cache: %v", err)
 		}

@@ -15,6 +15,7 @@ export default async function ModelsPage({ searchParams }: PageProps<"/models">)
   if (!page) notFound();
   return (
     <Models
+      signedIn={page.signedIn}
       models={page.Support ?? []}
       releases={page.Channels ?? []}
       today={page.Today}

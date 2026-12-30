@@ -136,6 +136,12 @@ test.each(roles)("Results for %s", async (role) => {
     return result;
   };
   for (const page of [Matrix, Models, Features, Gaps, Data, Aurora]) await check(page);
+  const lineup = await render(Models, { search: { view: "testing", gaps: "1", as: "maintainer" } });
+  expect(lineup.text.includes("Show all")).toBe(viewer.signedIn);
+  if (!viewer.signedIn) {
+    expect(lineup.text).not.toMatch(/needs? testing/);
+    expect(lineup.document.querySelector("#model-j416c")).toBeTruthy();
+  }
   await check(Model, { board: "j416c" });
   await check(Feature, { id: "gpu" });
   const list = await check(Reports);

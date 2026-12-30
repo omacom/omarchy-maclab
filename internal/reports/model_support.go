@@ -43,9 +43,41 @@ func (r *Run) ModelKernelVersion() string {
 // snapshot ends before the next day, so later reports cannot change older
 // evidence. Rebuilding from Published also respects hides and deletions.
 func ModelHistory(runs []*Run) []api.ModelPoint {
-	// Compare a failure only with earlier passes in this configuration
-	// and package selection. Results uses the full published set.
 	scope := Published{runs: runs, passes: map[[2]string]map[string][]*Run{}}
+	return modelHistory(runs, scope.passBefore)
+}
+
+// ModelPackageHistory counts only this package's reports. A Verified pass
+// on an earlier build can establish a regression, but cannot fill a gap.
+// Keep the baseline separate for each known core pair, even on board rows.
+func ModelPackageHistory(exact, eligible []*Run) []api.ModelPoint {
+	pair := func(r *Run) [2]int {
+		e := r.CoreEvidence()
+		if e.CoreConflict || e.CPUCores == 0 || e.GPUCores == 0 {
+			return [2]int{}
+		}
+		return [2]int{e.CPUCores, e.GPUCores}
+	}
+	scopes := make(map[[2]int]*Published)
+	for _, r := range eligible {
+		key := pair(r)
+		if key == [2]int{} {
+			continue
+		}
+		if scopes[key] == nil {
+			scopes[key] = &Published{passes: map[[2]string]map[string][]*Run{}}
+		}
+		scopes[key].runs = append(scopes[key].runs, r)
+	}
+	return modelHistory(exact, func(r *Run, feature string) *Run {
+		if scope := scopes[pair(r)]; scope != nil {
+			return scope.passBefore(r, feature)
+		}
+		return nil
+	})
+}
+
+func modelHistory(runs []*Run, passBefore func(*Run, string) *Run) []api.ModelPoint {
 	var points []api.ModelPoint
 	modes := map[string]api.ModelEvidence{}
 	verified := 0
@@ -71,7 +103,7 @@ func ModelHistory(runs []*Run) []api.ModelPoint {
 		}
 		p := api.ModelPoint{Day: day, Reports: i + 1, Verified: verified, Latest: run.PublicID}
 		for _, f := range modelFeatures {
-			cell := summaryCell(runs[:i+1], f.feature, f.check, false, scope.passBefore)
+			cell := summaryCell(runs[:i+1], f.feature, f.check, false, passBefore)
 			if len(cell.Runs) == 0 {
 				continue
 			}

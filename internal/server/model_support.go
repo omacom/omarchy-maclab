@@ -26,6 +26,10 @@ func matchesKernel(r *reports.Run, c modelkernel.ChannelKernel) bool {
 	if r.Kernel() != c.Kernel || r.ModelKernelVersion() != c.Version || c.Version == "" || c.Kernel == "" {
 		return false
 	}
+	return packageChecked(r)
+}
+
+func packageChecked(r *reports.Run) bool {
 	found := false
 	for _, check := range r.Checks() {
 		if check.ID == "boot.kernel-package" {
@@ -131,6 +135,12 @@ func configurationHistory(board string, runs []*reports.Run, channels []modelker
 
 func modelHistories(runs []*reports.Run, channels []modelkernel.ChannelKernel) ([]api.ModelPoint, []api.ModelPackage) {
 	var packages []api.ModelPackage
+	var eligible []*reports.Run
+	for _, r := range runs {
+		if r.Kernel() != "" && r.ModelKernelVersion() != "" && packageChecked(r) {
+			eligible = append(eligible, r)
+		}
+	}
 	seen := map[[2]string]bool{}
 	for _, c := range channels {
 		key := [2]string{c.Version, c.Kernel}
@@ -145,7 +155,7 @@ func modelHistories(runs []*reports.Run, channels []modelkernel.ChannelKernel) (
 			}
 		}
 		if len(exact) > 0 {
-			packages = append(packages, api.ModelPackage{Version: c.Version, Kernel: c.Kernel, History: reports.ModelHistory(exact)})
+			packages = append(packages, api.ModelPackage{Version: c.Version, Kernel: c.Kernel, History: reports.ModelPackageHistory(exact, eligible)})
 		}
 	}
 	return reports.ModelHistory(runs), packages

@@ -1663,7 +1663,7 @@ command `lab mcp`. It acts as the person whose login `lab` holds, and the lab
 records what it does under their name.
 
 Its tools follow the commands one for one, each named after its command:
-`lab_models`, `lab_status`, `lab_enroll`, `lab_remove`, `lab_device`, `lab_baseline`,
+`lab_models`, `lab_coverage_queue`, `lab_status`, `lab_enroll`, `lab_remove`, `lab_device`, `lab_baseline`,
 `lab_crashtest`, `lab_run`, `lab_jobs`, `lab_job`, `lab_wait`, `lab_cancel`,
 `lab_logs`, `lab_retry`, `lab_publish`, `lab_gate`, `lab_exclude`,
 `lab_lease`, `lab_release`, `lab_exec`, `lab_reset`, `lab_oob`, `lab_audit`,
@@ -1677,6 +1677,12 @@ Its tools follow the commands one for one, each named after its command:
 `lab_perf_rerun` and `lab_version`. Four commands have no tool: `login` (the Lab token is typed by
 its person and never handed to an agent), `mcp` itself, and `pack` and
 `boot-test`, which work on files of your own machine and ask the lab nothing.
+
+Use `lab_coverage_queue` with `{"ready_only":true,"limit":5}` to choose work. The equivalent command is `lab coverage-queue --ready-only --limit 5`. M team members and Maintainers can filter by `channel`, `board` or `feature`. Pass `next_cursor` as `cursor` with the same filters. If results change between pages, restart without a cursor. Without `ready_only`, tasks lacking a candidate follow the ready tasks and include a reason in `blocked`.
+
+The queue compares enabled GPU, display controller, Wi-Fi and MacBook sleep declarations with published results for the same board, CPU/GPU pair and package. It groups shared builds across channels. Missing or stale channels appear under `unavailable_channels`. Within each availability group, regressions come first, followed by failures or missing functionality, partial results, untested checks and unconfirmed results. A tie favours the task covering more gaps.
+
+Each read checks current availability. A suggested Mac has the matching Known-good kernel. Confirm the package version and check `lab_status` before taking a Lease. For unattended checks, call `lab_run` with `device` alone, then `lab_wait`. Inspect the report and use `lab_publish` with permission. Source and kernel artifact jobs cannot publish. Sleep checks marked `needs_person` require someone at the Mac to run `lab test` and submit the report. The queue never takes a Lease, runs tests or publishes reports.
 
 Use `lab_models` to find gaps before taking a Lease. Calling it with `{"channel":"all","family":"macbook","feature":"deep","gap":"untested"}` finds MacBook boards without a logged deep sleep and timed wake across all kernels. Request a board with `details: true` for public report IDs, builds and measurements. Each ID links to `/results/reports/<id>`. The equivalent read-only command writes the same JSON to standard output.
 

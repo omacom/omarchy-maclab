@@ -64,7 +64,7 @@ var noActOnAMac = map[string]string{
 		GET /api/recovery, GET /api/mesa, GET /api/retired, GET /api/gate/{kernel}, GET /api/installed, GET /api/installed/{release},
 		GET /api/compares, GET /api/compares/{id}, GET /api/me`,
 	"it only reads: the Macs it lists, and what it offers of each, are asked of may Mac by Mac": `
-		GET /api/macs, GET /api/fleet-own, GET /api/job-list, GET /api/my-macs`,
+		GET /api/coverage-queue, GET /api/macs, GET /api/fleet-own, GET /api/job-list, GET /api/my-macs`,
 	"its reach is the whole decision: a Maintainer's to do on any Mac, with or without a Lease": `
 		PATCH /api/devices/{name}, DELETE /api/devices/{name}, POST /api/devices/{name}/end-enrollment,
 		POST /api/devices/{name}/artifact-grants, POST /api/macos/enroll-tokens,
