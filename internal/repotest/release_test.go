@@ -28,16 +28,21 @@ func TestReleaseWorkflow(t *testing.T) {
 	if strings.Contains(wf, "self-hosted") {
 		t.Error("a self-hosted runner")
 	}
+	const (
+		releaseMacOSRunner      = "${{ github.repository_owner == 'omacom' && 'namespace-profile-macos-15-4x7' || 'macos-15' }}"
+		releaseArm64LinuxRunner = "${{ github.repository_owner == 'omacom' && 'namespace-profile-arm64-linux-apple-2x4' || 'ubuntu-24.04-arm' }}"
+	)
 	// One macOS runner, with a pinned Xcode, builds the reset tool, the
 	// macOS benchmark programs and the web, and nothing else; one arm64
 	// Linux runner builds every other file; and one macOS runner starts
-	// the shipped web, which the Linux runners cannot.
+	// the shipped web, which the Linux runners cannot. In omacom every job
+	// runs on Namespace with GitHub-hosted fallbacks on external forks.
 	mac, rest, ok := strings.Cut(wf, "\n  build:\n")
 	if !ok || !strings.Contains(mac, "\n  macos:\n") {
 		t.Fatal("no macos job before the build job")
 	}
-	if runs := regexp.MustCompile(`runs-on: *(.*)`).FindAllStringSubmatch(mac, -1); len(runs) != 1 || runs[0][1] != "macos-15" {
-		t.Errorf("the macOS files are built on %v, want one macOS runner", runs)
+	if runs := regexp.MustCompile(`runs-on: *(.*)`).FindAllStringSubmatch(mac, -1); len(runs) != 1 || runs[0][1] != releaseMacOSRunner {
+		t.Errorf("the macOS files are built on %v, want %q", runs, releaseMacOSRunner)
 	}
 	var steps []string
 	for _, m := range regexp.MustCompile(`(?m)^ +run: *(.*)$`).FindAllStringSubmatch(mac, -1) {
@@ -69,13 +74,14 @@ func TestReleaseWorkflow(t *testing.T) {
 	if !ok {
 		t.Fatal("no publish job after the web job")
 	}
-	if runs := regexp.MustCompile(`runs-on: *(.*)`).FindAllStringSubmatch(web, -1); len(runs) != 1 || runs[0][1] != "macos-15" {
-		t.Errorf("the shipped web is started on %v, want one macOS runner", runs)
+	if runs := regexp.MustCompile(`runs-on: *(.*)`).FindAllStringSubmatch(web, -1); len(runs) != 1 || runs[0][1] != releaseMacOSRunner {
+		t.Errorf("the shipped web is started on %v, want %q", runs, releaseMacOSRunner)
 	}
-	for _, m := range regexp.MustCompile(`runs-on: *(.*)`).FindAllStringSubmatch(linux+afterWeb, -1) {
-		if m[1] != "ubuntu-24.04-arm" {
-			t.Errorf("runs-on %s: one arm64 Linux runner builds every file but the macOS ones", m[1])
-		}
+	if runs := regexp.MustCompile(`runs-on: *(.*)`).FindAllStringSubmatch(linux, -1); len(runs) != 1 || runs[0][1] != releaseArm64LinuxRunner {
+		t.Errorf("the build job runs on %v, want %q", runs, releaseArm64LinuxRunner)
+	}
+	if runs := regexp.MustCompile(`runs-on: *(.*)`).FindAllStringSubmatch(afterWeb, -1); len(runs) != 1 || runs[0][1] != releaseArm64LinuxRunner {
+		t.Errorf("the publish job runs on %v, want %q", runs, releaseArm64LinuxRunner)
 	}
 	for _, s := range []string{
 		"    needs: build\n",

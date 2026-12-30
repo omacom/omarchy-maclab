@@ -11,10 +11,13 @@ on:
     - cron: "17 3 * * 1"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   drift:
     name: Asahi tables vs catalogue
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository_owner == 'omacom' && 'namespace-profile-linux-amd64-4x16' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

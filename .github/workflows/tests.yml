@@ -9,6 +9,14 @@ name: tests
 # A draft pull request runs nothing but the result, which reports under
 # another name than CI result, so a draft never passes the required check.
 # Making a pull request a draft cancels its run; marking it ready starts one.
+#
+# In omacom, every job runs on Namespace: Linux amd64 jobs use
+# namespace-profile-linux-amd64-4x16 (with external fork PRs isolated on
+# namespace-profile-untrusted-amd64-4x16), arm64 Linux uses
+# namespace-profile-arm64-linux-apple-2x4 (with external fork PRs isolated on
+# namespace-profile-untrusted-arm64-apple-12x32), and macOS jobs use
+# namespace-profile-macos-26-4x7. Workflows running inside external forks
+# fall back to GitHub-hosted runners.
 
 on:
   pull_request:
@@ -35,7 +43,7 @@ jobs:
     name: What the change needs
     # A draft needs nothing: every job that waits for this one is skipped.
     if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository_owner == 'omacom' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'namespace-profile-linux-amd64-4x16' || 'namespace-profile-untrusted-amd64-4x16') || 'ubuntu-latest' }}
     outputs:
       go: ${{ steps.changes.outputs.go }}
       scripts: ${{ steps.changes.outputs.scripts }}
@@ -58,10 +66,10 @@ jobs:
 
   go-linux:
     # labd, oobd and lab-builder run on macOS; lab-agent runs on Linux.
-    name: Go (ubuntu-latest)
+    name: Go (Linux)
     needs: changes
     if: needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository_owner == 'omacom' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'namespace-profile-linux-amd64-4x16' || 'namespace-profile-untrusted-amd64-4x16') || 'ubuntu-latest' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
@@ -79,17 +87,17 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: labd-smoke-log-ubuntu-latest
+          name: labd-smoke-log-linux
           path: ${{ runner.temp }}/labd-smoke.log
           if-no-files-found: ignore
 
   go-macos:
     # A pull request tests what runs on the mini; everything else tests all
     # but the script suites. No -race: the Linux lane has it.
-    name: Go (macos-latest)
+    name: Go (macOS)
     needs: changes
     if: needs.changes.outputs.go == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ github.repository_owner == 'omacom' && 'namespace-profile-macos-26-4x7' || 'macos-26' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
@@ -106,7 +114,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: labd-smoke-log-macos-latest
+          name: labd-smoke-log-macos
           path: ${{ runner.temp }}/labd-smoke.log
           if-no-files-found: ignore
 
@@ -115,7 +123,7 @@ jobs:
     name: omarchy-m-test against labd
     needs: changes
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.cli == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository_owner == 'omacom' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'namespace-profile-linux-amd64-4x16' || 'namespace-profile-untrusted-amd64-4x16') || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -137,8 +145,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+        os: [linux, macos]
+    runs-on: ${{ matrix.os == 'macos' && (github.repository_owner == 'omacom' && 'namespace-profile-macos-26-4x7' || 'macos-26') || (github.repository_owner == 'omacom' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'namespace-profile-linux-amd64-4x16' || 'namespace-profile-untrusted-amd64-4x16') || 'ubuntu-latest') }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
@@ -170,7 +178,7 @@ jobs:
     name: Builder, boot-test, workflow tools and omarchy-m-test
     needs: changes
     if: needs.changes.outputs.other == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository_owner == 'omacom' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'namespace-profile-linux-amd64-4x16' || 'namespace-profile-untrusted-amd64-4x16') || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
@@ -206,8 +214,8 @@ jobs:
     if: needs.changes.outputs.other == 'true'
     strategy:
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.os }}
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && (github.repository_owner == 'omacom' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'namespace-profile-arm64-linux-apple-2x4' || 'namespace-profile-untrusted-arm64-apple-12x32') || 'ubuntu-24.04-arm') || (github.repository_owner == 'omacom' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'namespace-profile-linux-amd64-4x16' || 'namespace-profile-untrusted-amd64-4x16') || 'ubuntu-24.04') }}
     steps:
       - uses: actions/checkout@v5
       - name: Build dependencies (CI only)
@@ -219,7 +227,7 @@ jobs:
       - name: Preserve compile-only helper receipt
         uses: actions/upload-artifact@v4
         with:
-          name: gpu-helper-${{ matrix.os }}
+          name: gpu-helper-linux-${{ matrix.arch }}
           path: ${{ runner.temp }}/gpu-helper/
 
   checks:
@@ -230,7 +238,7 @@ jobs:
     name: TLA+ specs, installer, release tarball, catalogue and report schema
     needs: changes
     if: needs.changes.outputs.other == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository_owner == 'omacom' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'namespace-profile-linux-amd64-4x16' || 'namespace-profile-untrusted-amd64-4x16') || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -269,7 +277,7 @@ jobs:
     name: The Lab release's web, started on macOS
     needs: changes
     if: needs.changes.outputs.web == 'true' || needs.changes.outputs.scripts == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ github.repository_owner == 'omacom' && 'namespace-profile-macos-26-4x7' || 'macos-26' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -296,7 +304,7 @@ jobs:
     name: The import against a real Postgres
     needs: changes
     if: needs.changes.outputs.import == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository_owner == 'omacom' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'namespace-profile-linux-amd64-4x16' || 'namespace-profile-untrusted-amd64-4x16') || 'ubuntu-latest' }}
     timeout-minutes: 10
     services:
       postgres:
@@ -331,7 +339,7 @@ jobs:
     name: The lab's web
     needs: changes
     if: needs.changes.outputs.web == 'true' || needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository_owner == 'omacom' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'namespace-profile-linux-amd64-4x16' || 'namespace-profile-untrusted-amd64-4x16') || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -363,7 +371,7 @@ jobs:
     name: The docs pages
     needs: changes
     if: needs.changes.outputs.docs == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository_owner == 'omacom' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'namespace-profile-linux-amd64-4x16' || 'namespace-profile-untrusted-amd64-4x16') || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
@@ -388,7 +396,7 @@ jobs:
     name: ${{ github.event.pull_request.draft && 'Draft, tested once ready' || 'CI result' }}
     if: always()
     needs: [changes, go-linux, go-macos, lab-wire, go-scripts, python, gpu-native, checks, release-web, import, web, docs]
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository_owner == 'omacom' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'namespace-profile-linux-amd64-4x16' || 'namespace-profile-untrusted-amd64-4x16') || 'ubuntu-latest' }}
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}

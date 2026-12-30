@@ -683,3 +683,151 @@ func TestOnlyAPullRequestsNewerPushCancelsARun(t *testing.T) {
 		t.Error("a job has a concurrency of its own")
 	}
 }
+
+// Every workflow runs on Namespace in omacom (with GitHub-hosted fallbacks
+// when workflows run inside external forks), never on self-hosted runners,
+// and never on pull_request_target. Pull-request Linux amd64 and arm64 jobs
+// isolate external fork PRs onto the restricted untrusted profiles.
+func TestWorkflowsRunOnNamespaceInOmacomWithHostedFallback(t *testing.T) {
+	const (
+		prLinuxAMD64  = "${{ github.repository_owner == 'omacom' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'namespace-profile-linux-amd64-4x16' || 'namespace-profile-untrusted-amd64-4x16') || 'ubuntu-latest' }}"
+		testsMacOS    = "${{ github.repository_owner == 'omacom' && 'namespace-profile-macos-26-4x7' || 'macos-26' }}"
+		goScriptsRun  = "${{ matrix.os == 'macos' && (github.repository_owner == 'omacom' && 'namespace-profile-macos-26-4x7' || 'macos-26') || (github.repository_owner == 'omacom' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'namespace-profile-linux-amd64-4x16' || 'namespace-profile-untrusted-amd64-4x16') || 'ubuntu-latest') }}"
+		gpuNativeRun  = "${{ matrix.arch == 'arm64' && (github.repository_owner == 'omacom' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'namespace-profile-arm64-linux-apple-2x4' || 'namespace-profile-untrusted-arm64-apple-12x32') || 'ubuntu-24.04-arm') || (github.repository_owner == 'omacom' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'namespace-profile-linux-amd64-4x16' || 'namespace-profile-untrusted-amd64-4x16') || 'ubuntu-24.04') }}"
+		driftLinuxRun = "${{ github.repository_owner == 'omacom' && 'namespace-profile-linux-amd64-4x16' || 'ubuntu-latest' }}"
+	)
+	workflowJobIDs := func(wf string) []string {
+		_, jobs, ok := strings.Cut(wf, "\njobs:\n")
+		if !ok {
+			return nil
+		}
+		var out []string
+		for _, line := range strings.Split(jobs, "\n") {
+			if line != "" && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "#") {
+				break
+			}
+			if m := regexp.MustCompile(`^  ([A-Za-z_][A-Za-z0-9_-]*):\s*(?:#.*)?$`).FindStringSubmatch(line); m != nil {
+				out = append(out, m[1])
+			}
+		}
+		return out
+	}
+	yamlBlock := func(text string, keyIndent int, key string) (lines []string, found bool) {
+		prefix := strings.Repeat(" ", keyIndent) + key + ":"
+		all := strings.Split(text, "\n")
+		for i, line := range all {
+			if !strings.HasPrefix(line, prefix) {
+				continue
+			}
+			rest := strings.TrimSpace(strings.SplitN(strings.TrimPrefix(line, prefix), "#", 2)[0])
+			if rest != "" {
+				return []string{rest}, true
+			}
+			for _, sub := range all[i+1:] {
+				trimmed := strings.TrimSpace(sub)
+				if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+					continue
+				}
+				indent := len(sub) - len(strings.TrimLeft(sub, " "))
+				if indent <= keyIndent {
+					break
+				}
+				clean := strings.TrimSpace(strings.SplitN(sub, "#", 2)[0])
+				if clean != "" {
+					lines = append(lines, clean)
+				}
+			}
+			return lines, true
+		}
+		return nil, false
+	}
+	assertReadOnlyPerms := func(name, wf string) {
+		t.Helper()
+		perms := regexp.MustCompile(`(?m)^ *permissions:`).FindAllString(wf, -1)
+		if len(perms) != 1 {
+			t.Errorf("%s has %d permissions blocks, want exactly one top-level read-only block", name, len(perms))
+		}
+		lines, found := yamlBlock(wf, 0, "permissions")
+		if !found || len(lines) != 1 || lines[0] != "contents: read" {
+			t.Errorf("%s top-level permissions are %q, want only contents: read", name, lines)
+		}
+		for _, forbidden := range []string{"secrets.", "environment:"} {
+			if strings.Contains(wf, forbidden) {
+				t.Errorf("%s references %q", name, forbidden)
+			}
+		}
+	}
+
+	top := root(t)
+	for _, wfName := range []string{".github/workflows/tests.yml", ".github/workflows/release.yml", ".github/workflows/catalogue-drift.yml"} {
+		wf := read(t, top, wfName)
+		if strings.Contains(wf, "self-hosted") {
+			t.Errorf("%s references self-hosted", wfName)
+		}
+		if strings.Contains(wf, "pull_request_target") {
+			t.Errorf("%s uses pull_request_target", wfName)
+		}
+	}
+
+	testsWf := read(t, top, testsWorkflow)
+	assertReadOnlyPerms("tests.yml", testsWf)
+	wantTests := map[string]string{
+		"changes":     prLinuxAMD64,
+		"go-linux":    prLinuxAMD64,
+		"go-macos":    testsMacOS,
+		"lab-wire":    prLinuxAMD64,
+		"go-scripts":  goScriptsRun,
+		"python":      prLinuxAMD64,
+		"gpu-native":  gpuNativeRun,
+		"checks":      prLinuxAMD64,
+		"release-web": testsMacOS,
+		"import":      prLinuxAMD64,
+		"web":         prLinuxAMD64,
+		"docs":        prLinuxAMD64,
+		"result":      prLinuxAMD64,
+	}
+	ids, text := testsWorkflowJobs(t)
+	allTestIDs := workflowJobIDs(testsWf)
+	if len(allTestIDs) != len(wantTests) || len(ids) != len(wantTests) {
+		t.Errorf("tests.yml has jobs %v (parsed %v), want %d", allTestIDs, ids, len(wantTests))
+	}
+	for id, want := range wantTests {
+		body, ok := text[id]
+		if !ok {
+			t.Errorf("tests.yml is missing expected job %q", id)
+			continue
+		}
+		runs := regexp.MustCompile(`(?m)^    runs-on: *(.*)$`).FindAllStringSubmatch(body, -1)
+		if len(runs) != 1 || runs[0][1] != want {
+			t.Errorf("tests.yml job %s runs-on %v, want %q", id, runs, want)
+		}
+	}
+	for _, id := range allTestIDs {
+		if _, ok := wantTests[id]; !ok {
+			t.Errorf("unexpected job %q in tests.yml: add its expected Namespace runner", id)
+		}
+	}
+	if lines, found := yamlBlock(text["go-scripts"], 6, "matrix"); !found || len(lines) != 1 || lines[0] != "os: [linux, macos]" {
+		t.Errorf("tests.yml go-scripts matrix is %q, want only os: [linux, macos]", lines)
+	}
+	if lines, found := yamlBlock(text["gpu-native"], 6, "matrix"); !found || len(lines) != 1 || lines[0] != "arch: [amd64, arm64]" {
+		t.Errorf("tests.yml gpu-native matrix is %q, want only arch: [amd64, arm64]", lines)
+	}
+
+	releaseWf := read(t, top, ".github/workflows/release.yml")
+	if got := strings.Join(workflowJobIDs(releaseWf), " "); got != "macos build web publish" {
+		t.Errorf("release.yml jobs are %q, want %q", got, "macos build web publish")
+	}
+
+	driftWf := read(t, top, ".github/workflows/catalogue-drift.yml")
+	assertReadOnlyPerms("catalogue-drift.yml", driftWf)
+	if strings.Contains(driftWf, "pull_request") {
+		t.Error("catalogue-drift.yml triggers on pull_request")
+	}
+	if got := strings.Join(workflowJobIDs(driftWf), " "); got != "drift" {
+		t.Errorf("catalogue-drift.yml jobs are %q, want %q", got, "drift")
+	}
+	if runs := regexp.MustCompile(`(?m)^    runs-on: *(.*)$`).FindAllStringSubmatch(driftWf, -1); len(runs) != 1 || runs[0][1] != driftLinuxRun {
+		t.Errorf("catalogue-drift.yml runs-on %v, want %q", runs, driftLinuxRun)
+	}
+}

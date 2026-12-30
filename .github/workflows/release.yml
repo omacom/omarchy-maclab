@@ -20,6 +20,12 @@ name: Release
 # "latest", with the generated notes under the fixed lines of
 # release/notes/X.Y.Z.txt when that file exists.
 #
+# In omacom, every job runs on Namespace's Apple Silicon runners: "macos"
+# (with pinned Xcode 16.4) and "web" run on namespace-profile-macos-15-4x7,
+# and "build" and "publish" run on Ubuntu 24.04 arm64
+# (namespace-profile-arm64-linux-apple-2x4), falling back to GitHub-hosted
+# runners when workflows run inside external forks.
+#
 # release/local.sh does the same on one machine with a throwaway key.
 #
 # A merge that changes only the docs pages (docs/site/) makes no release:
@@ -43,7 +49,7 @@ permissions:
 jobs:
   macos:
     name: Build the reset tool, the macOS benchmark programs and the web
-    runs-on: macos-15
+    runs-on: ${{ github.repository_owner == 'omacom' && 'namespace-profile-macos-15-4x7' || 'macos-15' }}
     timeout-minutes: 90
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
@@ -79,7 +85,7 @@ jobs:
   build:
     name: Build
     needs: macos
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ github.repository_owner == 'omacom' && 'namespace-profile-arm64-linux-apple-2x4' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 45
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
@@ -185,7 +191,7 @@ jobs:
   web:
     name: Start the shipped web on macOS
     needs: build
-    runs-on: macos-15
+    runs-on: ${{ github.repository_owner == 'omacom' && 'namespace-profile-macos-15-4x7' || 'macos-15' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -206,7 +212,7 @@ jobs:
   publish:
     name: Sign and publish
     needs: [build, web]
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ github.repository_owner == 'omacom' && 'namespace-profile-arm64-linux-apple-2x4' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 15
     environment: release
     permissions:
