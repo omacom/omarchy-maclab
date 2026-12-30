@@ -46,17 +46,22 @@ func (i *Index) put(c []ChannelKernel) {
 
 const repository = "https://pkgs.omarchy.org/"
 
+type diskCache struct {
+	Rules    string          `json:"rules"`
+	Channels []ChannelKernel `json:"channels"`
+}
+
 // Watch keeps the last successful inspection on disk for quick restarts.
 // Failed refreshes leave a dated, visibly stale entry. There is no invented
 // channel for a custom kernel, or when a channel has never been seen.
 func (i *Index) Watch(ctx context.Context, dir string, logger *log.Logger) {
 	file := filepath.Join(dir, "model-kernels.json")
-	var saved []ChannelKernel
-	if data, err := os.ReadFile(file); err == nil && json.Unmarshal(data, &saved) == nil {
-		for k := range saved {
-			saved[k].Stale = true
+	var saved diskCache
+	if data, err := os.ReadFile(file); err == nil && json.Unmarshal(data, &saved) == nil && saved.Rules == startupRulesAuraVersion {
+		for k := range saved.Channels {
+			saved.Channels[k].Stale = true
 		}
-		i.put(saved)
+		i.put(saved.Channels)
 	}
 	client := &http.Client{Timeout: 2 * time.Minute}
 	tick := time.NewTicker(4 * time.Hour)
@@ -67,7 +72,7 @@ func (i *Index) Watch(ctx context.Context, dir string, logger *log.Logger) {
 			return
 		}
 		i.put(next)
-		data, err := json.Marshal(next)
+		data, err := json.Marshal(diskCache{Rules: startupRulesAuraVersion, Channels: next})
 		if err == nil {
 			err = os.WriteFile(file+".tmp", data, 0600)
 		}
@@ -97,7 +102,7 @@ func (i *Index) refresh(ctx context.Context, client *http.Client, base string, l
 		if ctx.Err() != nil {
 			break
 		}
-		release, err := readChannel(ctx, client, base+channel+"/aarch64/", byHash)
+		release, auraVersion, err := readChannel(ctx, client, base+channel+"/aarch64/", byHash)
 		if err != nil {
 			logger.Printf("Models kernel %s: %v", channel, err)
 			release = old[channel]
@@ -106,6 +111,9 @@ func (i *Index) refresh(ctx context.Context, client *http.Client, base string, l
 			}
 			release.Stale = true
 		} else {
+			if auraVersion != "" && auraVersion != startupRulesAuraVersion {
+				logger.Printf("Models kernel %s: aura %s differs from audited startup rules %s", channel, auraVersion, startupRulesAuraVersion)
+			}
 			release.Channel = channel
 			release.Stale = false
 			release.Checked = time.Now().UTC().Format(time.RFC3339)
@@ -123,8 +131,9 @@ var (
 
 // Never unpack files on the host or run package scripts. The archive must
 // match the repository digest. Both input and decompression are bounded.
-func readChannel(ctx context.Context, client *http.Client, base string, cached map[string]ChannelKernel) (ChannelKernel, error) {
+func readChannel(ctx context.Context, client *http.Client, base string, cached map[string]ChannelKernel) (ChannelKernel, string, error) {
 	var c ChannelKernel
+	var auraVersion string
 	get := func(name string, limit int64) ([]byte, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+name, nil)
 		if err != nil {
@@ -146,11 +155,11 @@ func readChannel(ctx context.Context, client *http.Client, base string, cached m
 	}
 	db, err := get("omarchy.db", 4<<20)
 	if err != nil {
-		return c, err
+		return c, "", err
 	}
 	var filename string
 	err = members(db, 32<<20, func(name string, r io.Reader) error {
-		if !strings.HasPrefix(name, "linux-aurora-") || !strings.HasSuffix(name, "/desc") {
+		if (!strings.HasPrefix(name, "linux-aurora-") && !strings.HasPrefix(name, "aura-")) || !strings.HasSuffix(name, "/desc") {
 			return nil
 		}
 		data, err := io.ReadAll(io.LimitReader(r, 64<<10))
@@ -162,26 +171,29 @@ func readChannel(ctx context.Context, client *http.Client, base string, cached m
 			k, v, _ := strings.Cut(field, "\n")
 			fields[k] = strings.TrimSpace(v)
 		}
-		if fields["%NAME%"] == "linux-aurora" {
+		switch fields["%NAME%"] {
+		case "linux-aurora":
 			c.Version, c.SHA256, filename = fields["%VERSION%"], fields["%SHA256SUM%"], fields["%FILENAME%"]
+		case "aura":
+			auraVersion = fields["%VERSION%"]
 		}
 		return nil
 	})
 	if err != nil {
-		return c, err
+		return c, auraVersion, err
 	}
 	if !versionPattern.MatchString(c.Version) || filename != "linux-aurora-"+c.Version+"-aarch64.pkg.tar.zst" || len(c.SHA256) != 64 {
-		return c, errors.New("no valid linux-aurora entry")
+		return c, auraVersion, errors.New("no valid linux-aurora entry")
 	}
 	if prev, ok := cached[c.SHA256]; ok && prev.Version == c.Version && prev.Kernel != "" && len(prev.Trees) > 0 && prev.Trees[0].Model != "" {
-		return prev, nil
+		return prev, auraVersion, nil
 	}
 	pkg, err := get(filename, 128<<20)
 	if err != nil {
-		return c, err
+		return c, auraVersion, err
 	}
 	if fmt.Sprintf("%x", sha256.Sum256(pkg)) != c.SHA256 {
-		return c, errors.New("package checksum mismatch")
+		return c, auraVersion, errors.New("package checksum mismatch")
 	}
 	err = members(pkg, 512<<20, func(name string, r io.Reader) error {
 		m := treePattern.FindStringSubmatch(name)
@@ -206,7 +218,7 @@ func readChannel(ctx context.Context, client *http.Client, base string, cached m
 	if err == nil && len(c.Trees) == 0 {
 		err = errors.New("no Apple device trees in package")
 	}
-	return c, err
+	return c, auraVersion, err
 }
 
 func members(data []byte, limit int64, visit func(string, io.Reader) error) error {

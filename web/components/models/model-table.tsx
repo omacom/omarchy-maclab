@@ -10,7 +10,7 @@ const states: Record<string, [string, string]> = {
   works: ["✓", "Works"], partial: ["◐", "Partial"], fails: ["×", "Issue"], regression: ["↘", "Regression"],
   missing: ["×", "Missing"], unconfirmed: ["?", "Unconfirmed"], logged: ["●", "Mode logged"],
   "not-tested": ["–", "No result"], "not-applicable": ["·", "Not applicable"],
-  listed: ["✓", "Enabled"], disabled: ["◐", "Disabled"], absent: ["–", "No matching node"],
+  listed: ["✓", "Enabled"], startup: ["↗", "Switched on at startup"], disabled: ["◐", "Disabled"], absent: ["–", "No matching node"],
 };
 function Mark({ state = "not-tested", name, words = false }: { state?: string; name?: string; words?: boolean }) {
   const [glyph, label] = states[state] ?? ["?", state];
@@ -46,7 +46,7 @@ export function Key({ kernel, extended, unavailable }: Pick<Selection, "kernel" 
     <div className={styles.legend}>
       {!unavailable && kernel && <div className={styles.key}>
         {extended && <b>Kernel</b>}
-        {marks(["listed", "disabled", "absent"])}
+        {marks(["listed", "startup", "disabled", "absent"])}
       </div>}
       {!unavailable && (!kernel || extended) && <div className={styles.key}>
         {kernel && <b>Testing</b>}

@@ -83,7 +83,7 @@ export function Models({ models, releases, today, agreement, initial }: Props) {
         </div>
       )}
       {channel !== "all" && release && <p className={styles.context}>
-        {kernel && "Kernel icons show device tree settings before boot. "}
+        {kernel && "Kernel icons show device tree settings, including nodes switched on at startup. "}
         Tests match this package and running kernel through {formatDate(day)} UTC.
       </p>}
       <section id="lineup" aria-labelledby="books-heading">

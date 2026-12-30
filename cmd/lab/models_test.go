@@ -25,7 +25,7 @@ func modelsLab(t *testing.T) *client.Client {
 	}}
 	data := api.ModelsData{Today: "2026-12-31", Agreement: 2,
 		Channels: []api.ChannelKernel{{Channel: "edge", Version: "22", Kernel: "k", Stale: true, Trees: []api.BoardFile{
-			{Board: "j313", SoC: "t8103", GPU: "disabled", Display: "listed", WiFi: "listed"},
+			{Board: "j313", SoC: "t8103", GPU: "disabled", Display: "startup", WiFi: "listed"},
 			{Board: "j293", SoC: "different", GPU: "listed"},
 		}}},
 		Support: []api.ModelSupport{
@@ -69,7 +69,7 @@ func TestModelsExport(t *testing.T) {
 		t.Fatalf("wrong scope %+v", out)
 	}
 	row := out.Models[0]
-	if row.Kernel["gpu"] != "disabled" || row.Kernel["wifi"] != "enabled" || row.Tests["gpu"].State != "works" ||
+	if row.Kernel["gpu"] != "disabled" || row.Kernel["dcp"] != "startup" || row.Kernel["wifi"] != "enabled" || row.Tests["gpu"].State != "works" ||
 		len(row.Tests) != 1 || len(row.Runs) != 1 || row.Runs[0].ID != "early" || row.Runs[0].CPUSource != "frequency-scaling" || row.Runs[0].GPUSource != "fleet" {
 		t.Fatalf("device tree settings or package evidence mixed: %+v", row)
 	}
@@ -102,6 +102,10 @@ func TestModelsExport(t *testing.T) {
 	}
 	if o := query(modelArgs{Channel: "all", Board: "j313", Gap: "untested"}); o.Models == nil || o.Count != 0 {
 		t.Fatalf("expected empty list, got %+v", o)
+	}
+	// Startup-enabled nodes count as enabled and must not appear as kernel gaps.
+	if o := query(modelArgs{Board: "j313", Feature: "dcp", Gap: "kernel"}); o.Count != 0 {
+		t.Fatalf("startup-enabled display counted as a kernel gap: %+v", o)
 	}
 }
 
