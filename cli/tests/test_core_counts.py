@@ -43,6 +43,7 @@ class CoreCountTest(unittest.TestCase):
     def test_known_drivers_use_active_cores(self):
         for driver, want in [
             ("asahi 406400000.gpu: Number of cores: 40\nasahi 406400000.gpu:   Active cores: 30", 30),
+            ("aurora 406400000.gpu:   Active cores: 16", 16),
             ("aurora 292400000.gpu: G15G: T8122 revision 2.0 identity admitted (8 active / 10 slots)", 8),
             ("aurora-g15 292400000.gpu: T6030 G15S: cores enabled per cluster: [9, 9]", 18),
             ("aurora-g16 302600000.gpu: T8132: 10 cores enabled", 10),
@@ -55,6 +56,7 @@ class CoreCountTest(unittest.TestCase):
 
     def test_missing_malformed_or_contradictory_counts(self):
         for message in ("Number of cores: 40", "Core masks: [0xffff,", "Core masks: [0xf, broken]",
+                        "Active cores: 16\naurora 100.gpu: Core masks: [0xff]",
                         "Core masks: [0x0]", "Core masks: [0x1]\naurora 100.gpu: Core masks: [0xff]"):
             boot = Boot("aurora 100.gpu: " + message, "0-99999")
             self.assertEqual(hwread.collect(boot, "cores"), {"observed": True})

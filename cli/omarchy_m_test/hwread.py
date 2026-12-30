@@ -490,7 +490,7 @@ def _ane_probe(host: Host) -> dict:
 # A GPU's slot count can be larger than the number of cores enabled on the chip.
 _CPU_PRESENT = "/sys/devices/system/cpu/present"
 _GPU_COUNTS = (
-    re.compile(r"\basahi [0-9a-f]+\.gpu:\s+Active cores: ([0-9]{1,3})[ \t]*$"),
+    re.compile(r"\b(?:asahi|aurora) [0-9a-f]+\.gpu:\s+Active cores: ([0-9]{1,3})[ \t]*$"),
     re.compile(r"\baurora [0-9a-f]+\.gpu: .*\(([0-9]{1,3}) active / [0-9]+ slots\)[ \t]*$"),
     re.compile(r"\baurora-g16 [0-9a-f]+\.gpu: .*: ([0-9]{1,3}) cores enabled[ \t]*$"),
 )

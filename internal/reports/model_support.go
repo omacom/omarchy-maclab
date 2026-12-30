@@ -25,6 +25,9 @@ var (
 // snapshot ends before the next day, so later reports cannot change older
 // evidence. Rebuilding from Published also respects hides and deletions.
 func ModelHistory(runs []*Run) []api.ModelPoint {
+	// Compare a failure only with earlier passes in this configuration
+	// and package selection. Results uses the full published set.
+	scope := Published{runs: runs, passes: map[[2]string]map[string][]*Run{}}
 	var points []api.ModelPoint
 	modes := map[string]api.ModelEvidence{}
 	verified := 0
@@ -50,7 +53,7 @@ func ModelHistory(runs []*Run) []api.ModelPoint {
 		}
 		p := api.ModelPoint{Day: day, Reports: i + 1, Verified: verified, Latest: run.PublicID}
 		for _, f := range modelFeatures {
-			cell := summaryCell(runs[:i+1], f.feature, f.check, false)
+			cell := summaryCell(runs[:i+1], f.feature, f.check, false, scope.passBefore)
 			if len(cell.Runs) == 0 {
 				continue
 			}

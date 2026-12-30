@@ -199,3 +199,56 @@ func TestModelsSeparateConfigurationsBeforeScoring(t *testing.T) {
 	}
 	t.Fatal("j416c missing")
 }
+
+func TestModelsOnlyCompareEarlierPassesWithinSelection(t *testing.T) {
+	l := newPublicLab(t, nil)
+	for i, result := range []string{"works", "fails", "works", "fails"} {
+		body := goldenWith(t, "m2-max-image2", "gpu.driver", result, "gpu.vulkan", result)
+		m := body["machine"].(doc)
+		m["kernel"], m["cpu_cores"], m["gpu_cores"] = "k", 12, 38
+		setPackage(t, body, "linux-aurora", "v")
+		if i == 0 {
+			m["gpu_cores"] = 30
+			setPackage(t, body, "linux-aurora", "older")
+		}
+		l.add(body, "verified:a")
+		l.at = l.at.Add(24 * time.Hour)
+	}
+	p, err := l.s.reports.Published(l.s.catalogue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(history []api.ModelPoint) {
+		t.Helper()
+		if len(history) != 3 {
+			t.Fatalf("expected three days, got %d", len(history))
+		}
+		for i, want := range []string{"fails", "works", "regression"} {
+			got := ""
+			for _, e := range history[i].Evidence {
+				if e.Feature == "gpu" {
+					got = e.State
+				}
+			}
+			if got != want {
+				t.Errorf("day %d GPU = %q, want %q", i, got, want)
+			}
+		}
+	}
+	channels := []api.ChannelKernel{{Channel: "edge", Version: "v", Kernel: "k"}}
+	for _, m := range modelInventory(p, channels) {
+		if m.Board == "j416c" {
+			check(m.Configurations[1].History)
+			check(m.Packages[0].History)
+			return
+		}
+	}
+	t.Fatal("missing board")
+}
+
+func TestModelsUncataloguedPairsStayUnknown(t *testing.T) {
+	got := configurationHistory("unknown-board", nil, nil)
+	if len(got) != 1 || got[0].Bin != "unknown" || !got[0].BoardHistory {
+		t.Fatalf("board without a known pair: %+v", got)
+	}
+}

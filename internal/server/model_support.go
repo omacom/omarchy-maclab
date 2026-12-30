@@ -90,7 +90,9 @@ func modelInventory(p *reports.Published, channels []modelkernel.ChannelKernel) 
 func configurationHistory(board string, runs []*reports.Run, channels []modelkernel.ChannelKernel) []api.ModelConfiguration {
 	choices := detect.Configurations(board)
 	if len(choices) == 0 {
-		return nil
+		// No known pair to count. The UI and MCP show the unknown group
+		// only when there is a report in the selected channel and period.
+		return []api.ModelConfiguration{{Bin: "unknown", BoardHistory: true}}
 	}
 	groups := make([][]*reports.Run, len(choices)+1)
 	for _, r := range runs {
