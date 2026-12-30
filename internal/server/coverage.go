@@ -269,7 +269,6 @@ func availableCoverage(queue api.CoverageQueue, fleet []coverageMac) api.Coverag
 }
 
 func (s *Server) hCoverageQueue(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "private, no-store")
 	q, err := s.coverageSnapshot(false)
 	if err != nil {
 		s.pageFailed(w, err)
