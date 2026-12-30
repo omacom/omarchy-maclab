@@ -23,6 +23,8 @@ export function TimeMachine({ series, day, total, metric, change }: Props) {
   const count = series.findLast(p => p.day <= day)?.count ?? 0;
   const monthAgo = series.findLast(p => epochDay(p.day) <= selected - 30);
   const delta = monthAgo && count - monthAgo.count;
+  // This is the native date slider’s track. Keep the steps and marker
+  // on the thumb’s exact scale, including on a single-day timeline.
   const path = `M0 ${y(series[0].count)} ` + series.slice(1).map(p => `H${x(epochDay(p.day))} V${y(p.count)}`).join(" ") + " H1000";
   function choose(date: string) {
     if (date >= from && date <= today) change({ date: date === today ? "" : date });

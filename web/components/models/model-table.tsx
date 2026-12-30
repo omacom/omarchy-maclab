@@ -26,7 +26,7 @@ const bins: Record<string, { label: string; title: string }> = {
   binned: { label: "Binned only", title: "Binned only · fewer active CPU or GPU cores" },
   mixed: { label: "Binned or full", title: "Sold with both binned and full-core chips" },
   full: { label: "Full cores", title: "Full-core only" },
-  unknown: { label: "Unknown variant", title: "Chip configuration unknown" },
+  unknown: { label: "Unknown configuration", title: "Chip configuration unknown" },
 };
 const variant = (bin: string) => bins[bin] ?? bins.unknown;
 
@@ -142,7 +142,8 @@ function Detail({ row, point, kernel, day, unavailable }: { row: Row; point?: Po
         <summary><ChevronRight size={13} aria-hidden />{run ? "Board and latest build" : "Board details"}</summary>
         <dl>
           <dt>Model</dt><dd>{model.Name} {row.cores}</dd>
-          <dt>Chip</dt><dd>{model.SoC} · {variant(bin).title}</dd>
+          <dt>Chip</dt><dd>{row.chip} · {variant(bin).title}</dd>
+          <dt>SoC</dt><dd>{model.SoC}</dd>
           {kernel && tree && <><dt>Device tree</dt><dd><code>{tree.SoC}-{tree.Board}.dtb</code></dd></>}
           {run && <>
             {cores && <><dt>Core counts</dt><dd>{cores}</dd></>}
@@ -172,23 +173,20 @@ function gapLabel(row: Row, day: string, state: Selection, unavailable: boolean)
   return row.model.ReferenceSince && row.model.ReferenceSince <= day ? "Reference only" : "No Omarchy report";
 }
 
-// A horizontal scroller would trap a sticky thead. In Extended, keep the
+// A horizontal scroller would trap a sticky thead. Keep the
 // semantic headings in the table and pin a matching strip outside it.
-function Matrix({ label, extended, headers, children }: {
+function Matrix({ label, headers, children }: {
   label: string;
-  extended: boolean;
   headers: ReactNode;
   children: ReactNode;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   return (
     <div className={styles.tableArea}>
-      {extended && (
-        <div ref={strip} className={styles.pinned} aria-hidden="true">
-          <table className={styles.table}><thead>{headers}</thead></table>
-        </div>
-      )}
-      <div role="region" aria-label={label} tabIndex={extended ? 0 : undefined}
+      <div ref={strip} className={styles.pinned} aria-hidden="true">
+        <table className={styles.table}><thead>{headers}</thead></table>
+      </div>
+      <div role="region" aria-label={label} tabIndex={0}
         className={styles.viewport}
         onScroll={event => {
           if (strip.current) strip.current.scrollLeft = event.currentTarget.scrollLeft;
@@ -234,7 +232,7 @@ export function ModelTable({ rows, state, day, change, unavailable }: Props) {
   return (
     <div className={styles.tables} data-extended={extended} data-kernel={kernel} data-configs={configs}>
       {parts.map(part => (
-        <Matrix key={part[0][0]} extended={extended} headers={headers}
+        <Matrix key={part[0][0]} headers={headers}
           label={`${book ? "MacBook" : "Desktop"} support from ${part[0][0]} table`}>
           {part.map(([family, list]) => (
             <tbody key={family}>

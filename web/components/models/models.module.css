@@ -108,14 +108,14 @@
 .tables { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,490px),1fr)); align-items: start; gap: 22px; }
 .tableArea { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .viewport, .pinned { grid-area: 1 / 1; min-width: 0; }
-.tables[data-extended=true] .viewport { overflow-x: auto; }
+.viewport { overflow-x: auto; }
 .pinned { align-self: start; overflow: hidden; }
-.pinned, .tables[data-extended=false] thead {
+.pinned {
   position: sticky; top: 0; z-index: 2; background: var(--surface-card);
   box-shadow: 0 1px var(--rule-control);
 }
 .tableArea :is(.model, button, a, summary) { scroll-margin-top: 52px; }
-.table { width: 100%; border-spacing: 0; border-collapse: separate; table-layout: fixed; text-align: center; }
+.table { width: 100%; min-width: 420px; border-spacing: 0; border-collapse: separate; table-layout: fixed; text-align: center; }
 .table .headers th { height: 39px; background: var(--surface-raised); font-size: 12px; line-height: 1.15; padding: 4px 2px; color: var(--text-secondary); font-weight: 500; }
 .table .headers th:first-child { text-align: left; padding-left: 12px; width: 38%; border-radius: 6px 0 0 0; }
 .table .headers th:last-child { border-radius: 0 6px 0 0; }
@@ -147,11 +147,11 @@
 .model[data-config=unknown] .corePair { font-size: 11px; color: var(--text-quiet); }
 .model[data-config=unknown] button { color: var(--text-secondary); font-weight: 400; }
 .tables[data-extended=true] th.tested, .tables[data-extended=true] .tested { width: 66px; }
-.tables[data-extended=true] .model th, .tables[data-extended=true] .headers th:first-child {
+.model th, .headers th:first-child {
   position: sticky; left: 0; background: var(--surface-raised); z-index: 1;
 }
-.tables[data-extended=true] .model th { background: var(--surface-card); }
-.tables[data-extended=true] .model:hover th { background: var(--surface-selected); }
+.table .model th { background: var(--surface-card); }
+.table .model:hover th, .table .model[data-open=true] th { background: var(--surface-selected); }
 .detail {
   position: sticky; left: 0; width: min(100%, 100cqw); container-type: inline-size;
   padding: 14px 16px 8px; background: var(--surface-card); font-size: 12px;
@@ -208,22 +208,20 @@
   .switcher button { min-width: auto; padding-inline: 7px; }
   .controls select { padding-inline: 4px; max-width: 104px; }
   .check { gap: 5px; font-size: 12px; }
-  .table .headers th { font-size: 11px; padding: 3px 1px; }
+  .table .headers th { padding: 3px 1px; }
   .tables[data-extended=false] .table .headers th:first-child { width: 32%; }
-  .tables[data-extended=false] .model button { font-size: 12px; padding: 6px 1px; gap: 2px; }
-  .tables[data-extended=false] .chip { display: block; font-size: 11px; }
+  .tables[data-extended=false] .model button { padding: 6px 1px; gap: 2px; }
+  .tables[data-extended=false] .chip { display: block; }
   .tables[data-extended=false] .chip::before { content: ""; }
   .tables[data-extended=true] .table .headers th:first-child { width: 135px; }
   .tables[data-configs=true] .table .headers th:first-child { width: 175px; }
-  .tables[data-configs=true] .chip { display: block; font-size: 11px; }
+  .tables[data-configs=true] .chip { display: block; }
   .tables[data-configs=true] .chip::before { content: ""; }
-  .tables[data-configs=true] .model button { font-size: 12px; gap: 3px; padding-inline: 1px; }
+  .tables[data-configs=true] .model button { gap: 3px; padding-inline: 1px; }
   .detail { padding: 12px; }
   .key { gap: 5px 10px; }
 }
 @container (max-width: 370px) {
-  .tables[data-extended=false] .table .headers th { font-size: 10px; }
-  .tables[data-extended=false] .table .headers th:nth-child(3) { width: 13%; }
   .dateControl { flex-wrap: wrap; }
 }
 @media (max-width: 640px), (pointer: coarse) {

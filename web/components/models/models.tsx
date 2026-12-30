@@ -79,7 +79,7 @@ export function Models({ models, releases, today, agreement, initial }: Props) {
       )}
       {unavailable ? <p role="status" className={styles.warn}>{showing} package data is unavailable. Test coverage for this channel is unknown.</p> : (
         <div id="model-history" hidden={!timelineOpen}>
-          {timelineOpen && <TimeMachine series={series} metric={metric} day={day} total={books.length} change={change} />}
+          {timelineOpen && <TimeMachine series={series} metric={metric} day={day} total={rows.filter(row => row.book).length} change={change} />}
         </div>
       )}
       {channel !== "all" && release && <p className={styles.context}>

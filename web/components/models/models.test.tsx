@@ -138,6 +138,14 @@ test("only Extended Testing splits core pairs, preserves row links and counts re
   const rows = () => [...root.querySelectorAll("[data-board]")].map(el => el.getAttribute("data-config"));
   expect(rows()).toEqual(["8-14", "10-14", "10-16", "unknown"]);
   expect(root.textContent).toContain("3 configurations");
+  await click(byText(root, "button", "Time Machine"));
+  const timeline = () => root.querySelector('input[type="range"]')!.getAttribute("aria-valuetext");
+  expect(timeline()).toContain("1 of 1 MacBooks");
+  await click(root.querySelector('[aria-label="Earlier report day"]'));
+  await click(root.querySelector('[aria-label="Earlier report day"]'));
+  expect(rows()).not.toContain("unknown");
+  expect(timeline()).toContain("1 of 1 MacBooks");
+  await click(byText(root, "button", "Back to latest"));
   expect(root.textContent).toContain("1 report has an unknown configuration");
   expect(root.textContent).toContain("8 CPU · 14 GPU");
   const details = byText(root, "summary", "Board and latest build")!.closest("details")!;
@@ -198,5 +206,6 @@ test("extended headings track horizontal scrolling with a single accessible head
   expect(strip.textContent).toContain("CPU / GPU");
   expect(strip.textContent).toEqual(viewport.querySelector("thead")!.textContent);
   await click(root.querySelector('input[type="checkbox"]'));
-  expect(root.querySelector('[aria-hidden="true"] table')).toBeNull();
+  expect(strip.textContent).not.toContain("CPU / GPU");
+  expect(strip.textContent).toEqual(viewport.querySelector("thead")!.textContent);
 });
