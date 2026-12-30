@@ -39,7 +39,7 @@ const usage = `lab: run kernels and tests on the Macs of Omarchy Mac Lab
   lab builder add <name> [--kinds kernel[,package]] [-o FILE] | remove <name> [--generation G] | list
                                       builder hosts with their own token (it may only build)
   lab coverage-queue [--channel all|stable|rc|edge] [--board <id>] [--feature <id>]
-                     [--ready-only] [--limit N] [--offset N]   prioritised testing gaps as JSON
+                     [--ready-only] [--limit N] [--cursor <next_cursor>]   prioritised testing gaps as JSON
   lab models [--channel edge|stable|rc|all] [--family macbook|desktop] [--board <id>]
              [--configurations] [--cpu-cores N] [--gpu-cores N]
              [--bin binned|mixed|full|unknown] [--date YYYY-MM-DD] [--feature <id>]

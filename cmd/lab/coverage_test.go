@@ -112,6 +112,19 @@ func TestCoverageQueueMCPAndCLI(t *testing.T) {
 	if !readonly {
 		t.Fatal("missing structured read-only coverage tool")
 	}
+	first, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: map[string]any{"limit": 1}})
+	if err != nil || first.IsError {
+		t.Fatalf("first page: %v %v", first, err)
+	}
+	cursor, _ := first.StructuredContent.(map[string]any)["next_cursor"].(string)
+	if cursor == "" || !strings.Contains(usage, "[--cursor <next_cursor>]") {
+		t.Fatal("missing queue cursor or CLI usage")
+	}
+	next, err := printed(t, c, "coverage-queue", "--cursor", cursor)
+	var second coverageResult
+	if err != nil || json.Unmarshal([]byte(next), &second) != nil || len(second.Items) != 1 || second.Items[0].GPU != 8 {
+		t.Fatalf("CLI continuation from MCP: %s %v", next, err)
+	}
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: map[string]any{"channel": "rc", "board": "j313", "feature": "deep", "ready_only": true}})
 	if err != nil {
 		t.Fatal(err)
