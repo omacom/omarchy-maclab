@@ -21,6 +21,7 @@ type treeFacts struct {
 	minimalBoot         bool
 	chassisType         string
 	hasPanel            bool
+	hasDisplaySubsystem bool
 	hasGPUAlias         bool
 	gpuReserved         uint8
 	gpuCompat           []string
@@ -123,7 +124,8 @@ func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 				if n.disabled {
 					facts.gpuCompat = append(facts.gpuCompat, n.compat...)
 				}
-			case strings.HasPrefix(n.name, "dcp@"):
+			case strings.HasPrefix(n.name, "dcp@") ||
+				(strings.HasPrefix(n.name, "display@") && hasAny(n.compat, "apple,t8152-dcp-iboot")):
 				if n.hasPanel {
 					facts.hasPanel = true
 					if !n.disabled {
@@ -198,13 +200,18 @@ func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 					n.disabled = true
 				}
 			case "compatible":
-				keepCompat := strings.HasPrefix(n.name, "gpu@") || strings.HasPrefix(n.name, "dcp@")
+				keepCompat := strings.HasPrefix(n.name, "gpu@") ||
+					strings.HasPrefix(n.name, "dcp@") ||
+					strings.HasPrefix(n.name, "display@")
 				for s := range strings.SplitSeq(string(b[:size]), "\x00") {
 					if s == "" {
 						continue
 					}
 					if keepCompat {
 						n.compat = append(n.compat, s)
+					}
+					if s == "apple,display-subsystem" {
+						facts.hasDisplaySubsystem = true
 					}
 					if strings.HasPrefix(s, "apple,") && strings.HasSuffix(s, "-sleep") {
 						n.sleep = true

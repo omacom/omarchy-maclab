@@ -100,7 +100,12 @@ func startupGPUState(soc, board string, facts treeFacts) string {
 //     t6050 (t6050_handoff), t8152 (dt_set_t8152_dcp_handoff with aurora,minimal-boot):
 //     aura sets status = "okay" directly on the panel DCP node.
 //   - Panel-less desktop external DCP nodes (!facts.hasPanel):
-//   - t6050 (j775c, j775d, j873s): aura t6050_ext_one() sets status = "okay" on apple,t6050-dcpext.
+//   - t6050 (j775c, j775d): requires an apple,display-subsystem node (excludes j873s,
+//     which lacks one so t6050_headless_check/t6050_headless_engine refuse handoff);
+//     aura t6050_headless_handoff() + t6050_ext_one() set status = "okay" on
+//     apple,t6050-dcpext. Note: j775c's two-IOMMU display-subsystem fails
+//     t6050_headless_engine() (which requires len == 8), so j775c only enters
+//     t6050_headless_handoff() when aura drove HDMI at boot (t6050_scanout_engine()).
 //   - t6040/t6041 (j773s, j575c): aura t6041_ext_handoffs() + display-gate.c enable apple,t6041-dcpext.
 //   - t8132 desktop (j773g; excludes all-in-one iMacs j623/j624): aura dt_set_dcpext_handoff()
 //   - display-gate.c gate_t8132_run() enable apple,t8132-dcpext.
@@ -151,7 +156,7 @@ func startupDisplayState(soc, board string, facts treeFacts) string {
 	compat := facts.extDisplayCompat
 	switch soc {
 	case "t6050":
-		if hasAny(compat, "apple,t6050-dcpext") {
+		if facts.hasDisplaySubsystem && hasAny(compat, "apple,t6050-dcpext") {
 			return "startup"
 		}
 	case "t6040", "t6041":

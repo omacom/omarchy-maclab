@@ -223,6 +223,7 @@ type boardSpec struct {
 	model                       string
 	chassisType                 string
 	minimalBoot                 bool
+	displaySubsystem            bool
 	gpuAlias                    bool
 	gpuReservedNodes            []string
 	gpuStatus                   string
@@ -230,6 +231,7 @@ type boardSpec struct {
 	dcpStatus, dcpCompat        string
 	hasPanel                    bool
 	extDCPStatus, extDCPCompat  string
+	ibootDisplay                bool
 	pcieHostDisabled            bool
 	port0Disabled, wifiDisabled bool
 	sleepStatus, sleepCompat    string
@@ -255,6 +257,12 @@ func makeBoardDTB(opts boardSpec) []byte {
 	if opts.gpuAlias {
 		d.begin("aliases")
 		d.propStrings("gpu", "/soc/gpu@1000")
+		d.end()
+	}
+	if opts.displaySubsystem {
+		d.begin("display-subsystem")
+		d.propStrings("compatible", "apple,display-subsystem")
+		d.propStrings("status", "disabled")
 		d.end()
 	}
 	if len(opts.gpuReservedNodes) > 0 {
@@ -293,6 +301,11 @@ func makeBoardDTB(opts boardSpec) []byte {
 		if opts.extDCPStatus != "" {
 			d.propStrings("status", opts.extDCPStatus)
 		}
+		d.end()
+	}
+	if opts.ibootDisplay {
+		d.begin("display@286e00000")
+		d.propStrings("compatible", "apple,t8152-dcp-iboot")
 		d.end()
 	}
 	if opts.sleepCompat != "" {
@@ -433,6 +446,17 @@ func TestStartupEnablement(t *testing.T) {
 			wantGPU: "startup", wantDisp: "startup", wantWiFi: "listed", wantSleep: "disabled",
 		},
 		{
+			name:  "m3 max 16-core gpu and panel display enabled at startup",
+			soc:   "t6031",
+			board: "j514c",
+			tree: makeBoardDTB(boardSpec{
+				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-t6031"},
+				dcpStatus: "disabled", dcpCompat: "apple,t6031-dcp", hasPanel: true,
+				sleepStatus: "disabled", sleepCompat: "apple,t6031-sleep",
+			}),
+			wantGPU: "startup", wantDisp: "startup", wantWiFi: "listed", wantSleep: "disabled",
+		},
+		{
 			name:  "m3 max 14-core gets 14.8.3-only partial startup state",
 			soc:   "t6034",
 			board: "j514m",
@@ -501,7 +525,7 @@ func TestStartupEnablement(t *testing.T) {
 			wantGPU: "startup", wantDisp: "startup", wantWiFi: "startup", wantSleep: "",
 		},
 		{
-			name:  "mac mini m5 pro stub gpu stays disabled while external display and wifi enable",
+			name:  "mac mini m5 pro stub gpu and display stay disabled while wifi enables",
 			soc:   "t6050",
 			board: "j873s",
 			tree: makeBoardDTB(boardSpec{
@@ -511,14 +535,15 @@ func TestStartupEnablement(t *testing.T) {
 				extDCPStatus: "disabled", extDCPCompat: "apple,t6050-dcpext",
 				port0Disabled: true,
 			}),
-			wantGPU: "disabled", wantDisp: "startup", wantWiFi: "startup", wantSleep: "",
+			wantGPU: "disabled", wantDisp: "disabled", wantWiFi: "startup", wantSleep: "",
 		},
 		{
 			name:  "mac studio m5 max g17c gpu and external display enable at startup",
 			soc:   "t6050",
 			board: "j775c",
 			tree: makeBoardDTB(boardSpec{
-				gpuAlias: false, gpuReservedNodes: allT6050GPUReserved,
+				displaySubsystem: true,
+				gpuAlias:         false, gpuReservedNodes: allT6050GPUReserved,
 				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-g17c", "apple,agx-g17s", "apple,agx-t6050"},
 				extDCPStatus: "disabled", extDCPCompat: "apple,t6050-dcpext",
 				port0Disabled: true,
@@ -530,7 +555,8 @@ func TestStartupEnablement(t *testing.T) {
 			soc:   "t6050",
 			board: "j775d",
 			tree: makeBoardDTB(boardSpec{
-				gpuAlias: true, gpuReservedNodes: allT6050GPUReserved,
+				displaySubsystem: true,
+				gpuAlias:         true, gpuReservedNodes: allT6050GPUReserved,
 				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-g17d", "apple,agx-g17s"},
 				extDCPStatus: "disabled", extDCPCompat: "apple,t6050-dcpext",
 				wifiDisabled: true,
@@ -546,6 +572,26 @@ func TestStartupEnablement(t *testing.T) {
 				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-g17s"},
 			}),
 			wantGPU: "disabled", wantDisp: "", wantWiFi: "listed", wantSleep: "",
+		},
+		{
+			name:  "t6050 g17s gpu without gpu alias stays disabled",
+			soc:   "t6050",
+			board: "j714s",
+			tree: makeBoardDTB(boardSpec{
+				gpuAlias: false, gpuReservedNodes: allT6050GPUReserved,
+				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-g17s"},
+			}),
+			wantGPU: "disabled", wantDisp: "", wantWiFi: "listed", wantSleep: "",
+		},
+		{
+			name:  "t6050 gpu with apple,agx-t6050 and gpu alias enables at startup",
+			soc:   "t6050",
+			board: "j714s",
+			tree: makeBoardDTB(boardSpec{
+				gpuAlias: true, gpuReservedNodes: allT6050GPUReserved,
+				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-t6050"},
+			}),
+			wantGPU: "startup", wantDisp: "", wantWiFi: "listed", wantSleep: "",
 		},
 		{
 			name:  "mac mini m4 pro external display enables at startup",
@@ -614,6 +660,7 @@ func TestStartupEnablement(t *testing.T) {
 				minimalBoot: true,
 				gpuStatus:   "okay", gpuCompat: []string{"apple,agx-t8152"},
 				dcpStatus: "disabled", dcpCompat: "apple,t8152-dcp", hasPanel: true,
+				ibootDisplay: true,
 			}),
 			wantGPU: "listed", wantDisp: "startup", wantWiFi: "listed", wantSleep: "",
 		},
@@ -625,8 +672,20 @@ func TestStartupEnablement(t *testing.T) {
 				minimalBoot: false,
 				gpuStatus:   "okay", gpuCompat: []string{"apple,agx-t8152"},
 				dcpStatus: "disabled", dcpCompat: "apple,t8152-dcp", hasPanel: true,
+				ibootDisplay: true,
 			}),
 			wantGPU: "listed", wantDisp: "disabled", wantWiFi: "listed", wantSleep: "",
+		},
+		{
+			name:  "mac mini m6 display@ iboot controller counts as listed",
+			soc:   "t8152",
+			board: "j873g",
+			tree: makeBoardDTB(boardSpec{
+				minimalBoot: true,
+				gpuStatus:   "okay", gpuCompat: []string{"apple,agx-t8152"},
+				ibootDisplay: true,
+			}),
+			wantGPU: "listed", wantDisp: "listed", wantWiFi: "listed", wantSleep: "",
 		},
 	}
 
