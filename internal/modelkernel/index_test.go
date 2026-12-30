@@ -5,11 +5,14 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -54,7 +57,7 @@ func exampleTree() []byte {
 func TestBoardFile(t *testing.T) {
 	b := exampleTree()
 	var f BoardFile
-	if err := inspect(b, &f); err != nil {
+	if err := inspect(b, &f, startupRulesAuraVersion); err != nil {
 		t.Fatal(err)
 	}
 	if f.Model != "MacBook Air (M1, 2020)" || f.WiFi != "disabled" || f.GPU != "listed" || f.Display != "" || f.Sleep != "listed" {
@@ -63,7 +66,7 @@ func TestBoardFile(t *testing.T) {
 	for _, offset := range []int{4, 8, 12, 32, 36, 56} {
 		broken := bytes.Clone(b)
 		binary.BigEndian.PutUint32(broken[offset:], 0xffffffff)
-		if inspect(broken, &BoardFile{}) == nil {
+		if inspect(broken, &BoardFile{}, startupRulesAuraVersion) == nil {
 			t.Errorf("accepted invalid tree at %d", offset)
 		}
 	}
@@ -71,17 +74,24 @@ func TestBoardFile(t *testing.T) {
 
 func archive(t *testing.T, name string, data []byte) []byte {
 	t.Helper()
+	return archiveEntries(t, map[string][]byte{name: data})
+}
+
+func archiveEntries(t *testing.T, files map[string][]byte) []byte {
+	t.Helper()
 	var buf bytes.Buffer
 	enc, err := zstd.NewWriter(&buf)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ar := tar.NewWriter(enc)
-	if err := ar.WriteHeader(&tar.Header{Name: name, Size: int64(len(data)), Mode: 0644}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ar.Write(data); err != nil {
-		t.Fatal(err)
+	for name, data := range files {
+		if err := ar.WriteHeader(&tar.Header{Name: name, Size: int64(len(data)), Mode: 0644}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ar.Write(data); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := ar.Close(); err != nil {
 		t.Fatal(err)
@@ -119,14 +129,14 @@ func TestRefreshSharesArchivesAndKeepsOnlyObservedVersions(t *testing.T) {
 	}))
 	defer srv.Close()
 	var i Index
-	update := func() []ChannelKernel {
-		return i.refresh(t.Context(), srv.Client(), srv.URL+"/", log.New(io.Discard, "", 0))
+	update := func() []cachedChannel {
+		return i.refreshEntries(t.Context(), srv.Client(), srv.URL+"/", log.New(io.Discard, "", 0))
 	}
 	got := update()
 	if len(got) != 2 || got[0].Channel != "stable" || got[1].Channel != "rc" || downloads.Load() != 1 || got[0].Kernel != "7.3.0-11-1-ARCH" || len(got[1].Trees) != 1 {
 		t.Fatalf("unexpected channels: %+v", got)
 	}
-	i.put(got)
+	i.putCached(got)
 	if next := update(); len(next) != 2 || downloads.Load() != 1 {
 		t.Error("downloaded unchanged packages")
 	}
@@ -209,6 +219,110 @@ func (d *dtbBuilder) bytes() []byte {
 	return append(append(header, d.body...), d.names...)
 }
 
+type boardSpec struct {
+	model                       string
+	chassisType                 string
+	minimalBoot                 bool
+	gpuAlias                    bool
+	gpuReservedNodes            []string
+	gpuStatus                   string
+	gpuCompat                   []string
+	dcpStatus, dcpCompat        string
+	hasPanel                    bool
+	extDCPStatus, extDCPCompat  string
+	pcieHostDisabled            bool
+	port0Disabled, wifiDisabled bool
+	sleepStatus, sleepCompat    string
+}
+
+var allT6050GPUReserved = []string{
+	"uat-ttbs", "uat-pagetables", "uat-l2-pagetables",
+	"uat-handoff", "gpu-fw-text", "gpu-fw-data",
+}
+
+func makeBoardDTB(opts boardSpec) []byte {
+	d := newDTB()
+	d.begin("")
+	if opts.model != "" {
+		d.propStrings("model", opts.model)
+	}
+	if opts.chassisType != "" {
+		d.propStrings("chassis-type", opts.chassisType)
+	}
+	if opts.minimalBoot {
+		d.propEmpty("aurora,minimal-boot")
+	}
+	if opts.gpuAlias {
+		d.begin("aliases")
+		d.propStrings("gpu", "/soc/gpu@1000")
+		d.end()
+	}
+	if len(opts.gpuReservedNodes) > 0 {
+		d.begin("reserved-memory")
+		for _, name := range opts.gpuReservedNodes {
+			d.begin(name)
+			d.propStrings("status", "disabled")
+			d.end()
+		}
+		d.end()
+	}
+	d.begin("soc")
+	if len(opts.gpuCompat) > 0 {
+		d.begin("gpu@1000")
+		d.propStrings("compatible", opts.gpuCompat...)
+		if opts.gpuStatus != "" {
+			d.propStrings("status", opts.gpuStatus)
+		}
+		d.end()
+	}
+	if opts.dcpCompat != "" {
+		d.begin("dcp@2000")
+		d.propStrings("compatible", opts.dcpCompat)
+		if opts.dcpStatus != "" {
+			d.propStrings("status", opts.dcpStatus)
+		}
+		if opts.hasPanel {
+			d.begin("panel")
+			d.end()
+		}
+		d.end()
+	}
+	if opts.extDCPCompat != "" {
+		d.begin("dcp@2100")
+		d.propStrings("compatible", opts.extDCPCompat)
+		if opts.extDCPStatus != "" {
+			d.propStrings("status", opts.extDCPStatus)
+		}
+		d.end()
+	}
+	if opts.sleepCompat != "" {
+		d.begin("sleep-controller@3000")
+		d.propStrings("compatible", opts.sleepCompat)
+		if opts.sleepStatus != "" {
+			d.propStrings("status", opts.sleepStatus)
+		}
+		d.end()
+	}
+	d.end()
+	d.begin("pcie@1cb0000000")
+	if opts.pcieHostDisabled {
+		d.propStrings("status", "disabled")
+	}
+	d.begin("pci@0,0")
+	if opts.port0Disabled {
+		d.propStrings("status", "disabled")
+	}
+	d.begin("wifi@0,1")
+	if opts.wifiDisabled {
+		d.propStrings("status", "disabled")
+	}
+	d.end()
+	d.end()
+	d.end()
+	d.end()
+	return d.bytes()
+}
+
 func TestPanelDCPSelectedOverExternalDCP(t *testing.T) {
 	// Models J716C: external dcpext nodes are enabled, built-in panel dcp is disabled.
 	d := newDTB()
@@ -240,20 +354,29 @@ func TestPanelDCPSelectedOverExternalDCP(t *testing.T) {
 
 	// Unknown SoC with no startup rule stays disabled, not listed.
 	fOther := BoardFile{SoC: "t9999", Board: "j999"}
-	if err := inspect(raw, &fOther); err != nil {
+	if err := inspect(raw, &fOther, startupRulesAuraVersion); err != nil {
 		t.Fatal(err)
 	}
 	if fOther.Display != "disabled" {
 		t.Fatalf("unknown SoC panel DCP got %q, want disabled", fOther.Display)
 	}
 
-	// On t6050/j716c, startup rules upgrade the disabled panel DCP to startup.
+	// On t6050/j716c with audited aura, startup rules upgrade the disabled panel DCP to startup.
 	fStartup := BoardFile{SoC: "t6050", Board: "j716c"}
-	if err := inspect(raw, &fStartup); err != nil {
+	if err := inspect(raw, &fStartup, startupRulesAuraVersion); err != nil {
 		t.Fatal(err)
 	}
 	if fStartup.Display != "startup" {
 		t.Fatalf("t6050/j716c panel DCP got %q, want startup", fStartup.Display)
+	}
+
+	// Without audited aura, t6050/j716c stays disabled.
+	fPlain := BoardFile{SoC: "t6050", Board: "j716c"}
+	if err := inspect(raw, &fPlain, ""); err != nil {
+		t.Fatal(err)
+	}
+	if fPlain.Display != "disabled" {
+		t.Fatalf("t6050/j716c without aura got %q, want disabled", fPlain.Display)
 	}
 
 	// Panel-less desktop falls back to any dcp@ node.
@@ -268,7 +391,7 @@ func TestPanelDCPSelectedOverExternalDCP(t *testing.T) {
 	desk.end()
 	desk.end()
 	fDesk := BoardFile{SoC: "t8103", Board: "j274"}
-	if err := inspect(desk.bytes(), &fDesk); err != nil {
+	if err := inspect(desk.bytes(), &fDesk, startupRulesAuraVersion); err != nil {
 		t.Fatal(err)
 	}
 	if fDesk.Display != "listed" {
@@ -277,71 +400,6 @@ func TestPanelDCPSelectedOverExternalDCP(t *testing.T) {
 }
 
 func TestStartupEnablement(t *testing.T) {
-	type boardSpec struct {
-		minimalBoot                 bool
-		gpuStatus                   string
-		gpuCompat                   []string
-		dcpStatus, dcpCompat        string
-		hasPanel                    bool
-		pcieHostDisabled            bool
-		port0Disabled, wifiDisabled bool
-		sleepStatus, sleepCompat    string
-	}
-	makeBoard := func(opts boardSpec) []byte {
-		d := newDTB()
-		d.begin("")
-		if opts.minimalBoot {
-			d.propEmpty("aurora,minimal-boot")
-		}
-		d.begin("soc")
-		if len(opts.gpuCompat) > 0 {
-			d.begin("gpu@1000")
-			d.propStrings("compatible", opts.gpuCompat...)
-			if opts.gpuStatus != "" {
-				d.propStrings("status", opts.gpuStatus)
-			}
-			d.end()
-		}
-		if opts.dcpCompat != "" {
-			d.begin("dcp@2000")
-			d.propStrings("compatible", opts.dcpCompat)
-			if opts.dcpStatus != "" {
-				d.propStrings("status", opts.dcpStatus)
-			}
-			if opts.hasPanel {
-				d.begin("panel")
-				d.end()
-			}
-			d.end()
-		}
-		if opts.sleepCompat != "" {
-			d.begin("sleep-controller@3000")
-			d.propStrings("compatible", opts.sleepCompat)
-			if opts.sleepStatus != "" {
-				d.propStrings("status", opts.sleepStatus)
-			}
-			d.end()
-		}
-		d.end()
-		d.begin("pcie@1cb0000000")
-		if opts.pcieHostDisabled {
-			d.propStrings("status", "disabled")
-		}
-		d.begin("pci@0,0")
-		if opts.port0Disabled {
-			d.propStrings("status", "disabled")
-		}
-		d.begin("wifi@0,1")
-		if opts.wifiDisabled {
-			d.propStrings("status", "disabled")
-		}
-		d.end()
-		d.end()
-		d.end()
-		d.end()
-		return d.bytes()
-	}
-
 	cases := []struct {
 		name      string
 		soc       string
@@ -356,7 +414,7 @@ func TestStartupEnablement(t *testing.T) {
 			name:  "m3 air gpu and panel display enabled at startup",
 			soc:   "t8122",
 			board: "j613",
-			tree: makeBoard(boardSpec{
+			tree: makeBoardDTB(boardSpec{
 				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-t8122"},
 				dcpStatus: "disabled", dcpCompat: "apple,t8122-dcp", hasPanel: true,
 				sleepStatus: "okay", sleepCompat: "apple,t8122-sleep",
@@ -367,7 +425,7 @@ func TestStartupEnablement(t *testing.T) {
 			name:  "m3 pro sleep stays disabled",
 			soc:   "t6030",
 			board: "j514s",
-			tree: makeBoard(boardSpec{
+			tree: makeBoardDTB(boardSpec{
 				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-t6030"},
 				dcpStatus: "disabled", dcpCompat: "apple,t6030-dcp", hasPanel: true,
 				sleepStatus: "disabled", sleepCompat: "apple,t6030-sleep",
@@ -375,21 +433,21 @@ func TestStartupEnablement(t *testing.T) {
 			wantGPU: "startup", wantDisp: "startup", wantWiFi: "listed", wantSleep: "disabled",
 		},
 		{
-			name:  "m3 max 14-core on edge 14.8.3 enabled at startup",
+			name:  "m3 max 14-core gets 14.8.3-only partial startup state",
 			soc:   "t6034",
 			board: "j514m",
-			tree: makeBoard(boardSpec{
+			tree: makeBoardDTB(boardSpec{
 				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-t6034"},
 				dcpStatus: "disabled", dcpCompat: "apple,t6034-dcp", hasPanel: true,
 				sleepStatus: "disabled", sleepCompat: "apple,t6034-sleep",
 			}),
-			wantGPU: "startup", wantDisp: "startup", wantWiFi: "listed", wantSleep: "disabled",
+			wantGPU: "startup-14", wantDisp: "startup-14", wantWiFi: "listed", wantSleep: "disabled",
 		},
 		{
 			name:  "m4 pro display enabled at startup, gpu stays listed",
 			soc:   "t6040",
 			board: "j616s",
-			tree: makeBoard(boardSpec{
+			tree: makeBoardDTB(boardSpec{
 				gpuStatus: "okay", gpuCompat: []string{"apple,agx-t6040"},
 				dcpStatus: "disabled", dcpCompat: "apple,t6041-dcp", hasPanel: true,
 				sleepStatus: "okay", sleepCompat: "apple,t6040-sleep",
@@ -400,7 +458,7 @@ func TestStartupEnablement(t *testing.T) {
 			name:  "macbook neo display enabled at startup",
 			soc:   "t8140",
 			board: "j700",
-			tree: makeBoard(boardSpec{
+			tree: makeBoardDTB(boardSpec{
 				gpuStatus: "okay", gpuCompat: []string{"apple,agx-t8140"},
 				dcpStatus: "disabled", dcpCompat: "apple,t8140-dcp", hasPanel: true,
 				sleepStatus: "okay", sleepCompat: "apple,t8140-sleep",
@@ -411,7 +469,7 @@ func TestStartupEnablement(t *testing.T) {
 			name:  "m5 air display enabled at startup",
 			soc:   "t8142",
 			board: "j815",
-			tree: makeBoard(boardSpec{
+			tree: makeBoardDTB(boardSpec{
 				gpuStatus: "okay", gpuCompat: []string{"apple,agx-t8142"},
 				dcpStatus: "disabled", dcpCompat: "apple,t8142-dcp", hasPanel: true,
 				sleepStatus: "okay", sleepCompat: "apple,t8142-sleep",
@@ -419,10 +477,11 @@ func TestStartupEnablement(t *testing.T) {
 			wantGPU: "listed", wantDisp: "startup", wantWiFi: "listed", wantSleep: "listed",
 		},
 		{
-			name:  "m5 pro gpu display and port0 wifi enabled at startup",
+			name:  "m5 pro laptop gpu display and port0 wifi enabled at startup",
 			soc:   "t6050",
 			board: "j714s",
-			tree: makeBoard(boardSpec{
+			tree: makeBoardDTB(boardSpec{
+				gpuAlias: true, gpuReservedNodes: allT6050GPUReserved,
 				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-g17s"},
 				dcpStatus: "disabled", dcpCompat: "apple,t6050-dcp", hasPanel: true,
 				port0Disabled: true,
@@ -430,30 +489,128 @@ func TestStartupEnablement(t *testing.T) {
 			wantGPU: "startup", wantDisp: "startup", wantWiFi: "startup", wantSleep: "",
 		},
 		{
-			name:  "m5 ultra two-die g17d gpu stays disabled",
+			name:  "m5 max laptop g17c enables gpu without gpu alias",
 			soc:   "t6050",
-			board: "j775d",
-			tree: makeBoard(boardSpec{
-				gpuStatus:    "disabled",
-				gpuCompat:    []string{"apple,agx-g17d", "apple,agx-g17s"},
-				wifiDisabled: true,
+			board: "j714c",
+			tree: makeBoardDTB(boardSpec{
+				gpuAlias: false, gpuReservedNodes: allT6050GPUReserved,
+				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-g17c", "apple,agx-g17s"},
+				dcpStatus: "disabled", dcpCompat: "apple,t6050-dcp", hasPanel: true,
+				port0Disabled: true,
 			}),
-			wantGPU: "disabled", wantDisp: "", wantWiFi: "disabled", wantSleep: "",
+			wantGPU: "startup", wantDisp: "startup", wantWiFi: "startup", wantSleep: "",
 		},
 		{
-			name:  "m3 ultra gpu refused by aura stays disabled",
-			soc:   "t6032",
-			board: "j575d",
-			tree: makeBoard(boardSpec{
-				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-t6032"},
+			name:  "mac mini m5 pro stub gpu stays disabled while external display and wifi enable",
+			soc:   "t6050",
+			board: "j873s",
+			tree: makeBoardDTB(boardSpec{
+				gpuAlias: false, gpuReservedNodes: nil,
+				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-t6050"},
+				dcpStatus: "disabled", dcpCompat: "apple,t6050-dcp", hasPanel: false,
+				extDCPStatus: "disabled", extDCPCompat: "apple,t6050-dcpext",
+				port0Disabled: true,
+			}),
+			wantGPU: "disabled", wantDisp: "startup", wantWiFi: "startup", wantSleep: "",
+		},
+		{
+			name:  "mac studio m5 max g17c gpu and external display enable at startup",
+			soc:   "t6050",
+			board: "j775c",
+			tree: makeBoardDTB(boardSpec{
+				gpuAlias: false, gpuReservedNodes: allT6050GPUReserved,
+				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-g17c", "apple,agx-g17s", "apple,agx-t6050"},
+				extDCPStatus: "disabled", extDCPCompat: "apple,t6050-dcpext",
+				port0Disabled: true,
+			}),
+			wantGPU: "startup", wantDisp: "startup", wantWiFi: "startup", wantSleep: "",
+		},
+		{
+			name:  "mac studio m5 ultra g17d gpu and external display enable at startup",
+			soc:   "t6050",
+			board: "j775d",
+			tree: makeBoardDTB(boardSpec{
+				gpuAlias: true, gpuReservedNodes: allT6050GPUReserved,
+				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-g17d", "apple,agx-g17s"},
+				extDCPStatus: "disabled", extDCPCompat: "apple,t6050-dcpext",
+				wifiDisabled: true,
+			}),
+			wantGPU: "startup", wantDisp: "startup", wantWiFi: "disabled", wantSleep: "",
+		},
+		{
+			name:  "t6050 gpu missing reserved-memory placeholder stays disabled",
+			soc:   "t6050",
+			board: "j714s",
+			tree: makeBoardDTB(boardSpec{
+				gpuAlias: true, gpuReservedNodes: allT6050GPUReserved[:5],
+				gpuStatus: "disabled", gpuCompat: []string{"apple,agx-g17s"},
 			}),
 			wantGPU: "disabled", wantDisp: "", wantWiFi: "listed", wantSleep: "",
+		},
+		{
+			name:  "mac mini m4 pro external display enables at startup",
+			soc:   "t6040",
+			board: "j773s",
+			tree: makeBoardDTB(boardSpec{
+				chassisType: "desktop",
+				gpuStatus:   "okay", gpuCompat: []string{"apple,agx-t6040"},
+				dcpStatus: "disabled", dcpCompat: "apple,t6041-dcp", hasPanel: false,
+				extDCPStatus: "disabled", extDCPCompat: "apple,t6041-dcpext",
+			}),
+			wantGPU: "listed", wantDisp: "startup", wantWiFi: "listed", wantSleep: "",
+		},
+		{
+			name:  "mac studio m4 max external display enables at startup",
+			soc:   "t6041",
+			board: "j575c",
+			tree: makeBoardDTB(boardSpec{
+				chassisType: "desktop",
+				gpuStatus:   "okay", gpuCompat: []string{"apple,agx-t6041"},
+				dcpStatus: "disabled", dcpCompat: "apple,t6041-dcp", hasPanel: false,
+				extDCPStatus: "disabled", extDCPCompat: "apple,t6041-dcpext",
+			}),
+			wantGPU: "listed", wantDisp: "startup", wantWiFi: "listed", wantSleep: "",
+		},
+		{
+			name:  "mac mini m4 external display enables at startup",
+			soc:   "t8132",
+			board: "j773g",
+			tree: makeBoardDTB(boardSpec{
+				chassisType: "desktop",
+				gpuStatus:   "okay", gpuCompat: []string{"apple,agx-t8132"},
+				dcpStatus: "disabled", dcpCompat: "apple,t8132-dcp", hasPanel: false,
+				extDCPStatus: "disabled", extDCPCompat: "apple,t8132-dcpext",
+			}),
+			wantGPU: "listed", wantDisp: "startup", wantWiFi: "listed", wantSleep: "",
+		},
+		{
+			name:  "m4 imac all-in-one display stays disabled",
+			soc:   "t8132",
+			board: "j623",
+			tree: makeBoardDTB(boardSpec{
+				chassisType: "all-in-one",
+				gpuStatus:   "okay", gpuCompat: []string{"apple,agx-t8132"},
+				dcpStatus: "disabled", dcpCompat: "apple,t8132-dcp", hasPanel: false,
+				extDCPStatus: "disabled", extDCPCompat: "apple,t8132-dcpext",
+			}),
+			wantGPU: "listed", wantDisp: "disabled", wantWiFi: "listed", wantSleep: "",
+		},
+		{
+			name:  "m3 ultra gpu and display stay disabled",
+			soc:   "t6032",
+			board: "j575d",
+			tree: makeBoardDTB(boardSpec{
+				chassisType: "desktop",
+				gpuStatus:   "disabled", gpuCompat: []string{"apple,agx-t6032"},
+				extDCPStatus: "disabled", extDCPCompat: "apple,t6031-dcpext",
+			}),
+			wantGPU: "disabled", wantDisp: "disabled", wantWiFi: "listed", wantSleep: "",
 		},
 		{
 			name:  "m6 display needs aurora,minimal-boot",
 			soc:   "t8152",
 			board: "j804",
-			tree: makeBoard(boardSpec{
+			tree: makeBoardDTB(boardSpec{
 				minimalBoot: true,
 				gpuStatus:   "okay", gpuCompat: []string{"apple,agx-t8152"},
 				dcpStatus: "disabled", dcpCompat: "apple,t8152-dcp", hasPanel: true,
@@ -464,7 +621,7 @@ func TestStartupEnablement(t *testing.T) {
 			name:  "m6 display without aurora,minimal-boot stays disabled",
 			soc:   "t8152",
 			board: "j804",
-			tree: makeBoard(boardSpec{
+			tree: makeBoardDTB(boardSpec{
 				minimalBoot: false,
 				gpuStatus:   "okay", gpuCompat: []string{"apple,agx-t8152"},
 				dcpStatus: "disabled", dcpCompat: "apple,t8152-dcp", hasPanel: true,
@@ -476,7 +633,7 @@ func TestStartupEnablement(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := BoardFile{SoC: tc.soc, Board: tc.board}
-			if err := inspect(tc.tree, &f); err != nil {
+			if err := inspect(tc.tree, &f, startupRulesAuraVersion); err != nil {
 				t.Fatal(err)
 			}
 			if f.GPU != tc.wantGPU || f.Display != tc.wantDisp || f.WiFi != tc.wantWiFi || f.Sleep != tc.wantSleep {
@@ -487,50 +644,146 @@ func TestStartupEnablement(t *testing.T) {
 	}
 }
 
-func TestAuraVersionDriftLogged(t *testing.T) {
-	pkg := archive(t, "usr/lib/modules/7.3.0-23-1-ARCH/dtbs/t8103-j313.dtb", exampleTree())
+func TestRefreshGatesStartupOnExactAuraAndCachesByAuraVersion(t *testing.T) {
+	// All three channels ship the exact same linux-aurora archive (same SHA256),
+	// but stable has no aura, rc has an older aura, and edge has the audited aura.
+	tree := makeBoardDTB(boardSpec{
+		model:     "Apple MacBook Air (13-inch, M3, 2024)",
+		gpuStatus: "disabled", gpuCompat: []string{"apple,agx-t8122"},
+		dcpStatus: "disabled", dcpCompat: "apple,t8122-dcp", hasPanel: true,
+	})
+	pkg := archive(t, "usr/lib/modules/7.3.0-23-1-ARCH/dtbs/t8122-j613.dtb", tree)
 	sum := fmt.Sprintf("%x", sha256.Sum256(pkg))
 
-	var dbBuf bytes.Buffer
-	enc, err := zstd.NewWriter(&dbBuf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ar := tar.NewWriter(enc)
-	writeEntry := func(name, content string) {
-		if err := ar.WriteHeader(&tar.Header{Name: name, Size: int64(len(content)), Mode: 0644}); err != nil {
-			t.Fatal(err)
+	makeDB := func(auraVer string) []byte {
+		entries := map[string][]byte{
+			"linux-aurora-7.3.0.aurora23-1/desc": []byte(
+				"%FILENAME%\nlinux-aurora-7.3.0.aurora23-1-aarch64.pkg.tar.zst\n\n%VERSION%\n7.3.0.aurora23-1\n\n%NAME%\nlinux-aurora\n\n%SHA256SUM%\n" + sum + "\n\n",
+			),
 		}
-		if _, err := ar.Write([]byte(content)); err != nil {
-			t.Fatal(err)
+		if auraVer != "" {
+			entries["aura-"+auraVer+"/desc"] = []byte("%NAME%\naura\n\n%VERSION%\n" + auraVer + "\n\n")
 		}
+		return archiveEntries(t, entries)
 	}
-	writeEntry("linux-aurora-7.3.0.aurora23-1/desc",
-		"%FILENAME%\nlinux-aurora-7.3.0.aurora23-1-aarch64.pkg.tar.zst\n\n%VERSION%\n7.3.0.aurora23-1\n\n%NAME%\nlinux-aurora\n\n%SHA256SUM%\n"+sum+"\n\n")
-	writeEntry("aura-1.0.0b99-1/desc", "%NAME%\naura\n\n%VERSION%\n1.0.0b99-1\n\n")
-	if err := ar.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := enc.Close(); err != nil {
-		t.Fatal(err)
+	dbs := map[string][]byte{
+		"/stable/aarch64/omarchy.db": makeDB(""),
+		"/rc/aarch64/omarchy.db":     makeDB("1.0.0b20-1"),
+		"/edge/aarch64/omarchy.db":   makeDB(startupRulesAuraVersion),
 	}
 
+	var downloads atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/omarchy.db") {
-			w.Write(dbBuf.Bytes())
+		if db, ok := dbs[r.URL.Path]; ok {
+			w.Write(db)
 			return
 		}
+		downloads.Add(1)
 		w.Write(pkg)
 	}))
 	defer srv.Close()
 
 	var logs bytes.Buffer
 	var idx Index
-	got := idx.refresh(t.Context(), srv.Client(), srv.URL+"/", log.New(&logs, "", 0))
+	got := idx.refreshEntries(t.Context(), srv.Client(), srv.URL+"/", log.New(&logs, "", 0))
 	if len(got) != 3 {
 		t.Fatalf("expected 3 channels, got %d", len(got))
 	}
-	if !strings.Contains(logs.String(), "aura 1.0.0b99-1 differs from audited startup rules "+startupRulesAuraVersion) {
-		t.Fatalf("expected aura version drift log, got %q", logs.String())
+	// Each channel has a distinct (SHA256, auraVersion), so none may share cached trees.
+	if downloads.Load() != 3 {
+		t.Fatalf("expected 3 downloads for 3 distinct aura versions, got %d", downloads.Load())
+	}
+	byCh := map[string]BoardFile{}
+	for _, c := range got {
+		byCh[c.Channel] = c.Trees[0]
+	}
+	if byCh["stable"].GPU != "disabled" || byCh["stable"].Display != "disabled" {
+		t.Fatalf("stable (missing aura) got startup marks: %+v", byCh["stable"])
+	}
+	if byCh["rc"].GPU != "disabled" || byCh["rc"].Display != "disabled" {
+		t.Fatalf("rc (mismatched aura) got startup marks: %+v", byCh["rc"])
+	}
+	if byCh["edge"].GPU != "startup" || byCh["edge"].Display != "startup" {
+		t.Fatalf("edge (audited aura) did not get startup marks: %+v", byCh["edge"])
+	}
+
+	logText := logs.String()
+	if !strings.Contains(logText, "Models kernel stable: aura package missing") {
+		t.Errorf("expected missing-aura log for stable, got %q", logText)
+	}
+	if !strings.Contains(logText, "Models kernel rc: aura 1.0.0b20-1 differs from audited startup rules "+startupRulesAuraVersion) {
+		t.Errorf("expected mismatched-aura log for rc, got %q", logText)
+	}
+	if strings.Contains(logText, "Models kernel edge:") {
+		t.Errorf("unexpected warning logged for matching edge aura: %q", logText)
+	}
+
+	// Second refresh with the same (SHA256, auraVersion) pairs hits cache with 0 downloads.
+	idx.putCached(got)
+	next := idx.refreshEntries(t.Context(), srv.Client(), srv.URL+"/", log.New(io.Discard, "", 0))
+	if len(next) != 3 || downloads.Load() != 3 {
+		t.Fatalf("unchanged (sha256, aura) entries triggered re-download: downloads=%d", downloads.Load())
+	}
+}
+
+func TestDiskCacheValidation(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "model-kernels.json")
+
+	sample := []cachedChannel{{
+		ChannelKernel: ChannelKernel{
+			Channel: "edge", Version: "7.3.0.aurora23-1", Kernel: "7.3.0-23-1-ARCH",
+			SHA256: strings.Repeat("a", 64),
+			Trees:  []BoardFile{{Board: "j613", SoC: "t8122", Model: "MacBook Air", GPU: "startup"}},
+		},
+		Aura: startupRulesAuraVersion,
+	}}
+
+	// 1. Old-format JSON array cache is ignored cleanly.
+	oldArray, err := json.Marshal([]ChannelKernel{sample[0].ChannelKernel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, oldArray, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadDiskCache(file); ok {
+		t.Fatal("accepted old-format JSON array disk cache")
+	}
+
+	// 2. Object cache from before rule revision (revision 0) is rejected.
+	noRev := fmt.Sprintf(`{"rules":%q,"channels":[{"Channel":"edge","Kernel":"k"}]}`, startupRulesAuraVersion)
+	if err := os.WriteFile(file, []byte(noRev), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadDiskCache(file); ok {
+		t.Fatal("accepted disk cache without rule revision")
+	}
+
+	// 3. Object cache with older rule revision is rejected.
+	oldRev, _ := json.Marshal(diskCache{Rules: startupRulesAuraVersion, Revision: startupRulesRevision - 1, Channels: sample})
+	if err := os.WriteFile(file, oldRev, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadDiskCache(file); ok {
+		t.Fatal("accepted disk cache with older rule revision")
+	}
+
+	// 4. Object cache with mismatched aura rules version is rejected.
+	wrongAura, _ := json.Marshal(diskCache{Rules: "1.0.0b20-1", Revision: startupRulesRevision, Channels: sample})
+	if err := os.WriteFile(file, wrongAura, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadDiskCache(file); ok {
+		t.Fatal("accepted disk cache with mismatched aura version")
+	}
+
+	// 5. Current rules + revision loads cleanly, marks entries stale, and preserves Aura.
+	if err := saveDiskCache(file, sample); err != nil {
+		t.Fatal(err)
+	}
+	loaded, ok := loadDiskCache(file)
+	if !ok || len(loaded) != 1 || !loaded[0].Stale || loaded[0].Aura != startupRulesAuraVersion {
+		t.Fatalf("failed to load valid disk cache: ok=%v loaded=%+v", ok, loaded)
 	}
 }

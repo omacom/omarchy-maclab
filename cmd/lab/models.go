@@ -25,7 +25,7 @@ type modelArgs struct {
 	Bin            string `json:"bin,omitempty" jsonschema:"binned, full, mixed (both sold) or unknown"`
 	Date           string `json:"date,omitempty" jsonschema:"Include reports through YYYY-MM-DD UTC, default today. Packages and board inventory stay current."`
 	Feature        string `json:"feature,omitempty" jsonschema:"gpu, dcp, wifi, speakers, bluetooth, microphones, usb4-displays, touch-id, s2idle, deep, sleep.lid-suspend, sleep.wifi-after-resume, sleep.thunderbolt-after-resume, sleep.clamshell, power.sleep-drain, or sleep (kernel node only)"`
-	Gap            string `json:"gap,omitempty" jsonschema:"untested (no report or no result for feature), issue (partial, missing, failure or regression), unconfirmed, or kernel (absent or disabled node)"`
+	Gap            string `json:"gap,omitempty" jsonschema:"untested (no report or no result for feature), issue (partial, missing, failure or regression), unconfirmed, or kernel (absent, disabled, or firmware-limited startup-14 node)"`
 	Details        bool   `json:"details,omitempty" jsonschema:"Include public sources, measurements and build details. Narrow with board or feature for smaller results."`
 }
 
@@ -58,7 +58,7 @@ type modelRow struct {
 	SoC           string                `json:"soc"`
 	Bin           string                `json:"bin"`
 	BoardFile     *bool                 `json:"board_file,omitempty"`
-	Kernel        map[string]string     `json:"kernel,omitempty"`
+	Kernel        map[string]string     `json:"kernel,omitempty" jsonschema:"Per-node status in the selected channel package: enabled, startup (switched on at startup), startup-14 (switched on at startup on 14.8.3 firmware only), disabled, or absent"`
 	Reports       int                   `json:"reports"`
 	Verified      int                   `json:"verified"`
 	Latest        string                `json:"latest,omitempty"`
@@ -346,7 +346,7 @@ func (r modelRow) matches(a modelArgs) bool {
 		return state == "" || state == "not-tested"
 	case "kernel":
 		for _, v := range r.Kernel {
-			if v == "absent" || v == "disabled" {
+			if v == "absent" || v == "disabled" || v == "startup-14" {
 				return true
 			}
 		}

@@ -60,7 +60,7 @@ func newMCP(c *client.Client) *mcp.Server {
 	type none struct{}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "lab_models",
-		Description: "Export public Models data and support gaps, including untested boards. Device tree settings describe the current package before boot. Tests use published Omarchy reports through the UTC date. Omitted test keys have no result. A logged sleep mode and timed wake do not prove sleep depth. Set configurations=true to split tests by CPU/GPU pair. Bin describes the board by default and the exact pair in this mode. Details include observed core counts when available.",
+		Description: "Export public Models data and support gaps, including untested boards. Kernel device tree settings describe the current package, including nodes switched on at startup by the audited boot loader (startup for current firmware, startup-14 for 14.8.3 firmware only). Tests use published Omarchy reports through the UTC date. Omitted test keys have no result. A logged sleep mode and timed wake do not prove sleep depth. Set configurations=true to split tests by CPU/GPU pair. Bin describes the board by default and the exact pair in this mode. Details include observed core counts when available.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, a modelArgs) (*mcp.CallToolResult, modelExport, error) {
 		data, err := queryModels(ctx, c, a)

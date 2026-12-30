@@ -24,7 +24,10 @@ const gap = { ...laptop, Board: "j316s", Bin: "full", Name: "MacBook Pro (16-inc
 const desktop = { ...gap, Board: "j274", Name: "Mac mini (M1, 2020)" };
 const stable: Release = {
   Channel: "stable", Version: "a", Kernel: "linux-a", Checked: "2026-12-30", SHA256: "example", Stale: false,
-  Trees: [{ Board: "j314s", Model: laptop.Name, SoC: "t6000", GPU: "disabled", Display: "startup", WiFi: "", Sleep: "listed" }],
+  Trees: [
+    { Board: "j314s", Model: laptop.Name, SoC: "t6000", GPU: "disabled", Display: "startup", WiFi: "", Sleep: "listed" },
+    { Board: "j316s", Model: gap.Name, SoC: "t6000", GPU: "startup-14", Display: "startup-14", WiFi: "listed", Sleep: "disabled" },
+  ],
 };
 const models = [laptop, gap, desktop];
 const today = "2026-12-30";
@@ -46,9 +49,12 @@ test("Kernel opens on Edge with the same symbols as Testing and a collapsed Time
   expect(root.querySelector('#model-j314s [data-state="listed"]')?.textContent).toBe("✓");
   expect(root.querySelector('#model-j314s [data-state="startup"]')?.textContent).toBe("↗");
   expect(root.querySelector('#model-j314s [data-state="startup"]')?.getAttribute("title")).toBe("Display controller in device tree · Switched on at startup");
+  expect(root.querySelector('#model-j316s [data-state="startup-14"]')?.textContent).toBe("↗");
+  expect(root.querySelector('#model-j316s [data-state="startup-14"]')?.getAttribute("title")).toBe("GPU in device tree · Switched on at startup (14.8.3 firmware only)");
   expect(root.querySelector('#model-j314s [data-state="disabled"]')?.textContent).toBe("◐");
   expect(root.querySelector('#model-j314s [data-state="absent"]')?.textContent).toBe("–");
   expect(root.textContent).toContain("Switched on at startup");
+  expect(root.textContent).toContain("Switched on at startup (14.8.3 firmware only)");
   expect(root.textContent).toContain("Disabled");
   expect(button("Time Machine")?.getAttribute("aria-expanded")).toBe("false");
   expect(root.querySelector('input[type="range"]')).toBeNull();

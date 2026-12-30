@@ -26,6 +26,7 @@ func modelsLab(t *testing.T) *client.Client {
 	data := api.ModelsData{Today: "2026-12-31", Agreement: 2,
 		Channels: []api.ChannelKernel{{Channel: "edge", Version: "22", Kernel: "k", Stale: true, Trees: []api.BoardFile{
 			{Board: "j313", SoC: "t8103", GPU: "disabled", Display: "startup", WiFi: "listed"},
+			{Board: "j514m", SoC: "t6034", GPU: "startup-14", Display: "startup-14", WiFi: "listed", Sleep: "disabled"},
 			{Board: "j293", SoC: "different", GPU: "listed"},
 		}}},
 		Support: []api.ModelSupport{
@@ -43,6 +44,7 @@ func modelsLab(t *testing.T) *client.Client {
 				},
 				Runs: []api.ModelRun{{ID: "early", Day: early.Day, Verified: true, CoreEvidence: api.CoreEvidence{CPUCores: 8, GPUCores: 7, CPUSource: "frequency-scaling", GPUSource: "fleet"}}, {ID: "late", Day: late.Day}, {ID: "unrelated", Day: late.Day}}},
 			{Board: "j293", SoC: "t8103", Name: "MacBook Pro", Bin: "full", ReferenceSince: "2026-12-07"},
+			{Board: "j514m", SoC: "t6034", Name: "MacBook Pro (14-inch, M3 Max, 2023)", Bin: "binned"},
 			{Board: "j457", Name: "iMac", Bin: "binned"},
 		},
 	}
@@ -65,7 +67,7 @@ func TestModelsExport(t *testing.T) {
 		return out
 	}
 	out := query(modelArgs{Family: "macbook", Details: true})
-	if out.Channel != "edge" || out.Release == nil || !out.Release.Stale || out.Total != 2 || out.WithReports != 1 || out.Count != 2 {
+	if out.Channel != "edge" || out.Release == nil || !out.Release.Stale || out.Total != 3 || out.WithReports != 1 || out.Count != 3 {
 		t.Fatalf("wrong scope %+v", out)
 	}
 	row := out.Models[0]
@@ -81,14 +83,14 @@ func TestModelsExport(t *testing.T) {
 		t.Fatalf("historical view %+v", past)
 	}
 	all := query(modelArgs{Channel: "all", Gap: "untested", Family: "macbook"})
-	if all.Total != 2 || all.WithReports != 1 || all.Count != 1 || !all.Models[0].ReferenceOnly {
+	if all.Total != 3 || all.WithReports != 1 || all.Count != 2 || !all.Models[0].ReferenceOnly {
 		t.Fatalf("unreported boards %+v", all)
 	}
 	for _, tc := range []struct {
 		args  modelArgs
 		board string
 	}{
-		{modelArgs{Channel: "all", Feature: "deep", Gap: "untested"}, "j293"},
+		{modelArgs{Channel: "all", Board: "j293", Feature: "deep", Gap: "untested"}, "j293"},
 		{modelArgs{Channel: "all", Gap: "issue", Feature: "gpu"}, "j313"},
 		{modelArgs{Channel: "all", Gap: "unconfirmed", Feature: "wifi"}, "j313"},
 		{modelArgs{Gap: "kernel", Feature: "gpu", Bin: "mixed"}, "j313"},
@@ -103,9 +105,13 @@ func TestModelsExport(t *testing.T) {
 	if o := query(modelArgs{Channel: "all", Board: "j313", Gap: "untested"}); o.Models == nil || o.Count != 0 {
 		t.Fatalf("expected empty list, got %+v", o)
 	}
-	// Startup-enabled nodes count as enabled and must not appear as kernel gaps.
+	// Startup-enabled nodes count as enabled and must not appear as kernel gaps,
+	// while 14.8.3-only startup-14 nodes still count as kernel gaps.
 	if o := query(modelArgs{Board: "j313", Feature: "dcp", Gap: "kernel"}); o.Count != 0 {
 		t.Fatalf("startup-enabled display counted as a kernel gap: %+v", o)
+	}
+	if o := query(modelArgs{Board: "j514m", Feature: "gpu", Gap: "kernel"}); o.Count != 1 || o.Models[0].Kernel["gpu"] != "startup-14" {
+		t.Fatalf("startup-14 GPU must count as a kernel gap: %+v", o)
 	}
 }
 
@@ -207,6 +213,16 @@ func TestModelsMCPAndCLISharePublicEvidence(t *testing.T) {
 	for _, tool := range tools.Tools {
 		if tool.Name == "lab_models" && tool.Annotations != nil {
 			readOnly = tool.Annotations.ReadOnlyHint && tool.OutputSchema != nil
+			if strings.Contains(tool.Description, "before boot") {
+				t.Errorf("lab_models description still claims before boot: %q", tool.Description)
+			}
+			if !strings.Contains(tool.Description, "switched on at startup") || !strings.Contains(tool.Description, "startup-14") {
+				t.Errorf("lab_models description missing startup semantics: %q", tool.Description)
+			}
+			schemaJSON, _ := json.Marshal(tool.OutputSchema)
+			if !strings.Contains(string(schemaJSON), "startup-14") {
+				t.Errorf("lab_models output schema missing startup-14 docs: %s", schemaJSON)
+			}
 		}
 	}
 	if !readOnly {

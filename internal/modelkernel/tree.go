@@ -19,18 +19,43 @@ var invalidTree = errors.New("invalid device tree")
 
 type treeFacts struct {
 	minimalBoot         bool
+	chassisType         string
 	hasPanel            bool
+	hasGPUAlias         bool
+	gpuReserved         uint8
 	gpuCompat           []string
 	panelDisplayCompat  []string
+	extDisplayCompat    []string
 	wifiDisabledByPort0 bool
 }
 
-func inspect(data []byte, file *BoardFile) error {
+func gpuReservedBit(name string) uint8 {
+	switch name {
+	case "uat-ttbs":
+		return 1 << 0
+	case "uat-pagetables":
+		return 1 << 1
+	case "uat-l2-pagetables":
+		return 1 << 2
+	case "uat-handoff":
+		return 1 << 3
+	case "gpu-fw-text":
+		return 1 << 4
+	case "gpu-fw-data":
+		return 1 << 5
+	default:
+		return 0
+	}
+}
+
+func inspect(data []byte, file *BoardFile, auraVersion string) error {
 	facts, err := inspectRaw(data, file)
 	if err != nil {
 		return err
 	}
-	applyStartup(file, facts)
+	if auraVersion == startupRulesAuraVersion {
+		applyStartup(file, facts)
+	}
 	return nil
 }
 
@@ -54,10 +79,10 @@ func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 	}
 	b, names := block(8, 36), block(12, 32)
 	type node struct {
-		name                   string
-		disabled, ownDisabled  bool
-		sleep, hasPanel        bool
-		compat                 []string
+		name                  string
+		disabled, ownDisabled bool
+		sleep, hasPanel       bool
+		compat                []string
 	}
 	var path []node
 	var root bool
@@ -73,6 +98,9 @@ func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 			}
 			root = true
 			name := string(b[:end])
+			if len(path) == 2 && path[1].name == "reserved-memory" {
+				facts.gpuReserved |= gpuReservedBit(name)
+			}
 			if len(path) > 0 && strings.HasPrefix(path[len(path)-1].name, "dcp@") &&
 				(name == "panel" || strings.HasPrefix(name, "panel@")) {
 				path[len(path)-1].hasPanel = true
@@ -106,6 +134,8 @@ func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 					if n.disabled {
 						facts.panelDisplayCompat = append(facts.panelDisplayCompat, n.compat...)
 					}
+				} else if n.disabled {
+					facts.extDisplayCompat = append(facts.extDisplayCompat, n.compat...)
 				}
 				if !n.disabled {
 					anyDisplay = "listed"
@@ -149,9 +179,17 @@ func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 				if len(path) == 1 && size < 180 {
 					file.Model = strings.TrimPrefix(strings.TrimRight(string(b[:size]), "\x00"), "Apple ")
 				}
+			case "chassis-type":
+				if len(path) == 1 && size < 64 {
+					facts.chassisType = strings.TrimRight(string(b[:size]), "\x00")
+				}
 			case "aurora,minimal-boot":
 				if len(path) == 1 {
 					facts.minimalBoot = true
+				}
+			case "gpu":
+				if len(path) == 2 && path[1].name == "aliases" && strings.TrimRight(string(b[:size]), "\x00") != "" {
+					facts.hasGPUAlias = true
 				}
 			case "status":
 				status := strings.TrimRight(string(b[:size]), "\x00")
