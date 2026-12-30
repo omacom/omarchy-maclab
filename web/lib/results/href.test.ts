@@ -4,8 +4,8 @@ import { exportHref, webHref } from "./href";
 test("labd's Results pages are under /results in the web", () => {
   expect(webHref("/matrix")).toBe("/results");
   expect(webHref("/matrix?group=build&model=j314s")).toBe("/results?group=build&model=j314s");
-  expect(webHref("/models")).toBe("/results/models");
-  expect(webHref("/models/j314s#feature-gpu")).toBe("/results/models/j314s#feature-gpu");
+  expect(webHref("/models")).toBe("/models");
+  expect(webHref("/models/j314s#feature-gpu")).toBe("/models/j314s#feature-gpu");
   expect(webHref("/features/gpu?stack=converged")).toBe("/results/features/gpu?stack=converged");
   expect(webHref("/reports/r7Kq2mXa")).toBe("/results/reports/r7Kq2mXa");
   expect(webHref("/reports?build=b1")).toBe("/results/reports?build=b1");

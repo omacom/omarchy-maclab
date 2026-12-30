@@ -13,7 +13,9 @@ test.each([
   ["/matrix", "/results"],
   ["/macs", "/fleet"],
   ["/benchmarks", "/performance"],
-  ...["features", "features/gpu", "models", "models/j416c", "gaps", "aurora", "data", "reports", "compares", "compares/c"].map(
+  ["/results/models", "/models"],
+  ["/results/models/j416c", "/models/j416c"],
+  ...["features", "features/gpu", "gaps", "aurora", "data", "reports", "compares", "compares/c"].map(
     path => ["/" + path, "/results/" + path],
   ),
 ])("the old %s link carries its filters to %s", async (from, to) => {
@@ -49,8 +51,8 @@ const rows: Row[] = [
   { route: "GET /gaps", page: "/results/gaps", json: ["GET /api/gaps"] },
   { route: "GET /features", page: "/results/features", json: ["GET /api/features"] },
   { route: "GET /features/{id}", page: "/results/features/{id}", json: ["GET /api/features/{id}"] },
-  { route: "GET /models", page: "/results/models", json: ["GET /api/models"] },
-  { route: "GET /models/{board}", page: "/results/models/{board}", json: ["GET /api/models/{board}"] },
+  { route: "GET /models", page: "/models", json: ["GET /api/models"] },
+  { route: "GET /models/{board}", page: "/models/{board}", json: ["GET /api/models/{board}"] },
   { route: "GET /aurora", page: "/results/aurora", json: ["GET /api/aurora", "GET /api/v1/aurora.json"] },
   { route: "GET /candidates", page: "/candidates", json: ["GET /api/candidates"] },
   { route: "GET /candidates/{set}", page: "/candidates/{set}", json: ["GET /api/candidates/{set}"] },

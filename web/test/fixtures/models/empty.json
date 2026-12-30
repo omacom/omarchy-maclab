@@ -194,5 +194,113 @@
     }
   ],
   "Models": null,
-  "Agreement": 2
+  "Agreement": 2,
+  "Today": "2026-12-28",
+  "Channels": [],
+  "Support": [
+    {
+      "Board": "j314s",
+      "Bin": "mixed",
+      "Name": "MacBook Pro (14-inch, M1 Pro, 2021)",
+      "SoC": "t6000",
+      "ReferenceSince": "",
+      "Runs": [],
+      "History": [],
+      "Packages": [],
+      "Configurations": [
+        {
+          "CPUCores": 8,
+          "GPUCores": 14,
+          "Bin": "binned",
+          "History": null,
+          "Packages": null
+        },
+        {
+          "CPUCores": 10,
+          "GPUCores": 14,
+          "Bin": "binned",
+          "History": null,
+          "Packages": null
+        },
+        {
+          "CPUCores": 10,
+          "GPUCores": 16,
+          "Bin": "full",
+          "History": null,
+          "Packages": null
+        }
+      ]
+    },
+    {
+      "Board": "j416c",
+      "Bin": "mixed",
+      "Name": "MacBook Pro (16-inch, M2 Max, 2023)",
+      "SoC": "t6021",
+      "ReferenceSince": "",
+      "Runs": [],
+      "History": [],
+      "Packages": [],
+      "Configurations": [
+        {
+          "CPUCores": 12,
+          "GPUCores": 30,
+          "Bin": "binned",
+          "History": null,
+          "Packages": null
+        },
+        {
+          "CPUCores": 12,
+          "GPUCores": 38,
+          "Bin": "full",
+          "History": null,
+          "Packages": null
+        }
+      ]
+    },
+    {
+      "Board": "j313",
+      "Bin": "mixed",
+      "Name": "MacBook Air (M1, 2020)",
+      "SoC": "t8103",
+      "ReferenceSince": "",
+      "Runs": [],
+      "History": [],
+      "Packages": [],
+      "Configurations": [
+        {
+          "CPUCores": 8,
+          "GPUCores": 7,
+          "Bin": "binned",
+          "History": null,
+          "Packages": null
+        },
+        {
+          "CPUCores": 8,
+          "GPUCores": 8,
+          "Bin": "full",
+          "History": null,
+          "Packages": null
+        }
+      ]
+    },
+    {
+      "Board": "j274",
+      "Bin": "full",
+      "Name": "Mac mini (M1, 2020)",
+      "SoC": "t8103",
+      "ReferenceSince": "",
+      "Runs": [],
+      "History": [],
+      "Packages": [],
+      "Configurations": [
+        {
+          "CPUCores": 8,
+          "GPUCores": 8,
+          "Bin": "full",
+          "History": null,
+          "Packages": null
+        }
+      ]
+    }
+  ]
 }

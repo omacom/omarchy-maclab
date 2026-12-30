@@ -9,7 +9,6 @@ import { cn } from "@/lib/utils";
 // published Compare is reached by its link.
 const pages = [
   { href: "/results", label: "Matrix" },
-  { href: "/results/models", label: "Models" },
   { href: "/results/features", label: "Features" },
   { href: "/results/gaps", label: "Gaps" },
   { href: "/results/aurora", label: "Aurora" },

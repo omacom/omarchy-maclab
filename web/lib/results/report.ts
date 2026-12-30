@@ -1,4 +1,5 @@
 import type { Schemas } from "@/lib/labd/contract";
+import { coreSummary } from "./cores";
 import { handleWords, stateWords } from "./states";
 import type { Counts, MacHandle, ReportCheckDocument, ReportDocument, ReportShown, ReportsExport } from "./types";
 
@@ -107,6 +108,10 @@ export type ReportView = {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+function coreRow(value: string) {
+  return value ? [{ label: "cores", value }] : [];
+}
+
 export function reportView(shown: ReportShown): ReportView {
   const doc = shown.report;
   const m = doc.machine ?? {};
@@ -114,6 +119,7 @@ export function reportView(shown: ReportShown): ReportView {
   const build = shown.build;
   const machine = [
     { label: "chip", value: `${m.chip ?? ""} (${m.soc ?? ""}, board ${m.board ?? ""})` },
+    ...coreRow(coreSummary({ CPUCores: m.cpu_cores, GPUCores: m.gpu_cores })),
     ...(m.storage ? [{ label: "SSD", value: m.storage }] : []),
     { label: "kernel", value: m.kernel ?? "" },
     { label: "stack", value: `${stackWords(doc)} ${omarchyVersion(doc)}${s.candidate_set ? `, candidate set ${s.candidate_set}` : ""}` },
@@ -271,6 +277,7 @@ export function catalogueReport(page: Schemas["ReportPage"]): ReportView {
     mac: page.Mac, counts: page.Counts, build: page.Build,
     machine: [
       { label: "chip", value: `${page.Chip} (${page.SoC}, board ${page.Board})` },
+      ...coreRow(coreSummary(page)),
       ...(page.Storage ? [{ label: "SSD", value: page.Storage }] : []),
       { label: "kernel", value: page.Kernel },
       { label: "stack", value: page.Stack },

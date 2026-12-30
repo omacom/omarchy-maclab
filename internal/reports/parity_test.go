@@ -434,6 +434,16 @@ func TestVerdictsAreTheOldSites(t *testing.T) {
 			continue
 		}
 		seen++
+		// The frozen Rails messages print the old J-only board regexp.
+		// The same invalid boards must still fail for the same reason.
+		if name == "reports/065-schema-pattern" || name == "reports/129-schema-before-signature" {
+			details, _ := theirs["details"].([]any)
+			for i, message := range details {
+				if value, ok := message.(string); ok {
+					details[i] = strings.Replace(value, "^j[0-9]{3}[a-z]{0,2}$", "^(j[0-9]{3}[a-z]{0,2}|k11[46][sc])$", 1)
+				}
+			}
+		}
 		if !reflect.DeepEqual(mine, theirs) {
 			t.Errorf("%s:\n  here:     %s  old site: %s", name, jsonLine(t, mine), scanner.Bytes())
 		}

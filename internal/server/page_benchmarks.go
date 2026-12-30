@@ -49,7 +49,13 @@ func (s *Server) boardScores(p *reports.Published, board string) []scoreRowView 
 	var rows []scoreRowView
 	for _, benchmark := range p.Benchmarks(s.macOSReference).ForBoard(board) {
 		for _, row := range benchmark.RowsForBoard(board) {
-			rows = append(rows, s.scoreRow(benchmark, row))
+			score := s.scoreRow(benchmark, row)
+			r := row.Latest().Run
+			score.Label = modelRelease(r) + " · " + r.Kernel()
+			if score.BuildID != "" {
+				score.Label += " · build " + score.BuildID
+			}
+			rows = append(rows, score)
 		}
 	}
 	return rows

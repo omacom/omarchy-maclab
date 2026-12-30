@@ -280,6 +280,35 @@ class LabdTest(unittest.TestCase):
             f.write(json.dumps(report, indent=2) + "\n")
         return path
 
+    def test_observed_cores_only_credit_the_matching_configuration(self):
+        from omarchy_m_test import hwread
+        from omarchy_m_test.host import HARDWARE_SNAPSHOT
+        from tests.corpus import raw_host
+        from tests.test_core_checks import M2_MAX, answer, run
+        from tests.test_core_counts import Boot
+
+        url = self.labd()
+        journal = raw_host("m2-max-image2").run(hwread.KERNEL_LOG)
+        snapshot = hwread.collect(Boot(journal.stdout), "cores")
+        recording = dict(M2_MAX)
+        answer(recording, [HARDWARE_SNAPSHOT, "cores"], stdout=json.dumps(snapshot))
+        _, _, report = run(recording)
+        with tempfile.TemporaryDirectory() as state:
+            signed, error = signing.sign(Mac(state), report)
+            self.assertIsNone(error)
+            path = os.path.join(state, "report.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(signed, f, ensure_ascii=False)
+            status, said = self.cli(url, "--upload", path)
+            self.assertEqual(status, 0, said)
+        with urllib.request.urlopen(url + "/api/models", timeout=10) as response:
+            board = next(m for m in json.load(response)["Support"] if m["Board"] == "j416c")
+        self.assertEqual([(r["CPUCores"], r["GPUCores"]) for r in board["Runs"]], [(12, 30)])
+        variants = {c["GPUCores"]: c for c in board["Configurations"]}
+        self.assertTrue(variants[30]["BoardHistory"])
+        self.assertFalse(variants[38].get("BoardHistory"))
+        self.assertFalse(variants[38]["History"])
+
     def test_upload_a_saved_report_then_the_same_again(self):
         url = self.labd()
 

@@ -9,7 +9,7 @@ const pages: Record<string, [string, string?]> = {
   "/boot": ["Boot"],
   "/jobs": ["Jobs"],
   "/matrix": ["Results", "/results"],
-  "/models": ["Models", "/results/models"],
+  "/models": ["Models"],
   "/features": ["Features", "/results/features"],
   "/gaps": ["Gaps", "/results/gaps"],
   "/aurora": ["Aurora", "/results/aurora"],

@@ -38,6 +38,10 @@ const usage = `lab: run kernels and tests on the Macs of Omarchy Mac Lab
                                       page of the lab and never give as an argument
   lab builder add <name> [--kinds kernel[,package]] [-o FILE] | remove <name> [--generation G] | list
                                       builder hosts with their own token (it may only build)
+  lab models [--channel edge|stable|rc|all] [--family macbook|desktop] [--board <id>]
+             [--configurations] [--cpu-cores N] [--gpu-cores N]
+             [--bin binned|mixed|full|unknown] [--date YYYY-MM-DD] [--feature <id>]
+             [--gap untested|unconfirmed|issue|kernel] [--details]   model support as JSON
   lab status [device]                 devices, what they're doing, and anything a human must do
   lab enroll <name> [--label "MacBook Air M1, left desk"] [--model laptop|desktop]
                                       a Lab-owned Mac: prints the Join command to run on it, good for 1 hour
@@ -174,7 +178,7 @@ var version = "dev"
 // other word. atHome are the ones main runs itself, before dispatch.
 var (
 	commands = []string{
-		"boot-test", "login", "builder", "status", "enroll", "remove", "device", "baseline", "build", "package",
+		"boot-test", "login", "builder", "status", "models", "enroll", "remove", "device", "baseline", "build", "package",
 		"builds", "build-log", "build-get", "exec", "run", "crashtest", "pack", "jobs", "job", "wait", "cancel",
 		"logs", "gate", "exclude", "retry", "publish", "lease", "release", "installed", "reset", "oob", "audit",
 		"upload", "agent-update", "macos", "controller", "mcp", "version", "set", "compare", "bench", "perf",
@@ -335,6 +339,8 @@ func dispatch(ctx context.Context, c *client.Client, cmd string, args []string) 
 	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	switch cmd {
+	case "models":
+		return modelsCmd(ctx, c, fs, args)
 	case "status":
 		pos := parse(fs, args)
 		var err error

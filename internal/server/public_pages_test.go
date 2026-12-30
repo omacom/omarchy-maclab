@@ -444,7 +444,7 @@ func TestFeatureResultsAndExpectedSupport(t *testing.T) {
 	}
 	m := decodeInto[modelPage](t, l.export("/api/models/j416c"))
 	if len(m.Reports) != 2 || len(m.Configurations) != 1 ||
-		!strings.Contains(m.Configurations[0].Label, "converged 4.0.0-alpha · build 99ace40.361571887310001") {
+		m.Configurations[0].Label != "Omarchy 4.0.0-alpha · build 99ace40.361571887310001 · linux-aurora 7.1.12.aurora2-2 · 7.1.12-2-2-ARCH" {
 		t.Errorf("model: %+v", m.Configurations)
 	}
 	for _, r := range m.Reports {

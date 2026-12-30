@@ -1,0 +1,79 @@
+package api
+
+// ModelsData is the public portion of GET /api/models shared by the web
+// and the CLI. The page also returns legacy tables the CLI does not need.
+type ModelsData struct {
+	Today     string
+	Agreement int
+	Channels  []ChannelKernel
+	Support   []ModelSupport
+}
+
+type BoardFile struct {
+	Board, SoC, Model         string
+	GPU, Display, WiFi, Sleep string
+}
+
+// ChannelKernel is the last package actually seen on a channel. Its
+// SHA256 identifies the archive, including rebuilds with the same version.
+type ChannelKernel struct {
+	Channel, Version, Kernel, SHA256, Checked string
+	Stale                                     bool
+	Trees                                     []BoardFile
+}
+
+// ModelPoint is the end of one UTC upload day on one board. Retain the
+// public IDs that actually contributed, never the machine keys or raw logs.
+type ModelPoint struct {
+	Day               string
+	Reports, Verified int
+	Latest            string
+	Evidence          []ModelEvidence
+}
+
+type ModelEvidence struct {
+	Feature, State, Tentative, Measurement string
+	Verified                               bool
+	Sources                                []string
+}
+
+type ModelSupport struct {
+	Board, Name, SoC, Bin, ReferenceSince string
+	Configurations                        []ModelConfiguration `json:",omitempty"`
+	Runs                                  []ModelRun
+	History                               []ModelPoint
+	Packages                              []ModelPackage
+}
+
+// ModelConfiguration is an exact CPU/GPU pair or an unmatched group for
+// reports with incomplete or unrecognized counts. BoardHistory reuses the
+// aggregate only if every report belongs to this group.
+type ModelConfiguration struct {
+	CPUCores     int `json:",omitempty"`
+	GPUCores     int `json:",omitempty"`
+	Bin          string
+	BoardHistory bool `json:",omitempty"`
+	History      []ModelPoint
+	Packages     []ModelPackage
+}
+
+type ModelPackage struct {
+	Version, Kernel string
+	History         []ModelPoint
+}
+
+// CoreEvidence describes the best available count on each axis. A catalogue
+// match is inferred, never a measurement in the signed document.
+type CoreEvidence struct {
+	CPUCores     int    `json:",omitempty"`
+	GPUCores     int    `json:",omitempty"`
+	CPUSource    string `json:",omitempty"`
+	GPUSource    string `json:",omitempty"`
+	CoreConflict bool   `json:",omitempty"`
+}
+
+type ModelRun struct {
+	CoreEvidence
+	ID, Day, Kernel, Package, Omarchy, Tool string
+	Verified                                bool
+}

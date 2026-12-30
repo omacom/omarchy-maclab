@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "5e99102e097a5344f59408ee1c2385b770bdcb29bb923ff454f845e19b13d64f";
+export const contractSHA256 = "934a74baabfa4580e59f2947e0b2aadf78c7224d195ec52eb703133f09dbd715";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -186,6 +186,15 @@ export type Schemas = {
     already?: number;
     tries: number;
     error?: string;
+  };
+  BoardFile: {
+    Board: string;
+    SoC: string;
+    Model: string;
+    GPU: string;
+    Display: string;
+    WiFi: string;
+    Sleep: string;
   };
   BootData: {
     Mac: string;
@@ -387,6 +396,15 @@ export type Schemas = {
   ChangedTerms: {
     date: string;
     sha256: string;
+  };
+  ChannelKernel: {
+    Channel: string;
+    Version: string;
+    Kernel: string;
+    SHA256: string;
+    Checked: string;
+    Stale: boolean;
+    Trees: Schemas["BoardFile"][] | null;
   };
   ChipExpected: {
     Key: string;
@@ -1869,6 +1887,22 @@ export type Schemas = {
     packages: Schemas["MesaPackage"][] | null;
     build?: string;
   };
+  ModelConfiguration: {
+    CPUCores?: number;
+    GPUCores?: number;
+    Bin: string;
+    BoardHistory?: boolean;
+    History: Schemas["ModelPoint"][] | null;
+    Packages: Schemas["ModelPackage"][] | null;
+  };
+  ModelEvidence: {
+    Feature: string;
+    State: string;
+    Tentative: string;
+    Measurement: string;
+    Verified: boolean;
+    Sources: string[] | null;
+  };
   ModelFeature: {
     ID: string;
     Name: string;
@@ -1876,6 +1910,11 @@ export type Schemas = {
     Href: string;
     Expected: Schemas["ExpectedView"][] | null;
     Cells: Schemas["CellView"][] | null;
+  };
+  ModelPackage: {
+    Version: string;
+    Kernel: string;
+    History: Schemas["ModelPoint"][] | null;
   };
   ModelPage: {
     Name: string;
@@ -1891,6 +1930,13 @@ export type Schemas = {
     PerformanceHref: string;
     Reports: Schemas["RunView"][] | null;
   };
+  ModelPoint: {
+    Day: string;
+    Reports: number;
+    Verified: number;
+    Latest: string;
+    Evidence: Schemas["ModelEvidence"][] | null;
+  };
   ModelRow: {
     Board: string;
     Href: string;
@@ -1900,14 +1946,42 @@ export type Schemas = {
     Labels: string;
     Reports: number;
   };
+  ModelRun: {
+    CPUCores?: number;
+    GPUCores?: number;
+    CPUSource?: string;
+    GPUSource?: string;
+    CoreConflict?: boolean;
+    ID: string;
+    Day: string;
+    Kernel: string;
+    Package: string;
+    Omarchy: string;
+    Tool: string;
+    Verified: boolean;
+  };
+  ModelSupport: {
+    Board: string;
+    Name: string;
+    SoC: string;
+    Bin: string;
+    ReferenceSince: string;
+    Configurations?: Schemas["ModelConfiguration"][];
+    Runs: Schemas["ModelRun"][] | null;
+    History: Schemas["ModelPoint"][] | null;
+    Packages: Schemas["ModelPackage"][] | null;
+  };
   ModelsPage: {
+    Today: string;
+    Agreement: number;
+    Channels: Schemas["ChannelKernel"][] | null;
+    Support: Schemas["ModelSupport"][] | null;
     Tested: number;
     Boards: number;
     TestedWords: string;
     Untested: string;
     Lineup: Schemas["LineupRowView"][] | null;
     Models: Schemas["ModelRow"][] | null;
-    Agreement: number;
   };
   MyMacs: {
     terms: Schemas["ChangedTerms"] | null;
@@ -2569,6 +2643,11 @@ export type Schemas = {
     Version: string;
   };
   ReportPage: {
+    CPUCores?: number;
+    GPUCores?: number;
+    CPUSource?: string;
+    GPUSource?: string;
+    CoreConflict?: boolean;
     Title: string;
     PublicID: string;
     Model: string;

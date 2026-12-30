@@ -122,3 +122,19 @@ func TestAnsweredByDefaultCanOnlyBeTrue(t *testing.T) {
 	}
 	t.Fatal("the golden report has no check a person answers")
 }
+
+func TestCoreCountsAreOptionalPositiveIntegers(t *testing.T) {
+	d := newDesk(t)
+	for _, field := range []string{"cpu_cores", "gpu_cores"} {
+		for _, bad := range []any{integer(0), integer(-1), integer(257), "12", true} {
+			refusedByTheSchema(t, d, field, put(golden(t, "m2-max-image2"), bad, "machine", field))
+		}
+	}
+	good := golden(t, "m2-max-image2")
+	put(good, integer(12), "machine", "cpu_cores")
+	put(good, integer(30), "machine", "gpu_cores")
+	if a := d.post(t, good); a.status != http.StatusCreated {
+		t.Fatalf("new report rejected: %d %v", a.status, a.body)
+	}
+	refusedByTheSchema(t, d, "unrelated k board", put(golden(t, "m2-max-image2"), "k999", "machine", "board"))
+}

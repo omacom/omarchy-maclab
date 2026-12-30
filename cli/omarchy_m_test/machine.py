@@ -57,7 +57,7 @@ def _chip_name(soc: str, board: str, model: str) -> str:
         return "M5 Pro"
     return CHIPS.get(soc, "unknown")
 
-_BOARD = re.compile(r"^apple,(j[0-9]{3}[a-z]{0,2})$")
+_BOARD = re.compile(r"^apple,(j[0-9]{3}[a-z]{0,2}|k11[46][sc])$")
 _SOC = re.compile(r"^apple,(t[0-9]{4})$")
 
 

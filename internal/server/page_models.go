@@ -4,7 +4,9 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/reports"
 )
 
@@ -45,12 +47,12 @@ type modelRow struct {
 }
 
 type modelsPage struct {
+	api.ModelsData
 	Tested, Boards int
 	TestedWords    string
 	Untested       string
 	Lineup         []lineupRowView
 	Models         []modelRow
-	Agreement      int
 }
 
 func (s *Server) lineupRow(row *reports.LineupRow) lineupRowView {
@@ -93,7 +95,11 @@ func (s *Server) pModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lineup := p.Lineup()
-	page := modelsPage{Boards: len(lineup.Boards()), Agreement: reports.Agreement}
+	page := modelsPage{Boards: len(lineup.Boards())}
+	page.Agreement = reports.Agreement
+	page.Today = s.now().UTC().Format(time.DateOnly)
+	page.Channels = s.modelKernels.Channels()
+	page.Support = modelInventory(p, page.Channels)
 	page.Tested = page.Boards - len(lineup.UntestedBoards())
 	page.TestedWords = reports.Plural(page.Tested, "board")
 	var untested []string
@@ -181,6 +187,19 @@ func (s *Server) modelPerformance(board string) []perfModelLink {
 	return out
 }
 
+func modelRelease(run *reports.Run) string {
+	switch run.Stack() {
+	case "reference":
+		return run.OmarchyVersion() + " (reference)"
+	case "mx-mac":
+		return "Omarchy MX " + run.OmarchyVersion()
+	case "legacy-omarchy-mac":
+		return "Omarchy Mac " + run.OmarchyVersion() + " (legacy)"
+	default:
+		return "Omarchy " + run.OmarchyVersion()
+	}
+}
+
 // pModel is one Mac model: what its chip is expected to do, and what each
 // build tested on it found.
 func (s *Server) pModel(w http.ResponseWriter, r *http.Request) {
@@ -209,16 +228,34 @@ func (s *Server) pModel(w http.ResponseWriter, r *http.Request) {
 	page := modelPage{Name: latest.ShortModel(), Chip: latest.Chip(), Generation: s.catalogue.ChipName(chip), SoC: latest.SoC(), Board: latest.Board(),
 		Legend: legend(), Scores: s.boardScores(p, r.PathValue("board")), Reports: s.runList(p, runs, false),
 		Performance: s.modelPerformance(r.PathValue("board")), PerformanceHref: s.href("/performance")}
+	for i, r := range runs {
+		page.Reports[i].Label = modelRelease(r)
+	}
 	for i, row := range rows {
-		page.Configurations = append(page.Configurations, configurationView{i + 1, row.Configuration.Label()})
+		sample := row.Runs[0]
+		label := modelRelease(sample)
+		if build := sample.Build(); build != nil && build.Label() != "" {
+			label += " · build " + build.Label()
+		}
+		if v := sample.AuroraVersion(); v != "" {
+			label += " · linux-aurora " + v
+		}
+		seen := map[string]bool{}
+		for _, run := range row.Runs {
+			if kernel := run.Kernel(); kernel != "" && !seen[kernel] {
+				label += " · " + kernel
+				seen[kernel] = true
+			}
+		}
+		page.Configurations = append(page.Configurations, configurationView{i + 1, label})
 	}
 	for _, feature := range matrix.Features() {
 		id, name := words(member(feature, "id")), words(member(feature, "name"))
 		f := modelFeature{ID: id, Name: name, Layer: words(member(feature, "layer")), Href: s.href("/features/" + id),
 			Expected: s.expected(s.catalogue.Expected(feature, chip, latest.Board()))}
-		for _, row := range rows {
+		for i, row := range rows {
 			cell := row.Cell(id)
-			f.Cells = append(f.Cells, s.cell(cell, id, firstRun(cell.Runs), false, name, row.ModelName+" · "+row.Configuration.Label()))
+			f.Cells = append(f.Cells, s.cell(cell, id, firstRun(cell.Runs), false, name, row.ModelName+" · "+page.Configurations[i].Label))
 		}
 		page.Features = append(page.Features, f)
 	}

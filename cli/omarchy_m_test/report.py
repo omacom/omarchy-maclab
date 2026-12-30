@@ -11,7 +11,7 @@ from .machine import Machine
 
 
 def build(machine: Machine, system: dict, checks: list[dict], catalogue: Catalogue, inventory: dict | None = None,
-          unattended: bool = False, storage: str | None = None) -> dict:
+          unattended: bool = False, storage: str | None = None, cores: dict | None = None) -> dict:
     """The report, with every check result explained against the catalogue.
 
     `inventory` is the hardware inventory's block (inventory.py); a run that
@@ -40,6 +40,10 @@ def build(machine: Machine, system: dict, checks: list[dict], catalogue: Catalog
     }
     if inventory:
         built = {**{k: v for k, v in built.items() if k != "checks"}, "inventory": inventory, "checks": classified}
+    for key in ("cpu_cores", "gpu_cores"):
+        count = (cores or {}).get(key)
+        if type(count) is int and 1 <= count <= 256:
+            built["machine"][key] = count
     return built
 
 

@@ -34,7 +34,7 @@ export const pages: [string, Access, number[]?][] = [
   ["/builds/sets", staff], ["/builds/sets/aurora-7.2-rc3", staff],
   ["/builds/missing", protectedMiss], ["/builds/sets/missing", protectedMiss],
   ["/boot", team, [3,2]], ["/releases?open=9.9", team, [3,2]],
-  ["/results", all], ["/results?view=table", all], ["/results/models", all], ["/results/models/j416c", all],
+  ["/results", all], ["/results?view=table", all], ["/models", all], ["/models/j416c", all],
   ["/results/features", all], ["/results/features/gpu", all], ["/results/gaps", all], ["/results/aurora", all],
   ["/results/data", all], ["/results/reports", all, [0,5,4,3]],
   [`/results/reports/${report}`, all, [0,5,4,3]], [`/r/${hidden}`, privateDetail],
@@ -93,7 +93,7 @@ export async function walk(page: Page, at: (path: string) => string, viewer: num
     if (answer === "missing") expect(text, where).toContain("Not found");
     if (answer === "sign-in") await main.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
     const old = await main.locator("a[href]").evaluateAll(links => links.map(a => a.getAttribute("href"))
-      .filter(href => href && /^\/(?:matrix|macs|benchmarks|gaps|aurora|data|(?:models|features|compares|reports)(?:\/[^/?#]+)?|r\/[^/?#]+)(?:[?#]|$)/.test(href)));
+      .filter(href => href && /^\/(?:matrix|macs|benchmarks|gaps|aurora|data|(?:results\/models|features|compares|reports)(?:\/[^/?#]+)?|r\/[^/?#]+)(?:[?#]|$)/.test(href)));
     expect.soft(old, where).toEqual([]);
     await accessible(page, where);
     if (viewer === 1 || answer !== answerFor(access, 1) || different?.includes(viewer)) await fits(page, where);

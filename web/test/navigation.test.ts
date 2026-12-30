@@ -4,15 +4,16 @@ import { navigation, commands } from "@/lib/shell/navigation";
 test("each section lands on the first page labd offers and search uses the same pages", () => {
   const sections = navigation([
     { name: "Fleet", pages: ["/my-macs"] },
-    { name: "Results", pages: ["/matrix", "/models"] },
+    { name: "Models", pages: ["/models"] },
+    { name: "Results", pages: ["/matrix"] },
     { name: "Builds & Releases", pages: ["/candidates"] },
     { name: "People & Access", pages: ["/lend"] },
   ]);
-  expect(sections.map((s) => s.href)).toEqual(["/my-macs", "/results", "/candidates", "/lend"]);
+  expect(sections.map((s) => s.href)).toEqual(["/my-macs", "/models", "/results", "/candidates", "/lend"]);
   expect(commands(sections).map((c) => c.href)).toEqual([
     "/my-macs",
+    "/models",
     "/results",
-    "/results/models",
     "/candidates",
     "/lend",
   ]);

@@ -47,12 +47,12 @@ describe("what the proxy answers with the not-found page before any page renders
       "/builds/missing", "/builds/sets/missing", "/candidates/missing", "/macs/missing", "/jobs/999999",
       "/performance/missing/none", "/performance?set=missing", "/me?fixture=missing", "/my-macs?fixture=missing",
       "/lend?fixture=missing", "/lend/confirm?fixture=missing", "/results/compares", "/results/compares/missing",
-      "/results/features/missing", "/results/models/missing", "/results/reports/missing",
+      "/results/features/missing", "/models/missing", "/results/reports/missing",
     ]) {
       const [route, query] = path.split("?");
       expect(await notFoundAhead(route, new URLSearchParams(query)), path).toBe("lab");
     }
-    for (const path of ["/jobs/1039", "/results/models/j314s", "/results/features/gpu", "/performance", "/lend/confirm"]) {
+    for (const path of ["/jobs/1039", "/models/j314s", "/results/features/gpu", "/performance", "/lend/confirm"]) {
       expect(await notFoundAhead(path), path).toBeUndefined();
     }
     expect(await notFoundAhead("/results/compares", new URLSearchParams("as=maintainer"))).toBeUndefined();

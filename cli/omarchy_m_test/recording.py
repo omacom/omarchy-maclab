@@ -227,7 +227,10 @@ class RecordedHost:
         return json.loads(self.run(TOUCHID_SNAPSHOT).stdout)
 
     def hardware_snapshot(self, area: str) -> dict:
-        return json.loads(self.run([HARDWARE_SNAPSHOT, area]).stdout)
+        argv = [HARDWARE_SNAPSHOT, area]
+        if area == "cores" and not any(c["argv"] == argv for c in self.recording.get("commands", [])):
+            return {"observed": False}  # Old recordings never captured core counts.
+        return json.loads(self.run(argv).stdout)
 
     def compute_snapshot(self) -> dict:
         return json.loads(self.run(COMPUTE_SNAPSHOT).stdout)
@@ -412,6 +415,8 @@ class RecordingHost:
 
     def hardware_snapshot(self, area: str) -> dict:
         found = self.inner.hardware_snapshot(area)
+        if area == "cores" and found.get("observed") is False:
+            return found  # Replaying older evidence must not fabricate a read.
         self._keep([HARDWARE_SNAPSHOT, area], CommandResult(0, json.dumps(found, sort_keys=True), ""))
         return found
 

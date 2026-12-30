@@ -245,6 +245,12 @@ func (r *Run) StackWords() string { return StackWords(r.Stack()) }
 // Storage is the SSD's capacity ("1TB"), "" for a report from before it was recorded.
 func (r *Run) Storage() string { return r.text("machine", "storage") }
 
+// CoreCounts returns only the counts recorded by the test. Older reports
+// omit both, and a driver may not expose the GPU count.
+func (r *Run) CoreCounts() (cpu, gpu int) {
+	return int(number(member(r.doc, "machine", "cpu_cores"))), int(number(member(r.doc, "machine", "gpu_cores")))
+}
+
 // Unattended reports whether nobody was at the Mac: only the automatic checks ran.
 func (r *Run) Unattended() bool { return member(r.doc, "unattended") == true }
 

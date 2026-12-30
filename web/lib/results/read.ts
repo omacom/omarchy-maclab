@@ -27,7 +27,7 @@ export async function read<T>(back: string, ask: (viewer: Viewer, from: Headers)
 // using the browser's session from the proxy request, never a query parameter.
 export async function missingResult(path: string, from: Headers) {
   if (!hasLabd()) return true;
-  const match = /^\/results\/(compares|reports|features|models)(?:\/([^/]+))?$/.exec(path);
+  const match = /^\/(models)\/([^/]+)$/.exec(path) ?? /^\/results\/(compares|reports|features)(?:\/([^/]+))?$/.exec(path);
   if (!match || (!match[2] && match[1] !== "compares")) return false;
   let id: string;
   try {

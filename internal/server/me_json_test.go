@@ -96,10 +96,10 @@ func sectionsSaid(me meAnswer) string {
 func TestMeNamesEachKindAndTheSectionsItMayOpen(t *testing.T) {
 	l := newMeLab(t)
 	const (
-		public    = "Results /matrix /models /features /gaps /aurora /reports /data; Performance /performance"
+		public    = "Models /models; Results /matrix /features /gaps /aurora /reports /data; Performance /performance"
 		status    = "Status /status /terms"
 		lends     = "Home /; Fleet /my-macs; " + public + "; Builds & Releases /candidates; People & Access /me /lend; " + status
-		maintains = "Home /; Fleet /macs /boot; Jobs /jobs; Results /matrix /models /features /gaps /aurora /reports /data /compares; Performance /performance; Builds & Releases /builds /builds/sets /candidates /releases; People & Access /people /me /lend; " + status
+		maintains = "Home /; Fleet /macs /boot; Jobs /jobs; Models /models; Results /matrix /features /gaps /aurora /reports /data /compares; Performance /performance; Builds & Releases /builds /builds/sets /candidates /releases; People & Access /people /me /lend; " + status
 	)
 	for _, c := range []struct {
 		kind     roles.Kind

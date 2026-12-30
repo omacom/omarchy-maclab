@@ -10,13 +10,13 @@ import { load as releases } from "@/app/(lab)/releases/data";
 import { load as compare } from "@/app/(lab)/results/compares/[id]/data";
 import { load as compares } from "@/app/(lab)/results/compares/data";
 import { load as feature } from "@/app/(lab)/results/features/[id]/data";
-import { load as model } from "@/app/(lab)/results/models/[board]/data";
+import { load as model } from "@/app/(lab)/models/[board]/data";
 import { load as report } from "@/app/(lab)/results/reports/[id]/data";
 import { load as aurora } from "@/app/(lab)/results/aurora/data";
 import { load as data } from "@/app/(lab)/results/data/data";
 import { load as features } from "@/app/(lab)/results/features/data";
 import { load as gaps } from "@/app/(lab)/results/gaps/data";
-import { load as models } from "@/app/(lab)/results/models/data";
+import { load as models } from "@/app/(lab)/models/data";
 import { load as reports } from "@/app/(lab)/results/reports/data";
 import { load as matrix } from "@/app/(lab)/results/data";
 import { answerOf } from "./answer";
@@ -56,6 +56,11 @@ export async function missingFixturePage(path: string, query: URLSearchParams): 
       if (part === "sets" && detail) return refused(await set({ ...quick, name: detail }));
       if (part && part !== "sets") return refused(await build({ ...quick, id: part }));
       return refused(await builds(quick));
+    case "models": {
+      const search = { as: query.getAll("as"), fixture: query.getAll("fixture") };
+      if (search.fixture[0] === "error") return false;
+      return !(part ? await model(part, search) : await models(search));
+    }
     case "results": {
       const search = { as: query.getAll("as"), fixture: query.getAll("fixture") };
       if (search.fixture[0] === "error") return false;
@@ -67,7 +72,6 @@ export async function missingFixturePage(path: string, query: URLSearchParams): 
           case "data": return !(await data(search));
           case "features": return !(await features(search));
           case "gaps": return !(await gaps(search));
-          case "models": return !(await models(search));
           case "reports": return !(await reports(search));
           default: return false;
         }
@@ -75,7 +79,6 @@ export async function missingFixturePage(path: string, query: URLSearchParams): 
       switch (part) {
         case "compares": return !(await compare(detail, search));
         case "features": return !(await feature(detail, search));
-        case "models": return !(await model(detail, search));
         case "reports": return !(await report(detail, search));
       }
       return false;

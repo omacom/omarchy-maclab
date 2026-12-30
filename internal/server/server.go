@@ -36,6 +36,7 @@ import (
 	"github.com/omacom/omarchy-maclab/internal/agent"
 	"github.com/omacom/omarchy-maclab/internal/agent/tests/bench/sets"
 	"github.com/omacom/omarchy-maclab/internal/api"
+	"github.com/omacom/omarchy-maclab/internal/modelkernel"
 	"github.com/omacom/omarchy-maclab/internal/oob"
 	"github.com/omacom/omarchy-maclab/internal/reports"
 	"github.com/omacom/omarchy-maclab/internal/terms"
@@ -43,6 +44,7 @@ import (
 
 type Config struct {
 	DataDir      string
+	ModelKernels bool
 	Interval     time.Duration // agent heartbeat interval
 	BootTimeout  time.Duration // default time for a Mac to come back after a reboot
 	OfflineAfter time.Duration
@@ -212,8 +214,9 @@ type Server struct {
 	addsResolving sync.Map
 	reports       *reports.Store
 	// uploads takes reports in; nil without the machine-id key.
-	uploads   *reports.Uploads
-	catalogue *reports.Catalogue
+	uploads      *reports.Uploads
+	catalogue    *reports.Catalogue
+	modelKernels modelkernel.Index
 	// installScript and installLabScript are what /install and
 	// /install/lab serve while the lab is in Preview (install_line.go);
 	// installOpen and installLabOpen are what they serve once it is not.
@@ -935,12 +938,16 @@ func New(ctx context.Context, cfg Config, logger *log.Logger) (*Server, error) {
 	s.startBg(s.summaryLoop)
 	s.startBg(s.joinCommandLoop)
 	s.startBg(s.docsLoop)
+	if cfg.ModelKernels {
+		s.startBg(func() { s.modelKernels.Watch(ctx, cfg.DataDir, logger) })
+	}
 	if cfg.Watch != nil {
 		s.startWatch()
 		if !cfg.Watch.ByHand {
 			s.startBg(s.watchLoop)
 		}
 	}
+	s.startBg(s.backfillReportCores)
 	s.startBg(s.gcLoop)
 	s.startBg(s.omtScheduler)
 	s.startBg(s.perfScheduler)

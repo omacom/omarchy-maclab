@@ -1,0 +1,202 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { expect, test, vi } from "vitest";
+import { byText, click, render } from "@/test/pages/render";
+import { Models } from "./models";
+import { progress, rowsFor, selection, type Board, type Point, type Release } from "./support";
+
+vi.mock("next/link", async () => ({ default: (await import("@/test/pages/mocks")).Link }));
+
+const point = (day: string, id: string, state: string): Point => ({
+  Day: day, Reports: 1, Verified: 1, Latest: id,
+  Evidence: [{ Feature: "gpu", State: state, Verified: true, Tentative: "", Sources: [id], Measurement: "" }],
+});
+const first = point("2026-11-15", "a", "works");
+const later = point("2026-12-21", "b", "regression");
+later.Reports = 2;
+later.Evidence!.push({ Feature: "deep", State: "logged", Verified: true, Tentative: "", Sources: ["b"], Measurement: "80 s" });
+const laptop: Board = {
+  Board: "j314s", Bin: "mixed", Name: "MacBook Pro (14-inch, M1 Pro, 2021)", SoC: "t6000", ReferenceSince: "",
+  Runs: [first, later].map(p => ({ ID: p.Latest, Kernel: "linux-" + p.Latest, Package: p.Latest, Verified: true, Tool: "1", Omarchy: "4", Day: p.Day })),
+  History: [first, later], Packages: [{ Kernel: "linux-a", Version: "a", History: [first] }],
+};
+const gap = { ...laptop, Board: "j316s", Bin: "full", Name: "MacBook Pro (16-inch, M1 Pro, 2021)", Runs: [], History: [], Packages: [] };
+const desktop = { ...gap, Board: "j274", Name: "Mac mini (M1, 2020)" };
+const stable: Release = {
+  Channel: "stable", Version: "a", Kernel: "linux-a", Checked: "2026-12-30", SHA256: "example", Stale: false,
+  Trees: [{ Board: "j314s", Model: laptop.Name, SoC: "t6000", GPU: "disabled", Display: "listed", WiFi: "", Sleep: "listed" }],
+};
+const models = [laptop, gap, desktop];
+const today = "2026-12-30";
+
+test("the timeline counts MacBooks once and can go down after a regression", () => {
+  const rows = rowsFor(models, "all");
+  expect(progress(rows, "gpu", today).map(p => p.count)).toEqual([1, 0, 0]);
+  expect(progress(rows, "deep", today).map(p => p.count)).toEqual([0, 1, 1]);
+  expect(progress(rows, "reports", today).map(p => p.count)).toEqual([1, 1, 1]);
+});
+
+test("Kernel opens on Edge with the same symbols as Testing and a collapsed Time Machine", async () => {
+  const edge = { ...stable, Channel: "edge" };
+  const root = await render(<Models models={models} today={today} releases={[edge]} agreement={2} initial={{}} />);
+  const button = (label: string) => byText(root, "button", label);
+  expect(button("Kernel")?.getAttribute("aria-pressed")).toBe("true");
+  const channel = root.querySelector<HTMLSelectElement>('[aria-label="Kernel channel"]')!;
+  expect(channel.value).toBe("edge");
+  expect(root.querySelector('#model-j314s [data-state="listed"]')?.textContent).toBe("✓");
+  expect(root.querySelector('#model-j314s [data-state="disabled"]')?.textContent).toBe("◐");
+  expect(root.querySelector('#model-j314s [data-state="absent"]')?.textContent).toBe("–");
+  expect(root.textContent).toContain("Disabled");
+  expect(button("Time Machine")?.getAttribute("aria-expanded")).toBe("false");
+  expect(root.querySelector('input[type="range"]')).toBeNull();
+  await click(button("Testing"));
+  expect(channel.value).toBe("all");
+  expect(selection(Object.fromEntries(new URLSearchParams(location.search))).kernel).toBe(false);
+  await click(button("Kernel"));
+  expect(channel.value).toBe("edge");
+  expect(selection(Object.fromEntries(new URLSearchParams(location.search))).kernel).toBe(true);
+});
+
+test("testing defaults to all kernels, keeps gaps and restores model evidence as of a date", async () => {
+  const root = await render(<Models models={models} today={today} releases={[stable]} agreement={2} initial={{}} />);
+  const button = (label: string | RegExp) => byText(root, "button", label);
+  const box = root.querySelector<HTMLSelectElement>('[aria-label="Kernel channel"]')!;
+  await click(button("Testing"));
+  expect(box.value).toBe("all");
+  expect(root.querySelectorAll("[data-board]")).toHaveLength(2);
+  expect(root.querySelector("#model-j316s")?.textContent).toContain("No Omarchy report");
+  await click(button(/needs? testing/));
+  expect(root.querySelectorAll("[data-board]")).toHaveLength(1);
+  await click(button(/Show all/));
+  await click(root.querySelector('input[type="checkbox"]'));
+  expect(root.textContent).toContain("Clamshell");
+  await click(root.querySelector("#model-j314s button"));
+  expect(root.textContent).toContain("80 s");
+  await click(button("Time Machine"));
+  expect(root.querySelector('input[type="range"]')).toBeTruthy();
+  await click(root.querySelector('[aria-label="Earlier report day"]'));
+  await click(root.querySelector('[aria-label="Earlier report day"]'));
+  expect(root.textContent).not.toContain("80 s");
+  expect(root.querySelector('a[href="/results/reports/a"]')).toBeTruthy();
+  expect(location.search).toContain("date=2026-11-15");
+  await click(button(/Time Machine/));
+  expect(button(/Time Machine/)?.getAttribute("aria-expanded")).toBe("false");
+  expect(button(/Time Machine/)?.textContent).toContain("15 Nov 2026");
+  expect(root.querySelector('input[type="range"]')).toBeNull();
+  expect(root.textContent).not.toContain("80 s");
+  await click(button(/Time Machine/));
+  await click(button("Back to latest"));
+  await click(button(/Desktops/));
+  expect(root.querySelectorAll("[data-board]")).toHaveLength(3);
+  await act(async () => { box.value = "stable"; box.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(root.textContent).toContain("linux-aurora a");
+  expect(root.textContent).not.toContain("linux-b");
+  await click(button("Kernel"));
+  expect(root.querySelector('#model-j314s [data-state="disabled"]')).toBeTruthy();
+  expect(root.querySelector('#model-j314s [data-state="works"]')).toBeTruthy();
+  await act(async () => { box.value = "edge"; box.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(root.textContent).toContain("Edge package data is unavailable");
+  expect(root.textContent).not.toContain("linux-a");
+  expect(root.textContent).not.toContain("No matching board file");
+  expect(root.textContent).not.toContain("No matching Omarchy test");
+  expect(root.textContent).toContain("Select All kernels");
+});
+
+test("chip badges describe boards, and evidence and build details open on demand", async () => {
+  const binned = { ...gap, Bin: "binned", Board: "j514m", Name: "MacBook Pro (14-inch, M3 Max, 2023)" };
+  const root = await render(<Models models={[...models, binned]} today={today} releases={[stable]} agreement={2}
+    initial={{ view: "testing", board: "j314s" }} />);
+  expect(root.querySelector('#model-j314s [data-bin="mixed"]')?.getAttribute("title")).toMatch(/both binned and full-core/);
+  expect(root.querySelector('#model-j514m [data-bin="binned"]')?.textContent).toBe("B");
+  expect(root.querySelector('#model-j316s [data-bin]')).toBeNull();
+  const deep = root.querySelector<HTMLElement>('summary[title^="Deep sleep"]')!;
+  expect(deep.title).toContain("80 s");
+  expect(deep.closest("details")!.open).toBe(false);
+  await click(deep);
+  expect(deep.closest("details")!.open).toBe(true);
+  expect(deep.closest("details")!.querySelector('a[href="/results/reports/b"]')).toBeTruthy();
+  const build = byText(root, "summary", "Board and latest build")!;
+  expect(build.closest("details")!.open).toBe(false);
+  await click(build);
+  expect(build.closest("details")!.open).toBe(true);
+  expect(build.closest("details")!.textContent).toContain("linux-b");
+});
+
+test("only Extended Testing splits core pairs, preserves row links and counts real gaps", async () => {
+  const shared: Board = {
+    ...laptop,
+    Runs: laptop.Runs!.map(r => r.ID === "a" ? { ...r, CPUCores: 8, GPUCores: 14, CPUSource: "frequency-scaling", GPUSource: "catalogue" } : r),
+    Configurations: [
+      { Bin: "binned", CPUCores: 8, GPUCores: 14, History: [first], Packages: laptop.Packages },
+      { Bin: "binned", CPUCores: 10, GPUCores: 14, History: null, Packages: null },
+      { Bin: "full", CPUCores: 10, GPUCores: 16, History: null, Packages: null },
+      { Bin: "unknown", History: [{ ...later, Reports: 1 }], Packages: null },
+    ],
+  };
+  const root = await render(<Models models={[shared]} today={today} releases={[stable]} agreement={2}
+    initial={{ view: "testing", extended: "1", board: "j314s", config: "8-14" }} />);
+  const rows = () => [...root.querySelectorAll("[data-board]")].map(el => el.getAttribute("data-config"));
+  expect(rows()).toEqual(["8-14", "10-14", "10-16", "unknown"]);
+  expect(root.textContent).toContain("3 configurations");
+  expect(root.textContent).toContain("1 report has an unknown configuration");
+  expect(root.textContent).toContain("8 CPU · 14 GPU");
+  const details = byText(root, "summary", "Board and latest build")!.closest("details")!;
+  expect(details.open).toBe(false);
+  expect(details.textContent).toContain("8 CPU (frequency check) · 14 GPU (inferred from catalogue)");
+  expect(root.querySelector('[data-config="8-14"] [data-state="works"]')).toBeTruthy();
+  expect(root.querySelector('[data-config="unknown"] [data-state="regression"]')).toBeTruthy();
+  expect(root.querySelector('[data-config="10-16"]')?.textContent).toContain("Untested");
+  await click(root.querySelector('[data-config="10-16"] button'));
+  expect(location.search).toContain("config=10-16");
+  expect(root.querySelectorAll("[data-open=true]")).toHaveLength(1);
+  await click(byText(root, "button", /2 need testing/));
+  expect(rows()).toEqual(["10-14", "10-16"]);
+  await click(byText(root, "button", /Show all/));
+  const channel = root.querySelector<HTMLSelectElement>('[aria-label="Kernel channel"]')!;
+  await act(async () => { channel.value = "stable"; channel.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(rows()).toEqual(["8-14", "10-14", "10-16"]);
+  await click(byText(root, "button", "Kernel"));
+  expect(rows()).toHaveLength(1);
+  expect(location.search).not.toContain("config=");
+  await click(byText(root, "button", "Testing"));
+  await click(root.querySelector('input[type="checkbox"]'));
+  expect(rows()).toHaveLength(1);
+});
+
+test("a legacy report stays unmatched even when it is the entire board history", async () => {
+  const legacy: Board = { ...laptop, Configurations: [
+    { Bin: "full", CPUCores: 10, GPUCores: 16, History: null, Packages: null },
+    { Bin: "unknown", BoardHistory: true, History: null, Packages: null },
+  ] };
+  const root = await render(<Models models={[legacy]} today={today} releases={[]} agreement={2}
+    initial={{ view: "testing", extended: "1", date: "2026-11-15" }} />);
+  expect(root.querySelector('[data-config="unknown"] [data-state="works"]')).toBeTruthy();
+  expect(root.querySelector('[data-config="10-16"] [data-state]')).toBeNull();
+  expect(root.textContent).not.toContain("Regression ·");
+});
+
+test("shared dates before the oldest remaining report keep the lineup untested", async () => {
+  const root = await render(<Models models={models} today={today} releases={[stable]} agreement={2}
+    initial={{ view: "testing", date: "2026-10-30", board: "j314s" }} />);
+  expect(root.textContent).toContain("No matching Omarchy test through 30 Oct 2026");
+  expect(root.textContent).not.toContain("linux-b");
+  await click(byText(root, "button", /Time Machine/));
+  await click(byText(root, "button", "Back to latest"));
+  expect(root.textContent).toContain("linux-b");
+});
+
+test("extended headings track horizontal scrolling with a single accessible header per matrix", async () => {
+  const root = await render(<Models models={models} today={today} releases={[stable]} agreement={2} initial={{ extended: "1" }} />);
+  const viewport = root.querySelector<HTMLElement>('[aria-label^="MacBook support"]')!;
+  const strip = viewport.previousElementSibling!;
+  expect(strip.getAttribute("aria-hidden")).toBe("true");
+  expect(strip.textContent).toEqual(viewport.querySelector("thead")!.textContent);
+  viewport.scrollLeft = 160;
+  await act(async () => { viewport.dispatchEvent(new Event("scroll")); });
+  expect(strip.scrollLeft).toBe(160);
+  await click(byText(root, "button", "Testing"));
+  expect(strip.textContent).toContain("CPU / GPU");
+  expect(strip.textContent).toEqual(viewport.querySelector("thead")!.textContent);
+  await click(root.querySelector('input[type="checkbox"]'));
+  expect(root.querySelector('[aria-hidden="true"] table')).toBeNull();
+});

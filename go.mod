@@ -5,6 +5,7 @@ go 1.27.1
 require (
 	github.com/andybalholm/brotli v1.3.0
 	github.com/jackc/pgx/v5 v5.11.0
+	github.com/klauspost/compress v1.21.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	golang.org/x/crypto v0.49.0
 	golang.org/x/sys v0.50.0

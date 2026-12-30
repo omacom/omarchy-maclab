@@ -5,8 +5,8 @@ import Candidates from "@/app/(lab)/candidates/page";
 import Candidate from "@/app/(lab)/candidates/[set]/page";
 import { byChip, chipIn } from "@/lib/chips";
 import Matrix from "@/app/(lab)/results/page";
-import Models from "@/app/(lab)/results/models/page";
-import Model from "@/app/(lab)/results/models/[board]/page";
+import Models from "@/app/(lab)/models/page";
+import Model from "@/app/(lab)/models/[board]/page";
 import Features from "@/app/(lab)/results/features/page";
 import Feature from "@/app/(lab)/results/features/[id]/page";
 import Gaps from "@/app/(lab)/results/gaps/page";
@@ -69,7 +69,7 @@ afterAll(async () => {
 });
 
 function resultTarget(href: string) {
-  return href.replace(/^\/matrix/, "/results").replace(/^\/(models|features|reports|gaps|aurora|data)\b/, "/results/$1");
+  return href.replace(/^\/matrix/, "/results").replace(/^\/(features|reports|gaps|aurora|data)\b/, "/results/$1");
 }
 
 // Compare the web with the JSON for the same signed-out record.
@@ -106,29 +106,28 @@ test("the matrix and its table keep every summary and build cell", async () => {
   }
 });
 
-test("Models keeps each board's states and report totals", async () => {
-  const { root, data } = await compare<"ModelsPage">("models", Models);
-  expect(root.textContent).toContain(`${data.TestedWords} of ${data.Boards} tested`);
+test("Models lists the whole inventory, including gaps and per-board support", async () => {
+  const { root, data } = await compare<"ModelsPage">("models", Models, {}, { view: "testing" });
   expect(root.textContent).toContain(`${data.Agreement} machines`);
-  const rows = [...root.querySelectorAll("#lineup tr[data-chip]")];
-  expect(rows).toHaveLength(data.Lineup!.length);
-  data.Lineup?.forEach((m) => {
-    const row = rows.find((r) => r.querySelector("td span")!.textContent === m.Name)!;
-    expect(row.parentElement!.querySelector("th")!.textContent).toContain(m.ChipName.split(" ")[0]);
-    expect(row.textContent).toContain(m.ChipName);
-    for (const s of m.Statuses ?? []) {
-      const cell = row.querySelector(`[data-area="${s.Area}"]`);
-      expect(cell?.textContent).toContain(s.Badge.Label);
-      for (const b of s.Boards ?? []) expect(cell?.textContent).toContain(b.Badge.Label);
+  const books = data.Support!.filter(m => m.Name.includes("MacBook"));
+  expect(books.length).toBeGreaterThanOrEqual(42);
+  expect(root.querySelectorAll("[data-board]")).toHaveLength(books.length);
+  await click(root.querySelector("#desktops-heading button"));
+  expect(root.querySelectorAll("[data-board]")).toHaveLength(data.Support!.length);
+  for (const model of data.Support!) {
+    const tr = root.querySelector(`#model-${model.Board}`)!;
+    const point = model.History?.at(-1);
+    expect(tr.querySelector("button")?.title).toBe(model.Name);
+    expect(tr.querySelector("button")?.textContent).toContain(model.Board.toUpperCase());
+    if (!point) {
+      expect(tr.textContent).toContain(model.ReferenceSince ? "Reference only" : "No Omarchy report");
+      continue;
     }
-    for (const t of m.Testing ?? []) {
-      expect(row.textContent).toContain(t.Tested ? t.Runs : "needs testing");
-      if (t.Verified) expect(row.textContent).toContain(`${t.Verified} verified`);
-    }
-  });
-  for (const m of data.Models ?? []) {
-    expect(root.querySelector(`#model-${m.Board} a`)?.getAttribute("href")).toBe(resultTarget(m.Href));
-    expect(root.querySelector(`#model-${m.Board} td:last-child`)?.textContent).toBe(String(m.Reports));
+    expect(tr.querySelector('[title^="Graphics ·"]')?.getAttribute("data-state"))
+      .toBe(point.Evidence?.find(e => e.Feature === "gpu")?.State ?? "not-tested");
+    await click(tr.querySelector("button"));
+    expect(root.querySelector(`a[href="/models/${model.Board}"]`)).toBeTruthy();
+    expect(root.textContent).toContain(model.Runs!.at(-1)!.Kernel);
   }
 });
 

@@ -476,7 +476,7 @@ export function signingIn(
         }
         await page.clock.install();
         const attempts = gate.attempts();
-        await page.goto(at("/results/models"));
+        await page.goto(at("/models"));
         await page.getByRole("status", { name: "Updates every minute" }).waitFor();
         await oneVisible(page.locator("#lineup"));
         const before = gate.modelReads();

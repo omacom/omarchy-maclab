@@ -46,6 +46,7 @@ var specTable = map[string]string{
 	"lease":                     "changed",
 	"release":                   "changed",
 	"cancel":                    "changed",
+	"models":                    "added",
 	"status":                    "changed",
 	"oob":                       "changed",
 	"job":                       "changed",

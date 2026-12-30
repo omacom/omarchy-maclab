@@ -337,13 +337,30 @@ None can be turned into another, with one exception once the web runs: it turns 
 |---|---|
 | Fleet | Fleet, My Macs, Boot |
 | Jobs | Jobs and each job |
-| Results | Results, Models, Features, Gaps, Aurora, Reports, Data and, for Maintainers, Compares |
+| Models | Model support and each model |
+| Results | Results, Features, Gaps, Aurora, Reports, Data and, for Maintainers, Compares |
 | Performance | Performance and each Configuration |
 | Builds & Releases | Builds, Package sets, Candidates and Releases |
 | People & Access | People, My account and Lend a Mac |
 | Status | Status and Terms |
 
-Results, Performance, Candidates, Lend a Mac, Status and Terms are public. A person who lends a Mac sees their own Macs. The M team sees the fleet. Only Maintainers see People, Builds and Package sets. An Admin can also make or remove a Maintainer and override a Volunteer's Availability window.
+Models, Results, Performance, Candidates, Lend a Mac, Status and Terms are public. A person who lends a Mac sees their own Macs. The M team sees the fleet. Only Maintainers see People, Builds and Package sets. An Admin can also make or remove a Maintainer and override a Volunteer's Availability window.
+
+**Models.** `/models` opens Kernel on Edge. Testing covers all kernels unless the viewer selects a channel. The current catalogue, additional installer boards, packaged device trees and published reports supply the model list. MacBooks appear by chip, including models without reports. Desktops start collapsed. Extended shows individual checks. A light or deep sleep marker requires a logged mode and a timed wake. The hardware may have fallen back to a lighter sleep state.
+
+A solid green B identifies a board sold only with fewer active CPU or GPU cores than the full version of that chip. An outlined B means both variants were sold, an unmarked board has full cores and a question mark means unknown. This describes the board. Individual reports may lack core counts. Opening a model groups hardware and sleep checks. Opening a check shows its sources and measurements. Board and build details open separately.
+
+`lab models` and the read-only `lab_models` MCP tool export the same inventory, including boards without tests. Filter by channel, board, family, bin, feature, gap or UTC date. Details include public source IDs and associated builds. A missing channel is reported as unavailable and does not count as a gap.
+
+Only Extended Testing splits a board into the CPU and GPU combinations sold for that board. The measured `machine.cpu_cores` and `machine.gpu_cores` are optional positive integers in report v1. They describe present CPUs and active GPU cores. The collector records each available count independently. The report page and Models can recover CPU IDs from a passing automatic CPU frequency check with disjoint policy lists covering every ID from zero. A missing count may be inferred when only one sold pair fits every available count. Ambiguous or conflicting evidence never gives credit to a configuration. Unmatched runs appear together under Unknown only when they have evidence in scope. They never count toward a known configuration. Each group is scored separately by date and package. Time Machine and Kernel count boards.
+
+`lab_models` offers the same split with `configurations: true` or a `cpu_cores` or `gpu_cores` filter. The CLI flags are `--configurations`, `--cpu-cores` and `--gpu-cores`. Detailed source runs include each available count, its `cpu_source` or `gpu_source` and `core_conflict` on disagreement. Sources are `report`, `frequency-scaling`, `kernel-log`, `fleet` and `catalogue`. The inventory row describes the catalogue pair. Device tree queries stay board-level.
+
+At startup and publication, labd can attach numeric core counts to a published Lab-owned Known-good job, from the job’s own boot log and the fleet record of the exact enrollment, including a Retired Mac. The report, job, enrollment, board and running kernel must agree. Only the counts are kept alongside the report in `reports.db`. Raw logs stay private. The signed body, digest, original date, verification and exact-upload exports stay unchanged. Hiding or deleting the report takes the counts out of every view. Other uploads use their own published evidence and the catalogue.
+
+The Stable, RC and Edge filters match each channel’s current linux-aurora package version and running kernel, with a passing package check. In Kernel a green tick means the device tree node is enabled and an amber half-circle means it is present but disabled. Testing uses the same marks for working and partial results. With `--model-kernels`, labd reads the package repositories at startup and every four hours, reusing unchanged packages. If a refresh fails, Models displays the last successful check or marks that channel unavailable.
+
+Time Machine starts collapsed and reads currently published Omarchy reports through the selected UTC day. Collapsing it keeps the selected date visible and applied. The chart counts each MacBook model once. Moving back in time keeps the current model list and package selection. Withdrawing a report removes it from every date.
 
 **Actions that take something away** ask twice in place: the first click turns the button into a sentence stating the effect, the second does it. Every action writes a record line with the actor and the time. ("Interface shell and People screen")
 
@@ -648,6 +665,7 @@ A first sign-in makes the lab know the person; it gives no browser session, no L
 | `installed freeze-entry` | changed | not an exec; needs the caller's own Lease; refused outside the Availability window and on a Volunteer's Mac while Installed runs are |
 | `wait`, `build-log -f`, `upload` | changed | calls of at most 50 s; polling from an offset; numbered 32 MiB parts |
 | `lease`, `release`, `cancel` | changed | 4 hours by default; refusals name the Configuration held, an unknown Configuration, or the holder and end time |
+| `models` | added | Export the public Models inventory and test or device tree gaps as JSON. |
 | `status`, `oob` | changed | a Lease's end and why it ended; sighted, not sighted or no cable; an agent older than the lab's; `status` names the Lab-owned Macs that are not sighted, with the Proving reset; `status` and `login` add one line when the lab runs a newer release |
 | `job`, `jobs` | changed | a report's state in one of four words |
 | `publish`, `run --publish` | changed | open to an M team member for their own job; only a Known-good run |

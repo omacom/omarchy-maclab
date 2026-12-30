@@ -43,8 +43,8 @@ export async function checkPalette(page: Page, viewer: number, checked: Set<stri
     expect(offered.some(word => word === label || word.startsWith(label + " · ")), where + " needs " + label).toBe(true);
   }
   if (viewer) expect(offered, where).toContain("Sign out");
-  const allowed = [team ? "/?home=1" : "/", "/status", "/terms", "/lend", "/performance", "/candidates", "/results",
-    ...["models","features","gaps","aurora","reports","data"].map(key => "/results/" + key),
+  const allowed = [team ? "/?home=1" : "/", "/status", "/terms", "/lend", "/performance", "/candidates", "/models", "/results",
+    ...["features","gaps","aurora","reports","data"].map(key => "/results/" + key),
     ...(viewer ? ["/me", "/lend/confirm"] : ["/sign-in"]),
     ...(team ? ["/jobs", "/fleet", "/releases", "/boot"] : []),
     ...(staff ? ["/builds", "/builds/sets", "/people", "/results/compares"] : [])];

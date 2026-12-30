@@ -40,11 +40,13 @@
       "required": ["model", "board", "soc", "chip", "arch", "kernel"],
       "properties": {
         "model": { "description": "Device-tree model string, e.g. \"Apple MacBook Pro (16-inch, M2 Max, 2023)\".", "type": "string", "pattern": "^Apple ", "maxLength": 120 },
-        "board": { "description": "Board id from the device-tree compatible list, e.g. \"j416c\".", "type": "string", "pattern": "^j[0-9]{3}[a-z]{0,2}$" },
+        "board": { "description": "Board id from the device-tree compatible list, e.g. \"j416c\".", "type": "string", "pattern": "^(j[0-9]{3}[a-z]{0,2}|k11[46][sc])$" },
         "soc": { "description": "SoC id from the device-tree compatible list, e.g. \"t6021\".", "type": "string", "pattern": "^t[0-9]{4}$" },
         "chip": { "description": "Marketing chip name for the SoC, e.g. \"M2 Max\" or \"A18 Pro\"; \"unknown\" when the SoC isn't known yet.", "type": "string", "pattern": "^((M|A)[0-9]+( Pro| Max| Ultra)?|unknown)$" },
         "arch": { "const": "aarch64" },
         "kernel": { "description": "Kernel release (uname -r).", "type": "string", "minLength": 1, "maxLength": 100 },
+        "cpu_cores": { "description": "Number of CPU cores present on this Mac, when known.", "type": "integer", "minimum": 1, "maximum": 256 },
+        "gpu_cores": { "description": "Active GPU cores reported by the driver, when known.", "type": "integer", "minimum": 1, "maximum": 256 },
         "storage": { "description": "The SSD's capacity as Apple sells it, rounded from its largest namespace: storage performance differs by capacity. Absent when it couldn't be read.", "enum": ["256GB", "512GB", "1TB", "2TB", "4TB", "8TB"] }
       }
     },

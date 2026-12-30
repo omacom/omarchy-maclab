@@ -31,7 +31,7 @@ export type ComparePage = Schemas["ComparePage"];
 export type ReportDocument = {
   tool?: { name?: string; version?: string };
   catalogue_version?: number;
-  machine?: { model?: string; board?: string; soc?: string; chip?: string; kernel?: string; storage?: string };
+  machine?: { model?: string; board?: string; soc?: string; chip?: string; kernel?: string; storage?: string; cpu_cores?: number; gpu_cores?: number };
   system?: {
     stack?: string;
     distro?: string;

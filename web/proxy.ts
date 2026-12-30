@@ -130,7 +130,8 @@ function oldPage(path: string) {
   if (path === "/macs") return "/fleet";
   if (path === "/benchmarks") return "/performance";
   if (/^\/reports\/[^/]+$/.test(path)) return "/results" + path;
+  if (/^\/results\/models(?:\/[^/]+)?$/.test(path)) return path.slice("/results".length);
   if (path === "/matrix") return "/results";
   if (/^\/r\/[^/]+$/.test(path)) return "/results/reports/" + path.slice(3);
-  if (/^\/(?:aurora|data|gaps|reports|(?:models|features|compares)(?:\/[^/]+)?)$/.test(path)) return "/results" + path;
+  if (/^\/(?:aurora|data|gaps|reports|(?:features|compares)(?:\/[^/]+)?)$/.test(path)) return "/results" + path;
 }

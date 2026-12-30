@@ -205,6 +205,7 @@ func (s *Server) issues(r *http.Request, p *reports.Published) *reports.Issues {
 }
 
 type reportPage struct {
+	api.CoreEvidence
 	Title, PublicID, Model                  string
 	Verified                                bool
 	Chip, SoC, Board, Storage, Kernel       string
@@ -288,7 +289,8 @@ func (s *Server) reportPage(r *http.Request, p *reports.Published, run *reports.
 	doc := run.Document()
 	text := func(path ...string) string { return words(member(doc, path...)) }
 	page := reportPage{
-		PublicID: run.PublicID, Model: run.Model(), Title: run.ShortModel() + " report", Verified: run.Verified,
+		CoreEvidence: run.CoreEvidence(),
+		PublicID:     run.PublicID, Model: run.Model(), Title: run.ShortModel() + " report", Verified: run.Verified,
 		Chip: run.Chip(), SoC: run.SoC(), Board: run.Board(), Storage: run.Storage(), Kernel: run.Kernel(),
 		Stack: run.StackWords() + " " + run.OmarchyVersion(), CandidateSet: run.CandidateSet(), Build: s.buildLong(p, run),
 		Distro: text("system", "distro"), BootLoader: text("system", "boot_loader"), Encryption: text("system", "encryption"),

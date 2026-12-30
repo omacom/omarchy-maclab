@@ -1,0 +1,90 @@
+package reports
+
+import (
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/omacom/omarchy-maclab/internal/api"
+)
+
+var modelFeatures = []struct{ feature, check string }{
+	{"gpu", ""}, {"dcp", ""}, {"wifi", ""}, {"speakers", ""}, {"bluetooth", ""}, {"microphones", ""}, {"usb4-displays", ""}, {"touch-id", ""},
+	{"suspend-sleep", "sleep.lid-suspend"}, {"wifi", "sleep.wifi-after-resume"}, {"thunderbolt", "sleep.thunderbolt-after-resume"},
+	{"suspend-sleep", "power.sleep-drain"}, {"clamshell", "sleep.clamshell"},
+}
+
+var (
+	lidMode   = regexp.MustCompile("lid closed: the Mac went to sleep [0-9.]+ s later [(](s2idle|deep)[)]")
+	wokeAfter = regexp.MustCompile("woke up after ([0-9.]+ s) asleep")
+	drainRate = regexp.MustCompile("drain: (-?[0-9.]+% per hour) asleep")
+	drainTime = regexp.MustCompile("asleep for ([0-9.]+ min)")
+)
+
+// ModelHistory takes a board's eligible published runs, oldest first. A
+// snapshot ends before the next day, so later reports cannot change older
+// evidence. Rebuilding from Published also respects hides and deletions.
+func ModelHistory(runs []*Run) []api.ModelPoint {
+	var points []api.ModelPoint
+	modes := map[string]api.ModelEvidence{}
+	verified := 0
+	for i, run := range runs {
+		if run.Verified {
+			verified++
+		}
+		for _, c := range run.Checks() {
+			if c.ID != "sleep.lid-suspend" || c.AnsweredByDefault || c.Status != "pass" {
+				continue
+			}
+			lines := strings.Join(c.Evidence(), " ")
+			mode, duration := lidMode.FindStringSubmatch(lines), wokeAfter.FindStringSubmatch(lines)
+			if mode != nil && duration != nil {
+				// The mode was logged at suspend entry. A subsequent fallback is
+				// possible, so this never awards a working deep-sleep verdict.
+				modes[mode[1]] = api.ModelEvidence{Feature: mode[1], State: "logged", Verified: run.Verified, Measurement: duration[1], Sources: []string{run.PublicID}}
+			}
+		}
+		day := run.CreatedAt.UTC().Format(time.DateOnly)
+		if i+1 < len(runs) && runs[i+1].CreatedAt.UTC().Format(time.DateOnly) == day {
+			continue
+		}
+		p := api.ModelPoint{Day: day, Reports: i + 1, Verified: verified, Latest: run.PublicID}
+		for _, f := range modelFeatures {
+			cell := summaryCell(runs[:i+1], f.feature, f.check, false)
+			if len(cell.Runs) == 0 {
+				continue
+			}
+			ev := api.ModelEvidence{Feature: f.feature, State: cell.State(), Verified: cell.Verified()}
+			if f.check != "" {
+				ev.Feature = f.check
+			}
+			if cell.Unconfirmed() {
+				ev.State = "unconfirmed"
+				ev.Tentative = cell.Tentative()
+			}
+			for _, source := range cell.Sources() {
+				ev.Sources = append(ev.Sources, source.PublicID)
+			}
+			if f.check == "power.sleep-drain" && len(cell.Sources()) > 0 {
+				for _, c := range cell.Sources()[0].CountedChecks() {
+					if c.ID != f.check {
+						continue
+					}
+					lines := strings.Join(c.Evidence(), " ")
+					rate, duration := drainRate.FindStringSubmatch(lines), drainTime.FindStringSubmatch(lines)
+					if rate != nil && duration != nil {
+						ev.Measurement = rate[1] + " over " + duration[1]
+					}
+				}
+			}
+			p.Evidence = append(p.Evidence, ev)
+		}
+		for _, mode := range []string{"s2idle", "deep"} {
+			if e, ok := modes[mode]; ok {
+				p.Evidence = append(p.Evidence, e)
+			}
+		}
+		points = append(points, p)
+	}
+	return points
+}

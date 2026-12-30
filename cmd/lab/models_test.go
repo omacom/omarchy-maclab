@@ -1,0 +1,219 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/omacom/omarchy-maclab/internal/api"
+	"github.com/omacom/omarchy-maclab/internal/client"
+)
+
+func modelsLab(t *testing.T) *client.Client {
+	t.Helper()
+	early := api.ModelPoint{Day: "2026-12-01", Reports: 1, Verified: 1, Latest: "early", Evidence: []api.ModelEvidence{
+		{Feature: "gpu", State: "works", Verified: true, Sources: []string{"early"}},
+	}}
+	late := api.ModelPoint{Day: "2026-12-12", Reports: 2, Verified: 1, Latest: "late", Evidence: []api.ModelEvidence{
+		{Feature: "gpu", State: "regression", Sources: []string{"late", "early"}},
+		{Feature: "wifi", State: "unconfirmed", Tentative: "works", Sources: []string{"late"}},
+		{Feature: "deep", State: "logged", Measurement: "9 s", Sources: []string{"late"}},
+	}}
+	data := api.ModelsData{Today: "2026-12-31", Agreement: 2,
+		Channels: []api.ChannelKernel{{Channel: "edge", Version: "22", Kernel: "k", Stale: true, Trees: []api.BoardFile{
+			{Board: "j313", SoC: "t8103", GPU: "disabled", Display: "listed", WiFi: "listed"},
+			{Board: "j293", SoC: "different", GPU: "listed"},
+		}}},
+		Support: []api.ModelSupport{
+			{Board: "j313", SoC: "t8103", Name: "MacBook Air", Bin: "mixed",
+				History: []api.ModelPoint{early, late},
+				Configurations: []api.ModelConfiguration{
+					{Bin: "binned", CPUCores: 8, GPUCores: 7, History: []api.ModelPoint{early}, Packages: []api.ModelPackage{{Version: "22", Kernel: "k", History: []api.ModelPoint{early}}}},
+					{Bin: "full", CPUCores: 8, GPUCores: 8},
+					{Bin: "unknown", History: []api.ModelPoint{{Day: late.Day, Reports: 1, Latest: "late", Evidence: late.Evidence[1:]}}},
+				},
+				Packages: []api.ModelPackage{
+					{Version: "21", Kernel: "k", History: []api.ModelPoint{late}},
+					{Version: "22", Kernel: "other", History: []api.ModelPoint{late}},
+					{Version: "22", Kernel: "k", History: []api.ModelPoint{early}},
+				},
+				Runs: []api.ModelRun{{ID: "early", Day: early.Day, Verified: true, CoreEvidence: api.CoreEvidence{CPUCores: 8, GPUCores: 7, CPUSource: "frequency-scaling", GPUSource: "fleet"}}, {ID: "late", Day: late.Day}, {ID: "unrelated", Day: late.Day}}},
+			{Board: "j293", SoC: "t8103", Name: "MacBook Pro", Bin: "full", ReferenceSince: "2026-12-07"},
+			{Board: "j457", Name: "iMac", Bin: "binned"},
+		},
+	}
+	return labAt(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.RequestURI() != "/api/models" || r.Header.Get("Authorization") != "" {
+			t.Error("expected an anonymous GET /api/models")
+		}
+		json.NewEncoder(w).Encode(data)
+	})
+}
+
+func TestModelsExport(t *testing.T) {
+	c := modelsLab(t)
+	query := func(a modelArgs) modelExport {
+		t.Helper()
+		out, err := queryModels(t.Context(), c, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	out := query(modelArgs{Family: "macbook", Details: true})
+	if out.Channel != "edge" || out.Release == nil || !out.Release.Stale || out.Total != 2 || out.WithReports != 1 || out.Count != 2 {
+		t.Fatalf("wrong scope %+v", out)
+	}
+	row := out.Models[0]
+	if row.Kernel["gpu"] != "disabled" || row.Kernel["wifi"] != "enabled" || row.Tests["gpu"].State != "works" ||
+		len(row.Tests) != 1 || len(row.Runs) != 1 || row.Runs[0].ID != "early" || row.Runs[0].CPUSource != "frequency-scaling" || row.Runs[0].GPUSource != "fleet" {
+		t.Fatalf("device tree settings or package evidence mixed: %+v", row)
+	}
+	if r := out.Models[1]; r.BoardFile == nil || *r.BoardFile || r.Kernel["gpu"] != "absent" {
+		t.Fatalf("wrong SoC matched %+v", r)
+	}
+	past := query(modelArgs{Channel: "all", Date: "2026-12-05", Details: true})
+	if past.Models[1].ReferenceOnly || len(past.Models[0].Runs) != 1 || past.Models[0].Latest != "early" || past.Models[0].Kernel != nil {
+		t.Fatalf("historical view %+v", past)
+	}
+	all := query(modelArgs{Channel: "all", Gap: "untested", Family: "macbook"})
+	if all.Total != 2 || all.WithReports != 1 || all.Count != 1 || !all.Models[0].ReferenceOnly {
+		t.Fatalf("unreported boards %+v", all)
+	}
+	for _, tc := range []struct {
+		args  modelArgs
+		board string
+	}{
+		{modelArgs{Channel: "all", Feature: "deep", Gap: "untested"}, "j293"},
+		{modelArgs{Channel: "all", Gap: "issue", Feature: "gpu"}, "j313"},
+		{modelArgs{Channel: "all", Gap: "unconfirmed", Feature: "wifi"}, "j313"},
+		{modelArgs{Gap: "kernel", Feature: "gpu", Bin: "mixed"}, "j313"},
+		{modelArgs{Family: "desktop", Bin: "binned"}, "j457"},
+		{modelArgs{Channel: "all", Board: "J313", Date: "2026-11-01", Gap: "untested"}, "j313"},
+	} {
+		o := query(tc.args)
+		if o.Count != 1 || o.Models[0].Board != tc.board || len(o.Models[0].Runs) > 0 {
+			t.Errorf("filters %+v gave %+v", tc.args, o)
+		}
+	}
+	if o := query(modelArgs{Channel: "all", Board: "j313", Gap: "untested"}); o.Models == nil || o.Count != 0 {
+		t.Fatalf("expected empty list, got %+v", o)
+	}
+}
+
+func TestModelsRejectMisleadingGaps(t *testing.T) {
+	c := modelsLab(t)
+	for _, a := range []modelArgs{
+		{Channel: "rc"}, {Channel: "all", Gap: "kernel"}, {Channel: "broken"}, {Feature: "deep", Gap: "kernel"},
+		{Gap: "untested", Feature: "sleep"}, {Feature: "deeep"}, {Family: "book"}, {Bin: "other"}, {Gap: "other"},
+		{Date: "2026-02-31"}, {Date: "2027-01-01"}, {GPUCores: 257}, {CPUCores: -1}, {Configurations: true, Gap: "kernel"},
+	} {
+		if _, err := queryModels(t.Context(), c, a); err == nil {
+			t.Errorf("accepted %+v", a)
+		}
+	}
+	old := labAt(t, func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(`{"Models":[],"Boards":2}`)) })
+	if _, err := queryModels(t.Context(), old, modelArgs{Channel: "all"}); err == nil || !strings.Contains(err.Error(), "labd") {
+		t.Errorf("expected upgrade error, got %v", err)
+	}
+}
+
+func TestModelsConfigurationFilters(t *testing.T) {
+	c := modelsLab(t)
+	run := func(flags ...string) modelExport {
+		t.Helper()
+		body, err := printed(t, c, "models", append([]string{"--board", "j313"}, flags...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out modelExport
+		if err := json.Unmarshal([]byte(body), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	all := run("--configurations", "--channel", "all", "--details")
+	if !all.Configurations || all.Total != 2 || all.WithReports != 1 || all.UnmatchedReports != 1 || all.Count != 3 {
+		t.Fatalf("wrong split totals: %+v", all)
+	}
+	b := all.Models[0]
+	if b.Bin != "binned" || b.GPUCores != 7 || len(b.Runs) != 1 || b.Runs[0].CPUCores != 8 || b.Runs[0].GPUCores != 7 ||
+		b.Tests["gpu"].State != "works" || b.Tests["deep"].State != "" || all.Models[2].Tests["deep"].State != "logged" {
+		t.Fatalf("evidence crossed configurations: %+v", all.Models)
+	}
+	gaps := run("--configurations", "--gap", "untested")
+	if gaps.Count != 1 || gaps.Models[0].Bin != "full" || gaps.UnmatchedReports != 0 || gaps.Models[0].BoardFile != nil {
+		t.Fatalf("wrong channel gaps %+v", gaps)
+	}
+	exact := run("--cpu-cores", "8", "--gpu-cores", "7")
+	if exact.Count != 1 || exact.Models[0].Reports != 1 || exact.Models[0].Bin != "binned" {
+		t.Fatalf("wrong pair %+v", exact)
+	}
+	early := run("--configurations", "--date", "2026-12-05", "--channel", "all")
+	if early.Count != 2 || early.UnmatchedReports != 0 {
+		t.Fatalf("future evidence %+v", early)
+	}
+	full := run("--configurations", "--bin", "full", "--channel", "all")
+	if full.Count != 1 || full.Models[0].Reports != 0 || len(full.Models[0].Tests) != 0 {
+		t.Fatalf("untested variant %+v", full)
+	}
+}
+
+func TestModelsMCPAndCLISharePublicEvidence(t *testing.T) {
+	c := modelsLab(t)
+	body, err := printed(t, c, "models", "--channel", "all", "--board", "J313", "--feature", "deep", "--details")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out modelExport
+	if err := json.Unmarshal([]byte(body), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || out.Agreement != 2 {
+		t.Fatalf("unexpected data %+v", out)
+	}
+	r := out.Models[0]
+	if r.Bin != "mixed" || len(r.Tests) != 1 || r.Tests["deep"].Measurement != "9 s" || len(r.Runs) != 1 || r.Runs[0].ID != "late" ||
+		r.Runs[0].Path != "/results/reports/late" || !reflect.DeepEqual(r.Tests["deep"].Sources, []string{"late"}) {
+		t.Fatalf("wrong sources %+v", r)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	st, ct := mcp.NewInMemoryTransports()
+	if _, err := newMCP(c).Connect(ctx, st, nil); err != nil {
+		t.Fatal(err)
+	}
+	s, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	tools, err := s.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readOnly := false
+	for _, tool := range tools.Tools {
+		if tool.Name == "lab_models" && tool.Annotations != nil {
+			readOnly = tool.Annotations.ReadOnlyHint && tool.OutputSchema != nil
+		}
+	}
+	if !readOnly {
+		t.Fatal("lab_models must advertise a read-only structured export")
+	}
+	res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: "lab_models", Arguments: map[string]any{"channel": "all", "board": "j313", "feature": "deep", "details": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want any
+	if err := json.Unmarshal([]byte(body), &want); err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError || !reflect.DeepEqual(res.StructuredContent, want) {
+		t.Errorf("MCP %+v differs from CLI %s", res, body)
+	}
+}

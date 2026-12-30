@@ -6,7 +6,7 @@
 const results: [RegExp, string][] = [
   [/^\/r\/([^/?#]+)(?=$|[?#])/, "/results/reports/$1"],
   [/^\/matrix(?=$|[?#])/, "/results"],
-  [/^\/(models|features|reports|compares)(?=$|[/?#])/, "/results/$1"],
+  [/^\/(features|reports|compares)(?=$|[/?#])/, "/results/$1"],
   [/^\/(gaps|aurora|data)(?=$|[?#])/, "/results/$1"],
 ];
 

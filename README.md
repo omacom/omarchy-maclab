@@ -1663,7 +1663,7 @@ command `lab mcp`. It acts as the person whose login `lab` holds, and the lab
 records what it does under their name.
 
 Its tools follow the commands one for one, each named after its command:
-`lab_status`, `lab_enroll`, `lab_remove`, `lab_device`, `lab_baseline`,
+`lab_models`, `lab_status`, `lab_enroll`, `lab_remove`, `lab_device`, `lab_baseline`,
 `lab_crashtest`, `lab_run`, `lab_jobs`, `lab_job`, `lab_wait`, `lab_cancel`,
 `lab_logs`, `lab_retry`, `lab_publish`, `lab_gate`, `lab_exclude`,
 `lab_lease`, `lab_release`, `lab_exec`, `lab_reset`, `lab_oob`, `lab_audit`,
@@ -1677,6 +1677,20 @@ Its tools follow the commands one for one, each named after its command:
 `lab_perf_rerun` and `lab_version`. Four commands have no tool: `login` (the Lab token is typed by
 its person and never handed to an agent), `mcp` itself, and `pack` and
 `boot-test`, which work on files of your own machine and ask the lab nothing.
+
+Use `lab_models` to find gaps before taking a Lease. Calling it with `{"channel":"all","family":"macbook","feature":"deep","gap":"untested"}` finds MacBook boards without a logged deep sleep and timed wake across all kernels. Request a board with `details: true` for public report IDs, builds and measurements. Each ID links to `/results/reports/<id>`. The equivalent read-only command writes the same JSON to standard output.
+
+```sh
+lab models --channel all --family macbook --feature deep --gap untested
+lab models --channel edge --feature gpu --gap kernel
+lab models --channel all --board j313 --details
+lab models --channel all --family macbook --configurations --gap untested
+lab models --channel all --board j414s --cpu-cores 10 --gpu-cores 16 --details
+```
+
+The default is one row per board. Set `configurations: true` in `lab_models` or use `--configurations` to split Testing by CPU and GPU core count. Filters `cpu_cores` and `gpu_cores` (CLI `--cpu-cores` and `--gpu-cores`) also select this mode. Rows list the core counts Apple sold. With `details`, each source run includes the available counts and their `cpu_source` and `gpu_source`. These distinguish the test itself (`report`), a CPU frequency check (`frequency-scaling`), its own boot log (`kernel-log`), its enrollment (`fleet`) and a unique remaining match (`catalogue`). Conflicting evidence sets `core_conflict`. A configuration gets credit only when the evidence agrees and identifies a single pair. Reports without a match appear under `unknown` and contribute to `unmatched_reports`. Known configuration totals and testing gaps exclude that extra row. A kernel node belongs to the entire board.
+
+Edge is the default. Stable, RC and Edge use the current package even when `--date YYYY-MM-DD` limits published reports to an earlier UTC day. `--gap untested` finds boards without a report, or without the selected check. `issue` finds partial, missing, failing or regressed tests, `unconfirmed` finds tentative results and `kernel` finds disabled or absent device tree nodes. Missing test keys mean no result. Logged sleep modes do not prove actual sleep depth. `--bin` selects `binned`, `full`, `mixed` (both configurations sold on one board) or `unknown`.
 
 - A tool never answers with a token. `lab_enroll`, `lab_macos_enroll` and
   `lab_builder_add` write the Join command, the macOS runner's line and the

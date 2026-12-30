@@ -20,6 +20,7 @@ import (
 
 const mcpInstructions = `Omarchy Mac Lab: boot kernels on real Apple Silicon Macs running Omarchy and run tests on them.
 Each tool is the lab command of its name: lab_status is "lab status", lab_installed_verdict is "lab installed verdict". You act as the person whose Lab token lab is logged in with, and the lab records what you do under their name.
+Use lab_models for public model coverage and gaps, including models with no tests. It needs no Lease.
 Flow: lab_status -> lab_lease -> lab_run with source=<GitHub URL> (or a kernel artifact path) -> lab_wait until done -> read lab_job and lab_logs.
 Each job stages the kernel beside the known-good one, boots it exactly once, runs the tests, collects logs, and puts the Mac back on its known-good kernel.
 If a Mac crashes or hangs, the lab recovers it (panic reboot, watchdog, a Hard reset of a Lab-owned Mac) or tells a person exactly what to press; a Mac in state needs_hands is waiting for a person, so do not retry, tell the user.
@@ -57,6 +58,15 @@ func newMCP(c *client.Client) *mcp.Server {
 	}
 
 	type none struct{}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "lab_models",
+		Description: "Export public Models data and support gaps, including untested boards. Device tree settings describe the current package before boot. Tests use published Omarchy reports through the UTC date. Omitted test keys have no result. A logged sleep mode and timed wake do not prove sleep depth. Set configurations=true to split tests by CPU/GPU pair. Bin describes the board by default and the exact pair in this mode. Details include observed core counts when available.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, a modelArgs) (*mcp.CallToolResult, modelExport, error) {
+		data, err := queryModels(ctx, c, a)
+		return nil, data, err
+	})
+
 	type statusArg struct {
 		Device string `json:"device,omitempty" jsonschema:"one Mac by name, e.g. m1-pro; omit for the fleet"`
 	}

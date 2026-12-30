@@ -223,7 +223,7 @@ for (const [person,role,member,maintains] of [
         }
         if (!member) expect(root.innerHTML).not.toContain("lent-mac");
       }
-      if (page === configuration) expect(root.querySelector('a[href="/results/models/j314s"]')).toBeTruthy();
+      if (page === configuration) expect(root.querySelector('a[href="/models/j314s"]')).toBeTruthy();
       if (page === candidates) expect(root.querySelector('a[href^="/results/reports"]')).toBeTruthy();
       if (page === boot) {
         const answer = await callLabd(viewer, "GET /api/boot", {});

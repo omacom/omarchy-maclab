@@ -102,6 +102,12 @@ type carried struct {
 // partial retest must retain the outcomes of the checks it skipped; a skip on
 // hardware the Mac doesn't have counts, as not-applicable.
 func cellFromChecks(runs []*Run, feature string, onlyVerified bool) *Cell {
+	return summaryCell(runs, feature, "", onlyVerified)
+}
+
+// An optional check ID keeps sleep and wake outcomes separate from the
+// broader feature (for example, Wi-Fi after resume vs all Wi-Fi checks).
+func summaryCell(runs []*Run, feature, checkID string, onlyVerified bool) *Cell {
 	latest := map[string][]carried{}
 	var order []string
 	var tested []*Run
@@ -111,7 +117,10 @@ func cellFromChecks(runs []*Run, feature string, onlyVerified bool) *Cell {
 			continue
 		}
 		var checks []*Check
-		for _, check := range run.CountedChecks() {
+		for _, check := range run.Checks() {
+			if check.AnsweredByDefault || checkID != "" && (check.ID != checkID || check.Status == "skip") {
+				continue
+			}
 			if check.Feature == feature && check.Outcome != "not-tested" && (check.Status != "skip" || check.Outcome == "not-applicable") {
 				checks = append(checks, check)
 			}
@@ -160,7 +169,7 @@ func cellFromChecks(runs []*Run, feature string, onlyVerified bool) *Cell {
 			verified = verified && run.Verified
 		}
 		state := CombineOutcomes(outcomes)
-		if state == "fails" && sources[0].RegressedFrom(feature) != nil {
+		if checkID == "" && state == "fails" && sources[0].RegressedFrom(feature) != nil {
 			state = "regression"
 		}
 		v := machineVote{vote{state, verified}, sources}

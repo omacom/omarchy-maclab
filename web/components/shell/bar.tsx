@@ -124,20 +124,20 @@ function Bar({ path, data, signIn }: { path: string; data: ShellData; signIn: bo
             Docs
           </a>
         </nav>
-        <nav aria-label="Sections" className="hidden h-full grow items-center justify-center gap-3 min-[1440px]:flex">
+        <nav aria-label="Sections" className={`hidden h-full grow items-center justify-center gap-3 ${sections.length <= 7 ? "min-[1200px]:flex" : "min-[1440px]:flex"}`}>
           {sections.map((s) => (
             <Link
               key={s.href}
               href={s.href}
               aria-current={current(s, path) ? "location" : undefined}
-              className="flex h-full items-center border-b-2 border-transparent px-1 whitespace-nowrap text-ink-secondary hover:text-foreground aria-current:border-brand aria-current:text-brand"
+              className="flex h-full items-center border-b-2 border-transparent px-1 whitespace-nowrap text-ink-secondary hover:text-foreground aria-[current=location]:border-brand aria-[current=location]:text-brand"
             >
               {s.label}
             </Link>
           ))}
         </nav>
         <button
-          className={control + " min-[1440px]:hidden"}
+          className={control + (sections.length <= 7 ? " min-[1200px]:hidden" : " min-[1440px]:hidden")}
           aria-label="Sections"
           aria-haspopup="dialog"
           onClick={() => open("Sections")}
@@ -188,7 +188,7 @@ function Bar({ path, data, signIn }: { path: string; data: ShellData; signIn: bo
               <nav aria-label="All sections">
                 {sections.map((s) => (
                   <Link
-                    className={item + " aria-current:text-brand"}
+                    className={item + " aria-[current=location]:text-brand"}
                     key={s.href}
                     href={s.href}
                     aria-current={current(s, path) ? "location" : undefined}

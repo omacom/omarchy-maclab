@@ -19,6 +19,17 @@ import (
 // both are printed in the first seconds of a boot.
 const kernelLogRead = 4 << 20
 
+// bootCoreLog reads only the beginning of the boot that ran the job.
+func (s *Server) bootCoreLog(id string) (string, error) {
+	f, err := os.Open(filepath.Join(s.jobDir(id), "boot0", "kernel.txt"))
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, kernelLogRead))
+	return string(b), err
+}
+
 // chipName is board's chip as Apple names it ("M1 Pro"), "" for a board the
 // catalogue lacks.
 func (s *Server) chipName(board string) string {
@@ -100,17 +111,12 @@ func (s *Server) coreCountsFromJobs(v *dev) (cpu, gpu int, anyKernel bool) {
 			if j.DeviceID != d.ID || !j.Result.Booted || (j.Result.BootKernel == d.KnownGood) != knownGood {
 				continue
 			}
-			f, err := os.Open(filepath.Join(s.jobDir(j.ID), "boot0", "kernel.txt"))
-			if err != nil {
-				continue
-			}
-			b, err := io.ReadAll(io.LimitReader(f, kernelLogRead))
-			f.Close()
+			log, err := s.bootCoreLog(j.ID)
 			if err != nil {
 				continue
 			}
 			n++
-			take(detect.CoreCounts(string(b)))
+			take(detect.CoreCounts(log))
 		}
 	}
 	read(true, func() bool { return cpu > 0 && gpu > 0 }, func(c, g int) {

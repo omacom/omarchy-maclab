@@ -29,7 +29,7 @@ export const playedRoutes = [
 // its place where LAB_WEB_FIXTURES=1 says so: found either way, since without
 // fixtures they show what labd answers.
 const fleetRoutes = ["/fleet", "/jobs", "/macs"];
-export const wiredRoutes = ["/status", "/results", ...connected, ...fleetRoutes];
+export const wiredRoutes = ["/status", "/models", "/results", ...connected, ...fleetRoutes];
 
 const under = (path: string, route: string) => path === route || path.startsWith(`${route}/`);
 
@@ -40,7 +40,7 @@ export async function notFoundAhead(path: string, query = new URLSearchParams(),
   // The web's own sign-in (lib/auth) is real wherever the process signs
   // people in, fixtures or none; a Mac's approval below it uses labd.
   if (path === "/sign-in") return signInOn() ? undefined : "lab";
-  const results = under(path, "/results");
+  const results = under(path, "/results") || under(path, "/models");
   const performance = connected.some(route => under(path, route));
   const fleet = fleetRoutes.some(route => under(path, route));
   if (!fleet && !results && !performance && !playedRoutes.some(route => under(path, route))) return undefined;

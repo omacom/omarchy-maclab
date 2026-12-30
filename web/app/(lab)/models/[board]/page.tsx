@@ -5,17 +5,18 @@ import { RunList } from "@/components/results/run-list";
 import { Legend, Result } from "@/components/results/square";
 import { load } from "./data";
 
-export async function generateMetadata({ params }: PageProps<"/results/models/[board]">): Promise<Metadata> {
+export async function generateMetadata({ params }: PageProps<"/models/[board]">): Promise<Metadata> {
   return { title: `${(await params).board} · Omarchy Mac Lab` };
 }
 
-export default async function ModelPage({ params, searchParams }: PageProps<"/results/models/[board]">) {
+export default async function ModelPage({ params, searchParams }: PageProps<"/models/[board]">) {
   const { board } = await params;
   const page = await load(board, await searchParams);
   if (!page) notFound();
   const configurations = page.Configurations ?? [];
   return (
     <>
+      <LabLink href="/models">← All models</LabLink>
       <PageHead title={page.Name}>
         {page.Chip} · {page.Generation} generation · SoC {page.SoC} · board {page.Board}
       </PageHead>

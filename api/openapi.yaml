@@ -3901,6 +3901,32 @@ components:
         - results
         - tries
       additionalProperties: false
+    BoardFile:
+      type: object
+      properties:
+        Board:
+          type: string
+        SoC:
+          type: string
+        Model:
+          type: string
+        GPU:
+          type: string
+        Display:
+          type: string
+        WiFi:
+          type: string
+        Sleep:
+          type: string
+      required:
+        - Board
+        - SoC
+        - Model
+        - GPU
+        - Display
+        - WiFi
+        - Sleep
+      additionalProperties: false
     BootData:
       type: object
       properties:
@@ -4494,6 +4520,34 @@ components:
       required:
         - date
         - sha256
+      additionalProperties: false
+    ChannelKernel:
+      type: object
+      properties:
+        Channel:
+          type: string
+        Version:
+          type: string
+        Kernel:
+          type: string
+        SHA256:
+          type: string
+        Checked:
+          type: string
+        Stale:
+          type: boolean
+        Trees:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/BoardFile"
+      required:
+        - Channel
+        - Version
+        - Kernel
+        - SHA256
+        - Checked
+        - Stale
+        - Trees
       additionalProperties: false
     ChipExpected:
       type: object
@@ -8625,6 +8679,55 @@ components:
         - mode
         - packages
       additionalProperties: false
+    ModelConfiguration:
+      type: object
+      properties:
+        CPUCores:
+          type: integer
+        GPUCores:
+          type: integer
+        Bin:
+          type: string
+        BoardHistory:
+          type: boolean
+        History:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ModelPoint"
+        Packages:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ModelPackage"
+      required:
+        - Bin
+        - History
+        - Packages
+      additionalProperties: false
+    ModelEvidence:
+      type: object
+      properties:
+        Feature:
+          type: string
+        State:
+          type: string
+        Tentative:
+          type: string
+        Measurement:
+          type: string
+        Verified:
+          type: boolean
+        Sources:
+          type: [array, "null"]
+          items:
+            type: string
+      required:
+        - Feature
+        - State
+        - Tentative
+        - Measurement
+        - Verified
+        - Sources
+      additionalProperties: false
     ModelFeature:
       type: object
       properties:
@@ -8651,6 +8754,22 @@ components:
         - Href
         - Expected
         - Cells
+      additionalProperties: false
+    ModelPackage:
+      type: object
+      properties:
+        Version:
+          type: string
+        Kernel:
+          type: string
+        History:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ModelPoint"
+      required:
+        - Version
+        - Kernel
+        - History
       additionalProperties: false
     ModelPage:
       type: object
@@ -8703,6 +8822,28 @@ components:
         - PerformanceHref
         - Reports
       additionalProperties: false
+    ModelPoint:
+      type: object
+      properties:
+        Day:
+          type: string
+        Reports:
+          type: integer
+        Verified:
+          type: integer
+        Latest:
+          type: string
+        Evidence:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ModelEvidence"
+      required:
+        - Day
+        - Reports
+        - Verified
+        - Latest
+        - Evidence
+      additionalProperties: false
     ModelRow:
       type: object
       properties:
@@ -8729,9 +8870,96 @@ components:
         - Labels
         - Reports
       additionalProperties: false
+    ModelRun:
+      type: object
+      properties:
+        CPUCores:
+          type: integer
+        GPUCores:
+          type: integer
+        CPUSource:
+          type: string
+        GPUSource:
+          type: string
+        CoreConflict:
+          type: boolean
+        ID:
+          type: string
+        Day:
+          type: string
+        Kernel:
+          type: string
+        Package:
+          type: string
+        Omarchy:
+          type: string
+        Tool:
+          type: string
+        Verified:
+          type: boolean
+      required:
+        - ID
+        - Day
+        - Kernel
+        - Package
+        - Omarchy
+        - Tool
+        - Verified
+      additionalProperties: false
+    ModelSupport:
+      type: object
+      properties:
+        Board:
+          type: string
+        Name:
+          type: string
+        SoC:
+          type: string
+        Bin:
+          type: string
+        ReferenceSince:
+          type: string
+        Configurations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModelConfiguration"
+        Runs:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ModelRun"
+        History:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ModelPoint"
+        Packages:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ModelPackage"
+      required:
+        - Board
+        - Name
+        - SoC
+        - Bin
+        - ReferenceSince
+        - Runs
+        - History
+        - Packages
+      additionalProperties: false
     ModelsPage:
       type: object
       properties:
+        Today:
+          type: string
+        Agreement:
+          type: integer
+        Channels:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ChannelKernel"
+        Support:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ModelSupport"
         Tested:
           type: integer
         Boards:
@@ -8748,16 +8976,17 @@ components:
           type: [array, "null"]
           items:
             $ref: "#/components/schemas/ModelRow"
-        Agreement:
-          type: integer
       required:
+        - Today
+        - Agreement
+        - Channels
+        - Support
         - Tested
         - Boards
         - TestedWords
         - Untested
         - Lineup
         - Models
-        - Agreement
       additionalProperties: false
     MyMacs:
       type: object
@@ -10767,6 +10996,16 @@ components:
     ReportPage:
       type: object
       properties:
+        CPUCores:
+          type: integer
+        GPUCores:
+          type: integer
+        CPUSource:
+          type: string
+        GPUSource:
+          type: string
+        CoreConflict:
+          type: boolean
         Title:
           type: string
         PublicID:

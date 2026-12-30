@@ -416,7 +416,7 @@ def _driver_of(host: Host, device: str) -> str | None:
     return None
 
 
-ANE_KERNEL_LOG = ["journalctl", "--dmesg", "--boot=0", "--no-pager"]
+KERNEL_LOG = ["journalctl", "--dmesg", "--boot=0", "--no-pager"]
 _ANE_PROBE = re.compile(r"probe with driver (ane[a-z0-9_]{0,32}) failed with error (-[0-9]{1,4})\b")
 _ANE_FIRMWARE = re.compile(r"\b(ane[a-z0-9_]{0,32}) [^\s:]+: Direct firmware load for (apple/ane/[A-Za-z0-9._-]{1,96}) failed with error (-[0-9]{1,4})\b")
 
@@ -475,7 +475,7 @@ def _engines(host: Host) -> dict:
 
 def _ane_probe(host: Host) -> dict:
     """Why the Neural Engine's driver gave up this boot: only its name, errno and firmware file cross the boundary."""
-    log = host.run(ANE_KERNEL_LOG).stdout
+    log = host.run(KERNEL_LOG).stdout
     probes = list(_ANE_PROBE.finditer(log))
     if not probes:
         return {"driver": None, "error": None, "firmware": None, "firmware_error": None}
@@ -486,9 +486,77 @@ def _ane_probe(host: Host) -> dict:
     return {"driver": last[1], "error": int(last[2]), "firmware": firmware[-1][2] if firmware else None, "firmware_error": int(firmware[-1][3]) if firmware else None}
 
 
+# Match the active-core diagnostics used by labd (internal/detect/configuration.go).
+# A GPU's slot count can be larger than the number of cores enabled on the chip.
+_CPU_PRESENT = "/sys/devices/system/cpu/present"
+_GPU_COUNTS = (
+    re.compile(r"\basahi [0-9a-f]+\.gpu:\s+Active cores: ([0-9]{1,3})[ \t]*$"),
+    re.compile(r"\baurora [0-9a-f]+\.gpu: .*\(([0-9]{1,3}) active / [0-9]+ slots\)[ \t]*$"),
+    re.compile(r"\baurora-g16 [0-9a-f]+\.gpu: .*: ([0-9]{1,3}) cores enabled[ \t]*$"),
+)
+_CLUSTERS = re.compile(r"\baurora-g15 [0-9a-f]+\.gpu: .*: cores enabled per cluster: \[([0-9, \t]+)\][ \t]*$")
+_MASKS = re.compile(r"\baurora [0-9a-f]+\.gpu: Core masks: \[([0-9a-fA-FxX,\s]+)\]", re.MULTILINE)
+
+
+def _present_count(value: str) -> int | None:
+    # Use present CPUs, including offline cores. "possible" also counts empty slots.
+    count, previous = 0, -1
+    for part in value.split(","):
+        match = re.fullmatch(r"([0-9]{1,3})(?:-([0-9]{1,3}))?", part)
+        if not match:
+            return None
+        start, end = int(match[1]), int(match[2] or match[1])
+        if end < start or end >= 256 or start <= previous:
+            return None
+        previous = end
+        count += end - start + 1
+    return count
+
+
+def _active_gpu(log: str) -> int | None:
+    counts: set[int] = set()
+    for line in log.splitlines():
+        if ".gpu:" not in line:
+            continue
+        for pattern in _GPU_COUNTS:
+            if match := pattern.search(line):
+                counts.add(int(match[1]))
+        if match := _CLUSTERS.search(line):
+            parts = [n.strip() for n in match[1].split(",")]
+            if all(re.fullmatch(r"[1-9][0-9]{0,2}", n) for n in parts):
+                counts.add(sum(map(int, parts)))
+    for match in _MASKS.finditer(log):
+        words = [w.strip() for w in match[1].strip().removesuffix(",").split(",")]
+        if all(re.fullmatch(r"0[xX][0-9a-fA-F]{1,16}", word) for word in words):
+            counts.add(sum(int(word, 16).bit_count() for word in words))
+    if len(counts) == 1:
+        count = counts.pop()
+        if 1 <= count <= 256:
+            return count
+    return None
+
+
+def _cores(host: Host) -> dict:
+    # Only integers cross the snapshot boundary. Never record journal text here.
+    cpu = _present_count(text(host, _CPU_PRESENT) or "")
+    journal = host.run(KERNEL_LOG)
+    if journal.returncode or not journal.stdout.strip() or journal.stdout.strip() == "-- No entries --":
+        journal = host.run(["sudo", "-n", *KERNEL_LOG])
+    log = journal.stdout if journal.returncode == 0 else ""
+    if not cpu and (match := re.search(r"\bsmp: Brought up [0-9]+ nodes?, ([0-9]{1,3}) CPUs?[ \t]*$", log, re.MULTILINE)):
+        cpu = int(match[1])
+    gpu = _active_gpu(log)
+    result = {}
+    if cpu and 1 <= cpu <= 256:
+        result["cpu_cores"] = cpu
+    if gpu:
+        result["gpu_cores"] = gpu
+    return result
+
+
 def _gpu_spec(host: Host) -> dict:
     return {"vulkan": _vulkan(host), "gl": _gl(host)}
 
 
-_AREAS = {"thermal": _thermal, "sensors": _sensors, "storage": _storage, "capacity": _capacity, "gpu-spec": _gpu_spec, "clocks": _clocks, "engines": _engines}
+_AREAS = {"thermal": _thermal, "sensors": _sensors, "storage": _storage, "capacity": _capacity, "cores": _cores, "gpu-spec": _gpu_spec, "clocks": _clocks, "engines": _engines}
 AREAS = tuple(_AREAS)

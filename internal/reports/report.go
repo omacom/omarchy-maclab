@@ -39,6 +39,7 @@ type Report struct {
 	// now; nil when no Mac holds the key.
 	Mac *MacHandle
 
+	cores               JobCores
 	deletionTokenDigest string
 	// signedInForgotten and askedForgotten mark a person since Forgotten
 	// (forget.go).
@@ -111,7 +112,7 @@ func newDeletionToken() string {
 
 type scanner interface{ Scan(...any) error }
 
-const reportColumns = `id, public_id, deletion_token_digest, schema_version, body, created_at, hidden_at, machine_id, handle, account_id, verified, lab_job, asked_handle, asked_account_id`
+const reportColumns = `id, public_id, deletion_token_digest, schema_version, body, created_at, hidden_at, machine_id, handle, account_id, verified, lab_job, asked_handle, asked_account_id, log_cpu_cores, log_gpu_cores, fleet_cpu_cores, fleet_gpu_cores, log_core_conflict`
 
 func scanReport(row scanner) (*Report, error) {
 	var (
@@ -126,7 +127,8 @@ func scanReport(row scanner) (*Report, error) {
 		asked     sql.NullString
 		askedID   sql.NullInt64
 	)
-	err := row.Scan(&r.ID, &r.PublicID, &r.deletionTokenDigest, &r.SchemaVersion, &body, &created, &hidden, &machine, &handle, &accountID, &r.Verified, &labJob, &asked, &askedID)
+	err := row.Scan(&r.ID, &r.PublicID, &r.deletionTokenDigest, &r.SchemaVersion, &body, &created, &hidden, &machine, &handle, &accountID, &r.Verified, &labJob, &asked, &askedID,
+		&r.cores.LogCPU, &r.cores.LogGPU, &r.cores.FleetCPU, &r.cores.FleetGPU, &r.cores.Conflict)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNoReport
 	}

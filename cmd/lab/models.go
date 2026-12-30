@@ -1,0 +1,366 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"net/url"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/omacom/omarchy-maclab/internal/api"
+	"github.com/omacom/omarchy-maclab/internal/client"
+)
+
+type modelArgs struct {
+	Configurations bool   `json:"configurations,omitempty" jsonschema:"Split Testing by CPU/GPU pair, including untested pairs. Unknown rows keep unmatched reports and are excluded from configuration totals."`
+	CPUCores       int    `json:"cpu_cores,omitempty" jsonschema:"Filter by CPU core count (implies configurations)"`
+	GPUCores       int    `json:"gpu_cores,omitempty" jsonschema:"Filter by GPU core count (implies configurations)"`
+	Channel        string `json:"channel,omitempty" jsonschema:"edge (default), stable, rc, or all for testing across kernels"`
+	Board          string `json:"board,omitempty" jsonschema:"Board ID, e.g. j313"`
+	Family         string `json:"family,omitempty" jsonschema:"macbook or desktop, default both"`
+	Bin            string `json:"bin,omitempty" jsonschema:"binned, full, mixed (both sold) or unknown"`
+	Date           string `json:"date,omitempty" jsonschema:"Include reports through YYYY-MM-DD UTC, default today. Packages and board inventory stay current."`
+	Feature        string `json:"feature,omitempty" jsonschema:"gpu, dcp, wifi, speakers, bluetooth, microphones, usb4-displays, touch-id, s2idle, deep, sleep.lid-suspend, sleep.wifi-after-resume, sleep.thunderbolt-after-resume, sleep.clamshell, power.sleep-drain, or sleep (kernel node only)"`
+	Gap            string `json:"gap,omitempty" jsonschema:"untested (no report or no result for feature), issue (partial, missing, failure or regression), unconfirmed, or kernel (absent or disabled node)"`
+	Details        bool   `json:"details,omitempty" jsonschema:"Include public sources, measurements and build details. Narrow with board or feature for smaller results."`
+}
+
+type modelExport struct {
+	Configurations   bool          `json:"configurations,omitempty"`
+	UnmatchedReports int           `json:"unmatched_reports,omitempty" jsonschema:"Reports without an exact match in scope before filtering by gap"`
+	Channel          string        `json:"channel"`
+	Date             string        `json:"date"`
+	Release          *modelRelease `json:"release,omitempty"`
+	Agreement        int           `json:"agreement"`
+	Total            int           `json:"total" jsonschema:"Boards or known configurations in scope before filtering by gap"`
+	WithReports      int           `json:"with_reports"`
+	Count            int           `json:"count" jsonschema:"Rows returned after filtering by gap"`
+	Models           []modelRow    `json:"models"`
+}
+
+type modelRelease struct {
+	Version string `json:"version"`
+	Kernel  string `json:"kernel"`
+	SHA256  string `json:"sha256"`
+	Checked string `json:"checked"`
+	Stale   bool   `json:"stale"`
+}
+
+type modelRow struct {
+	CPUCores      int                   `json:"cpu_cores,omitempty" jsonschema:"Catalogue CPU cores for this configuration"`
+	GPUCores      int                   `json:"gpu_cores,omitempty" jsonschema:"Catalogue GPU cores for this configuration"`
+	Board         string                `json:"board"`
+	Name          string                `json:"name"`
+	SoC           string                `json:"soc"`
+	Bin           string                `json:"bin"`
+	BoardFile     *bool                 `json:"board_file,omitempty"`
+	Kernel        map[string]string     `json:"kernel,omitempty"`
+	Reports       int                   `json:"reports"`
+	Verified      int                   `json:"verified"`
+	Latest        string                `json:"latest,omitempty"`
+	ReferenceOnly bool                  `json:"reference_only,omitempty"`
+	Tests         map[string]modelCheck `json:"tests"`
+	Runs          []modelSource         `json:"runs,omitempty"`
+}
+
+type modelSource struct {
+	CPUCores     int    `json:"cpu_cores,omitempty" jsonschema:"CPU count if known. Check cpu_source for provenance"`
+	GPUCores     int    `json:"gpu_cores,omitempty" jsonschema:"Active GPU count if known. Check gpu_source for provenance"`
+	CPUSource    string `json:"cpu_source,omitempty" jsonschema:"report, kernel-log, frequency-scaling, fleet or catalogue"`
+	GPUSource    string `json:"gpu_source,omitempty" jsonschema:"report, kernel-log, fleet or catalogue"`
+	CoreConflict bool   `json:"core_conflict,omitempty" jsonschema:"Counts disagree or do not match a sold configuration"`
+	ID           string `json:"id"`
+	Path         string `json:"path"`
+	Day          string `json:"day"`
+	Kernel       string `json:"kernel"`
+	Package      string `json:"package"`
+	Omarchy      string `json:"omarchy"`
+	Tool         string `json:"tool"`
+	Verified     bool   `json:"verified"`
+}
+
+type modelCheck struct {
+	State       string   `json:"state"`
+	Tentative   string   `json:"tentative,omitempty"`
+	Verified    bool     `json:"verified"`
+	Measurement string   `json:"measurement,omitempty"`
+	Sources     []string `json:"sources,omitempty"`
+}
+
+func modelsCmd(ctx context.Context, c *client.Client, fs *flag.FlagSet, args []string) error {
+	var a modelArgs
+	fs.BoolVar(&a.Configurations, "configurations", false, "split testing by CPU/GPU pair")
+	fs.IntVar(&a.CPUCores, "cpu-cores", 0, "filter by CPU cores")
+	fs.IntVar(&a.GPUCores, "gpu-cores", 0, "filter by GPU cores")
+	fs.StringVar(&a.Channel, "channel", "edge", "edge, stable, rc or all")
+	fs.StringVar(&a.Board, "board", "", "board ID")
+	fs.StringVar(&a.Family, "family", "", "macbook or desktop")
+	fs.StringVar(&a.Bin, "bin", "", "binned, full, mixed or unknown")
+	fs.StringVar(&a.Date, "date", "", "reports through YYYY-MM-DD (UTC)")
+	fs.StringVar(&a.Feature, "feature", "", "feature ID, e.g. gpu, deep or sleep.lid-suspend")
+	fs.StringVar(&a.Gap, "gap", "", "untested, unconfirmed, issue or kernel")
+	fs.BoolVar(&a.Details, "details", false, "include evidence and source reports")
+	if pos := parse(fs, args); len(pos) != 0 {
+		return fmt.Errorf("lab models takes flags only, use --board %s for a board", pos[0])
+	}
+	out, err := queryModels(ctx, c, a)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(out)
+}
+
+var kernelNodes = []string{"gpu", "dcp", "wifi", "sleep"}
+var hardwareChecks = []string{"gpu", "dcp", "wifi", "speakers", "bluetooth", "microphones", "usb4-displays", "touch-id"}
+var sleepChecks = []string{"s2idle", "deep", "sleep.lid-suspend", "sleep.wifi-after-resume", "sleep.thunderbolt-after-resume", "sleep.clamshell", "power.sleep-drain"}
+
+func (a *modelArgs) validate() error {
+	if a.Channel == "" {
+		a.Channel = "edge"
+	}
+	for _, f := range []struct {
+		name    string
+		value   *string
+		options []string
+	}{
+		{"channel", &a.Channel, []string{"edge", "stable", "rc", "all"}},
+		{"family", &a.Family, []string{"macbook", "desktop"}},
+		{"bin", &a.Bin, []string{"binned", "full", "mixed", "unknown"}},
+		{"gap", &a.Gap, []string{"untested", "issue", "unconfirmed", "kernel"}},
+	} {
+		*f.value = strings.ToLower(*f.value)
+		if *f.value != "" && !slices.Contains(f.options, *f.value) {
+			return fmt.Errorf("%s must be one of %s", f.name, strings.Join(f.options, ", "))
+		}
+	}
+	a.Board = strings.ToLower(a.Board)
+	a.Feature = strings.ToLower(a.Feature)
+	if a.CPUCores < 0 || a.CPUCores > 256 || a.GPUCores < 0 || a.GPUCores > 256 {
+		return fmt.Errorf("core counts must be between 1 and 256")
+	}
+	a.Configurations = a.Configurations || a.CPUCores != 0 || a.GPUCores != 0
+	if a.Gap == "kernel" || a.Feature == "sleep" {
+		if a.Configurations {
+			return fmt.Errorf("kernel nodes apply to the whole board, omit configuration filters")
+		}
+		if a.Channel == "all" {
+			return fmt.Errorf("kernel nodes require an edge, stable or rc package")
+		}
+		if a.Feature != "" && !slices.Contains(kernelNodes, a.Feature) {
+			return fmt.Errorf("kernel features are %s", strings.Join(kernelNodes, ", "))
+		}
+		if a.Feature == "sleep" && a.Gap != "" && a.Gap != "kernel" {
+			return fmt.Errorf("sleep is a kernel node, use deep or s2idle for sleep tests")
+		}
+	} else if a.Feature != "" && !slices.Contains(hardwareChecks, a.Feature) && !slices.Contains(sleepChecks, a.Feature) {
+		return fmt.Errorf("unrecognized Models feature %q", a.Feature)
+	}
+	if a.Date != "" {
+		if _, err := time.Parse(time.DateOnly, a.Date); err != nil || a.Date < "0001-01-01" {
+			return fmt.Errorf("date must be a UTC day in YYYY-MM-DD format")
+		}
+	}
+	return nil
+}
+
+func queryModels(ctx context.Context, c *client.Client, a modelArgs) (modelExport, error) {
+	var out modelExport
+	if err := a.validate(); err != nil {
+		return out, err
+	}
+	data, err := c.Models(ctx)
+	if err != nil {
+		return out, err
+	}
+	if a.Date == "" {
+		a.Date = data.Today
+	}
+	if a.Date > data.Today {
+		return out, fmt.Errorf("date must be on or before %s", data.Today)
+	}
+	out = modelExport{Configurations: a.Configurations, Channel: a.Channel, Date: a.Date, Agreement: data.Agreement, Models: []modelRow{}}
+	var release *api.ChannelKernel
+	if a.Channel != "all" {
+		for i, c := range data.Channels {
+			if c.Channel == a.Channel && c.Version != "" && c.Kernel != "" {
+				release = &data.Channels[i]
+				out.Release = &modelRelease{Version: c.Version, Kernel: c.Kernel, SHA256: c.SHA256, Checked: c.Checked, Stale: c.Stale}
+				break
+			}
+		}
+		if release == nil {
+			return out, fmt.Errorf("%s package data unavailable, use channel all for testing across kernels", a.Channel)
+		}
+	}
+	for _, m := range data.Support {
+		family := "desktop"
+		if strings.Contains(m.Name, "MacBook") {
+			family = "macbook"
+		}
+		if m.Bin == "" {
+			m.Bin = "unknown"
+		}
+		if (a.Board != "" && a.Board != m.Board) || (a.Bin == "mixed" && m.Bin != "mixed") || (a.Family != "" && a.Family != family) {
+			continue
+		}
+		// The page only measures lid, sleep and wake checks on MacBooks.
+		if family == "desktop" && slices.Contains(sleepChecks, a.Feature) {
+			continue
+		}
+		if a.Configurations && m.Bin == "mixed" && len(m.Configurations) == 0 {
+			return out, fmt.Errorf("this labd does not export configurations for %s", m.Board)
+		}
+		if !a.Configurations || len(m.Configurations) == 0 {
+			out.addRow(a, a.modelRow(m, family == "macbook", release), false)
+			continue
+		}
+		for _, config := range m.Configurations {
+			// labd scored each group independently, before applying channel and date.
+			subset := m
+			subset.Bin = config.Bin
+			subset.ReferenceSince = ""
+			if !config.BoardHistory {
+				subset.History, subset.Packages = config.History, config.Packages
+			}
+			row := a.modelRow(subset, family == "macbook", release)
+			row.CPUCores, row.GPUCores = config.CPUCores, config.GPUCores
+			out.addRow(a, row, config.Bin == "unknown")
+		}
+	}
+	out.Count = len(out.Models)
+	return out, nil
+}
+
+func (out *modelExport) addRow(a modelArgs, row modelRow, unmatched bool) {
+	if (a.Bin != "" && a.Bin != "mixed" && a.Bin != row.Bin) ||
+		(a.CPUCores != 0 && a.CPUCores != row.CPUCores) || (a.GPUCores != 0 && a.GPUCores != row.GPUCores) {
+		return
+	}
+	if unmatched {
+		if row.Reports == 0 {
+			return
+		}
+		out.UnmatchedReports += row.Reports
+		if a.Gap == "untested" {
+			return
+		}
+	} else {
+		out.Total++
+		if row.Reports > 0 {
+			out.WithReports++
+		}
+	}
+	if row.matches(a) {
+		out.Models = append(out.Models, row)
+	}
+}
+
+// Mirror the Models page: package history is already qualified by labd.
+// Never combine a channel's current DTBs with other packages' passes.
+func (a modelArgs) modelRow(m api.ModelSupport, book bool, release *api.ChannelKernel) modelRow {
+	row := modelRow{Board: m.Board, Name: m.Name, SoC: m.SoC, Bin: m.Bin, Tests: map[string]modelCheck{}}
+	history := m.History
+	if release != nil {
+		history = nil
+		for _, p := range m.Packages {
+			if p.Kernel == release.Kernel && p.Version == release.Version {
+				history = p.History
+				break
+			}
+		}
+		if !a.Configurations {
+			var tree api.BoardFile
+			for _, t := range release.Trees {
+				if t.Board == m.Board && t.SoC == m.SoC {
+					tree = t
+					break
+				}
+			}
+			found := tree.Board != ""
+			row.BoardFile = &found
+			row.Kernel = map[string]string{}
+			for k, v := range map[string]string{"gpu": tree.GPU, "dcp": tree.Display, "wifi": tree.WiFi, "sleep": tree.Sleep} {
+				if a.Feature != "" && k != a.Feature {
+					continue
+				}
+				if v == "listed" {
+					v = "enabled"
+				} else if v == "" {
+					v = "absent"
+				}
+				row.Kernel[k] = v
+			}
+		}
+	} else {
+		row.ReferenceOnly = m.ReferenceSince != "" && m.ReferenceSince <= a.Date
+	}
+	var point api.ModelPoint
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].Day <= a.Date {
+			point = history[i]
+			row.ReferenceOnly = false
+			break
+		}
+	}
+	row.Reports, row.Verified, row.Latest = point.Reports, point.Verified, point.Latest
+	wanted := map[string]bool{point.Latest: true}
+	for _, e := range point.Evidence {
+		if (a.Feature != "" && a.Feature != e.Feature) || (!book && slices.Contains(sleepChecks, e.Feature)) {
+			continue
+		}
+		check := modelCheck{State: e.State, Tentative: e.Tentative, Verified: e.Verified}
+		if a.Details {
+			check.Measurement, check.Sources = e.Measurement, e.Sources
+			for _, id := range e.Sources {
+				wanted[id] = true
+			}
+		}
+		row.Tests[e.Feature] = check
+	}
+	if a.Details {
+		for _, r := range m.Runs {
+			if wanted[r.ID] && r.Day <= a.Date {
+				row.Runs = append(row.Runs, modelSource{
+					CPUCores: r.CPUCores, GPUCores: r.GPUCores,
+					CPUSource: r.CPUSource, GPUSource: r.GPUSource, CoreConflict: r.CoreConflict,
+					ID: r.ID, Path: "/results/reports/" + url.PathEscape(r.ID), Day: r.Day,
+					Kernel: r.Kernel, Package: r.Package, Omarchy: r.Omarchy, Tool: r.Tool, Verified: r.Verified,
+				})
+			}
+		}
+	}
+	return row
+}
+
+func (r modelRow) matches(a modelArgs) bool {
+	switch a.Gap {
+	case "untested":
+		if a.Feature == "" {
+			return r.Reports == 0
+		}
+		state := r.Tests[a.Feature].State
+		return state == "" || state == "not-tested"
+	case "kernel":
+		for _, v := range r.Kernel {
+			if v == "absent" || v == "disabled" {
+				return true
+			}
+		}
+	case "unconfirmed", "issue":
+		for _, t := range r.Tests {
+			if a.Gap == "unconfirmed" && t.State == "unconfirmed" {
+				return true
+			}
+			if a.Gap == "issue" && slices.Contains([]string{"partial", "missing", "fails", "regression"}, t.State) {
+				return true
+			}
+		}
+	default:
+		return true
+	}
+	return false
+}

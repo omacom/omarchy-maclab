@@ -629,6 +629,7 @@ func (s *Server) publishOMT(j *api.Job, by Person) (string, error) {
 		s.keepDeletionLink(j.ID, stored)
 	}
 	res.ReportID = stored.PublicID
+	s.recordReportCores(j, d)
 	return site + "/reports/" + stored.PublicID, nil
 }
 

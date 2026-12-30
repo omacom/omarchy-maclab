@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { coreSummary } from "./cores";
 import { counts, expectedGap, listed, omarchyVersion, reportView, stateOfOutcome, uploaded } from "./report";
 import type { ReportDocument, ReportShown, ReportsExport } from "./types";
 
@@ -48,6 +49,23 @@ test("a report's page has its machine, its checks by section and its inventory",
   expect(view.sections.length).toBeGreaterThan(0);
   expect(view.sections.flatMap((s) => s.checks)).toHaveLength(read<ReportShown>("report/Hd5sP8gQ2uJx.json").report.checks?.length ?? -1);
   expect(view.mac).toEqual({ handle: "grace", state: "not-on-team", words: "not on M team" });
+});
+
+test("a report displays each observed count without guessing the other", () => {
+  const shown = read<ReportShown>("report/Hd5sP8gQ2uJx.json");
+  const cores = () => reportView(shown).machine.find(item => item.label === "cores")?.value;
+  expect(cores()).toBeUndefined();
+  shown.report.machine!.cpu_cores = 12;
+  expect(cores()).toBe("12 CPU");
+  shown.report.machine!.gpu_cores = 30;
+  expect(cores()).toBe("12 CPU · 30 GPU");
+});
+
+test("core counts distinguish direct, recovered and conflicting evidence", () => {
+  expect(coreSummary({ CPUCores: 12, GPUCores: 30, CPUSource: "kernel-log", GPUSource: "kernel-log" })).toBe("12 CPU · 30 GPU (boot log)");
+  expect(coreSummary({ CPUCores: 12, GPUCores: 30, CPUSource: "report", GPUSource: "fleet" })).toBe("12 CPU (reported) · 30 GPU (fleet record)");
+  expect(coreSummary({ CPUCores: 10, CPUSource: "frequency-scaling" })).toBe("10 CPU (frequency check)");
+  expect(coreSummary({ GPUCores: 38, GPUSource: "report", CoreConflict: true })).toContain("Conflicting evidence");
 });
 
 test("the published reports list is newest first", () => {

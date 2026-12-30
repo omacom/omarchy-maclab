@@ -1249,7 +1249,7 @@ describe("the built web, calling a real labd", { timeout: 3 * minute }, () => {
     // The shell and Status render concurrently. Each asks labd once.
     expect(sent.match(/^GET [^\r]+/gm)?.sort()).toEqual(["GET /api/me HTTP/1.1", "GET /api/status HTTP/1.1"]);
     expect(document.querySelector('nav[aria-label="Sections"]')?.textContent).toBe(
-      "HomeResultsPerformanceBuilds & ReleasesPeople & AccessStatus",
+      "HomeModelsResultsPerformanceBuilds & ReleasesPeople & AccessStatus",
     );
     expect(sent.toLowerCase()).toContain("x-lab-client-ip: 203.0.113.8\r\n");
     expect(sent.toLowerCase()).not.toContain("x-lab-web-pass");

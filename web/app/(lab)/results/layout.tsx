@@ -1,7 +1,7 @@
 import { Refresh } from "@/components/results/refresh";
 import { ResultsNav } from "@/components/results/nav";
 
-// The Results section: the compatibility matrix, models, features, gaps,
+// The Results section: the compatibility matrix, features, gaps,
 // Aurora, reports, Compares and the data exports, for anyone (Compares as
 // labd shows them).
 export default function ResultsLayout({ children }: LayoutProps<"/results">) {
