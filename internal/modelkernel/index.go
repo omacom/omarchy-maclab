@@ -49,7 +49,11 @@ const repository = "https://pkgs.omarchy.org/"
 // Watch keeps the last successful inspection on disk for quick restarts.
 // Failed refreshes leave a dated, visibly stale entry. There is no invented
 // channel for a custom kernel, or when a channel has never been seen.
-func (i *Index) Watch(ctx context.Context, dir string, logger *log.Logger) {
+func (i *Index) Watch(ctx context.Context, dir string, logger *log.Logger, refreshed func()) {
+	i.watch(ctx, dir, logger, repository, refreshed)
+}
+
+func (i *Index) watch(ctx context.Context, dir string, logger *log.Logger, base string, refreshed func()) {
 	file := filepath.Join(dir, "model-kernels.json")
 	var saved []ChannelKernel
 	if data, err := os.ReadFile(file); err == nil && json.Unmarshal(data, &saved) == nil {
@@ -62,11 +66,12 @@ func (i *Index) Watch(ctx context.Context, dir string, logger *log.Logger) {
 	tick := time.NewTicker(4 * time.Hour)
 	defer tick.Stop()
 	for {
-		next := i.refresh(ctx, client, repository, logger)
+		next := i.refresh(ctx, client, base, logger)
 		if ctx.Err() != nil {
 			return
 		}
 		i.put(next)
+		refreshed()
 		data, err := json.Marshal(next)
 		if err == nil {
 			err = os.WriteFile(file+".tmp", data, 0600)

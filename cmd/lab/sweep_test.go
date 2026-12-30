@@ -47,6 +47,7 @@ var specTable = map[string]string{
 	"release":                   "changed",
 	"cancel":                    "changed",
 	"models":                    "added",
+	"coverage-queue":            "added",
 	"status":                    "changed",
 	"oob":                       "changed",
 	"job":                       "changed",

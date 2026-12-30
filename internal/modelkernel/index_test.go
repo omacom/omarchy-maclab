@@ -3,6 +3,7 @@ package modelkernel
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
@@ -129,6 +130,18 @@ func TestRefreshSharesArchivesAndKeepsOnlyObservedVersions(t *testing.T) {
 	i.put(got)
 	if next := update(); len(next) != 2 || downloads.Load() != 1 {
 		t.Error("downloaded unchanged packages")
+	}
+	// The reconciliation callback must see the new channels immediately,
+	// including on startup. Cancel inside it to avoid waiting on the timer.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	seen := false
+	i.watch(ctx, t.TempDir(), log.New(io.Discard, "", 0), srv.URL+"/", func() {
+		seen = len(i.Channels()) == 2
+		cancel()
+	})
+	if !seen {
+		t.Fatal("missing startup refresh notification")
 	}
 	broken.Store(true)
 	next := update()

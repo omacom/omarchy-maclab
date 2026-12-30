@@ -21,6 +21,7 @@ import (
 const mcpInstructions = `Omarchy Mac Lab: boot kernels on real Apple Silicon Macs running Omarchy and run tests on them.
 Each tool is the lab command of its name: lab_status is "lab status", lab_installed_verdict is "lab installed verdict". You act as the person whose Lab token lab is logged in with, and the lab records what you do under their name.
 Use lab_models for public model coverage and gaps, including models with no tests. It needs no Lease.
+Use lab_coverage_queue for prioritised testing gaps. Candidates are suggestions. Check lab_status and take a Lease before acting. A check marked needs_person requires someone at the Mac.
 Flow: lab_status -> lab_lease -> lab_run with source=<GitHub URL> (or a kernel artifact path) -> lab_wait until done -> read lab_job and lab_logs.
 Each job stages the kernel beside the known-good one, boots it exactly once, runs the tests, collects logs, and puts the Mac back on its known-good kernel.
 If a Mac crashes or hangs, the lab recovers it (panic reboot, watchdog, a Hard reset of a Lab-owned Mac) or tells a person exactly what to press; a Mac in state needs_hands is waiting for a person, so do not retry, tell the user.
@@ -64,6 +65,15 @@ func newMCP(c *client.Client) *mcp.Server {
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, a modelArgs) (*mcp.CallToolResult, modelExport, error) {
 		data, err := queryModels(ctx, c, a)
+		return nil, data, err
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "lab_coverage_queue",
+		Description: "List prioritised Models testing gaps on current Stable, RC and Edge packages. Requires an M team or Maintainer Lab token. Tasks with available Macs come first. Gaps are ordered by severity. Check lab_status, take a Lease and verify the installed package before testing. This tool never reserves a Mac, runs a job or publishes a report.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, a coverageArgs) (*mcp.CallToolResult, coverageResult, error) {
+		data, err := queryCoverage(ctx, c, a)
 		return nil, data, err
 	})
 

@@ -40,6 +40,7 @@ test("Kernel opens on Edge with the same symbols as Testing and a collapsed Time
   const edge = { ...stable, Channel: "edge" };
   const root = await render(<Models models={models} today={today} releases={[edge]} agreement={2} initial={{}} />);
   const button = (label: string) => byText(root, "button", label);
+  expect(root.textContent).not.toMatch(/needs? testing/);
   expect(button("Kernel")?.getAttribute("aria-pressed")).toBe("true");
   const channel = root.querySelector<HTMLSelectElement>('[aria-label="Kernel channel"]')!;
   expect(channel.value).toBe("edge");
@@ -58,7 +59,7 @@ test("Kernel opens on Edge with the same symbols as Testing and a collapsed Time
 });
 
 test("testing defaults to all kernels, keeps gaps and restores model evidence as of a date", async () => {
-  const root = await render(<Models models={models} today={today} releases={[stable]} agreement={2} initial={{}} />);
+  const root = await render(<Models signedIn models={models} today={today} releases={[stable]} agreement={2} initial={{}} />);
   const button = (label: string | RegExp) => byText(root, "button", label);
   const box = root.querySelector<HTMLSelectElement>('[aria-label="Kernel channel"]')!;
   await click(button("Testing"));
@@ -133,7 +134,7 @@ test("only Extended Testing splits core pairs, preserves row links and counts re
       { Bin: "unknown", History: [{ ...later, Reports: 1 }], Packages: null },
     ],
   };
-  const root = await render(<Models models={[shared]} today={today} releases={[stable]} agreement={2}
+  const root = await render(<Models signedIn models={[shared]} today={today} releases={[stable]} agreement={2}
     initial={{ view: "testing", extended: "1", board: "j314s", config: "8-14" }} />);
   const rows = () => [...root.querySelectorAll("[data-board]")].map(el => el.getAttribute("data-config"));
   expect(rows()).toEqual(["8-14", "10-14", "10-16", "unknown"]);
