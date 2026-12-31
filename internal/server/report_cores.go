@@ -79,6 +79,7 @@ func (s *Server) recordReportCores(j *api.Job, d api.Device) {
 		c.LogCPU, c.LogGPU, c.Conflict = detect.ReportCoreCounts(log)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		s.log.Printf("reading boot core counts: %v", err)
+		return
 	}
 	if err := s.reports.SaveJobCores(reports.JobReport{PublicID: o.ReportID, Job: j.ID}, board, o.Kernel, c); err != nil {
 		s.log.Printf("saving core counts for published report: %v", err)

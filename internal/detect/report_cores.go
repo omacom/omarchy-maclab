@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"math"
 	"regexp"
 	"strings"
 )
@@ -25,14 +26,28 @@ func ReportCoreCounts(log string) (cpu, gpu int, conflict bool) {
 		}
 		*count = n
 	}
+	presentCap, onlineCap := cpuLimitsInLog(log)
+	sawCPU := false
 	for _, line := range reportDiagnostics.FindAllString(log, -1) {
 		// Older aurora and asahi log the same active-core diagnostic.
 		if strings.Contains(line, "Active cores:") {
 			line = strings.Replace(line, "aurora ", "asahi ", 1)
 		}
 		c, g := CoreCounts(line)
-		observe(&cpu, c)
+		if c > 0 {
+			sawCPU = true
+			if c < onlineCap {
+				observe(&cpu, c)
+			}
+		}
 		observe(&gpu, g)
+	}
+	// If a present-CPU cap was set and no uncapped online CPU count proved the
+	// machine sits strictly below it, present CPUs and cpufreq related_cpus may
+	// have been capped in this boot.
+	if presentCap < math.MaxInt && (!sawCPU || cpu == 0 || cpu >= presentCap) {
+		cpu = 0
+		conflict = true
 	}
 	return cpu, gpu, conflict
 }

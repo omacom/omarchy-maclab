@@ -532,6 +532,88 @@ def _active_gpu_counts(log: str) -> set[int]:
     return counts
 
 
+def _tokenize_cmdline(cmdline: str) -> list[str]:
+    """Tokenize a Linux kernel command line using next_arg double-quote rules."""
+    tokens: list[str] = []
+    i, n = 0, len(cmdline)
+    while i < n:
+        while i < n and cmdline[i].isspace():
+            i += 1
+        if i >= n:
+            break
+        start = i
+        in_quote = False
+        while i < n:
+            ch = cmdline[i]
+            if ch == '"':
+                in_quote = not in_quote
+            elif not in_quote and ch.isspace():
+                break
+            i += 1
+        tok = _strip_outer_quotes(cmdline[start:i])
+        if tok == "--":
+            break
+        tokens.append(tok)
+    return tokens
+
+
+def _strip_outer_quotes(value: str) -> str:
+    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        return value[1:-1]
+    return value
+
+
+def _cmdline_tokens(host: Host, log: str) -> list[str]:
+    sources: list[str] = []
+    if cmdline := text(host, "/proc/cmdline"):
+        sources.append(cmdline)
+    log_parts = [line.split("Kernel command line:", 1)[1] for line in log.splitlines() if "Kernel command line:" in line]
+    if log_parts:
+        sources.append(" ".join(log_parts))
+    tokens: list[str] = []
+    for source in sources:
+        tokens.extend(_tokenize_cmdline(source))
+    return tokens
+
+
+def _cpu_limits(tokens: list[str]) -> tuple[int | None, int | None]:
+    # Returns (present_cap, online_cap): None means unlimited, 0 means
+    # unconditionally capped (nosmp / maxcpus=0 / invalid), N > 0 means capped
+    # at N (binding only when observed CPUs >= N or unobserved).
+    nr_cpus: int | None = None
+    possible_cpus: int | None = None
+    max_cpus: int | None = None
+
+    def parse_cap(raw: str) -> int:
+        try:
+            v = int(_strip_outer_quotes(raw), 0)
+            return v if v > 0 else 0
+        except ValueError:
+            return 0
+
+    for tok in tokens:
+        name, sep, val = tok.partition("=")
+        key = _strip_outer_quotes(name).replace("-", "_")
+        if not sep and key == "nosmp":
+            max_cpus = 0
+        elif sep and key == "nr_cpus":
+            cap = parse_cap(val)
+            nr_cpus = cap if nr_cpus is None else min(nr_cpus, cap)
+        elif sep and key == "possible_cpus":
+            cap = parse_cap(val)
+            possible_cpus = cap if possible_cpus is None else min(possible_cpus, cap)
+        elif sep and key == "maxcpus":
+            max_cpus = parse_cap(val)
+
+    present_caps = [c for c in (nr_cpus, possible_cpus) if c is not None]
+    if max_cpus == 0:
+        present_caps.append(0)
+    present_cap = min(present_caps) if present_caps else None
+    online_caps = [c for c in (present_cap, max_cpus) if c is not None]
+    online_cap = min(online_caps) if online_caps else None
+    return present_cap, online_cap
+
+
 def _cores(host: Host) -> dict:
     # Only integers cross the snapshot boundary. Never record journal text here.
     cpu = _present_count(text(host, _CPU_PRESENT) or "")
@@ -539,16 +621,24 @@ def _cores(host: Host) -> dict:
     if journal.returncode or not journal.stdout.strip() or journal.stdout.strip() == "-- No entries --":
         journal = host.run(["sudo", "-n", *KERNEL_LOG])
     log = journal.stdout if journal.returncode == 0 else ""
-    fallback = set() if cpu else {
-        int(n) for n in re.findall(r"\bsmp: Brought up [0-9]+ nodes?, ([0-9]{1,3}) CPUs?[ \t]*$", log, re.MULTILINE)
-    }
-    if len(fallback) == 1:
-        cpu = fallback.pop()
+    present_cap, online_cap = _cpu_limits(_cmdline_tokens(host, log))
+    fallback: set[int] = set()
+    if cpu is None:
+        raw_fallback = {
+            int(n) for n in re.findall(r"\bsmp: Brought up [0-9]+ nodes?, ([0-9]{1,3}) CPUs?[ \t]*$", log, re.MULTILINE)
+        }
+        if online_cap is None or (raw_fallback and all(n < online_cap for n in raw_fallback)):
+            fallback = raw_fallback
+        if len(fallback) == 1:
+            cpu = next(iter(fallback))
+    present_binding = present_cap is not None and (cpu is None or cpu >= present_cap)
+    if present_binding:
+        cpu = None
     counts = _active_gpu_counts(log)
     result = {}
     if cpu and 1 <= cpu <= 256:
         result["cpu_cores"] = cpu
-    if len(fallback) > 1 or len(counts) > 1:
+    if present_binding or len(fallback) > 1 or len(counts) > 1:
         result["core_conflict"] = True
     if len(counts) == 1 and 1 <= (gpu := counts.pop()) <= 256:
         result["gpu_cores"] = gpu

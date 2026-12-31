@@ -104,3 +104,55 @@ func TestCollectorConflictStopsCatalogueInference(t *testing.T) {
 		t.Fatalf("inferred a GPU despite disagreement: %+v", e)
 	}
 }
+
+func TestOnlineLogCPUBelowPresentDoesNotConflict(t *testing.T) {
+	const p0 = "policy0: CPUs 0-3, apple-cpufreq, 600-2064 MHz, performance"
+	const p4 = "policy4: CPUs 4-7, apple-cpufreq, 600-3504 MHz, performance"
+	const p8 = "policy8: CPUs 8-11, apple-cpufreq, 600-3504 MHz, performance"
+
+	// Report has 12 present CPUs (e.g. booted with maxcpus=10); boot log saw 10 online.
+	r := coreRun(t, "j416c", 12, 30)
+	r.LabJob = "job-maxcpus"
+	r.cores = JobCores{LogCPU: 10, LogGPU: 30, FleetCPU: 12, FleetGPU: 30}
+	if e := r.CoreEvidence(); e.CoreConflict || e.CPUCores != 12 || e.CPUSource != "report" || e.GPUCores != 30 {
+		t.Fatalf("capped online CPU log conflicted with present report count: %+v", e)
+	}
+
+	// Older report without machine.cpu_cores, recovered via frequency-scaling (12 present) while boot log saw 10 online.
+	r2 := coreRun(t, "j416c", 0, 0, p0, p4, p8)
+	r2.LabJob = "job-maxcpus-old"
+	r2.cores = JobCores{LogCPU: 10, LogGPU: 30, FleetCPU: 12, FleetGPU: 30}
+	if e := r2.CoreEvidence(); e.CoreConflict || e.CPUCores != 12 || e.CPUSource != "frequency-scaling" || e.GPUCores != 30 {
+		t.Fatalf("capped online CPU log conflicted with scaling count: %+v", e)
+	}
+
+	// Boot log reporting MORE online CPUs than present IS a real conflict.
+	r3 := coreRun(t, "j414s", 10, 16)
+	r3.LabJob = "job-impossible"
+	r3.cores = JobCores{LogCPU: 12, LogGPU: 16}
+	if e := r3.CoreEvidence(); !e.CoreConflict {
+		t.Fatalf("online CPUs exceeding present count must conflict: %+v", e)
+	}
+
+	// Without a higher same-boot present reading, log vs fleet CPU disagreement still conflicts
+	// even when GPU counts agree (j314s has both 8/14 and 10/14 SKUs).
+	r4 := coreRun(t, "j314s", 0, 0)
+	r4.LabJob = "job-mismatch"
+	r4.cores = JobCores{LogCPU: 8, LogGPU: 14, FleetCPU: 10, FleetGPU: 14}
+	if e := r4.CoreEvidence(); !e.CoreConflict {
+		t.Fatalf("unexplained log vs fleet CPU disagreement must still conflict: %+v", e)
+	}
+
+	// Present-limited boot (core_conflict from collector or boot log) stops frequency-scaling
+	// from inferring a capped SKU (e.g. 10/14 j314s booted with nr_cpus=8).
+	r5 := coreRun(t, "j314s", 0, 14,
+		"policy0: CPUs 0-1, apple-cpufreq, 600-2064 MHz, performance",
+		"policy2: CPUs 2-4, apple-cpufreq, 600-3036 MHz, performance",
+		"policy5: CPUs 5-7, apple-cpufreq, 600-3036 MHz, performance",
+	)
+	r5.LabJob = "job-nrcpus"
+	r5.cores = JobCores{LogGPU: 14, Conflict: true}
+	if e := r5.CoreEvidence(); !e.CoreConflict {
+		t.Fatalf("present-limited boot must not resolve via frequency-scaling: %+v", e)
+	}
+}

@@ -88,14 +88,20 @@ func (r *Run) CoreEvidence() api.CoreEvidence {
 		}
 	}
 	cpu, gpu := r.CoreCounts()
+	scaling := r.scalingCPUs()
+	present := max(cpu, scaling)
 	add(cpu, "report", &e.CPUCores, &e.CPUSource)
 	add(gpu, "report", &e.GPUCores, &e.GPUSource)
 	if r.ByLab() {
 		e.CoreConflict = e.CoreConflict || r.cores.Conflict
-		add(r.cores.LogCPU, "kernel-log", &e.CPUCores, &e.CPUSource)
+		// smp: Brought up counts online CPUs at boot, which can be lower than
+		// present CPUs (e.g. maxcpus=) without contradicting the chip's cores.
+		if present == 0 || r.cores.LogCPU >= present {
+			add(r.cores.LogCPU, "kernel-log", &e.CPUCores, &e.CPUSource)
+		}
 		add(r.cores.LogGPU, "kernel-log", &e.GPUCores, &e.GPUSource)
 	}
-	add(r.scalingCPUs(), "frequency-scaling", &e.CPUCores, &e.CPUSource)
+	add(scaling, "frequency-scaling", &e.CPUCores, &e.CPUSource)
 	if r.ByLab() {
 		add(r.cores.FleetCPU, "fleet", &e.CPUCores, &e.CPUSource)
 		add(r.cores.FleetGPU, "fleet", &e.GPUCores, &e.GPUSource)

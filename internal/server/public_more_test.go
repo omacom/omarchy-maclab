@@ -309,6 +309,49 @@ func TestRunAndModelScores(t *testing.T) {
 	}
 }
 
+func TestBoardScoresListsAllContributingKernelsWhenMixed(t *testing.T) {
+	l := newPublicLab(t, nil)
+	first := goldenDoc(t, benchmarkGolden)
+	delete(first["system"].(doc), "image")
+	first["machine"].(doc)["kernel"] = "7.1.0-1-ARCH"
+	for _, raw := range first["checks"].([]any) {
+		c := raw.(doc)
+		if c["id"] == "benchmark.opengl" {
+			c["score"].(doc)["value"] = 100
+		}
+	}
+	l.add(first, "a")
+
+	second := goldenDoc(t, benchmarkGolden)
+	delete(second["system"].(doc), "image")
+	second["machine"].(doc)["kernel"] = "7.3.0-1-ARCH"
+	for _, raw := range second["checks"].([]any) {
+		c := raw.(doc)
+		if c["id"] == "benchmark.opengl" {
+			c["score"].(doc)["value"] = 300
+		}
+	}
+	l.add(second, "b")
+
+	m := decodeInto[modelPage](t, l.export("/api/models/j416c"))
+	var found *scoreRowView
+	for i := range m.Scores {
+		if m.Scores[i].Benchmark == "opengl-suite-1" {
+			found = &m.Scores[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("missing opengl score: %+v", m.Scores)
+	}
+	if found.Score != "200" || found.Machines != 2 {
+		t.Fatalf("expected combined median 200 across 2 machines, got %+v", *found)
+	}
+	if !strings.Contains(found.Label, "7.3.0-1-ARCH") || !strings.Contains(found.Label, "7.1.0-1-ARCH") {
+		t.Errorf("mixed-kernel score label %q should name both kernels", found.Label)
+	}
+}
+
 func TestAuroraCountsLatestVerifiedResultPerMachine(t *testing.T) {
 	l := newPublicLab(t, nil)
 	l.add(goldenDoc(t, "m1-pro-mx-mac"), "verified:c")

@@ -139,3 +139,78 @@ func TestCoreBackfillRejectsWrongBoardAndVolunteerMetadata(t *testing.T) {
 		t.Errorf("unrelated metadata: %+v", p.CoreEvidence)
 	}
 }
+
+func TestReportCoreBackfillRetriesRecoveredAndUnreadableBootLogs(t *testing.T) {
+	l := newPublicLab(t, nil)
+	body := goldenDoc(t, "m2-max-image2")
+	kernel := body["machine"].(doc)["kernel"].(string)
+	d := api.Device{ID: "mac1", Name: "m2-max", Enrollment: api.Enrollment{Kind: api.KindLabOwned},
+		Facts: api.Facts{Compatible: []string{"apple,j416c"}}, Configuration: &api.Configuration{CPU: 12, GPU: 30}}
+	if err := l.s.store.retire(&d, leftByMaintainer, l.at, nil); err != nil {
+		t.Fatal(err)
+	}
+	makeJob := func(jobID string) *api.Job {
+		id := l.add(body, "verified:same")
+		l.exec("UPDATE reports SET lab_job=? WHERE public_id=?", jobID, id)
+		j := &api.Job{ID: jobID, DeviceID: d.ID, State: api.JobDone, Spec: api.JobSpec{Device: d.Name},
+			Result: api.JobResult{Booted: true, BootKernel: kernel, OMT: &api.OMTResult{KnownGood: true, Kernel: kernel, ReportID: id}}}
+		if err := l.s.store.saveJob(j); err != nil {
+			t.Fatal(err)
+		}
+		return j
+	}
+	recovered := makeJob("recovered-log")
+	transient := makeJob("transient-error")
+	// Simulate a non-ErrNotExist read failure by placing a directory at boot0/kernel.txt.
+	badLogPath := filepath.Join(l.s.jobDir(transient.ID), "boot0", "kernel.txt")
+	if err := os.MkdirAll(badLogPath, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	page := func(id string) reportPage { return decodeInto[reportPage](t, l.export("/api/results/reports/"+id)) }
+
+	l.s.backfillReportCores()
+	// Missing log uses fleet fallback for now.
+	if got := page(recovered.Result.OMT.ReportID); got.GPUCores != 30 || got.GPUSource != "fleet" || got.CoreConflict {
+		t.Fatalf("missing log should fall back to fleet: %+v", got.CoreEvidence)
+	}
+	// Non-ErrNotExist read error must not save unverified fleet counts.
+	if got := page(transient.Result.OMT.ReportID); got.GPUCores != 0 || got.GPUSource != "" {
+		t.Fatalf("transient read error saved unverified fleet counts: %+v", got.CoreEvidence)
+	}
+
+	// Recover both boot logs: recovered-log disagrees with fleet (38 vs 30), transient-error agrees (30).
+	writeLog := func(jobID, gpu string) {
+		dir := filepath.Join(l.s.jobDir(jobID), "boot0")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "kernel.txt"), []byte("smp: Brought up 1 node, 12 CPUs\nasahi 406400000.gpu:   Active cores: "+gpu+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeLog(recovered.ID, "38")
+	if err := os.Remove(badLogPath); err != nil {
+		t.Fatal(err)
+	}
+	writeLog(transient.ID, "30")
+
+	l.s.backfillReportCores()
+
+	// Recovered boot log must be read on retry and flag conflict against saved fleet count (38 vs 30).
+	if got := page(recovered.Result.OMT.ReportID); !got.CoreConflict || got.GPUCores != 38 || got.GPUSource != "kernel-log" {
+		t.Fatalf("recovered boot log was not retried: %+v", got.CoreEvidence)
+	}
+	// Previously unreadable log must now populate kernel-log counts cleanly.
+	if got := page(transient.Result.OMT.ReportID); got.CoreConflict || got.GPUCores != 30 || got.GPUSource != "kernel-log" || got.CPUSource != "kernel-log" {
+		t.Fatalf("transient error log did not recover: %+v", got.CoreEvidence)
+	}
+	// Once both boot-log counts are recorded, neither report remains in the backfill backlog.
+	missing, err := l.s.reports.MissingJobCores()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missing) != 0 {
+		t.Fatalf("resolved reports remained in MissingJobCores backlog: %+v", missing)
+	}
+}

@@ -51,7 +51,14 @@ func (s *Server) boardScores(p *reports.Published, board string) []scoreRowView 
 		for _, row := range benchmark.RowsForBoard(board) {
 			score := s.scoreRow(benchmark, row)
 			r := row.Latest().Run
-			score.Label = modelRelease(r) + " · " + r.Kernel()
+			score.Label = modelRelease(r)
+			seen := map[string]bool{}
+			for _, item := range row.LatestPerMachine() {
+				if kernel := item.Run.Kernel(); kernel != "" && !seen[kernel] {
+					score.Label += " · " + kernel
+					seen[kernel] = true
+				}
+			}
 			if score.BuildID != "" {
 				score.Label += " · build " + score.BuildID
 			}
