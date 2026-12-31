@@ -28,11 +28,6 @@ const (
 	PerfRed    = "red"
 )
 
-// perfSummaryToleranceCap caps the grey band of a category figure and of
-// Overall so a single noisy derived metric (such as power-playback-1080p-delta
-// with a 40% tolerance) cannot widen summary colours past 5%.
-const perfSummaryToleranceCap = 5.0
-
 // PerfCategories are the eight categories Overall weighs equally, in page
 // order.
 var PerfCategories = slices.DeleteFunc(slices.Clone(sets.Categories), func(c string) bool { return c == sets.OmarchyOnly })
@@ -597,8 +592,7 @@ func (f *PerfFigures) column(x perfIndex, r PerfRelease, macs []string, build st
 	var figures []float64
 	var sigs []string
 	// A category's figure, and Overall's, is grey within the widest
-	// tolerance of the rows it counts, capped at perfSummaryToleranceCap
-	// so one wide-tolerance row cannot widen summary bands.
+	// tolerance of the rows it counts.
 	tolerance := 0.0
 	for _, name := range PerfCategories {
 		cat := &PerfCategory{Name: name}
@@ -610,7 +604,7 @@ func (f *PerfFigures) column(x perfIndex, r PerfRelease, macs []string, build st
 			switch {
 			case row.Ratio != nil:
 				ratios = append(ratios, *row.Ratio)
-				catTolerance = max(catTolerance, min(row.Tolerance, perfSummaryToleranceCap))
+				catTolerance = max(catTolerance, row.Tolerance)
 				sigs = append(sigs, row.sig())
 				if cat.Worst == nil || *row.Ratio < *cat.Worst.Ratio {
 					cat.Worst = row

@@ -45,7 +45,7 @@ import zipfile
 REASONS = (
     "no_build", "no_driver", "fell_back", "no_comparable_sensor", "not_run", "skipped", "error",
     "disk_too_full", "not_on_ac", "not_idle", "software_renderer", "placeholder_file", "battery_charging",
-    "display_off", "not_above_idle",
+    "display_off",
 )
 # A row with one of these fails the run; any other reason does not.
 FAILING = ("error", "software_renderer")
@@ -829,10 +829,6 @@ class Ctx:
         self.power_interval = 1.0
         self.filled = None
         self.cond = cond if cond is not None else {}
-        self.idle_watts = None
-        self.idle_reason = None
-        self.playback_watts = None
-        self.playback_reason = None
 
     def done(self):
         """What the run leaves for its later benchmarks goes: the scratch file."""
@@ -1859,49 +1855,38 @@ def power_idle(ctx, m):
     settings = m.get("settings") or {}
     want_display = bool(settings.get("display_awake"))
     want_crosscheck = settings.get("crosscheck") == "battery_discharge"
-    try:
-        if want_display:
-            ensure_display_awake(ctx, m, "before")
-        rel = power_sensor(ctx)
-        secs = int(settings.get("seconds", IDLE_SECONDS))
-        ac, has_batt = on_ac(ctx.host) if want_crosscheck else (True, False)
-        got, batt = [], []
-        for _ in range(secs):
-            ctx.host.sleep(ctx.power_interval)
-            w = watts(ctx.host, rel)
-            if w is not None:
-                got.append(w)
-            if want_crosscheck and has_batt and not ac:
-                bw = battery_discharge_watts(ctx.host)
-                if bw is not None:
-                    batt.append(bw)
-        if battery_charging(ctx.host):
-            raise Reason("battery_charging")
-        if not _enough(got, secs):
-            raise Reason("no_comparable_sensor", f"{len(got)} valid samples of {secs}")
-        if want_display:
-            ensure_display_awake(ctx, m, "after")
-    except Reason as r:
-        ctx.idle_watts = None
-        ctx.idle_reason = r.code
-        raise
-    except Exception:
-        ctx.idle_watts = None
-        ctx.idle_reason = "error"
-        raise
+    if want_display:
+        ensure_display_awake(ctx, m, "before")
+    rel = power_sensor(ctx)
+    secs = int(settings.get("seconds", IDLE_SECONDS))
+    ac, has_batt = on_ac(ctx.host) if want_crosscheck else (True, False)
+    got, batt = [], []
+    for _ in range(secs):
+        ctx.host.sleep(ctx.power_interval)
+        w = watts(ctx.host, rel)
+        if w is not None:
+            got.append(w)
+        if want_crosscheck and has_batt and not ac:
+            bw = battery_discharge_watts(ctx.host)
+            if bw is not None:
+                batt.append(bw)
+    if battery_charging(ctx.host):
+        raise Reason("battery_charging")
+    if not _enough(got, secs):
+        raise Reason("no_comparable_sensor", f"{len(got)} valid samples of {secs}")
+    if want_display:
+        ensure_display_awake(ctx, m, "after")
     mean_w = statistics.fmean(got)
     if want_crosscheck:
         _record_idle_crosscheck(ctx, mean_w, batt)
-    ctx.idle_watts = mean_w
-    ctx.idle_reason = None
     ctx.log(f"power idle: {len(got)} samples")
     return Value(round(mean_w, 3), round(statistics.pstdev(got), 3))
 
 
-def energy_detail(ctx, m, rel, work):
-    """(joules, mean_watts, seconds) while work runs, checking that any
-    built-in panel stays awake before and after sampling when display_awake
-    is set on the metric."""
+def energy(ctx, rel, work, m=None):
+    """Joules the work takes: the mean of PSTR, sampled every
+    power_interval while it runs, times how long it ran. Any built-in panel
+    must be awake before and after when the metric sets display_awake."""
     want_display = bool((m or {}).get("settings", {}).get("display_awake"))
     if want_display:
         ensure_display_awake(ctx, m, "before")
@@ -1929,65 +1914,12 @@ def energy_detail(ctx, m, rel, work):
         ensure_display_awake(ctx, m, "after")
     mean_w = statistics.fmean(got)
     ctx.log(f"power: {len(got)} samples in {secs:.1f} s ({mean_w:.3f} W)")
-    return mean_w * secs, mean_w, secs
-
-
-def energy(ctx, rel, work, m=None):
-    """Joules the work takes: the mean of PSTR, sampled every
-    power_interval while it runs, times how long it ran."""
-    joules, _, _ = energy_detail(ctx, m, rel, work)
-    return Value(round(joules, 3), None)
+    return Value(round(mean_w * secs, 3), None)
 
 
 def power_playback(ctx, m):
-    try:
-        rel = power_sensor(ctx)
-        joules, mean_w, _ = energy_detail(ctx, m, rel, decoder(ctx, m, "clip-h264-1080p", realtime=True))
-    except Reason as r:
-        ctx.playback_watts = None
-        ctx.playback_reason = r.code
-        raise
-    except Exception:
-        ctx.playback_watts = None
-        ctx.playback_reason = "error"
-        raise
-    ctx.playback_watts = mean_w
-    ctx.playback_reason = None
-    return Value(round(joules, 3), None)
-
-
-def _metric_by_id(bset, mid):
-    for m in bset.get("metrics", []):
-        if m.get("id") == mid:
-            return m
-    return None
-
-
-def power_playback_delta(ctx, m):
-    """Incremental whole-Mac power (W) of 1080p H.264 playback above idle:
-    playback_mean_watts - idle_mean_watts. A zero or negative difference
-    returns not_above_idle rather than uploading a bogus 0 W score."""
-    if ctx.idle_watts is None and ctx.idle_reason is None:
-        idle_m = _metric_by_id(ctx.set, "power-idle") or {"id": "power-idle", "settings": {}}
-        try:
-            power_idle(ctx, idle_m)
-        except Exception:
-            pass
-    if ctx.playback_watts is None and ctx.playback_reason is None:
-        pb_m = _metric_by_id(ctx.set, "power-playback-1080p") or m
-        try:
-            power_playback(ctx, pb_m)
-        except Exception:
-            pass
-    if ctx.playback_reason is not None:
-        raise Reason(ctx.playback_reason)
-    if ctx.idle_reason is not None:
-        raise Reason(ctx.idle_reason)
-    raw = ctx.playback_watts - ctx.idle_watts
-    ctx.log(f"power playback delta: playback={ctx.playback_watts:.3f} W idle={ctx.idle_watts:.3f} W delta={raw:.3f} W")
-    if round(raw, 3) <= 0:
-        raise Reason("not_above_idle", f"non-positive playback delta ({raw:.3f} W)")
-    return Value(round(raw, 3), None)
+    rel = power_sensor(ctx)
+    return energy(ctx, rel, decoder(ctx, m, "clip-h264-1080p", realtime=True), m=m)
 
 
 def power_all_core(ctx, m):
@@ -2031,7 +1963,6 @@ METRICS = {
     "mlx-matmul-fp16": mlx,
     "power-idle": power_idle,
     "power-playback-1080p": power_playback,
-    "power-playback-1080p-delta": power_playback_delta,
     "power-all-core": power_all_core,
     "boot-time": boot_time,
 }

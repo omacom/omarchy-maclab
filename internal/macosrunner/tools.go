@@ -30,8 +30,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/omacom/omarchy-maclab/internal/agent/tests/bench/sets"
-	"github.com/omacom/omarchy-maclab/internal/api"
 )
 
 func num(s string) float64 {
@@ -903,17 +901,15 @@ func (s *session) recordIdleCrossCheck(p Power, pstrWatts float64, battSamples [
 	}
 }
 
-func (s *session) measurePowerIdle(ctx context.Context) outcome {
+func powerIdle(s *session, ctx context.Context) map[string]outcome {
 	id := "power-idle"
 	p, why := s.powerReady(ctx)
 	if why != "" {
-		s.idleRan, s.idleWatts, s.idleReason = true, 0, why
-		return because(why)
+		return all([]string{id}, because(why))
 	}
 	exe, err := s.program(ctx, "smc-power")
 	if err != nil {
-		s.idleRan, s.idleWatts, s.idleReason = true, 0, Error
-		return because(Error)
+		return all([]string{id}, because(Error))
 	}
 	secs := int(s.setting(id, "seconds", powerIdleSeconds))
 	wantDisplay := s.settingBool(id, "display_awake")
@@ -986,52 +982,30 @@ func (s *session) measurePowerIdle(ctx context.Context) outcome {
 		why = sample()
 	}
 	if why != "" {
-		s.idleRan, s.idleWatts, s.idleReason = true, 0, why
-		return because(why)
+		return all([]string{id}, because(why))
 	}
 	if wantCrossCheck {
 		s.recordIdleCrossCheck(p, reading.Watts, battSamples)
 	}
-	s.idleRan, s.idleWatts, s.idleReason = true, reading.Watts, ""
-	return measured(reading.Watts)
+	return map[string]outcome{id: measured(reading.Watts)}
 }
 
-func powerIdle(s *session, ctx context.Context) map[string]outcome {
-	return map[string]outcome{"power-idle": s.measurePowerIdle(ctx)}
-}
-
-// wantsMetric reports whether id is in the current run's selected metrics.
-func (s *session) wantsMetric(id string) bool {
-	if _, ok := s.set.Metric(id); !ok {
-		return false
-	}
-	if s.run != nil && len(s.run.Metrics) > 0 {
-		return slices.Contains(s.run.Metrics, id)
-	}
-	list := sets.Quick
-	if s.run != nil && s.run.Tier == api.TierExtended {
-		list = sets.Full
-	}
-	for _, m := range s.set.List(list) {
-		if m.ID == id {
-			return true
-		}
-	}
-	return false
-}
-
-// energyDetail measures mean watts and elapsed seconds while work runs,
-// holding the display awake and verifying it before and after sampling when
-// the metric definition sets display_awake.
-func (s *session) energyDetail(ctx context.Context, id string, work func(context.Context) (float64, Reason)) (meanWatts, secs float64, why Reason) {
+// energy is the joules the work took: smc-power reads a second at a time
+// while the work runs, and the energy is their mean watts over the work's
+// seconds. The work says how long it took, or why it does not count. When the
+// metric sets display_awake, the display is held awake and verified before and
+// after sampling.
+func (s *session) energy(ctx context.Context, id string, work func(context.Context) (float64, Reason)) map[string]outcome {
 	p, w := s.powerReady(ctx)
 	if w != "" {
-		return 0, 0, w
+		return all([]string{id}, because(w))
 	}
 	exe, err := s.program(ctx, "smc-power")
 	if err != nil {
-		return 0, 0, Error
+		return all([]string{id}, because(Error))
 	}
+	var meanWatts, secs float64
+	var why Reason
 	wantDisplay := s.settingBool(id, "display_awake")
 	sample := func() Reason {
 		if _, w := s.smc(ctx, exe, 1); w != "" {
@@ -1086,31 +1060,17 @@ func (s *session) energyDetail(ctx context.Context, id string, work func(context
 	} else {
 		why = sample()
 	}
-	return meanWatts, secs, why
-}
-
-// energy is the joules the work took: smc-power reads a second at a time
-// while the work runs, and the energy is their mean watts over the work's
-// seconds. The work says how long it took, or why it does not count.
-func (s *session) energy(ctx context.Context, id string, work func(context.Context) (float64, Reason)) map[string]outcome {
-	mean, secs, why := s.energyDetail(ctx, id, work)
 	if why != "" {
 		return all([]string{id}, because(why))
 	}
-	return map[string]outcome{id: {value: mean * secs, seconds: secs}}
+	return map[string]outcome{id: {value: meanWatts * secs, seconds: secs}}
 }
 
 // powerPlayback is the energy of playing every frame of the pinned H.264
-// clip, at its own rate, decoded in hardware, and (when requested by the set)
-// the incremental power above idle in watts.
+// clip, at its own rate, decoded in hardware.
 func powerPlayback(s *session, ctx context.Context) map[string]outcome {
 	id := "power-playback-1080p"
-	deltaID := "power-playback-1080p-delta"
-	wantDelta := s.wantsMetric(deltaID)
-	if wantDelta && !s.idleRan {
-		s.measurePowerIdle(ctx)
-	}
-	mean, secs, why := s.energyDetail(ctx, id, func(ctx context.Context) (float64, Reason) {
+	return s.energy(ctx, id, func(ctx context.Context) (float64, Reason) {
 		exe, err := s.program(ctx, "ffmpeg")
 		if err != nil {
 			return 0, Error
@@ -1127,27 +1087,6 @@ func powerPlayback(s *session, ctx context.Context) map[string]outcome {
 		}
 		return el, ""
 	})
-	if why != "" {
-		return all([]string{id, deltaID}, because(why))
-	}
-	out := map[string]outcome{
-		id: {value: mean * secs, seconds: secs},
-	}
-	if wantDelta || s.idleRan {
-		if s.idleReason != "" {
-			out[deltaID] = because(s.idleReason)
-		} else {
-			rawDelta := mean - s.idleWatts
-			fmt.Fprintf(s.log, "power playback delta: playback=%.3fW idle=%.3fW delta=%.3fW\n",
-				mean, s.idleWatts, rawDelta)
-			if round(rawDelta, 3) <= 0 {
-				out[deltaID] = because(NotAboveIdle)
-			} else {
-				out[deltaID] = outcome{value: rawDelta, seconds: secs}
-			}
-		}
-	}
-	return out
 }
 
 // powerAllCore is the energy of a fixed count of CoreMark iterations, a

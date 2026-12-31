@@ -8,7 +8,7 @@
     "clpeak adds opencl-aurora, Omarchy's Rusticl built from mesa-aurora, the Mesa the Release boots; until Omarchy ships it, the lab cannot resolve it and the rows are not run.",
     "fio for Omarchy is bench-2's, that of Lab release v0.2.0-rc.29.",
     "llama.cpp's prompt and generation counts are llama-bench's own defaults, 512 and 128 tokens.",
-    "bench-5: Power benchmarks hold a display-awake assertion, poll up to display_wake_s and settle display_settle_s before sampling, verify the built-in panel is on (reason display_off otherwise), record an idle PSTR vs battery-discharge cross-check status in bench-conditions.json, and add power-playback-1080p-delta (W above idle, null with not_above_idle when non-positive, 40% tolerance set from repeated screen-on runs on one Mac) beside power-playback-1080p."
+    "bench-5: Power benchmarks hold a display-awake assertion, poll up to display_wake_s and settle display_settle_s before sampling, verify the built-in panel is on (reason display_off otherwise), and record an idle PSTR vs battery-discharge cross-check status in bench-conditions.json."
   ],
   "metrics": [
     {
@@ -656,42 +656,6 @@
       "unit": "J",
       "direction": "lower",
       "tolerance": 5,
-      "list": "full",
-      "omarchy": {
-        "api": "macsmc-hwmon",
-        "files": [
-          "clip-h264-1080p"
-        ]
-      },
-      "macos": {
-        "api": "smc-power",
-        "files": [
-          "smc-power",
-          "ffmpeg",
-          "clip-h264-1080p"
-        ]
-      }
-    },
-    {
-      "id": "power-playback-1080p-delta",
-      "name": "1080p playback, power above idle",
-      "category": "Power",
-      "version": "1",
-      "settings": {
-        "key": "PSTR",
-        "sample_s": 1,
-        "work": "every frame of the H.264 1080p clip",
-        "frames": 600,
-        "derived": "playback_mean_watts - idle_mean_watts",
-        "display_awake": true,
-        "display_wake_s": 5,
-        "display_settle_s": 3,
-        "on_ac": true,
-        "battery_charging": false
-      },
-      "unit": "W",
-      "direction": "lower",
-      "tolerance": 40,
       "list": "full",
       "omarchy": {
         "api": "macsmc-hwmon",

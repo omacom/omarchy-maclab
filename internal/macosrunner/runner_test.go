@@ -1436,13 +1436,13 @@ func TestPowerIdlePSTRCrossCheckOnBattery(t *testing.T) {
 	})
 }
 
-func TestPowerPlaybackAboveIdleDelta(t *testing.T) {
-	t.Run("bench-5 full power run computes playback energy and watts above idle", func(t *testing.T) {
+func TestBench5PowerRun(t *testing.T) {
+	t.Run("bench-5 power run measures idle and playback energy", func(t *testing.T) {
 		b := newBenchSet(t, "bench-5")
 		h := newFakeHost()
 		run := startedRun(h, "mos-5", api.TierExtended)
 		run.Set = "bench-5"
-		run.Metrics = []string{"power-idle", "power-playback-1080p", "power-playback-1080p-delta"}
+		run.Metrics = []string{"power-idle", "power-playback-1080p"}
 		lab := newFakeLab(t, run, b.files)
 		r, _ := newRunner(t, lab, h, b)
 		r.Boot(context.Background())
@@ -1452,66 +1452,6 @@ func TestPowerPlaybackAboveIdleDelta(t *testing.T) {
 		}
 		if res := m["power-playback-1080p"]; res.Reason != "" || res.Unit != "J" || val(res) <= 0 {
 			t.Fatalf("power-playback-1080p: %+v", res)
-		}
-		// fakeSMC reports 7.25 W for idle (--seconds 60) and 20.5 W for 1s playback samples -> delta = 13.25 W.
-		if res := m["power-playback-1080p-delta"]; res.Reason != "" || res.Unit != "W" || val(res) != 13.25 {
-			t.Fatalf("power-playback-1080p-delta: %+v, want 13.25 W", res)
-		}
-		// power-idle ran only once (cached for delta).
-		if n := strings.Count(b.ran(), "smc-power --seconds 60"); n != 1 {
-			t.Errorf("smc-power --seconds 60 ran %d times, want 1", n)
-		}
-	})
-
-	t.Run("standalone power-playback-1080p-delta measures idle automatically", func(t *testing.T) {
-		b := newBenchSet(t, "bench-5")
-		h := newFakeHost()
-		run := startedRun(h, "mos-5b", api.TierExtended)
-		run.Set = "bench-5"
-		run.Metrics = []string{"power-playback-1080p-delta"}
-		lab := newFakeLab(t, run, b.files)
-		r, _ := newRunner(t, lab, h, b)
-		r.Boot(context.Background())
-		res := byMetric(lab.got.Entries)["power-playback-1080p-delta"]
-		if res.Reason != "" || val(res) != 13.25 {
-			t.Fatalf("standalone delta: %+v, want 13.25 W", res)
-		}
-	})
-
-	t.Run("zero or negative delta returns not_above_idle instead of 0", func(t *testing.T) {
-		for _, tc := range []struct {
-			name   string
-			pbW    string
-			idleW  string
-		}{
-			{"negative", "8.0", "10.0"},
-			{"zero", "10.0", "10.0"},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				b := newBenchSet(t, "bench-5")
-				b.files["smc-power"] = tarGz(map[string]string{
-					"bench-smc-power/bin/smc-power": fmt.Sprintf("#!/bin/sh\nw=%s; [ \"$2\" = 1 ] && { w=%s; sleep 0.2; }\necho \"{\\\"key\\\":\\\"PSTR\\\",\\\"seconds\\\":$2,\\\"samples\\\":$2,\\\"valid\\\":$2,\\\"mean_watts\\\":$w}\"\n", tc.idleW, tc.pbW),
-				})
-				for i, f := range b.set.Files[sets.MacOS] {
-					if f.ID == "smc-power" {
-						b.set.Files[sets.MacOS][i].SHA256 = sum(b.files["smc-power"])
-					}
-				}
-				h := newFakeHost()
-				run := startedRun(h, "mos-5c", api.TierExtended)
-				run.Set = "bench-5"
-				run.Metrics = []string{"power-idle", "power-playback-1080p-delta"}
-				lab := newFakeLab(t, run, b.files)
-				r, _ := newRunner(t, lab, h, b)
-				r.Boot(context.Background())
-				res := byMetric(lab.got.Entries)["power-playback-1080p-delta"]
-				if res.Value != nil || res.Reason != NotAboveIdle {
-					t.Fatalf("non-positive delta (%s): %+v, want nil value + not_above_idle", tc.name, res)
-				}
-				if lab.got.State != Succeeded {
-					t.Errorf("non-positive delta failed run: %s", lab.got.State)
-				}
-			})
 		}
 	})
 

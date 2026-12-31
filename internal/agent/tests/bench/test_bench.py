@@ -1117,11 +1117,11 @@ class Power(Case):
         self.assertEqual(self.ctx.cond["pstr_crosscheck_status"], "sensor_unavailable")
         self.assertNotIn("pstr_crosscheck_watts", self.ctx.cond)
 
-    def test_playback_above_idle_delta_on_bench_5(self):
+    def test_idle_and_playback_on_bench_5(self):
         self.use_set("bench-5")
         self.ctx.power_interval = 0.01
         self.panel("500", "250", "0")
-        # Idle at 4.0 W, playback at 6.5 W -> delta = 2.5 W.
+        # Idle at 4.0 W, playback at 6.5 W.
         self.sensor("4000000")
 
         sums = [f"{i:032x}" for i in range(bench.DECODE_CHECK_FRAMES)]
@@ -1139,62 +1139,13 @@ class Power(Case):
         self.h.write("sys/class/drm/renderD128/device/uevent", GPU_UEVENT)
         self.pin("clip-h264-1080p")
 
-        ms = [self.metric("power-idle"), self.metric("power-playback-1080p"), self.metric("power-playback-1080p-delta")]
+        ms = [self.metric("power-idle"), self.metric("power-playback-1080p")]
         rows = bench.run_list(ms, self.ctx)
         by = {r["metric"]: r for r in rows}
         self.assertEqual(by["power-idle"]["value"], 4.0)
         self.assertIsNone(by["power-playback-1080p"]["reason"])
-        self.assertEqual(by["power-playback-1080p-delta"]["unit"], "W")
-        self.assertAlmostEqual(by["power-playback-1080p-delta"]["value"], 2.5, delta=0.5)
-
-        # Standalone power-playback-1080p-delta runs idle + playback automatically.
-        ctx2 = bench.Ctx(self.h, self.set, self.cache, self.work, log=self.log)
-        ctx2.power_interval = 0.01
-        self.sensor("4000000")
-        rows2 = bench.run_list([self.metric("power-playback-1080p-delta")], ctx2)
-        self.assertIsNone(rows2[0]["reason"])
-        self.assertAlmostEqual(rows2[0]["value"], 2.5, delta=0.5)
-
-        # Zero or negative delta returns not_above_idle instead of 0.0, and does not fail the run.
-        for pb_w in (6.0, 8.0):
-            self.ctx.idle_watts = 8.0
-            self.ctx.playback_watts = pb_w
-            self.ctx.idle_reason = self.ctx.playback_reason = None
-            e = self.run1("power-playback-1080p-delta")
-            self.assertIsNone(e["value"])
-            self.assertEqual(e["reason"], "not_above_idle")
-            self.assertEqual(bench.exit_code([e]), 0)
-
-        # A non-Reason failure (e.g. ParseError) in power-playback-1080p is cached so
-        # power-playback-1080p-delta inherits "error" without re-running ffmpeg.
-        decode_calls = [0]
-
-        def broken_ff(c):
-            if "-hwaccels" in c:
-                return " vaapi\n vulkan\n"
-            if "framemd5" in c:
-                return framemd5(c, sums) + (VAAPI_LOG if "-hwaccel" in c else "")
-            decode_calls[0] += 1
-            time.sleep(0.05)
-            # Valid VAAPI header so decode_verdict passes, but drop frame=/rtime= so parse_ffmpeg raises ParseError.
-            return "\n".join(l for l in VAAPI_LOG.splitlines() if "frame=" not in l and "rtime=" not in l) + "\n"
-        self.h.tools["ffmpeg"] = broken_ff
-        ctx3 = bench.Ctx(self.h, self.set, self.cache, self.work, log=self.log)
-        ctx3.power_interval = 0.01
-        self.sensor("4000000")
-        rows3 = bench.run_list(ms, ctx3)
-        by3 = {r["metric"]: r for r in rows3}
-        self.assertEqual(by3["power-idle"]["value"], 4.0)
-        self.assertEqual(by3["power-playback-1080p"]["reason"], "error")
-        self.assertEqual(by3["power-playback-1080p-delta"]["reason"], "error")
-        self.assertEqual(decode_calls[0], 1, "delta must not re-run a failed playback")
-
-        # Standalone delta with ParseError in playback also returns "error" cleanly.
-        ctx4 = bench.Ctx(self.h, self.set, self.cache, self.work, log=self.log)
-        ctx4.power_interval = 0.01
-        rows4 = bench.run_list([self.metric("power-playback-1080p-delta")], ctx4)
-        self.assertEqual(rows4[0]["reason"], "error")
-        self.assertEqual(decode_calls[0], 2)
+        self.assertEqual(by["power-playback-1080p"]["unit"], "J")
+        self.assertGreater(by["power-playback-1080p"]["value"], 0)
 
 
 class OmarchyOnly(Case):
@@ -1542,7 +1493,7 @@ class Output(Case):
         self.assertEqual(bench.REASONS, (
             "no_build", "no_driver", "fell_back", "no_comparable_sensor", "not_run", "skipped", "error",
             "disk_too_full", "not_on_ac", "not_idle", "software_renderer", "placeholder_file", "battery_charging",
-            "display_off", "not_above_idle"))
+            "display_off"))
         for code in bench.FAILING:
             self.assertIn(code, bench.REASONS)
         with self.assertRaises(ValueError):

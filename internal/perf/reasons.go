@@ -21,14 +21,13 @@ const (
 	PlaceholderFile    = "placeholder_file"
 	BatteryCharging    = "battery_charging"
 	DisplayOff         = "display_off"
-	NotAboveIdle       = "not_above_idle"
 )
 
 // Reasons is every reason code.
 var Reasons = []string{
 	NoBuild, NoDriver, FellBack, NoComparableSensor, NotRun, Skipped,
 	Error, DiskTooFull, NotOnAC, NotIdle, SoftwareRenderer, PlaceholderFile,
-	BatteryCharging, DisplayOff, NotAboveIdle,
+	BatteryCharging, DisplayOff,
 }
 
 // KnownReason is whether r is one of the fixed reason codes.

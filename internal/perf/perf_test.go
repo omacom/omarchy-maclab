@@ -94,7 +94,7 @@ func TestAResultWithAFieldOutsideTheAllowlistIsRefused(t *testing.T) {
 }
 
 func TestEveryReasonCodeIsKnownAndNothingElse(t *testing.T) {
-	if len(Reasons) != 15 {
+	if len(Reasons) != 14 {
 		t.Fatalf("%d reason codes", len(Reasons))
 	}
 	for _, r := range Reasons {
@@ -129,28 +129,16 @@ func TestAnUploadCarriesOnlyAllowedConditionsAndBootedVersions(t *testing.T) {
 	if _, err := Check(ok2, set, SideOmarchy); err != nil {
 		t.Fatalf("power conditions rejected: %v", err)
 	}
-	// bench-5 power-playback-1080p-delta and display_off reason are accepted.
+	// The display_off reason is accepted.
 	set5, err := sets.Load("bench-5")
 	if err != nil {
 		t.Fatalf("load bench-5: %v", err)
-	}
-	if _, err := CheckEntry(entry(func(m map[string]any) {
-		m["set"], m["metric"], m["category"], m["version"] = "bench-5", "power-playback-1080p-delta", "Power", "1"
-		m["value"], m["unit"], m["higher_is_better"], m["api"] = 1.45, "W", false, "macsmc-hwmon"
-	}), set5, SideOmarchy); err != nil {
-		t.Fatalf("bench-5 playback delta rejected: %v", err)
 	}
 	if _, err := CheckEntry(entry(func(m map[string]any) {
 		m["set"], m["metric"], m["category"], m["version"] = "bench-5", "power-idle", "Power", "2"
 		m["value"], m["spread"], m["unit"], m["higher_is_better"], m["api"], m["reason"] = nil, nil, "W", false, "smc-power", DisplayOff
 	}), set5, SideMacOS); err != nil {
 		t.Fatalf("display_off reason rejected: %v", err)
-	}
-	if _, err := CheckEntry(entry(func(m map[string]any) {
-		m["set"], m["metric"], m["category"], m["version"] = "bench-5", "power-playback-1080p-delta", "Power", "1"
-		m["value"], m["spread"], m["unit"], m["higher_is_better"], m["api"], m["reason"] = nil, nil, "W", false, "macsmc-hwmon", NotAboveIdle
-	}), set5, SideOmarchy); err != nil {
-		t.Fatalf("not_above_idle reason rejected: %v", err)
 	}
 	for name, edit := range map[string]func(u *Upload){
 		"a condition outside the list": func(u *Upload) { u.Conditions = json.RawMessage(`{"on_ac":true,"wifi":"HomeNet"}`) },
