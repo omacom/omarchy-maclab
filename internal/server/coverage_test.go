@@ -372,10 +372,11 @@ func TestCoverageNeoSensorIsPerMac(t *testing.T) {
 
 func TestCoverageNeedsHandsOnPass(t *testing.T) {
 	for _, tc := range []struct{ feature, check string }{{"speakers", "audio.speaker-tone"}, {"touch-id", "touch-id.unlock"}} {
-		for _, scenario := range []string{"skipped", "default", "passed", "older-loader"} {
+		for _, scenario := range []string{"skipped", "default", "passed", "older-loader", "community-pass"} {
 			t.Run(tc.feature+"/"+scenario, func(t *testing.T) {
 				l := newPublicLab(t, nil)
-				add := func(result, aura string) {
+				var sources []string
+				add := func(machine, result, aura string) {
 					body := goldenWith(t, "m2-max-image2", "touch-id.ready", "works", tc.check, result)
 					if scenario == "default" {
 						checkOf(t, body, tc.check)["answered_by_default"] = true
@@ -385,22 +386,27 @@ func TestCoverageNeedsHandsOnPass(t *testing.T) {
 					setPackage(t, body, "linux-aurora", "1")
 					system := body["system"].(doc)
 					system["packages"] = append(system["packages"].([]any), doc{"name": "aura", "version": aura})
-					l.add(body, "verified:a")
+					sources = append(sources, l.add(body, machine))
 				}
 				want := "untested"
 				switch scenario {
+				case "community-pass":
+					add("b", "works", "old")
+					add("c", "works", "old")
+					add("verified:a", "not-tested", "current")
+					want = "different-loader"
 				case "older-loader":
-					add("works", "old")
-					add("not-tested", "current")
+					add("verified:a", "works", "old")
+					add("verified:a", "not-tested", "current")
 					want = "different-loader"
 				case "passed":
-					add("works", "current")
-					add("not-tested", "current")
+					add("verified:a", "works", "current")
+					add("verified:a", "not-tested", "current")
 					want = ""
 				case "default":
-					add("works", "current")
+					add("verified:a", "works", "current")
 				case "skipped":
-					add("not-tested", "current")
+					add("verified:a", "not-tested", "current")
 				}
 				p, err := l.s.reports.Published(l.s.catalogue)
 				if err != nil {
@@ -414,6 +420,13 @@ func TestCoverageNeedsHandsOnPass(t *testing.T) {
 					}
 					for _, gap := range task.Gaps {
 						if gap.Feature == tc.feature {
+							if want == "different-loader" {
+								got := slices.Clone(gap.Sources)
+								slices.Sort(got)
+								if !slices.Equal(got, sources) {
+									t.Fatalf("repeat should cite all contributing sources once: got %v, want %v", got, sources)
+								}
+							}
 							if gap.State != want || !gap.NeedsPerson || len(gap.Sources) == 0 {
 								t.Fatalf("want %q, got %+v", want, gap)
 							}

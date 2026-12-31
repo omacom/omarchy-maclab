@@ -217,6 +217,14 @@ func coverageGaps(tree api.BoardFile, m api.ModelSupport, point api.ModelPoint, 
 					return
 				}
 				gap.State = "different-loader"
+				// A Verified passive result can exclude the Community reports
+				// that independently confirmed the hands-on check.
+				gap.Sources = slices.Clip(gap.Sources)
+				for _, id := range ev.HandsOnSources {
+					if !slices.Contains(gap.Sources, id) {
+						gap.Sources = append(gap.Sources, id)
+					}
+				}
 			case "regression", "fails", "missing", "partial", "unconfirmed":
 				if ev.State == "unconfirmed" && ev.Tentative == "not-applicable" {
 					if condition == "" {
