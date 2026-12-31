@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "e669a1ed5e84d543ce06d1ece2f90b0d35aa864d5c99d56f1a5d16bde99b3fc0";
+export const contractSHA256 = "ff8babf1de729f609af64a5383415dd27ba1a4f189d3499267c3977bbf5911b2";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -195,6 +195,7 @@ export type Schemas = {
     Display: string;
     WiFi: string;
     Sleep: string;
+    DisplayEndpoint?: string;
   };
   BootData: {
     Mac: string;
@@ -404,6 +405,8 @@ export type Schemas = {
     SHA256: string;
     Checked: string;
     Aura?: string;
+    UBoot?: string;
+    BootPackage?: string;
     StartupRules: boolean;
     Stale: boolean;
     Trees: Schemas["BoardFile"][] | null;
@@ -1960,6 +1963,9 @@ export type Schemas = {
     Package: string;
     Omarchy: string;
     Tool: string;
+    Aura?: string;
+    UBoot?: string;
+    BootPackage?: string;
     Verified: boolean;
   };
   ModelSupport: {
@@ -1968,6 +1974,7 @@ export type Schemas = {
     SoC: string;
     Bin: string;
     ReferenceSince: string;
+    Installer?: string;
     Configurations?: Schemas["ModelConfiguration"][];
     Runs: Schemas["ModelRun"][] | null;
     History: Schemas["ModelPoint"][] | null;

@@ -35,10 +35,10 @@ func TestCoverageReconciliation(t *testing.T) {
 	if len(q.Items) != 2 || !slices.Equal(q.Unavailable, []string{"edge"}) || !slices.Equal(q.Items[0].Channels, []string{"stable", "rc"}) {
 		t.Fatalf("bad grouping: %+v", q)
 	}
-	if got := q.Items[0]; got.Reports != 0 || len(got.Gaps) != 5 {
+	if got := q.Items[0]; got.Reports != 0 || len(got.Gaps) != 14 {
 		t.Fatalf("credited another package or pair, or included a disabled node: %+v", got)
 	}
-	if got := q.Items[1]; got.Reports != 2 || len(got.Gaps) != 2 || got.Gaps[0].State != "regression" || len(got.Gaps[0].Sources) != 2 || got.Gaps[1].Feature != "s2idle" || !got.Gaps[1].NeedsPerson {
+	if got := q.Items[1]; got.Reports != 2 || len(got.Gaps) != 11 || got.Gaps[0].State != "regression" || len(got.Gaps[0].Sources) != 2 || got.Gaps[1].Feature != "s2idle" || !got.Gaps[1].NeedsPerson {
 		t.Fatalf("bad gap ordering or sleep evidence: %+v", got)
 	}
 	fleet := []coverageMac{{name: "unknown", kernel: "kernel", config: api.Configuration{Board: "j313", CPU: 8}, ready: true},
@@ -59,6 +59,9 @@ func TestCoverageReconciliation(t *testing.T) {
 	m.Configurations = []api.ModelConfiguration{{Bin: "unknown", BoardHistory: true}}
 	m.Name = "Mac mini"
 	m.Packages[0].History[1].Evidence[1].State = "works"
+	for _, feature := range []string{"speakers", "bluetooth", "usb4-displays"} {
+		m.Packages[0].History[1].Evidence = append(m.Packages[0].History[1].Evidence, api.ModelEvidence{Feature: feature, State: "works"})
+	}
 	if got := reconcileCoverage([]api.ModelSupport{m}, []api.ChannelKernel{stable}); len(got.Items) != 0 || len(got.Unavailable) != 2 {
 		t.Fatalf("no tasks expected for completed desktop: %+v", got)
 	}
@@ -209,50 +212,70 @@ func TestCoverageStartupNodes(t *testing.T) {
 		Channel: "edge", Kernel: "kernel", Version: "1", SHA256: "archive", Aura: "1.0.0b21.3-1", StartupRules: true,
 		Trees: []api.BoardFile{{Board: "j604", GPU: "listed", Display: "startup", WiFi: "startup-14", Sleep: "startup-14"}},
 	}
-	q := reconcileCoverage([]api.ModelSupport{m}, []api.ChannelKernel{edge})
-	if len(q.Items) != 1 {
-		t.Fatalf("expected 1 task, got %+v", q)
+	gaps := func(c api.ChannelKernel) map[string]api.CoverageGap {
+		q := reconcileCoverage([]api.ModelSupport{m}, []api.ChannelKernel{c})
+		got := map[string]api.CoverageGap{}
+		for _, task := range q.Items {
+			for _, gap := range task.Gaps {
+				got[gap.Feature] = gap
+			}
+		}
+		return got
 	}
-	var got []string
-	for _, g := range q.Items[0].Gaps {
-		got = append(got, g.Feature)
+	got := gaps(edge)
+	if len(got) != 15 || got["dcp"].NeedsPerson || got["gpu"].NeedsPerson || got["wifi"].Condition != "startup-14" || !got["wifi"].NeedsPerson || !got["deep"].NeedsPerson {
+		t.Fatalf("wrong conditional tasks: %+v", got)
 	}
-	if !slices.Equal(got, []string{"gpu", "dcp"}) {
-		t.Fatalf("startup must count as enabled and startup-14 as a kernel gap: got %v", got)
+	for _, condition := range []string{"startup-hdmi", "startup-25g83"} {
+		edge.Trees[0].Display = condition
+		g := gaps(edge)["dcp"]
+		if g.Condition != condition || !g.NeedsPerson {
+			t.Errorf("lost display condition: %+v", g)
+		}
 	}
+	edge.Trees[0] = api.BoardFile{Board: m.Board, Display: "startup", Sleep: "disabled"}
+	got = gaps(edge)
+	if got["deep"].Feature != "" || !got["sleep.lid-suspend"].NeedsPerson || !got["s2idle"].NeedsPerson || got["sleep.wifi-after-resume"].Feature != "" {
+		t.Fatalf("unexpected sleep checks: %+v", got)
+	}
+	stable := edge
+	stable.Channel = "stable"
+	stable.Trees = []api.BoardFile{{Board: m.Board, Display: "disabled", Sleep: "disabled"}}
+	q := reconcileCoverage([]api.ModelSupport{m}, []api.ChannelKernel{stable, edge})
+	if len(q.Items) != 2 || gaps(stable)["dcp"].Feature != "" || got["dcp"].Feature != "dcp" {
+		t.Fatalf("merged incompatible display paths: %+v", q)
+	}
+	stable.Trees = edge.Trees
+	stable.UBoot = "other"
+	if len(reconcileCoverage([]api.ModelSupport{m}, []api.ChannelKernel{stable, edge}).Items) != 2 {
+		t.Fatal("merged different loaders")
+	}
+	edge.Trees[0] = api.BoardFile{Board: m.Board}
+	if len(gaps(edge)) != 0 {
+		t.Fatal("scheduled empty placeholder")
+	}
+}
 
-	// Conditional HDMI-only display (startup-hdmi) stays a kernel gap, not an unconditional testing task.
-	edge.Trees[0].Display = "startup-hdmi"
-	q = reconcileCoverage([]api.ModelSupport{m}, []api.ChannelKernel{edge})
-	got = nil
-	for _, g := range q.Items[0].Gaps {
-		got = append(got, g.Feature)
+func TestCoverageReportedLoader(t *testing.T) {
+	m := api.ModelSupport{Name: "MacBook Air", Runs: []api.ModelRun{{ID: "a", Aura: "old"}, {ID: "b", Aura: "current"}, {ID: "c", UBoot: "old"}}}
+	c := api.ChannelKernel{Aura: "current", UBoot: "current"}
+	point := api.ModelPoint{Evidence: []api.ModelEvidence{{Feature: "gpu", State: "works", Sources: []string{"a", "c"}}, {Feature: "speakers", State: "unconfirmed", Tentative: "partial"}, {Feature: "touch-id", State: "unconfirmed", Tentative: "not-applicable"}}}
+	tree := api.BoardFile{GPU: "listed"}
+	gaps := coverageGaps(tree, m, point, c)
+	if !slices.ContainsFunc(gaps, func(g api.CoverageGap) bool {
+		return g.Feature == "gpu" && g.State == "different-loader" && len(g.Sources) == 2
+	}) || slices.ContainsFunc(gaps, func(g api.CoverageGap) bool { return g.Feature == "touch-id" }) {
+		t.Fatalf("incorrect repeat: %+v", gaps)
 	}
-	if !slices.Equal(got, []string{"gpu"}) {
-		t.Fatalf("startup-hdmi must stay a kernel gap: got %v", got)
+	if !slices.ContainsFunc(gaps, func(g api.CoverageGap) bool {
+		return g.Feature == "speakers" && g.State == "unconfirmed" && g.Tentative == "partial"
+	}) {
+		t.Fatalf("lost tentative speaker issue: %+v", gaps)
 	}
-	edge.Trees[0].Display = "startup"
-
-	// Startup-enabled sleep must produce the three hands-on sleep gaps.
-	edge.Trees[0].Sleep = "startup"
-	q = reconcileCoverage([]api.ModelSupport{m}, []api.ChannelKernel{edge})
-	got = nil
-	for _, g := range q.Items[0].Gaps {
-		got = append(got, g.Feature)
-	}
-	if !slices.Equal(got, []string{"gpu", "dcp", "sleep.lid-suspend", "s2idle", "deep"}) {
-		t.Fatalf("startup sleep gaps: got %v", got)
-	}
-
-	// Same kernel archive with different startup states (e.g. different aura
-	// versions across channels) must not collapse onto one channel's tree.
-	stable := api.ChannelKernel{
-		Channel: "stable", Kernel: "kernel", Version: "1", SHA256: "archive",
-		Trees: []api.BoardFile{{Board: "j604", GPU: "disabled", Display: "disabled", WiFi: "disabled", Sleep: "disabled"}},
-	}
-	edge.Trees[0] = api.BoardFile{Board: "j604", GPU: "disabled", Display: "startup", WiFi: "disabled", Sleep: "disabled"}
-	q = reconcileCoverage([]api.ModelSupport{m}, []api.ChannelKernel{stable, edge})
-	if len(q.Items) != 1 || !slices.Equal(q.Items[0].Channels, []string{"edge"}) || len(q.Items[0].Gaps) != 1 || q.Items[0].Gaps[0].Feature != "dcp" {
-		t.Fatalf("expected edge-only startup display gap when stable disables it: %+v", q.Items)
+	for _, id := range []string{"b", "unknown"} {
+		point.Evidence[0].Sources = []string{"a", id}
+		if slices.ContainsFunc(coverageGaps(tree, m, point, c), func(g api.CoverageGap) bool { return g.Feature == "gpu" }) {
+			t.Errorf("claimed mismatch with %s", id)
+		}
 	}
 }

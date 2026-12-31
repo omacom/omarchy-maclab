@@ -47,8 +47,19 @@ func (i *Index) put(channels []ChannelKernel) {
 const repository = "https://pkgs.omarchy.org/"
 
 type cacheKey struct {
-	sha256 string
-	aura   string
+	sha256      string
+	aura, uboot string
+	startup     bool
+}
+
+func treeCacheKey(c ChannelKernel) cacheKey {
+	return cacheKey{sha256: c.SHA256, aura: c.Aura, uboot: c.UBoot, startup: c.StartupRules}
+}
+
+// Invalidate predictions on disk even when the only change is to the list
+// of reviewed versions or archive digests.
+func profileID() string {
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%#v", auditedProfiles)))
 }
 
 type diskCache struct {
@@ -63,7 +74,7 @@ func loadDiskCache(file string) ([]ChannelKernel, bool) {
 		return nil, false
 	}
 	var saved diskCache
-	if json.Unmarshal(data, &saved) != nil || saved.Rules != startupRulesAuraVersion || saved.Revision != startupRulesRevision {
+	if json.Unmarshal(data, &saved) != nil || saved.Rules != profileID() || saved.Revision != startupRulesRevision {
 		return nil, false
 	}
 	for k := range saved.Channels {
@@ -74,7 +85,7 @@ func loadDiskCache(file string) ([]ChannelKernel, bool) {
 
 func saveDiskCache(file string, channels []ChannelKernel) error {
 	data, err := json.Marshal(diskCache{
-		Rules:    startupRulesAuraVersion,
+		Rules:    profileID(),
 		Revision: startupRulesRevision,
 		Channels: channels,
 	})
@@ -127,7 +138,7 @@ func (i *Index) refresh(ctx context.Context, client *http.Client, base string, l
 	byHash := map[cacheKey]ChannelKernel{}
 	for _, c := range i.Channels() {
 		old[c.Channel] = c
-		byHash[cacheKey{sha256: c.SHA256, aura: c.Aura}] = c
+		byHash[treeCacheKey(c)] = c
 	}
 	var out []ChannelKernel
 	for _, channel := range []string{"stable", "rc", "edge"} {
@@ -144,15 +155,13 @@ func (i *Index) refresh(ctx context.Context, client *http.Client, base string, l
 			prev.Stale = true
 			out = append(out, prev)
 		} else {
-			if release.Aura == "" {
-				logger.Printf("Models kernel %s: aura package missing; startup rules (%s) not applied", channel, startupRulesAuraVersion)
-			} else if !release.StartupRules {
-				logger.Printf("Models kernel %s: aura %s differs from audited startup rules %s; startup rules not applied", channel, release.Aura, startupRulesAuraVersion)
+			if !release.StartupRules {
+				logger.Printf("Models kernel %s: unaudited kernel %s, aura %q, U-Boot %q or archive hash. Showing packaged settings only", channel, release.Version, release.Aura, release.UBoot)
 			}
 			release.Channel = channel
 			release.Stale = false
 			release.Checked = time.Now().UTC().Format(time.RFC3339)
-			byHash[cacheKey{sha256: release.SHA256, aura: release.Aura}] = release
+			byHash[treeCacheKey(release)] = release
 			out = append(out, release)
 		}
 	}
@@ -191,9 +200,10 @@ func readChannel(ctx context.Context, client *http.Client, base string, cached m
 	if err != nil {
 		return c, err
 	}
-	var filename string
+	var filename, auraSHA, ubootSHA string
+	seen := map[string]bool{}
 	err = members(db, 32<<20, func(name string, r io.Reader) error {
-		if (!strings.HasPrefix(name, "linux-aurora-") && !strings.HasPrefix(name, "aura-")) || !strings.HasSuffix(name, "/desc") {
+		if (!strings.HasPrefix(name, "linux-aurora-") && !strings.HasPrefix(name, "aura-") && !strings.HasPrefix(name, "uboot-aurora-") && !strings.HasPrefix(name, "omarchy-mac-boot-")) || !strings.HasSuffix(name, "/desc") {
 			return nil
 		}
 		data, err := io.ReadAll(io.LimitReader(r, 64<<10))
@@ -205,11 +215,25 @@ func readChannel(ctx context.Context, client *http.Client, base string, cached m
 			k, v, _ := strings.Cut(field, "\n")
 			fields[k] = strings.TrimSpace(v)
 		}
-		switch fields["%NAME%"] {
+		pkgName := fields["%NAME%"]
+		switch pkgName {
+		case "linux-aurora", "aura", "uboot-aurora", "omarchy-mac-boot":
+		default:
+			return nil
+		}
+		if seen[pkgName] {
+			return fmt.Errorf("ambiguous package entry %s", pkgName)
+		}
+		seen[pkgName] = true
+		switch pkgName {
 		case "linux-aurora":
 			c.Version, c.SHA256, filename = fields["%VERSION%"], fields["%SHA256SUM%"], fields["%FILENAME%"]
 		case "aura":
-			c.Aura = fields["%VERSION%"]
+			c.Aura, auraSHA = fields["%VERSION%"], fields["%SHA256SUM%"]
+		case "uboot-aurora":
+			c.UBoot, ubootSHA = fields["%VERSION%"], fields["%SHA256SUM%"]
+		case "omarchy-mac-boot":
+			c.BootPackage = fields["%VERSION%"]
 		}
 		return nil
 	})
@@ -219,10 +243,10 @@ func readChannel(ctx context.Context, client *http.Client, base string, cached m
 	if !versionPattern.MatchString(c.Version) || filename != "linux-aurora-"+c.Version+"-aarch64.pkg.tar.zst" || len(c.SHA256) != 64 {
 		return c, errors.New("no valid linux-aurora entry")
 	}
-	c.StartupRules = c.Aura == startupRulesAuraVersion
-	if prev, ok := cached[cacheKey{sha256: c.SHA256, aura: c.Aura}]; ok && prev.Version == c.Version && prev.Kernel != "" && len(prev.Trees) > 0 && prev.Trees[0].Model != "" {
-		prev.Aura = c.Aura
-		prev.StartupRules = c.StartupRules
+	profile := startupProfile{kernel: c.Version, aura: c.Aura, uboot: c.UBoot, kernelSHA: c.SHA256, auraSHA: auraSHA, ubootSHA: ubootSHA}
+	c.StartupRules = profile.audited()
+	if prev, ok := cached[treeCacheKey(c)]; ok && prev.Version == c.Version && prev.Kernel != "" && len(prev.Trees) > 0 && prev.Trees[0].Model != "" {
+		prev.BootPackage = c.BootPackage
 		return prev, nil
 	}
 	pkg, err := get(filename, 128<<20)
@@ -231,6 +255,10 @@ func readChannel(ctx context.Context, client *http.Client, base string, cached m
 	}
 	if fmt.Sprintf("%x", sha256.Sum256(pkg)) != c.SHA256 {
 		return c, errors.New("package checksum mismatch")
+	}
+	var auditedAura string
+	if c.StartupRules {
+		auditedAura = c.Aura
 	}
 	err = members(pkg, 512<<20, func(name string, r io.Reader) error {
 		m := treePattern.FindStringSubmatch(name)
@@ -246,7 +274,7 @@ func readChannel(ctx context.Context, client *http.Client, base string, cached m
 			return err
 		}
 		f := BoardFile{Board: m[3], SoC: m[2]}
-		if err := inspect(data, &f, c.Aura); err != nil {
+		if err := inspect(data, &f, auditedAura); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 		c.Trees = append(c.Trees, f)

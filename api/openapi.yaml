@@ -3918,6 +3918,8 @@ components:
           type: string
         Sleep:
           type: string
+        DisplayEndpoint:
+          type: string
       required:
         - Board
         - SoC
@@ -4535,6 +4537,10 @@ components:
         Checked:
           type: string
         Aura:
+          type: string
+        UBoot:
+          type: string
+        BootPackage:
           type: string
         StartupRules:
           type: boolean
@@ -8900,6 +8906,12 @@ components:
           type: string
         Tool:
           type: string
+        Aura:
+          type: string
+        UBoot:
+          type: string
+        BootPackage:
+          type: string
         Verified:
           type: boolean
       required:
@@ -8923,6 +8935,8 @@ components:
         Bin:
           type: string
         ReferenceSince:
+          type: string
+        Installer:
           type: string
         Configurations:
           type: array

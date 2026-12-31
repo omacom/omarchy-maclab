@@ -25,7 +25,7 @@ const desktop = { ...gap, Board: "j274", Name: "Mac mini (M1, 2020)" };
 const stable: Release = {
   Channel: "stable", Version: "a", Kernel: "linux-a", Checked: "2026-12-30", SHA256: "example", Aura: "1.0.0b21.3-1", StartupRules: true, Stale: false,
   Trees: [
-    { Board: "j314s", Model: laptop.Name, SoC: "t6000", GPU: "disabled", Display: "startup", WiFi: "", Sleep: "listed" },
+    { Board: "j314s", Model: laptop.Name, SoC: "t6000", GPU: "disabled", Display: "startup", DisplayEndpoint: "panel", WiFi: "", Sleep: "listed" },
     { Board: "j316s", Model: gap.Name, SoC: "t6000", GPU: "startup-14", Display: "startup-hdmi", WiFi: "listed", Sleep: "disabled" },
   ],
 };
@@ -43,24 +43,25 @@ test("Kernel opens on Edge with the same symbols as Testing and a collapsed Time
   const edge = { ...stable, Channel: "edge" };
   const root = await render(<Models models={models} today={today} releases={[edge]} agreement={2} initial={{}} />);
   const button = (label: string) => byText(root, "button", label);
-  expect(root.textContent).not.toMatch(/needs? testing/);
+  expect(root.textContent).not.toMatch(/No reports/);
   expect(button("Kernel")?.getAttribute("aria-pressed")).toBe("true");
   const channel = root.querySelector<HTMLSelectElement>('[aria-label="Kernel channel"]')!;
   expect(channel.value).toBe("edge");
   expect(root.querySelector('#model-j314s [data-state="listed"]')?.textContent).toBe("✓");
   expect(root.querySelector('#model-j314s [data-state="startup"]')?.textContent).toBe("↗");
-  expect(root.querySelector('#model-j314s [data-state="startup"]')?.getAttribute("title")).toBe("Display controller in device tree · Switched on at startup");
+  expect(root.querySelector('#model-j314s [data-state="startup"]')?.getAttribute("title")).toContain("Display controller · May enable at startup · Built-in panel · Off in package");
   expect(root.querySelector('#model-j316s [data-state="startup-14"]')?.textContent).toBe("↗");
-  expect(root.querySelector('#model-j316s [data-state="startup-14"]')?.getAttribute("title")).toBe("GPU in device tree · Switched on at startup (14.8.3 firmware only)");
+  expect(root.querySelector('#model-j316s [data-state="startup-14"]')?.getAttribute("title")).toContain("Requires supported 14.8.3 firmware");
   expect(root.querySelector('#model-j316s [data-state="startup-hdmi"]')?.textContent).toBe("↗");
-  expect(root.querySelector('#model-j316s [data-state="startup-hdmi"]')?.getAttribute("title")).toBe("Display controller in device tree · Switched on at startup (HDMI at boot only)");
+  expect(root.querySelector('#model-j316s [data-state="startup-hdmi"]')?.getAttribute("title")).toContain("Requires active HDMI scanout at boot");
   expect(root.querySelector('#model-j314s [data-state="disabled"]')?.textContent).toBe("◐");
   expect(root.querySelector('#model-j314s [data-state="absent"]')?.textContent).toBe("–");
-  expect(root.textContent).toContain("including nodes switched on at startup (aura 1.0.0b21.3-1)");
-  expect(root.textContent).toContain("Switched on at startup");
-  expect(root.textContent).toContain("Switched on at startup (14.8.3 firmware only)");
-  expect(root.textContent).toContain("Switched on at startup (HDMI at boot only)");
-  expect(root.textContent).toContain("Disabled");
+  expect(root.textContent).toContain("Arrows show possible startup changes");
+  expect(root.textContent).toContain("May enable at startup");
+  expect(root.textContent).toContain("Conditional startup");
+  expect(root.textContent).toContain("Sleep controller");
+  expect(root.querySelector('#model-j314s [data-state="listed"]')?.getAttribute("title")).toContain("sleep depth and wake require separate tests");
+  expect(root.textContent).toContain("Off in package");
   expect(button("Time Machine")?.getAttribute("aria-expanded")).toBe("false");
   expect(root.querySelector('input[type="range"]')).toBeNull();
   await click(button("Testing"));
@@ -79,7 +80,7 @@ test("testing defaults to all kernels, keeps gaps and restores model evidence as
   expect(box.value).toBe("all");
   expect(root.querySelectorAll("[data-board]")).toHaveLength(2);
   expect(root.querySelector("#model-j316s")?.textContent).toContain("No Omarchy report");
-  await click(button(/needs? testing/));
+  await click(button(/No reports/));
   expect(root.querySelectorAll("[data-board]")).toHaveLength(1);
   await click(button(/Show all/));
   await click(root.querySelector('input[type="checkbox"]'));
@@ -171,7 +172,7 @@ test("only Extended Testing splits core pairs, preserves row links and counts re
   await click(root.querySelector('[data-config="10-16"] button'));
   expect(location.search).toContain("config=10-16");
   expect(root.querySelectorAll("[data-open=true]")).toHaveLength(1);
-  await click(byText(root, "button", /2 need testing/));
+  await click(byText(root, "button", /No reports 2/));
   expect(rows()).toEqual(["10-14", "10-16"]);
   await click(byText(root, "button", /Show all/));
   const channel = root.querySelector<HTMLSelectElement>('[aria-label="Kernel channel"]')!;
@@ -231,12 +232,12 @@ test("Kernel shows fallback context and omits startup legend entries when startu
   };
   const missingAura: Release = { ...unaudited, Channel: "stable", Aura: "", StartupRules: false };
   const root = await render(<Models models={models} today={today} releases={[unaudited, missingAura]} agreement={2} initial={{}} />);
-  expect(root.textContent).toContain("Kernel icons show packaged device tree settings only (startup rules not applied for aura 1.0.0b18.r20261203-2).");
-  expect(root.textContent).not.toContain("Switched on at startup");
+  expect(root.textContent).toContain("Packaged settings only. This kernel and loader combination has no reviewed startup rules.");
+  expect(root.textContent).not.toContain("May enable at startup");
   const channel = root.querySelector<HTMLSelectElement>('[aria-label="Kernel channel"]')!;
   await act(async () => { channel.value = "stable"; channel.dispatchEvent(new Event("change", { bubbles: true })); });
-  expect(root.textContent).toContain("Kernel icons show packaged device tree settings only (no aura package in this channel).");
-  expect(root.textContent).not.toContain("Switched on at startup");
+  expect(root.textContent).toContain("Packaged settings only. This kernel and loader combination has no reviewed startup rules.");
+  expect(root.textContent).not.toContain("May enable at startup");
 });
 
 test("Kernel treats missing StartupRules from an older server as unknown, not missing aura", async () => {
@@ -248,10 +249,30 @@ test("Kernel treats missing StartupRules from an older server as unknown, not mi
   const root = await render(<Models models={models} today={today} releases={[olderWithMarks, olderPlain]} agreement={2} initial={{}} />);
   expect(root.textContent).toContain("Kernel icons show device tree settings for this channel.");
   expect(root.textContent).not.toContain("no aura package");
-  expect(root.textContent).toContain("Switched on at startup");
+  expect(root.textContent).toContain("May enable at startup");
   const channel = root.querySelector<HTMLSelectElement>('[aria-label="Kernel channel"]')!;
   await act(async () => { channel.value = "stable"; channel.dispatchEvent(new Event("change", { bubbles: true })); });
   expect(root.textContent).toContain("Kernel icons show device tree settings for this channel.");
   expect(root.textContent).not.toContain("no aura package");
-  expect(root.textContent).not.toContain("Switched on at startup");
+  expect(root.textContent).not.toContain("May enable at startup");
+});
+
+test("conditional handoffs and the sources behind a result stay distinct", async () => {
+  const release = { ...stable, UBoot: "12", BootPackage: "3", Trees: [{ ...stable.Trees![0], GPU: "startup-25g83" }] };
+  const report = point(first.Day, "a", "works");
+  report.Evidence![0].Sources = ["a", "b"];
+  const model = { ...laptop, Installer: "edge", Runs: laptop.Runs!.map((r, i) => ({
+    ...r, CPUCores: i ? 10 : 8, GPUCores: 14, Aura: i ? stable.Aura : "b20", UBoot: "12", BootPackage: "2",
+  })), Packages: [{ Kernel: "linux-a", Version: "a", History: [report] }] };
+  const root = await render(<Models models={[model]} today={today} releases={[release]} agreement={2}
+    initial={{ channel: "stable", extended: "1", board: "j314s" }} />);
+  const title = (state: string) => root.querySelector(`#model-j314s [data-state="${state}"]`)?.getAttribute("title");
+  expect(title("startup-25g83")).toContain("25G83) requires experimental opt-in");
+  expect(title("startup-25g83")).toContain("U-Boot 12");
+  expect(root.querySelector("dl")?.textContent).toContain("25G83) requires experimental opt-in");
+  expect(title("works")).toContain("Multiple CPU/GPU pairs");
+  expect(title("works")).toContain("Different loader from selected channel");
+  expect(title("works")).toContain("Different omarchy-mac-boot package");
+  expect(root.querySelector('a[href="/results/reports/a"]')?.textContent).toContain("Aura b20");
+  expect(root.textContent).toContain("Installer tier");
 });

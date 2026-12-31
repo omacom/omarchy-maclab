@@ -51,6 +51,8 @@ func TestModelsInventoryAndChannelHistory(t *testing.T) {
 	body := goldenWith(t, "m2-max-image2", "sleep.lid-suspend", "works", "power.sleep-drain", "works")
 	setPackage(t, body, "linux-aurora", "7.3.0.aurora11-1")
 	body["machine"].(doc)["kernel"] = "7.3.0-11-1-ARCH"
+	system := body["system"].(doc)
+	system["packages"] = append(system["packages"].([]any), doc{"name": "aura", "version": "1.0.0b18-2"}, doc{"name": "uboot-aurora", "version": "2026.07-1"})
 	body["system"].(doc)["stack"] = "reference"
 	l.add(body, "verified:a")
 	if ref := find("j416c"); ref.ReferenceSince == "" || len(ref.History) != 0 || len(ref.Packages) != 0 {
@@ -72,6 +74,9 @@ func TestModelsInventoryAndChannelHistory(t *testing.T) {
 	checkOf(t, body, "boot.kernel-package")["status"] = "fail"
 	l.add(body, "b")
 	m := find("j416c")
+	if len(m.Runs) != 4 || m.Runs[0].Aura != "1.0.0b18-2" || m.Runs[0].UBoot != "2026.07-1" || m.Runs[0].BootPackage != "20260925-3" || m.Installer != "stable" {
+		t.Fatalf("missing package provenance: %+v", m.Runs)
+	}
 	if len(m.History) != 2 || m.History[0].Reports != 1 || m.History[1].Reports != 4 || m.History[1].Verified != 1 {
 		t.Fatalf("wrong as-of counts: %+v", m.History)
 	}

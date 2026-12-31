@@ -24,10 +24,15 @@ var (
 // ModelKernelVersion requires one package identity before attributing
 // evidence to a channel or labelling the source build.
 func (r *Run) ModelKernelVersion() string {
+	return r.ModelPackageVersion("linux-aurora")
+}
+
+// ModelPackageVersion omits ambiguous package identities from source comparisons.
+func (r *Run) ModelPackageVersion(name string) string {
 	var version string
 	found := false
 	for _, pkg := range r.packages() {
-		if text(member(asObject(pkg), "name")) != "linux-aurora" {
+		if text(member(asObject(pkg), "name")) != name {
 			continue
 		}
 		if found {

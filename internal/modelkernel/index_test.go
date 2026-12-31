@@ -402,7 +402,7 @@ func TestPanelDCPSelectedOverExternalDCP(t *testing.T) {
 	if _, err := inspectRaw(raw, &fRaw); err != nil {
 		t.Fatal(err)
 	}
-	if fRaw.Display != "disabled" {
+	if fRaw.Display != "disabled" || fRaw.DisplayEndpoint != "panel" {
 		t.Fatalf("panel DCP was overridden by external DCP: got %q, want disabled", fRaw.Display)
 	}
 
@@ -852,7 +852,40 @@ func TestStartupEnablement(t *testing.T) {
 	}
 }
 
-func TestRefreshGatesStartupOnExactAuraAndCachesByAuraVersion(t *testing.T) {
+func TestReviewedHandoffs(t *testing.T) {
+	// The generic T6050 fallback is synthetic. Real G17C boards also have
+	// an explicit compatible that works on both loaders.
+	for _, tc := range []struct{ board, soc, aura, gpu, display string }{
+		{"j613", "t8122", legacyAuraVersion, "startup", "startup"},
+		{"j615", "t8122", legacyAuraVersion, "startup-25g83", "startup-25g83"},
+		{"j615", "t8122", startupRulesAuraVersion, "startup-25g83", "startup-25g83"},
+		{"j615", "t8122", "unknown", "disabled", "disabled"},
+		{"j514c", "t6031", legacyAuraVersion, "startup-14", "startup"},
+		{"j514c", "t6031", startupRulesAuraVersion, "startup", "startup"},
+		{"j716c", "t6050", legacyAuraVersion, "startup", "startup"},
+		{"k114s", "t6050", legacyAuraVersion, "disabled", "startup"},
+		{"k114s", "t6050", startupRulesAuraVersion, "startup", "startup"},
+		{"j716c", "t6050", startupRulesAuraVersion, "startup", "startup"},
+		{"j804", "t8152", legacyAuraVersion, "disabled", "disabled"},
+		{"j804", "t8152", startupRulesAuraVersion, "disabled", "startup"},
+	} {
+		file := BoardFile{Board: tc.board, SoC: tc.soc}
+		gpu := "apple,agx-" + tc.soc
+		if tc.board == "j716c" {
+			gpu = "apple,agx-g17c"
+		}
+		tree := makeBoardDTB(boardSpec{model: "Apple MacBook Pro", gpuStatus: "disabled", gpuCompat: []string{gpu}, gpuReservedNodes: allT6050GPUReserved, gpuAlias: true,
+			dcpStatus: "disabled", dcpCompat: "apple," + tc.soc + "-dcp", hasPanel: true, minimalBoot: true})
+		if err := inspect(tree, &file, tc.aura); err != nil {
+			t.Fatal(err)
+		}
+		if file.GPU != tc.gpu || file.Display != tc.display || file.DisplayEndpoint != "panel" {
+			t.Errorf("%s on %s: %+v", tc.board, tc.aura, file)
+		}
+	}
+}
+
+func TestRefreshGatesStartupOnReviewedPackages(t *testing.T) {
 	// All three channels ship the exact same linux-aurora archive (same SHA256),
 	// but stable has no aura, rc has an older aura, and edge has the audited aura.
 	tree := makeBoardDTB(boardSpec{
@@ -863,6 +896,11 @@ func TestRefreshGatesStartupOnExactAuraAndCachesByAuraVersion(t *testing.T) {
 	pkg := archive(t, "usr/lib/modules/7.3.0-23-1-ARCH/dtbs/t8122-j613.dtb", tree)
 	sum := fmt.Sprintf("%x", sha256.Sum256(pkg))
 
+	// Replace only the kernel digest with that of this synthetic DTB archive.
+	original := auditedProfiles[0]
+	t.Cleanup(func() { auditedProfiles[0] = original })
+	auditedProfiles[0].kernelSHA = sum
+	ubootSHA := original.ubootSHA
 	makeDB := func(auraVer string) []byte {
 		entries := map[string][]byte{
 			"linux-aurora-7.3.0.aurora23-1/desc": []byte(
@@ -870,7 +908,8 @@ func TestRefreshGatesStartupOnExactAuraAndCachesByAuraVersion(t *testing.T) {
 			),
 		}
 		if auraVer != "" {
-			entries["aura-"+auraVer+"/desc"] = []byte("%NAME%\naura\n\n%VERSION%\n" + auraVer + "\n\n")
+			entries["aura-"+auraVer+"/desc"] = []byte("%NAME%\naura\n\n%VERSION%\n" + auraVer + "\n\n%SHA256SUM%\n" + original.auraSHA + "\n\n")
+			entries["uboot-aurora-"+original.uboot+"/desc"] = []byte("%NAME%\nuboot-aurora\n\n%VERSION%\n" + original.uboot + "\n\n%SHA256SUM%\n" + ubootSHA + "\n\n")
 		}
 		return archiveEntries(t, entries)
 	}
@@ -916,10 +955,10 @@ func TestRefreshGatesStartupOnExactAuraAndCachesByAuraVersion(t *testing.T) {
 	}
 
 	logText := logs.String()
-	if !strings.Contains(logText, "Models kernel stable: aura package missing") {
+	if !strings.Contains(logText, "Models kernel stable: unaudited") {
 		t.Errorf("expected missing-aura log for stable, got %q", logText)
 	}
-	if !strings.Contains(logText, "Models kernel rc: aura 1.0.0b20-1 differs from audited startup rules "+startupRulesAuraVersion) {
+	if !strings.Contains(logText, "Models kernel rc: unaudited") {
 		t.Errorf("expected mismatched-aura log for rc, got %q", logText)
 	}
 	if strings.Contains(logText, "Models kernel edge:") {
@@ -932,6 +971,13 @@ func TestRefreshGatesStartupOnExactAuraAndCachesByAuraVersion(t *testing.T) {
 	if len(next) != 3 || downloads.Load() != 3 {
 		t.Fatalf("unchanged (sha256, aura) entries triggered re-download: downloads=%d", downloads.Load())
 	}
+	ubootSHA = strings.Repeat("0", 64)
+	dbs["/edge/aarch64/omarchy.db"] = makeDB(startupRulesAuraVersion)
+	next = idx.refresh(t.Context(), srv.Client(), srv.URL+"/", log.New(io.Discard, "", 0))
+	if len(next) != 3 || next[2].StartupRules || next[2].Trees[0].GPU != "disabled" || next[2].UBoot != original.uboot {
+		t.Fatalf("reused startup predictions after U-Boot rebuild: %+v", next)
+	}
+
 }
 
 func TestDiskCacheValidation(t *testing.T) {
@@ -957,7 +1003,7 @@ func TestDiskCacheValidation(t *testing.T) {
 	}
 
 	// 2. Object cache from before rule revision (revision 0) is rejected.
-	noRev := fmt.Sprintf(`{"rules":%q,"channels":[{"Channel":"edge","Kernel":"k"}]}`, startupRulesAuraVersion)
+	noRev := fmt.Sprintf(`{"rules":%q,"channels":[{"Channel":"edge","Kernel":"k"}]}`, profileID())
 	if err := os.WriteFile(file, []byte(noRev), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -966,7 +1012,7 @@ func TestDiskCacheValidation(t *testing.T) {
 	}
 
 	// 3. Object cache with older rule revision is rejected.
-	oldRev, _ := json.Marshal(diskCache{Rules: startupRulesAuraVersion, Revision: startupRulesRevision - 1, Channels: sample})
+	oldRev, _ := json.Marshal(diskCache{Rules: profileID(), Revision: startupRulesRevision - 1, Channels: sample})
 	if err := os.WriteFile(file, oldRev, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -974,13 +1020,13 @@ func TestDiskCacheValidation(t *testing.T) {
 		t.Fatal("accepted disk cache with older rule revision")
 	}
 
-	// 4. Object cache with mismatched aura rules version is rejected.
-	wrongAura, _ := json.Marshal(diskCache{Rules: "1.0.0b20-1", Revision: startupRulesRevision, Channels: sample})
-	if err := os.WriteFile(file, wrongAura, 0600); err != nil {
+	// 4. Object cache with a different profile list is rejected.
+	wrongProfile, _ := json.Marshal(diskCache{Rules: "1.0.0b20-1", Revision: startupRulesRevision, Channels: sample})
+	if err := os.WriteFile(file, wrongProfile, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := loadDiskCache(file); ok {
-		t.Fatal("accepted disk cache with mismatched aura version")
+		t.Fatal("accepted disk cache with a different profile list")
 	}
 
 	// 5. Current rules + revision loads cleanly, marks entries stale, and preserves Aura and StartupRules.

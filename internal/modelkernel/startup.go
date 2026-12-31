@@ -3,35 +3,77 @@ package modelkernel
 import "slices"
 
 const (
-	// startupRulesAuraVersion is the shipped aura package version these rules
-	// were audited against (commit b31fa7f6, tag aura-1.0.0b21.3-1). The
-	// display-gate.c gates were audited against linux-aurora 7.3.0.aurora23-1
-	// (7.3.0.aurora11-1 carries the same gates). U-Boot 2026.07.aurora12-1 does
-	// not enable any GPU, display, Wi-Fi, or sleep nodes on its own.
+	// Stage 2 b31fa7f6 and bddf4541. Only readChannel selects a profile.
+	legacyAuraVersion       = "1.0.0b18.r20261203-2"
 	startupRulesAuraVersion = "1.0.0b21.3-1"
 
 	// startupRulesRevision bumps whenever startup.go or tree.go interpretation
 	// changes for the same aura version, invalidating stale disk caches.
-	startupRulesRevision = 4
+	startupRulesRevision = 5
 
 	t6050GPUReservedAll = (1 << 6) - 1
 )
 
-// applyStartup upgrades nodes that ship "disabled" in the kernel DTB to
-// "startup" (or a conditional state: "startup-14" when restricted to 14.8.3
-// firmware, "startup-hdmi" when aura must have driven HDMI at boot) when aura
-// (or aura's handoff marker together with linux-aurora's early display gate)
-// switches them on at startup. Absent nodes and sleep controllers are never
-// upgraded.
-func applyStartup(file *BoardFile, facts treeFacts) {
+// A rebuild can change a handoff without changing the package version.
+// Compare all three archive digests from the package index. No bootloader
+// archive is downloaded or executed by labd.
+type startupProfile struct {
+	kernel, aura, uboot          string
+	kernelSHA, auraSHA, ubootSHA string
+}
+
+var auditedProfiles = [...]startupProfile{
+	{kernel: "7.3.0.aurora23-1", aura: startupRulesAuraVersion, uboot: "2026.07.aurora13-1",
+		kernelSHA: "85f4017f1a26cdb97db8f374c4bdb0fb68bb21aa3b913717d10aaae025f64365",
+		auraSHA:   "fed8f2c675d99996cebd49d8ae98ef5b03ddbdc431f8d96e505de9b510c9baa6",
+		ubootSHA:  "6b3b922530a644b39c31b98fcba3bb389866795f37b2ef46331ebf5ddca45bce",
+	},
+	{kernel: "7.3.0.aurora11-1", aura: legacyAuraVersion, uboot: "2026.07.aurora12-1",
+		kernelSHA: "f5fae80793cca26efcf8a29b3aa31d2df1986c19f3c56bbf8a4e6ac7477689d6",
+		auraSHA:   "dd0fabe896b1d55e0328b1e73484664c9d549133403610baa83202f70123c552",
+		ubootSHA:  "efece48049f225beb263e3b600e39c19c6df3603ae06171cce161118926926b9",
+	},
+}
+
+func (p startupProfile) audited() bool { return slices.Contains(auditedProfiles[:], p) }
+
+// Only disabled nodes can have a predicted startup path. A handoff
+// depends on runtime checks even without a specific firmware, HDMI
+// or opt-in condition. Never infer that a driver bound or a test passed.
+func applyStartup(file *BoardFile, facts treeFacts, aura string) {
 	if file.GPU == "disabled" {
 		if state := startupGPUState(file.SoC, file.Board, facts); state != "" {
+			// b18 admits the T6031 14.8.3 image only. Its G17S lookup
+			// also lacks b21's generic apple,agx-t6050 fallback.
+			if aura == legacyAuraVersion {
+				switch file.SoC {
+				case "t6031":
+					state = "startup-14"
+				case "t6050":
+					if !hasAny(facts.gpuCompat, "apple,agx-g17s", "apple,agx-g17c") {
+						state = "disabled"
+					}
+				}
+			}
 			file.GPU = state
 		}
 	}
 	if file.Display == "disabled" {
 		if state := startupDisplayState(file.SoC, file.Board, facts); state != "" {
-			file.Display = state
+			// b18 has no HDMI scanout selector or native T8152 panel handoff.
+			if aura != legacyAuraVersion || (state != "startup-hdmi" && file.SoC != "t8152") {
+				file.Display = state
+			}
+		}
+	}
+	// Both loaders prefer the firmware-specific 25G83 tree. J615
+	// needs an explicit opt-in on that profile (src/t8122_25g83.h).
+	if file.Board == "j615" && file.SoC == "t8122" {
+		if file.GPU == "startup" {
+			file.GPU = "startup-25g83"
+		}
+		if file.Display == "startup" {
+			file.Display = "startup-25g83"
 		}
 	}
 	if file.WiFi == "disabled" && startupWiFi(file.SoC, facts) {

@@ -102,7 +102,7 @@
 .mark > span { display: inline-block; font-size: 15px; line-height: 1.1; text-align: center; font-weight: 600; color: var(--text-quiet); }
 .mark:is([data-state=works], [data-state=listed], [data-state=startup]) span { color: var(--result-passed); }
 .mark:is([data-state=missing], [data-state=fails], [data-state=regression]) span { color: var(--result-failed); }
-.mark:is([data-state=partial], [data-state=disabled], [data-state=startup-14], [data-state=startup-hdmi]) span { color: var(--result-partial); }
+.mark:is([data-state=partial], [data-state=disabled], [data-state^="startup-"]) span { color: var(--result-partial); }
 .mark[data-state=unconfirmed] span { color: var(--text-secondary); }
 .mark[data-state=logged] span { color: var(--link); font-size: 12px; }
 .tables { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,490px),1fr)); align-items: start; gap: 22px; }
@@ -119,6 +119,7 @@
 .table .headers th { height: 39px; background: var(--surface-raised); font-size: 12px; line-height: 1.15; padding: 4px 2px; color: var(--text-secondary); font-weight: 500; }
 .table .headers th:first-child { text-align: left; padding-left: 12px; width: 38%; border-radius: 6px 0 0 0; }
 .table .headers th:last-child { border-radius: 0 6px 0 0; }
+.headers .controller { width: 68px; }
 .table .headers th[data-sleep=true] { color: var(--link); background: var(--panel-results); }
 .table td[data-sleep=true] { background: var(--night); }
 .group th { height: 34px; text-align: left; padding: 6px 9px; font-weight: 600; font-size: 13px; border-bottom: 1px solid var(--rule-control); }
@@ -177,7 +178,7 @@
 .noCheck { color: var(--text-quiet); }
 .reading { color: var(--text-primary); }
 .sources { display: grid; gap: 6px; margin-bottom: 4px; padding: 7px 8px 10px; background: var(--surface-inset); }
-.sources a { width: fit-content; text-decoration: none; }
+.sources a { overflow-wrap: anywhere; width: fit-content; text-decoration: none; }
 .sources a:hover { text-decoration: underline; }
 .technical { margin-top: 9px; border-top: 1px solid var(--rule-control); }
 .technical summary { display: flex; gap: 6px; align-items: center; min-height: 32px; }
@@ -210,6 +211,9 @@
   .check { gap: 5px; font-size: 12px; }
   .table .headers th { padding: 3px 1px; }
   .tables[data-extended=false] .table .headers th:first-child { width: 32%; }
+  .tables[data-extended=false][data-kernel=true] table { min-width: 346px; }
+  .tables[data-extended=false][data-kernel=true] .headers th:nth-child(3) { width: 50px; }
+  .tables[data-extended=false][data-kernel=true] .tested { width: 45px; }
   .tables[data-extended=false] .model button { padding: 6px 1px; gap: 2px; }
   .tables[data-extended=false] .chip { display: block; }
   .tables[data-extended=false] .chip::before { content: ""; }
@@ -227,6 +231,7 @@
 @media (max-width: 640px), (pointer: coarse) {
   .detail summary, .noCheck { min-height: 44px; }
   .detail a { display: inline-flex; align-items: center; min-height: 28px; }
+  .detail .sources a { display: block; }
   .model button, .switcher button, .dateControl button, .controls select, .check, .stats button, .dateControl input, .historyToggle { min-height: 44px; }
   .dateControl > div button { min-width: 44px; height: 44px; }
   .dateControl { flex-wrap: wrap; }

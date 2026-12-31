@@ -93,15 +93,11 @@ export function Models({ signedIn = false, models, releases, today, agreement, i
       )}
       {channel !== "all" && release && <p className={styles.context}>
         {kernel && (startupApplied === true
-          ? (release.Aura
-            ? `Kernel icons show device tree settings, including nodes switched on at startup (aura ${release.Aura}). `
-            : "Kernel icons show device tree settings, including nodes switched on at startup. ")
+          ? "Arrows show possible startup changes to the packaged device tree. "
           : startupApplied === false
-            ? (release.Aura
-              ? `Kernel icons show packaged device tree settings only (startup rules not applied for aura ${release.Aura}). `
-              : "Kernel icons show packaged device tree settings only (no aura package in this channel). ")
+            ? "Packaged settings only. This kernel and loader combination has no reviewed startup rules. "
             : "Kernel icons show device tree settings for this channel. ")}
-        Tests match this package and running kernel through {formatDate(day)} UTC.
+        Tests match the kernel package and running kernel through {formatDate(day)} UTC.
       </p>}
       <section id="lineup" aria-labelledby="books-heading">
         <div className={styles.between}>
@@ -112,7 +108,7 @@ export function Models({ signedIn = false, models, releases, today, agreement, i
             <span><b>{verified.length}</b> with Verified runs</span>
             {!kernel && <span><b className={styles.blue}>{deep.length}</b> logged deep sleep</span>}
             {signedIn && <button type="button" aria-pressed={gaps} onClick={() => change({ gaps: !gaps })}>
-              <b>{known.length - tested.length}</b> {known.length - tested.length === 1 ? "needs" : "need"} testing{gaps && " · Show all"}
+              No reports <b>{known.length - tested.length}</b>{gaps && " · Show all"}
             </button>}
           </div>}
         </div>

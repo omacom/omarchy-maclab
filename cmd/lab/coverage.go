@@ -18,7 +18,7 @@ import (
 type coverageArgs struct {
 	Channel   string `json:"channel,omitempty" jsonschema:"all (default), stable, rc or edge"`
 	Board     string `json:"board,omitempty" jsonschema:"Board ID, e.g. j313"`
-	Feature   string `json:"feature,omitempty" jsonschema:"Show tasks including a gap for gpu, dcp, wifi, sleep.lid-suspend, s2idle or deep"`
+	Feature   string `json:"feature,omitempty" jsonschema:"Show tasks with a gap in any Models hardware or sleep test, including speakers, touch-id and power.sleep-drain"`
 	ReadyOnly bool   `json:"ready_only,omitempty" jsonschema:"Only tasks with a matching Mac available to lease now"`
 	Limit     int    `json:"limit,omitempty" jsonschema:"Page size, 1 to 100 (default 10)"`
 	Cursor    string `json:"cursor,omitempty" jsonschema:"Previous next_cursor with unchanged filters. If the queue changed, restart without a cursor."`
@@ -60,8 +60,8 @@ func queryCoverage(ctx context.Context, c *client.Client, a coverageArgs) (cover
 	if !slices.Contains([]string{"all", "stable", "rc", "edge"}, a.Channel) {
 		return out, fmt.Errorf("channel must be all, stable, rc or edge")
 	}
-	if !slices.Contains([]string{"", "gpu", "dcp", "wifi", "sleep.lid-suspend", "s2idle", "deep"}, a.Feature) {
-		return out, fmt.Errorf("feature must be gpu, dcp, wifi, sleep.lid-suspend, s2idle or deep")
+	if a.Feature != "" && !slices.Contains(hardwareChecks, a.Feature) && !slices.Contains(sleepChecks, a.Feature) {
+		return out, fmt.Errorf("unrecognized Models feature %q", a.Feature)
 	}
 	if a.Limit == 0 {
 		a.Limit = 10

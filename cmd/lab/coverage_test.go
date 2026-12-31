@@ -64,7 +64,7 @@ func TestCoverageQueueMCPAndCLI(t *testing.T) {
 	if err != nil || len(page.Items) != 1 || page.Items[0].GPU != 8 || page.NextCursor != "" {
 		t.Fatalf("page two: %+v %v", page, err)
 	}
-	for _, args := range []coverageArgs{{Channel: "edge"}, {Board: "j293"}, {Feature: "gpu"}} {
+	for _, args := range []coverageArgs{{Channel: "edge"}, {Board: "j293"}, {Feature: "gpu"}, {Feature: "speakers"}, {Feature: "power.sleep-drain"}, {Feature: "sleep.clamshell"}} {
 		if q, err := queryCoverage(ctx, c, args); err != nil || q.Total != 0 || len(q.Unavailable) != 1 {
 			t.Fatalf("filters: %+v %v", q, err)
 		}

@@ -51,7 +51,7 @@ func (s *Server) coverageSnapshot(force bool) (api.CoverageQueue, error) {
 		return api.CoverageQueue{}, err
 	}
 	if force || c.queue.Reconciled == "" || c.generation != p.Generation() || !slices.EqualFunc(c.channels, channels, func(a, b api.ChannelKernel) bool {
-		return a.Channel == b.Channel && a.Checked == b.Checked && a.SHA256 == b.SHA256 && a.Aura == b.Aura && a.StartupRules == b.StartupRules && a.Stale == b.Stale && slices.Equal(a.Trees, b.Trees)
+		return a.Channel == b.Channel && a.Checked == b.Checked && a.SHA256 == b.SHA256 && sameLoaders(a, b) && a.StartupRules == b.StartupRules && a.Stale == b.Stale && slices.Equal(a.Trees, b.Trees)
 	}) {
 		c.queue = reconcileCoverage(modelInventory(p, channels), channels)
 		c.queue.Reconciled = s.now().UTC().Format(time.RFC3339)
@@ -60,10 +60,11 @@ func (s *Server) coverageSnapshot(force bool) (api.CoverageQueue, error) {
 	return c.queue, nil
 }
 
-// Use only features enabled in the device tree or unconditionally switched on
-// at startup (conditional states such as startup-14 and startup-hdmi remain
-// kernel gaps). Group channels shipping the same archive and device-tree
-// states so one test can close both gaps.
+func sameLoaders(a, b api.ChannelKernel) bool {
+	return a.Aura == b.Aura && a.UBoot == b.UBoot && a.BootPackage == b.BootPackage
+}
+
+// Share work only for identical kernel packages, loaders and board states.
 func reconcileCoverage(models []api.ModelSupport, channels []api.ChannelKernel) api.CoverageQueue {
 	q := api.CoverageQueue{Items: []api.CoverageTask{}, Unavailable: []string{}}
 	byBoard := make(map[string]api.ModelSupport)
@@ -83,7 +84,7 @@ func reconcileCoverage(models []api.ModelSupport, channels []api.ChannelKernel) 
 		}
 		c := channels[i]
 		g := slices.IndexFunc(groups, func(g group) bool {
-			return g.release.Version == c.Version && g.release.Kernel == c.Kernel && g.release.SHA256 == c.SHA256 && slices.Equal(g.release.Trees, c.Trees)
+			return g.release.Version == c.Version && g.release.Kernel == c.Kernel && g.release.SHA256 == c.SHA256 && sameLoaders(g.release, c) && slices.Equal(g.release.Trees, c.Trees)
 		})
 		if g < 0 {
 			groups = append(groups, group{release: c, channels: []string{name}})
@@ -115,12 +116,13 @@ func reconcileCoverage(models []api.ModelSupport, channels []api.ChannelKernel) 
 						break
 					}
 				}
-				gaps := coverageGaps(tree, strings.HasPrefix(m.Name, "MacBook "), point)
+				gaps := coverageGaps(tree, m, point, c)
 				if len(gaps) == 0 {
 					continue
 				}
 				q.Items = append(q.Items, api.CoverageTask{
 					Channels: g.channels, Version: c.Version, Kernel: c.Kernel,
+					Aura: c.Aura, UBoot: c.UBoot, BootPackage: c.BootPackage, Installer: m.Installer,
 					Board: m.Board, Model: m.Name, CPU: v.CPUCores, GPU: v.GPUCores, Bin: v.Bin, Reports: point.Reports, Gaps: gaps,
 				})
 			}
@@ -144,35 +146,85 @@ func coveragePriority(state string) int {
 	}
 }
 
-func coverageGaps(tree api.BoardFile, book bool, point api.ModelPoint) []api.CoverageGap {
-	var gaps []api.CoverageGap
-	check := func(node, feature string, hands bool) {
-		if node != "listed" && node != "startup" {
-			return
+// Keep the original verdict. Ask for a repeat when the only positive
+// sources used different loaders. Missing metadata cannot prove a mismatch.
+func differentLoader(m api.ModelSupport, ids []string, c api.ChannelKernel) bool {
+	if len(ids) == 0 {
+		return false
+	}
+	for _, id := range ids {
+		i := slices.IndexFunc(m.Runs, func(r api.ModelRun) bool { return r.ID == id })
+		if i < 0 {
+			return false
 		}
-		gap := api.CoverageGap{Feature: feature, State: "untested", NeedsPerson: hands}
+		r := m.Runs[i]
+		if (c.Aura == "" || r.Aura == "" || c.Aura == r.Aura) && (c.UBoot == "" || r.UBoot == "" || c.UBoot == r.UBoot) {
+			return false
+		}
+	}
+	return true
+}
+
+func coverageGaps(tree api.BoardFile, m api.ModelSupport, point api.ModelPoint, c api.ChannelKernel) []api.CoverageGap {
+	// An empty placeholder tree supplies no basis for scheduling hardware tests.
+	if tree.GPU == "" && tree.Display == "" && tree.WiFi == "" && tree.Sleep == "" {
+		return nil
+	}
+	var gaps []api.CoverageGap
+	check := func(feature string, hands bool, condition string) {
+		gap := api.CoverageGap{Feature: feature, State: "untested", NeedsPerson: hands || condition != "", Condition: condition}
 		for _, ev := range point.Evidence {
 			if ev.Feature != feature {
 				continue
 			}
 			switch ev.State {
-			case "works", "logged":
+			case "not-applicable":
 				return
+			case "works", "logged":
+				if !differentLoader(m, ev.Sources, c) {
+					return
+				}
+				gap.State = "different-loader"
 			case "regression", "fails", "missing", "partial", "unconfirmed":
-				gap.State, gap.Sources = ev.State, ev.Sources
+				if ev.State == "unconfirmed" && ev.Tentative == "not-applicable" {
+					return
+				}
+				gap.State, gap.Tentative = ev.State, ev.Tentative
 			}
+			gap.Sources = ev.Sources
 			break
 		}
 		gaps = append(gaps, gap)
 	}
-	check(tree.GPU, "gpu", false)
-	check(tree.Display, "dcp", false)
-	check(tree.WiFi, "wifi", false)
-	if book {
-		check(tree.Sleep, "sleep.lid-suspend", true)
-		check(tree.Sleep, "s2idle", true)
-		check(tree.Sleep, "deep", true)
+	controller := func(node, feature string, hands bool) {
+		switch node {
+		case "listed", "startup":
+			check(feature, hands, "")
+		case "startup-14", "startup-hdmi", "startup-25g83":
+			check(feature, true, node)
+		}
 	}
+	controller(tree.GPU, "gpu", false)
+	controller(tree.Display, "dcp", false)
+	controller(tree.WiFi, "wifi", false)
+	book := strings.HasPrefix(m.Name, "MacBook ")
+	if book {
+		// Ordinary lid suspend and light sleep can work without a deep sleep driver.
+		check("sleep.lid-suspend", true, "")
+		check("s2idle", true, "")
+		controller(tree.Sleep, "deep", true)
+		controller(tree.WiFi, "sleep.wifi-after-resume", true)
+		check("sleep.thunderbolt-after-resume", true, "")
+		check("power.sleep-drain", true, "")
+		check("sleep.clamshell", true, "")
+		check("touch-id", true, "")
+	}
+	check("speakers", true, "")
+	check("bluetooth", true, "")
+	if book || strings.HasPrefix(m.Name, "iMac ") {
+		check("microphones", true, "")
+	}
+	check("usb4-displays", true, "")
 	slices.SortStableFunc(gaps, func(a, b api.CoverageGap) int {
 		return cmp.Compare(coveragePriority(a.State), coveragePriority(b.State))
 	})

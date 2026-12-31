@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
@@ -57,8 +58,8 @@ func inspect(data []byte, file *BoardFile, auraVersion string) error {
 	if err != nil {
 		return err
 	}
-	if auraVersion == startupRulesAuraVersion {
-		applyStartup(file, facts)
+	if auraVersion == startupRulesAuraVersion || auraVersion == legacyAuraVersion {
+		applyStartup(file, facts, auraVersion)
 	}
 	return nil
 }
@@ -133,6 +134,15 @@ func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 				}
 			case strings.HasPrefix(n.name, "dcp@") ||
 				(strings.HasPrefix(n.name, "display@") && hasAny(n.compat, "apple,t8152-dcp-iboot")):
+				switch {
+				case n.hasPanel:
+					file.DisplayEndpoint = "panel"
+				case file.DisplayEndpoint == "panel":
+				case hasAny(n.compat, "apple,t8152-dcp-iboot"):
+					file.DisplayEndpoint = "iboot"
+				case hasAny(n.compat, "apple,dcpext") || slices.ContainsFunc(n.compat, func(s string) bool { return strings.HasSuffix(s, "-dcpext") }):
+					file.DisplayEndpoint = "external"
+				}
 				if n.hasPanel {
 					facts.hasPanel = true
 					if !n.disabled {

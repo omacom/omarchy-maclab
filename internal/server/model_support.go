@@ -50,7 +50,7 @@ func modelInventory(p *reports.Published, channels []modelkernel.ChannelKernel) 
 			return n
 		}
 		index[board] = len(list)
-		list = append(list, api.ModelSupport{Board: board, Name: name, SoC: soc, Bin: detect.ChipBin(board)})
+		list = append(list, api.ModelSupport{Board: board, Name: name, SoC: soc, Installer: installerTier(board), Bin: detect.ChipBin(board)})
 		return len(list) - 1
 	}
 	if boards := p.Catalogue().Boards(); boards != nil {
@@ -82,7 +82,9 @@ func modelInventory(p *reports.Published, channels []modelkernel.ChannelKernel) 
 			continue
 		}
 		eligible[m.Board] = append(eligible[m.Board], r)
-		m.Runs = append(m.Runs, api.ModelRun{CoreEvidence: r.CoreEvidence(), ID: r.PublicID, Day: date, Kernel: r.Kernel(), Package: r.ModelKernelVersion(), Omarchy: r.OmarchyVersion(), Tool: r.ToolVersion(), Verified: r.Verified})
+		m.Runs = append(m.Runs, api.ModelRun{CoreEvidence: r.CoreEvidence(), ID: r.PublicID, Day: date, Kernel: r.Kernel(), Package: r.ModelKernelVersion(),
+			Aura: r.ModelPackageVersion("aura"), UBoot: r.ModelPackageVersion("uboot-aurora"), BootPackage: r.ModelPackageVersion("omarchy-mac-boot"),
+			Omarchy: r.OmarchyVersion(), Tool: r.ToolVersion(), Verified: r.Verified})
 	}
 	for i := range list {
 		m := &list[i]
@@ -159,4 +161,27 @@ func modelHistories(runs []*reports.Run, channels []modelkernel.ChannelKernel) (
 		}
 	}
 	return reports.ModelHistory(runs), packages
+}
+
+// Installer inventory from omacom/omarchy-mac-installer@3e1fe29a88b0,
+// scripts/supported-models.json. This is context for comparing test results,
+// never permission to install or change the Known-good kernel.
+func installerTier(board string) string {
+	switch board {
+	case "j274", "j293", "j313", "j456", "j457", "j314s", "j314c",
+		"j316s", "j316c", "j375c", "j375d", "j413", "j415", "j473",
+		"j493", "j414s", "j414c", "j416s", "j416c", "j474s", "j475c",
+		"j475d", "j180d", "j433", "j434", "j504", "j613", "j615",
+		"j514s", "j514c", "j514m", "j516s", "j516c", "j516m", "j700":
+		return "stable"
+	case "j604", "j623", "j624", "j713", "j715", "j773g", "j614s",
+		"j616s", "j773s", "j614c", "j616c", "j575c", "j575d", "j704",
+		"j813", "j815", "j714s", "j714c", "j716s", "j716c", "k114s",
+		"k114c", "k116s", "k116c", "j873s", "j775c", "j775d", "j873g",
+		"j804":
+		return "edge"
+	case "j833ct":
+		return "developer"
+	}
+	return ""
 }

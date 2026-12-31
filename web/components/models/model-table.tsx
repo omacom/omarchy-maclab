@@ -3,18 +3,68 @@ import { ChevronRight } from "lucide-react";
 import { LabLink } from "@/components/results/bits";
 import { coreSummary } from "@/lib/results/cores";
 import { byChip } from "@/lib/chips";
-import { at, configKey, declarations, evidence, matched, formatDate, hardware, sleep, type Point, type Row, type Selection } from "./support";
+import { at, configKey, declarations, evidence, matched, formatDate, hardware, sleep, type Evidence, type Point, type Release, type Row, type Selection } from "./support";
 import styles from "./models.module.css";
 
 const states: Record<string, [string, string]> = {
   works: ["✓", "Works"], partial: ["◐", "Partial"], fails: ["×", "Issue"], regression: ["↘", "Regression"],
   missing: ["×", "Missing"], unconfirmed: ["?", "Unconfirmed"], logged: ["●", "Mode logged"],
   "not-tested": ["–", "No result"], "not-applicable": ["·", "Not applicable"],
-  listed: ["✓", "Enabled"], startup: ["↗", "Switched on at startup"], "startup-14": ["↗", "Switched on at startup (14.8.3 firmware only)"], "startup-hdmi": ["↗", "Switched on at startup (HDMI at boot only)"], disabled: ["◐", "Disabled"], absent: ["–", "No matching node"],
+  listed: ["✓", "On in package"], disabled: ["◐", "Off in package"], absent: ["–", "No matching node"],
+  startup: ["↗", "May enable at startup"], "startup-14": ["↗", "Conditional startup"],
+  "startup-hdmi": ["↗", "Conditional startup"], "startup-25g83": ["↗", "Conditional startup"],
 };
-function Mark({ state = "not-tested", name, words = false }: { state?: string; name?: string; words?: boolean }) {
+
+const conditions: Record<string, string> = {
+  "startup-14": "Requires supported 14.8.3 firmware",
+  "startup-hdmi": "Requires active HDMI scanout at boot",
+  "startup-25g83": "Firmware 26.6.2 (25G83) requires experimental opt-in",
+};
+const endpoints: Record<string, string> = {
+  panel: "Built-in panel", external: "External display path", iboot: "iBoot display only",
+};
+function loaders(build: Pick<Release, "Aura" | "UBoot" | "BootPackage">) {
+  return `Aura ${build.Aura || "unknown"} · U-Boot ${build.UBoot || "unknown"} · omarchy-mac-boot ${build.BootPackage || "unknown"}`;
+}
+
+function controllerHint({ tree }: Row, key: typeof declarations[number][0]) {
+  const state = tree?.[key] || "";
+  return [
+    !tree && "No matching board file",
+    key === "Display" && endpoints[tree?.DisplayEndpoint ?? ""],
+    state.startsWith("startup") && "Off in package",
+    conditions[state],
+    state.startsWith("startup") && "Depends on successful boot checks and handoff",
+    key === "Sleep" && "Actual sleep depth and wake require separate tests",
+  ].filter(Boolean).join(" · ");
+}
+
+function Controller({ row, id, label }: { row: Row; id: typeof declarations[number][0]; label: string }) {
+  const build = row.release && `linux-aurora ${row.release.Version} · ${loaders(row.release)}`;
+  const detail = [controllerHint(row, id), build].filter(Boolean).join(" · ");
+  return <Mark state={row.tree?.[id] || "absent"} name={label} detail={detail} />;
+}
+
+function provenance(row: Row, result?: Evidence) {
+  const sources = (result?.Sources ?? []).flatMap(id => row.runs.get(id) ?? []);
+  const pairs = new Set(sources.flatMap(r => r.CPUCores && r.GPUCores && !r.CoreConflict ? [`${r.CPUCores}/${r.GPUCores}`] : []));
+  const different = (key: "Aura" | "UBoot" | "BootPackage") =>
+    row.release?.[key] && sources.some(r => r[key] && r[key] !== row.release?.[key]);
+  const note = [
+    pairs.size > 1 && `Multiple CPU/GPU pairs (${[...pairs].join(", ")})`,
+    sources.some(r => !r.CPUCores || !r.GPUCores || r.CoreConflict) && "Unknown core configuration",
+    new Set(sources.map(r => r.Kernel)).size > 1 && "Multiple kernels",
+    (different("Aura") || different("UBoot")) && "Different loader from selected channel",
+    different("BootPackage") && "Different omarchy-mac-boot package",
+    sources.some(r => !r.Aura || !r.UBoot) && "Incomplete loader information",
+    result?.State === "logged" && "Timed wake recorded. Actual sleep depth is unconfirmed.",
+  ].filter(Boolean).join(" · ");
+  return { sources, note };
+}
+
+function Mark({ state = "not-tested", name, detail, words = false }: { state?: string; name?: string; detail?: string; words?: boolean }) {
   const [glyph, label] = states[state] ?? ["?", state];
-  const title = name ? `${name} · ${label}` : label;
+  const title = [name, label, detail].filter(Boolean).join(" · ");
   return (
     <span className={styles.mark} data-state={state} role={words ? undefined : "img"} aria-label={words ? undefined : title} title={title}>
       <span aria-hidden="true">{glyph}</span>{words && label}
@@ -46,7 +96,7 @@ export function Key({ kernel, extended, unavailable, startupRules = false }: Pic
     <div className={styles.legend}>
       {!unavailable && kernel && <div className={styles.key}>
         {extended && <b>Kernel</b>}
-        {marks(startupRules ? ["listed", "startup", "startup-14", "startup-hdmi", "disabled", "absent"] : ["listed", "disabled", "absent"])}
+        {marks(startupRules ? ["listed", "startup", "startup-14", "disabled", "absent"] : ["listed", "disabled", "absent"])}
       </div>}
       {!unavailable && (!kernel || extended) && <div className={styles.key}>
         {kernel && <b>Testing</b>}
@@ -69,17 +119,17 @@ function Check({ row, point, feature }: { row: Row; point: Point; feature: typeo
   const name = checkNames[id] ?? short;
   const measurement = result?.Measurement;
   const value = id === "power.sleep-drain" ? measurement?.split(" over ")[0].replace("% per hour", "%/h") : measurement;
+  const { sources, note } = provenance(row, result);
   const line = <>
-    <Mark state={result?.State} name={full} />
+    <Mark state={result?.State} name={full} detail={note} />
     <span>{name}</span>
     {value && <span className={styles.reading}>{value}</span>}
   </>;
   if (!result) return <div className={styles.noCheck} title={`${full} · No result`}>{line}</div>;
-  const sources = (result.Sources ?? []).flatMap(id => row.runs.get(id) ?? []);
   const label = states[result.State]?.[1] ?? result.State;
   const tentative = result.Tentative && (states[result.Tentative]?.[1] ?? result.Tentative);
   const hint = [full, label, tentative, measurement, result.Verified ? "Verified" : "Community",
-    sources[0] && formatDate(sources[0].Day)].filter(Boolean).join(" · ");
+    sources[0] && formatDate(sources[0].Day), note].filter(Boolean).join(" · ");
   return (
     <details className={styles.checkDetail} name={`checks-${row.model.Board}`}>
       <summary title={hint}>
@@ -89,10 +139,12 @@ function Check({ row, point, feature }: { row: Row; point: Point; feature: typeo
       <div className={styles.sources}>
         <span>{full} · {label}{tentative && ` (${tentative})`}</span>
         {measurement && measurement !== value && <span>{measurement}</span>}
-        {result.State === "logged" && <span>A timed wake was recorded. Actual sleep depth is unconfirmed.</span>}
+        {note && <span>{note}</span>}
         {sources.map(run => (
           <LabLink key={run.ID} href={`/reports/${encodeURIComponent(run.ID)}`}>
             {formatDate(run.Day)} · {run.Verified ? "Verified" : "Community"} · {run.Kernel || "Unknown kernel"}
+            {coreSummary(run) && ` · ${coreSummary(run)}`}
+            <br />{loaders(run)}
           </LabLink>
         ))}
       </div>
@@ -143,12 +195,21 @@ function Detail({ row, point, kernel, day, unavailable }: { row: Row; point?: Po
         <dl>
           <dt>Model</dt><dd>{model.Name} {row.cores}</dd>
           <dt>Chip</dt><dd>{row.chip} · {variant(bin).title}</dd>
+          {model.Installer && <><dt>Installer tier</dt><dd>{model.Installer}</dd></>}
+          {row.release && <><dt>Channel packages</dt><dd>{loaders(row.release)}</dd></>}
           <dt>SoC</dt><dd>{model.SoC}</dd>
           {kernel && tree && <><dt>Device tree</dt><dd><code>{tree.SoC}-{tree.Board}.dtb</code></dd></>}
+          {kernel && tree && declarations.map(([key, label]) => (
+            <Fragment key={key}>
+              <dt>{label}</dt>
+              <dd>{[states[tree[key] || "absent"]?.[1], controllerHint(row, key)].filter(Boolean).join(" · ")}</dd>
+            </Fragment>
+          ))}
           {run && <>
             {cores && <><dt>Core counts</dt><dd>{cores}</dd></>}
             <dt>Kernel</dt><dd>{run.Kernel || "Unknown"}</dd>
             {run.Package && <><dt>Package</dt><dd>linux-aurora {run.Package}</dd></>}
+            <dt>Reported packages</dt><dd>{loaders(run)}</dd>
             <dt>Omarchy</dt><dd>{run.Omarchy || "Unknown"}</dd>
             <dt>lab test</dt><dd>{run.Tool || "Unknown"}</dd>
           </>}
@@ -216,7 +277,7 @@ export function ModelTable({ rows, state, day, change, unavailable }: Props) {
   const headers = (
     <tr className={styles.headers}>
       <th scope="col">Model{configs && <span className={styles.coreHeading} title="CPU cores / GPU cores">CPU / GPU</span>}</th>
-      {kernel && <>{declarations.map(([id, short, name]) => <th scope="col" key={id} data-sleep={id === "Sleep"} title={`${name} in device tree`}>{short}</th>)}
+      {kernel && <>{declarations.map(([id, short, name]) => <th scope="col" key={id} data-sleep={id === "Sleep"} className={id === "Sleep" ? styles.controller : undefined} title={`${name} in device tree`}>{short}</th>)}
         <th scope="col" className={styles.tested}>Tests</th></>}
       {tests.map(([id, short, name]) => (
         <th key={id} scope="col" data-sleep={night.some(([key]) => key === id)} title={name}>
@@ -239,7 +300,7 @@ export function ModelTable({ rows, state, day, change, unavailable }: Props) {
               <tr className={styles.group}>
                 <th scope="rowgroup" colSpan={columns}>
                   {family === "A18" ? "A18 Pro" : family}
-                  <span>{state.gaps && !unavailable ? `${list.length} ${list.length === 1 ? "needs" : "need"} testing` : unavailable ? "Channel unavailable" : `${list.filter(row => matched(row) && at(row, day)).length} of ${list.filter(matched).length} with reports`}</span>
+                  <span>{state.gaps && !unavailable ? `${list.length} without reports` : unavailable ? "Channel unavailable" : `${list.filter(row => matched(row) && at(row, day)).length} of ${list.filter(matched).length} with reports`}</span>
                 </th>
               </tr>
               {list.map(row => {
@@ -268,16 +329,19 @@ export function ModelTable({ rows, state, day, change, unavailable }: Props) {
                       </th>
                       {kernel && <>
                         {declarations.map(([key,,label]) => <td key={key} data-sleep={key === "Sleep"}>
-                          {unavailable ? "–" : <Mark state={row.tree?.[key] || "absent"} name={`${label} in device tree`} />}
+                          {unavailable ? "–" : <Controller row={row} id={key} label={label} />}
                         </td>)}
                         <td className={styles.tested}>{point ? `${point.Reports} ${point.Reports === 1 ? "run" : "runs"}` : unavailable || extended ? "–" : "No test"}</td>
                       </>}
                       {!point && tests.length > 0 ? <td colSpan={tests.length} className={styles.gap}>{gap}</td> :
-                        tests.map(([key,,name]) => (
-                          <td key={key} data-sleep={night.some(([id]) => id === key)}>
-                            <Mark state={evidence(point, key)?.State} name={name} />
-                          </td>
-                        ))}
+                        tests.map(([key,,name]) => {
+                          const result = evidence(point, key);
+                          return (
+                            <td key={key} data-sleep={night.some(([id]) => id === key)}>
+                              <Mark state={result?.State} name={name} detail={provenance(row, result).note} />
+                            </td>
+                          );
+                        })}
                     </tr>
                     {open && <tr><td colSpan={columns}><Detail row={row} point={point} kernel={kernel} day={day} unavailable={unavailable} /></td></tr>}
                   </Fragment>

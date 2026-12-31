@@ -25,7 +25,7 @@ type modelArgs struct {
 	Bin            string `json:"bin,omitempty" jsonschema:"binned, full, mixed (both sold) or unknown"`
 	Date           string `json:"date,omitempty" jsonschema:"Include reports through YYYY-MM-DD UTC, default today. Packages and board inventory stay current."`
 	Feature        string `json:"feature,omitempty" jsonschema:"gpu, dcp, wifi, speakers, bluetooth, microphones, usb4-displays, touch-id, s2idle, deep, sleep.lid-suspend, sleep.wifi-after-resume, sleep.thunderbolt-after-resume, sleep.clamshell, power.sleep-drain, or sleep (kernel node only)"`
-	Gap            string `json:"gap,omitempty" jsonschema:"untested (no report or no result for feature), issue (partial, missing, failure or regression), unconfirmed, or kernel (absent, disabled, or conditional startup-14 / startup-hdmi node)"`
+	Gap            string `json:"gap,omitempty" jsonschema:"untested (no report or no result for feature), issue (partial, missing, failure or regression), unconfirmed, or kernel (absent, disabled, or conditional startup-14 / startup-hdmi / startup-25g83 node)"`
 	Details        bool   `json:"details,omitempty" jsonschema:"Include public sources, measurements and build details. Narrow with board or feature for smaller results."`
 }
 
@@ -48,25 +48,29 @@ type modelRelease struct {
 	SHA256       string `json:"sha256"`
 	Checked      string `json:"checked"`
 	Aura         string `json:"aura,omitempty"`
+	UBoot        string `json:"uboot,omitempty"`
+	BootPackage  string `json:"boot_package,omitempty"`
 	StartupRules bool   `json:"startup_rules"`
 	Stale        bool   `json:"stale"`
 }
 
 type modelRow struct {
-	CPUCores      int                   `json:"cpu_cores,omitempty" jsonschema:"Catalogue CPU cores for this configuration"`
-	GPUCores      int                   `json:"gpu_cores,omitempty" jsonschema:"Catalogue GPU cores for this configuration"`
-	Board         string                `json:"board"`
-	Name          string                `json:"name"`
-	SoC           string                `json:"soc"`
-	Bin           string                `json:"bin"`
-	BoardFile     *bool                 `json:"board_file,omitempty"`
-	Kernel        map[string]string     `json:"kernel,omitempty" jsonschema:"Per-node status in the selected channel package: enabled, startup (switched on at startup), startup-14 (switched on at startup on 14.8.3 firmware only), startup-hdmi (switched on at startup when HDMI was active at boot), disabled, or absent"`
-	Reports       int                   `json:"reports"`
-	Verified      int                   `json:"verified"`
-	Latest        string                `json:"latest,omitempty"`
-	ReferenceOnly bool                  `json:"reference_only,omitempty"`
-	Tests         map[string]modelCheck `json:"tests"`
-	Runs          []modelSource         `json:"runs,omitempty"`
+	CPUCores        int                   `json:"cpu_cores,omitempty" jsonschema:"Catalogue CPU cores for this configuration"`
+	GPUCores        int                   `json:"gpu_cores,omitempty" jsonschema:"Catalogue GPU cores for this configuration"`
+	Board           string                `json:"board"`
+	Name            string                `json:"name"`
+	SoC             string                `json:"soc"`
+	Bin             string                `json:"bin"`
+	Installer       string                `json:"installer,omitempty"`
+	DisplayEndpoint string                `json:"display_endpoint,omitempty"`
+	BoardFile       *bool                 `json:"board_file,omitempty"`
+	Kernel          map[string]string     `json:"kernel,omitempty" jsonschema:"Per-node status in the selected channel package: enabled, startup (may enable at startup), startup-14 (requires 14.8.3 firmware), startup-hdmi (requires HDMI at boot), startup-25g83 (requires opt-in on 25G83), disabled, or absent"`
+	Reports         int                   `json:"reports"`
+	Verified        int                   `json:"verified"`
+	Latest          string                `json:"latest,omitempty"`
+	ReferenceOnly   bool                  `json:"reference_only,omitempty"`
+	Tests           map[string]modelCheck `json:"tests"`
+	Runs            []modelSource         `json:"runs,omitempty"`
 }
 
 type modelSource struct {
@@ -80,6 +84,9 @@ type modelSource struct {
 	Day          string `json:"day"`
 	Kernel       string `json:"kernel"`
 	Package      string `json:"package"`
+	Aura         string `json:"aura,omitempty"`
+	UBoot        string `json:"uboot,omitempty"`
+	BootPackage  string `json:"boot_package,omitempty"`
 	Omarchy      string `json:"omarchy"`
 	Tool         string `json:"tool"`
 	Verified     bool   `json:"verified"`
@@ -190,7 +197,7 @@ func queryModels(ctx context.Context, c *client.Client, a modelArgs) (modelExpor
 		for i, c := range data.Channels {
 			if c.Channel == a.Channel && c.Version != "" && c.Kernel != "" {
 				release = &data.Channels[i]
-				out.Release = &modelRelease{Version: c.Version, Kernel: c.Kernel, SHA256: c.SHA256, Checked: c.Checked, Aura: c.Aura, StartupRules: c.StartupRules, Stale: c.Stale}
+				out.Release = &modelRelease{Version: c.Version, Kernel: c.Kernel, SHA256: c.SHA256, Checked: c.Checked, Aura: c.Aura, UBoot: c.UBoot, BootPackage: c.BootPackage, StartupRules: c.StartupRules, Stale: c.Stale}
 				break
 			}
 		}
@@ -264,7 +271,7 @@ func (out *modelExport) addRow(a modelArgs, row modelRow, unmatched bool) {
 // Mirror the Models page: package history is already qualified by labd.
 // Never combine a channel's current DTBs with other packages' passes.
 func (a modelArgs) modelRow(m api.ModelSupport, book bool, release *api.ChannelKernel) modelRow {
-	row := modelRow{Board: m.Board, Name: m.Name, SoC: m.SoC, Bin: m.Bin, Tests: map[string]modelCheck{}}
+	row := modelRow{Board: m.Board, Installer: m.Installer, Name: m.Name, SoC: m.SoC, Bin: m.Bin, Tests: map[string]modelCheck{}}
 	history := m.History
 	if release != nil {
 		history = nil
@@ -284,6 +291,7 @@ func (a modelArgs) modelRow(m api.ModelSupport, book bool, release *api.ChannelK
 			}
 			found := tree.Board != ""
 			row.BoardFile = &found
+			row.DisplayEndpoint = tree.DisplayEndpoint
 			row.Kernel = map[string]string{}
 			for k, v := range map[string]string{"gpu": tree.GPU, "dcp": tree.Display, "wifi": tree.WiFi, "sleep": tree.Sleep} {
 				if a.Feature != "" && k != a.Feature {
@@ -330,7 +338,7 @@ func (a modelArgs) modelRow(m api.ModelSupport, book bool, release *api.ChannelK
 					CPUCores: r.CPUCores, GPUCores: r.GPUCores,
 					CPUSource: r.CPUSource, GPUSource: r.GPUSource, CoreConflict: r.CoreConflict,
 					ID: r.ID, Path: "/results/reports/" + url.PathEscape(r.ID), Day: r.Day,
-					Kernel: r.Kernel, Package: r.Package, Omarchy: r.Omarchy, Tool: r.Tool, Verified: r.Verified,
+					Kernel: r.Kernel, Package: r.Package, Aura: r.Aura, UBoot: r.UBoot, BootPackage: r.BootPackage, Omarchy: r.Omarchy, Tool: r.Tool, Verified: r.Verified,
 				})
 			}
 		}
@@ -348,7 +356,7 @@ func (r modelRow) matches(a modelArgs) bool {
 		return state == "" || state == "not-tested"
 	case "kernel":
 		for _, v := range r.Kernel {
-			if v == "absent" || v == "disabled" || v == "startup-14" || v == "startup-hdmi" {
+			if v == "absent" || v == "disabled" || strings.HasPrefix(v, "startup-") {
 				return true
 			}
 		}

@@ -33,7 +33,7 @@ export const declarations = [
   ["GPU", "GPU", "GPU"],
   ["Display", "Display", "Display controller"],
   ["WiFi", "Wi-Fi", "Wi-Fi"],
-  ["Sleep", "Sleep", "Sleep controller"],
+  ["Sleep", "Sleep controller", "Sleep controller"],
 ] as const;
 export const metrics = {
   reports: "With reports", verified: "With Verified runs", gpu: "GPU works", dcp: "Display works",
@@ -104,7 +104,7 @@ export function historyFor(board: Pick<Board, "History" | "Packages">, channel: 
 
 export function rowsFor(models: Board[], channel: Channel, release?: Release) {
   return models.map(model => ({
-    model, ...modelName(model),
+    model, release, ...modelName(model),
     history: historyFor(model, channel, release),
     tree: release?.Trees?.find(t => t.Board === model.Board && t.SoC === model.SoC),
     runs: new Map(model.Runs?.map(r => [r.ID, r])),
