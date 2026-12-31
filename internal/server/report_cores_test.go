@@ -214,3 +214,163 @@ func TestReportCoreBackfillRetriesRecoveredAndUnreadableBootLogs(t *testing.T) {
 		t.Fatalf("resolved reports remained in MissingJobCores backlog: %+v", missing)
 	}
 }
+
+func TestRetainedCappedFleetCPUAttributesValidReportAndPreservesConflicts(t *testing.T) {
+	l := newPublicLab(t, nil)
+	body := goldenDoc(t, "m2-max-image2")
+	kernel := body["machine"].(doc)["kernel"].(string)
+
+	// Active Lab-owned j416c retaining a capped CPU count (10) from an earlier maxcpus=10 boot.
+	activeDev := api.Device{
+		ID: "active-mac", Name: "m2-max", State: api.StateReady, KnownGood: kernel,
+		Enrollment:    api.Enrollment{Kind: api.KindLabOwned},
+		Facts:         api.Facts{Compatible: []string{"apple,j416c"}},
+		Configuration: &api.Configuration{CPU: 10, GPU: 30},
+	}
+	if err := l.s.store.saveDevice(&activeDev, hashSecret("dev_m2-max")); err != nil {
+		t.Fatal(err)
+	}
+	v := newDev(l.s, activeDev, hashSecret("dev_m2-max"))
+	l.s.mu.Lock()
+	l.s.devs["m2-max"] = v
+	l.s.mu.Unlock()
+
+	addJob := func(devID, devName, jobID string, reportBody doc) string {
+		id := l.add(reportBody, "verified:"+jobID)
+		l.exec("UPDATE reports SET lab_job=? WHERE public_id=?", jobID, id)
+		j := &api.Job{
+			ID: jobID, DeviceID: devID, State: api.JobDone, Spec: api.JobSpec{Device: devName},
+			Result: api.JobResult{Booted: true, BootKernel: kernel, OMT: &api.OMTResult{KnownGood: true, Kernel: kernel, ReportID: id}},
+		}
+		if err := l.s.store.saveJob(j); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	writeLog := func(jobID, text string) {
+		dir := filepath.Join(l.s.jobDir(jobID), "boot0")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "kernel.txt"), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1. Active Mac with retained capped CPU 10 + maxcpus=10 boot log: valid 12/30 report attributes cleanly.
+	cappedID := addJob(activeDev.ID, activeDev.Name, "capped-active", body)
+	writeLog("capped-active",
+		"[    0.000000] Kernel command line: root=UUID=abc maxcpus=10\n"+
+			"[    0.532832] smp: Brought up 1 node, 10 CPUs\n"+
+			"[    1.696822] asahi 406400000.gpu:   Active cores: 30\n")
+
+	// 2. Same active Mac, but a job whose boot log disagrees on GPU (38 vs retained fleet 30):
+	// backfill must NOT overwrite retained fleet GPU 30 before comparison.
+	gpuConflictID := addJob(activeDev.ID, activeDev.Name, "active-gpu-conflict", body)
+	writeLog("active-gpu-conflict",
+		"[    0.532832] smp: Brought up 1 node, 12 CPUs\n"+
+			"[    1.696822] asahi 406400000.gpu:   Active cores: 38\n")
+
+	// 3. Report whose reports.db row ALREADY persisted fleet_cpu_cores=10, log_cpu_cores=10
+	// from before cap filtering still resolves 12/30 cleanly.
+	preSavedID := addJob(activeDev.ID, activeDev.Name, "pre-saved-capped", body)
+	l.exec("UPDATE reports SET log_cpu_cores=10, log_gpu_cores=30, fleet_cpu_cores=10, fleet_gpu_cores=30 WHERE public_id=?", preSavedID)
+
+	// 4. Retired j314s with retained capped CPU 9 (from maxcpus=9): fleet_cpu_cores=9 is preserved
+	// so a 10-core report attributes 10/14 cleanly while an 8-core report is rejected as CoreConflict.
+	j314sDev := api.Device{
+		ID: "retired-j314s", Name: "m1-pro-14", Enrollment: api.Enrollment{Kind: api.KindLabOwned},
+		Facts:         api.Facts{Compatible: []string{"apple,j314s"}},
+		Configuration: &api.Configuration{CPU: 9, GPU: 14},
+	}
+	if err := l.s.store.retire(&j314sDev, leftByMaintainer, l.at, nil); err != nil {
+		t.Fatal(err)
+	}
+	cloneWithBoardCPU := func(board string, cpu int) doc {
+		copyDoc := goldenDoc(t, "m2-max-image2")
+		m := copyDoc["machine"].(doc)
+		m["board"] = board
+		m["cpu_cores"] = cpu
+		delete(m, "gpu_cores")
+		copyDoc["checks"] = []any{}
+		return copyDoc
+	}
+	j314sTenID := addJob(j314sDev.ID, j314sDev.Name, "j314s-ten", cloneWithBoardCPU("j314s", 10))
+	j314sEightID := addJob(j314sDev.ID, j314sDev.Name, "j314s-eight", cloneWithBoardCPU("j314s", 8))
+
+	// 5. Direct recordReportCores (as called by publishOMT) on a report already carrying
+	// machine.cpu_cores=12 and machine.gpu_cores=30 while active Mac retains Configuration{CPU: 10, GPU: 30}.
+	directDoc := goldenDoc(t, "m2-max-image2")
+	directDoc["machine"].(doc)["cpu_cores"] = 12
+	directDoc["machine"].(doc)["gpu_cores"] = 30
+	directID := addJob(activeDev.ID, activeDev.Name, "direct-capped-publish", directDoc)
+	directJob, err := l.s.store.job("direct-capped-publish")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.s.recordReportCores(directJob, v.snapshot())
+
+	l.s.backfillReportCores()
+
+	// Verify persisted fleet_cpu_cores stayed intact (9 and 10) rather than being discarded.
+	var j314sFleetCPU, cappedFleetCPU, directFleetCPU int
+	if err := l.db.QueryRow(`SELECT fleet_cpu_cores FROM reports WHERE public_id = ?`, j314sEightID).Scan(&j314sFleetCPU); err != nil {
+		t.Fatal(err)
+	}
+	if j314sFleetCPU != 9 {
+		t.Fatalf("j314s fleet_cpu_cores = %d, want 9", j314sFleetCPU)
+	}
+	if err := l.db.QueryRow(`SELECT fleet_cpu_cores FROM reports WHERE public_id = ?`, cappedID).Scan(&cappedFleetCPU); err != nil {
+		t.Fatal(err)
+	}
+	if cappedFleetCPU != 10 {
+		t.Fatalf("capped j416c fleet_cpu_cores = %d, want 10", cappedFleetCPU)
+	}
+	if err := l.db.QueryRow(`SELECT fleet_cpu_cores FROM reports WHERE public_id = ?`, directID).Scan(&directFleetCPU); err != nil {
+		t.Fatal(err)
+	}
+	if directFleetCPU != 10 {
+		t.Fatalf("direct-publish j416c fleet_cpu_cores = %d, want 10", directFleetCPU)
+	}
+
+	page := func(pubID string) reportPage {
+		return decodeInto[reportPage](t, l.export("/api/results/reports/"+pubID))
+	}
+
+	if got := page(cappedID); got.CoreConflict || got.CPUCores != 12 || got.GPUCores != 30 {
+		t.Fatalf("active Mac valid 12/30 report rejected with retained capped FleetCPU=10: %+v", got.CoreEvidence)
+	}
+	if got := page(preSavedID); got.CoreConflict || got.CPUCores != 12 || got.GPUCores != 30 {
+		t.Fatalf("pre-saved capped DB row rejected valid 12/30 report: %+v", got.CoreEvidence)
+	}
+	if got := page(directID); got.CoreConflict || got.CPUCores != 12 || got.GPUCores != 30 {
+		t.Fatalf("direct-publish valid 12/30 report rejected with retained capped FleetCPU=10: %+v", got.CoreEvidence)
+	}
+	if got := page(gpuConflictID); !got.CoreConflict {
+		t.Fatalf("active Mac GPU disagreement (38 vs retained fleet 30) was missed: %+v", got.CoreEvidence)
+	}
+	if got := page(j314sTenID); got.CoreConflict || got.CPUCores != 10 || got.GPUCores != 14 {
+		t.Fatalf("j314s 10/14 report rejected against retained capped FleetCPU=9: %+v", got.CoreEvidence)
+	}
+	if got := page(j314sEightID); !got.CoreConflict {
+		t.Fatalf("j314s 8/14 report must conflict against retained lower-bound FleetCPU=9: %+v", got.CoreEvidence)
+	}
+
+	// Verify Models actually credits the valid 12/30 reports (cappedID, preSavedID, directID) and excludes gpuConflictID.
+	models := decodeInto[modelsPage](t, l.export("/api/models"))
+	var foundJ416C bool
+	for _, m := range models.Support {
+		if m.Board == "j416c" {
+			foundJ416C = true
+			if len(m.Configurations) != 3 || len(m.Configurations[0].History) == 0 || m.Configurations[0].History[0].Reports != 3 {
+				t.Fatalf("j416c 12/30 configuration did not receive all three valid reports: %+v", m.Configurations)
+			}
+			if len(m.Configurations[2].History) == 0 || m.Configurations[2].History[0].Reports != 1 {
+				t.Fatalf("j416c conflicting report was not placed in unknown bucket: %+v", m.Configurations)
+			}
+		}
+	}
+	if !foundJ416C {
+		t.Fatal("missing j416c in /api/models")
+	}
+}

@@ -102,11 +102,18 @@ func (r *Run) CoreEvidence() api.CoreEvidence {
 		add(r.cores.LogGPU, "kernel-log", &e.GPUCores, &e.GPUSource)
 	}
 	add(scaling, "frequency-scaling", &e.CPUCores, &e.CPUSource)
+	choices := detect.Configurations(r.Board())
 	if r.ByLab() {
-		add(r.cores.FleetCPU, "fleet", &e.CPUCores, &e.CPUSource)
+		// FleetCPU also comes from smp: Brought up (configuration.go). Skip a
+		// lower FleetCPU only when it cannot represent any sold configuration
+		// of the board (e.g. 10 retained from a maxcpus=10 boot on a j416c),
+		// preserving genuine SKU disagreements (such as 8/14 vs 10/14 on j314s)
+		// and higher lower bounds (such as 9 vs 8 on j314s).
+		if !cappedFleetCPU(r.cores.FleetCPU, r.cores.FleetGPU, present, choices) {
+			add(r.cores.FleetCPU, "fleet", &e.CPUCores, &e.CPUSource)
+		}
 		add(r.cores.FleetGPU, "fleet", &e.GPUCores, &e.GPUSource)
 	}
-	choices := detect.Configurations(r.Board())
 	if e.CoreConflict || len(choices) == 0 {
 		return e
 	}
@@ -126,4 +133,22 @@ func (r *Run) CoreEvidence() api.CoreEvidence {
 	add(match.CPU, "catalogue", &e.CPUCores, &e.CPUSource)
 	add(match.GPU, "catalogue", &e.GPUCores, &e.GPUSource)
 	return e
+}
+
+// cappedFleetCPU reports whether fleetCPU is strictly below this boot's
+// present CPU count and cannot belong to any sold configuration of the board
+// (for example, 10 retained from a maxcpus=10 boot on a 12-core-only j416c, or
+// 10/19 on a j414s where only 10/16 and 12/19 were sold). Genuine sold SKU
+// disagreements (such as 8/14 vs 10/14 on j314s) and higher lower bounds
+// (such as 9 vs 8 on j314s) still conflict.
+func cappedFleetCPU(fleetCPU, fleetGPU, present int, choices []detect.ChipConfiguration) bool {
+	if fleetCPU <= 0 || present <= 0 || fleetCPU >= present || len(choices) == 0 {
+		return false
+	}
+	for _, c := range choices {
+		if c.CPU == fleetCPU && (fleetGPU == 0 || c.GPU == fleetGPU) {
+			return false
+		}
+	}
+	return true
 }

@@ -155,4 +155,118 @@ func TestOnlineLogCPUBelowPresentDoesNotConflict(t *testing.T) {
 	if e := r5.CoreEvidence(); !e.CoreConflict {
 		t.Fatalf("present-limited boot must not resolve via frequency-scaling: %+v", e)
 	}
+
+	// Stored fleet CPU count retained from an earlier maxcpus= boot (10 on a
+	// 12-core-only j416c) must not conflict with a valid 12-core present count.
+	r6 := coreRun(t, "j416c", 12, 30)
+	r6.LabJob = "job-capped-fleet"
+	r6.cores = JobCores{LogCPU: 10, LogGPU: 30, FleetCPU: 10, FleetGPU: 30}
+	if e := r6.CoreEvidence(); e.CoreConflict || e.CPUCores != 12 || e.CPUSource != "report" || e.GPUCores != 30 {
+		t.Fatalf("capped fleet CPU conflicted with present report count: %+v", e)
+	}
+
+	r7 := coreRun(t, "j416c", 0, 0, p0, p4, p8)
+	r7.LabJob = "job-capped-fleet-scaling"
+	r7.cores = JobCores{FleetCPU: 10, FleetGPU: 30}
+	if e := r7.CoreEvidence(); e.CoreConflict || e.CPUCores != 12 || e.CPUSource != "frequency-scaling" || e.GPUCores != 30 || e.GPUSource != "fleet" {
+		t.Fatalf("capped fleet CPU conflicted with frequency-scaling present count: %+v", e)
+	}
+
+	// Fleet GPU unknown (0): j416c still skips impossible CPU 10, while j414s
+	// keeps CPU 10 (sold as 10/16) and flags conflict against 12/19.
+	r7nogpu := coreRun(t, "j416c", 12, 30)
+	r7nogpu.LabJob = "job-capped-fleet-no-gpu"
+	r7nogpu.cores = JobCores{FleetCPU: 10}
+	if e := r7nogpu.CoreEvidence(); e.CoreConflict || e.CPUCores != 12 || e.GPUCores != 30 {
+		t.Fatalf("j416c capped FleetCPU=10 with unknown FleetGPU conflicted with 12/30 report: %+v", e)
+	}
+
+	r9nogpu := coreRun(t, "j414s", 12, 19)
+	r9nogpu.LabJob = "job-j414s-fleet-cpu-only-conflict"
+	r9nogpu.cores = JobCores{FleetCPU: 10}
+	if e := r9nogpu.CoreEvidence(); !e.CoreConflict {
+		t.Fatalf("j414s FleetCPU=10 with unknown FleetGPU must conflict against 12/19 report: %+v", e)
+	}
+
+	// Fleet GPU disagreement still conflicts even when capped FleetCPU is skipped.
+	r7gpu := coreRun(t, "j416c", 12, 30)
+	r7gpu.LabJob = "job-capped-fleet-gpu-mismatch"
+	r7gpu.cores = JobCores{FleetCPU: 10, FleetGPU: 38}
+	if e := r7gpu.CoreEvidence(); !e.CoreConflict {
+		t.Fatalf("fleet GPU mismatch must still conflict when capped FleetCPU is skipped: %+v", e)
+	}
+
+	// On a mixed board, an impossible (FleetCPU, FleetGPU) pair below present
+	// (e.g. 10/19 on j414s where only 10/16 and 12/19 exist, or 8/16 on j314s)
+	// is clearly capped and does not conflict with the full present count.
+	r8 := coreRun(t, "j414s", 12, 0)
+	r8.LabJob = "job-j414s-capped-fleet"
+	r8.cores = JobCores{FleetCPU: 10, FleetGPU: 19}
+	if e := r8.CoreEvidence(); e.CoreConflict || e.CPUCores != 12 || e.GPUCores != 19 || e.GPUSource != "fleet" {
+		t.Fatalf("impossible 10/19 fleet pair conflicted with valid 12-core j414s report: %+v", e)
+	}
+
+	r8pro := coreRun(t, "j314s", 10, 16)
+	r8pro.LabJob = "job-j314s-capped-10-16"
+	r8pro.cores = JobCores{LogCPU: 8, LogGPU: 16, FleetCPU: 8, FleetGPU: 16}
+	if e := r8pro.CoreEvidence(); e.CoreConflict || e.CPUCores != 10 || e.GPUCores != 16 {
+		t.Fatalf("impossible 8/16 fleet pair conflicted with valid 10/16 j314s report: %+v", e)
+	}
+
+	// Genuine sold SKU disagreement with matching GPU (j314s 8/14 fleet vs 10/14
+	// report) MUST still conflict.
+	r9 := coreRun(t, "j314s", 10, 14)
+	r9.LabJob = "job-j314s-sku-disagreement"
+	r9.cores = JobCores{LogGPU: 14, FleetCPU: 8, FleetGPU: 14}
+	if e := r9.CoreEvidence(); !e.CoreConflict {
+		t.Fatalf("genuine sold SKU disagreement (8/14 fleet vs 10/14 report) must conflict: %+v", e)
+	}
+
+	// Genuine SKU mismatch on j414s (10/16 fleet vs 12-core report) MUST conflict.
+	r9mix := coreRun(t, "j414s", 12, 0)
+	r9mix.LabJob = "job-j414s-sku-mismatch"
+	r9mix.cores = JobCores{FleetCPU: 10, FleetGPU: 16}
+	if e := r9mix.CoreEvidence(); !e.CoreConflict {
+		t.Fatalf("10/16 fleet vs 12-core j414s report must conflict: %+v", e)
+	}
+
+	// An intermediate capped count (9 on j314s) skips against 10 present, but
+	// STILL conflicts as a lower bound against an 8-core report (cannot be 8/14).
+	r10ok := coreRun(t, "j314s", 10, 14)
+	r10ok.LabJob = "job-j314s-capped-9-vs-10"
+	r10ok.cores = JobCores{FleetCPU: 9, FleetGPU: 14}
+	if e := r10ok.CoreEvidence(); e.CoreConflict || e.CPUCores != 10 || e.GPUCores != 14 {
+		t.Fatalf("capped 9-core fleet conflicted with valid 10/14 j314s report: %+v", e)
+	}
+
+	r10conflict := coreRun(t, "j314s", 8, 14)
+	r10conflict.LabJob = "job-j314s-capped-9-vs-8"
+	r10conflict.cores = JobCores{FleetCPU: 9, FleetGPU: 14}
+	if e := r10conflict.CoreEvidence(); !e.CoreConflict {
+		t.Fatalf("9-core fleet lower bound vs 8/14 j314s report must conflict: %+v", e)
+	}
+
+	// Fleet CPU exceeding same-boot present count (10 vs 8) MUST conflict.
+	r11 := coreRun(t, "j314s", 8, 14)
+	r11.LabJob = "job-fleet-exceeds-present"
+	r11.cores = JobCores{LogGPU: 14, FleetCPU: 10, FleetGPU: 14}
+	if e := r11.CoreEvidence(); !e.CoreConflict {
+		t.Fatalf("fleet CPU exceeding present count must conflict: %+v", e)
+	}
+
+	// Unknown board (no catalogue choices) stays conservative and conflicts.
+	r12 := coreRun(t, "j999", 12, 30)
+	r12.LabJob = "job-unknown-board"
+	r12.cores = JobCores{FleetCPU: 10, FleetGPU: 30}
+	if e := r12.CoreEvidence(); !e.CoreConflict {
+		t.Fatalf("unknown board lower fleet CPU must still conflict: %+v", e)
+	}
+
+	// Without a same-boot present reading, a lower FleetCPU still conflicts with LogCPU.
+	r13 := coreRun(t, "j314s", 0, 0)
+	r13.LabJob = "job-log-fleet-reverse"
+	r13.cores = JobCores{LogCPU: 8, LogGPU: 14, FleetCPU: 6, FleetGPU: 14}
+	if e := r13.CoreEvidence(); !e.CoreConflict {
+		t.Fatalf("disagreeing log vs lower fleet CPU without present count must conflict: %+v", e)
+	}
 }
