@@ -1038,3 +1038,31 @@ func TestDiskCacheValidation(t *testing.T) {
 		t.Fatalf("failed to load valid disk cache: ok=%v loaded=%+v", ok, loaded)
 	}
 }
+
+func TestDesktopDisplayEndpointFollowsStatus(t *testing.T) {
+	tree := makeBoardDTB(boardSpec{model: "Apple Mac Studio", dcpStatus: "okay", dcpCompat: "apple,t6000-dcp", extDCPStatus: "disabled", extDCPCompat: "apple,t6000-dcpext"})
+	f := BoardFile{Board: "j375d", SoC: "t6000"}
+	if err := inspect(tree, &f, startupRulesAuraVersion); err != nil {
+		t.Fatal(err)
+	}
+	if f.Display != "listed" || f.DisplayEndpoint != "dcp" {
+		t.Fatal(f)
+	}
+}
+
+func TestDiskCacheRejectsChangedTree(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cache")
+	if err := saveDiskCache(path, []ChannelKernel{{Trees: []BoardFile{{GPU: "disabled"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, bytes.ReplaceAll(data, []byte("disabled"), []byte("startup")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadDiskCache(path); ok {
+		t.Fatal("accepted changed disk cache")
+	}
+}

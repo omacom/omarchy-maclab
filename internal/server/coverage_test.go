@@ -279,3 +279,44 @@ func TestCoverageReportedLoader(t *testing.T) {
 		}
 	}
 }
+
+func TestCoverageDissentCannotSatisfyLoaderRepeat(t *testing.T) {
+	l := newPublicLab(t, nil)
+	for i, result := range []string{"works", "works", "fails"} {
+		body := goldenWith(t, "m2-max-image2", "gpu.driver", result, "gpu.vulkan", result)
+		m := body["machine"].(doc)
+		m["kernel"], m["cpu_cores"], m["gpu_cores"] = "kernel", 12, 38
+		setPackage(t, body, "linux-aurora", "1")
+		aura := "old"
+		if i == 2 {
+			aura = "current"
+		}
+		system := body["system"].(doc)
+		system["packages"] = append(system["packages"].([]any), doc{"name": "aura", "version": aura})
+		l.add(body, []string{"a", "b", "c"}[i])
+	}
+	p, err := l.s.reports.Published(l.s.catalogue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	channels := []api.ChannelKernel{{Channel: "edge", Kernel: "kernel", Version: "1", Aura: "current", Trees: []api.BoardFile{{Board: "j416c", GPU: "listed"}}}}
+	q := reconcileCoverage(modelInventory(p, channels), channels)
+	for _, task := range q.Items {
+		if task.GPU == 38 && task.Reports == 3 && slices.ContainsFunc(task.Gaps, func(g api.CoverageGap) bool {
+			return g.Feature == "gpu" && g.State == "different-loader" && len(g.Sources) == 3
+		}) {
+			return
+		}
+	}
+	t.Fatalf("a current-loader failure masked the old-loader passes: %+v", q.Items)
+}
+
+func TestNeoHasUSBDisplayButNoThunderbolt(t *testing.T) {
+	gaps := coverageGaps(api.BoardFile{Display: "listed"}, api.ModelSupport{Board: "j700", Name: "MacBook Neo"}, api.ModelPoint{}, api.ChannelKernel{})
+	has := func(id string) bool {
+		return slices.ContainsFunc(gaps, func(g api.CoverageGap) bool { return g.Feature == id })
+	}
+	if has("sleep.thunderbolt-after-resume") || !has("usb4-displays") {
+		t.Fatal(gaps)
+	}
+}

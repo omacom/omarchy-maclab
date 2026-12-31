@@ -123,6 +123,11 @@ func modelHistory(runs []*Run, passBefore func(*Run, string) *Run) []api.ModelPo
 			for _, source := range cell.Sources() {
 				ev.Sources = append(ev.Sources, source.PublicID)
 			}
+			if ev.State == "works" && len(cell.workingSources) != len(ev.Sources) {
+				for _, source := range cell.workingSources {
+					ev.WorkingSources = append(ev.WorkingSources, source.PublicID)
+				}
+			}
 			if f.check == "power.sleep-drain" && len(cell.Sources()) > 0 {
 				for _, c := range cell.Sources()[0].CountedChecks() {
 					if c.ID != f.check {

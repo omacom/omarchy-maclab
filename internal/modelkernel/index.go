@@ -66,6 +66,12 @@ type diskCache struct {
 	Rules    string          `json:"rules"`
 	Revision int             `json:"revision"`
 	Channels []ChannelKernel `json:"channels"`
+	Checksum string          `json:"checksum"`
+}
+
+func channelChecksum(channels []ChannelKernel) string {
+	data, _ := json.Marshal(channels)
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
 func loadDiskCache(file string) ([]ChannelKernel, bool) {
@@ -74,7 +80,7 @@ func loadDiskCache(file string) ([]ChannelKernel, bool) {
 		return nil, false
 	}
 	var saved diskCache
-	if json.Unmarshal(data, &saved) != nil || saved.Rules != profileID() || saved.Revision != startupRulesRevision {
+	if json.Unmarshal(data, &saved) != nil || saved.Rules != profileID() || saved.Revision != startupRulesRevision || saved.Checksum != channelChecksum(saved.Channels) {
 		return nil, false
 	}
 	for k := range saved.Channels {
@@ -88,6 +94,7 @@ func saveDiskCache(file string, channels []ChannelKernel) error {
 		Rules:    profileID(),
 		Revision: startupRulesRevision,
 		Channels: channels,
+		Checksum: channelChecksum(channels),
 	})
 	if err != nil {
 		return err
@@ -138,7 +145,11 @@ func (i *Index) refresh(ctx context.Context, client *http.Client, base string, l
 	byHash := map[cacheKey]ChannelKernel{}
 	for _, c := range i.Channels() {
 		old[c.Channel] = c
-		byHash[treeCacheKey(c)] = c
+		// Disk entries are for stale display only. A successful refresh must
+		// inspect the verified archive before promoting a saved prediction.
+		if !c.Stale {
+			byHash[treeCacheKey(c)] = c
+		}
 	}
 	var out []ChannelKernel
 	for _, channel := range []string{"stable", "rc", "edge"} {

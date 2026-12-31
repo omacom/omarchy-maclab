@@ -22,6 +22,7 @@ const conditions: Record<string, string> = {
 };
 const endpoints: Record<string, string> = {
   panel: "Built-in panel", external: "External display path", iboot: "iBoot display only",
+  dcp: "Display controller without a panel", multiple: "Multiple display controller types without a panel",
 };
 function loaders(build: Pick<Release, "Aura" | "UBoot" | "BootPackage">) {
   return `Aura ${build.Aura || "unknown"} · U-Boot ${build.UBoot || "unknown"} · omarchy-mac-boot ${build.BootPackage || "unknown"}`;

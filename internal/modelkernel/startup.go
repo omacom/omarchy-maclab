@@ -63,6 +63,9 @@ func applyStartup(file *BoardFile, facts treeFacts, aura string) {
 			// b18 has no HDMI scanout selector or native T8152 panel handoff.
 			if aura != legacyAuraVersion || (state != "startup-hdmi" && file.SoC != "t8152") {
 				file.Display = state
+				if !facts.hasPanel {
+					file.DisplayEndpoint = "external"
+				}
 			}
 		}
 	}

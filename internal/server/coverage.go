@@ -181,7 +181,11 @@ func coverageGaps(tree api.BoardFile, m api.ModelSupport, point api.ModelPoint, 
 			case "not-applicable":
 				return
 			case "works", "logged":
-				if !differentLoader(m, ev.Sources, c) {
+				support := ev.Sources
+				if len(ev.WorkingSources) > 0 {
+					support = ev.WorkingSources
+				}
+				if !differentLoader(m, support, c) {
 					return
 				}
 				gap.State = "different-loader"
@@ -214,7 +218,10 @@ func coverageGaps(tree api.BoardFile, m api.ModelSupport, point api.ModelPoint, 
 		check("s2idle", true, "")
 		controller(tree.Sleep, "deep", true)
 		controller(tree.WiFi, "sleep.wifi-after-resume", true)
-		check("sleep.thunderbolt-after-resume", true, "")
+		// The Neo has USB-C display output but no Thunderbolt host.
+		if m.Board != "j700" {
+			check("sleep.thunderbolt-after-resume", true, "")
+		}
 		check("power.sleep-drain", true, "")
 		check("sleep.clamshell", true, "")
 		check("touch-id", true, "")

@@ -51,9 +51,10 @@ type Cell struct {
 	// Runs are the runs that tested the feature, newest first.
 	Runs []*Run
 
-	hidden  bool
-	sources []*Run
-	carried bool
+	hidden         bool
+	sources        []*Run
+	workingSources []*Run
+	carried        bool
 }
 
 type vote struct {
@@ -187,6 +188,9 @@ func summaryCell(runs []*Run, feature, checkID string, onlyVerified bool, passBe
 	for _, v := range contributing {
 		for _, run := range v.sources {
 			cell.sources = appendRun(cell.sources, run)
+			if v.state == "works" {
+				cell.workingSources = appendRun(cell.workingSources, run)
+			}
 		}
 	}
 	sortRuns(cell.sources)
