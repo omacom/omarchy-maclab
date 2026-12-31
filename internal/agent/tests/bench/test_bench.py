@@ -955,6 +955,41 @@ class Power(Case):
         finally:
             self.h.inhibit_idle = orig_inh
 
+    def test_a_cancel_during_set_up_puts_the_settings_back(self):
+        self.use_set("bench-5")
+        self.sensor("5000000")
+        self.panel("500", "120", "0")
+        self.h.write("sys/class/leds/kbd_backlight/brightness", "40")
+        profile = ["power-saver"]
+
+        def ppc(c):
+            if c[1] == "set":
+                profile[0] = c[2]
+                return ""
+            return profile[0] + "\n"
+        self.h.tools["powerprofilesctl"] = ppc
+        self.h.tools["pkill"] = lambda c: ""
+        during = {}
+
+        def cancelled():
+            during.update(profile=profile[0], kbd=self.h.read("sys/class/leds/kbd_backlight/brightness"))
+            raise bench.Cancelled()
+        self.h.inhibit_idle = cancelled
+        setf = pathlib.Path(self.d.name, "bench-5.json")
+        setf.write_text(json.dumps(self.set))
+        out = pathlib.Path(self.d.name, "out-cancel", "bench.json")
+        out.parent.mkdir(exist_ok=True)
+        code = bench.main(["--set", str(setf), "--list", "quick", "--only", "power-idle",
+                           "--cache", str(self.cache), "--work", str(self.work), "--out", str(out)],
+                          host=self.h, stderr=self.log)
+        self.assertEqual(code, 143)
+        self.assertEqual(during, {"profile": "balanced", "kbd": "0"})
+        self.assertEqual(profile[0], "power-saver")
+        self.assertEqual(self.h.read("sys/class/leds/kbd_backlight/brightness"), "40")
+        panel = self.h.glob("sys/class/backlight/*/brightness")
+        self.assertEqual([self.h.read(b) for b in panel], ["120"])
+        self.assertEqual([c[1] for c in self.h.argv("pkill")], ["-STOP", "-CONT"])
+
     def test_bench_5_records_backlight_percent_only_from_builtin_panel(self):
         # External monitor backlight (or auxiliary Touch Bar backlight) must not
         # populate backlight_percent in bench-conditions.json on bench-5 when

@@ -478,6 +478,9 @@ class Host:
                 ready = line.startswith("INHIBITED ")
         except (OSError, ValueError):
             ready = False
+        except BaseException:
+            _stop_inhibit_proc(proc)
+            raise
         if not ready:
             _stop_inhibit_proc(proc)
             return None
@@ -740,10 +743,11 @@ def busy(host, interval=3):
 
 
 def conditions(host, profile=POWER_PROFILE, level=BRIGHTNESS, busy_fn=None, busy_limit=BUSY_LIMIT, c=None,
-               allow_battery=False, inhibit_idle=False, builtin_backlight_only=False, log=None):
+               allow_battery=False, inhibit_idle=False, builtin_backlight_only=False, log=None, saved=None):
     """The run's conditions, set: (what bench-conditions.json says, filled
-    into c as they are checked, and what restore puts back). Refused when
-    not on AC (unless allow_battery) or not idle."""
+    into c as they are checked, and what restore puts back, filled into
+    saved before each change so a cancel part way can still be undone).
+    Refused when not on AC (unless allow_battery) or not idle."""
     ac, battery = on_ac(host)
     c = {} if c is None else c
     c.update({"on_ac": ac, "battery": battery, "cpu_busy_percent": None, "power_profile": None, "backlight_percent": None})
@@ -753,7 +757,8 @@ def conditions(host, profile=POWER_PROFILE, level=BRIGHTNESS, busy_fn=None, busy
     c["cpu_busy_percent"] = round(load, 1)
     if load > busy_limit:
         raise Refused("not_idle", f"{load:.0f}% CPU")
-    saved = {"power_profile": None, "brightness": {}, "kbd_backlight": {}, "hypridle_paused": False, "idle_inhibitor": None}
+    saved = {} if saved is None else saved
+    saved.update({"power_profile": None, "brightness": {}, "kbd_backlight": {}, "hypridle_paused": False, "idle_inhibitor": None})
     was = host.run(["powerprofilesctl", "get"])
     if was.code == 0 and was.out.strip():
         saved["power_profile"] = was.out.strip()
@@ -765,21 +770,23 @@ def conditions(host, profile=POWER_PROFILE, level=BRIGHTNESS, busy_fn=None, busy
         d = os.path.dirname(m)
         try:
             mx, cur = int(host.read(m)), int(host.read(d + "/brightness"))
+            saved["brightness"][d] = cur
             host.write(d + "/brightness", str(round(mx * level)))
         except (TypeError, ValueError, OSError):
+            saved["brightness"].pop(d, None)
             continue
-        saved["brightness"][d] = cur
         if builtin_bdirs is None or d in builtin_bdirs:
             c["backlight_percent"] = round(level * 100)
     for k in host.glob("sys/class/leds/*kbd_backlight/brightness"):
         try:
             cur = int(host.read(k))
-            host.write(k, "0")
             saved["kbd_backlight"][k] = cur
+            host.write(k, "0")
         except (TypeError, ValueError, OSError):
+            saved["kbd_backlight"].pop(k, None)
             continue
-    if host.run(["pkill", "-STOP", "-x", "hypridle"], timeout=5).code == 0:
-        saved["hypridle_paused"] = True
+    saved["hypridle_paused"] = True
+    saved["hypridle_paused"] = host.run(["pkill", "-STOP", "-x", "hypridle"], timeout=5).code == 0
     if inhibit_idle:
         saved["idle_inhibitor"] = host.inhibit_idle()
         if saved["idle_inhibitor"] is None and log is not None:
@@ -2175,15 +2182,15 @@ def main(argv=None, host=None, stderr=sys.stderr, impl=None):
     out = pathlib.Path(a.out)
     cond_path = out.parent / "bench-conditions.json"
     cond = {"set": bset["set"], "list": a.list, "refused": None}
-    results, saved, lock = [], None, None
+    results, saved, lock = [], {}, None
     old = signal.signal(signal.SIGTERM, _cancel) if threading.current_thread() is threading.main_thread() else None
     try:
         lock = host.lock() if host.root == "/" else None
         want_display_awake = any(bool((m.get("settings") or {}).get("display_awake")) for m in metrics)
-        _, saved = conditions(host, c=cond, allow_battery=a.allow_battery,
-                              inhibit_idle=want_display_awake,
-                              builtin_backlight_only=want_display_awake,
-                              log=stderr)
+        conditions(host, c=cond, saved=saved, allow_battery=a.allow_battery,
+                   inhibit_idle=want_display_awake,
+                   builtin_backlight_only=want_display_awake,
+                   log=stderr)
         print(f"conditions: {json.dumps(cond)}", file=stderr, flush=True)
         ctx = Ctx(host, bset, a.cache, a.work, log=stderr, cond=cond)
         run_list(metrics, ctx, cool=cool_down, impl=impl, out=results)
