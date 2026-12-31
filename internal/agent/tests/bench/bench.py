@@ -647,13 +647,16 @@ def display_state(host):
     actual backlight percent. Checks Hyprland's built-in eDP/LVDS monitor
     first (so a battery Mac with an awake built-in panel but no sysfs
     backlight device still counts as present and awake) and, when a built-in
-    panel backlight device exists, its sysfs bl_power and actual_brightness."""
+    panel backlight device exists, its sysfs bl_power and actual_brightness.
+    sysfs alone never proves the panel is on: apple-panel-bl can keep reporting
+    the requested brightness while the panel is dark, so Hyprland must list the
+    built-in monitor with dpmsStatus true."""
     mons = None
     r = host.run(["hyprctl", "-j", "monitors"], timeout=5, gui=True)
     if r.code == 0 and r.out.strip():
         try:
             parsed = json.loads(r.out)
-            if isinstance(parsed, list) and parsed:
+            if isinstance(parsed, list):
                 mons = parsed
         except ValueError:
             pass
@@ -667,13 +670,15 @@ def display_state(host):
     awake = True
     pct = None
     details = []
-    if mons is not None:
-        if not hypr_builtin:
-            awake = False
-            details.append("built-in panel absent from hyprctl monitors")
-        elif any(m.get("dpmsStatus") is not True for m in hypr_builtin):
-            awake = False
-            details.append("hyprctl dpmsStatus!=true")
+    if mons is None:
+        awake = False
+        details.append("hyprctl monitors gave no usable answer")
+    elif not hypr_builtin:
+        awake = False
+        details.append("built-in panel absent from hyprctl monitors")
+    elif any(m.get("dpmsStatus") is not True for m in hypr_builtin):
+        awake = False
+        details.append("hyprctl dpmsStatus!=true")
     for d in bdirs:
         try:
             mx = int(host.read(d + "/max_brightness"))
@@ -681,11 +686,8 @@ def display_state(host):
             awake = False
             details.append(f"{d}: unreadable max_brightness")
             continue
-        raw_cur = host.read(d + "/actual_brightness")
-        if raw_cur is None:
-            raw_cur = host.read(d + "/brightness")
         try:
-            cur = int(raw_cur)
+            cur = int(host.read(d + "/actual_brightness"))
         except (TypeError, ValueError):
             awake = False
             details.append(f"{d}: unreadable actual_brightness")
@@ -798,11 +800,6 @@ def conditions(host, profile=POWER_PROFILE, level=BRIGHTNESS, busy_fn=None, busy
 def restore(host, saved):
     if not saved:
         return
-    if saved.get("idle_inhibitor"):
-        try:
-            saved["idle_inhibitor"]()
-        except Exception:
-            pass
     if saved.get("hypridle_paused"):
         host.run(["pkill", "-CONT", "-x", "hypridle"], timeout=5)
     for k, was in saved.get("kbd_backlight", {}).items():
@@ -817,6 +814,12 @@ def restore(host, saved):
             pass
     if saved.get("power_profile") and saved["power_profile"] != POWER_PROFILE:
         host.run(["powerprofilesctl", "set", saved["power_profile"]])
+    # Last: stopping a stuck helper can take most of the time lab-agent allows.
+    if saved.get("idle_inhibitor"):
+        try:
+            saved["idle_inhibitor"]()
+        except Exception:
+            pass
 
 
 # ---------------------------------------------------------------- files
@@ -1785,7 +1788,7 @@ def _record_display_on(cond, awake):
 
 def ensure_display_awake(ctx, m, phase):
     """Confirm the built-in panel is on (non-zero backlight, bl_power=0,
-    and Hyprland built-in monitor dpmsStatus=true when available). On 'before',
+    and Hyprland listing the built-in monitor with dpmsStatus=true). On 'before',
     triggers dpms on, polls up to display_wake_s, and sleeps display_settle_s.
     On a battery Mac with no built-in panel found, marks display_off."""
     _, has_batt = on_ac(ctx.host)

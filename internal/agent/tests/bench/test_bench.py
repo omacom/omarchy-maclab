@@ -680,6 +680,7 @@ class Power(Case):
         self.h.write("sys/class/backlight/apple-panel-bl/brightness", actual_b)
         self.h.write("sys/class/backlight/apple-panel-bl/actual_brightness", actual_b)
         self.h.write("sys/class/backlight/apple-panel-bl/bl_power", bl_power)
+        self.h.tools.setdefault("hyprctl", lambda c: '[{"name":"eDP-1","dpmsStatus":true}]' if "-j" in c else "ok\n")
 
     def use_set(self, name):
         self.set = copy.deepcopy(json.loads((HERE / "sets" / f"{name}.json").read_text()))
@@ -881,6 +882,37 @@ class Power(Case):
                 self.assertEqual(e["reason"], "display_off")
                 self.assertIsNone(e["value"])
                 self.assertFalse(self.ctx.cond["display_on"])
+
+    def test_lit_backlight_is_not_enough_without_hyprlands_word(self):
+        # apple-panel-bl can keep reporting the requested brightness while the
+        # panel is dark, so a missing or unusable Hyprland answer means off.
+        self.sensor("5000000")
+
+        for name, answer in (
+            ("hyprctl fails", bench.Ran(1, "", 0.0)),
+            ("no answer", ""),
+            ("malformed", '[{"name":"eDP-1"'),
+            ("not a list", '{"name":"eDP-1","dpmsStatus":true}'),
+            ("empty list", "[]"),
+            ("no dpmsStatus", '[{"name":"eDP-1"}]'),
+        ):
+            with self.subTest(case=name):
+                self.use_set("bench-5")
+                self.panel("500", "250", "0")
+                self.h.tools["hyprctl"] = lambda c, a=answer: a if "-j" in c else "ok\n"
+                e = self.run1("power-idle")
+                self.assertEqual(e["reason"], "display_off")
+                self.assertIsNone(e["value"])
+                self.assertFalse(self.ctx.cond["display_on"])
+
+    def test_unreadable_actual_brightness_is_display_off(self):
+        self.use_set("bench-5")
+        self.sensor("5000000")
+        self.panel("500", "250", "0")
+        pathlib.Path(self.h.root, "sys/class/backlight/apple-panel-bl/actual_brightness").unlink()
+        e = self.run1("power-idle")
+        self.assertEqual(e["reason"], "display_off")
+        self.assertFalse(self.ctx.cond["display_on"])
 
     def test_battery_mac_without_builtin_panel_marks_display_off_on_bench_5(self):
         self.use_set("bench-5")
@@ -1318,7 +1350,12 @@ class Conditions(Case):
         c, saved = bench.conditions(self.h, busy_fn=lambda h: 1.0)
         self.assertEqual((c["power_profile"], c["backlight_percent"], c["on_ac"], c["cpu_busy_percent"]), ("balanced", 50, True, 1.0))
         self.assertEqual(self.h.read("sys/class/backlight/apple-panel-bl/brightness"), "250")
+        # The settings go back before the idle inhibitor, which can be slow to stop.
+        at_release = []
+        saved["idle_inhibitor"] = lambda: at_release.append(
+            (self.h.read("sys/class/backlight/apple-panel-bl/brightness"), profile[0]))
         bench.restore(self.h, saved)
+        self.assertEqual(at_release, [("120", "power-saver")])
         self.assertEqual(self.h.read("sys/class/backlight/apple-panel-bl/brightness"), "120")
         self.assertEqual(profile[0], "power-saver")
 

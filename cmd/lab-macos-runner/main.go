@@ -34,7 +34,9 @@ const usage = `lab-macos-runner: the macOS side of Omarchy Mac Lab's macOS runs
                           Mac, runs it, uploads the results and reboots back to Omarchy
   sudo lab-macos-runner local --set <bench-N> [--tier default|extended] [--only m1,m2] [--allow-battery] [--cache <path>] [--dir <path>]
                           run selected benchmarks locally from cached artifacts without uploading
-                          to labd or rebooting (for hands-on diagnostics such as on-battery PSTR cross-checks)
+                          to labd or rebooting (for hands-on diagnostics such as on-battery PSTR cross-checks);
+                          not on a boot the lab started: that boot's own run fails while this one
+                          holds the lock, and the Mac still reboots
   lab-macos-runner version
 `
 
