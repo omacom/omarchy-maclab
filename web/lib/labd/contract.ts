@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "228282577dd9bd4bdd00a279c935ecb178f798949ac008fe359ecadc28e47223";
+export const contractSHA256 = "ffeacdfbbc6a912b3437c7ceae4135390d5be59765bf3e0bbbc14dce6fff1050";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -196,6 +196,12 @@ export type Schemas = {
     WiFi: string;
     Sleep: string;
     DisplayEndpoint?: string;
+    KnownGaps?: Schemas["BoardGap"][];
+  };
+  BoardGap: {
+    Area: string;
+    Detail: string;
+    Source?: string;
   };
   BootData: {
     Mac: string;

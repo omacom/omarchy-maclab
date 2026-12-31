@@ -3920,6 +3920,10 @@ components:
           type: string
         DisplayEndpoint:
           type: string
+        KnownGaps:
+          type: array
+          items:
+            $ref: "#/components/schemas/BoardGap"
       required:
         - Board
         - SoC
@@ -3928,6 +3932,19 @@ components:
         - Display
         - WiFi
         - Sleep
+      additionalProperties: false
+    BoardGap:
+      type: object
+      properties:
+        Area:
+          type: string
+        Detail:
+          type: string
+        Source:
+          type: string
+      required:
+        - Area
+        - Detail
       additionalProperties: false
     BootData:
       type: object

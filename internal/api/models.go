@@ -9,10 +9,20 @@ type ModelsData struct {
 	Support   []ModelSupport
 }
 
+// BoardGap records a reviewed hardware gap in a specific packaged kernel,
+// cited from the kernel tag or an upstream Aurora issue. It is package
+// context, never a lab test result.
+type BoardGap struct {
+	Area   string
+	Detail string
+	Source string `json:",omitempty"`
+}
+
 type BoardFile struct {
 	Board, SoC, Model         string
 	GPU, Display, WiFi, Sleep string
-	DisplayEndpoint           string `json:",omitempty"`
+	DisplayEndpoint           string     `json:",omitempty"`
+	KnownGaps                 []BoardGap `json:",omitempty"`
 }
 
 // ChannelKernel is the last package actually seen on a channel. Its

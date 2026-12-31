@@ -24,6 +24,7 @@ type treeFacts struct {
 	hasPanel                    bool
 	hasDCPAlias                 bool
 	hasDisp0Alias               bool
+	hasDisp0PiodmaAlias         bool
 	disabledDisplaySubsystem    bool
 	singleDisplaySubsystemIOMMU bool
 	hasGPUAlias                 bool
@@ -228,6 +229,10 @@ func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 			case "disp0":
 				if len(path) == 2 && path[1].name == "aliases" && strings.TrimRight(string(b[:size]), "\x00") != "" {
 					facts.hasDisp0Alias = true
+				}
+			case "disp0-piodma", "disp0_piodma":
+				if len(path) == 2 && path[1].name == "aliases" && strings.TrimRight(string(b[:size]), "\x00") != "" {
+					facts.hasDisp0PiodmaAlias = true
 				}
 			case "status":
 				status := strings.TrimRight(string(b[:size]), "\x00")
