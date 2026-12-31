@@ -325,6 +325,7 @@ type Facts struct {
 	Compatible    []string `json:"compatible,omitempty"` // /proc/device-tree/compatible: board, then SoC
 	Bootloader    string   `json:"bootloader"`
 	Initramfs     string   `json:"initramfs"`
+	TouchIDOnline bool     `json:"touch_id_online,omitempty"` // SEP reports an online sensor.
 	Watchdog      bool     `json:"watchdog"`
 	WatchdogArmed bool     `json:"watchdog_armed"`
 	PanicTimeout  int      `json:"panic_timeout"`

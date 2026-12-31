@@ -128,6 +128,26 @@ func modelHistory(runs []*Run, passBefore func(*Run, string) *Run) []api.ModelPo
 					ev.WorkingSources = append(ev.WorkingSources, source.PublicID)
 				}
 			}
+			// Apply the same carry-forward, default-answer and agreement rules
+			// independently to the hands-on check. A passive pass on another
+			// machine or loader must not stand in for the person's answer.
+			if ev.State == "works" {
+				var required string
+				switch ev.Feature {
+				case "speakers":
+					required = "audio.speaker-tone"
+				case "touch-id":
+					required = "touch-id.unlock"
+				}
+				if required != "" {
+					hands := summaryCell(runs[:i+1], f.feature, required, false, passBefore)
+					if hands.State() == "works" {
+						for _, source := range hands.workingSources {
+							ev.HandsOnSources = append(ev.HandsOnSources, source.PublicID)
+						}
+					}
+				}
+			}
 			if f.check == "power.sleep-drain" && len(cell.Sources()) > 0 {
 				for _, c := range cell.Sources()[0].CountedChecks() {
 					if c.ID != f.check {

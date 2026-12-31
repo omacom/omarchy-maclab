@@ -120,11 +120,24 @@ func reconcileCoverage(models []api.ModelSupport, channels []api.ChannelKernel) 
 				if len(gaps) == 0 {
 					continue
 				}
-				q.Items = append(q.Items, api.CoverageTask{
+				task := api.CoverageTask{
 					Channels: g.channels, Version: c.Version, Kernel: c.Kernel,
 					Aura: c.Aura, UBoot: c.UBoot, BootPackage: c.BootPackage, Installer: m.Installer,
 					Board: m.Board, Model: m.Name, CPU: v.CPUCores, GPU: v.GPUCores, Bin: v.Bin, Reports: point.Reports, Gaps: gaps,
-				})
+				}
+				// Both Neo variants have the same core counts. Keep the sensor
+				// check separate so any Neo can still take the other work.
+				if m.Board == "j700" {
+					if i := slices.IndexFunc(gaps, func(g api.CoverageGap) bool { return g.Feature == "touch-id" }); i >= 0 {
+						sensor := task
+						sensor.Gaps = []api.CoverageGap{gaps[i]}
+						q.Items = append(q.Items, sensor)
+						task.Gaps = slices.Delete(gaps, i, i+1)
+					}
+				}
+				if len(task.Gaps) > 0 {
+					q.Items = append(q.Items, task)
+				}
 			}
 		}
 	}
@@ -177,13 +190,28 @@ func coverageGaps(tree api.BoardFile, m api.ModelSupport, point api.ModelPoint, 
 			if ev.Feature != feature {
 				continue
 			}
+			gap.Sources = ev.Sources
 			switch ev.State {
 			case "not-applicable":
-				return
+				if condition == "" {
+					return
+				}
 			case "works", "logged":
 				support := ev.Sources
 				if len(ev.WorkingSources) > 0 {
 					support = ev.WorkingSources
+				}
+				// Reports identify the package but do not attest the startup
+				// firmware, opt-in or HDMI scanout. Keep that path open even
+				// when the general feature works on the same build.
+				if strings.HasPrefix(condition, "startup-") {
+					break
+				}
+				if feature == "speakers" || feature == "touch-id" {
+					support = ev.HandsOnSources
+					if len(support) == 0 {
+						break
+					}
 				}
 				if !differentLoader(m, support, c) {
 					return
@@ -191,11 +219,13 @@ func coverageGaps(tree api.BoardFile, m api.ModelSupport, point api.ModelPoint, 
 				gap.State = "different-loader"
 			case "regression", "fails", "missing", "partial", "unconfirmed":
 				if ev.State == "unconfirmed" && ev.Tentative == "not-applicable" {
-					return
+					if condition == "" {
+						return
+					}
+					break
 				}
 				gap.State, gap.Tentative = ev.State, ev.Tentative
 			}
-			gap.Sources = ev.Sources
 			break
 		}
 		gaps = append(gaps, gap)
@@ -224,7 +254,11 @@ func coverageGaps(tree api.BoardFile, m api.ModelSupport, point api.ModelPoint, 
 		}
 		check("power.sleep-drain", true, "")
 		check("sleep.clamshell", true, "")
-		check("touch-id", true, "")
+		if m.Board == "j700" {
+			check("touch-id", true, "touch-id-sensor")
+		} else {
+			check("touch-id", true, "")
+		}
 	}
 	check("speakers", true, "")
 	check("bluetooth", true, "")
@@ -239,9 +273,10 @@ func coverageGaps(tree api.BoardFile, m api.ModelSupport, point api.ModelPoint, 
 }
 
 type coverageMac struct {
-	name, kernel string
-	config       api.Configuration
-	ready        bool
+	name, kernel  string
+	config        api.Configuration
+	ready         bool
+	touchIDOnline bool
 }
 
 // Check the same window budget as a Known-good run, including the hardware
@@ -258,6 +293,7 @@ func (s *Server) coverageFleet(who actor) []coverageMac {
 		run := jobRun{s: s, v: v, j: &api.Job{Spec: spec, AccountID: who.AccountID}, boot: s.cfg.BootTimeout}
 		v.mu.Lock()
 		mac.kernel = v.d.KnownGood
+		mac.touchIDOnline = v.d.Facts.TouchIDOnline
 		mac.config, _ = v.configurationLocked()
 		mac.ready = v.coverageReadyLocked(&run)
 		v.mu.Unlock()
@@ -299,12 +335,17 @@ func availableCoverage(queue api.CoverageQueue, fleet []coverageMac) api.Coverag
 	for i := range queue.Items {
 		task := &queue.Items[i]
 		task.Devices = []string{}
-		match, kernel := false, false
+		needsSensor := task.Gaps[0].Condition == "touch-id-sensor"
+		match, sensor, kernel := false, false, false
 		for _, mac := range fleet {
 			if mac.config.Board != task.Board || task.CPU > 0 && (task.CPU != mac.config.CPU || task.GPU != mac.config.GPU) {
 				continue
 			}
 			match = true
+			if needsSensor && !mac.touchIDOnline {
+				continue
+			}
+			sensor = true
 			if mac.kernel != task.Kernel {
 				continue
 			}
@@ -316,6 +357,8 @@ func availableCoverage(queue api.CoverageQueue, fleet []coverageMac) api.Coverag
 		switch {
 		case !match:
 			task.Blocked = "no_matching_configuration"
+		case !sensor:
+			task.Blocked = "touch_id_sensor_unconfirmed"
 		case !kernel:
 			task.Blocked = "different_known_good_kernel"
 		case len(task.Devices) == 0:

@@ -222,6 +222,17 @@ func memoryKiB(info string) int64 {
 	return 0
 }
 
+// Use passive sensor diagnostics. Opening /dev/sep-bio would activate
+// Touch ID, and the device node alone does not prove a sensor is online.
+func touchIDOnline(driver string) bool {
+	nodes, err := filepath.Glob(filepath.Join(driver, "*.sep"))
+	if err != nil || len(nodes) != 1 {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(nodes[0], "of_node", "apple,no-biometric-sensor"))
+	return os.IsNotExist(err) && readTrim(filepath.Join(nodes[0], "diag", "sensor")) == "online"
+}
+
 func (l *Linux) Facts() api.Facts {
 	f := api.Facts{GUIUser: l.GUIUser, MemoryKiB: memoryKiB(readTrim("/proc/meminfo"))}
 	f.Hostname, _ = os.Hostname()
@@ -230,6 +241,7 @@ func (l *Linux) Facts() api.Facts {
 		f.Machine = unix.ByteSliceToString(u.Machine[:])
 	}
 	f.DTModel = readTrim("/proc/device-tree/model")
+	f.TouchIDOnline = touchIDOnline("/sys/bus/platform/drivers/apple_sep")
 	if c := readTrim("/proc/device-tree/compatible"); c != "" {
 		f.Compatible = strings.Split(c, "\x00")
 	}

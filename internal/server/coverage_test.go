@@ -60,7 +60,7 @@ func TestCoverageReconciliation(t *testing.T) {
 	m.Name = "Mac mini"
 	m.Packages[0].History[1].Evidence[1].State = "works"
 	for _, feature := range []string{"speakers", "bluetooth", "usb4-displays"} {
-		m.Packages[0].History[1].Evidence = append(m.Packages[0].History[1].Evidence, api.ModelEvidence{Feature: feature, State: "works"})
+		m.Packages[0].History[1].Evidence = append(m.Packages[0].History[1].Evidence, api.ModelEvidence{Feature: feature, State: "works", HandsOnSources: []string{"manual"}})
 	}
 	if got := reconcileCoverage([]api.ModelSupport{m}, []api.ChannelKernel{stable}); len(got.Items) != 0 || len(got.Unavailable) != 2 {
 		t.Fatalf("no tasks expected for completed desktop: %+v", got)
@@ -318,5 +318,114 @@ func TestNeoHasUSBDisplayButNoThunderbolt(t *testing.T) {
 	}
 	if has("sleep.thunderbolt-after-resume") || !has("usb4-displays") {
 		t.Fatal(gaps)
+	}
+}
+
+func TestCoverageStartupNeedsPathEvidence(t *testing.T) {
+	for _, tc := range []struct{ board, feature, path string }{
+		{"j615", "gpu", "startup-25g83"},
+		{"j615", "dcp", "startup-25g83"},
+		{"j514m", "gpu", "startup-14"},
+		{"j775c", "dcp", "startup-hdmi"},
+	} {
+		tree := api.BoardFile{Board: tc.board, GPU: "listed", Display: "listed"}
+		if tc.feature == "gpu" {
+			tree.GPU = tc.path
+		} else {
+			tree.Display = tc.path
+		}
+		c := api.ChannelKernel{Channel: "edge", Version: "1", Kernel: "k", Aura: "a", UBoot: "u", Trees: []api.BoardFile{tree}}
+		point := api.ModelPoint{Reports: 1, Evidence: []api.ModelEvidence{{Feature: tc.feature, State: "works", Sources: []string{"ordinary"}}}}
+		pkg := api.ModelPackage{Version: "1", Kernel: "k", History: []api.ModelPoint{point}}
+		m := api.ModelSupport{Board: tc.board, Runs: []api.ModelRun{{ID: "ordinary", Aura: "a", UBoot: "u"}},
+			Configurations: []api.ModelConfiguration{{Packages: []api.ModelPackage{pkg}}}}
+		q := reconcileCoverage([]api.ModelSupport{m}, []api.ChannelKernel{c})
+		if len(q.Items) != 1 || !slices.ContainsFunc(q.Items[0].Gaps, func(g api.CoverageGap) bool {
+			return g.Feature == tc.feature && g.Condition == tc.path && g.NeedsPerson && g.State == "untested" && slices.Equal(g.Sources, []string{"ordinary"})
+		}) {
+			t.Fatalf("general result credited for %s %s: %+v", tc.board, tc.path, q)
+		}
+	}
+}
+
+func TestCoverageNeoSensorIsPerMac(t *testing.T) {
+	c := api.ChannelKernel{Channel: "edge", Version: "1", Kernel: "k", Trees: []api.BoardFile{{Board: "j700", GPU: "listed"}}}
+	point := api.ModelPoint{Evidence: []api.ModelEvidence{{Feature: "touch-id", State: "not-applicable"}}}
+	pkg := api.ModelPackage{Version: "1", Kernel: "k", History: []api.ModelPoint{point}}
+	m := api.ModelSupport{Board: "j700", Name: "MacBook Neo", Configurations: []api.ModelConfiguration{{CPUCores: 6, GPUCores: 5, Packages: []api.ModelPackage{pkg}}}}
+	q := reconcileCoverage([]api.ModelSupport{m}, []api.ChannelKernel{c})
+	neo := coverageMac{name: "base", kernel: "k", config: api.Configuration{Board: "j700", CPU: 6, GPU: 5}, ready: true}
+	got := availableCoverage(q, []coverageMac{neo})
+	if len(got.Items) != 2 || !slices.Equal(got.Items[0].Devices, []string{"base"}) ||
+		slices.ContainsFunc(got.Items[0].Gaps, func(g api.CoverageGap) bool { return g.Feature == "touch-id" }) ||
+		got.Items[1].Blocked != "touch_id_sensor_unconfirmed" || len(got.Items[1].Devices) != 0 || len(got.Items[1].Gaps) != 1 ||
+		got.Items[1].Gaps[0].Condition != "touch-id-sensor" {
+		t.Fatalf("sensorless Mac should only take general work: %+v", got.Items)
+	}
+	reader := neo
+	reader.name, reader.touchIDOnline = "reader", true
+	got = availableCoverage(q, []coverageMac{neo, reader})
+	if !slices.Equal(got.Items[1].Devices, []string{"reader"}) || got.Items[1].Blocked != "" {
+		t.Fatalf("wrong sensor candidates: %+v", got.Items)
+	}
+}
+
+func TestCoverageNeedsHandsOnPass(t *testing.T) {
+	for _, tc := range []struct{ feature, check string }{{"speakers", "audio.speaker-tone"}, {"touch-id", "touch-id.unlock"}} {
+		for _, scenario := range []string{"skipped", "default", "passed", "older-loader"} {
+			t.Run(tc.feature+"/"+scenario, func(t *testing.T) {
+				l := newPublicLab(t, nil)
+				add := func(result, aura string) {
+					body := goldenWith(t, "m2-max-image2", "touch-id.ready", "works", tc.check, result)
+					if scenario == "default" {
+						checkOf(t, body, tc.check)["answered_by_default"] = true
+					}
+					m := body["machine"].(doc)
+					m["kernel"], m["cpu_cores"], m["gpu_cores"] = "k", 12, 38
+					setPackage(t, body, "linux-aurora", "1")
+					system := body["system"].(doc)
+					system["packages"] = append(system["packages"].([]any), doc{"name": "aura", "version": aura})
+					l.add(body, "verified:a")
+				}
+				want := "untested"
+				switch scenario {
+				case "older-loader":
+					add("works", "old")
+					add("not-tested", "current")
+					want = "different-loader"
+				case "passed":
+					add("works", "current")
+					add("not-tested", "current")
+					want = ""
+				case "default":
+					add("works", "current")
+				case "skipped":
+					add("not-tested", "current")
+				}
+				p, err := l.s.reports.Published(l.s.catalogue)
+				if err != nil {
+					t.Fatal(err)
+				}
+				channels := []api.ChannelKernel{{Channel: "edge", Version: "1", Kernel: "k", Aura: "current", Trees: []api.BoardFile{{Board: "j416c", GPU: "listed"}}}}
+				q := reconcileCoverage(modelInventory(p, channels), channels)
+				for _, task := range q.Items {
+					if task.GPU != 38 || task.Reports == 0 {
+						continue
+					}
+					for _, gap := range task.Gaps {
+						if gap.Feature == tc.feature {
+							if gap.State != want || !gap.NeedsPerson || len(gap.Sources) == 0 {
+								t.Fatalf("want %q, got %+v", want, gap)
+							}
+							return
+						}
+					}
+					if want == "" {
+						return
+					}
+				}
+				t.Fatalf("expected %q for %s: %+v", want, tc.feature, q.Items)
+			})
+		}
 	}
 }

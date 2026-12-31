@@ -45,6 +45,8 @@ type ModelEvidence struct {
 	// WorkingSources excludes dissenting votes for loader repeat decisions.
 	// The public report list still includes all contributing evidence.
 	WorkingSources []string `json:"-"`
+	// A working sink or biometric service alone cannot confirm playback or unlock.
+	HandsOnSources []string `json:"-"`
 }
 
 type ModelSupport struct {

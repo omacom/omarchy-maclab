@@ -134,3 +134,18 @@ func TestCoverageQueueMCPAndCLI(t *testing.T) {
 		t.Fatalf("MCP: %+v, CLI: %s", result, body)
 	}
 }
+
+func TestCoverageReadyNeoFeatureFilter(t *testing.T) {
+	c := labAt(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(api.CoverageQueue{Items: []api.CoverageTask{
+			{Board: "j700", Devices: []string{"neo"}, Gaps: []api.CoverageGap{{Feature: "speakers", NeedsPerson: true}}},
+			{Board: "j700", Devices: []string{}, Blocked: "touch_id_sensor_unconfirmed", Gaps: []api.CoverageGap{{Feature: "touch-id", Condition: "touch-id-sensor", NeedsPerson: true}}},
+		}})
+	})
+	for feature, want := range map[string]int{"touch-id": 0, "speakers": 1} {
+		got, err := queryCoverage(t.Context(), c, coverageArgs{Board: "j700", ReadyOnly: true, Feature: feature})
+		if err != nil || got.Total != want || got.Ready != want {
+			t.Fatalf("ready %s: %+v %v", feature, got, err)
+		}
+	}
+}

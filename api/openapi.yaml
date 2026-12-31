@@ -5585,6 +5585,8 @@ components:
           type: string
         initramfs:
           type: string
+        touch_id_online:
+          type: boolean
         watchdog:
           type: boolean
         watchdog_armed:

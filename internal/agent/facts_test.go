@@ -7,6 +7,8 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -150,5 +152,32 @@ func TestFactsRefreshPeriodically(t *testing.T) {
 	}
 	if ci := <-checkins; ci.Facts == nil || !ci.Facts.PreflightOK {
 		t.Fatalf("periodic checkin did not refresh preflight: %+v", ci.Facts)
+	}
+}
+
+func TestTouchIDOnline(t *testing.T) {
+	driver := t.TempDir()
+	node := filepath.Join(driver, "123.sep")
+	if touchIDOnline(driver) {
+		t.Fatal("missing driver counted")
+	}
+	for _, dir := range []string{"diag", "of_node"} {
+		if err := os.MkdirAll(filepath.Join(node, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, state := range []string{"unbound", "bound", "failed", "online"} {
+		if err := os.WriteFile(filepath.Join(node, "diag", "sensor"), []byte(state+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if touchIDOnline(driver) != (state == "online") {
+			t.Errorf("incorrect sensor availability for %s", state)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(node, "of_node", "apple,no-biometric-sensor"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if touchIDOnline(driver) {
+		t.Fatal("device tree excludes a sensor")
 	}
 }
