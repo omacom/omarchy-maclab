@@ -1167,6 +1167,32 @@ func TestKernel24ProfileAndJ804KnownGaps(t *testing.T) {
 		!strings.Contains(j804.KnownGaps[4].Detail, "on hotplug") {
 		t.Errorf("HDMI gap missing #8258 source or hotplug wording: %+v", j804.KnownGaps[4])
 	}
+	// A loader rebuild drops the startup predictions but keeps the kernel's gaps.
+	// A rebuilt kernel drops both.
+	auditedProfiles[k24Idx].ubootSHA = strings.Repeat("0", 64)
+	rebuilt, err := readChannel(t.Context(), srv.Client(), srv.URL+"/edge/aarch64/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auditedProfiles[k24Idx].kernelSHA = strings.Repeat("0", 64)
+	unreviewed, err := readChannel(t.Context(), srv.Client(), srv.URL+"/edge/aarch64/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		release ChannelKernel
+		gaps    int
+	}{{"loader rebuild", rebuilt, len(wantAreas)}, {"kernel rebuild", unreviewed, 0}} {
+		if tc.release.StartupRules {
+			t.Errorf("%s kept the startup rules", tc.name)
+		}
+		for _, tree := range tc.release.Trees {
+			if tree.Board == "j804" && len(tree.KnownGaps) != tc.gaps {
+				t.Errorf("%s: j804 known gaps = %d, want %d", tc.name, len(tree.KnownGaps), tc.gaps)
+			}
+		}
+	}
 	j815 := byBoard["j815"]
 	if j815.Display != "startup" || len(j815.KnownGaps) != 0 {
 		t.Fatalf("j815 unexpected state or leaked gaps: %+v", j815)

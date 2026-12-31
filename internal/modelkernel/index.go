@@ -288,7 +288,7 @@ func readChannel(ctx context.Context, client *http.Client, base string, cached m
 		if err := inspect(data, &f, auditedAura); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
-		if c.StartupRules {
+		if profile.kernelAudited() {
 			applyKnownGaps(&f, c.Version)
 		}
 		c.Trees = append(c.Trees, f)

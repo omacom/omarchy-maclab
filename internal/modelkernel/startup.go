@@ -43,6 +43,14 @@ var auditedProfiles = [...]startupProfile{
 
 func (p startupProfile) audited() bool { return slices.Contains(auditedProfiles[:], p) }
 
+// kernelAudited ignores the loaders. Hardware missing from the kernel package
+// stays missing when only aura or U-Boot changes.
+func (p startupProfile) kernelAudited() bool {
+	return slices.ContainsFunc(auditedProfiles[:], func(a startupProfile) bool {
+		return a.kernel == p.kernel && a.kernelSHA == p.kernelSHA
+	})
+}
+
 // Only disabled nodes can have a predicted startup path. A handoff
 // depends on runtime checks even without a specific firmware, HDMI
 // or opt-in condition. Never infer that a driver bound or a test passed.
