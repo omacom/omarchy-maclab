@@ -31,11 +31,11 @@ import (
 
 const snapshotKernel = "linux-aurora"
 
-// snapshotPackages are the packages of a channel its snapshot holds: what
-// the benchmarks run on, and what must move with it.
-var snapshotPackages = []string{snapshotKernel, "linux-aurora-headers", "aurora-userpages", "aura", "uboot-aurora",
-	"mesa-aurora", "mesa-aurora-fex-guest", "vulkan-aurora", "opencl-aurora", "libva-v4l2_request-avd", "avd-fw",
-	"omarchy-ane", "omarchy-ane-dkms", "mil-hwx-compiler", "omarchy-mlx", "omarchy-mlx-vulkan"}
+// snapshotHolds is whether a channel's snapshot holds the package: what a
+// Mac reports of what it has installed, and what every Mac boots.
+func snapshotHolds(name string) bool {
+	return api.BootedPackage(name) || slices.Contains(snapshotAlways, name)
+}
 
 // snapshotAlways are those every Mac boots: a Mac does not report whether
 // it has aurora-userpages, which is the kernel's own.
@@ -44,6 +44,10 @@ var snapshotAlways = []string{snapshotKernel, "aurora-userpages"}
 // snapshotAskedFor is how long an ask stands: after it the lab stops trying
 // what the Mac could not measure.
 const snapshotAskedFor = 7 * 24 * time.Hour
+
+// snapshotFetchFor is how long one package may take to download: the Mac is
+// the job's all the while.
+const snapshotFetchFor = 15 * time.Minute
 
 // snapshotNameOf keeps out of a snapshot's name what its values' target and
 // its Package sets' names give another meaning: "+" comes before the
@@ -60,13 +64,19 @@ type channelSnapshot struct {
 
 // takeSnapshot is the channel as it is now.
 func (s *Server) takeSnapshot(ctx context.Context, channel string) (*channelSnapshot, error) {
-	pkgs, err := s.cfg.packages.Packages(ctx, channel, snapshotPackages)
+	pkgs, err := s.cfg.packages.Packages(ctx, channel, snapshotHolds)
 	if err != nil {
 		return nil, refuse(http.StatusBadGateway, "reading Omarchy's %s channel: %v", channel, err)
 	}
-	if len(pkgs) == 0 || pkgs[0].Name != snapshotKernel {
-		return nil, refuse(http.StatusBadGateway, "Omarchy's %s channel carries no %s", channel, snapshotKernel)
+	for _, name := range snapshotAlways {
+		if !slices.ContainsFunc(pkgs, func(p modelkernel.Package) bool { return p.Name == name }) {
+			return nil, refuse(http.StatusBadGateway, "Omarchy's %s channel carries no %s", channel, name)
+		}
 	}
+	// The kernel first: the snapshot is named by it.
+	at := slices.IndexFunc(pkgs, func(p modelkernel.Package) bool { return p.Name == snapshotKernel })
+	kernel := pkgs[at]
+	pkgs = slices.Insert(slices.Delete(pkgs, at, at+1), 0, kernel)
 	h := sha256.New()
 	fmt.Fprintln(h, channel)
 	for _, p := range pkgs {
@@ -77,13 +87,14 @@ func (s *Server) takeSnapshot(ctx context.Context, channel string) (*channelSnap
 	return sn, s.store.addSnapshot(sn)
 }
 
-// addSnapshot keeps the snapshot; one of the same contents stays as it is.
+// addSnapshot keeps the snapshot. One of the same contents keeps its time and
+// takes the packages' signatures as the channel has them now.
 func (st *store) addSnapshot(sn *channelSnapshot) error {
 	pkgs, err := json.Marshal(sn.Packages)
 	if err != nil {
 		return err
 	}
-	_, err = st.db.Exec(`INSERT INTO perf_snapshots (name, channel, sha256, packages, taken_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (sha256) DO NOTHING`,
+	_, err = st.db.Exec(`INSERT INTO perf_snapshots (name, channel, sha256, packages, taken_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (sha256) DO UPDATE SET packages = excluded.packages`,
 		sn.Name, sn.Channel, sn.SHA256, string(pkgs), sn.Taken.UnixMicro())
 	return err
 }
@@ -184,6 +195,23 @@ func (pr *perfRelease) addsOfChannel(files []api.AddsFile) error {
 	return nil
 }
 
+// waitKey is what addsWait keeps the last failure under: a Release's for
+// every Mac, and a snapshot's for that Mac alone, as its board, its packages
+// and its own channel decide it.
+func (pr *perfRelease) waitKey(d api.Device, adds []string) string {
+	if pr.snapshot == nil {
+		return addsWaitKey(pr.rel.Name, adds)
+	}
+	return addsWaitKey(pr.rel.Name+"@"+d.ID, adds)
+}
+
+// perfWaiting is whether the Mac waits before it tries the Release, or the
+// packages the lab adds to it, again.
+func (s *Server) perfWaiting(pr *perfRelease, d api.Device, adds []string) bool {
+	at, ok := s.addsWait.Load(pr.waitKey(d, adds))
+	return ok && s.now().Sub(at.(time.Time)) < addsRetry
+}
+
 func (sn *channelSnapshot) of(name string) *modelkernel.Package {
 	for i := range sn.Packages {
 		if sn.Packages[i].Name == name {
@@ -244,6 +272,8 @@ func (r *jobRun) fetchPackage(ctx context.Context, channel string, p modelkernel
 	repo, dst := r.s.cfg.packages, r.s.artifactPath(p.SHA256)
 	if sum, err := fileSHA(dst); err != nil || sum != p.SHA256 {
 		r.ev("fetching %s from Omarchy's %s channel", p.File, channel)
+		ctx, cancel := context.WithTimeout(ctx, snapshotFetchFor)
+		defer cancel()
 		body, err := repo.Open(ctx, channel, p)
 		if err != nil {
 			return fmt.Errorf("fetching %s: %w", p.File, err)
@@ -259,7 +289,7 @@ func (r *jobRun) fetchPackage(ctx context.Context, channel string, p modelkernel
 		return err
 	}
 	defer f.Close()
-	return repo.Verify(p, f)
+	return repo.Verify(ctx, channel, p, f)
 }
 
 // ---- lab perf run ----
@@ -308,10 +338,11 @@ func (s *Server) askSnapshot(ctx context.Context, p actor, req api.PerfChannelRe
 	keys, groups := perfGroups(bench.List(pr.list))
 	for _, key := range keys {
 		adds := addsOf(key)
-		missing, err := s.perfMissing(d, bench, api.PerfTarget(sn.Name, adds), groups[key])
+		fresh, again, err := s.perfLeft(d, bench, api.PerfTarget(sn.Name, adds), groups[key])
 		if err != nil {
 			return nil, err
 		}
+		missing := append(fresh, again...)
 		if len(missing) == 0 || !pr.carries(adds) {
 			continue
 		}
@@ -320,9 +351,9 @@ func (s *Server) askSnapshot(ctx context.Context, p actor, req api.PerfChannelRe
 		}
 		run.Missing += len(missing)
 		// Asked again, it is tried again now.
-		s.addsWait.Delete(addsWaitKey(sn.Name, adds))
+		s.addsWait.Delete(pr.waitKey(d, adds))
 	}
-	s.addsWait.Delete(addsWaitKey(sn.Name, nil))
+	s.addsWait.Delete(pr.waitKey(d, nil))
 	if run.Missing == 0 {
 		return run, nil
 	}

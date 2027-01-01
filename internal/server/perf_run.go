@@ -224,7 +224,7 @@ func (r *jobRun) performance(ctx context.Context) (outcome, summary string) {
 			if ctx.Err() != nil {
 				return api.OutcomeCanceled, "canceled while fetching " + ps.Release
 			}
-			r.s.addsWait.Store(addsWaitKey(ps.Release, nil), r.s.now())
+			r.s.addsWait.Store(pr.waitKey(d, nil), r.s.now())
 			return api.OutcomeStageFailed, "staging refused: " + err.Error()
 		}
 	}
@@ -233,7 +233,7 @@ func (r *jobRun) performance(ctx context.Context) (outcome, summary string) {
 		// yet costs the metrics none of their attempts.
 		set, err := r.perfAddsSet(ctx, pr, ps.Packages, ps.Adds)
 		if err != nil {
-			r.s.addsWait.Store(addsWaitKey(ps.Release, ps.Adds), r.s.now())
+			r.s.addsWait.Store(pr.waitKey(d, ps.Adds), r.s.now())
 			return api.OutcomeStageFailed, "staging refused: " + err.Error()
 		}
 		ps.Packages = set

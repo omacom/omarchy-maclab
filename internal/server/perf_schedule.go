@@ -148,7 +148,7 @@ func (s *Server) perfWanted(v *dev, bench *sets.Set, rels []*perfRelease) *api.J
 		s.perfNote(d.Name, err)
 	}
 	for _, pr := range append(asked, rels...) {
-		if pr.supports(d) != nil || pr.snapshot != nil && s.addsWaiting(pr.rel.Name, nil) {
+		if pr.supports(d) != nil || pr.snapshot != nil && s.perfWaiting(pr, d, nil) {
 			continue
 		}
 		keys, groups := perfGroups(bench.List(pr.list))
@@ -166,7 +166,7 @@ func (s *Server) perfWanted(v *dev, bench *sets.Set, rels []*perfRelease) *api.J
 			if len(adds) > 0 && !pr.holds(set, adds) {
 				if kept := s.keptAddsSet(set.Name, adds); kept != nil {
 					set = kept
-				} else if d.IsVolunteer() || s.addsWaiting(pr.rel.Name, adds) {
+				} else if d.IsVolunteer() || s.addsWaiting(pr.rel.Name, adds) || s.perfWaiting(pr, d, adds) {
 					continue
 				}
 			}
@@ -198,11 +198,20 @@ func (s *Server) perfNote(what string, err error) {
 // alone, since a run with an error replaces no value. Neither once two
 // attempts asked for it.
 func (s *Server) perfMissing(d api.Device, bench *sets.Set, target string, ms []sets.Metric) ([]string, error) {
+	fresh, again, err := s.perfLeft(d, bench, target, ms)
+	if err != nil || len(fresh) > 0 || len(again) == 0 {
+		return fresh, err
+	}
+	return again[:1], nil
+}
+
+// perfLeft is every metric the Mac has yet to measure under target, in the
+// set's order: those with no result yet, and those to run once more.
+func (s *Server) perfLeft(d api.Device, bench *sets.Set, target string, ms []sets.Metric) (fresh, again []string, err error) {
 	cur, tries, err := s.store.perfTries(d.Name, d.ID, bench.Name, target)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var fresh, again []string
 	for _, id := range omarchyMetrics(ms) {
 		reason, has := cur[id]
 		switch {
@@ -213,13 +222,7 @@ func (s *Server) perfMissing(d api.Device, bench *sets.Set, target string, ms []
 			again = append(again, id)
 		}
 	}
-	if len(fresh) > 0 {
-		return fresh, nil
-	}
-	if len(again) > 0 {
-		return again[:1], nil
-	}
-	return nil, nil
+	return fresh, again, nil
 }
 
 // benchFilesStored is why the metrics cannot run on Omarchy yet: a pinned

@@ -125,8 +125,31 @@ func (r *packageRepo) ship(channel, name, version string, body []byte, served ..
 	r.file[channel+"/"+file] = body
 }
 
+// apart moves the package's signature out of the channel's database into the
+// file beside the package's, as most of Omarchy's packages have it; keep is
+// whether that file is served.
+func (r *packageRepo) apart(channel, name string, keep bool) {
+	r.t.Helper()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	desc, sig, ok := strings.Cut(r.db[channel][name], "%PGPSIG%\n")
+	if !ok {
+		r.t.Fatalf("%s's %s has no signature", channel, name)
+	}
+	r.db[channel][name] = desc
+	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(sig))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	file := strings.SplitN(desc, "\n", 3)[1]
+	if keep {
+		r.file[channel+"/"+file+".sig"] = b
+	}
+}
+
 func (r *packageRepo) kernel(channel, board string) {
 	r.ship(channel, "linux-aurora", candidateKernel, tarZst(r.t, map[string]string{"usr/lib/modules/" + candidateKernel + "/dtbs/t8103-" + board + ".dtb": "tree"}))
+	r.ship(channel, "aurora-userpages", candidateKernel, []byte("user pages"))
 }
 
 // channelLab is perfLab with the repository's edge channel: a kernel for the
@@ -136,7 +159,6 @@ func channelLab(t *testing.T, set *sets.Set) (*lab, *packageRepo) {
 	t.Helper()
 	repo, from := newPackageRepo(t)
 	repo.kernel("edge", "j504")
-	repo.ship("edge", "aurora-userpages", candidateKernel, []byte("user pages"))
 	repo.ship("edge", "mesa-aurora", "1:27.0-3", []byte("mesa"))
 	repo.ship("edge", "omarchy-mlx", "0.7-1", []byte("mlx"))
 	repo.ship("edge", "hyprland", "1-1", []byte("no package of the stack"))
@@ -182,6 +204,7 @@ func plainSet(t *testing.T) *sets.Set {
 func TestAChannelIsMeasuredOnAMacAsItShipsNow(t *testing.T) {
 	set := plainSet(t)
 	l, repo := channelLab(t, set)
+	repo.apart("edge", "mesa-aurora", true)
 	all := omarchyMetrics(set.List(sets.Full))
 	run, _ := l.askChannel("edge", 200)
 	if !strings.HasPrefix(run.Release, "edge-"+candidateKernel+"-") || run.Missing != len(all) || run.Waiting != "" {
@@ -246,6 +269,31 @@ func TestAChannelsFileThatIsNotSignedIsNeverStaged(t *testing.T) {
 	l.noMorePerf(1)
 	l.askChannel("edge", 200)
 	l.expect(l.nthPerfJob(2), api.OutcomeStageFailed)
+
+	// Another Mac does not wait for this one's failure.
+	pr, err := l.s.perfReleaseNamed(run.Release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := l.s.dev(l.name).snapshot()
+	if !l.s.perfWaiting(pr, d, nil) || l.s.perfWaiting(pr, api.Device{ID: "another"}, nil) {
+		t.Error("a failed fetch holds back the Mac it failed on, and no other")
+	}
+
+	// The same file signed after all is the same snapshot, now measured.
+	repo.ship("edge", "mesa-aurora", "1:27.0-3", []byte("not what was signed"))
+	if signed, _ := l.askChannel("edge", 200); signed.Release != run.Release {
+		t.Errorf("signed after all, it is %s, and was %s", signed.Release, run.Release)
+	}
+	l.expect(l.nthPerfJob(3), api.OutcomePass)
+
+	// Signed nowhere, neither in the database nor beside the package.
+	repo.ship("edge", "mesa-aurora", "1:27.0-4", []byte("unsigned mesa"))
+	repo.apart("edge", "mesa-aurora", false)
+	l.askChannel("edge", 200)
+	if j := l.nthPerfJob(4); j.Outcome != api.OutcomeStageFailed || !strings.Contains(j.Summary, "its signature") {
+		t.Errorf("%s: %s", j.Outcome, j.Summary)
+	}
 }
 
 func TestAChannelThatTheMacCannotBootIsRefused(t *testing.T) {
@@ -254,6 +302,10 @@ func TestAChannelThatTheMacCannotBootIsRefused(t *testing.T) {
 		t.Errorf("no such channel: %s", body)
 	}
 	l.askChannel("rc", 502) // nothing ships there
+	repo.ship("rc", "linux-aurora", candidateKernel, []byte("a kernel"))
+	if _, body := l.askChannel("rc", 502); !strings.Contains(body, "carries no aurora-userpages") {
+		t.Errorf("a kernel without its user pages: %s", body)
+	}
 
 	// A kernel with no device tree for the board is found as the job starts.
 	repo.kernel("edge", "j314s")
@@ -264,9 +316,9 @@ func TestAChannelThatTheMacCannotBootIsRefused(t *testing.T) {
 
 	// Another boot loader on a Mac with no Sighting.
 	repo.kernel("stable", "j504")
-	repo.ship("stable", "uboot-aurora", "2026.07-2", []byte("u-boot"))
-	l.sim.Stack = map[string]string{"linux-aurora": "7.2-1", "uboot-aurora": "2026.07-1"}
-	l.waitDevice(func(d api.Device) bool { return d.Facts.Stack["uboot-aurora"] != "" })
+	repo.ship("stable", "m1n1-aurora", "1.6-2", []byte("m1n1"))
+	l.sim.Stack = map[string]string{"linux-aurora": "7.2-1", "m1n1-aurora": "1.6-1"}
+	l.waitDevice(func(d api.Device) bool { return d.Facts.Stack["m1n1-aurora"] != "" })
 	if _, body := l.askChannel("stable", 409); !strings.Contains(body, "no Sighting") {
 		t.Errorf("another boot loader: %s", body)
 	}

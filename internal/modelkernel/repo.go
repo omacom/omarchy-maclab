@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"regexp"
@@ -40,7 +41,9 @@ var (
 	rePackageSHA  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-// Package is one package as a channel's database has it.
+// Package is one package as a channel's database has it. Its Signature is ""
+// for one the database has no signature of: the repository then serves it in
+// a file of its own, as pacman expects.
 type Package struct {
 	Name      string `json:"name"`
 	Version   string `json:"version"`
@@ -79,9 +82,8 @@ func (r Repository) get(ctx context.Context, channel, file string) (io.ReadClose
 	return resp.Body, nil
 }
 
-// Packages are the channel's packages of those names, in their order; a name
-// the channel does not carry is left out.
-func (r Repository) Packages(ctx context.Context, channel string, names []string) ([]Package, error) {
+// Packages are the channel's packages whose names are wanted, by name.
+func (r Repository) Packages(ctx context.Context, channel string, wanted func(name string) bool) ([]Package, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	body, err := r.get(ctx, channel, "omarchy.db")
@@ -111,7 +113,7 @@ func (r Repository) Packages(ctx context.Context, channel string, names []string
 			f[k] = strings.TrimSpace(v)
 		}
 		p := Package{Name: f["%NAME%"], Version: f["%VERSION%"], File: f["%FILENAME%"], SHA256: f["%SHA256SUM%"], Signature: f["%PGPSIG%"]}
-		if !slices.Contains(names, p.Name) {
+		if !wanted(p.Name) {
 			return nil
 		}
 		if _, twice := found[p.Name]; twice {
@@ -126,13 +128,7 @@ func (r Repository) Packages(ctx context.Context, channel string, names []string
 	if err != nil {
 		return nil, err
 	}
-	var out []Package
-	for _, n := range names {
-		if p, ok := found[n]; ok {
-			out = append(out, p)
-		}
-	}
-	return out, nil
+	return slices.SortedFunc(maps.Values(found), func(a, b Package) int { return strings.Compare(a.Name, b.Name) }), nil
 }
 
 // check is why the database's entry will not do.
@@ -146,8 +142,6 @@ func (p Package) check() error {
 		return fmt.Errorf("%s %s: its file is named %q", p.Name, p.Version, p.File)
 	case !rePackageSHA.MatchString(p.SHA256):
 		return fmt.Errorf("%s %s has no sha256", p.Name, p.Version)
-	case p.Signature == "":
-		return fmt.Errorf("%s %s is not signed", p.Name, p.Version)
 	}
 	return nil
 }
@@ -158,8 +152,32 @@ func (r Repository) Open(ctx context.Context, channel string, p Package) (io.Rea
 	return r.get(ctx, channel, p.File)
 }
 
-// Verify is why the file is not the package as Omarchy signed it.
-func (r Repository) Verify(p Package, file io.Reader) error {
+// signature is the package's signature, from the channel's database or from
+// the file beside the package's.
+func (r Repository) signature(ctx context.Context, channel string, p Package) ([]byte, error) {
+	if p.Signature != "" {
+		sig, err := base64.StdEncoding.DecodeString(p.Signature)
+		if err != nil {
+			return nil, fmt.Errorf("%s: its signature cannot be read: %w", p.File, err)
+		}
+		return sig, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	body, err := r.get(ctx, channel, p.File+".sig")
+	if err != nil {
+		return nil, fmt.Errorf("%s: its signature: %w", p.File, err)
+	}
+	defer body.Close()
+	sig, err := io.ReadAll(io.LimitReader(body, 16<<10))
+	if err != nil {
+		return nil, fmt.Errorf("%s: its signature: %w", p.File, err)
+	}
+	return sig, nil
+}
+
+// Verify is why the file is not the channel's package as Omarchy signed it.
+func (r Repository) Verify(ctx context.Context, channel string, p Package, file io.Reader) error {
 	keys := r.Keys
 	if keys == nil {
 		keys = omarchyKeys
@@ -168,9 +186,9 @@ func (r Repository) Verify(p Package, file io.Reader) error {
 	if err != nil {
 		return fmt.Errorf("Omarchy's package keys: %w", err)
 	}
-	sig, err := base64.StdEncoding.DecodeString(p.Signature)
+	sig, err := r.signature(ctx, channel, p)
 	if err != nil {
-		return fmt.Errorf("%s: its signature cannot be read: %w", p.File, err)
+		return err
 	}
 	if _, err := openpgp.CheckDetachedSignature(ring, file, bytes.NewReader(sig), nil); err != nil {
 		return fmt.Errorf("%s: not signed by Omarchy's package key: %w", p.File, err)
