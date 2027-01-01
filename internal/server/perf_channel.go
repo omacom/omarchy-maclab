@@ -97,8 +97,20 @@ func (s *Server) takeSnapshot(ctx context.Context, channel string) (*channelSnap
 }
 
 // addSnapshot keeps the snapshot. One of the same contents keeps its time and
-// takes the packages' signatures as the channel has them now.
+// takes the packages' signatures as the channel has them now, but for one
+// that could not be read now and was before.
 func (st *store) addSnapshot(sn *channelSnapshot) error {
+	kept, err := st.snapshots(`WHERE s.sha256 = ?`, sn.SHA256)
+	if err != nil {
+		return err
+	}
+	for i, p := range sn.Packages {
+		if p.Signature == "" && len(kept) > 0 {
+			if was := kept[0].snapshot.of(p.Name); was != nil {
+				sn.Packages[i].Signature = was.Signature
+			}
+		}
+	}
 	pkgs, err := json.Marshal(sn.Packages)
 	if err != nil {
 		return err
@@ -253,14 +265,20 @@ func (s *Server) snapshotSet(sn *channelSnapshot, d api.Device) (*api.PackageSet
 
 // fetchSnapshot puts the run's files of the snapshot in the artifact store,
 // each checked against its sha256 and its signature by Omarchy's package
-// key, and reads from the kernel package the kernel the run must boot and
+// key, which the snapshot then keeps, and reads from the kernel package the kernel the run must boot and
 // whether it is for the Mac's board.
 func (r *jobRun) fetchSnapshot(ctx context.Context, sn *channelSnapshot, ps *api.PerformanceSpec) error {
 	r.state(api.JobStaging)
 	for _, it := range ps.Packages.Items {
 		if p := sn.of(it.Package); p != nil && p.SHA256 == it.SHA256 {
-			if err := r.fetchPackage(ctx, sn.Channel, *p); err != nil {
+			unsigned := p.Signature == ""
+			if err := r.fetchPackage(ctx, sn.Channel, p); err != nil {
 				return err
+			}
+			if unsigned {
+				if err := r.s.store.addSnapshot(sn); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -277,13 +295,13 @@ func (r *jobRun) fetchSnapshot(ctx context.Context, sn *channelSnapshot, ps *api
 	return nil
 }
 
-func (r *jobRun) fetchPackage(ctx context.Context, channel string, p modelkernel.Package) error {
+func (r *jobRun) fetchPackage(ctx context.Context, channel string, p *modelkernel.Package) error {
 	repo, dst := r.s.cfg.packages, r.s.artifactPath(p.SHA256)
 	if sum, err := fileSHA(dst); err != nil || sum != p.SHA256 {
 		r.ev("fetching %s from Omarchy's %s channel", p.File, channel)
 		ctx, cancel := context.WithTimeout(ctx, snapshotFetchFor)
 		defer cancel()
-		body, err := repo.Open(ctx, channel, p)
+		body, err := repo.Open(ctx, channel, *p)
 		if err != nil {
 			return fmt.Errorf("fetching %s: %w", p.File, err)
 		}
@@ -293,12 +311,20 @@ func (r *jobRun) fetchPackage(ctx context.Context, channel string, p modelkernel
 			return fmt.Errorf("fetching %s: %w", p.File, err)
 		}
 	}
+	signed, err := repo.Signed(ctx, channel, *p)
+	if err != nil {
+		return err
+	}
 	f, err := os.Open(dst)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	return repo.Verify(ctx, channel, p, f)
+	if err := repo.Verify(ctx, channel, signed, f); err != nil {
+		return err
+	}
+	*p = signed
+	return nil
 }
 
 // ---- lab perf run ----

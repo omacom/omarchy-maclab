@@ -299,6 +299,18 @@ func TestAChannelsFileThatIsNotSignedIsNeverStaged(t *testing.T) {
 	}
 	l.expect(l.nthPerfJob(3), api.OutcomePass)
 
+	// A signature read once is kept when a later ask cannot read it.
+	repo.ship("edge", "mesa-aurora", "1:27.0-5", []byte("newer mesa"))
+	repo.apart("edge", "mesa-aurora", true)
+	sn, err := l.s.takeSnapshot(t.Context(), "edge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.unship("edge", ".sig")
+	if sn, err = l.s.takeSnapshot(t.Context(), "edge"); err != nil || sn.of("mesa-aurora").Signature == "" {
+		t.Errorf("the signature is lost: %v", err)
+	}
+
 	// Signed nowhere, neither in the database nor beside the package.
 	repo.ship("edge", "mesa-aurora", "1:27.0-4", []byte("unsigned mesa"))
 	repo.apart("edge", "mesa-aurora", false)
