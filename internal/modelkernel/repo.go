@@ -1,0 +1,204 @@
+package modelkernel
+
+// The packages of a channel, for the Performance runs of a Channel snapshot
+// (spec section 22): labd reads the channel's package database, keeps what
+// it says of each package, and later downloads the files a Mac needs. A
+// Mac's lab-agent installs labd's files as they come, so labd checks here
+// what pacman checks: each file's sha256 and its signature by Omarchy's
+// package key.
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ProtonMail/go-crypto/openpgp"
+)
+
+// Channels are the channels of Omarchy's package repository.
+var Channels = []string{"stable", "rc", "edge"}
+
+// omarchyKeys are Omarchy's package signing keys, as omarchy-keyring ships
+// them for pacman.
+//
+//go:embed omarchy.asc
+var omarchyKeys []byte
+
+var (
+	rePackageName = regexp.MustCompile(`^[a-z0-9@_+][a-z0-9@._+-]*$`)
+	rePackageVer  = regexp.MustCompile(`^[A-Za-z0-9.:+_~]+-[0-9.]+$`)
+	rePackageSHA  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+// Package is one package as a channel's database has it.
+type Package struct {
+	Name      string `json:"name"`
+	Version   string `json:"version"`
+	File      string `json:"file"`
+	SHA256    string `json:"sha256"`
+	Signature string `json:"signature"`
+}
+
+// Repository is Omarchy's package repository. The zero value is the real
+// one; tests name their own address and keys.
+type Repository struct {
+	Base string
+	Keys []byte
+}
+
+func (r Repository) get(ctx context.Context, channel, file string) (io.ReadCloser, error) {
+	if !slices.Contains(Channels, channel) {
+		return nil, fmt.Errorf("no channel %q: %s", channel, strings.Join(Channels, ", "))
+	}
+	base := r.Base
+	if base == "" {
+		base = repository
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+channel+"/aarch64/"+file, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("%s's %s: %s", channel, file, resp.Status)
+	}
+	return resp.Body, nil
+}
+
+// Packages are the channel's packages of those names, in their order; a name
+// the channel does not carry is left out.
+func (r Repository) Packages(ctx context.Context, channel string, names []string) ([]Package, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	body, err := r.get(ctx, channel, "omarchy.db")
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	db, err := io.ReadAll(io.LimitReader(body, 4<<20+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(db) > 4<<20 {
+		return nil, errors.New("omarchy.db too large")
+	}
+	found := map[string]Package{}
+	err = members(db, 32<<20, func(name string, rd io.Reader) error {
+		if !strings.HasSuffix(name, "/desc") {
+			return nil
+		}
+		data, err := io.ReadAll(io.LimitReader(rd, 64<<10))
+		if err != nil {
+			return err
+		}
+		f := map[string]string{}
+		for field := range strings.SplitSeq(string(data), "\n\n") {
+			k, v, _ := strings.Cut(strings.TrimLeft(field, "\n"), "\n")
+			f[k] = strings.TrimSpace(v)
+		}
+		p := Package{Name: f["%NAME%"], Version: f["%VERSION%"], File: f["%FILENAME%"], SHA256: f["%SHA256SUM%"], Signature: f["%PGPSIG%"]}
+		if !slices.Contains(names, p.Name) {
+			return nil
+		}
+		if _, twice := found[p.Name]; twice {
+			return fmt.Errorf("%s is in %s twice", p.Name, channel)
+		}
+		if err := p.check(); err != nil {
+			return err
+		}
+		found[p.Name] = p
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out []Package
+	for _, n := range names {
+		if p, ok := found[n]; ok {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// check is why the database's entry will not do.
+func (p Package) check() error {
+	rest, named := strings.CutPrefix(p.File, p.Name+"-"+p.Version+"-")
+	arch, zst := strings.CutSuffix(rest, ".pkg.tar.zst")
+	switch {
+	case !rePackageName.MatchString(p.Name) || !rePackageVer.MatchString(p.Version):
+		return fmt.Errorf("the channel names a package %q %q", p.Name, p.Version)
+	case !named || !zst || arch != "aarch64" && arch != "any":
+		return fmt.Errorf("%s %s: its file is named %q", p.Name, p.Version, p.File)
+	case !rePackageSHA.MatchString(p.SHA256):
+		return fmt.Errorf("%s %s has no sha256", p.Name, p.Version)
+	case p.Signature == "":
+		return fmt.Errorf("%s %s is not signed", p.Name, p.Version)
+	}
+	return nil
+}
+
+// Open is the package's file as the channel serves it. It is nothing to
+// install until its sha256 is the package's and Verify has passed it.
+func (r Repository) Open(ctx context.Context, channel string, p Package) (io.ReadCloser, error) {
+	return r.get(ctx, channel, p.File)
+}
+
+// Verify is why the file is not the package as Omarchy signed it.
+func (r Repository) Verify(p Package, file io.Reader) error {
+	keys := r.Keys
+	if keys == nil {
+		keys = omarchyKeys
+	}
+	ring, err := openpgp.ReadArmoredKeyRing(bytes.NewReader(keys))
+	if err != nil {
+		return fmt.Errorf("Omarchy's package keys: %w", err)
+	}
+	sig, err := base64.StdEncoding.DecodeString(p.Signature)
+	if err != nil {
+		return fmt.Errorf("%s: its signature cannot be read: %w", p.File, err)
+	}
+	if _, err := openpgp.CheckDetachedSignature(ring, file, bytes.NewReader(sig), nil); err != nil {
+		return fmt.Errorf("%s: not signed by Omarchy's package key: %w", p.File, err)
+	}
+	return nil
+}
+
+// KernelOf is what a linux-aurora package file boots: its kernel release and
+// the boards it has a device tree for, j504 and so on.
+func KernelOf(path string) (release string, boards []string, err error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", nil, err
+	}
+	err = members(data, 512<<20, func(name string, _ io.Reader) error {
+		m := treePattern.FindStringSubmatch(name)
+		if m == nil {
+			return nil
+		}
+		if release != "" && release != m[1] {
+			return errors.New("the package holds two kernels")
+		}
+		release = m[1]
+		boards = append(boards, m[3])
+		return nil
+	})
+	if err == nil && release == "" {
+		err = errors.New("the package holds no Apple device tree")
+	}
+	return release, boards, err
+}
