@@ -20,9 +20,11 @@ def make_pki(d):
 
     run('req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', d / 'ca.key',
         '-out', d / 'ca.pem', '-days', '2', '-subj', '/CN=maclab transport test CA',
-        '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign')
+        '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign',
+        '-addext', 'subjectKeyIdentifier=hash')
     for name, san in (('good', 'IP:127.0.0.1,IP:::1,DNS:localhost'), ('wrong', 'DNS:other.invalid')):
-        (d / (name + '.ext')).write_text('subjectAltName=%s\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' % san)
+        (d / (name + '.ext')).write_text(
+            'subjectAltName=%s\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\nauthorityKeyIdentifier=keyid:always\n' % san)
         run('req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', d / (name + '.key'),
             '-out', d / (name + '.csr'), '-subj', '/CN=' + name)
         run('x509', '-req', '-in', d / (name + '.csr'), '-CA', d / 'ca.pem', '-CAkey', d / 'ca.key', '-CAcreateserial',
