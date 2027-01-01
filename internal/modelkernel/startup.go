@@ -10,7 +10,7 @@ const (
 	// startupRulesRevision bumps whenever startup.go, tree.go, or gaps.go
 	// interpretation changes for the same aura version, invalidating stale
 	// disk caches.
-	startupRulesRevision = 6
+	startupRulesRevision = 7
 
 	t6050GPUReservedAll = (1 << 6) - 1
 )
