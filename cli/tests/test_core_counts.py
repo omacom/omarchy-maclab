@@ -14,13 +14,16 @@ from tests.test_seam_a import SCHEMA
 
 
 class Boot:
-    def __init__(self, log, present=None):
+    def __init__(self, log, present=None, cmdline=None):
         self.log = log
         self.present = present
+        self.cmdline = cmdline
 
     def read_file(self, path):
         if path == "/sys/devices/system/cpu/present" and self.present:
             return self.present.encode()
+        if path == "/proc/cmdline" and self.cmdline:
+            return self.cmdline.encode()
         raise FileNotFoundError(path)
 
     def run(self, argv):
@@ -96,3 +99,41 @@ class CoreCountTest(unittest.TestCase):
         _, _, report = run(M2_MAX)
         self.assertNotIn("cpu_cores", report["machine"])
         self.assertNotIn("gpu_cores", report["machine"])
+
+    def test_cpu_limiting_cmdline_does_not_report_capped_count(self):
+        # Positive maxcpus= (including quoted) keeps /sys/devices/system/cpu/present accurate,
+        # but invalidates a binding smp fallback.
+        for param in ("maxcpus=10", 'maxcpus="10"'):
+            with self.subTest(param=param):
+                boot = Boot(f"Kernel command line: root=UUID=x {param}\nsmp: Brought up 1 node, 10 CPUs\nasahi 406400000.gpu: Active cores: 30\n",
+                            present="0-11\n", cmdline=f"root=UUID=x {param}\n")
+                self.assertEqual(hwread.collect(boot, "cores"), {"observed": True, "cpu_cores": 12, "gpu_cores": 30})
+                boot_no_present = Boot(f"Kernel command line: root=UUID=x {param}\nsmp: Brought up 1 node, 10 CPUs\nasahi 406400000.gpu: Active cores: 30\n")
+                self.assertEqual(hwread.collect(boot_no_present, "cores"), {"observed": True, "gpu_cores": 30})
+        # Nonbinding limits strictly above observed CPUs do not drop valid counts or set conflict.
+        boot_nonbinding = Boot("Kernel command line: root=UUID=x nr_cpus=64\nsmp: Brought up 1 node, 12 CPUs\nasahi 406400000.gpu: Active cores: 30\n",
+                               present="0-11\n", cmdline="root=UUID=x nr_cpus=64\n")
+        self.assertEqual(hwread.collect(boot_nonbinding, "cores"), {"observed": True, "cpu_cores": 12, "gpu_cores": 30})
+        boot_nonbinding_fallback = Boot("Kernel command line: root=UUID=x nr_cpus=64\nsmp: Brought up 1 node, 12 CPUs\nasahi 406400000.gpu: Active cores: 30\n")
+        self.assertEqual(hwread.collect(boot_nonbinding_fallback, "cores"), {"observed": True, "cpu_cores": 12, "gpu_cores": 30})
+        # Present-limiting params (nr_cpus, hyphenated nr-cpus, possible-cpus, nosmp, maxcpus=0,
+        # or limits after a quoted "--") cap /sys/devices/system/cpu/present and cpufreq related_cpus
+        # on ARM64, so omit cpu_cores and mark core_conflict to stop scaling inference.
+        for param, present in (
+            ("nr_cpus=8", "0-7\n"),
+            ("nr-cpus=8", "0-7\n"),
+            ('label="x -- y" nr_cpus=8', "0-7\n"),
+            ('"nr_cpus=8"', "0-7\n"),
+            ("nr_cpus=8 nr_cpus=64", "0-7\n"),
+            ("possible-cpus=8", "0-7\n"),
+            ("nosmp", "0\n"),
+            ("maxcpus=0", "0\n"),
+        ):
+            with self.subTest(param=param):
+                boot_lim = Boot("smp: Brought up 1 node, 1 CPU\nasahi 406400000.gpu: Active cores: 30\n",
+                                present=present, cmdline=f"root=UUID=x {param}\n")
+                self.assertEqual(hwread.collect(boot_lim, "cores"),
+                                 {"observed": True, "gpu_cores": 30, "core_conflict": True})
+        # Wrapped Kernel command line keeps "--" across continuation lines so init args aren't limits.
+        boot_wrapped = Boot("Kernel command line: quiet -- \nKernel command line: nr_cpus=8\nsmp: Brought up 1 node, 12 CPUs\n")
+        self.assertEqual(hwread.collect(boot_wrapped, "cores"), {"observed": True, "cpu_cores": 12})

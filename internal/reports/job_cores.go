@@ -9,15 +9,21 @@ type JobCores struct {
 
 type JobReport struct {
 	PublicID, Job string
+	LogOnly       bool // Both axes already have evidence. Only retry the original log.
 }
 
 // MissingJobCores is the backlog for labd. Never fetch private job data on a
-// public page request. Reports already carrying both counts need no lookup.
+// public page request. Reports already carrying both counts need no lookup;
+// fleet fallback alone does not satisfy missing boot-log counts so a later
+// recovered boot log is still read and checked for disagreement.
 func (s *Store) MissingJobCores() ([]JobReport, error) {
-	rows, err := s.db.Query(`SELECT public_id, lab_job FROM reports
-		WHERE hidden_at IS NULL AND lab_job != '' AND (
-			(log_cpu_cores = 0 AND fleet_cpu_cores = 0 AND json_extract(body, '$.machine.cpu_cores') IS NULL)
-			OR (log_gpu_cores = 0 AND fleet_gpu_cores = 0 AND json_extract(body, '$.machine.gpu_cores') IS NULL))
+	rows, err := s.db.Query(`SELECT public_id, lab_job,
+		(log_cpu_cores != 0 OR fleet_cpu_cores != 0 OR json_extract(body, '$.machine.cpu_cores') IS NOT NULL)
+		AND (log_gpu_cores != 0 OR fleet_gpu_cores != 0 OR json_extract(body, '$.machine.gpu_cores') IS NOT NULL)
+		FROM reports
+		WHERE hidden_at IS NULL AND lab_job != '' AND log_core_conflict = 0 AND (
+			(log_cpu_cores = 0 AND json_extract(body, '$.machine.cpu_cores') IS NULL)
+			OR (log_gpu_cores = 0 AND json_extract(body, '$.machine.gpu_cores') IS NULL))
 		ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -26,7 +32,7 @@ func (s *Store) MissingJobCores() ([]JobReport, error) {
 	var out []JobReport
 	for rows.Next() {
 		var r JobReport
-		if err := rows.Scan(&r.PublicID, &r.Job); err != nil {
+		if err := rows.Scan(&r.PublicID, &r.Job, &r.LogOnly); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

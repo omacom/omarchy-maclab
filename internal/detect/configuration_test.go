@@ -308,6 +308,53 @@ aurora 28a600000.gpu: Core masks: [1048575, 0]
 			wantCPU: 14,
 			wantGPU: 0,
 		},
+		{
+			name: "maxcpus command line ignores capped smp count but keeps GPU",
+			log: `[    0.000000] Kernel command line: root=UUID=abc maxcpus=10 quiet
+[    0.532832] smp: Brought up 1 node, 10 CPUs
+[    1.696822] asahi 406400000.gpu:   Active cores: 30
+`,
+			wantCPU: 0,
+			wantGPU: 30,
+		},
+		{
+			name: "nr_cpus and hyphenated nr-cpus ignore capped smp count",
+			log: `[    0.000000] Kernel command line: root=UUID=abc nr-cpus=8
+[    0.532832] smp: Brought up 1 node, 8 CPUs
+`,
+			wantCPU: 0,
+			wantGPU: 0,
+		},
+		{
+			name: "wrapped kernel command line keeps double dash across continuation lines",
+			log: "[    0.000000] Kernel command line: root=UUID=abc --\n" +
+				"[    0.000000] Kernel command line: nr_cpus=8\n" +
+				"[    0.532832] smp: Brought up 1 node, 12 CPUs\n",
+			wantCPU: 12,
+			wantGPU: 0,
+		},
+		{
+			name: "quoted double dash does not stop limit parsing and nonbinding nr_cpus preserves CPU",
+			log: "[    0.000000] Kernel command line: label=\"x -- y\" nr_cpus=8\n" +
+				"[    0.532832] smp: Brought up 1 node, 8 CPUs\n",
+			wantCPU: 0,
+			wantGPU: 0,
+		},
+		{
+			name: "nonbinding nr_cpus above observed CPUs preserves CPU count",
+			log: "[    0.000000] Kernel command line: root=UUID=abc nr_cpus=64\n" +
+				"[    0.532832] smp: Brought up 1 node, 12 CPUs\n",
+			wantCPU: 12,
+			wantGPU: 0,
+		},
+		{
+			name: "maxcpus after double dash is init argument, not kernel limit",
+			log: `[    0.000000] Kernel command line: root=UUID=abc -- maxcpus=10
+[    0.532832] smp: Brought up 1 node, 12 CPUs
+`,
+			wantCPU: 12,
+			wantGPU: 0,
+		},
 	}
 
 	for _, tc := range cases {

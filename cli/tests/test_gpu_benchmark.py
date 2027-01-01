@@ -203,6 +203,20 @@ class CliTests(unittest.TestCase):
             self.skipTest('repo schema directory not present')
         self.assertEqual(json.loads(bundled.gpu_document_schema()), json.loads(repo_schema.read_text()))
 
+    def test_k_series_board_saves_valid_benchmark_document(self):
+        class KSeriesMac(Mac):
+            def read_file(self, path):
+                if path == '/proc/device-tree/model':
+                    return b'Apple MacBook Pro (16-inch OLED, M5 Max, 2026)\0'
+                if path == '/proc/device-tree/compatible':
+                    return b'apple,k116c\0apple,t6050\0apple,arm-platform\0'
+                return super().read_file(path)
+        mac = KSeriesMac(ac='online')
+        self.assertEqual(main(['--gpu-benchmark', '--accept-gpu-risk'], mac), 0)
+        doc = json.loads(mac.written['omarchy-m-test-gpu-benchmark.json'])
+        self.assertEqual(doc['machine']['board'], 'k116c')
+        self.assertEqual(gpu_schema.errors(SCHEMA, doc), [])
+
     def test_battery_offline_refuses_before_running_workloads(self):
         for argv in (['--gpu-benchmark', '--accept-gpu-risk'],
                      ['--gpu-benchmark', '--dry-run', '--accept-gpu-risk']):

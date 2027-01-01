@@ -83,12 +83,101 @@ var (
 	reAuroraCoreMasks = regexp.MustCompile(`(?m)\baurora [0-9a-f]+\.gpu: [^\n]*Core masks:[ \t]*\[\s*(0[xX][0-9a-fA-F]+(?:\s*,\s*0[xX][0-9a-fA-F]+)*\s*,?)\s*\][ \t\r]*$`)
 )
 
+// cmdlineTokens tokenizes a Linux kernel command line using Linux next_arg
+// quoting rules (double quotes group whitespace and one outer pair is stripped
+// from a parameter value; an unquoted "--" ends kernel parameters).
+func cmdlineTokens(cmdline string) []string {
+	var tokens []string
+	i, n := 0, len(cmdline)
+	for i < n {
+		for i < n && (cmdline[i] == ' ' || cmdline[i] == '\t' || cmdline[i] == '\r' || cmdline[i] == '\n') {
+			i++
+		}
+		if i >= n {
+			break
+		}
+		start := i
+		inQuote := false
+		for i < n {
+			ch := cmdline[i]
+			if ch == '"' {
+				inQuote = !inQuote
+			} else if !inQuote && (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+				break
+			}
+			i++
+		}
+		tok := stripOuterQuotes(cmdline[start:i])
+		if tok == "--" {
+			break
+		}
+		tokens = append(tokens, tok)
+	}
+	return tokens
+}
+
+func stripOuterQuotes(s string) string {
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		return s[1 : len(s)-1]
+	}
+	return s
+}
+
+// cpuLimitsInLog returns the effective present-CPU cap and online-CPU cap from
+// wrapped Kernel command line lines in a boot log. math.MaxInt means unlimited,
+// 0 means unconditionally capped (e.g. nosmp or maxcpus=0), and N > 0 means
+// capped at N (binding only when observed CPUs >= N or unobserved).
+func cpuLimitsInLog(kernelLog string) (presentCap, onlineCap int) {
+	presentCap, onlineCap = math.MaxInt, math.MaxInt
+	var parts []string
+	for line := range strings.SplitSeq(kernelLog, "\n") {
+		if _, after, ok := strings.Cut(line, "Kernel command line:"); ok {
+			parts = append(parts, after)
+		}
+	}
+	if len(parts) == 0 {
+		return presentCap, onlineCap
+	}
+	parseCap := func(raw string) int {
+		v, err := strconv.ParseInt(stripOuterQuotes(raw), 0, 64)
+		if err != nil || v <= 0 {
+			return 0
+		}
+		if v > math.MaxInt {
+			return math.MaxInt
+		}
+		return int(v)
+	}
+	nrCPUs, possibleCPUs, maxCPUs := math.MaxInt, math.MaxInt, math.MaxInt
+	for _, tok := range cmdlineTokens(strings.Join(parts, " ")) {
+		name, val, hasVal := strings.Cut(tok, "=")
+		key := strings.ReplaceAll(stripOuterQuotes(name), "-", "_")
+		switch {
+		case !hasVal && key == "nosmp":
+			maxCPUs = 0
+		case hasVal && key == "nr_cpus":
+			nrCPUs = min(nrCPUs, parseCap(val))
+		case hasVal && key == "possible_cpus":
+			possibleCPUs = min(possibleCPUs, parseCap(val))
+		case hasVal && key == "maxcpus":
+			maxCPUs = parseCap(val)
+		}
+	}
+	presentCap = min(nrCPUs, possibleCPUs)
+	if maxCPUs == 0 {
+		presentCap = 0
+	}
+	onlineCap = min(presentCap, maxCPUs)
+	return presentCap, onlineCap
+}
+
 // CoreCounts reads a Mac's CPU and GPU core counts from the kernel log of
 // one boot. A count the log does not carry is 0: the GPU's line is there
 // only where the asahi or aurora driver is bound.
 func CoreCounts(kernelLog string) (cpu, gpu int) {
+	_, onlineCap := cpuLimitsInLog(kernelLog)
 	if m := reCPUs.FindStringSubmatch(kernelLog); m != nil {
-		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
+		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 && n < onlineCap {
 			cpu = n
 		}
 	}
