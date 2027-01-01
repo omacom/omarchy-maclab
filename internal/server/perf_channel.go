@@ -412,13 +412,13 @@ func (s *Server) askSnapshot(ctx context.Context, p actor, req api.PerfChannelRe
 		if len(missing) == 0 || !pr.carries(adds) {
 			continue
 		}
+		if len(adds) > 0 && d.IsVolunteer() && !pr.holds(set, adds) && s.keptAddsSet(pr, set.Name, adds) == nil {
+			continue // a Volunteer's Mac never resolves them
+		}
 		if err := s.benchFilesStored(bench, missing); err != nil {
 			return nil, refuse(409, "%v", err)
 		}
 		run.Missing += len(missing)
-		if len(adds) > 0 && d.IsVolunteer() && !pr.holds(set, adds) && s.keptAddsSet(set.Name, adds) == nil {
-			continue // a Volunteer's Mac never resolves them
-		}
 		// Asked again, it is tried again now.
 		s.addsWait.Delete(pr.waitKey(d, adds))
 	}

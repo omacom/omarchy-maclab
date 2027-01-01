@@ -164,7 +164,7 @@ func (s *Server) perfWanted(v *dev, bench *sets.Set, rels []*perfRelease) *api.J
 				break
 			}
 			if len(adds) > 0 && !pr.holds(set, adds) {
-				if kept := s.keptAddsSet(set.Name, adds); kept != nil {
+				if kept := s.keptAddsSet(pr, set.Name, adds); kept != nil {
 					set = kept
 				} else if d.IsVolunteer() || s.addsWaiting(pr.rel.Name, adds) || s.perfWaiting(pr, d, adds) {
 					continue

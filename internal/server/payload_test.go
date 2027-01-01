@@ -91,9 +91,10 @@ func TestPayloadFilesNeedALabAgentThatKnowsThem(t *testing.T) {
 }
 
 func TestAJobsPayloadFilesAreKeptWhileTheJobIsUnfinished(t *testing.T) {
-	spec := api.JobSpec{Kernel: "k", Tests: []api.TestSpec{{Name: "p", Script: "s", Payload: []api.PayloadFile{{Name: "mod.ko", SHA256: "m"}}}}}
+	spec := api.JobSpec{Kernel: "k", Tests: []api.TestSpec{{Name: "p", Script: "s", Payload: []api.PayloadFile{{Name: "mod.ko", SHA256: "m"}}}},
+		Performance: &api.PerformanceSpec{Packages: &api.PackageSet{Items: []api.SetItem{{SHA256: "perf"}}}}}
 	got := specRefs(spec)
-	for _, want := range []string{"k", "s", "m"} {
+	for _, want := range []string{"k", "s", "m", "perf"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("artifact %q of the job is not kept: refs %v", want, got)
 		}

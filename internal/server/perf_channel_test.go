@@ -409,6 +409,20 @@ func TestWhatTheLabAddsToAChannelIsTheChannels(t *testing.T) {
 	}
 	l.noMorePerf(2)
 
+	// A Volunteer's Mac never resolves them, so nothing is left for it.
+	v := l.s.dev(l.name)
+	kind := func(kind string, performance bool) {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		v.d.Kind, v.d.Performance = kind, performance
+	}
+	lab := v.snapshot().Kind
+	kind(api.KindVolunteer, true)
+	if none, _ := l.askChannel("edge", 200); none.Release != run.Release || none.Missing != 0 {
+		t.Errorf("asked of a Volunteer's Mac: %+v", none)
+	}
+	kind(lab, false)
+
 	// The Mac has the package: the snapshot's own is in the set it boots.
 	l.sim.SetStack(map[string]string{"linux-aurora": "7.2-1", "aura": "1.0-1", "omarchy-mlx": "0.6-1"})
 	l.waitDevice(func(d api.Device) bool { return d.Facts.Stack["omarchy-mlx"] != "" })
@@ -454,7 +468,7 @@ func TestASnapshotsFilesStayWhileAnAskStands(t *testing.T) {
 	store()
 	asked := func(at time.Time) {
 		t.Helper()
-		if _, err := l.s.store.db.Exec(`INSERT INTO perf_asks (snapshot, enrollment, account_id, asked_at) SELECT id, 'gone', 1, ? FROM perf_snapshots
+		if _, err := l.s.store.db.Exec(`INSERT INTO perf_asks (snapshot, enrollment, account_id, asked_at) SELECT id, 'gone', 1, ? FROM perf_snapshots WHERE true
 ON CONFLICT (snapshot, enrollment) DO UPDATE SET asked_at = excluded.asked_at`, at.UnixMicro()); err != nil {
 			t.Fatal(err)
 		}
@@ -468,5 +482,23 @@ ON CONFLICT (snapshot, enrollment) DO UPDATE SET asked_at = excluded.asked_at`, 
 	l.s.gcArtifacts()
 	if l.s.setFilesStored(set) == nil {
 		t.Error("the files stay after the last ask has ended")
+	}
+
+	// labd fetches the snapshot's own files again, and only a Mac can send
+	// what it resolved beside them.
+	lib := api.SetItem{Package: "a-lib", Source: api.SetFile, Ref: strings.Repeat("a", 64), Version: "1-1", SHA256: strings.Repeat("a", 64), File: "a-lib-1-1-aarch64.pkg.tar.zst"}
+	adds := []string{"omarchy-mlx"}
+	with := &api.PackageSet{Name: addsSetName(set.Name, adds), CreatedBy: "lab", Created: l.s.now(), Release: sn.Name, ManifestSHA256: sn.SHA256, Items: append(slices.Clone(set.Items), lib)}
+	if _, err := l.s.store.addSet(with); err != nil {
+		t.Fatal(err)
+	}
+	if l.s.keptAddsSet(sn.release(), set.Name, adds) != nil {
+		t.Error("a set is kept without the file a Mac resolved")
+	}
+	if err := os.WriteFile(l.s.artifactPath(lib.SHA256), []byte("a file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if l.s.keptAddsSet(sn.release(), set.Name, adds) == nil {
+		t.Error("a set whose missing files are all the snapshot's is not kept")
 	}
 }

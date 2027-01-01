@@ -73,10 +73,22 @@ func addsSetName(base string, adds []string) string {
 
 // keptAddsSet is the Package set base with the packages added, when a Mac
 // has resolved it before; nil when none has, or the artifact store has let
-// its files go since (a Channel snapshot's, once no ask for it stands).
-func (s *Server) keptAddsSet(base string, adds []string) *api.PackageSet {
+// the added files go since (a Channel snapshot's, once no ask for it
+// stands). The snapshot's own files labd fetches again as the job starts.
+func (s *Server) keptAddsSet(pr *perfRelease, base string, adds []string) *api.PackageSet {
 	set, err := s.packageSet(addsSetName(base, adds))
-	if err != nil || s.setFilesStored(set) != nil {
+	if err != nil {
+		return nil
+	}
+	resolved := *set
+	resolved.Items = slices.DeleteFunc(slices.Clone(set.Items), func(it api.SetItem) bool {
+		if pr.snapshot == nil {
+			return false
+		}
+		p := pr.snapshot.of(it.Package)
+		return p != nil && p.SHA256 == it.SHA256
+	})
+	if s.setFilesStored(&resolved) != nil {
 		return nil
 	}
 	return set
@@ -119,7 +131,7 @@ func (s *Server) addsWaiting(release string, adds []string) bool {
 // Lab-owned Mac, from the Release's set base.
 func (r *jobRun) perfAddsSet(ctx context.Context, pr *perfRelease, base *api.PackageSet, adds []string) (*api.PackageSet, error) {
 	rel := pr.rel
-	if set := r.s.keptAddsSet(base.Name, adds); set != nil {
+	if set := r.s.keptAddsSet(pr, base.Name, adds); set != nil {
 		return set, nil
 	}
 	if r.v.snapshot().IsVolunteer() {

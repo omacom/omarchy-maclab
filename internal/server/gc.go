@@ -224,10 +224,15 @@ OR json_extract(data, '$.release') IN (SELECT s.name FROM perf_snapshots s JOIN 
 	}
 }
 
-// specRefs is every artifact a job needs: its kernel, its Mesa packages, and
-// each test's script and payload files.
+// specRefs is every artifact a job needs: its kernel, its Mesa packages, the
+// files of a Performance run's set, and each test's script and payload files.
 func specRefs(spec api.JobSpec) []string {
 	refs := append([]string{spec.Kernel}, mesaRefs(spec)...)
+	if ps := spec.Performance; ps != nil && ps.Packages != nil {
+		for _, it := range ps.Packages.Items {
+			refs = append(refs, it.SHA256)
+		}
+	}
 	for _, t := range spec.Tests {
 		refs = append(refs, t.Script)
 		for _, p := range t.Payload {
