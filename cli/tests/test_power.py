@@ -337,6 +337,34 @@ class SleepDrainTest(unittest.TestCase):
 
         self.assertEqual(check(host, power.SLEEP_DRAIN)["evidence"][1], "battery: 81% to 80%")
 
+    def test_a_rising_reading_does_not_pass_as_zero_drain(self):
+        for before, after in (
+            (BEFORE_DRAIN, reading(DRAIN_AT + 620, 77_300_000)),
+            (reading(DRAIN_AT, None) + "charge_now 6000000\ncharge_full 7500000\n",
+             reading(DRAIN_AT + 620, None) + "charge_now 6020000\ncharge_full 7500000\n"),
+            (reading(DRAIN_AT, None), reading(DRAIN_AT + 620, None, capacity=82)),
+        ):
+            with self.subTest(after=after):
+                host = power_run(["y"], state=drain(readings=[before, after]))
+                result = check(host, power.SLEEP_DRAIN)
+                self.assertEqual(result["status"], "skip")
+                self.assertIn("battery reading went up", result["evidence"][-1])
+                self.assertIn("battery reading went up", host.output)
+
+    def test_an_unchanged_energy_reading_still_counts(self):
+        host = power_run(["y"], state=drain(readings=[BEFORE_DRAIN, reading(DRAIN_AT + 620, 77_200_000)]))
+        result = check(host, power.SLEEP_DRAIN)
+        self.assertEqual(result["status"], "pass")
+        self.assertIn("drain: 0.0% per hour asleep", result["evidence"][-1])
+
+    def test_the_battery_must_still_be_discharging_after_wake(self):
+        for status in ("Charging", "Full", "Not charging", "Unknown", ""):
+            with self.subTest(status=status):
+                state = drain(readings=[BEFORE_DRAIN, reading(DRAIN_AT + 620, 76_940_000, status=status)])
+                result = check(power_run(["y"], state=state), power.SLEEP_DRAIN)
+                self.assertEqual(result["status"], "skip")
+                self.assertFalse(any(line.startswith("drain:") for line in result["evidence"]))
+
     def test_opened_too_soon_it_is_skipped(self):
         at = DRAIN_AT
         state = drain(journal=journal(("lid-closed", at + 3.6), ("suspend-entry", at + 4.3, "s2idle"), ("suspend-exit", at + 64.3)))
@@ -345,6 +373,25 @@ class SleepDrainTest(unittest.TestCase):
         result = check(host, power.SLEEP_DRAIN)
         self.assertEqual(result["status"], "skip")
         self.assertIn("too short to measure", result["evidence"][-1])
+
+    def test_drain_needs_a_single_complete_suspend_between_readings(self):
+        at = DRAIN_AT
+        entry = [("lid-closed", at + 3.6), ("suspend-entry", at + 4.3, "deep")]
+        for events in (
+            [],
+            [("suspend-exit", at + 700)],
+            [("suspend-exit", at + 310), ("suspend-entry", at + 320, "deep"), ("suspend-exit", at + 616)],
+            [("suspend-failed", at + 5), ("suspend-exit", at + 616)],
+        ):
+            with self.subTest(events=events):
+                state = drain(journal=journal(*entry, *events))
+                result = check(power_run(["y"], state=state), power.SLEEP_DRAIN)
+                self.assertEqual(result["status"], "skip")
+                self.assertFalse(any(line.startswith("drain:") for line in result["evidence"]))
+
+    def test_a_wake_in_the_same_second_as_the_reading_counts(self):
+        state = drain(readings=[BEFORE_DRAIN, reading(DRAIN_AT + 616.8, 76_940_000)])
+        self.assertEqual(check(power_run(["y"], state=state), power.SLEEP_DRAIN)["status"], "pass")
 
     def test_a_mac_that_didnt_go_to_sleep_is_skipped_for_the_lid_check_to_explain(self):
         host = power_run(["y"], state=drain(journal=journal(("lid-closed", DRAIN_AT + 3.6), ("lid-opened", DRAIN_AT + 30))))
@@ -360,6 +407,14 @@ class SleepDrainTest(unittest.TestCase):
         self.assertEqual(check(host, power.SLEEP_DRAIN)["status"], "pass")
         self.assertIn("The charger is plugged in again (battery Charging)", host.output)
         self.assertLess(host.commands_run.index(UNPLUG), host.commands_run.index(WATCH))
+
+    def test_a_charger_reconnected_after_the_wait_never_starts_a_lid_watch(self):
+        plugged = reading(DRAIN_AT - 5, 77_300_000, status="Charging")
+        host = power_run(["y"], state=drain(readings=[plugged, plugged, AFTER_DRAIN], unplug="Discharging"))
+
+        self.assertNotIn(WATCH, host.commands_run)
+        self.assertEqual(check(host, power.SLEEP_DRAIN)["status"], "skip")
+        self.assertIn("battery didn't report discharging", host.output)
 
     def test_a_charger_that_stays_in_after_yes_skips_it_and_says_so_at_once(self):
         host = power_run(["y"], state=on_battery(readings=[reading(DRAIN_AT, 77_200_000, status="Full")], unplug="Full"))
@@ -418,6 +473,27 @@ class DrainCheckpointTest(unittest.TestCase):
         # The charge limit and idle results were kept: nothing is changed again.
         self.assertEqual([argv for argv in second.commands_run if argv[:2] == ["sudo", "-n"]], [])
         self.assertEqual(check(second, power.CHARGE_LIMIT)["status"], "pass")
+
+    def test_restarting_the_tool_hours_later_does_not_count_awake_use_as_sleep_drain(self):
+        state = drain(readings=[reading(DRAIN_AT + 7200, 60_000_000)])
+        second = LiveMac(live_recording(checkpoint=self.stopped()), state=state, answers=[ENTER, ENTER, ENDED])
+        self.assertEqual(main(ARGS, second, sections=(SECTIONS["power"],)), 0)
+
+        result = check(second, power.SLEEP_DRAIN)
+        self.assertEqual(result["status"], "skip")
+        self.assertIn("too much time awake", result["evidence"][-1])
+        self.assertNotIn(WATCH, second.commands_run)
+
+    def test_a_later_lid_close_does_not_count_the_wait_as_drain(self):
+        at = DRAIN_AT
+        events = journal(("lid-closed", at + 600), ("suspend-entry", at + 601, "deep"), ("suspend-exit", at + 1201))
+        state = drain(journal=events, readings=[reading(at + 1205, 60_000_000)])
+        second = LiveMac(live_recording(checkpoint=self.stopped()), state=state, answers=[ENTER, ENTER, ENDED])
+        self.assertEqual(main(ARGS, second, sections=(SECTIONS["power"],)), 0)
+
+        result = check(second, power.SLEEP_DRAIN)
+        self.assertEqual(result["status"], "skip")
+        self.assertIn("too much time awake", result["evidence"][-1])
 
     def test_a_mac_started_again_meanwhile_is_skipped(self):
         checkpoint = self.stopped()

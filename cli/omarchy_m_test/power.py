@@ -50,6 +50,8 @@ the tool never puts the Mac to sleep itself (safety.py). The lid watch and the
 system log are the Sleep section's (sleep.py). The battery's energy before
 and after, over the time the kernel says it was asleep, gives the drain in
 watts and percent per hour; it fails above DRAIN_FAIL_PERCENT_PER_HOUR. The
+readings must bracket one complete suspend and both report discharging.
+A rising reading cannot measure drain, so that run is skipped. The
 step is checkpointed before the lid closes (Context.progress), so a run
 stopped while the lid was closed judges it, when resumed, from the system log
 and the battery then.
@@ -545,6 +547,10 @@ def sleep_drain(ctx: Context, battery: str, progress: dict, plugged: str | None 
             ui.text(DRAIN_SKIPPED.format(why=why))
             return _result(SLEEP_DRAIN, "skip", [f"skipped: {why}"]), True
         before = _reading(ctx, battery)
+        if before.status != "Discharging":
+            why = "the battery didn't report discharging after the charger was unplugged"
+            ui.text(DRAIN_SKIPPED.format(why=why))
+            return _result(SLEEP_DRAIN, "skip", [f"skipped: {why}"]), True
     since = (before.time or 1) - 1
     progress["drain"] = {"since": since, "boot": sleep.boot_id(ctx), "battery": battery, "before": before.to_json()}
     ctx.changes.persist()
@@ -604,24 +610,37 @@ def judge_drain(lid: sleep.Lid, journal: sleep.Journal | None, before: Reading, 
         if journal.first("lid-closed") is None:
             return _result(SLEEP_DRAIN, "skip", [f"skipped: {sleep.NO_LID_EVENTS}"])
         return _result(SLEEP_DRAIN, "skip", ["skipped: the Mac didn't go to sleep with the lid closed (sleep.lid-suspend checks why)"])
-    woke = found.exit if found.exit is not None else after.time
-    seconds = (woke or found.entry) - found.entry
-    evidence = [f"asleep for {seconds / 60:.1f} min ({found.mode or 'mode not logged'}), on battery"]
+    # The two battery samples span the whole step. Dividing their difference
+    # by just the first sleep (or time up to a later restart of the tool) is misleading.
+    if (found.exit is None or found.failed is not None
+            or journal.count("suspend-entry") != 1 or journal.count("suspend-exit") != 1):
+        return _result(SLEEP_DRAIN, "skip", ["skipped: the log didn't show one complete, successful sleep and wake"])
+    # Battery timestamps have whole seconds. The log includes fractions.
+    if before.time is None or after.time is None or not (before.time <= found.entry <= found.exit < after.time + 1):
+        return _result(SLEEP_DRAIN, "skip", ["skipped: the battery readings don't cover the sleep and wake"])
+    seconds = found.exit - found.entry
+    evidence = [f"asleep for {seconds / 60:.1f} min ({found.mode or 'mode not logged'})"]
     if stopped:
         evidence.append("read from the system log and the battery: the run had stopped while the lid was closed")
     if seconds < DRAIN_MIN_SECONDS:
         return _result(SLEEP_DRAIN, "skip", [*evidence, f"skipped: too short to measure; keep the lid closed for about ten minutes (at least {DRAIN_MIN_SECONDS // 60})"])
-    if after.status in ("Charging", "Full"):
-        return _result(SLEEP_DRAIN, "skip", [*evidence, f"skipped: the charger was plugged in by the time the lid opened (battery {after.status})"])
+    # A resumed run can include an entire measurement window of awake use.
+    if after.time - before.time - seconds >= DRAIN_MIN_SECONDS:
+        return _result(SLEEP_DRAIN, "skip", [*evidence, "skipped: too much time awake between battery readings to measure sleep drain"])
+    if before.status != "Discharging" or after.status != "Discharging":
+        return _result(SLEEP_DRAIN, "skip", [*evidence, "skipped: the battery didn't report discharging both before and after sleep"])
+    evidence[0] += ", on battery"
     percent, watt_hours, how = _used(before, after)
     if percent is None:
         return _result(SLEEP_DRAIN, "skip", [*evidence, "skipped: the battery's energy, charge and capacity couldn't be read"])
-    hours = seconds / 3600
-    rate = max(percent, 0.0) / hours
     evidence.append(f"battery: {how}")
+    if percent < 0:
+        return _result(SLEEP_DRAIN, "skip", [*evidence, "skipped: the battery reading went up, so the drain can't be measured"])
+    hours = seconds / 3600
+    rate = percent / hours
     evidence.append(
         f"drain: {rate:.1f}% per hour asleep"
-        + (f", {max(watt_hours, 0.0) / hours:.2f} W on average" if watt_hours is not None else "")
+        + (f", {watt_hours / hours:.2f} W on average" if watt_hours is not None else "")
         + (f" (a full battery would last about {100 / rate:.0f} h asleep)" if rate > 0 else "")
     )
     if rate > DRAIN_FAIL_PERCENT_PER_HOUR:
