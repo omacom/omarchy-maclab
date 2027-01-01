@@ -53,11 +53,16 @@ enabled_once() {
   [[ $(safety_links | wc -l) == 1 ]]
 }
 
-# snd-soc-macaudio logs this once speakersafetyd has lifted the -100 dB lock.
+# snd-soc-macaudio logs this once speakersafetyd has lifted the -100 dB lock,
+# or speakerguardd-v2 holds the kernel Speaker Protection ALSA lock while supervising.
 amps_unlocked() {
   local message='Speaker volumes unlocked'
   journalctl -k -b --no-pager -q 2>/dev/null | grep -q "$message" ||
-    sudo -n journalctl -k -b --no-pager -q 2>/dev/null | grep -q "$message"
+    sudo -n journalctl -k -b --no-pager -q 2>/dev/null | grep -q "$message" ||
+    {
+      systemctl is-active --quiet speakerguardd-v2.service 2>/dev/null &&
+        [[ $(systemctl show -p StatusText --value speakerguardd-v2.service 2>/dev/null) == "supervising" ]]
+    }
 }
 
 sinks_never_suspend() {
@@ -86,7 +91,7 @@ echo "speakersafetyd enable links: $(safety_links | tr '\n' ' ')"
 check "only omarchy-mac presets speakersafetyd" only_omarchy_mac_presets
 check "speakersafetyd enabled by exactly one link" enabled_once
 check "speaker amps unlocked this boot" amps_unlocked
-check "speaker DSP sink present" bash -c "pactl list short sinks | grep -q convolver"
+check "speaker DSP sink present" bash -c "pactl list short sinks | grep -qE 'convolver|sgv2\.voicing\.'"
 check "speaker and headphone sinks never suspend" sinks_never_suspend
 check "mic mapper running" systemctl --user is-active --quiet omarchy-asahi-mic.service
 source=$(pactl get-default-source)
