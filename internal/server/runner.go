@@ -1386,6 +1386,9 @@ func (r *jobRun) expectedLengthLocked() time.Duration {
 		return r.s.macosDeadline(api.TierExtended) + 2*r.boot + r.s.cfg.RebootGrace
 	}
 	d := r.s.cfg.StageTimeout + r.labBootJob()
+	if ps := r.j.Spec.Performance; ps != nil && ps.Packages != nil && r.s.setFilesStored(ps.Packages) != nil {
+		d += snapshotFetchFor
+	}
 	if c := r.j.Spec.Compare; c != nil {
 		d *= 2
 		if c.MacOS {

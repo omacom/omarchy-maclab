@@ -547,6 +547,12 @@ func (c *Client) PerfRerun(ctx context.Context, req api.PerfRerunRequest) (*api.
 	return &out, c.do(ctx, "POST", "/api/perf/rerun", jsonBody(req), &out)
 }
 
+// PerfChannel has the lab measure what a channel ships now on a Mac.
+func (c *Client) PerfChannel(ctx context.Context, req api.PerfChannelRequest) (*api.PerfChannelRun, error) {
+	var out api.PerfChannelRun
+	return &out, c.do(ctx, "POST", "/api/perf/channel", jsonBody(req), &out)
+}
+
 // CompareDone presses Done for a Compare waiting for a person.
 func (c *Client) CompareDone(ctx context.Context, id string) error {
 	return c.do(ctx, "POST", "/api/compares/"+url.PathEscape(id)+"/done", nil, nil)

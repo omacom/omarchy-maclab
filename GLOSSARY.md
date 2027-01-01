@@ -99,8 +99,12 @@ A numbered, frozen list of benchmarks, each at one version with its settings, ru
 _Avoid_: Suite, tier, bench version
 
 **Performance run**:
-One Release measured with one Benchmark set on one Mac, booted without being installed, so that it can be set against the same Mac's macOS result.
+One Release or Channel snapshot measured with one Benchmark set on one Mac, booted without being installed, so that it can be set against the same Mac's macOS result.
 _Avoid_: Bench run, benchmark job, Compare (two sides a Maintainer asks for on one Mac)
+
+**Channel snapshot**:
+What one channel of Omarchy's package repository ships of the stack at the moment somebody asks the lab to measure it, kept by version and checksum. It takes no verdict.
+_Avoid_: Release (frozen from a manifest, and qualified), channel run, nightly
 
 **macOS result**:
 One Mac's measurements of one Benchmark set in macOS, at one macOS build; its Performance runs are compared with it.

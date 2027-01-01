@@ -87,6 +87,9 @@ type Config struct {
 	// started macOS run has to report (default defaultMacOSDeadline).
 	benchSet      func() (*sets.Set, error)
 	macosDeadline func(tier string) time.Duration
+	// packages is Omarchy's package repository, which Channel snapshots are
+	// taken of; tests alone name another.
+	packages modelkernel.Repository
 	// Person names the person a request without a Maintainer's token or a
 	// browser session comes from, by their login, "" for nobody: such a
 	// person may look at their own Macs (see scope.go). labd itself sets
@@ -1240,6 +1243,7 @@ var webRoutes = []webRoute{
 	{route: "POST /api/compares/{id}/publish", area: inPerformance, says: "Publish a Compare.", gives: &api.Job{}},
 	{route: "GET /api/perf/macs", area: inPerformance, says: "Each Mac against macOS, and the Performance reruns offered to the viewer.", query: []string{"set", "volunteers"}, gives: []macPerf{}},
 	{route: "POST /api/perf/rerun", area: inPerformance, says: "Queue a Performance rerun.", takes: api.PerfRerunRequest{}, gives: &api.Job{}},
+	{route: "POST /api/perf/channel", area: inPerformance, says: "Measure what a channel of Omarchy's package repository ships now on a Mac, as scheduled Performance runs of its Channel snapshot.", takes: api.PerfChannelRequest{}, gives: &api.PerfChannelRun{}},
 	{route: "GET /api/performance", area: inPerformance, says: "Performance as its page shows it: Omarchy against macOS per Configuration, for one Benchmark set and Release.", query: []string{"set", "release", "volunteers", "older"}, gives: perfPage{}, relay: true},
 	{route: "GET /api/performance/{board}/{cores}", area: inPerformance, says: "One Configuration's performance, as its page shows it.", query: []string{"set", "release", "volunteers", "older"}, gives: perfConfigPage{}, relay: true},
 	{route: "GET /api/compares", area: inPerformance, says: "The Compares, the newest first.", gives: comparesPage{}, relay: true},

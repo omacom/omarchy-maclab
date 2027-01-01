@@ -79,6 +79,7 @@ var specTable = map[string]string{
 	"builder list":              "unchanged",
 	"boot-test":                 "unchanged",
 	"bench mirror":              "added",
+	"perf run":                  "added",
 	"perf rerun":                "added",
 	"test":                      "added",
 	"lend":                      "added",

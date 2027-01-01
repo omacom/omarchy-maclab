@@ -281,6 +281,10 @@ var wmActs = []wmAct{
 		c.frozen()
 		return c.api("POST", "/api/perf/rerun", api.PerfRerunRequest{Mac: c.mac, Release: c.release()})
 	}},
+	{name: "a channel's Performance run", ask: func(c *wmCell) string {
+		// A channel nobody has: who may ask is answered first.
+		return c.api("POST", "/api/perf/channel", api.PerfChannelRequest{Mac: c.mac, Channel: "none"})
+	}},
 	{name: "an agent update", ask: func(c *wmCell) string { return c.api("POST", "/api/devices/{mac}/agent-update", nil) },
 		as: "the Agent rollout", lab: func(c *wmCell) string { return c.plain(orStr(c.l.s.rolloutNotNow(c.v), "goes out")) }},
 	{name: "a scheduled Performance run", as: "a scheduled Performance run", mac: func(d *api.Device) {

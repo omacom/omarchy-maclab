@@ -66,11 +66,29 @@ func addsOf(key string) []string {
 	return strings.Split(key, "+")
 }
 
-// keptAddsSet is the Release's set with the packages added, when a Mac has
-// resolved it before; nil when none has.
-func (s *Server) keptAddsSet(rel api.Release, adds []string) *api.PackageSet {
-	set, err := s.packageSet(api.PerfAddsSet(rel.Name, adds))
+// addsSetName is the name of the Package set base with the packages added.
+func addsSetName(base string, adds []string) string {
+	return api.PerfAddsSet(strings.TrimPrefix(base, api.PerfPackageSet("")), adds)
+}
+
+// keptAddsSet is the Package set base with the packages added, when a Mac
+// has resolved it before; nil when none has, or the artifact store has let
+// the added files go since (a Channel snapshot's, once no ask for it
+// stands). The snapshot's own files labd fetches again as the job starts.
+func (s *Server) keptAddsSet(pr *perfRelease, base string, adds []string) *api.PackageSet {
+	set, err := s.packageSet(addsSetName(base, adds))
 	if err != nil {
+		return nil
+	}
+	resolved := *set
+	resolved.Items = slices.DeleteFunc(slices.Clone(set.Items), func(it api.SetItem) bool {
+		if pr.snapshot == nil {
+			return false
+		}
+		p := pr.snapshot.of(it.Package)
+		return p != nil && p.SHA256 == it.SHA256
+	})
+	if s.setFilesStored(&resolved) != nil {
 		return nil
 	}
 	return set
@@ -111,8 +129,9 @@ func (s *Server) addsWaiting(release string, adds []string) bool {
 // perfAddsSet is the set a Performance run that adds packages boots: kept
 // from the first Mac that resolved it, else resolved now on this one, a
 // Lab-owned Mac, from the Release's set base.
-func (r *jobRun) perfAddsSet(ctx context.Context, rel api.Release, base *api.PackageSet, adds []string) (*api.PackageSet, error) {
-	if set := r.s.keptAddsSet(rel, adds); set != nil {
+func (r *jobRun) perfAddsSet(ctx context.Context, pr *perfRelease, base *api.PackageSet, adds []string) (*api.PackageSet, error) {
+	rel := pr.rel
+	if set := r.s.keptAddsSet(pr, base.Name, adds); set != nil {
 		return set, nil
 	}
 	if r.v.snapshot().IsVolunteer() {
@@ -133,12 +152,21 @@ func (r *jobRun) perfAddsSet(ctx context.Context, rel api.Release, base *api.Pac
 	if err != nil {
 		return nil, err
 	}
+	if err := pr.addsOfChannel(got.Files); err != nil {
+		return nil, err
+	}
 	// The collector must not take a file between its join and the set that
 	// pins it.
 	gcMu.Lock()
 	defer gcMu.Unlock()
 	for _, f := range got.Files {
 		if err := r.s.joinAddsFile(r.j.ID, f); err != nil {
+			return nil, err
+		}
+	}
+	if pr.snapshot != nil {
+		// In place of one whose files are gone.
+		if _, err := r.s.store.db.Exec(`DELETE FROM package_sets WHERE name = ?`, set.Name); err != nil {
 			return nil, err
 		}
 	}
@@ -155,7 +183,7 @@ func (r *jobRun) perfAddsSet(ctx context.Context, rel api.Release, base *api.Pac
 // added package among the files, and none the Release's set holds at
 // another version.
 func addsSetOf(rel api.Release, base *api.PackageSet, adds []string, got api.AddsResolved, now time.Time) (*api.PackageSet, error) {
-	set := &api.PackageSet{Name: api.PerfAddsSet(rel.Name, adds), CreatedBy: "lab", Created: now.UTC(),
+	set := &api.PackageSet{Name: addsSetName(base.Name, adds), CreatedBy: "lab", Created: now.UTC(),
 		Release: rel.Name, ManifestSHA256: base.ManifestSHA256, Items: slices.Clone(base.Items)}
 	if len(got.Files) > addsMaxFiles {
 		return nil, fmt.Errorf("the Mac sent %d package files, more than the %d the lab takes", len(got.Files), addsMaxFiles)

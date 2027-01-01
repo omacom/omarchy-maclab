@@ -185,8 +185,8 @@ func (s *Server) publishedPerf() (reports.Performance, error) {
 
 // perfReleaseList is every Release the Performance pages may name, by
 // name, oldest frozen first in order: frozen, and qualified or with no
-// verdict yet. A Release recorded not qualified, or whose verdict is
-// revoked, is not in it.
+// verdict yet; and every Channel snapshot, which takes no verdict. A Release
+// recorded not qualified, or whose verdict is revoked, is not in it.
 type perfReleaseList struct {
 	of    map[string]reports.PerfRelease
 	order []string
@@ -199,9 +199,12 @@ func (l perfReleaseList) lookup(name string) (reports.PerfRelease, bool) {
 
 func (st *store) perfReleases() (perfReleaseList, error) {
 	l := perfReleaseList{of: map[string]reports.PerfRelease{}}
-	rows, err := st.db.Query(`SELECT r.name, r.kernel, r.manifest_sha256,
-coalesce((SELECT v.state FROM release_verdicts v WHERE v.release = r.name ORDER BY v.id DESC LIMIT 1), '')
-FROM releases r ORDER BY r.frozen_at, r.name`)
+	// A Channel snapshot is named by its channel and its kernel package, as
+	// its name has them: two of one channel may boot one kernel.
+	rows, err := st.db.Query(`SELECT name, kernel, manifest_sha256, state FROM (
+SELECT r.name, r.kernel, r.manifest_sha256, r.frozen_at AS at,
+coalesce((SELECT v.state FROM release_verdicts v WHERE v.release = r.name ORDER BY v.id DESC LIMIT 1), '') AS state FROM releases r
+UNION ALL SELECT s.name, s.name, s.sha256, s.taken_at, '' FROM perf_snapshots s) ORDER BY at, name`)
 	if err != nil {
 		return l, err
 	}

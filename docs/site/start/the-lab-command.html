@@ -35,6 +35,7 @@
     <tr><td><code>lab run &lt;mac&gt; [--kernel …]</code></td><td>a job: <a href="../kernels/boot-a-kernel-once.html">Boot a kernel once</a></td></tr>
     <tr><td><code>lab jobs [mac]</code>, <code>lab job &lt;id&gt;</code>, <code>lab wait &lt;id&gt;</code>, <code>lab logs &lt;id&gt;</code></td><td>jobs, one job, waiting for it, and what it collected</td></tr>
     <tr><td><code>lab cancel &lt;id&gt;</code>, <code>lab retry &lt;id&gt;</code></td><td>cancel a job; run a finished one again as a new job (a Performance run is run again with <code>lab perf rerun</code>)</td></tr>
+    <tr><td><code>lab perf run &lt;mac&gt; --channel edge</code></td><td>benchmarks of what a channel (<code>stable</code>, <code>rc</code> or <code>edge</code>) ships now, booted without being installed; the lab runs them once the Mac is free</td></tr>
     <tr><td><code>lab exec &lt;mac&gt; &lt;command…&gt;</code></td><td>a command on the Mac as root, under your own Lease; kept in the Exec record</td></tr>
     <tr><td><code>lab build</code>, <code>lab package</code>, <code>lab builds</code></td><td>the Builder: <a href="../kernels/the-builder.html">The Builder</a></td></tr>
     <tr><td><code>lab gate &lt;kernel&gt;</code></td><td><a href="../kernels/release-gate.html">The release gate</a></td></tr>

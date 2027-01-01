@@ -18,7 +18,8 @@ type PerformanceSpec struct {
 	Release        string `json:"release"`
 	ManifestSHA256 string `json:"manifest_sha256"`
 	// Kernel is the Release's kernel release: the job measures only once
-	// the running kernel is it.
+	// the running kernel is it. A Channel snapshot's is read from its kernel
+	// package as the job starts, and is "" until then.
 	Kernel string `json:"kernel"`
 	// Packages is the Release's Package set, release-<version>, every item
 	// a file in the artifact store by its sha256.
@@ -83,6 +84,29 @@ type PerformanceResult struct {
 type PerfRerunRequest struct {
 	Mac     string `json:"mac"`
 	Release string `json:"release"`
+}
+
+// PerfChannelRequest is `lab perf run <mac> --channel <channel>` (POST
+// /api/perf/channel).
+type PerfChannelRequest struct {
+	Mac string `json:"mac"`
+	// Channel is stable, rc or edge.
+	Channel string `json:"channel"`
+}
+
+// PerfChannelRun is what the lab will measure for a PerfChannelRequest: the
+// Channel snapshot, by its name, and the packages of it this Mac boots.
+type PerfChannelRun struct {
+	Mac      string           `json:"mac"`
+	Channel  string           `json:"channel"`
+	Release  string           `json:"release"`
+	Packages []ReleasePackage `json:"packages"`
+	// Bench is the Benchmark set, and Missing how many of its benchmarks
+	// the Mac has still to measure of the snapshot; 0 when it has them all.
+	Bench   string `json:"bench"`
+	Missing int    `json:"missing"`
+	// Waiting is why the Mac does not start now, "" when nothing holds it.
+	Waiting string `json:"waiting,omitempty"`
 }
 
 // PerfPackageSet is the name of a Release's Package set.

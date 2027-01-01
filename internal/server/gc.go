@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -138,9 +139,13 @@ func (s *Server) gcArtifactsWithBudget(budget int64) {
 		{"device configs", `SELECT sha FROM configs`},
 		// A Release's set, and the set of it with the packages the lab adds,
 		// are what its Performance runs boot, on every Mac, for as long as
-		// the Release is measured: they stay.
+		// the Release is measured: they stay. A Channel snapshot's stay while
+		// somebody's ask for it stands: a channel moves on, and the files can
+		// be had again only until it does.
 		{"Releases' Package sets", `SELECT json_extract(i.value, '$.sha256') FROM package_sets, json_each(json_extract(data, '$.items')) i
-WHERE name GLOB 'release-*' AND json_extract(data, '$.release') != '' AND json_extract(i.value, '$.sha256') != ''`},
+WHERE name GLOB 'release-*' AND json_extract(data, '$.release') != '' AND json_extract(i.value, '$.sha256') != '' AND (json_extract(data, '$.release') NOT IN (SELECT name FROM perf_snapshots)
+OR json_extract(data, '$.release') IN (SELECT s.name FROM perf_snapshots s JOIN perf_asks a ON a.snapshot = s.id WHERE a.asked_at > ` +
+			strconv.FormatInt(s.now().Add(-snapshotAskedFor).UnixMicro(), 10) + `))`},
 	} {
 		if err := s.pinRows(q.sql, keep, pinned); err != nil {
 			skip(q.what, err)
@@ -219,10 +224,15 @@ WHERE name GLOB 'release-*' AND json_extract(data, '$.release') != '' AND json_e
 	}
 }
 
-// specRefs is every artifact a job needs: its kernel, its Mesa packages, and
-// each test's script and payload files.
+// specRefs is every artifact a job needs: its kernel, its Mesa packages, the
+// files of a Performance run's set, and each test's script and payload files.
 func specRefs(spec api.JobSpec) []string {
 	refs := append([]string{spec.Kernel}, mesaRefs(spec)...)
+	if ps := spec.Performance; ps != nil && ps.Packages != nil {
+		for _, it := range ps.Packages.Items {
+			refs = append(refs, it.SHA256)
+		}
+	}
 	for _, t := range spec.Tests {
 		refs = append(refs, t.Script)
 		for _, p := range t.Payload {
