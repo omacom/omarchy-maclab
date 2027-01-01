@@ -1,6 +1,7 @@
 """Exercise publication lookup against local Git repositories only."""
-from contextlib import chdir
+from contextlib import ExitStack
 import hashlib
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -21,7 +22,9 @@ def publish(repo, path, text):
 
 class PublicationTest(unittest.TestCase):
     def test_stale_checkout_and_relative_state(self):
-        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as cleanup:
+            cleanup.callback(os.chdir, Path.cwd())
+            os.chdir(tmp)
             workspace = Path.cwd()
             kernel = workspace / "linux-aurora"
             packages = workspace / "omarchy-pkgs"
