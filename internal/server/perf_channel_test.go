@@ -178,9 +178,10 @@ func channelLab(t *testing.T, set *sets.Set) (*lab, *packageRepo) {
 			c.benchSet = func() (*sets.Set, error) { return set, nil }
 		}
 	}}, func(l *lab) {
-		l.sim.Stack = map[string]string{"linux-aurora": "7.2-1", "mesa-aurora": "1:26.3-1"}
-		l.sim.Compatible = []string{"apple,j504"}
+		l.sim.SetStack(map[string]string{"linux-aurora": "7.2-1", "mesa-aurora": "1:26.3-1"})
+		l.sim.SetCompatible("apple,j504")
 	})
+	l.waitDevice(func(d api.Device) bool { return len(d.Facts.Compatible) > 0 && d.Facts.Stack["mesa-aurora"] != "" })
 	v := l.s.dev(l.name)
 	v.mu.Lock()
 	v.d.Configuration = &api.Configuration{CPU: 8, GPU: 10}
@@ -341,7 +342,7 @@ func TestAChannelThatTheMacCannotBootIsRefused(t *testing.T) {
 	// Another boot loader on a Mac with no Sighting.
 	repo.kernel("stable", "j504")
 	repo.ship("stable", "m1n1-aurora", "1.6-2", []byte("m1n1"))
-	l.sim.Stack = map[string]string{"linux-aurora": "7.2-1", "m1n1-aurora": "1.6-1"}
+	l.sim.SetStack(map[string]string{"linux-aurora": "7.2-1", "m1n1-aurora": "1.6-1"})
 	l.waitDevice(func(d api.Device) bool { return d.Facts.Stack["m1n1-aurora"] != "" })
 	if _, body := l.askChannel("stable", 409); !strings.Contains(body, "no Sighting") {
 		t.Errorf("another boot loader: %s", body)
@@ -365,7 +366,7 @@ func TestWhatTheLabAddsToAChannelIsTheChannels(t *testing.T) {
 	l.noMorePerf(2)
 
 	// The Mac has the package: the snapshot's own is in the set it boots.
-	l.sim.Stack = map[string]string{"linux-aurora": "7.2-1", "omarchy-mlx": "0.6-1"}
+	l.sim.SetStack(map[string]string{"linux-aurora": "7.2-1", "omarchy-mlx": "0.6-1"})
 	l.waitDevice(func(d api.Device) bool { return d.Facts.Stack["omarchy-mlx"] != "" })
 	if again, _ := l.askChannel("edge", 200); again.Release != run.Release || again.Missing != 1 {
 		t.Errorf("asked again: %+v", again)

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
@@ -19,7 +20,11 @@ import (
 var labdMigrations embed.FS
 
 // store is labd.db.
-type store struct{ db *sqlitedb.DB }
+type store struct {
+	db *sqlitedb.DB
+	// snapshotMu is held while a Channel snapshot is read, merged and written.
+	snapshotMu sync.Mutex
+}
 
 func openStore(path string) (*store, error) {
 	db, err := sqlitedb.Open(path)
@@ -30,7 +35,7 @@ func openStore(path string) (*store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &store{db}, nil
+	return &store{db: db}, nil
 }
 
 // migrateStore brings a labd.db, maclab's or this lab's, to today's tables.

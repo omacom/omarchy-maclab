@@ -100,6 +100,8 @@ func (s *Server) takeSnapshot(ctx context.Context, channel string) (*channelSnap
 // takes the packages' signatures as the channel has them now, but for one
 // that could not be read now and was before.
 func (st *store) addSnapshot(sn *channelSnapshot) error {
+	st.snapshotMu.Lock()
+	defer st.snapshotMu.Unlock()
 	kept, err := st.snapshots(`WHERE s.sha256 = ?`, sn.SHA256)
 	if err != nil {
 		return err

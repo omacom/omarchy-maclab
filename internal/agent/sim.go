@@ -56,13 +56,13 @@ type Sim struct {
 	// Stack is the stack's installed packages the Mac reports; nil reports
 	// simStack.
 	Stack map[string]string
-	// Compatible is the device tree's compatible list the Mac reports.
-	Compatible []string
 
 	mu sync.Mutex
 	// bootStack is what the running boot holds of the stack besides Stack:
 	// a candidate boot's set.
-	bootStack  map[string]string
+	bootStack map[string]string
+	// compatible is the device tree's compatible list the Mac reports.
+	compatible []string
 	sleepFn    func(bool)
 	bootID     string
 	prevBootID string
@@ -258,8 +258,7 @@ func (s *Sim) Facts() api.Facts {
 		model = "Simulated Mac"
 	}
 	f := api.Facts{Hostname: "sim", Machine: "aarch64", DTModel: model, Bootloader: "grub",
-		Initramfs: "mkinitcpio", GUIUser: "sim", Watchdog: true, WatchdogArmed: true, PanicTimeout: 10, PreflightOK: true,
-		Compatible: slices.Clone(s.Compatible)}
+		Initramfs: "mkinitcpio", GUIUser: "sim", Watchdog: true, WatchdogArmed: true, PanicTimeout: 10, PreflightOK: true}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if kg := s.knownGoodLocked(); slices.Contains(s.removedKernels, kg) && !IsCandidateBoot(s.cmdline) {
@@ -268,6 +267,7 @@ func (s *Sim) Facts() api.Facts {
 	f.Problems = append(f.Problems, s.problems...)
 	f.Warnings = append(f.Warnings, s.warnings...)
 	f.PreflightOK = len(f.Problems) == 0
+	f.Compatible = s.compatible
 	f.Stack = maps.Clone(s.Stack)
 	if f.Stack == nil {
 		f.Stack = maps.Clone(simStack)
@@ -280,6 +280,20 @@ func (s *Sim) Facts() api.Facts {
 // which it reports but is no part of the stack.
 var simStack = map[string]string{"linux-aurora": "6.17.5.aurora1-1", "linux-aurora-headers": "6.17.5.aurora1-1",
 	"m1n1-aurora": "1.5.2-1", "mesa": "25.3.0-1", "ffmpeg": "2:9.0.2-2"}
+
+// SetStack is the Mac's owner installing other packages of the stack.
+func (s *Sim) SetStack(stack map[string]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Stack = stack
+}
+
+// SetCompatible gives the Mac a device tree's compatible list.
+func (s *Sim) SetCompatible(compatible ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.compatible = compatible
+}
 
 // SetPreflight makes the Mac's preflight find problems and warnings, from its
 // next check-in on, as lab-agent reports them.
