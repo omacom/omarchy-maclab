@@ -567,6 +567,32 @@ class TerminalTest(unittest.TestCase):
 # -- Wi-Fi and Thunderbolt after the resume --------------------------------------------------
 
 class AfterResumeTest(unittest.TestCase):
+    def _devices(self, *names):
+        import subprocess, tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as sysfs:
+            devices = Path(sysfs) / "bus/thunderbolt/devices"
+            devices.mkdir(parents=True)
+            for name in names:
+                (devices / name).mkdir()
+            script = sleep.LINKS_SCRIPT.replace("/sys/", '"$1"/')
+            output = subprocess.check_output(["sh", "-c", script, "sh", sysfs], text=True)
+        self.assertRegex(output, r"^time [^\n]*\ntbdevices [0-9]+\n$")
+        return sleep.parse_links(output)
+
+    def test_a_device_on_a_hex_route_is_counted_before_and_after_sleep(self):
+        before = self._devices("domain0", "0-0", "0-b", "0-b.0", "0-b:1.1")
+        after = self._devices("domain0", "0-0", "0-b")
+        self.assertEqual(sleep.judge_thunderbolt(before, [after], before.time or 0, 0)["status"], "pass")
+        self.assertEqual(before.tbdevices, 1)
+
+    def test_a_missing_device_on_a_hex_route_fails_even_when_another_device_returns(self):
+        before = self._devices("12-0", "12-1", "12-10b")
+        after = self._devices("12-0", "12-1", "12-1:1.1", "12-1.0")
+        self.assertEqual(sleep.judge_thunderbolt(before, [after], before.time or 0, 0)["status"], "fail")
+        self.assertEqual((before.tbdevices, after.tbdevices), (2, 1))
+
     def test_wi_fi_that_never_gets_its_address_back_fails(self):
         never = [links(SUSPEND_AT + 17.4 + i, wifi=0) for i in range(40)]
         host = sleep_run(["y", "n"], suspend_only(links=[BEFORE_SUSPEND, *never]))

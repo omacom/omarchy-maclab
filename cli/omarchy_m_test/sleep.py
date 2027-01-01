@@ -169,7 +169,13 @@ for d in /sys/class/net/*; do
 done
 n=0
 for d in /sys/bus/thunderbolt/devices/*; do
-  case ${d##*/} in *-0|*[!0-9-]*) ;; [0-9]*-[0-9]*) n=$((n + 1)) ;; esac
+  # Linux names routers and peers with a decimal domain and a hexadecimal route (%u-%llx).
+  # Route 0 is the host. Retimers and services have extra suffixes.
+  name=${d##*/}
+  case $name in [0-9]*-*) ;; *) continue ;; esac
+  case ${name%%-*} in *[!0-9]*) continue ;; esac
+  case ${name#*-} in ''|0*|*[!0-9a-f]*) continue ;; esac
+  n=$((n + 1))
 done
 echo "tbdevices $n"
 """
