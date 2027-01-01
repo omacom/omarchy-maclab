@@ -6,20 +6,64 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/omacom/omarchy-maclab/internal/api"
 	"github.com/omacom/omarchy-maclab/internal/client"
 )
 
-const perfUse = "lab perf rerun <mac> <release> [--no-wait]"
+const (
+	perfUse    = "lab perf run <mac> --channel stable|rc|edge | lab perf rerun <mac> <release> [--no-wait]"
+	perfRunUse = "lab perf run <mac> --channel stable|rc|edge"
+)
 
 // perfWait is how long lab perf rerun waits for its job: a Candidate boot
 // and the Full list.
 const perfWait = 3 * time.Hour
 
-// perfCmd is `lab perf rerun <mac> <release>`.
+// perfRunCmd is `lab perf run <mac> --channel <channel>`.
+func perfRunCmd(ctx context.Context, c *client.Client, args []string) error {
+	fs := flag.NewFlagSet("perf run", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	channel := fs.String("channel", "", "the channel to measure: stable, rc or edge")
+	pos, err := parseSet(fs, args)
+	if err != nil || len(pos) != 1 || *channel == "" {
+		return errors.New(perfRunUse)
+	}
+	run, err := c.PerfChannel(ctx, api.PerfChannelRequest{Mac: pos[0], Channel: *channel})
+	if err != nil {
+		return err
+	}
+	fmt.Println(perfChannelWords(run))
+	return nil
+}
+
+// perfChannelWords is what `lab perf run` and its tool say of the answer.
+func perfChannelWords(run *api.PerfChannelRun) string {
+	var b strings.Builder
+	if run.Missing == 0 {
+		fmt.Fprintf(&b, "%s has measured %s with %s already, each benchmark it can. Measure it again: lab perf rerun %s %s", run.Mac, run.Release, run.Bench, run.Mac, run.Release)
+		return b.String()
+	}
+	fmt.Fprintf(&b, "%s: Omarchy's %s channel is %s, with %d of %s's benchmarks to measure\n", run.Mac, run.Channel, run.Release, run.Missing, run.Bench)
+	for _, p := range run.Packages {
+		fmt.Fprintf(&b, "  %s %s\n", p.Name, p.Version)
+	}
+	if run.Waiting != "" {
+		fmt.Fprintf(&b, "It waits: %s. The lab starts it at the Mac's next free slot.\n", run.Waiting)
+	} else {
+		b.WriteString("The lab starts it now.\n")
+	}
+	fmt.Fprintf(&b, "Follow it: lab jobs %s", run.Mac)
+	return b.String()
+}
+
+// perfCmd is `lab perf run` and `lab perf rerun <mac> <release>`.
 func perfCmd(ctx context.Context, c *client.Client, args []string) error {
+	if len(args) > 0 && args[0] == "run" {
+		return perfRunCmd(ctx, c, args[1:])
+	}
 	if len(args) < 1 || args[0] != "rerun" {
 		return errors.New(perfUse)
 	}

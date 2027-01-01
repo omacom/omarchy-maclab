@@ -56,6 +56,8 @@ type Sim struct {
 	// Stack is the stack's installed packages the Mac reports; nil reports
 	// simStack.
 	Stack map[string]string
+	// Compatible is the device tree's compatible list the Mac reports.
+	Compatible []string
 
 	mu sync.Mutex
 	// bootStack is what the running boot holds of the stack besides Stack:
@@ -256,7 +258,8 @@ func (s *Sim) Facts() api.Facts {
 		model = "Simulated Mac"
 	}
 	f := api.Facts{Hostname: "sim", Machine: "aarch64", DTModel: model, Bootloader: "grub",
-		Initramfs: "mkinitcpio", GUIUser: "sim", Watchdog: true, WatchdogArmed: true, PanicTimeout: 10, PreflightOK: true}
+		Initramfs: "mkinitcpio", GUIUser: "sim", Watchdog: true, WatchdogArmed: true, PanicTimeout: 10, PreflightOK: true,
+		Compatible: slices.Clone(s.Compatible)}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if kg := s.knownGoodLocked(); slices.Contains(s.removedKernels, kg) && !IsCandidateBoot(s.cmdline) {

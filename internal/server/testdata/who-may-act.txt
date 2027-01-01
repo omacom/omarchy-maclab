@@ -492,9 +492,9 @@ a Performance rerun | a Lab-owned Mac | Admin | another's Lease | 409 MAC is lea
 a Performance rerun | a Lab-owned Mac | Maintainer | free | 200
 a Performance rerun | a Lab-owned Mac | Maintainer | own Lease | 200
 a Performance rerun | a Lab-owned Mac | Maintainer | another's Lease | 409 MAC is leased by joshua until 13:00:00
-a Performance rerun | a Lab-owned Mac | M team member | free | 403 a Performance rerun is a Maintainer's, or the Lease holder's of MAC: `lab lease MAC` first
+a Performance rerun | a Lab-owned Mac | M team member | free | 403 asking for a Performance run is a Maintainer's, or the Lease holder's of MAC: `lab lease MAC` first
 a Performance rerun | a Lab-owned Mac | M team member | own Lease | 200
-a Performance rerun | a Lab-owned Mac | M team member | another's Lease | 403 a Performance rerun is a Maintainer's, or the Lease holder's of MAC: `lab lease MAC` first
+a Performance rerun | a Lab-owned Mac | M team member | another's Lease | 403 asking for a Performance run is a Maintainer's, or the Lease holder's of MAC: `lab lease MAC` first
 a Performance rerun | a Lab-owned Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
 a Performance rerun | a Lab-owned Mac | the lab itself | any | -
 a Performance rerun | a Volunteer's Mac | Admin | free | 200
@@ -503,12 +503,27 @@ a Performance rerun | a Volunteer's Mac | Admin | another's Lease | 409 MAC is l
 a Performance rerun | a Volunteer's Mac | Maintainer | free | 200
 a Performance rerun | a Volunteer's Mac | Maintainer | own Lease | 200
 a Performance rerun | a Volunteer's Mac | Maintainer | another's Lease | 409 MAC is leased by joshua until 13:00:00
-a Performance rerun | a Volunteer's Mac | M team member | free | 403 a Performance rerun is a Maintainer's, or the Lease holder's of MAC: `lab lease MAC` first
+a Performance rerun | a Volunteer's Mac | M team member | free | 403 asking for a Performance run is a Maintainer's, or the Lease holder's of MAC: `lab lease MAC` first
 a Performance rerun | a Volunteer's Mac | M team member | own Lease | 200
-a Performance rerun | a Volunteer's Mac | M team member | another's Lease | 403 a Performance rerun is a Maintainer's, or the Lease holder's of MAC: `lab lease MAC` first
+a Performance rerun | a Volunteer's Mac | M team member | another's Lease | 403 asking for a Performance run is a Maintainer's, or the Lease holder's of MAC: `lab lease MAC` first
 a Performance rerun | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this is for the M team and Maintainers
 a Performance rerun | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
 a Performance rerun | a Volunteer's Mac | the lab itself | any | -
+a channel's Performance run | a Lab-owned Mac | Admin | any | 400 no channel "none": stable, rc, edge
+a channel's Performance run | a Lab-owned Mac | Maintainer | any | 400 no channel "none": stable, rc, edge
+a channel's Performance run | a Lab-owned Mac | M team member | free | 403 asking for a Performance run is a Maintainer's, or the Lease holder's of MAC: `lab lease MAC` first
+a channel's Performance run | a Lab-owned Mac | M team member | own Lease | 400 no channel "none": stable, rc, edge
+a channel's Performance run | a Lab-owned Mac | M team member | another's Lease | 403 asking for a Performance run is a Maintainer's, or the Lease holder's of MAC: `lab lease MAC` first
+a channel's Performance run | a Lab-owned Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
+a channel's Performance run | a Lab-owned Mac | the lab itself | any | -
+a channel's Performance run | a Volunteer's Mac | Admin | any | 400 no channel "none": stable, rc, edge
+a channel's Performance run | a Volunteer's Mac | Maintainer | any | 400 no channel "none": stable, rc, edge
+a channel's Performance run | a Volunteer's Mac | M team member | free | 403 asking for a Performance run is a Maintainer's, or the Lease holder's of MAC: `lab lease MAC` first
+a channel's Performance run | a Volunteer's Mac | M team member | own Lease | 400 no channel "none": stable, rc, edge
+a channel's Performance run | a Volunteer's Mac | M team member | another's Lease | 403 asking for a Performance run is a Maintainer's, or the Lease holder's of MAC: `lab lease MAC` first
+a channel's Performance run | a Volunteer's Mac | the Mac's Volunteer | any | 403 @linus lends a Mac and sees their own Macs; this is for the M team and Maintainers
+a channel's Performance run | a Volunteer's Mac | another Volunteer | any | 403 @vera lends a Mac and sees their own Macs; this is for the M team and Maintainers
+a channel's Performance run | a Volunteer's Mac | the lab itself | any | -
 an agent update | a Lab-owned Mac | Admin | free | 409 MAC is offline, so its lab-agent cannot be updated now
 an agent update | a Lab-owned Mac | Admin | own Lease | 409 MAC is not idle: owner holds a Lease on it until 13:00:00. lab agent-update waits for no job and no Lease
 an agent update | a Lab-owned Mac | Admin | another's Lease | 409 MAC is not idle: joshua holds a Lease on it until 13:00:00. lab agent-update waits for no job and no Lease

@@ -161,6 +161,12 @@ const usage = `lab: run kernels and tests on the Macs of Omarchy Mac Lab
   lab oob <device>                    its cable: sighted, not sighted or no cable, and what the ports show
   lab audit <device>                  labd's copy of a Volunteer's Mac's Audit log: every Maintainer action on it
   lab upload <file> [--for <mac>]     to the artifact store, in 32 MiB parts; cut, the same command resumes
+  lab perf run <mac> --channel stable|rc|edge
+                                      measure what that channel of Omarchy's package repository ships now against
+                                      macOS, with the Full list: the lab keeps a Channel snapshot of it and runs it
+                                      at the Mac's next free slot, as Candidate boots that leave the Mac's own
+                                      system as it is. It waits for every Lease, yours too. A Maintainer, or the
+                                      Mac's Lease holder
   lab perf rerun <mac> <release> [--no-wait]
                                       run the Mac's Performance run of a Release again, under your Lease (taken for
                                       you when you hold none): its values replace the last only if it succeeds.

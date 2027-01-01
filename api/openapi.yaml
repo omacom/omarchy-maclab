@@ -1910,6 +1910,27 @@ paths:
                 $ref: "#/components/schemas/Job"
         default:
           $ref: "#/components/responses/Refusal"
+  /api/perf/channel:
+    post:
+      tags: [performance]
+      summary: "Measure what a channel of Omarchy's package repository ships now on a Mac, as scheduled Performance runs of its Channel snapshot."
+      x-lab-viewers: ["M team member", Maintainer, Admin]
+      x-lab-credential: either
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PerfChannelRequest"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PerfChannelRun"
+        default:
+          $ref: "#/components/responses/Refusal"
   /api/performance:
     get:
       tags: [performance]
@@ -9326,6 +9347,44 @@ components:
         - Figure
         - Reason
         - Current
+      additionalProperties: false
+    PerfChannelRequest:
+      type: object
+      properties:
+        mac:
+          type: string
+        channel:
+          type: string
+      required:
+        - mac
+        - channel
+      additionalProperties: false
+    PerfChannelRun:
+      type: object
+      properties:
+        mac:
+          type: string
+        channel:
+          type: string
+        release:
+          type: string
+        packages:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/ReleasePackage"
+        bench:
+          type: string
+        missing:
+          type: integer
+        waiting:
+          type: string
+      required:
+        - mac
+        - channel
+        - release
+        - packages
+        - bench
+        - missing
       additionalProperties: false
     PerfCohortView:
       type: object

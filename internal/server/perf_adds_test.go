@@ -103,7 +103,7 @@ func TestAMetricThatAddsAPackageIsMeasuredApartOnTheReleaseWithIt(t *testing.T) 
 
 	// The next run that needs it boots the kept set; nothing is resolved again.
 	resolves := strings.Count(ops, "resolve adds")
-	if again := l.s.keptAddsSet(rel, ps.Adds); again == nil || again.Name != name {
+	if again := l.s.keptAddsSet(api.PerfPackageSet(rel.Name), ps.Adds); again == nil || again.Name != name {
 		t.Fatalf("the set is not kept: %+v", again)
 	}
 	if n := strings.Count(strings.Join(l.sim.CandidateOps(), ", "), "resolve adds"); n != resolves {

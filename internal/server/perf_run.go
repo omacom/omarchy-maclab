@@ -36,7 +36,7 @@ const (
 )
 
 func (s *Server) perfRunRoutes() []route {
-	return []route{{"GET /api/perf/macs", team, s.hPerfMacs}, {"POST /api/perf/rerun", team, s.hPerfRerun}}
+	return []route{{"GET /api/perf/macs", team, s.hPerfMacs}, {"POST /api/perf/rerun", team, s.hPerfRerun}, {"POST /api/perf/channel", team, s.hPerfChannel}}
 }
 
 // perfTests are what a Performance run's Candidate boot runs: the bench
@@ -213,14 +213,25 @@ func (r *jobRun) performance(ctx context.Context) (outcome, summary string) {
 		return api.OutcomeStageFailed, fmt.Sprintf("staging refused: %s runs lab-agent %s, which would fetch what the set lacks; a Performance run is staged offline, from lab-agent %s",
 			d.Name, orStr(d.Facts.AgentVersion, "(unknown)"), perfOfflineAgent)
 	}
-	if len(ps.Adds) > 0 && ps.Packages.Name != api.PerfAddsSet(ps.Release, ps.Adds) {
+	pr, err := r.s.perfReleaseNamed(ps.Release)
+	if err != nil {
+		return api.OutcomeStageFailed, "staging refused: " + err.Error()
+	}
+	if pr.snapshot != nil {
+		// Before the attempt opens: a file the channel does not serve, or one
+		// not signed, costs the metrics none of their attempts.
+		if err := r.fetchSnapshot(ctx, pr.snapshot, ps); err != nil {
+			if ctx.Err() != nil {
+				return api.OutcomeCanceled, "canceled while fetching " + ps.Release
+			}
+			r.s.addsWait.Store(addsWaitKey(ps.Release, nil), r.s.now())
+			return api.OutcomeStageFailed, "staging refused: " + err.Error()
+		}
+	}
+	if len(ps.Adds) > 0 && !pr.holds(ps.Packages, ps.Adds) && !strings.HasSuffix(ps.Packages.Name, strings.TrimPrefix(addsSetName("", ps.Adds), api.PerfPackageSet(""))) {
 		// Resolved before the attempt opens: a package Omarchy does not ship
 		// yet costs the metrics none of their attempts.
-		rels, err := r.s.store.releases(ps.Release)
-		if err != nil || len(rels) == 0 {
-			return api.OutcomeStageFailed, "staging refused: no Release " + ps.Release
-		}
-		set, err := r.perfAddsSet(ctx, rels[0], ps.Packages, ps.Adds)
+		set, err := r.perfAddsSet(ctx, pr, ps.Packages, ps.Adds)
 		if err != nil {
 			r.s.addsWait.Store(addsWaitKey(ps.Release, ps.Adds), r.s.now())
 			return api.OutcomeStageFailed, "staging refused: " + err.Error()
@@ -255,12 +266,8 @@ func (r *jobRun) performance(ctx context.Context) (outcome, summary string) {
 		}
 		r.savePerformance(res)
 	}()
-	rels, err := r.s.store.releases(ps.Release)
-	if err != nil || len(rels) == 0 {
-		return api.OutcomeStageFailed, "staging refused: no Release " + ps.Release
-	}
 	for _, check := range []func() error{
-		func() error { return releaseSupports(rels[0], d) },
+		func() error { return pr.supports(d) },
 		func() error { return r.s.setFilesStored(ps.Packages) },
 		func() error { return r.s.perfBootLoader(ps.Packages, d) },
 	} {
@@ -470,30 +477,26 @@ func (s *Server) queuePerfRerun(p actor, req api.PerfRerunRequest, asked *http.R
 	if err != nil {
 		return nil, refuse(409, "no Benchmark set to measure with: %v", err)
 	}
-	rels, err := s.store.releases(req.Release)
+	pr, err := s.perfReleaseNamed(req.Release)
 	if err != nil {
 		return nil, err
 	}
-	if len(rels) == 0 {
-		return nil, refuse(404, "no Release %q: a Release is listed once its manifest is frozen", req.Release)
-	}
-	rel := rels[0]
-	state, err := s.releaseState(rel.Name)
-	if err != nil {
-		return nil, err
-	}
-	list := perfList(state)
+	rel, list := pr.rel, pr.list
 	if list == "" {
+		state, err := s.releaseState(rel.Name)
+		if err != nil {
+			return nil, err
+		}
 		return nil, refuse(409, "Release %s is %s: its values have left the Performance pages, and it is measured no more", rel.Name, stateWords(state))
 	}
 	_, groups := perfGroups(bench.List(list))
 	metrics := omarchyMetrics(groups[""])
-	set, err := s.releaseSet(rel)
+	d := v.snapshot()
+	set, err := pr.packages(s, d)
 	if err != nil {
 		return nil, err
 	}
-	d := v.snapshot()
-	if err := releaseSupports(rel, d); err != nil {
+	if err := pr.supports(d); err != nil {
 		return nil, err
 	}
 	if err := s.perfBootLoader(set, d); err != nil {

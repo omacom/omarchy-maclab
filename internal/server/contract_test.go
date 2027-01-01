@@ -112,6 +112,7 @@ var tokenRoutes = []string{
 
 	"POST /api/compares",
 	"POST /api/perf/rerun",
+	"POST /api/perf/channel",
 	"POST /api/jobs",
 	"GET /api/jobs",
 	"GET /api/jobs/{id}",
@@ -1343,10 +1344,13 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	results.export("/api/models/" + models.Models[0].Board)
 	cmpLab, _ := compareLab(t, func(c *labConfig) { c.wrap = kept.of })
 	cmpLab.compare(harnessToken, api.CompareRequest{After: "7.3"})
-	perf, _ := perfLab(t, labConfig{wrap: kept.of}, nil)
+	channels, from := newPackageRepo(t)
+	channels.kernel("edge", "j504")
+	perf, _ := perfLab(t, labConfig{wrap: kept.of, config: func(c *Config) { c.packages = from }}, nil)
 	perf.perfRelease("7.3", perf.s.now(), []string{perf.name})
 	perf.expect(perf.nthPerfJob(1), api.OutcomePass)
 	perf.as(harnessToken, "POST", "/api/perf/rerun", api.PerfRerunRequest{Mac: perf.name, Release: "7.3"})
+	perf.askChannel("edge", 200)
 	// A candidate set, in results of its own: the exports above keep theirs.
 	sets := newPublicLab(t, nil)
 	sets.h = kept.of(sets.h)

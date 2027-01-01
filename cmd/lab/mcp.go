@@ -825,9 +825,21 @@ func newMCP(c *client.Client) *mcp.Server {
 			}
 			return text(b.String()), nil, nil
 		})
+	type perfRunArg struct {
+		Mac     string `json:"mac"`
+		Channel string `json:"channel" jsonschema:"stable, rc or edge"`
+	}
+	mcp.AddTool(s, &mcp.Tool{Name: "lab_perf_run", Description: "Measure what a channel of Omarchy's package repository (stable, rc or edge) ships now on a Mac against macOS, with the current Benchmark set's Full list (a Maintainer, or the Mac's Lease holder). The lab keeps a Channel snapshot of it and runs it by itself at the Mac's next free slot, as Candidate boots that leave the Mac's own system as it is; it waits for every Lease, yours too. Follow it with lab_jobs."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, a perfRunArg) (*mcp.CallToolResult, any, error) {
+			run, err := c.PerfChannel(ctx, api.PerfChannelRequest{Mac: a.Mac, Channel: a.Channel})
+			if err != nil {
+				return nil, nil, err
+			}
+			return text(perfChannelWords(run)), nil, nil
+		})
 	type perfRerunArg struct {
 		Mac     string `json:"mac"`
-		Release string `json:"release" jsonschema:"the Release's name, as lab_installed_list shows it"`
+		Release string `json:"release" jsonschema:"the Release's name, as lab_installed_list shows it, or the Channel snapshot's, as lab_perf_run does"`
 	}
 	mcp.AddTool(s, &mcp.Tool{Name: "lab_perf_rerun", Description: "Run a Mac's Performance run of a Release again (a Maintainer, or the Mac's Lease holder), under your Lease, taken for you when you hold none: its values replace the last only if it succeeds. Answers the job; follow it with lab_wait."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, a perfRerunArg) (*mcp.CallToolResult, any, error) {

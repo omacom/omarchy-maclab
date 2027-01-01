@@ -10,7 +10,9 @@ package server
 // run's cleanup ends. The Quick list while a Release has no verdict, the
 // rest of the Full list once it is qualified, so nothing is measured twice;
 // a benchmark that failed, or was skipped for a passing reason, runs once
-// more at the Mac's next slot, and after that stays as it is.
+// more at the Mac's next slot, and after that stays as it is. A Channel
+// snapshot somebody asked for on the Mac comes before any Release, with the
+// Full list (perf_channel.go).
 
 import (
 	"fmt"
@@ -59,14 +61,20 @@ func (s *Server) perfScheduler() {
 // perfRelease is a Release as the scheduler weighs it; its set is resolved
 // once a Mac misses something of it.
 type perfRelease struct {
-	rel     api.Release
-	list    string
-	set     *api.PackageSet
-	setErr  error
-	weighed bool
+	rel  api.Release
+	list string
+	// snapshot is the Channel snapshot rel stands for, nil for a frozen
+	// Release.
+	snapshot *channelSnapshot
+	set      *api.PackageSet
+	setErr   error
+	weighed  bool
 }
 
-func (pr *perfRelease) packages(s *Server) (*api.PackageSet, error) {
+func (pr *perfRelease) packages(s *Server, d api.Device) (*api.PackageSet, error) {
+	if pr.snapshot != nil {
+		return s.snapshotSet(pr.snapshot, d)
+	}
 	if !pr.weighed {
 		pr.set, pr.setErr = s.releaseSet(pr.rel)
 		pr.weighed = true
@@ -132,27 +140,31 @@ func perfMacWanted(d api.Device) bool {
 // set a Lab-owned Mac resolved.
 func (s *Server) perfWanted(v *dev, bench *sets.Set, rels []*perfRelease) *api.JobSpec {
 	d := v.snapshot()
-	if !perfMacWanted(d) || !versionAtLeast(d.Facts.AgentVersion, perfOfflineAgent) {
+	if bench == nil || !perfMacWanted(d) || !versionAtLeast(d.Facts.AgentVersion, perfOfflineAgent) {
 		return nil
 	}
-	for _, pr := range rels {
-		if releaseSupports(pr.rel, d) != nil {
+	asked, err := s.snapshotsAsked(d.ID)
+	if err != nil {
+		s.perfNote(d.Name, err)
+	}
+	for _, pr := range append(asked, rels...) {
+		if pr.supports(d) != nil || pr.snapshot != nil && s.addsWaiting(pr.rel.Name, nil) {
 			continue
 		}
 		keys, groups := perfGroups(bench.List(pr.list))
 		for _, key := range keys {
 			adds := addsOf(key)
 			metrics, err := s.perfMissing(d, bench, api.PerfTarget(pr.rel.Name, adds), groups[key])
-			if err != nil || len(metrics) == 0 {
+			if err != nil || len(metrics) == 0 || !pr.carries(adds) {
 				continue
 			}
-			set, err := pr.packages(s)
+			set, err := pr.packages(s, d)
 			if err != nil {
 				s.perfNote(pr.rel.Name, err)
 				break
 			}
-			if len(adds) > 0 {
-				if kept := s.keptAddsSet(pr.rel, adds); kept != nil {
+			if len(adds) > 0 && !pr.holds(set, adds) {
+				if kept := s.keptAddsSet(set.Name, adds); kept != nil {
 					set = kept
 				} else if d.IsVolunteer() || s.addsWaiting(pr.rel.Name, adds) {
 					continue

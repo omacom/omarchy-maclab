@@ -1,0 +1,309 @@
+package server
+
+import (
+	"archive/tar"
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/armor"
+	"github.com/klauspost/compress/zstd"
+
+	"github.com/omacom/omarchy-maclab/internal/agent/tests/bench/sets"
+	"github.com/omacom/omarchy-maclab/internal/api"
+	"github.com/omacom/omarchy-maclab/internal/modelkernel"
+	"github.com/omacom/omarchy-maclab/internal/perf"
+)
+
+// packageRepo is Omarchy's package repository as a test has it: each channel's
+// packages, signed by a key of the test's own.
+type packageRepo struct {
+	t    *testing.T
+	key  *openpgp.Entity
+	keys []byte
+	mu   sync.Mutex
+	db   map[string]map[string]string // channel, package, desc
+	file map[string][]byte            // channel/aarch64/file
+}
+
+func newPackageRepo(t *testing.T) (*packageRepo, modelkernel.Repository) {
+	t.Helper()
+	key, err := openpgp.NewEntity("test", "", "test@example.org", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pub bytes.Buffer
+	w, err := armor.Encode(&pub, openpgp.PublicKeyType, nil)
+	if err == nil {
+		err = key.Serialize(w)
+	}
+	if err == nil {
+		err = w.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &packageRepo{t: t, key: key, db: map[string]map[string]string{}, file: map[string][]byte{}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		channel, file, _ := strings.Cut(strings.TrimPrefix(q.URL.Path, "/"), "/aarch64/")
+		if file == "omarchy.db" && r.db[channel] != nil {
+			files := map[string]string{}
+			for name, desc := range r.db[channel] {
+				files[name+"-1/desc"] = desc
+			}
+			w.Write(tarZst(t, files))
+			return
+		}
+		b, ok := r.file[channel+"/"+file]
+		if !ok {
+			http.NotFound(w, q)
+			return
+		}
+		w.Write(b)
+	}))
+	t.Cleanup(srv.Close)
+	return r, modelkernel.Repository{Base: srv.URL + "/", Keys: pub.Bytes()}
+}
+
+func tarZst(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	z, err := zstd.NewWriter(&b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := tar.NewWriter(z)
+	for name, body := range files {
+		if err := w.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(body))}); err != nil {
+			t.Fatal(err)
+		}
+		w.Write([]byte(body))
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// ship puts the package in the channel, signed over body by the
+// repository's key: what the channel serves of it is body unless served is
+// given.
+func (r *packageRepo) ship(channel, name, version string, body []byte, served ...[]byte) {
+	r.t.Helper()
+	var sig bytes.Buffer
+	signed := body
+	if len(served) > 0 {
+		body = served[0]
+	}
+	if err := openpgp.DetachSign(&sig, r.key, bytes.NewReader(signed), nil); err != nil {
+		r.t.Fatal(err)
+	}
+	sum := sha256.Sum256(body)
+	file := name + "-" + version + "-aarch64.pkg.tar.zst"
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.db[channel] == nil {
+		r.db[channel] = map[string]string{}
+	}
+	r.db[channel][name] = fmt.Sprintf("%%FILENAME%%\n%s\n\n%%NAME%%\n%s\n\n%%VERSION%%\n%s\n\n%%SHA256SUM%%\n%s\n\n%%PGPSIG%%\n%s\n\n",
+		file, name, version, hex.EncodeToString(sum[:]), base64.StdEncoding.EncodeToString(sig.Bytes()))
+	r.file[channel+"/"+file] = body
+}
+
+func (r *packageRepo) kernel(channel, board string) {
+	r.ship(channel, "linux-aurora", candidateKernel, tarZst(r.t, map[string]string{"usr/lib/modules/" + candidateKernel + "/dtbs/t8103-" + board + ".dtb": "tree"}))
+}
+
+// channelLab is perfLab with the repository's edge channel: a kernel for the
+// simulated Mac's board, its user pages, a Mesa newer than the Mac's and a
+// package the Mac has not installed.
+func channelLab(t *testing.T, set *sets.Set) (*lab, *packageRepo) {
+	t.Helper()
+	repo, from := newPackageRepo(t)
+	repo.kernel("edge", "j504")
+	repo.ship("edge", "aurora-userpages", candidateKernel, []byte("user pages"))
+	repo.ship("edge", "mesa-aurora", "1:27.0-3", []byte("mesa"))
+	repo.ship("edge", "omarchy-mlx", "0.7-1", []byte("mlx"))
+	repo.ship("edge", "hyprland", "1-1", []byte("no package of the stack"))
+	l, _ := perfLab(t, labConfig{config: func(c *Config) {
+		c.packages = from
+		if set != nil {
+			c.benchSet = func() (*sets.Set, error) { return set, nil }
+		}
+	}}, func(l *lab) {
+		l.sim.Stack = map[string]string{"linux-aurora": "7.2-1", "mesa-aurora": "1:26.3-1"}
+		l.sim.Compatible = []string{"apple,j504"}
+	})
+	v := l.s.dev(l.name)
+	v.mu.Lock()
+	v.d.Configuration = &api.Configuration{CPU: 8, GPU: 10}
+	v.mu.Unlock()
+	return l, repo
+}
+
+func (l *lab) askChannel(channel string, code int) (api.PerfChannelRun, string) {
+	l.t.Helper()
+	r, body := l.as(harnessToken, "POST", "/api/perf/channel", api.PerfChannelRequest{Mac: l.name, Channel: channel})
+	if r.StatusCode != code {
+		l.t.Fatalf("asking for %s: %s %s, want %d", channel, r.Status, body, code)
+	}
+	var run api.PerfChannelRun
+	json.Unmarshal([]byte(body), &run)
+	return run, body
+}
+
+// plainSet is the test set without the metrics that add packages.
+func plainSet(t *testing.T) *sets.Set {
+	t.Helper()
+	s := *unmirroredSet(t)
+	s.Metrics = slices.DeleteFunc(slices.Clone(s.Metrics), func(m sets.Metric) bool { return m.AddsKey() != "" })
+	return &s
+}
+
+// What a channel ships is measured with no Release frozen: the Mac boots the
+// channel's version of each package it has, measures the Full list on that
+// kernel, and its values are published under the snapshot's name. The same
+// contents asked for again are not measured again.
+func TestAChannelIsMeasuredOnAMacAsItShipsNow(t *testing.T) {
+	set := plainSet(t)
+	l, repo := channelLab(t, set)
+	all := omarchyMetrics(set.List(sets.Full))
+	run, _ := l.askChannel("edge", 200)
+	if !strings.HasPrefix(run.Release, "edge-"+candidateKernel+"-") || run.Missing != len(all) || run.Waiting != "" {
+		t.Errorf("the answer: %+v, want %d missing", run, len(all))
+	}
+	want := []api.ReleasePackage{{Name: "linux-aurora", Version: candidateKernel}, {Name: "aurora-userpages", Version: candidateKernel}, {Name: "mesa-aurora", Version: "1:27.0-3"}}
+	if !slices.Equal(run.Packages, want) {
+		t.Errorf("the Mac boots %v, want %v", run.Packages, want)
+	}
+	j := l.nthPerfJob(1)
+	l.expect(j, api.OutcomePass)
+	ps, res := j.Spec.Performance, j.Result.Performance
+	if ps.Release != run.Release || ps.List != sets.Full || !slices.Equal(ps.Metrics, all) || ps.Kernel != candidateKernel || j.UnderLease || j.Spec.Holder != perfScheduled {
+		t.Errorf("spec %+v, holder %q, under a Lease %v", ps, j.Spec.Holder, j.UnderLease)
+	}
+	if res.Kernel != candidateKernel || res.Booted["mesa-aurora"] != "1:27.0-3" || res.State != perf.Succeeded {
+		t.Errorf("result %+v", res)
+	}
+	l.noMorePerf(1)
+	p, err := l.s.publishedPerf()
+	if err != nil || len(p.Releases) != 1 || p.Releases[0].Kernel != run.Release || len(p.Values) != len(all) {
+		t.Errorf("published %+v, %d values (%v)", p.Releases, len(p.Values), err)
+	}
+	if _, left := p.Pruned(); len(left) > 0 {
+		t.Errorf("left out of reports.db: %v", left)
+	}
+	if again, _ := l.askChannel("edge", 200); again.Missing != 0 || again.Release != run.Release {
+		t.Errorf("asked again: %+v", again)
+	}
+	l.noMorePerf(1)
+
+	// Another Mesa is another snapshot, even on the same kernel.
+	repo.ship("edge", "mesa-aurora", "1:27.0-4", []byte("newer mesa"))
+	if next, _ := l.askChannel("edge", 200); next.Release == run.Release || next.Missing != len(all) {
+		t.Errorf("after a new Mesa: %+v", next)
+	}
+	l.expect(l.nthPerfJob(2), api.OutcomePass)
+
+	r, body := l.as(harnessToken, "POST", "/api/perf/rerun", api.PerfRerunRequest{Mac: l.name, Release: run.Release})
+	if r.StatusCode != 200 {
+		t.Fatalf("a rerun of the snapshot: %s %s", r.Status, body)
+	}
+	l.expect(l.nthPerfJob(3), api.OutcomePass)
+}
+
+// A file Omarchy's key did not sign is never staged, and costs the metrics
+// none of their attempts; asked again, the lab tries again.
+func TestAChannelsFileThatIsNotSignedIsNeverStaged(t *testing.T) {
+	l, repo := channelLab(t, plainSet(t))
+	repo.ship("edge", "mesa-aurora", "1:27.0-3", []byte("mesa"), []byte("not what was signed"))
+	run, _ := l.askChannel("edge", 200)
+	j := l.nthPerfJob(1)
+	if j.Outcome != api.OutcomeStageFailed || !strings.Contains(j.Summary, "not signed by Omarchy's package key") {
+		t.Errorf("%s: %s", j.Outcome, j.Summary)
+	}
+	if ops := l.sim.CandidateOps(); slices.ContainsFunc(ops, func(op string) bool { return strings.HasPrefix(op, "stage") }) {
+		t.Errorf("candidate ops: %v", ops)
+	}
+	if att, err := l.s.store.perfAttempts(l.name, testSet, perf.SideOmarchy, run.Release); err != nil || len(att) != 0 {
+		t.Errorf("attempts %+v (%v)", att, err)
+	}
+	l.noMorePerf(1)
+	l.askChannel("edge", 200)
+	l.expect(l.nthPerfJob(2), api.OutcomeStageFailed)
+}
+
+func TestAChannelThatTheMacCannotBootIsRefused(t *testing.T) {
+	l, repo := channelLab(t, plainSet(t))
+	if _, body := l.askChannel("nightly", 400); !strings.Contains(body, "stable, rc, edge") {
+		t.Errorf("no such channel: %s", body)
+	}
+	l.askChannel("rc", 502) // nothing ships there
+
+	// A kernel with no device tree for the board is found as the job starts.
+	repo.kernel("edge", "j314s")
+	l.askChannel("edge", 200)
+	if j := l.nthPerfJob(1); j.Outcome != api.OutcomeStageFailed || !strings.Contains(j.Summary, "no device tree for") {
+		t.Errorf("%s: %s", j.Outcome, j.Summary)
+	}
+
+	// Another boot loader on a Mac with no Sighting.
+	repo.kernel("stable", "j504")
+	repo.ship("stable", "uboot-aurora", "2026.07-2", []byte("u-boot"))
+	l.sim.Stack = map[string]string{"linux-aurora": "7.2-1", "uboot-aurora": "2026.07-1"}
+	l.waitDevice(func(d api.Device) bool { return d.Facts.Stack["uboot-aurora"] != "" })
+	if _, body := l.askChannel("stable", 409); !strings.Contains(body, "no Sighting") {
+		t.Errorf("another boot loader: %s", body)
+	}
+}
+
+// The packages the lab adds are the channel's too: a metric whose package
+// the channel does not ship is not measured of it, and one the Mac resolved
+// at another version is refused.
+func TestWhatTheLabAddsToAChannelIsTheChannels(t *testing.T) {
+	set, added := addsSet(t, "omarchy-mlx")
+	others := slices.DeleteFunc(slices.Clone(set.Metrics), func(m sets.Metric) bool { return m.AddsKey() != "" && m.ID != added })
+	set.Metrics = others
+	l, repo := channelLab(t, set)
+	run, _ := l.askChannel("edge", 200)
+	l.expect(l.nthPerfJob(1), api.OutcomePass)
+	j := l.nthPerfJob(2)
+	if j.Outcome != api.OutcomeStageFailed || !strings.Contains(j.Summary, "the Mac's repositories have omarchy-mlx") || !slices.Equal(j.Spec.Performance.Metrics, []string{added}) {
+		t.Errorf("%s: %s", j.Outcome, j.Summary)
+	}
+	l.noMorePerf(2)
+
+	// The Mac has the package: the snapshot's own is in the set it boots.
+	l.sim.Stack = map[string]string{"linux-aurora": "7.2-1", "omarchy-mlx": "0.6-1"}
+	l.waitDevice(func(d api.Device) bool { return d.Facts.Stack["omarchy-mlx"] != "" })
+	if again, _ := l.askChannel("edge", 200); again.Release != run.Release || again.Missing != 1 {
+		t.Errorf("asked again: %+v", again)
+	}
+	j = l.nthPerfJob(3)
+	l.expect(j, api.OutcomePass)
+	if cur, _ := l.s.store.perfCurrent(l.name, l.s.dev(l.name).snapshot().ID, set.Name, run.Release+"+omarchy-mlx"); len(cur) != 1 || cur[0].Metric != added {
+		t.Errorf("values with the package: %+v", cur)
+	}
+
+	// A channel without it measures the rest.
+	repo.kernel("stable", "j504")
+	without, _ := l.askChannel("stable", 200)
+	if want := len(omarchyMetrics(set.List(sets.Full))) - 1; without.Missing != want {
+		t.Errorf("stable, which ships no omarchy-mlx: %+v, want %d missing", without, want)
+	}
+}

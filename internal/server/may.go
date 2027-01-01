@@ -219,8 +219,8 @@ var (
 	toPromote = act{kind: promoteAct}
 	// toSetRecovery is the Mac's recovery policy set by hand.
 	toSetRecovery = act{kind: recoverySetAct}
-	// toCompare is a Compare and toRerunPerf a Performance rerun, before
-	// either takes the Lease itself.
+	// toCompare is a Compare, and toRerunPerf a Performance rerun, before
+	// either takes the Lease itself, or a channel's Performance run.
 	toCompare   = act{kind: compareAct}
 	toRerunPerf = act{kind: perfRerunAct}
 	// toSignIn is lab sign-in of the Mac, and toSayAtMac a person saying
@@ -353,6 +353,7 @@ var macActs = map[string]actKind{
 	"POST /api/compares":                           compareAct,
 	"GET /api/perf/macs":                           perfRerunAct,
 	"POST /api/perf/rerun":                         perfRerunAct,
+	"POST /api/perf/channel":                       perfRerunAct,
 	"POST /api/builds":                             buildAct,
 	"POST /api/artifacts":                          uploadForAct,
 	"POST /api/artifacts/uploads":                  uploadForAct,
@@ -510,7 +511,7 @@ func (s *Server) may(who actor, v *dev, a act) error {
 	case perfRerunAct:
 		if !who.isMaintainer() && !s.holdsLease(v, who.Person) {
 			name := v.snapshot().Name
-			return refuse(403, "a Performance rerun is a Maintainer's, or the Lease holder's of %s: `lab lease %s` first", name, name)
+			return refuse(403, "asking for a Performance run is a Maintainer's, or the Lease holder's of %s: `lab lease %s` first", name, name)
 		}
 	case signInAct:
 		if err := s.maySignIn(v, &who.Person); err != nil || v.snapshot().IsVolunteer() {

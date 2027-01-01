@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "ffeacdfbbc6a912b3437c7ceae4135390d5be59765bf3e0bbbc14dce6fff1050";
+export const contractSHA256 = "b65e02e090af47db51169aad946d6abaf17a45a886e7ddb1442c25469c7f3c88";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -2101,6 +2101,19 @@ export type Schemas = {
     Figure: Schemas["PerfFigureView"];
     Reason: string;
     Current: boolean;
+  };
+  PerfChannelRequest: {
+    mac: string;
+    channel: string;
+  };
+  PerfChannelRun: {
+    mac: string;
+    channel: string;
+    release: string;
+    packages: Schemas["ReleasePackage"][] | null;
+    bench: string;
+    missing: number;
+    waiting?: string;
   };
   PerfCohortView: {
     Version: string;
@@ -4287,6 +4300,13 @@ export type Routes = {
     body: undefined;
     answer: Schemas["FormDone"];
   };
+  /** Measure what a channel of Omarchy's package repository ships now on a Mac, as scheduled Performance runs of its Channel snapshot. */
+  "POST /api/perf/channel": {
+    params: Record<string, never>;
+    query: Record<string, never>;
+    body: Schemas["PerfChannelRequest"];
+    answer: Schemas["PerfChannelRun"];
+  };
   /** Queue a Performance rerun. */
   "POST /api/perf/rerun": {
     params: Record<string, never>;
@@ -4485,6 +4505,7 @@ export const routes: {
   "POST /api/people/{id}/request/approve": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/people/{id}/request/decline": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/people/{id}/unblock": { credential: "Web pass", media: "json", relay: false, tells: [] },
+  "POST /api/perf/channel": { credential: "either", media: "json", relay: false, tells: [] },
   "POST /api/perf/rerun": { credential: "either", media: "json", relay: false, tells: [] },
   "POST /api/reports/{id}/delete": { credential: "Web pass", media: "json", relay: false, tells: [] },
   "POST /api/reports/{id}/hide": { credential: "Web pass", media: "json", relay: false, tells: [] },
