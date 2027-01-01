@@ -35,7 +35,7 @@ script).
     kernel without the bus fails.
   - External displays (automatic, usb4-displays): the DRM connectors on
     USB-C (connector type USB: card2-USB-2 is Hyprland's USB-2) from
-    /sys/class/drm, connected or not, in use and their preferred mode. It
+    /sys/class/drm, connected or not, in use and their first listed mode. It
     passes when every connected one is in use; with none connected it is
     skipped; a Mac whose kernel has no USB-C connectors at all fails (no DP
     alt mode). HDMI is display.outputs' and only noted.
@@ -123,7 +123,7 @@ PARTNERS_SCRIPT = r"""for p in /sys/class/typec/port*-partner; do
 done"""
 PARTNERS = ["sh", "-c", PARTNERS_SCRIPT]
 
-# "connector NAME STATUS ENABLED MODE" per DRM connector (MODE: the preferred one, when connected).
+# "connector NAME STATUS ENABLED MODE" per DRM connector (MODE: the first mode listed in sysfs).
 DISPLAYS_SCRIPT = r"""for c in /sys/class/drm/card*-*; do
   [ -r "$c/status" ] || continue
   echo "connector ${c##*/} $(cat "$c/status") $(cat "$c/enabled" 2>/dev/null) $(head -n 1 "$c/modes" 2>/dev/null)"
@@ -390,7 +390,7 @@ def displays(ctx: Context) -> tuple[dict, list[Connector]]:
     for c in usb_c:
         if c.connected:
             state = "in use" if c.enabled else "connected but not in use"
-            evidence.append(f"{c.name}: {state}" + (f", {c.mode} preferred" if c.mode else ""))
+            evidence.append(f"{c.name}: {state}" + (f", first listed mode {c.mode}" if c.mode else ""))
     for c in connectors:
         if c.name.startswith("HDMI") and c.connected:
             evidence.append(f"{c.name}: connected (HDMI, not USB-C: see display.outputs)")
@@ -414,7 +414,7 @@ def devices_work(ctx: Context, usb: Usb, links: Thunderbolt) -> dict:
 def picture(ctx: Context, lit: list[Connector]) -> dict:
     if not lit:
         return human.skip(PICTURE, "no display in use on a USB-C port")
-    shown = ", ".join(c.name + (f" at {c.mode}" if c.mode else "") for c in lit)
+    shown = ", ".join(c.name for c in lit)
     return human.check(ctx, PICTURE, PICTURE_QUESTION, [f"display on USB-C: {shown}"])
 
 

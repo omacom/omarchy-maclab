@@ -34,6 +34,10 @@ own EDID preference, it waits two seconds and reads the connectors, session,
 rules and EDID again before failing. Two monitors sharing a mode is fine
 when each is at its own preferred resolution.
 
+If one output disappears during that wait, the check skips it and records which connector dropped out. A remaining output below its preferred resolution still fails the check.
+
+The Ports section shows the first mode listed by DRM. That list alone cannot tell which resolution is active. The picture check records which USB-C outputs were in use when it asked the question.
+
 There is no prompt or mode change. The internal panel is excluded; USB-C,
 DisplayPort and HDMI are included. Missing external displays, unavailable
 Hyprland state, unreadable or invalid EDIDs (including a missing first

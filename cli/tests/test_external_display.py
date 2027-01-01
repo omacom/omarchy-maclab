@@ -202,6 +202,38 @@ class NativeModeTest(unittest.TestCase):
         self.assertEqual(host.slept, [2])
         self.assertIn("re-read after 2s settling", result["evidence"])
 
+    def test_a_lost_connector_cannot_turn_a_lower_mode_into_a_pass(self):
+        preferred = {"USB-1": (3440, 1440), "USB-2": (3440, 1440), "DP-3": (3840, 2160)}
+        second = monitor("USB-2", id=3)
+        initial = [monitor(), second, monitor("DP-3", 1920, 1080, id=2)]
+        recovered = monitor("DP-3", 3840, 2160, id=2)
+        lost = "card2-DP-3: skipped: no longer connected after settling"
+
+        def recheck(outputs):
+            class Settling(NativeHost):
+                def sleep(self, seconds):
+                    super().sleep(seconds)
+                    self.recording["commands"][:2] = fixture(outputs)["commands"][:2]
+
+            result, host = run(fixture(initial, preferred), Settling)
+            self.assertEqual(host.slept, [2])
+            return result
+
+        result = recheck([monitor(), second])
+        self.assertEqual(result["status"], "skip")
+        self.assertIn(lost, result["evidence"])
+        self.assertIn("USB-1: current 3440x1440", result["evidence"][1])
+
+        result = recheck([monitor(width=2560), second])
+        self.assertEqual(result["status"], "fail")
+        self.assertIn(lost, result["evidence"])
+
+        result = recheck([recovered, monitor(), second])
+        self.assertEqual(result["status"], "pass")
+        self.assertNotIn(lost, result["evidence"])
+
+        self.assertEqual(recheck([])["status"], "skip")
+
     def test_loss_of_session_while_settling_skips(self):
         class Gone(NativeHost):
             def sleep(self, seconds):

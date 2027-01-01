@@ -187,6 +187,7 @@ def check(ctx: Context) -> dict:
         return _result("skip", ["skipped: Hyprland session or monitor list unavailable"])
     result = _evaluate(ctx.host, connectors, monitors)
     if result["status"] == "fail":
+        initial = set(connectors)
         ctx.host.sleep(SETTLE_SECONDS)
         connectors, monitors = _connected(ctx.host), _monitors(ctx.host)
         if connectors is None or monitors is None:
@@ -195,6 +196,10 @@ def check(ctx: Context) -> dict:
             result = _result("skip", ["skipped: no external display connected after settling"])
         else:
             result = _evaluate(ctx.host, connectors, monitors)
+            for card, name in sorted(initial.difference(connectors)):
+                if result["status"] == "pass":
+                    result["status"] = "skip"
+                result["evidence"].append(f"{card}-{name}: skipped: no longer connected after settling")
         result["evidence"].append(f"re-read after {SETTLE_SECONDS}s settling")
     result["evidence"].extend(diagnostics(ctx.host, connectors or []))
     return result

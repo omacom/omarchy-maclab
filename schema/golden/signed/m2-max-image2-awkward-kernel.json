@@ -1870,7 +1870,7 @@
       "status": "pass",
       "evidence": [
         "USB-C display connectors: 3 (USB-1, USB-2, USB-3)",
-        "USB-2: in use, 3440x1440 preferred"
+        "USB-2: in use, first listed mode 3440x1440"
       ],
       "classification": {
         "outcome": "works",
@@ -1906,7 +1906,7 @@
       "kind": "human",
       "status": "skip",
       "evidence": [
-        "display on USB-C: USB-2 at 3440x1440",
+        "display on USB-C: USB-2",
         "asked: Look at the display on USB-C: is the picture sharp and steady at its full resolution, and does the pointer move onto it?",
         "answer: none (counted as skipped)"
       ],
@@ -2339,6 +2339,6 @@
   ],
   "signature": {
     "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHWZLEbyxAyRBj1yRyeHbRhQvVhcrUqpMaNH7ivMU1DW",
-    "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgdZksRvLEDJEGPXJHJ4dtGFC9WF\nytSqkxo0fuK8xTUNYAAAAVb21hcmNoeS1tLXRlc3QtcmVwb3J0AAAAAAAAAAZzaGE1MTIA\nAABTAAAAC3NzaC1lZDI1NTE5AAAAQDOY9Me2Q/fZYQ9AfvwgwRy5PoyDQ9rlY0mkUpHJP1\nFblcebJhst8LAgnXNolGf+ChEcp57hcKcK2EHrIWDkGAA=\n-----END SSH SIGNATURE-----"
+    "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgdZksRvLEDJEGPXJHJ4dtGFC9WF\nytSqkxo0fuK8xTUNYAAAAVb21hcmNoeS1tLXRlc3QtcmVwb3J0AAAAAAAAAAZzaGE1MTIA\nAABTAAAAC3NzaC1lZDI1NTE5AAAAQOF3xgHil1HxX7SkCMwM37l/lZNKHBewJUSmdBSG8K\nYxOkkIEBdwjKP2U4u+lX0lhOYj9LQyeFwxmcgSCOenqAE=\n-----END SSH SIGNATURE-----"
   }
 }

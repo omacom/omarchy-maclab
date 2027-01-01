@@ -316,9 +316,9 @@ class PortsTest(unittest.TestCase):
         ])
         self.assertEqual(found["ports.external-displays"]["evidence"], [
             "USB-C display connectors: 3 (USB-1, USB-2, USB-3)",
-            "USB-2: in use, 3440x1440 preferred",
+            "USB-2: in use, first listed mode 3440x1440",
         ])
-        self.assertEqual(found["ports.external-display-picture"]["evidence"][0], "display on USB-C: USB-2 at 3440x1440")
+        self.assertEqual(found["ports.external-display-picture"]["evidence"][0], "display on USB-C: USB-2")
 
     def test_over_ssh_nobody_is_asked_to_plug_anything_in(self):
         host = over_ssh("ports", [EOF, EOF])
@@ -369,6 +369,17 @@ class PortsTest(unittest.TestCase):
         host = over_ssh("ports", [EOF, EOF], rec=with_command(recording(), ports.THUNDERBOLT_LIST))
         self.assertEqual(results(host)["ports.thunderbolt"]["status"], "skip")
 
+    def test_picture_names_the_outputs_without_claiming_their_current_modes(self):
+        drm = ("connector card2-USB-1 connected enabled 3840x2160\n"
+               "connector card2-USB-2 connected enabled\n"
+               "connector card2-USB-3 disconnected disabled\n")
+        rec = with_command(live_recording(), ports.DISPLAYS_LIST, stdout=drm)
+        host = run("ports", [ENTER, "y", "y"], rec=rec)
+        picture = results(host)[ports.PICTURE]
+        self.assertEqual(picture["status"], "pass")
+        self.assertEqual(picture["evidence"][0], "display on USB-C: USB-1, USB-2")
+        self.assertIn("USB-1: in use, first listed mode 3840x2160", host.output)
+
     def test_a_display_connected_but_not_lit_fails_and_its_picture_isnt_asked(self):
         drm = "connector card1-eDP-1 connected enabled 3456x2234\nconnector card2-USB-2 connected disabled 3440x1440\n"
         host = over_ssh("ports", [EOF], rec=with_command(recording(), ports.DISPLAYS_LIST, stdout=drm))
@@ -376,7 +387,7 @@ class PortsTest(unittest.TestCase):
         found = results(host)
         self.assertEqual((found["ports.external-displays"]["status"], found["ports.external-displays"]["classification"]["outcome"]),
                          ("fail", "fails"))
-        self.assertIn("USB-2: connected but not in use, 3440x1440 preferred", found["ports.external-displays"]["evidence"])
+        self.assertIn("USB-2: connected but not in use, first listed mode 3440x1440", found["ports.external-displays"]["evidence"])
         self.assertEqual(found["ports.external-display-picture"]["status"], "skip")
         self.assertNotIn(PICTURE_PROMPT, prompts(host))
 

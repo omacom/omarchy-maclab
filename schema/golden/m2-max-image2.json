@@ -1870,7 +1870,7 @@
       "status": "pass",
       "evidence": [
         "USB-C display connectors: 3 (USB-1, USB-2, USB-3)",
-        "USB-2: in use, 3440x1440 preferred"
+        "USB-2: in use, first listed mode 3440x1440"
       ],
       "classification": {
         "outcome": "works",
@@ -1906,7 +1906,7 @@
       "kind": "human",
       "status": "skip",
       "evidence": [
-        "display on USB-C: USB-2 at 3440x1440",
+        "display on USB-C: USB-2",
         "asked: Look at the display on USB-C: is the picture sharp and steady at its full resolution, and does the pointer move onto it?",
         "answer: none (counted as skipped)"
       ],
