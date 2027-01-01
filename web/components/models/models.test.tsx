@@ -378,6 +378,23 @@ test("a focused mark keeps its detail on pointer exit and follows the scrolling 
   expect(tip()).toBeNull();
 });
 
+test("hovering another mark switches the detail without stealing keyboard focus", async () => {
+  const root = await render(<Models models={[pro]} today={today} releases={[reviewed]} agreement={2} initial={{}} />);
+  const tick = root.querySelector<HTMLButtonElement>('#model-j614s [data-state="default"]')!;
+  const wifi = root.querySelector<HTMLButtonElement>('#model-j614s [aria-label^="Wi-Fi"]')!;
+  const details = () => Array.from(document.querySelectorAll('[role="tooltip"]'), el => el.textContent);
+  await click(tick);
+  expect(details()).toEqual([tick.getAttribute("aria-label")]);
+  await act(async () => { wifi.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); });
+  expect(details()).toEqual([wifi.getAttribute("aria-label")]);
+  expect(document.activeElement).toBe(tick);
+  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+  expect(details()).toEqual([]);
+  await click(tick);
+  expect(details()).toEqual([tick.getAttribute("aria-label")]);
+  expect(root.querySelector("tr[data-open=true]")).toBeNull();
+});
+
 test("incomplete release identity cannot advertise defaults", async () => {
   for (const release of [{ ...reviewed, PolicySHA256: "" }, { ...reviewed, Defaults: { ...reviewed.Defaults!, CatalogSHA256: "" } }]) {
     const root = await render(<Models models={[pro]} today={today} releases={[release]} agreement={2} initial={{}} />);

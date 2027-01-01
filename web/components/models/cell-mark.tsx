@@ -1,14 +1,30 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import styles from "./models.module.css";
+
+// Share one active detail across both tables without re-rendering every cell on hover.
+type Dismiss = () => void;
+const ActiveMark = createContext<RefObject<Dismiss | null> | null>(null);
+
+export function CellMarkGroup({ children }: { children: ReactNode }) {
+  const activeRef = useRef<Dismiss | null>(null);
+  return <ActiveMark value={activeRef}>{children}</ActiveMark>;
+}
 
 // Render outside the horizontally scrolling table and sticky headings.
 export function CellMark({ state, glyph, label }: { state: string; glyph: string; label: string }) {
   const button = useRef<HTMLButtonElement>(null);
   const tip = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<DOMRect>();
-  const show = () => setAnchor(button.current?.getBoundingClientRect());
-  const hide = () => setAnchor(undefined);
+  const activeRef = useContext(ActiveMark);
+  const hide = useCallback(() => setAnchor(undefined), []);
+  const show = () => {
+    if (activeRef && activeRef.current !== hide) {
+      activeRef.current?.();
+      activeRef.current = hide;
+    }
+    setAnchor(button.current?.getBoundingClientRect());
+  };
   const open = !!anchor;
   useEffect(() => {
     if (!open) return;
@@ -32,19 +48,20 @@ export function CellMark({ state, glyph, label }: { state: string; glyph: string
     window.addEventListener("scroll", reposition, true);
     window.addEventListener("resize", reposition);
     return () => {
+      if (activeRef?.current === hide) activeRef.current = null;
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", escape);
       window.removeEventListener("scroll", reposition, true);
       window.removeEventListener("resize", reposition);
     };
-  }, [open]);
+  }, [activeRef, hide, open]);
 
   const above = anchor && anchor.top > window.innerHeight / 2;
   return <span className={styles.trigger}
-    onMouseEnter={() => { if (!document.activeElement?.hasAttribute("data-mark-open")) show(); }}
+    onMouseEnter={show}
     onMouseLeave={() => { if (document.activeElement !== button.current) hide(); }}>
     <button ref={button} type="button" className={styles.mark} data-state={state} aria-label={label}
-      data-mark-open={open || undefined} onFocus={show} onBlur={hide}
+      onFocus={show} onBlur={hide}
       onClick={event => { event.stopPropagation(); event.currentTarget.focus({ preventScroll: true }); show(); }}>
       <span aria-hidden="true">{glyph}</span>
     </button>
