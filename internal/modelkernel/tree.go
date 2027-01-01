@@ -74,6 +74,10 @@ func inspect(data []byte, file *BoardFile, auraVersion string) error {
 // than external-only dcpext nodes. Panel-less desktops fall through to
 // anyDisplay.
 func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
+	return inspectTree(data, file, nil)
+}
+
+func inspectTree(data []byte, file *BoardFile, compiled declarations) (treeFacts, error) {
 	var facts treeFacts
 	word := binary.BigEndian.Uint32
 	if len(data) < 40 || word(data) != 0xd00dfeed || int(word(data[4:])) != len(data) || word(data[20:]) < 17 {
@@ -93,6 +97,11 @@ func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 		sleep, hasPanel                            bool
 		displaySubsystem, validIOMMUs, singleIOMMU bool
 		compat                                     []string
+		properties                                 map[string]string
+	}
+	var references map[string]string
+	if compiled != nil {
+		references = make(map[string]string)
 	}
 	var path []node
 	var root bool
@@ -122,6 +131,19 @@ func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 				return facts, invalidTree
 			}
 			n := path[len(path)-1]
+			if compiled != nil && (len(n.properties) > 0 || strings.HasPrefix(n.name, "sep@")) {
+				var name strings.Builder
+				for _, parent := range path[1:] {
+					name.WriteByte('/')
+					name.WriteString(parent.name)
+					if name.Len() > 1024 {
+						return facts, invalidTree
+					}
+				}
+				if err := compiled.record(name.String(), n.disabled, n.properties, references); err != nil {
+					return facts, err
+				}
+			}
 			path = path[:len(path)-1]
 			switch {
 			case strings.HasPrefix(n.name, "gpu@"):
@@ -205,7 +227,17 @@ func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 				return facts, invalidTree
 			}
 			n := &path[len(path)-1]
-			switch string(names[key : key+end]) {
+			property := string(names[key : key+end])
+			if compiled != nil && trackedProperty(n.name, property) {
+				if n.properties == nil {
+					n.properties = make(map[string]string)
+				}
+				if _, exists := n.properties[property]; exists {
+					return facts, invalidTree
+				}
+				n.properties[property] = propertyValue(b[:size])
+			}
+			switch property {
 			case "model":
 				if len(path) == 1 && size < 180 {
 					file.Model = strings.TrimPrefix(strings.TrimRight(string(b[:size]), "\x00"), "Apple ")
@@ -270,6 +302,7 @@ func inspectRaw(data []byte, file *BoardFile) (treeFacts, error) {
 		case 4: // FDT_NOP
 		case 9: // FDT_END
 			if root && len(path) == 0 {
+				compiled.resolve(references)
 				if panelDisplay != "" {
 					file.Display, file.DisplayEndpoint = panelDisplay, "panel"
 				} else {

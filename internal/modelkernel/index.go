@@ -211,9 +211,26 @@ func readChannel(ctx context.Context, client *http.Client, base string, cached m
 	if err != nil {
 		return c, err
 	}
+	c, profile, err := channelPackages(db)
+	if err != nil {
+		return c, err
+	}
+	if prev, ok := cached[treeCacheKey(c)]; ok && prev.Version == c.Version && prev.Kernel != "" && len(prev.Trees) > 0 && prev.Trees[0].Model != "" {
+		prev.BootPackage = c.BootPackage
+		return prev, nil
+	}
+	pkg, err := get("linux-aurora-"+c.Version+"-aarch64.pkg.tar.zst", 128<<20)
+	if err != nil {
+		return c, err
+	}
+	return inspectPackage(c, profile, pkg, nil)
+}
+
+func channelPackages(db []byte) (ChannelKernel, startupProfile, error) {
+	var c ChannelKernel
 	var filename, auraSHA, ubootSHA string
 	seen := map[string]bool{}
-	err = members(db, 32<<20, func(name string, r io.Reader) error {
+	err := members(db, 32<<20, func(name string, r io.Reader) error {
 		if (!strings.HasPrefix(name, "linux-aurora-") && !strings.HasPrefix(name, "aura-") && !strings.HasPrefix(name, "uboot-aurora-") && !strings.HasPrefix(name, "omarchy-mac-boot-")) || !strings.HasSuffix(name, "/desc") {
 			return nil
 		}
@@ -249,21 +266,17 @@ func readChannel(ctx context.Context, client *http.Client, base string, cached m
 		return nil
 	})
 	if err != nil {
-		return c, err
+		return c, startupProfile{}, err
 	}
 	if !versionPattern.MatchString(c.Version) || filename != "linux-aurora-"+c.Version+"-aarch64.pkg.tar.zst" || len(c.SHA256) != 64 {
-		return c, errors.New("no valid linux-aurora entry")
+		return c, startupProfile{}, errors.New("no valid linux-aurora entry")
 	}
 	profile := startupProfile{kernel: c.Version, aura: c.Aura, uboot: c.UBoot, kernelSHA: c.SHA256, auraSHA: auraSHA, ubootSHA: ubootSHA}
 	c.StartupRules = profile.audited()
-	if prev, ok := cached[treeCacheKey(c)]; ok && prev.Version == c.Version && prev.Kernel != "" && len(prev.Trees) > 0 && prev.Trees[0].Model != "" {
-		prev.BootPackage = c.BootPackage
-		return prev, nil
-	}
-	pkg, err := get(filename, 128<<20)
-	if err != nil {
-		return c, err
-	}
+	return c, profile, nil
+}
+
+func inspectPackage(c ChannelKernel, profile startupProfile, pkg []byte, review *Review) (ChannelKernel, error) {
 	if fmt.Sprintf("%x", sha256.Sum256(pkg)) != c.SHA256 {
 		return c, errors.New("package checksum mismatch")
 	}
@@ -271,8 +284,15 @@ func readChannel(ctx context.Context, client *http.Client, base string, cached m
 	if c.StartupRules {
 		auditedAura = c.Aura
 	}
-	err = members(pkg, 512<<20, func(name string, r io.Reader) error {
-		m := treePattern.FindStringSubmatch(name)
+	err := members(pkg, 512<<20, func(name string, r io.Reader) error {
+		if review != nil && name == ".BUILDINFO" {
+			return review.readBuild(r)
+		}
+		pattern := treePattern
+		if review != nil {
+			pattern = reviewTreePattern
+		}
+		m := pattern.FindStringSubmatch(name)
 		if m == nil {
 			return nil
 		}
@@ -285,7 +305,15 @@ func readChannel(ctx context.Context, client *http.Client, base string, cached m
 			return err
 		}
 		f := BoardFile{Board: m[3], SoC: m[2]}
-		if err := inspect(data, &f, auditedAura); err != nil {
+		if review != nil {
+			if err := review.compare(data, &f); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			if strings.Contains(f.Board, "-") {
+				// Alternative firmware images must never become separate Models rows.
+				return nil
+			}
+		} else if err := inspect(data, &f, auditedAura); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 		if profile.kernelAudited() {

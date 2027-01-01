@@ -1,0 +1,18 @@
+[Unit]
+Description=Compare published Mac kernel packages and prepare Models review evidence
+After=network-online.target
+OnSuccess=omarchy-model-advice.service
+OnFailure=omarchy-model-advice.service
+
+[Service]
+Type=oneshot
+UMask=0077
+Environment=GIT_TERMINAL_PROMPT=0 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+ExecStart=/usr/bin/python3 -B %h/.local/lib/omarchy-model-review/watch.py --state %h/.local/state/omarchy-model-review --inspector %h/.local/lib/omarchy-model-review/inspect --config %h/.config/omarchy-model-review --workspace %h/dev/omarchy --queue-reviews
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+InaccessiblePaths=-%h/.config/omarchy-model-review/openrouter.key
+ReadWritePaths=%h/.local/state/omarchy-model-review
+TimeoutStartSec=12min

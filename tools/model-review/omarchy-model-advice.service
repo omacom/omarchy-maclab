@@ -1,0 +1,20 @@
+[Unit]
+Description=Review queued Models comparisons with local CLI accounts
+After=network-online.target omarchy-model-review.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/python3 -B %h/.local/lib/omarchy-model-review/reviewer.py --state %h/.local/state/omarchy-model-review --config %h/.config/omarchy-model-review
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+# The login manager locks and atomically replaces its account file.
+Environment=CODEX_HOME=%h/.codex
+ReadWritePaths=-%h/.codex
+ReadOnlyPaths=-%h/.codex/config.toml -%h/.codex/AGENTS.md
+InaccessiblePaths=-%h/.codex/sessions -%h/.codex/archived_sessions -%h/.codex/history.jsonl
+ReadWritePaths=%h/.local/state/omarchy-model-review -%h/.gemini/antigravity-cli -%h/.cache/antigravity
+InaccessiblePaths=-%h/.ssh -%h/.config/omarchy-model-review/openrouter.key -%h/.config/maclab -%h/.local/share/maclab -%h/dev
+TimeoutStartSec=65min
