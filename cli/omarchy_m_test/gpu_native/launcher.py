@@ -66,6 +66,28 @@ def read_ac(power_supply=Path('/sys/class/power_supply'),model_path=Path('/proc/
     if read_text(model_path).startswith(DESKTOP_MODELS):return 'online'
     return 'offline' if ac else 'unknown'
 
+def read_agx_power_mw(drm=Path('/sys/class/drm')):
+    """Latest firmware average, only when a single DRM card exposes AGX stats."""
+    try:
+        sources = [path for path in drm.glob('card*/device/agx_stats')
+                   if re.fullmatch(r'card[0-9]+', path.parents[1].name)]
+        if len(sources) != 1:
+            return None
+        lines = sources[0].read_bytes().splitlines()
+    except OSError:
+        return None
+
+    power = None
+    for line in lines:
+        fields = line.split()
+        if not fields or fields[0] != b'power_mw':
+            continue
+        if power is not None or len(fields) != 2 or not re.fullmatch(rb'[0-9]{1,10}', fields[1]):
+            return None
+        power = int(fields[1])
+    # G13/G14 can report zero before the first AvgPower packet.
+    return power if power and power < 2**32 else None
+
 def snapshot():
     temperatures=[]
     for p in sorted(Path('/sys/class/thermal').glob('thermal_zone*/temp')):
@@ -79,9 +101,13 @@ def snapshot():
             key,_,value=line.partition(':')
             if key in ('MemTotal','MemAvailable'):mem[key]=int(value.split()[0])*1024
     except (OSError,ValueError):pass
-    return {'temperatures_mc':temperatures,'cpu_frequency_khz':cpu,'devfreq_hz':gpu,
+    health={'temperatures_mc':temperatures,'cpu_frequency_khz':cpu,'devfreq_hz':gpu,
             'ac':read_ac(),
             'memory_total_bytes':mem.get('MemTotal',0),'memory_available_bytes':mem.get('MemAvailable',0)}
+    power = read_agx_power_mw()
+    if power is not None:
+        health['agx_power_mw'] = power
+    return health
 
 def fault_counts():
     try:r=subprocess.run(['journalctl','-k','-b','-n','2000','-o','cat','--no-pager'],capture_output=True,timeout=4,env={'PATH':'/usr/bin:/bin','LC_ALL':'C'})

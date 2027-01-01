@@ -47,6 +47,8 @@ def health(value):
     if value.get('ac') in ('online','offline','unknown'):result['ac']=value['ac']
     for key in ('memory_total_bytes','memory_available_bytes'):
         if integer(value.get(key)):result[key]=value[key]
+    if integer(value.get('agx_power_mw'), 1, 2**32 - 1):
+        result['agx_power_mw'] = value['agx_power_mw']
     return result
 
 def parse_run(text,workload,negative=False):

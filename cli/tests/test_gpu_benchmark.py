@@ -77,6 +77,12 @@ class Mac:
         raise SigningError('deliberately absent fixture key /home/private-owner/10.0.0.7')
 
 class ProtocolTests(unittest.TestCase):
+    def test_agx_power_only_accepts_positive_u32_integers(self):
+        for value in (0, -1, 2**32, True, 1.5, '100', '/private/path', [123], None):
+            with self.subTest(value=value):
+                self.assertEqual(gpu.health({**HEALTH, 'agx_power_mw': value}), HEALTH)
+        self.assertEqual(gpu.health({'agx_power_mw': 2**32 - 1}), {'agx_power_mw': 2**32 - 1})
+
     def test_full_success_and_exact_dimensions(self):
         self.assertEqual(gpu.parse_run(json.dumps(probe('raster')),'raster')['status'],'pass')
         bad=probe('raster');bad['result']['width']=1919
@@ -116,6 +122,39 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(s['raw'],[7,1,6,2,5,3,4]);self.assertNotIn('confidence_interval',s)
 
 class CliTests(unittest.TestCase):
+    def test_agx_power_is_optional_context_for_controls_and_runs(self):
+        class M1Max(Mac):
+            def read_file(self, path):
+                if path == '/proc/device-tree/model':
+                    return b'Apple MacBook Pro (16-inch, M1 Max, 2021)\0'
+                if path == '/proc/device-tree/compatible':
+                    return b'apple,j316c\0apple,t6001\0apple,arm-platform\0'
+                return super().read_file(path)
+
+        def g13c(value, args):
+            value['identity'].update(device_name='Apple M1 Max (G13C C0)', device_id=6001)
+            return value
+
+        def with_power(value, args):
+            value['before'] = {**HEALTH, 'agx_power_mw': 1}
+            value['samples'] = [{**HEALTH, 'agx_power_mw': 1011}, {**HEALTH, 'agx_power_mw': 'unsupported'}]
+            value['after'] = {**HEALTH, 'agx_power_mw': 8}
+            return g13c(value, args)
+
+        mac = M1Max(fault=with_power)
+        self.assertEqual(main(['--gpu-benchmark', '--accept-gpu-risk'], mac), 0)
+        doc = json.loads(mac.written['omarchy-m-test-gpu-benchmark.json'])
+        self.assertEqual(gpu_schema.errors(SCHEMA, doc), [])
+        for run in [*doc['controls'], *doc['cases'][0]['runs']]:
+            self.assertEqual(run['before']['agx_power_mw'], 1)
+            self.assertEqual(run['health_samples'][0]['agx_power_mw'], 1011)
+            self.assertNotIn('agx_power_mw', run['health_samples'][1])
+            self.assertEqual(run['after']['agx_power_mw'], 8)
+
+        older = gpu.execute(M1Max(fault=g13c))
+        self.assertEqual(gpu.compare(older, doc), gpu.compare(older, older))
+        self.assertEqual(mac.posts, [])
+
     def test_whole_offline_run_matches_new_schema_and_uses_no_normal_checks(self):
         mac=Mac();self.assertEqual(main(['--gpu-benchmark','--accept-gpu-risk'],mac),0)
         doc=json.loads(mac.written['omarchy-m-test-gpu-benchmark.json'])
@@ -337,6 +376,44 @@ class LauncherGuards(unittest.TestCase):
         entry.mkdir(parents=True, exist_ok=True)
         for key, value in files.items():
             (entry / key).write_text(f'{value}\n')
+
+    def test_agx_power_uses_one_drm_card_and_ignores_other_attributes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            read = self.operation.read_agx_power_mw
+            self.assertIsNone(read(root / 'missing'))
+            for name in ('card0-DP-1', 'renderD128', 'card1', 'card10'):
+                (root / name / 'device').mkdir(parents=True)
+            for name in ('card0-DP-1', 'renderD128'):
+                (root / name / 'device/agx_stats').write_text('power_mw 99')
+            self.assertIsNone(read(root))
+            # A G13C-style reading, with an extra key the driver may append.
+            (root / 'card1/device/agx_stats').write_text('pstate 1\npower_mw 1011\nutil1 21\nnew_key ignored')
+            self.assertEqual(read(root), 1011)
+            (root / 'card10/device/agx_stats').write_text('power_mw 42')
+            self.assertIsNone(read(root))
+
+    def test_missing_unsupported_or_ambiguous_agx_power_is_absent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / 'card2/device/agx_stats'
+            path.parent.mkdir(parents=True)
+            self.assertIsNone(self.operation.read_agx_power_mw(root))
+            for data in ('unsupported', 'pstate 1', 'power_mw unsupported', 'power_mw 0',
+                         'power_mw -1', 'power_mw 4294967296', 'power_mw 2.5', 'power_mw 5 extra',
+                         'power_mw 1\npower_mw 2', 'power_mw 4\npower_mw', 'power_mw 1\x00bad'):
+                with self.subTest(data=data):
+                    path.write_text(data)
+                    self.assertIsNone(self.operation.read_agx_power_mw(root))
+
+    def test_snapshot_includes_only_available_agx_power(self):
+        op = self.operation
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(op, 'Path', return_value=Path(tmp)), \
+                mock.patch.object(op, 'read_ac', return_value='online'), \
+                mock.patch.object(op, 'read_agx_power_mw', side_effect=[1011, None]):
+            self.assertEqual(op.snapshot()['agx_power_mw'], 1011)
+            self.assertNotIn('agx_power_mw', op.snapshot())
 
     def test_own_memory_and_thermal_guards_fail_closed(self):
         op = self.operation
