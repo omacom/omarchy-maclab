@@ -337,7 +337,9 @@ first_half() {
     note "macOS: Software Update lists nothing to install"
   fi
 
-  # Updates can take a long time. Check again before arming the second half.
+  # Updates and notification retries can take time. Check after both,
+  # before writing anything that would run at the next boot.
+  tell "Maintenance run on the mini: preparing to restart, with no Unlock. The lab is Dark until it is back; the checks run by themselves then."
   [[ "$(filevault_state)" == "$vault" ]] || stopped_early "FileVault status changed or could not be confirmed"
 
   # What the second half reads. Only root writes here.
@@ -369,7 +371,6 @@ EOF
   chown "$ROOT_OWNER:$ROOT_GROUP" "$PLIST"
   chmod 0644 "$PLIST"
 
-  tell "Maintenance run on the mini: restarting now, with no Unlock. The lab is Dark until it is back; the checks run by themselves then."
   if [[ $vault == off ]]; then
     note "FileVault is off. Restarting normally."
     sys shutdown -r now || fail "the mini was not restarted. The second half will run at the next restart"

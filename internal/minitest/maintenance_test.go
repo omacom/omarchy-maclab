@@ -236,7 +236,7 @@ func TestTheMaintenanceRunBeforeTheRestartStepByStep(t *testing.T) {
 		"installer -pkg",
 		"launchctl bootstrap system "+launchd+"/"+cloudflaredLabel+".plist",
 		"softwareupdate --install macOS Tahoe 27.2.2-27C80\n",
-		"ops POST /agents/line Maintenance run on the mini: restarting now",
+		"ops POST /agents/line Maintenance run on the mini: preparing to restart",
 		"fdesetup authrestart\n",
 	)
 	calls := r.calls()
@@ -1226,7 +1226,7 @@ func TestMaintenanceWithFileVaultOff(t *testing.T) {
 		t.Fatalf("unexpected dry run: %s", out)
 	}
 	r.went()
-	order(t, r.calls(), "ops POST /drain", "fdesetup status", "shutdown -r now")
+	order(t, r.calls(), "ops POST /drain", "preparing to restart", "fdesetup status", "shutdown -r now")
 	if strings.Contains(r.calls(), "authrestart") || strings.Contains(r.calls(), "DELETE /drain") || !exists(r.path("usr/local/lab/maintenance/run")) {
 		t.Fatalf("wrong restart path:\n%s", r.calls())
 	}
@@ -1251,8 +1251,9 @@ func TestMaintenanceFileVaultChanged(t *testing.T) {
 	r.set("filevault", "FileVault is Off.\n")
 	r.set("filevault-next", "FileVault is On.\n")
 	r.stopped()
-	order(t, r.calls(), "ops POST /drain", "fdesetup status", "ops DELETE /drain")
-	if strings.Contains(r.calls(), "shutdown") || strings.Contains(r.calls(), "fdesetup authrestart") || exists(r.path("usr/local/lab/maintenance/run")) {
+	order(t, r.calls(), "ops POST /drain", "preparing to restart", "fdesetup status", "ops DELETE /drain")
+	if strings.Contains(r.calls(), "shutdown") || strings.Contains(r.calls(), "fdesetup authrestart") ||
+		exists(r.path("usr/local/lab/maintenance/run")) || exists(r.path("Library/LaunchDaemons/org.omarchy-mac.lab.maintenance.plist")) {
 		t.Fatalf("armed a restart after a state change:\n%s", r.calls())
 	}
 }

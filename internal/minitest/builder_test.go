@@ -779,3 +779,12 @@ func TestContainerAfterDesktopLogin(t *testing.T) {
 		t.Fatal("a registration alone was accepted as a healthy server")
 	}
 }
+
+func TestContainerStatusRequiresResponsiveAPI(t *testing.T) {
+	m := builderMini(t)
+	m.touch("up")
+	m.touch("unresponsive")
+	if _, code := m.run("container", "status", account(t)); code == 0 {
+		t.Fatal("accepted a successful system status with an unresponsive API")
+	}
+}
