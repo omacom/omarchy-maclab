@@ -870,16 +870,21 @@ export function signingIn(
       await oneVisible(note);
       expect(await note.locator("a").evaluateAll(links => links.map(a => a.getAttribute("href"))))
         .toEqual(needs_hands.map(mac => "/macs/" + mac.name));
-      await page.evaluate(async () => {
+      const lasted = await page.evaluate(async () => {
+        const started = performance.now();
+        let last = started;
         for (let i = 0; i < 20; i++) {
+          last = performance.now();
           window.dispatchEvent(new Event("change-mac"));
           await new Promise(resolve => setTimeout(resolve, 250));
         }
         await new Promise(resolve => setTimeout(resolve, 1750));
+        return last - started;
       });
       expect(preloads).toEqual([]);
       expect(refreshes).toBeGreaterThan(0);
-      expect(refreshes).toBeLessThanOrEqual(5);
+      // One every 1.2 seconds, and one for the last change. Busy timers stretch the 20 changes.
+      expect(refreshes).toBeLessThanOrEqual(Math.floor(lasted / 1200) + 2);
       const panel = fleet.locator("[aria-labelledby=latency-title]");
       const name = "macbook-pro-14-m3-max-nov-2023";
       const row = panel.getByRole("button", { name: new RegExp(name) });
