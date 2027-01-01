@@ -103,7 +103,10 @@ def refresh(root, directory, previous):
             marker = root / (channel + ".json")
             if marker.exists():
                 last = read(marker)
-                if last["current"] == directory.name and last["previous"] == previous:
+                observed = root / (channel + "-observed.json")
+                latest = read(observed) if observed.exists() else last
+                if all(p["current"] == directory.name and p.get("previous") == previous
+                       for p in (last, latest)):
                     watch.summary(root, channel, directory, previous)
 
 

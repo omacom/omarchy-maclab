@@ -76,6 +76,17 @@ class RoutingTest(unittest.TestCase):
         self.assertEqual(reviewer.read(marker)["current"], folder.name)
         self.assertEqual(reviewer.read(marker)["previous"], self.directory.name)
 
+    def test_late_review_updates_archived_decision(self):
+        self.poll()
+        cell = "Raw/j316c/Sleep"
+        decision = self.directory / f"decision-{self.previous}.json"
+        watch.save(self.root / self.previous / "advice-late.json",
+                   {"loaders": ["a1", "u1"], "observations": advisor.observations(self.old, [cell])})
+        with patch("watch.compare") as source:
+            self.assertEqual(watch.refresh_archives(self.root, None, set()), [])
+            source.assert_not_called()
+        self.assertEqual(reviewer.read(decision)["shadow_drift"], [cell])
+
     def poll(self):
         with patch("watch.snapshot", return_value=(self.directory, self.new)), \
                 patch("watch.compare", return_value=self.info), patch("watch.advise") as direct, \
@@ -105,7 +116,7 @@ class RoutingTest(unittest.TestCase):
         self.assertEqual(reviewer.read(self.job)["deep"], "not needed")
         cell = "Raw/j316c/Sleep"
         watch.save(self.root / self.previous / "advice-earlier.json",
-                   {"loaders": ["a1", "u1"], "observations": {cell: "disabled"}})
+                   {"loaders": ["a1", "u1"], "observations": advisor.observations(self.old, [cell])})
         for _ in range(2):
             self.poll()
             self.assertEqual(reviewer.run(self.root, self.root), 0)

@@ -357,14 +357,21 @@ def verify_pair(root, workspace, directory, new, previous, queue_reviews):
     return info
 
 
-def retry_sources(root, workspace, attempted):
+def refresh_archives(root, workspace, attempted):
     # A newer promotion may already have displaced an unverified release.
     # Finish its archived pair without moving any live channel pointer.
     failed = []
+    last_review = max((p.stat().st_mtime_ns for p in root.glob("*/advice-*.json")), default=0)
     for path in sorted(root.glob("*/detection-*.json")):
         directory = path.parent
         previous = path.stem.removeprefix("detection-")
-        if (directory, previous) in attempted or (directory / f"queue-{previous}.json").exists():
+        if (directory, previous) in attempted:
+            continue
+        # A delayed review may invalidate an archived candidate. Recheck
+        # decisions only when new evidence or an unfinished pair exists.
+        decision = directory / f"decision-{previous}.json"
+        if ((directory / f"queue-{previous}.json").exists() and decision.exists()
+                and decision.stat().st_mtime_ns >= last_review):
             continue
         try:
             new = json.loads((directory / "snapshot.json").read_text())
@@ -420,7 +427,7 @@ def run(root, workspace, binary, config, *, queue_reviews=False):
                 summary(root, channel, directory, previous, error)
             print(f"{channel}: {type(error).__name__}: {error}", file=sys.stderr)
     if queue_reviews:
-        failures.extend(retry_sources(root, workspace, attempted))
+        failures.extend(refresh_archives(root, workspace, attempted))
     return int(bool(failures))
 
 
