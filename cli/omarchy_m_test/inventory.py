@@ -1,6 +1,6 @@
 """The hardware inventory and gap map: what hardware the Mac has and what the kernel does with it.
 
-Four reads, all read-only and none needing root:
+Five reads, all read-only and none needing root:
 
   device tree   every node's compatible and status properties, and nothing
                 else (grep over /sys/firmware/devicetree/base): the node's
@@ -17,6 +17,8 @@ Four reads, all read-only and none needing root:
   kernel config the running kernel's build options (/proc/config.gz),
                 compared with Asahi's pinned reference configuration
                 (catalogue/asahi-kernel/)
+  clocks        each Apple real-time clock's driver, reading category and
+                hctosys flag, without raw times or device paths
 
 And one with root if it can be had without asking (sudo -n): debugfs's
 devices_deferred, why each device still waiting is waiting. That turns an
@@ -167,6 +169,7 @@ class Inventory:
     unclaimed: list[dict] = field(default_factory=list)  # filled by classify()
     bound_devices: set[str] = field(default_factory=set)  # device names (48dc00000.dcp, 0-003b) a driver is bound to now
     deferrals_read: bool = False             # devices_deferred could be read (it needs root)
+    clocks: list[str] = field(default_factory=list)  # observations only, never a driver verdict
 
     # -- the report's inventory block ------------------------------------------
 
@@ -224,7 +227,7 @@ class Inventory:
 
     def _drivers(self, catalogue: Catalogue) -> dict:
         if self.nodes is None:
-            return _result("hardware.drivers", "skip", [self.missing])
+            return _result("hardware.drivers", "skip", [self.missing, *self.clocks])
         states = Counter(_state(node) for node in self.nodes)
         unclaimed = sum(entry["count"] for entry in self.unclaimed)
         containers = f"{states['container']} bus or register containers with no driver of their own, " if states["container"] else ""
@@ -244,7 +247,7 @@ class Inventory:
             evidence.append(f"unclaimed: {entry['compatible']} ({nodes}): {words}{waiting}")
         if self.unclaimed and not self.deferrals_read:
             evidence.append("why they're waiting needs root without a password (debugfs devices_deferred): not read")
-        return _result("hardware.drivers", "fail" if unclaimed else "pass", evidence)
+        return _result("hardware.drivers", "fail" if unclaimed else "pass", evidence + self.clocks)
 
     def _log_check(self, check_id: str, pattern: re.Pattern, what: str) -> dict:
         if self.log is None:
@@ -311,6 +314,7 @@ def take(host: Host, catalogue: Catalogue, machine: Machine) -> Inventory:
     found.nodes, found.missing, found.bound_devices, found.deferrals_read = _nodes(host)
     found.log = _kernel_log(host)
     found.config, found.config_missing = _kernel_config(host)
+    found.clocks = _clock_evidence(host.hardware_snapshot("rtc"), found.config or {})
     found.nodes = _mark_opt_in(found.nodes, found.config, host)
     found.classify(catalogue, machine)
     if found.config is not None:
@@ -321,6 +325,43 @@ def take(host: Host, catalogue: Catalogue, machine: Machine) -> Inventory:
 
 
 # -- reading -------------------------------------------------------------------
+
+
+def _clock_evidence(snapshot: dict, config: dict[str, str]) -> list[str]:
+    """A raw PMU counter can read 1970 even when the SMC clock has the right time."""
+    readings = {"1970": "reads 1970", "invalid": "invalid time (EINVAL)", "unreadable": "time unreadable",
+                "near": "within 5 minutes of system time", "ahead": "over 5 minutes ahead of system time",
+                "behind": "over 5 minutes behind system time"}
+    lines = []
+    clocks = snapshot.get("clocks")
+    if not snapshot.get("observed") or not isinstance(clocks, list):
+        return []
+    for clock in clocks:
+        if not isinstance(clock, dict):
+            continue
+        device, driver = clock.get("device"), clock.get("driver")
+        reading, used = clock.get("reading"), clock.get("hctosys")
+        if not isinstance(device, str) or not re.fullmatch(r"rtc[0-9]{1,3}", device):
+            continue
+        if driver not in ("macsmc-rtc", "apple-pmu-rtc") or not isinstance(reading, str) or reading not in readings:
+            continue
+        flag = used if used in ("0", "1") else "unknown"
+        lines.append(f"{device} ({driver}): {readings[reading]}, hctosys={flag}")
+    if not lines:
+        return []
+
+    def setting(option: str) -> str:
+        if config.get(option) == "n":
+            return "off"
+        if config.get(option) != "y":
+            return "unknown"
+        device = re.fullmatch(r'"(rtc[0-9]{1,3})"', config.get(option + "_DEVICE", ""))
+        return device[1] if device else "enabled"
+
+    if config:
+        lines.append(f"Kernel RTC settings: boot clock={setting('CONFIG_RTC_HCTOSYS')}, "
+                     f"automatic writeback={setting('CONFIG_RTC_SYSTOHC')}")
+    return lines
 
 
 def _deferrals(host: Host) -> tuple[dict[str, str], bool]:

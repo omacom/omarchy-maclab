@@ -148,6 +148,12 @@ The Hardware section (`omarchy_m_test/inventory.py`) maps the Mac's hardware on 
 
 Its four results are `hardware.drivers`, `hardware.firmware`, `hardware.probe-errors` and `hardware.kernel-config`. The report's `inventory` block holds only node types (the first compatible string), statuses, driver-bound states and counts, the unclaimed nodes with their classification, and the build-option differences: never a property value or a node's path. Skipping the section leaves the block out.
 
+### Real-time clocks
+
+`hardware.drivers` lists the Apple clocks in `/sys/class/rtc` by driver and number. Look for `macsmc-rtc` and `apple-pmu-rtc`. On a Mac with both, the raw PMU counter can read 1970 while the SMC clock keeps the date. The kernel settings show which clock it is configured to read at boot and whether automatic writeback is enabled. The separate `hctosys` flag reports the kernel's result for each clock. A zero alone cannot tell you why the kernel didn't use a clock.
+
+The reading is a snapshot. An invalid time (`EINVAL`) is distinct from a reading in 1970 or a file that could not be read. Other readings are compared with system time to within five minutes. Neither clock is set, and neither the raw time nor the device path is saved. These observations leave the driver verdict unchanged. They cannot establish that the system time is correct or that a clock will keep time through a power loss.
+
 ## GPU spec checks
 
 The Graphics section also spot-checks the drivers against the specs they claim (`omarchy_m_test/gpu_spec.py`), which doesn't replace the Khronos conformance suites. `graphics.vulkan-spec` reads `vulkaninfo --json`: the conformance version the driver reports, and the features the spec's Feature Requirements chapter makes mandatory for the API version the device claims; a mandatory feature missing fails. `graphics.gl-spec` runs a small bundled probe (`omarchy_m_test/gl_spec/`, through EGL with no surface, in its own process, drawing nothing) and compares the limits GL 4.6 core and compatibility and GLES 3.2 contexts report with their state tables' minimums; a limit under its minimum fails, another version isn't checked, and a software rasteriser skips. Both tables and the probe come from [aurora-diag](https://github.com/aurora-silicon/aurora-diag) (MIT; `gl_spec/LICENSE-aurora-diag`).

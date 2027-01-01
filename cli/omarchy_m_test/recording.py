@@ -228,8 +228,8 @@ class RecordedHost:
 
     def hardware_snapshot(self, area: str) -> dict:
         argv = [HARDWARE_SNAPSHOT, area]
-        if area == "cores" and not any(c["argv"] == argv for c in self.recording.get("commands", [])):
-            return {"observed": False}  # Old recordings never captured core counts.
+        if area in ("cores", "rtc") and not any(c["argv"] == argv for c in self.recording.get("commands", [])):
+            return {"observed": False}  # Old recordings lack those snapshots.
         return json.loads(self.run(argv).stdout)
 
     def compute_snapshot(self) -> dict:
@@ -415,7 +415,7 @@ class RecordingHost:
 
     def hardware_snapshot(self, area: str) -> dict:
         found = self.inner.hardware_snapshot(area)
-        if area == "cores" and found.get("observed") is False:
+        if area in ("cores", "rtc") and found.get("observed") is False:
             return found  # Replaying older evidence must not fabricate a read.
         self._keep([HARDWARE_SNAPSHOT, area], CommandResult(0, json.dumps(found, sort_keys=True), ""))
         return found

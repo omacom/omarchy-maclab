@@ -14,6 +14,7 @@ The areas' discovery follows aurora-diag's kernel-class walkers
 
 from __future__ import annotations
 
+import errno
 import json
 import math
 import re
@@ -26,6 +27,7 @@ THERMAL = "/sys/class/thermal"
 IIO = "/sys/bus/iio/devices"
 DEVICE_TREE = "/sys/firmware/devicetree/base"
 CPUFREQ = "/sys/devices/system/cpu/cpufreq"
+RTC = "/sys/class/rtc"
 ACCEL = "/sys/class/accel"
 VIDEO = "/sys/class/video4linux"
 NVME = "/sys/class/nvme"
@@ -381,6 +383,39 @@ def _gl(host: Host) -> dict:
     return {"contexts": contexts} if contexts else {"missing": "no GL context could be made through EGL"}
 
 
+def _rtc_reading(host: Host, path: str) -> str:
+    """Compare locally. Neither the wall time nor the counter belongs in a recording."""
+    try:
+        value = host.read_file(f"{path}/since_epoch").strip()
+    except OSError as problem:
+        return "invalid" if problem.errno == errno.EINVAL else "unreadable"
+    if not re.fullmatch(rb"[0-9]{1,12}", value):
+        return "unreadable"
+    seconds = int(value)
+    if seconds < 365 * 86400:
+        return "1970"
+    delta = seconds - host.now()
+    if abs(delta) <= 300:
+        return "near"
+    return "ahead" if delta > 0 else "behind"
+
+
+def _rtc(host: Host) -> dict:
+    """The SMC clock and PMU counter can trade numbers. Keep only the driver from the name."""
+    clocks = []
+    for device in names(host, RTC) or []:
+        if not re.fullmatch(r"rtc[0-9]{1,3}", device):
+            continue
+        path = f"{RTC}/{device}"
+        driver = (text(host, f"{path}/name") or "").partition(" ")[0]
+        if driver not in ("macsmc-rtc", "apple-pmu-rtc"):
+            continue
+        used = text(host, f"{path}/hctosys")
+        clocks.append({"device": device, "driver": driver, "hctosys": used if used in ("0", "1") else None,
+                       "reading": _rtc_reading(host, path)})
+    return {"clocks": clocks}
+
+
 def _clocks(host: Host) -> dict:
     """Each CPU cluster's advertised frequency steps, in MHz, lowest first: what the kernel offers, not what it reaches."""
     found = []
@@ -649,5 +684,6 @@ def _gpu_spec(host: Host) -> dict:
     return {"vulkan": _vulkan(host), "gl": _gl(host)}
 
 
-_AREAS = {"thermal": _thermal, "sensors": _sensors, "storage": _storage, "capacity": _capacity, "cores": _cores, "gpu-spec": _gpu_spec, "clocks": _clocks, "engines": _engines}
+_AREAS = {"thermal": _thermal, "sensors": _sensors, "storage": _storage, "capacity": _capacity,
+          "cores": _cores, "gpu-spec": _gpu_spec, "clocks": _clocks, "rtc": _rtc, "engines": _engines}
 AREAS = tuple(_AREAS)
