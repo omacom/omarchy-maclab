@@ -51,7 +51,7 @@ func perfChannelWords(run *api.PerfChannelRun) string {
 		fmt.Fprintf(&b, "  %s %s\n", p.Name, p.Version)
 	}
 	if run.Waiting != "" {
-		fmt.Fprintf(&b, "It waits: %s. The lab starts it at the Mac's next free slot.\n", run.Waiting)
+		fmt.Fprintf(&b, "It waits: %s. The lab starts it once the Mac can.\n", run.Waiting)
 	} else {
 		b.WriteString("The lab starts it now.\n")
 	}
