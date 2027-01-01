@@ -63,7 +63,17 @@ ANE_DEVICE = re.compile(r"[0-9a-f]+\.([A-Za-z0-9_-]*ane[A-Za-z0-9_-]*)")
 CONFIG_OPTION = re.compile(r"(?:# )?CONFIG_(?:DRM_ACCEL\w*|\w*_ANE\w*|APPLE_(?:DART|SART|RTKIT\w*|MBOX)|RUST_APPLE_RTKIT)\b")
 # A driver's own line ("ane_t6021 284000000.ane: ..."), a line about its device ("platform 284000000.ane: ...") or the DRM registration.
 LOG_ANE = re.compile(r"(?i)^(?:apple[-_])?ane\w*\s|\b[0-9a-f]+\.(?:dart-)?ane\b|\bInitialized ane\b|dart-ane")
-LOG_GPU = re.compile(r"(?i)\b(?:asahi|agx|honeykrisp)\b")
+# Aurora also names the kernel, so match only its GPU device and DRM registration.
+AURORA_GPU = r"aurora(?:-g[0-9]+)?[ \t]+[0-9a-f]+\.gpu:"
+LOG_GPU = re.compile(
+    rf"(?i)\b(?:asahi|agx|honeykrisp)\b|^{AURORA_GPU}"
+    r"|^\[drm\] Initialized aurora(?:-g[0-9]+)?\b.*\b[0-9a-f]+\.gpu\b"
+)
+# journalctl -o cat prints each mask on its own line. Join only a complete list of hex words.
+GPU_CORE_MASKS = re.compile(
+    rf"(?i)({AURORA_GPU} Core masks: \[)[ \t]*\r?\n"
+    r"\s*((?:0x[0-9a-f]{1,16},\s*)*0x[0-9a-f]{1,16}),?\s*\]"
+)
 # The GPU driver's page-table and register-map lines are noise for this check.
 LOG_GPU_NOISE = re.compile(r"IO map|MMU:|page table")
 DMESG_PREFIX = re.compile(r"^\[\s*[\d.]+\]\s*")
@@ -182,6 +192,7 @@ def _gpu(host: Host, log: str) -> dict:
             found["drivers"].append({"driver": driver, "compatible": compatible})
     found["render_nodes"] = [n for n in _dirs(host, "/dev/dri") or [] if re.fullmatch(r"renderD[0-9]+", n)]
     found["vulkan"] = _vulkan(host)
+    log = GPU_CORE_MASKS.sub(lambda m: m[1] + " ".join(m[2].split()) + "]", log)
     found["log"] = _kernel_lines(log, LOG_GPU, 10, LOG_GPU_NOISE)
     return found
 
