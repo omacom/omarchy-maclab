@@ -39,7 +39,7 @@
 
 <h2>The Maintenance run</h2>
 <lab-code prompt="$">sudo /usr/local/lab/current/scripts/mini/maintenance</lab-code>
-<p>The owner starts it from the house's network or at the server's screen. It announces itself in "Agents", drains jobs, upgrades the tools on the lab's Homebrew list and nothing else, runs the set-up, installs the macOS updates Software Update lists (a major macOS only with <code>--major</code>), and restarts the server, asking at the terminal for the account's name and password so the lab comes back without an Unlock.</p>
+<p>The owner starts it from the house's network or at the server's screen. It announces itself in "Agents", drains jobs, upgrades the tools on the lab's Homebrew list and nothing else, runs the set-up, installs the macOS updates Software Update lists (a major macOS only with <code>--major</code>), and restarts the server. With FileVault on, enter the account’s name and password at the terminal for an authenticated restart. With FileVault off, the server restarts normally. If the FileVault state changes or cannot be read, the run stops before restarting.</p>
 <p>After the restart the second half runs by itself: it checks the services and each tool, switches a tool that fails after its upgrade back to its previous version, Deploys a newer Lab release if one exists and is not held, checks the reset ports with no reset, and reports in "Agents". <code>--dry-run</code> says what the first half would do.</p>
 
 <h2>The set-up and its check</h2>

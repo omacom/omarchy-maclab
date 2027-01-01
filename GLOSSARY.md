@@ -195,7 +195,7 @@ _Avoid_: Stuck, bricked
 ### Operations
 
 **Unlock**:
-The owner entering the lab server's password after an unplanned restart, so that its disk opens and the lab starts. Until then the lab is Dark.
+With FileVault on, the owner enters the lab server's password after an unplanned restart. The lab stays Dark until then. With FileVault off, the lab starts without an Unlock.
 _Avoid_: Login, boot, wake
 
 **Dark**:

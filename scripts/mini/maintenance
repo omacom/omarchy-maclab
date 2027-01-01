@@ -18,9 +18,9 @@
 #      replaces, and starts each daemon from the new copy;
 #   4. installs the macOS updates Software Update lists, with no restart of
 #      its own. A major macOS is left alone unless --major is given;
-#   5. restarts the mini with fdesetup authrestart, which asks for the
-#      account's name and password at this terminal: stay at it. Nothing
-#      keeps them.
+#   5. restarts the mini. With FileVault on, fdesetup authrestart asks
+#      for the account's name and password at this terminal. With it off,
+#      the mini restarts normally. The run never changes FileVault.
 #
 # After the restart the second half runs by itself, from a LaunchDaemon the
 # first half leaves and the second removes (--after-restart runs it by hand):
@@ -206,7 +206,20 @@ stopped_early() {
   fail "$1"
 }
 
+# Only a definite Off permits a normal restart. An error or a transition
+# must never silently change how an unattended server comes back.
+filevault_state() {
+  local status
+  status="$(sys fdesetup status)" || return 1
+  case "$status" in
+    'FileVault is On.') echo on ;;
+    'FileVault is Off.') echo off ;;
+    *) return 1 ;;
+  esac
+}
+
 first_half() {
+  local vault
   local list before after pins_before name old new labels=() big label stamp
   [[ -L $LAB_CURRENT ]] || fail "no build is Deployed: a Maintenance run installs what the Deployed build pins"
   [[ $here -ef $LAB_CURRENT/scripts/mini ]] || fail "run the Deployed build's own: sudo /usr/local/lab/current/scripts/mini/maintenance. What runs after the restart is that one"
@@ -218,6 +231,7 @@ first_half() {
     BREW_OWNER="$(owner_of "$BREW_PREFIX")"
     [[ $BREW_OWNER != root ]] || fail "$BREW_PREFIX belongs to root: brew never runs as root"
   fi
+  vault="$(filevault_state)" || fail "cannot determine FileVault status: nothing was changed"
   if (( DRY )); then
     say "would tell \"Agents\" and drain jobs, waiting up to $wait minutes for those that run"
     say "would upgrade, as ${BREW_OWNER:-nobody}, the tools of the lab's Homebrew list and nothing else: $(tr '\n' ' ' <<<"$list")"
@@ -232,13 +246,19 @@ first_half() {
         say "would install $label, with no restart of its own"
       fi
     done < <(updates)
-    say "would restart the mini with fdesetup authrestart, which asks for the account's name and password"
+    if [[ $vault == on ]]; then
+      say "would restart the mini with fdesetup authrestart, which asks for the account's name and password"
+    else
+      say "would restart the mini normally because FileVault is off"
+    fi
     say "after the restart, by itself: every service verified, each Homebrew tool by its own check and switched back to the previous copy if it fails after its upgrade, a Deploy when a newer Lab release exists and is not held, each port checked with no reset, the report in \"Agents\""
     say "nothing was changed"
     exit 0
   fi
   no_planted_link
-  [[ "$(sys fdesetup supportsauthrestart 2>/dev/null)" == true ]] || fail "this Mac cannot restart with no Unlock (fdesetup supportsauthrestart): nothing was changed"
+  if [[ $vault == on ]]; then
+    [[ "$(sys fdesetup supportsauthrestart 2>/dev/null)" == true ]] || fail "this Mac cannot restart with no Unlock (fdesetup supportsauthrestart): nothing was changed"
+  fi
   # No auto-deploy until the restart, and none while the second half waits:
   # a Deploy would restart labd under the drain, and the second half
   # Deploys a newer release itself. Its own set-up may replace the
@@ -317,6 +337,11 @@ first_half() {
     note "macOS: Software Update lists nothing to install"
   fi
 
+  # Updates and notification retries can take time. Check after both,
+  # before writing anything that would run at the next boot.
+  tell "Maintenance run on the mini: preparing to restart, with no Unlock. The lab is Dark until it is back; the checks run by themselves then."
+  [[ "$(filevault_state)" == "$vault" ]] || stopped_early "FileVault status changed or could not be confirmed"
+
   # What the second half reads. Only root writes here.
   {
     echo "report $REPORT"
@@ -346,11 +371,15 @@ EOF
   chown "$ROOT_OWNER:$ROOT_GROUP" "$PLIST"
   chmod 0644 "$PLIST"
 
-  tell "Maintenance run on the mini: restarting now, with no Unlock. The lab is Dark until it is back; the checks run by themselves then."
-  note "restarting with fdesetup authrestart: it asks for the account's name and password"
-  if ! sys fdesetup authrestart; then
-    note "fdesetup did not restart the mini"
-    fail "the mini was not restarted. Everything before the restart is done: run sudo fdesetup authrestart yourself, and the second half runs once the mini is back"
+  if [[ $vault == off ]]; then
+    note "FileVault is off. Restarting normally."
+    sys shutdown -r now || fail "the mini was not restarted. The second half will run at the next restart"
+  else
+    note "restarting with fdesetup authrestart: it asks for the account's name and password"
+    if ! sys fdesetup authrestart; then
+      note "fdesetup did not restart the mini"
+      fail "the mini was not restarted. Everything before the restart is done: run sudo fdesetup authrestart yourself, and the second half runs once the mini is back"
+    fi
   fi
   RESTARTING=1
   say "the mini restarts now. The second half runs by itself and reports in \"Agents\"; it writes to /var/log/lab-maintenance.log and to $REPORT"

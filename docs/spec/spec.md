@@ -229,7 +229,7 @@ A job that ran under a Lease is never retried by labd itself. The lab's own jobs
 ### The mini
 
 - Reached as your account over SSH on the LAN (Ethernet, its address reserved on the router) and on the tailnet. `sudo` asks for a password. Wi-Fi is off. ("Mac mini bring-up"; "Operations bar")
-- **FileVault stays on.** After an unplanned restart the lab is Dark until the owner Unlocks it. Planned restarts use `fdesetup authrestart` and need no Unlock. ("Operations bar")
+- **FileVault.** The Lab leaves the owner’s setting unchanged. With FileVault on, the lab is Dark after an unplanned restart until the owner Unlocks it. With FileVault off, startup requires no Unlock. ("Operations bar")
 - **No login session; everything is a LaunchDaemon.** ("Operations bar")
 
 | Runs as | Processes |
@@ -241,8 +241,8 @@ A job that ran under a Lease is never retried by labd itself. The lab's own jobs
 ("Operations bar"; "`container` without a login session"; ADR 0007)
 
 - The lab's Signal sender is `signal-cli` on the mini; its secrets, like every secret the port brings, are files of the `lab` account. It is either a linked device of the owner's own number (`scripts/mini/signal link`, the owner's choice) or a number of its own (`scripts/mini/signal register`). Linked, the mini holds keys that read the owner's Signal, and every line comes from the owner's own number. `link` shows the `sgnl://` link only as a QR code, drawn by the lab's own binary (`labd qr`, from the Deployed build, the link on its input); the link is never on the terminal as text, an argument, a file or a log. ("Operations bar"; "Hardening inside the lab")
-- **`container`.** A root LaunchDaemon runs `launchctl asuser <uid> sudo -n -u <user> container system start --enable-kernel-install` at boot, which puts the API server in `user/<uid>` with nobody logged in. `lab-builder` never starts the service. Health checks and restarts go through the same wrapper or over SSH. The same LaunchDaemon checks the server every minute and starts it again through that wrapper; "Agents" gets a line on each change (decision S11). Proved with your account; another account needs the same check once. ("`container` without a login session")
-- **Tailscale.** The open-source `tailscaled` system daemon replaces the Standalone app; the mini rejoins as a new node tagged `tag:lab`. SSH stays OpenSSH with keys after Unlock; Screen Sharing stays on, from the LAN and the tailnet. ("Operations bar")
+- **`container`.** A root LaunchDaemon runs `launchctl asuser <uid> sudo -n -u <user> container system start --enable-kernel-install` at boot, which puts the API server in `user/<uid>` with nobody logged in. `lab-builder` never starts the service. Health checks and restarts go through the same wrapper or over SSH. After a desktop login, `container system status` can miss a server in the user domain. In that case the wrapper checks that the user service is registered. In both cases `container list --quiet` must succeed under the Builder account. The same LaunchDaemon checks the server every minute and starts it again through that wrapper; "Agents" gets a line on each change (decision S11). Proved with your account; another account needs the same check once. ("`container` without a login session")
+- **Tailscale.** The open-source `tailscaled` system daemon replaces the Standalone app; the mini rejoins as a new node tagged `tag:lab`. Once macOS starts, SSH uses OpenSSH with keys; Screen Sharing stays on, from the LAN and the tailnet. ("Operations bar")
 - **Tools on the mini.** Any tool with a Homebrew formula comes from Homebrew (7.0.13 at `/opt/homebrew`): `cloudflared`, `tailscaled`, Litestream, restic, and `signal-cli` with its Java. Their versions follow Homebrew and are checked in the Maintenance run; this replaces "No Homebrew" and the pin by version and checksum for those tools (decision S10). No daemon runs from `/opt/homebrew`, which the admin account can write: set-up and each Maintenance run copy the Homebrew tools the lab uses into a root-owned folder and every daemon runs from there; the previous copy is kept, so a bad upgrade has a way back (decision S14). A tool Homebrew ships as a wrapper script on a Java tree, as `signal-cli` once was, is copied with its whole Java beside it and the wrapper's paths pointed at the two copies; anything else in a copy that names `/opt/homebrew` is refused. `container` (Apple's package) stays pinned by version and checksum in the repository and installed by script; the lab's own reset tool comes in the server bundle. The owner can be at the mini's own screen for the first set-up if required, so the Command Line Tools prompt, the reason "Operations bar" gave for the ban, is no obstacle then. In normal running no script of the lab's on the mini may need `python3`, `git` or `cc`. The mini compiles none of the lab's own software. ("Operations bar"; "Repository layout and release pipeline")
 - **Node** (ADR 0007; on the mini from the plan's step 2.2, and not before). The web runs on a Node that comes in the Lab release, pinned by version and SHA-256: an exception to decision S10, for Node has a Homebrew formula and is never installed from it. Nothing of the web is built on the mini, and no script of the lab's on the mini may need Node.
 - **Kept names.** Everything an enrolled Mac or a stored record carries keeps its `maclab` name: the `MACLAB_*` variables (38 at the fork; `MACLAB_BUILDER_TOKEN` goes, section 12), `/var/lib/maclab`, `/etc/maclab`, `~/.config/maclab`, `~/.local/share/maclab`, the systemd units, `com.maclab.oobd`, the kernel command-line keys, the 17 schema ids, the ESP names. No binary is renamed, but for one: `lab test` replaces `omarchy-m-test` over two Lab releases, with no shim. Release A ships `lab test` and the lab-agent whose jobs run it, while `/install` still serves `omarchy-m-test` for the lab-agents not yet on A; Release B, once every agent is on A, removes `omarchy-m-test`. Its state folder, its Machine key, its report and sign-in namespaces and the builtin test's name in jobs keep their `omarchy-m-test` spelling. ("Fork mechanics and upstream policy"; ADR 0006)
@@ -523,7 +523,7 @@ The original run measured target 1 on a signed-out page. From step 5.2 the same 
 - **With no Sighting** the ladder skips the Hard-reset rung: the Mac's own watchdog, then Needs hands, with the reason shown. Jobs still run on such a Mac; the lab asks for a Sighting instead: `lab status` names in one line every Lab-owned Mac that is not sighted on a cable that could be its own, with the Proving reset that places it, and `lab enroll` says to cable the Mac and prove its port if it is not sighted once it joins (issue 89).
 - **Encrypted Macs: no remote unlock.** A Lab-owned Mac must start unattended: unencrypted, or LUKS with `lab-only-autounlock`. The owner enables it on the M2 Max, typing the passphrase, before it Joins. Accepted: whoever holds the M2 Max can read its Omarchy disk.
 - **A Mac no controller can reach** (no cable to the mini or to a Mac lab controller) gets no Hard reset: its watchdog, then Needs hands, which means the owner at the machine.
-- **While Dark** nothing can Hard reset a Mac. After the Unlock the lab runs recovery on whatever did not return and posts the result to "Agents" with the back-after-restart message. With the controller unhealthy: a reset is refused with the reason, the Mac is shown as having no Hard reset, jobs still run, and "Agents" is told.
+- **While Dark** nothing can Hard reset a Mac. Once the lab starts, it runs recovery on whatever did not return and posts the result to "Agents" with the back-after-restart message. With the controller unhealthy: a reset is refused with the reason, the Mac is shown as having no Hard reset, jobs still run, and "Agents" is told.
 - **Serial console: out.** Hard reset is the only out-of-band function. `lab shell` over serial, the serial boot-stall check and serial-assisted exec are off. The server refuses the three console routes, the browser terminal and exec's serial path with one plain line. If a console returns, it returns with the Lease check and one record per session: who, which Mac, opened, closed, and what the Mac printed; raw keystrokes are never kept.
 - **Cables.** Every rear port gets a Thunderbolt-capable cable.
 - Every Maintenance run ends with a status check on each connected port, with no reset.
@@ -826,15 +826,17 @@ From other tickets: the Free plan's large-file clause has no stated threshold; w
 
 ## 13. Operations
 
-The bar: the lab comes back from anything planned by itself, and from anything unplanned as soon as the owner Unlocks it; nothing on the mini is readable by whoever carries it away. ("Operations bar")
+The lab comes back from planned restarts by itself. FileVault adds protection against physical theft and requires an owner Unlock after an unplanned restart when enabled. ("Operations bar")
 
 ### Unlock and restarts
 
-- **Unlock: the owner only, by hand.** At the keyboard, or by SSH from the home LAN with the account password. From outside the house: over the tailnet to `omarchy-gpu`, then from it to the mini; `omarchy-gpu` stays on and on the tailnet for that until another home host takes it over. The password is stored on no machine. If the owner cannot be reached, the lab stays Dark.
-- The host key before Unlock is the usual one. Only an Unlock over SSH leaves the mini with no login session.
-- **Power.** No UPS: the house battery (Sigenergy) stands in, and the lab does not read it. A hard power loss restarts the mini (`autorestart`), which waits for Unlock. `sleep 0`.
+- **Unlock when FileVault is on: the owner only, by hand.** At the keyboard, or by SSH from the home LAN with the account password. From outside the house: over the tailnet to `omarchy-gpu`, then from it to the mini; `omarchy-gpu` stays on and on the tailnet for that until another home host takes it over. The password is stored on no machine. If the owner cannot be reached, the lab stays Dark.
+- The host key before Unlock is the usual one. An Unlock over SSH leaves the mini with no login session.
+- **Power.** No UPS: the house battery (Sigenergy) stands in, and the lab does not read it. The mini restarts when power returns (`autorestart`). It waits for Unlock only with FileVault on. `sleep 0`.
 - **Updates.** Nothing that restarts installs by itself: automatic macOS and Security Response installs are off; only XProtect and configuration data stay automatic.
-- **Maintenance run.** Started by the owner, monthly; security fixes within a week of release; a major macOS only after `container`, the reset tool and `tailscaled` are confirmed on it. It announces in "Agents", drains jobs, updates (the Homebrew tools among them, copied afresh into their root-owned folder with the previous copy kept: decisions S10 and S14), restarts with `fdesetup authrestart`, verifies every service, includes a Deploy when a newer Lab release exists and is not held, ends with the port status check, and reports. A weekly digest lists what is pending.
+- **Maintenance run.** Started by the owner, monthly; security fixes within a week of release; a major macOS only after `container`, the reset tool and `tailscaled` are confirmed on it. It announces in "Agents", drains jobs, updates (the Homebrew tools among them, copied afresh into their root-owned folder with the previous copy kept: decisions S10 and S14), uses `fdesetup authrestart` with FileVault on or a normal restart with it off, verifies every service, includes a Deploy when a newer Lab release exists and is not held, ends with the port status check, and reports. A weekly digest lists what is pending.
+
+The Maintenance run checks FileVault before making changes and again after the notification, before arming the restart. It stops on an unknown or changed state.
 
 ("Operations bar"; "`container` without a login session"; "Operations leftovers"; "Repository layout and release pipeline"; "Out-of-band wiring")
 
@@ -1063,7 +1065,7 @@ All green, with dated output committed under `docs/acceptance/`:
    - 4: Sighting: each Mac sighted on each port after a move; two cables swapped and the resets follow the Macs; how the plug count and connection id move across a reset, a shutdown and a cable pull; the product id readable on a hung and a powered-off Mac.
    - 5: a truly hung M1 Pro (crashed, watchdog off) brought back from the mini.
    - 6: the M2 Max with auto-unlock: three Hard resets, back with no passphrase, timed.
-   - 7: the controller as a root LaunchDaemon: after labd restarts alone, after an Unlock and after a planned restart, every Sighting is kept.
+   - 7: the controller as a root LaunchDaemon: every Sighting is kept after labd restarts alone, after a cold restart and after a planned restart. A cold restart requires an Unlock only when FileVault is on.
    - 8: refusals: a Mac with no Sighting, and the controller stopped (status page and "Agents").
 3. **Operations**: one Restore drill, the off-site database copy and the PBS restore included; the Dead-man switch seen to fire and clear; the planned-restart rehearsal; the grid-switch test. ("Operations bar")
 4. **The rehearsal import** and its three acceptance checks (step 11), read signed in.
@@ -1199,7 +1201,7 @@ Everything a ticket marked "Not verified", "not tested" or left as a test, with 
 | That "no script on the mini may need `git` or `cc`" still holds for the lab's own scripts, though Homebrew itself needs the command line tools | decision S10 | the build |
 | That each tool named has a Homebrew formula with a bottle for this Mac; no formula is installed yet | decision S10 | Preview, step 7 |
 | That the mini reaches Railway's Postgres at the address the owner types | decision S9 | Preview, step 11 |
-| `container system status` asked from inside a login session about a server in `user/501` | `container` without a login session | not tested; the server is started at boot, before anyone can log in |
+| `container system status` asked from inside a login session about a server in `user/501` | `container` without a login session | status missed the running service after login. The Builder could still list containers (2027-01-01) |
 | The spike's VM networking failure | Tunnel spike; `container` without a login session | unexplained; what to read if it recurs is in the ticket |
 | A linux-aurora kernel and package build on the mini, `lab-builder` end to end | `container` without a login session; Operations leftovers | Ready 9 |
 | Whether `container` can cut a build off from the home network and the tailnet | Hardening inside the lab | M team builds' test 1 |
@@ -1248,6 +1250,7 @@ The later ticket won in every row. The earlier Answers are unedited: the change 
 
 | What changed | Earlier | Later |
 |---|---|---|
+| The owner chooses the FileVault setting. Maintenance uses a normal restart when it is off and an authenticated restart when it is on | Operations bar | Mini outage recovery (2027-01-01) |
 | The M team may lease a Mac at Qualification, run Qualification and record its verdict | People and access | Leases for the M team |
 | An External volunteer's "first Mac approved" is the person approved once | People and access | Volunteering a Mac |
 | No upstream is followed (was: fixes merged while cheap) | map, settled while charting | Fork mechanics and upstream policy |

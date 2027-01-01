@@ -1027,25 +1027,9 @@ auto-deploy stays stopped: a restart of the mini or the set-up starts it
 again, and that build's own Maintenance run takes the latest release whatever
 is held. `scripts/mini/check` says so with each hold while such a build runs.
 
-`sudo /usr/local/lab/current/scripts/mini/maintenance` is the Maintenance
-run, started by the owner from the house's network or at the mini's screen.
-It says so in "Agents", drains jobs, upgrades the tools on the lab's Homebrew
-list and nothing else (as the account `/opt/homebrew` belongs to), runs the
-set-up (the pins, a new root-owned copy of the tools with the previous one
-kept, each daemon started from the new copy), installs the macOS updates
-Software Update lists (a major macOS only with `--major`), and restarts with
-`fdesetup authrestart`, which asks for the account's name and password at
-the terminal. After the restart the second half runs by itself:
-`scripts/mini/check services`, then `scripts/mini/check tool NAME` for each
-Homebrew tool (the tunnel connected, the node on the tailnet, Litestream
-running with no new error, a `restic` snapshot listed, one line through
-`signal-cli` to "Agents"). A tool that fails after its upgrade is switched
-back to the previous copy's version, checked again, and held there until
-Homebrew has another version. Then a Deploy when a newer Lab release exists
-and is not held (or the one named with `--deploy`), `scripts/mini/ports` with
-no reset, and the report in "Agents"; the full report, each version before
-and after, is under `/usr/local/lab/maintenance/`. `--dry-run` says what the
-first half would do.
+`sudo /usr/local/lab/current/scripts/mini/maintenance` is the Maintenance run, started by the owner from the house's network or at the mini's screen. It says so in "Agents", drains jobs, upgrades the tools on the lab's Homebrew list and nothing else (as the account `/opt/homebrew` belongs to), runs the set-up (the pins, a new root-owned copy of the tools with the previous one kept, each daemon started from the new copy), installs the macOS updates Software Update lists (a major macOS only with `--major`), and restarts. With FileVault on, `fdesetup authrestart` asks for the account's name and password at the terminal. With FileVault off the restart needs no input. An unknown or changed FileVault state stops the run before restart.
+
+After the restart the second half runs `scripts/mini/check services`, then `scripts/mini/check tool NAME` for each Homebrew tool (the tunnel connected, the node on the tailnet, Litestream running with no new error, a `restic` snapshot listed, one line through `signal-cli` to "Agents"). A tool that fails after its upgrade is switched back to the previous copy's version, checked again, and held there until Homebrew has another version. Then a Deploy when a newer Lab release exists and is not held (or the one named with `--deploy`), `scripts/mini/ports` with no reset, and the report in "Agents". The full report, each version before and after, is under `/usr/local/lab/maintenance/`. `--dry-run` says what the first half would do.
 
 ### Out-of-band control on the mini
 
