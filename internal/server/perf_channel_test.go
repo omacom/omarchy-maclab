@@ -440,7 +440,9 @@ func TestAChannelOnAVolunteersMacWaitsForWhatTheLabAdds(t *testing.T) {
 	l, _ := channelLab(t, set, true)
 	l.mustVolunteer("performance", "on")
 	l.mustVolunteer("access", "full")
-	l.waitDevice(func(d api.Device) bool { return d.Performance && d.AccessLevel == api.AccessFull && d.State == api.StateReady })
+	l.waitDevice(func(d api.Device) bool {
+		return d.Performance && d.AccessLevel == api.AccessFull && d.State == api.StateReady
+	})
 	all := len(omarchyMetrics(set.List(sets.Full)))
 	if run, _ := l.askChannel("edge", 200); run.Missing != all || run.Waiting != "" {
 		t.Errorf("first asked: %+v, want %d missing", run, all)
