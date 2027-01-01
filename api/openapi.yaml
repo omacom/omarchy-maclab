@@ -4580,6 +4580,14 @@ components:
           type: string
         BootPackage:
           type: string
+        BootSHA256:
+          type: string
+        PolicyPackage:
+          type: string
+        PolicySHA256:
+          type: string
+        Defaults:
+          $ref: "#/components/schemas/InstallDefaults"
         StartupRules:
           type: boolean
         Stale:
@@ -6400,6 +6408,25 @@ components:
         - phase
         - device
         - kernel
+      additionalProperties: false
+    InstallDefaults:
+      type: object
+      properties:
+        Installer:
+          type: string
+        Image:
+          type: string
+        CatalogSHA256:
+          type: string
+        DeepSleep:
+          type: [object, "null"]
+          additionalProperties:
+            $ref: "#/components/schemas/SleepDefault"
+      required:
+        - Installer
+        - Image
+        - CatalogSHA256
+        - DeepSleep
       additionalProperties: false
     InstalledResult:
       type: object
@@ -8924,6 +8951,8 @@ components:
     ModelRun:
       type: object
       properties:
+        StartupFirmware:
+          type: string
         CPUCores:
           type: integer
         GPUCores:
@@ -11667,6 +11696,23 @@ components:
           format: date-time
       required:
         - since
+      additionalProperties: false
+    SleepDefault:
+      type: object
+      properties:
+        SoC:
+          type: string
+        Firmware:
+          type: string
+        State:
+          type: string
+        Reason:
+          type: string
+      required:
+        - SoC
+        - Firmware
+        - State
+        - Reason
       additionalProperties: false
     Source:
       type: object

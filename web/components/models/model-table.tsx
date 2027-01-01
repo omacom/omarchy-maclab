@@ -4,13 +4,15 @@ import { LabLink } from "@/components/results/bits";
 import { coreSummary } from "@/lib/results/cores";
 import { byChip } from "@/lib/chips";
 import { at, configKey, declarations, evidence, matched, formatDate, hardware, sleep, type Evidence, type Point, type Release, type Row, type Selection } from "./support";
+import { CellMark } from "./cell-mark";
 import styles from "./models.module.css";
 
 const states: Record<string, [string, string]> = {
-  works: ["✓", "Works"], partial: ["◐", "Partial"], fails: ["×", "Issue"], regression: ["↘", "Regression"],
+  works: ["Pass", "Pass"], partial: ["◐", "Partial"], fails: ["×", "Issue"], regression: ["↘", "Regression"],
   missing: ["×", "Missing"], unconfirmed: ["?", "Unconfirmed"], logged: ["●", "Mode logged"],
   "not-tested": ["–", "No result"], "not-applicable": ["·", "Not applicable"],
-  listed: ["✓", "On in package"], disabled: ["◐", "Off in package"], absent: ["–", "No matching node"],
+  listed: ["○", "On in package"], disabled: ["Off", "Off in package"], absent: ["–", "No matching node"],
+  unknown: ["?", "Unknown"],
   startup: ["↗", "May enable at startup"], "startup-14": ["↗", "Conditional startup"],
   "startup-hdmi": ["↗", "Conditional startup"], "startup-25g83": ["↗", "Conditional startup"],
 };
@@ -42,8 +44,29 @@ function controllerHint({ tree }: Row, key: typeof declarations[number][0]) {
 
 function Controller({ row, id, label }: { row: Row; id: typeof declarations[number][0]; label: string }) {
   const build = row.release && `linux-aurora ${row.release.Version} · ${loaders(row.release)}`;
-  const detail = [controllerHint(row, id), build].filter(Boolean).join(" · ");
-  return <Mark state={row.tree?.[id] || "absent"} name={label} detail={detail} />;
+  const detail = [controllerHint(row, id), row.tree && `${row.tree.SoC}-${row.tree.Board}.dtb`, build].filter(Boolean).join(" · ");
+  return <Mark cell state={row.tree ? row.tree[id] || "absent" : "unknown"} name={label} detail={detail} />;
+}
+
+const defaults: Record<string, [string, string]> = {
+  default: ["✓", "On by default"], "opt-in": ["Opt-in", "Opt-in"], varies: ["Varies", "Varies by CPU"],
+  conditional: ["macOS 27+", "Requires macOS 27+"], off: ["Off", "Off"], absent: ["–", "No controller"], unknown: ["?", "Unknown"],
+};
+
+function deepSleep({ tree, model, release }: Row) {
+  const profile = release?.Defaults;
+  const decision = profile?.DeepSleep?.[model.Board];
+  if (!profile || release?.Stale || !tree || !decision || decision.SoC !== tree.SoC ||
+      !decision.Firmware || !decision.Reason || (decision.State === "default" && tree.Sleep !== "listed")) {
+    return { state: "unknown", glyph: "?", label: "Deep sleep · No verified default for this board" };
+  }
+  const [glyph, status] = defaults[decision.State] ?? defaults.unknown;
+  const controller = states[tree.Sleep || "absent"]?.[1] ?? "Unknown";
+  const label = [
+    `Deep sleep · ${status}`, `Shipped startup firmware ${decision.Firmware}`, decision.Reason,
+    `Sleep controller · ${controller} · ${tree.SoC}-${tree.Board}.dtb`,
+  ].join("\n");
+  return { state: decision.State, glyph, label };
 }
 
 function provenance(row: Row, result?: Evidence) {
@@ -51,7 +74,9 @@ function provenance(row: Row, result?: Evidence) {
   const pairs = new Set(sources.flatMap(r => r.CPUCores && r.GPUCores && !r.CoreConflict ? [`${r.CPUCores}/${r.GPUCores}`] : []));
   const different = (key: "Aura" | "UBoot" | "BootPackage") =>
     row.release?.[key] && sources.some(r => r[key] && r[key] !== row.release?.[key]);
+  const firmware = [...new Set(sources.map(r => r.StartupFirmware).filter(Boolean))];
   const note = [
+    firmware.length > 0 && `Reported startup firmware ${firmware.join(", ")}`,
     pairs.size > 1 && `Multiple CPU/GPU pairs (${[...pairs].join(", ")})`,
     sources.some(r => !r.CPUCores || !r.GPUCores || r.CoreConflict) && "Unknown core configuration",
     new Set(sources.map(r => r.Kernel)).size > 1 && "Multiple kernels",
@@ -63,9 +88,13 @@ function provenance(row: Row, result?: Evidence) {
   return { sources, note };
 }
 
-function Mark({ state = "not-tested", name, detail, words = false }: { state?: string; name?: string; detail?: string; words?: boolean }) {
+function Mark({ state = "not-tested", name, detail, words = false, cell = false }: { cell?: boolean; state?: string; name?: string; detail?: string; words?: boolean }) {
   const [glyph, label] = states[state] ?? ["?", state];
   const title = [name, label, detail].filter(Boolean).join(" · ");
+  if (cell) return <CellMark state={state} glyph={glyph} label={title} />;
+  if (words && (state === "works" || state === "disabled")) {
+    return <span className={styles.mark} data-state={state}><span>{label}</span></span>;
+  }
   return (
     <span className={styles.mark} data-state={state} role={words ? undefined : "img"} aria-label={words ? undefined : title} title={title}>
       <span aria-hidden="true">{glyph}</span>{words && label}
@@ -97,7 +126,7 @@ export function Key({ kernel, extended, unavailable, startupRules = false }: Pic
     <div className={styles.legend}>
       {!unavailable && kernel && <div className={styles.key}>
         {extended && <b>Kernel</b>}
-        {marks(startupRules ? ["listed", "startup", "startup-14", "disabled", "absent"] : ["listed", "disabled", "absent"])}
+        {marks(startupRules ? ["listed", "startup", "disabled", "absent", "unknown"] : ["listed", "disabled", "absent", "unknown"])}
       </div>}
       {!unavailable && (!kernel || extended) && <div className={styles.key}>
         {kernel && <b>Testing</b>}
@@ -145,6 +174,7 @@ function Check({ row, point, feature }: { row: Row; point: Point; feature: typeo
           <LabLink key={run.ID} href={`/reports/${encodeURIComponent(run.ID)}`}>
             {formatDate(run.Day)} · {run.Verified ? "Verified" : "Community"} · {run.Kernel || "Unknown kernel"}
             {coreSummary(run) && ` · ${coreSummary(run)}`}
+            {run.StartupFirmware && ` · Startup firmware ${run.StartupFirmware}`}
             <br />{loaders(run)}
           </LabLink>
         ))}
@@ -159,7 +189,7 @@ const checkNames: Record<string, string> = {
   "power.sleep-drain": "Battery drain",
 };
 
-function Detail({ row, point, kernel, day, unavailable }: { row: Row; point?: Point; kernel: boolean; day: string; unavailable: boolean }) {
+function Detail({ row, point, kernel, day, unavailable, stock }: { stock: boolean; row: Row; point?: Point; kernel: boolean; day: string; unavailable: boolean }) {
   const { model, tree, config } = row;
   const bin = config?.Bin ?? model.Bin;
   const run = point && row.runs.get(point.Latest);
@@ -177,6 +207,7 @@ function Detail({ row, point, kernel, day, unavailable }: { row: Row; point?: Po
         </div>
         {hasReports && <LabLink href={`/models/${encodeURIComponent(model.Board)}`}>All builds and reports</LabLink>}
       </div>
+      {stock && <p>{deepSleep(row).label.split("\n").join(" · ")}</p>}
       {kernel && !unavailable && !tree && <p>No matching board file in this package.</p>}
       {unavailable ? <p>Channel data is unavailable. Select All kernels in Testing to see published reports.</p> : point ? (
         <div className={styles.facts}>
@@ -210,6 +241,10 @@ function Detail({ row, point, kernel, day, unavailable }: { row: Row; point?: Po
           <dt>Model</dt><dd>{model.Name} {row.cores}</dd>
           <dt>Chip</dt><dd>{row.chip} · {variant(bin).title}</dd>
           {model.Installer && <><dt>Installer tier</dt><dd>{model.Installer}</dd></>}
+          {stock && row.release?.Defaults && <>
+            <dt>Install image</dt><dd>{row.release.Defaults.Image}</dd>
+            <dt>Policy</dt><dd>omarchy-mac {row.release.PolicyPackage} · sep-readonly</dd>
+          </>}
           {row.release && <><dt>Channel packages</dt><dd>{loaders(row.release)}</dd></>}
           <dt>SoC</dt><dd>{model.SoC}</dd>
           {kernel && tree && <><dt>Device tree</dt><dd><code>{tree.SoC}-{tree.Board}.dtb</code></dd></>}
@@ -223,6 +258,7 @@ function Detail({ row, point, kernel, day, unavailable }: { row: Row; point?: Po
             {cores && <><dt>Core counts</dt><dd>{cores}</dd></>}
             <dt>Kernel</dt><dd>{run.Kernel || "Unknown"}</dd>
             {run.Package && <><dt>Package</dt><dd>linux-aurora {run.Package}</dd></>}
+            {run.StartupFirmware && <><dt>Reported startup firmware</dt><dd>{run.StartupFirmware}</dd></>}
             <dt>Reported packages</dt><dd>{loaders(run)}</dd>
             <dt>Omarchy</dt><dd>{run.Omarchy || "Unknown"}</dd>
             <dt>lab test</dt><dd>{run.Tool || "Unknown"}</dd>
@@ -234,6 +270,7 @@ function Detail({ row, point, kernel, day, unavailable }: { row: Row; point?: Po
 }
 
 type Props = {
+  showDefaults: boolean;
   rows: Row[];
   state: Selection;
   day: string;
@@ -275,7 +312,7 @@ function Matrix({ label, headers, children }: {
   );
 }
 
-export function ModelTable({ rows, state, day, change, unavailable }: Props) {
+export function ModelTable({ rows, state, day, change, unavailable, showDefaults }: Props) {
   if (!rows.length) return <p className={styles.empty}>No gaps for this selection.</p>;
   const { kernel, extended } = state;
   const book = rows[0].book;
@@ -287,15 +324,18 @@ export function ModelTable({ rows, state, day, change, unavailable }: Props) {
   const main = extended ? hardware : kernel ? [] : hardware.slice(0, 4);
   const night = book ? (extended ? sleep : kernel ? [] : sleep.slice(0, 2)) : [];
   const tests = [...main, ...night];
-  const columns = 1 + (kernel ? 5 : 0) + tests.length;
+  const stock = kernel && book && showDefaults;
+  const nodes = stock && !extended ? declarations.slice(0, 3) : declarations;
+  const columns = 1 + (kernel ? nodes.length + 1 : 0) + Number(stock) + tests.length;
   const headers = (
     <tr className={styles.headers}>
       <th scope="col">Model{configs && <span className={styles.coreHeading} title="CPU cores / GPU cores">CPU / GPU</span>}</th>
-      {kernel && <>{declarations.map(([id, short, name]) => <th scope="col" key={id} data-sleep={id === "Sleep"} className={id === "Sleep" ? styles.controller : undefined} title={`${name} in device tree`}>{short}</th>)}
+      {kernel && <>{nodes.map(([id, short, name]) => <th scope="col" key={id} data-sleep={id === "Sleep"} className={id === "Sleep" ? styles.controller : undefined} title={`${name} in device tree`}>{short}</th>)}
+        {stock && <th scope="col" className={styles.stock} data-sleep="true">Deep sleep<span>Shipped firmware</span></th>}
         <th scope="col" className={styles.tested}>Tests</th></>}
       {tests.map(([id, short, name]) => (
         <th key={id} scope="col" data-sleep={night.some(([key]) => key === id)} title={name}>
-          {short}{kernel && !night.some(([key]) => key === id) && " test"}
+          {short}{(id === "deep" || id === "s2idle") ? " log" : (kernel || id === "sleep.lid-suspend") && " test"}
         </th>
       ))}
     </tr>
@@ -342,9 +382,10 @@ export function ModelTable({ rows, state, day, change, unavailable }: Props) {
                         </button>
                       </th>
                       {kernel && <>
-                        {declarations.map(([key,,label]) => <td key={key} data-sleep={key === "Sleep"}>
+                        {nodes.map(([key,,label]) => <td key={key} data-sleep={key === "Sleep"}>
                           {unavailable ? "–" : <Controller row={row} id={key} label={label} />}
                         </td>)}
+                        {stock && <td data-sleep="true"><CellMark {...deepSleep(row)} /></td>}
                         <td className={styles.tested}>{point ? `${point.Reports} ${point.Reports === 1 ? "run" : "runs"}` : unavailable || extended ? "–" : "No test"}</td>
                       </>}
                       {!point && tests.length > 0 ? <td colSpan={tests.length} className={styles.gap}>{gap}</td> :
@@ -352,12 +393,12 @@ export function ModelTable({ rows, state, day, change, unavailable }: Props) {
                           const result = evidence(point, key);
                           return (
                             <td key={key} data-sleep={night.some(([id]) => id === key)}>
-                              <Mark state={result?.State} name={name} detail={provenance(row, result).note} />
+                              <Mark cell state={result?.State} name={name} detail={provenance(row, result).note} />
                             </td>
                           );
                         })}
                     </tr>
-                    {open && <tr><td colSpan={columns}><Detail row={row} point={point} kernel={kernel} day={day} unavailable={unavailable} /></td></tr>}
+                    {open && <tr><td colSpan={columns}><Detail stock={stock} row={row} point={point} kernel={kernel} day={day} unavailable={unavailable} /></td></tr>}
                   </Fragment>
                 );
               })}

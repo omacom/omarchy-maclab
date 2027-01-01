@@ -39,7 +39,7 @@ test("the timeline counts MacBooks once and can go down after a regression", () 
   expect(progress(rows, "reports", today).map(p => p.count)).toEqual([1, 1, 1]);
 });
 
-test("Kernel opens on Edge with the same symbols as Testing and a collapsed Time Machine", async () => {
+test("Kernel opens on Edge with neutral package marks and a collapsed Time Machine", async () => {
   const edge = { ...stable, Channel: "edge" };
   const root = await render(<Models models={models} today={today} releases={[edge]} agreement={2} initial={{}} />);
   const button = (label: string) => byText(root, "button", label);
@@ -47,20 +47,20 @@ test("Kernel opens on Edge with the same symbols as Testing and a collapsed Time
   expect(button("Kernel")?.getAttribute("aria-pressed")).toBe("true");
   const channel = root.querySelector<HTMLSelectElement>('[aria-label="Kernel channel"]')!;
   expect(channel.value).toBe("edge");
-  expect(root.querySelector('#model-j314s [data-state="listed"]')?.textContent).toBe("✓");
+  expect(root.querySelector('#model-j314s [data-state="listed"]')?.textContent).toBe("○");
   expect(root.querySelector('#model-j314s [data-state="startup"]')?.textContent).toBe("↗");
-  expect(root.querySelector('#model-j314s [data-state="startup"]')?.getAttribute("title")).toContain("Display controller · May enable at startup · Built-in panel · Off in package");
+  expect(root.querySelector('#model-j314s [data-state="startup"]')?.getAttribute("aria-label")).toContain("Display controller · May enable at startup · Built-in panel · Off in package");
   expect(root.querySelector('#model-j316s [data-state="startup-14"]')?.textContent).toBe("↗");
-  expect(root.querySelector('#model-j316s [data-state="startup-14"]')?.getAttribute("title")).toContain("Requires supported 14.8.3 firmware");
+  expect(root.querySelector('#model-j316s [data-state="startup-14"]')?.getAttribute("aria-label")).toContain("Requires supported 14.8.3 firmware");
   expect(root.querySelector('#model-j316s [data-state="startup-hdmi"]')?.textContent).toBe("↗");
-  expect(root.querySelector('#model-j316s [data-state="startup-hdmi"]')?.getAttribute("title")).toContain("Requires active HDMI scanout at boot");
-  expect(root.querySelector('#model-j314s [data-state="disabled"]')?.textContent).toBe("◐");
+  expect(root.querySelector('#model-j316s [data-state="startup-hdmi"]')?.getAttribute("aria-label")).toContain("Requires active HDMI scanout at boot");
+  expect(root.querySelector('#model-j314s [data-state="disabled"]')?.textContent).toBe("Off");
   expect(root.querySelector('#model-j314s [data-state="absent"]')?.textContent).toBe("–");
   expect(root.textContent).toContain("Arrows show possible startup changes");
   expect(root.textContent).toContain("May enable at startup");
-  expect(root.textContent).toContain("Conditional startup");
+  expect(root.querySelector('[data-state="startup-14"]')?.getAttribute("aria-label")).toContain("Conditional startup");
   expect(root.textContent).toContain("Sleep controller");
-  expect(root.querySelector('#model-j314s [data-state="listed"]')?.getAttribute("title")).toContain("sleep depth and wake require separate tests");
+  expect(root.querySelector('#model-j314s [data-state="listed"]')?.getAttribute("aria-label")).toContain("sleep depth and wake require separate tests");
   expect(root.textContent).toContain("Off in package");
   expect(button("Time Machine")?.getAttribute("aria-expanded")).toBe("false");
   expect(root.querySelector('input[type="range"]')).toBeNull();
@@ -266,7 +266,7 @@ test("conditional handoffs and the sources behind a result stay distinct", async
   })), Packages: [{ Kernel: "linux-a", Version: "a", History: [report] }] };
   const root = await render(<Models models={[model]} today={today} releases={[release]} agreement={2}
     initial={{ channel: "stable", extended: "1", board: "j314s" }} />);
-  const title = (state: string) => root.querySelector(`#model-j314s [data-state="${state}"]`)?.getAttribute("title");
+  const title = (state: string) => root.querySelector(`#model-j314s [data-state="${state}"]`)?.getAttribute("aria-label");
   expect(title("startup-25g83")).toContain("25G83) requires experimental opt-in");
   expect(title("startup-25g83")).toContain("U-Boot 12");
   expect(root.querySelector("dl")?.textContent).toContain("25G83) requires experimental opt-in");
@@ -305,4 +305,60 @@ test("Kernel view shows reviewed known gaps without marking an untested board as
   expect(root.textContent).toContain("aurora-silicon/linux#8258");
   await click(byText(root, "button", "Testing"));
   expect(root.textContent).not.toContain("Known gaps in linux-aurora");
+});
+
+const reviewed: Release = {
+  ...stable, Channel: "edge", PolicyPackage: "0.2.14-8",
+  Trees: [...stable.Trees!, { ...stable.Trees![0], Board: "j614s", SoC: "t6040" }],
+  Defaults: {
+    Installer: "2.5.0", Image: "reviewed-edge", CatalogSHA256: "digest",
+    DeepSleep: {
+      j614s: { SoC: "t6040", Firmware: "26.6.2", State: "default", Reason: "Opt-in on 27.2." },
+      j314s: { SoC: "t6000", Firmware: "13.5", State: "varies", Reason: "8 cores allow opt-in." },
+    },
+  },
+};
+const pro = { ...laptop, Board: "j614s", SoC: "t6040", Name: "MacBook Pro (14-inch, M4 Pro, 2024)",
+  Runs: laptop.Runs!.map(r => ({ ...r, StartupFirmware: "27.2" })) };
+
+test("only shipped defaults get a tick, with the same detail on focus and tap", async () => {
+  const root = await render(<Models models={[...models, pro]} today={today} releases={[reviewed]} agreement={2} initial={{ desktops: "1" }} />);
+  const cell = root.querySelector<HTMLButtonElement>('#model-j614s [data-state="default"]')!;
+  expect(cell.textContent).toBe("✓");
+  expect(root.querySelector("#model-j314s")?.textContent).toContain("Varies");
+  expect(root.querySelector("#model-j274")?.textContent).not.toContain("✓");
+  expect(root.querySelectorAll("tr [data-state=default]")).toHaveLength(1);
+  await act(async () => { cell.focus(); });
+  const tip = () => document.querySelector('[role="tooltip"]')?.textContent;
+  expect(tip()).toContain("Shipped startup firmware 26.6.2");
+  expect(tip()).toContain("Opt-in on 27.2.");
+  expect(tip()).toContain("Sleep controller · On in package");
+  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+  expect(tip()).toBeUndefined();
+  await click(cell);
+  expect(tip()).toBe(cell.getAttribute("aria-label"));
+  expect(root.querySelector("tr[data-open=true]")).toBeNull();
+  await act(async () => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+  expect(tip()).toBeUndefined();
+  await click(root.querySelector('input[type="checkbox"]'));
+  expect(root.textContent).toContain("Deep sleep log");
+  expect(root.textContent).toContain("Lid + wake test");
+  expect(root.querySelectorAll("tr [data-state=default]")).toHaveLength(1);
+  const pass = root.querySelector('#model-j614s [data-state="works"]');
+  expect(pass?.textContent).toBe("Pass");
+  expect(pass?.getAttribute("aria-label")).toContain("Reported startup firmware 27.2");
+  await click(root.querySelector("#model-j614s th button"));
+  expect(root.textContent).toContain("Opt-in on 27.2.");
+  await click(byText(root, "button", "Testing"));
+  expect(root.textContent).not.toContain("✓");
+});
+
+test("stale releases and historical dates cannot inherit stock ticks", async () => {
+  for (const stale of [true, false]) {
+    const root = await render(<Models models={[pro]} today={today} releases={[{ ...reviewed, Stale: stale }]}
+      agreement={2} initial={stale ? {} : { date: first.Day }} />);
+    expect(root.textContent).not.toContain("✓");
+    expect(root.textContent).toContain("Sleep controller");
+    expect(root.textContent).toContain(stale ? "Refresh failed" : "Historical defaults are unknown");
+  }
 });

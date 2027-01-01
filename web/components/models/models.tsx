@@ -47,7 +47,10 @@ export function Models({ signedIn = false, models, releases, today, agreement, i
   const verified = tested.filter(row => counts(at(row, day), "verified"));
   const deep = tested.filter(row => counts(at(row, day), "deep"));
   const visible = (row: typeof rows[number]) => !gaps || unavailable || !at(row, day);
-  const props = { state: { ...state, channel, gaps }, change, day, unavailable };
+  const profile = kernel && day === today && !release?.Stale && release?.StartupRules &&
+    release.PolicyPackage && release.Defaults?.Installer && release.Defaults.Image && release.Defaults.CatalogSHA256 &&
+    release.Defaults.DeepSleep ? release.Defaults : undefined;
+  const props = { showDefaults: !!profile, state: { ...state, channel, gaps }, change, day, unavailable };
   const showing = channel === "all" ? "all kernels" : channels[channel];
   const startupApplied: boolean | undefined = release?.StartupRules;
   const hasStartupMark = (release?.Trees ?? []).some(tree =>
@@ -92,12 +95,16 @@ export function Models({ signedIn = false, models, releases, today, agreement, i
         </div>
       )}
       {channel !== "all" && release && <p className={styles.context}>
-        {kernel && (startupApplied === true
+        {kernel && (profile ? <>
+          <strong>✓ On by default.</strong> Open a cell for kernel settings and startup conditions. Testing shows what happened on a Mac.
+          <br />New installs · Installer {profile.Installer} · omarchy-mac {release.PolicyPackage} · No manual overrides.{" "}
+        </> : day !== today ? "Historical defaults are unknown. Kernel settings are current. " : "Feature defaults are unverified. ")}
+        {kernel && !profile && (startupApplied === true
           ? "Arrows show possible startup changes to the packaged device tree. "
           : startupApplied === false
             ? "Packaged settings only. This kernel and loader combination has no reviewed startup rules. "
             : "Kernel icons show device tree settings for this channel. ")}
-        Tests match the kernel package and running kernel through {formatDate(day)} UTC.
+        {!profile && <>Tests match the kernel package and running kernel through {formatDate(day)} UTC.</>}
       </p>}
       <section id="lineup" aria-labelledby="books-heading">
         <div className={styles.between}>
@@ -116,7 +123,7 @@ export function Models({ signedIn = false, models, releases, today, agreement, i
           {unassigned} {unassigned === 1 ? "report has" : "reports have"} an unknown configuration. These count toward board coverage only.
         </p>}
         <Key kernel={kernel} extended={extended} unavailable={unavailable} startupRules={showStartupLegend} />
-        {!unavailable && !kernel && <p className={styles.context}>Sleep dots show the mode logged at suspend and a timed wake. Actual sleep depth is unconfirmed.</p>}
+        {!unavailable && (!kernel || extended) && <p className={styles.context}>Sleep dots show the mode logged at suspend and a timed wake. Actual sleep depth is unconfirmed.</p>}
         {!models.some(model => model.History?.length) && <p className={styles.empty}>No reports yet.</p>}
         <ModelTable rows={books.filter(visible)} {...props} />
       </section>

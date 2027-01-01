@@ -244,7 +244,7 @@ func TestModelsMCPAndCLISharePublicEvidence(t *testing.T) {
 				t.Errorf("lab_models description missing startup semantics: %q", tool.Description)
 			}
 			schemaJSON, _ := json.Marshal(tool.OutputSchema)
-			if !strings.Contains(string(schemaJSON), "startup-14") || !strings.Contains(string(schemaJSON), "startup-hdmi") || !strings.Contains(string(schemaJSON), "startup_rules") {
+			if !strings.Contains(string(schemaJSON), "defaults") || !strings.Contains(string(schemaJSON), "startup_firmware") || !strings.Contains(string(schemaJSON), "startup-14") || !strings.Contains(string(schemaJSON), "startup-hdmi") || !strings.Contains(string(schemaJSON), "startup_rules") {
 				t.Errorf("lab_models output schema missing startup docs: %s", schemaJSON)
 			}
 		}
@@ -262,5 +262,46 @@ func TestModelsMCPAndCLISharePublicEvidence(t *testing.T) {
 	}
 	if res.IsError || !reflect.DeepEqual(res.StructuredContent, want) {
 		t.Errorf("MCP %+v differs from CLI %s", res, body)
+	}
+}
+
+func TestModelsSeparatesInstallDefaultsFromTests(t *testing.T) {
+	channel := api.ChannelKernel{Channel: "edge", Version: "24", Kernel: "k", StartupRules: true, PolicyPackage: "0.2.14-8",
+		Trees: []api.BoardFile{{Board: "j614c", SoC: "t6041", Sleep: "listed"}},
+		Defaults: &api.InstallDefaults{Installer: "2.5.0", Image: "reviewed", DeepSleep: map[string]api.SleepDefault{
+			"j614c": {SoC: "t6041", Firmware: "26.6.2", State: "opt-in", Reason: "On by default with 27.2."},
+		}},
+	}
+	board := api.ModelSupport{Board: "j614c", SoC: "t6041", Name: "MacBook Pro",
+		Packages: []api.ModelPackage{{Version: "24", Kernel: "k", History: []api.ModelPoint{{
+			Day: "2026-12-30", Reports: 1, Latest: "test", Evidence: []api.ModelEvidence{{Feature: "deep", State: "logged", Sources: []string{"test"}}},
+		}}}},
+		Runs: []api.ModelRun{{ID: "test", StartupFirmware: "27.2", Day: "2026-12-30"}},
+	}
+	for _, tc := range []struct {
+		date  string
+		stale bool
+	}{
+		{"", false}, {"2026-12-30", false}, {"", true},
+	} {
+		channel.Stale = tc.stale
+		c := labAt(t, func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(api.ModelsData{Today: "2027-01-01", Channels: []api.ChannelKernel{channel}, Support: []api.ModelSupport{board}})
+		})
+		out, err := queryModels(t.Context(), c, modelArgs{Date: tc.date, Details: true})
+		if err != nil || len(out.Models) != 1 {
+			t.Fatalf("export: %+v %v", out, err)
+		}
+		row := out.Models[0]
+		if row.Kernel["sleep"] != "enabled" || row.Tests["deep"].State != "logged" || len(row.Runs) != 1 || row.Runs[0].StartupFirmware != "27.2" {
+			t.Fatalf("lost evidence %+v", row)
+		}
+		if tc.stale || tc.date != "" {
+			if row.Defaults != nil || out.Release.Image != "" {
+				t.Fatalf("stock policy leaked: %+v", out)
+			}
+		} else if out.Release.Image != "reviewed" || row.Defaults["deep"].State != "opt-in" || row.Defaults["deep"].Firmware != "26.6.2" {
+			t.Fatalf("wrong stock profile: %+v", out)
+		}
 	}
 }

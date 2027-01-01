@@ -31,12 +31,27 @@ type BoardFile struct {
 // reports whether the audited startup rules were applied to Trees.
 type ChannelKernel struct {
 	Channel, Version, Kernel, SHA256, Checked string
-	Aura                                      string `json:",omitempty"`
-	UBoot                                     string `json:",omitempty"`
-	BootPackage                               string `json:",omitempty"`
+	Aura                                      string           `json:",omitempty"`
+	UBoot                                     string           `json:",omitempty"`
+	BootPackage                               string           `json:",omitempty"`
+	BootSHA256                                string           `json:",omitempty"`
+	PolicyPackage                             string           `json:",omitempty"`
+	PolicySHA256                              string           `json:",omitempty"`
+	Defaults                                  *InstallDefaults `json:",omitempty"`
 	StartupRules                              bool
 	Stale                                     bool
 	Trees                                     []BoardFile
+}
+
+// InstallDefaults describes a fresh installation with no manual settings.
+// Missing decisions are unknown. These never contribute to test evidence.
+type InstallDefaults struct {
+	Installer, Image, CatalogSHA256 string
+	DeepSleep                       map[string]SleepDefault // board ID to reviewed stock profile
+}
+
+type SleepDefault struct {
+	SoC, Firmware, State, Reason string
 }
 
 // ModelPoint is the end of one UTC upload day on one board. Retain the
@@ -96,6 +111,7 @@ type CoreEvidence struct {
 }
 
 type ModelRun struct {
+	StartupFirmware string `json:",omitempty"`
 	CoreEvidence
 	ID, Day, Kernel, Package, Omarchy, Tool string
 	Aura                                    string `json:",omitempty"`

@@ -43,54 +43,67 @@ type modelExport struct {
 }
 
 type modelRelease struct {
-	Version      string `json:"version"`
-	Kernel       string `json:"kernel"`
-	SHA256       string `json:"sha256"`
-	Checked      string `json:"checked"`
-	Aura         string `json:"aura,omitempty"`
-	UBoot        string `json:"uboot,omitempty"`
-	BootPackage  string `json:"boot_package,omitempty"`
-	StartupRules bool   `json:"startup_rules"`
-	Stale        bool   `json:"stale"`
+	PolicyPackage string `json:"policy_package,omitempty"`
+	PolicySHA256  string `json:"policy_sha256,omitempty"`
+	Installer     string `json:"installer,omitempty"`
+	Image         string `json:"image,omitempty"`
+	CatalogSHA256 string `json:"catalog_sha256,omitempty"`
+	Version       string `json:"version"`
+	Kernel        string `json:"kernel"`
+	SHA256        string `json:"sha256"`
+	Checked       string `json:"checked"`
+	Aura          string `json:"aura,omitempty"`
+	UBoot         string `json:"uboot,omitempty"`
+	BootPackage   string `json:"boot_package,omitempty"`
+	StartupRules  bool   `json:"startup_rules"`
+	Stale         bool   `json:"stale"`
+}
+
+type modelDefault struct {
+	State    string `json:"state" jsonschema:"default, conditional, varies, opt-in, off, absent or unknown. Only default means enabled on a stock installation."`
+	Firmware string `json:"startup_firmware"`
+	Reason   string `json:"reason"`
 }
 
 type modelRow struct {
-	CPUCores        int                   `json:"cpu_cores,omitempty" jsonschema:"Catalogue CPU cores for this configuration"`
-	GPUCores        int                   `json:"gpu_cores,omitempty" jsonschema:"Catalogue GPU cores for this configuration"`
-	Board           string                `json:"board"`
-	Name            string                `json:"name"`
-	SoC             string                `json:"soc"`
-	Bin             string                `json:"bin"`
-	Installer       string                `json:"installer,omitempty"`
-	DisplayEndpoint string                `json:"display_endpoint,omitempty"`
-	BoardFile       *bool                 `json:"board_file,omitempty"`
-	Kernel          map[string]string     `json:"kernel,omitempty" jsonschema:"Per-node status in the selected channel package: enabled, startup (may enable at startup), startup-14 (requires 14.8.3 firmware), startup-hdmi (requires HDMI at boot), startup-25g83 (requires opt-in on 25G83), disabled, or absent"`
-	KnownGaps       []modelGap            `json:"known_gaps,omitempty" jsonschema:"Reviewed hardware gaps for this board in the selected channel package"`
-	Reports         int                   `json:"reports"`
-	Verified        int                   `json:"verified"`
-	Latest          string                `json:"latest,omitempty"`
-	ReferenceOnly   bool                  `json:"reference_only,omitempty"`
-	Tests           map[string]modelCheck `json:"tests"`
-	Runs            []modelSource         `json:"runs,omitempty"`
+	Defaults        map[string]modelDefault `json:"defaults,omitempty" jsonschema:"Reviewed new-install policy by feature. Missing values are unknown. Independent of kernel settings and test outcomes."`
+	CPUCores        int                     `json:"cpu_cores,omitempty" jsonschema:"Catalogue CPU cores for this configuration"`
+	GPUCores        int                     `json:"gpu_cores,omitempty" jsonschema:"Catalogue GPU cores for this configuration"`
+	Board           string                  `json:"board"`
+	Name            string                  `json:"name"`
+	SoC             string                  `json:"soc"`
+	Bin             string                  `json:"bin"`
+	Installer       string                  `json:"installer,omitempty"`
+	DisplayEndpoint string                  `json:"display_endpoint,omitempty"`
+	BoardFile       *bool                   `json:"board_file,omitempty"`
+	Kernel          map[string]string       `json:"kernel,omitempty" jsonschema:"Per-node status in the selected channel package: enabled, startup (may enable at startup), startup-14 (requires 14.8.3 firmware), startup-hdmi (requires HDMI at boot), startup-25g83 (requires opt-in on 25G83), disabled, or absent"`
+	KnownGaps       []modelGap              `json:"known_gaps,omitempty" jsonschema:"Reviewed hardware gaps for this board in the selected channel package"`
+	Reports         int                     `json:"reports"`
+	Verified        int                     `json:"verified"`
+	Latest          string                  `json:"latest,omitempty"`
+	ReferenceOnly   bool                    `json:"reference_only,omitempty"`
+	Tests           map[string]modelCheck   `json:"tests"`
+	Runs            []modelSource           `json:"runs,omitempty"`
 }
 
 type modelSource struct {
-	CPUCores     int    `json:"cpu_cores,omitempty" jsonschema:"CPU count if known. Check cpu_source for provenance"`
-	GPUCores     int    `json:"gpu_cores,omitempty" jsonschema:"Active GPU count if known. Check gpu_source for provenance"`
-	CPUSource    string `json:"cpu_source,omitempty" jsonschema:"report, kernel-log, frequency-scaling, fleet or catalogue"`
-	GPUSource    string `json:"gpu_source,omitempty" jsonschema:"report, kernel-log, fleet or catalogue"`
-	CoreConflict bool   `json:"core_conflict,omitempty" jsonschema:"Counts disagree or do not match a sold configuration"`
-	ID           string `json:"id"`
-	Path         string `json:"path"`
-	Day          string `json:"day"`
-	Kernel       string `json:"kernel"`
-	Package      string `json:"package"`
-	Aura         string `json:"aura,omitempty"`
-	UBoot        string `json:"uboot,omitempty"`
-	BootPackage  string `json:"boot_package,omitempty"`
-	Omarchy      string `json:"omarchy"`
-	Tool         string `json:"tool"`
-	Verified     bool   `json:"verified"`
+	StartupFirmware string `json:"startup_firmware,omitempty"`
+	CPUCores        int    `json:"cpu_cores,omitempty" jsonschema:"CPU count if known. Check cpu_source for provenance"`
+	GPUCores        int    `json:"gpu_cores,omitempty" jsonschema:"Active GPU count if known. Check gpu_source for provenance"`
+	CPUSource       string `json:"cpu_source,omitempty" jsonschema:"report, kernel-log, frequency-scaling, fleet or catalogue"`
+	GPUSource       string `json:"gpu_source,omitempty" jsonschema:"report, kernel-log, fleet or catalogue"`
+	CoreConflict    bool   `json:"core_conflict,omitempty" jsonschema:"Counts disagree or do not match a sold configuration"`
+	ID              string `json:"id"`
+	Path            string `json:"path"`
+	Day             string `json:"day"`
+	Kernel          string `json:"kernel"`
+	Package         string `json:"package"`
+	Aura            string `json:"aura,omitempty"`
+	UBoot           string `json:"uboot,omitempty"`
+	BootPackage     string `json:"boot_package,omitempty"`
+	Omarchy         string `json:"omarchy"`
+	Tool            string `json:"tool"`
+	Verified        bool   `json:"verified"`
 }
 
 type modelGap struct {
@@ -201,10 +214,21 @@ func queryModels(ctx context.Context, c *client.Client, a modelArgs) (modelExpor
 	out = modelExport{Configurations: a.Configurations, Channel: a.Channel, Date: a.Date, Agreement: data.Agreement, Models: []modelRow{}}
 	var release *api.ChannelKernel
 	if a.Channel != "all" {
-		for i, c := range data.Channels {
+		for _, c := range data.Channels {
 			if c.Channel == a.Channel && c.Version != "" && c.Kernel != "" {
-				release = &data.Channels[i]
-				out.Release = &modelRelease{Version: c.Version, Kernel: c.Kernel, SHA256: c.SHA256, Checked: c.Checked, Aura: c.Aura, UBoot: c.UBoot, BootPackage: c.BootPackage, StartupRules: c.StartupRules, Stale: c.Stale}
+				release = &c
+				if c.Stale || !c.StartupRules || a.Date != data.Today {
+					release.Defaults = nil
+				}
+				out.Release = &modelRelease{
+					Version: c.Version, Kernel: c.Kernel, SHA256: c.SHA256, Checked: c.Checked,
+					Aura: c.Aura, UBoot: c.UBoot, BootPackage: c.BootPackage,
+					PolicyPackage: c.PolicyPackage, PolicySHA256: c.PolicySHA256,
+					StartupRules: c.StartupRules, Stale: c.Stale,
+				}
+				if d := release.Defaults; d != nil {
+					out.Release.Installer, out.Release.Image, out.Release.CatalogSHA256 = d.Installer, d.Image, d.CatalogSHA256
+				}
 				break
 			}
 		}
@@ -299,6 +323,11 @@ func (a modelArgs) modelRow(m api.ModelSupport, book bool, release *api.ChannelK
 			found := tree.Board != ""
 			row.BoardFile = &found
 			row.DisplayEndpoint = tree.DisplayEndpoint
+			if d := release.Defaults; d != nil && book && found && (a.Feature == "" || a.Feature == "deep" || a.Feature == "sleep") {
+				if p, ok := d.DeepSleep[m.Board]; ok && p.SoC == tree.SoC && (p.State != "default" || tree.Sleep == "listed") {
+					row.Defaults = map[string]modelDefault{"deep": {State: p.State, Firmware: p.Firmware, Reason: p.Reason}}
+				}
+			}
 			if len(tree.KnownGaps) > 0 {
 				row.KnownGaps = make([]modelGap, len(tree.KnownGaps))
 				for i, g := range tree.KnownGaps {
@@ -351,7 +380,7 @@ func (a modelArgs) modelRow(m api.ModelSupport, book bool, release *api.ChannelK
 					CPUCores: r.CPUCores, GPUCores: r.GPUCores,
 					CPUSource: r.CPUSource, GPUSource: r.GPUSource, CoreConflict: r.CoreConflict,
 					ID: r.ID, Path: "/results/reports/" + url.PathEscape(r.ID), Day: r.Day,
-					Kernel: r.Kernel, Package: r.Package, Aura: r.Aura, UBoot: r.UBoot, BootPackage: r.BootPackage, Omarchy: r.Omarchy, Tool: r.Tool, Verified: r.Verified,
+					StartupFirmware: r.StartupFirmware, Kernel: r.Kernel, Package: r.Package, Aura: r.Aura, UBoot: r.UBoot, BootPackage: r.BootPackage, Omarchy: r.Omarchy, Tool: r.Tool, Verified: r.Verified,
 				})
 			}
 		}
