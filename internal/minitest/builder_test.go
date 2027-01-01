@@ -31,7 +31,8 @@ echo "container $*" >> "$STUB_LOG"
 s="$STUB_STATE/container"
 mkdir -p "$s"
 case "$1 $2" in
-  "system status") [[ -f $s/up ]] || { echo "apiserver is not running and not registered with launchd" >&2; exit 1; } ;;
+  "list --quiet") [[ -f $s/up && ! -f $s/unresponsive ]] ;;
+  "system status") [[ -f $s/up && ! -f $s/gui ]] || { echo "apiserver is not running and not registered with launchd" >&2; exit 1; } ;;
   "system start") [[ ! -f $s/broken ]] || { echo "could not start" >&2; exit 1; }; touch "$s/up" ;;
   "volume inspect")
     [[ -f $s/up && -f $s/volume.$3 ]] || exit 1
@@ -61,6 +62,10 @@ exec "$@"
 // launchctl asuser UID COMMAND: written down, and COMMAND run; anything
 // else is the made-up launchctl of every other test.
 const asuserStub = `#!/bin/bash
+if [[ $1 == print && $2 == user/*/com.apple.container.apiserver ]]; then
+  [[ -f $STUB_STATE/container/registered ]]
+  exit $?
+fi
 if [[ $1 == asuser ]]; then
   echo "launchctl $*" >> "$STUB_LOG"
   shift 2
@@ -753,5 +758,24 @@ func TestTheWatchWritesThroughNoLinkPlantedAtTheLog(t *testing.T) {
 	}
 	if n := strings.Count(m.calls(), "as-lab "); n != 2 {
 		t.Errorf("%d lines were handed to the lab account, want 2:\n%s", n, m.calls())
+	}
+}
+
+func TestContainerAfterDesktopLogin(t *testing.T) {
+	m := builderMini(t)
+	user := account(t)
+	m.touch("up")
+	m.touch("gui")
+	if _, code := m.run("container", "status", user); code == 0 {
+		t.Fatal("accepted a server outside the boot account")
+	}
+	m.touch("registered")
+	m.ok("container", "watch", user)
+	if calls := m.calls(); !strings.Contains(calls, "container list --quiet") || strings.Contains(calls, "system start") {
+		t.Fatalf("expected an API check without restarting the server:\n%s", calls)
+	}
+	m.touch("unresponsive")
+	if _, code := m.run("container", "status", user); code == 0 {
+		t.Fatal("a registration alone was accepted as a healthy server")
 	}
 }

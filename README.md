@@ -1033,9 +1033,11 @@ It says so in "Agents", drains jobs, upgrades the tools on the lab's Homebrew
 list and nothing else (as the account `/opt/homebrew` belongs to), runs the
 set-up (the pins, a new root-owned copy of the tools with the previous one
 kept, each daemon started from the new copy), installs the macOS updates
-Software Update lists (a major macOS only with `--major`), and restarts with
-`fdesetup authrestart`, which asks for the account's name and password at
-the terminal. After the restart the second half runs by itself:
+Software Update lists (a major macOS only with `--major`), and restarts.
+With FileVault on, `fdesetup authrestart` asks for the account's name and
+password at the terminal. With FileVault off the restart needs no input.
+An unknown or changed FileVault state stops the run before restart.
+After the restart the second half runs by itself:
 `scripts/mini/check services`, then `scripts/mini/check tool NAME` for each
 Homebrew tool (the tunnel connected, the node on the tailnet, Litestream
 running with no new error, a `restic` snapshot listed, one line through

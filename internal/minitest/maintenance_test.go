@@ -32,10 +32,23 @@ const fdesetupStub = `#!/bin/bash
 echo "fdesetup $*" >> "$STUB_LOG"
 s="$STUB_STATE/machine"
 case "$1" in
+  status)
+    if [[ -e $s/filevault-next && -e $s/filevault-read ]]; then
+      cat "$s/filevault-next"
+    else
+      touch "$s/filevault-read"
+      cat "$s/filevault" 2>/dev/null || echo "FileVault is On."
+    fi
+    [[ ! -e $s/status-fails ]] ;;
   supportsauthrestart) cat "$s/authrestart" 2>/dev/null || echo true ;;
   authrestart) [[ $# == 1 && ! -f $s/authrestart-fails ]] ;;
   *) exit 64 ;;
 esac
+`
+
+const shutdownStub = `#!/bin/bash
+echo "shutdown $*" >> "$STUB_LOG"
+[[ "$*" == "-r now" && ! -e $STUB_STATE/machine/shutdown-fails ]]
 `
 
 const swVersStub = `#!/bin/bash
@@ -95,7 +108,7 @@ func maintained(t *testing.T) *run {
 	write(t, build+"/scripts/mini/deploy", "#!/bin/bash\necho \"deploy $*\" >> \"$STUB_LOG\"\n[[ ! -f $STUB_STATE/deploy.fail ]]\n", 0o755)
 	write(t, build+"/VERSION", r.tag+"\n", 0o644)
 
-	for name, text := range map[string]string{"softwareupdate": softwareupdateStub, "fdesetup": fdesetupStub, "sw_vers": swVersStub} {
+	for name, text := range map[string]string{"softwareupdate": softwareupdateStub, "fdesetup": fdesetupStub, "shutdown": shutdownStub, "sw_vers": swVersStub} {
 		write(t, filepath.Join(w.tools, name), text, 0o755)
 	}
 	w.labd()
@@ -589,7 +602,7 @@ func TestTheMaintenanceRunsDryRunChangesNothing(t *testing.T) {
 		}
 		at += i
 	}
-	for _, never := range []string{"brew", "ops ", "installer", "softwareupdate --install", "fdesetup", "launchctl boot"} {
+	for _, never := range []string{"brew", "ops ", "installer", "softwareupdate --install", "fdesetup authrestart", "shutdown", "launchctl boot"} {
 		if strings.Contains(r.calls(), never) {
 			t.Errorf("the dry run's calls hold %q:\n%s", never, r.calls())
 		}
@@ -1185,7 +1198,10 @@ func TestTheMaintenanceRunsRules(t *testing.T) {
 			t.Errorf("the Maintenance run lacks %q", want)
 		}
 	}
-	for _, never := range []string{"--restart", "shutdown", "reboot", "brew_as_owner install", "brew_as_owner services", "--rid", "sudo -u root"} {
+	if strings.Count(code, "shutdown") != 1 || !strings.Contains(code, "sys shutdown -r now") {
+		t.Error("only the normal restart through the system tool is allowed")
+	}
+	for _, never := range []string{"--restart", "reboot", "brew_as_owner install", "brew_as_owner services", "--rid", "sudo -u root"} {
 		if strings.Contains(code, never) {
 			t.Errorf("the Maintenance run holds %q", never)
 		}
@@ -1199,4 +1215,53 @@ func TestTheMaintenanceRunsRules(t *testing.T) {
 			t.Errorf("Deploy holds %q: it touches no tool and restarts no machine", never)
 		}
 	}
+}
+
+func TestMaintenanceWithFileVaultOff(t *testing.T) {
+	t.Parallel()
+	r := maintained(t)
+	r.set("filevault", "FileVault is Off.\n")
+	r.set("authrestart", "false\n")
+	if out := r.went("--dry-run"); !strings.Contains(out, "restart the mini normally") || strings.Contains(r.calls(), "shutdown") {
+		t.Fatalf("unexpected dry run: %s", out)
+	}
+	r.went()
+	order(t, r.calls(), "ops POST /drain", "fdesetup status", "shutdown -r now")
+	if strings.Contains(r.calls(), "authrestart") || strings.Contains(r.calls(), "DELETE /drain") || !exists(r.path("usr/local/lab/maintenance/run")) {
+		t.Fatalf("wrong restart path:\n%s", r.calls())
+	}
+}
+
+func TestMaintenanceRequiresKnownFileVaultState(t *testing.T) {
+	t.Parallel()
+	r := maintained(t)
+	r.set("filevault", "FileVault is Off.\nEncryption in progress.\n")
+	r.stopped()
+	r.set("filevault", "FileVault is Off.\n")
+	r.set("status-fails", "")
+	r.stopped()
+	if strings.Contains(r.calls(), "ops ") || strings.Contains(r.calls(), "shutdown") {
+		t.Fatalf("continued with unknown status:\n%s", r.calls())
+	}
+}
+
+func TestMaintenanceFileVaultChanged(t *testing.T) {
+	t.Parallel()
+	r := maintained(t)
+	r.set("filevault", "FileVault is Off.\n")
+	r.set("filevault-next", "FileVault is On.\n")
+	r.stopped()
+	order(t, r.calls(), "ops POST /drain", "fdesetup status", "ops DELETE /drain")
+	if strings.Contains(r.calls(), "shutdown") || strings.Contains(r.calls(), "fdesetup authrestart") || exists(r.path("usr/local/lab/maintenance/run")) {
+		t.Fatalf("armed a restart after a state change:\n%s", r.calls())
+	}
+}
+
+func TestMaintenanceNormalRestartFails(t *testing.T) {
+	t.Parallel()
+	r := maintained(t)
+	r.set("filevault", "FileVault is Off.\n")
+	r.set("shutdown-fails", "")
+	r.stopped()
+	order(t, r.calls(), "ops POST /drain", "shutdown -r now", "ops DELETE /drain")
 }

@@ -42,7 +42,14 @@ need_root
 
 as_user() { (cd / && launchctl asuser "$uid" sudo -n -u "$user" "$CONTAINER" "$@"); }
 
-running() { as_user system status >/dev/null 2>&1; }
+running() {
+  as_user system status >/dev/null 2>&1 && return 0
+  # After a desktop login, status can look in gui/UID while the server
+  # started at boot is still in user/UID. Require a real API round trip
+  # as the Builder account before trusting that registration.
+  launchctl print "user/$uid/com.apple.container.apiserver" >/dev/null 2>&1 &&
+    as_user list --quiet >/dev/null 2>&1
+}
 
 # The state is what the last run found, with the boot it was found in: after
 # a restart the server is expected to be stopped, and starting it is no news.
