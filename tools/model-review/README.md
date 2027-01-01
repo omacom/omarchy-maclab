@@ -24,7 +24,9 @@ The local comparison keeps the complete source file list. The advisory request s
 
 ## Installation
 
-Use a Linux user account with Python 3, Go, Git, systemd and sibling checkouts of omarchy-pkgs and linux-aurora under the workspace. The example unit assumes the workspace is in `~/dev/omarchy`. Adjust its `--workspace` argument if necessary. The worker needs authenticated `codex` and `agy` commands on the user manager's PATH. Set PRIMARY_MODEL and DEEP_MODEL to their respective CLI identifiers. Both use high effort. The primary CLI gets an ephemeral home with its default account file mounted read-only. The secondary CLI needs writable local account and cache directories.
+Use a Linux user account with Python 3, Go, Git, systemd and sibling checkouts of omarchy-pkgs and linux-aurora under the workspace. The example unit assumes the workspace is in `~/dev/omarchy`. Adjust its `--workspace` argument if necessary. The worker needs authenticated `codex` and `agy` commands on the user manager's PATH. Set PRIMARY_MODEL and DEEP_MODEL to their respective CLI identifiers. Both use high effort. The worker checks the primary's actual high-effort command options and login status and checks the secondary's required flags before reserving an attempt. Incompatible installations show `setup required` and retry on the next poll without consuming the request budget. The tested CLI versions are `codex` 0.180.0 and `agy` 1.6.7.
+
+The example service uses the default file login in `~/.codex`. The primary CLI needs write access to that directory to lock and atomically refresh its login. The service keeps its settings read-only and masks saved sessions and history. The CLI runs in ephemeral mode with user configuration ignored. To use a dedicated login, set CODEX_HOME and the matching directory permissions in the service and authenticate that account separately. The secondary CLI needs writable local account and cache directories.
 
 Build and install from the repository root. Reinstall the reader and scripts after reviewing changes to the logic.
 
@@ -45,7 +47,7 @@ systemctl --user start omarchy-model-review.service
 
 The timer uses the queued worker exclusively. It never falls back to OpenRouter. A standalone invocation of watch.py without either `--queue-reviews` or a primary-model file retains the legacy model and owner-only openrouter.key configuration.
 
-Read `edge.txt`, `stable.txt` or `rc.txt` under `~/.local/state/omarchy-model-review/` for decisions, reviewer status and selected checks. The matching JSON pointer identifies the snapshot and predecessor. The local source object store borrows from linux-aurora. Keep that checkout available. Inspect both units with `journalctl --user -u omarchy-model-review.service -u omarchy-model-advice.service`. Stop polling with `systemctl --user disable --now omarchy-model-review.timer`.
+Read `edge.txt`, `stable.txt` or `rc.txt` under `~/.local/state/omarchy-model-review/` for decisions, reviewer status and selected checks. The matching JSON pointer identifies the snapshot and predecessor. On a local recipe miss the watcher fetches master from the public package repository into a private Git store and searches its complete recipe history. The two private object stores borrow objects from omarchy-pkgs and linux-aurora. Keep both checkouts available. Neither checkout is updated by the timer. Inspect both units with `journalctl --user -u omarchy-model-review.service -u omarchy-model-advice.service`. Stop polling with `systemctl --user disable --now omarchy-model-review.timer`.
 
 To request a deeper review for an existing comparison, run the following commands. A request respects both attempt limits and reuses any completed review.
 

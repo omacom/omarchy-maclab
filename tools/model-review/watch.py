@@ -17,6 +17,7 @@ from advisor import NoRedirect, advise, migrate, replay, validate
 CHANNELS = ("edge", "stable", "rc")
 FIELDS = ("GPU", "Display", "DisplayEndpoint", "WiFi", "Sleep")
 RECIPE = "pkgbuilds/linux-aurora/PKGBUILD"
+PACKAGES_URL = "https://github.com/omacom/omarchy-pkgs.git"
 GATE = "drivers/soc/apple/display-gate.c"
 SOURCE_PATHS = (GATE, "arch/arm64/boot/dts/apple", "drivers/gpu/drm/apple",
                 "drivers/gpu/drm/asahi", "drivers/soc/apple/sleep.c",
@@ -30,8 +31,7 @@ def save(path, data):
 
 
 def get(url, limit):
-    if not url.startswith(("https://pkgs.omarchy.org/", "https://api.github.com/repos/omacom/",
-                           "https://raw.githubusercontent.com/omacom/")):
+    if not url.startswith("https://pkgs.omarchy.org/"):
         raise ValueError("unexpected public evidence URL")
     with urllib.request.build_opener(NoRedirect).open(url, timeout=60) as response:
         data = response.read(limit + 1)
@@ -83,39 +83,45 @@ def git(repo, *args):
     return command("git", "-C", repo, *args).decode("utf-8", "replace").strip()
 
 
+def object_store(root, name, checkout):
+    # Absolute paths work even when git changes into a relative state directory.
+    repo = root.resolve() / name
+    if not repo.exists():
+        git(root, "init", "-q", "--bare", str(repo))
+    objects = git(checkout, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+    (repo / "objects/info/alternates").write_text(objects + "\n")
+    return repo
+
+
+def find_recipe(root, packages, recipe_hash):
+    # Promotions can lag arbitrarily far behind Edge. On a miss, fetch
+    # master into a private ref without updating the developer's checkout.
+    for local in (True, False):
+        if local:
+            repo, ref = packages, "origin/master"
+        else:
+            repo = object_store(root, "packages.git", packages)
+            ref = "refs/reviews/master"
+            git(repo, "fetch", "--no-tags", PACKAGES_URL, "+refs/heads/master:" + ref)
+        revs = git(repo, "log", "--format=%H", "--no-renames", "--diff-filter=AMT", ref, "--", RECIPE)
+        for rev in revs.splitlines():
+            recipe = command("git", "-C", repo, "show", f"{rev}:{RECIPE}")
+            if hashlib.sha256(recipe).hexdigest() == recipe_hash:
+                return rev, recipe
+    raise ValueError("no published PKGBUILD matches the archive")
+
+
 def source(root, workspace, info):
-    # Read recipes as data only. Public objects fetched for the watcher go into
-    # its own object store, never into a developer's worktree or branch.
     recipe_hash = info["RecipeSHA"]
     record = root / (recipe_hash + ".json")
     if record.exists():
         return json.loads(record.read_text())
-    packages = workspace / "omarchy-pkgs"
-    revs = git(packages, "log", "-100", "--format=%H", "origin/master", "--", RECIPE).splitlines()
-    for rev in revs:
-        recipe = command("git", "-C", packages, "show", f"{rev}:{RECIPE}")
-        if hashlib.sha256(recipe).hexdigest() == recipe_hash:
-            break
-    else:
-        url = "https://api.github.com/repos/omacom/omarchy-pkgs/commits?path=" + RECIPE + "&sha=master&per_page=10"
-        for commit in json.loads(get(url, 1 << 20)):
-            rev = commit["sha"]
-            if not re.fullmatch("[0-9a-f]{40}", rev):
-                raise ValueError("unexpected recipe revision")
-            recipe = get(f"https://raw.githubusercontent.com/omacom/omarchy-pkgs/{rev}/{RECIPE}", 256 << 10)
-            if hashlib.sha256(recipe).hexdigest() == recipe_hash:
-                break
-        else:
-            raise ValueError("no published PKGBUILD matches the archive")
+    rev, recipe = find_recipe(root, workspace / "omarchy-pkgs", recipe_hash)
     pins = re.findall(rb"^_commit=([a-f0-9]{40})$", recipe, re.M)
     if len(pins) != 1 or b"github.com/omacom/linux-aurora.git#commit=${_commit}" not in recipe:
         raise ValueError("kernel source pin needs manual inspection")
     pin = pins[0].decode()
-    repo = root / "source.git"
-    if not repo.exists():
-        git(root, "init", "-q", "--bare", str(repo))
-        objects = git(workspace / "linux-aurora", "rev-parse", "--path-format=absolute", "--git-path", "objects")
-        (repo / "objects/info/alternates").write_text(objects + "\n")
+    repo = object_store(root, "source.git", workspace / "linux-aurora")
     if subprocess.run(["git", "-C", repo, "cat-file", "-e", pin + "^{commit}"], stderr=subprocess.DEVNULL).returncode:
         git(repo, "fetch", "--no-tags", "--depth=1", "https://github.com/omacom/linux-aurora.git", pin)
     git(repo, "update-ref", "refs/reviews/" + recipe_hash, pin)

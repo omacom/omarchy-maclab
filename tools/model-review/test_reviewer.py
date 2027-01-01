@@ -95,6 +95,7 @@ class RoutingTest(unittest.TestCase):
             direct.assert_not_called()
         self.assertTrue(self.job.exists())
 
+    @patch("reviewer.preflight", new=lambda *args: None)
     @patch("reviewer.invoke")
     def test_one_primary_for_matching_channel_pairs(self, invoke):
         self.poll()
@@ -108,6 +109,7 @@ class RoutingTest(unittest.TestCase):
             self.assertIn("Primary review  complete", (self.root / (channel + ".txt")).read_text())
         self.assertIn("Compiled/j316c/apple,sleep-ssps", advisor.replay(self.root, self.new))
 
+    @patch("reviewer.preflight", new=lambda *args: None)
     @patch("reviewer.invoke")
     def test_late_assertion_on_cached_pair_triggers_only_deep(self, invoke):
         self.poll()
@@ -124,6 +126,7 @@ class RoutingTest(unittest.TestCase):
         self.assertEqual(reviewer.read(self.job)["reasons"], ["saved assertion changed"])
         self.assertIn(cell, reviewer.read(self.directory / f"decision-{self.previous}.json")["shadow_drift"])
 
+    @patch("reviewer.preflight", new=lambda *args: None)
     @patch("reviewer.invoke")
     def test_recover_completed_primary_after_interruption(self, invoke):
         self.poll()
@@ -134,6 +137,7 @@ class RoutingTest(unittest.TestCase):
         self.assertEqual(reviewer.read(self.job)["primary"], "complete")
         invoke.assert_not_called()
 
+    @patch("reviewer.preflight", new=lambda *args: None)
     @patch("reviewer.invoke")
     def test_release_with_no_controller_delta_still_gets_primary(self, invoke):
         self.old["Raw"][0]["Sleep"] = "listed"
@@ -144,6 +148,7 @@ class RoutingTest(unittest.TestCase):
         self.assertEqual(reviewer.run(self.root, self.root), 0)
         invoke.assert_called_once()
 
+    @patch("reviewer.preflight", new=lambda *args: None)
     @patch("reviewer.invoke")
     def test_escalation_replay_and_late_result(self, invoke):
         self.poll()
@@ -159,6 +164,7 @@ class RoutingTest(unittest.TestCase):
         self.assertIn("Raw/j316c/Sleep", advisor.replay(self.root, self.new))
         self.assertEqual((self.root / "edge.txt").read_text(), "newer report")
 
+    @patch("reviewer.preflight", new=lambda *args: None)
     @patch("reviewer.invoke")
     def test_invalid_primary_never_writes_or_changes_decision(self, invoke):
         self.poll()
@@ -190,6 +196,39 @@ class RoutingTest(unittest.TestCase):
             self.assertEqual(watch.run(self.root, None, None, self.root, queue_reviews=True), 1)
         self.assertIn("Raw/j316c/Sleep", (self.root / "edge.txt").read_text())
         self.assertFalse(self.job.exists())
+
+    @patch("reviewer.invoke")
+    @patch("reviewer.subprocess.run")
+    def test_incompatible_cli_does_not_exhaust_attempts(self, run, invoke):
+        self.poll()
+        run.return_value = Mock(returncode=2, stderr="unexpected argument --effort")
+        with patch("sys.stderr"):
+            for _ in range(3):
+                reviewer.process(self.root, self.job, self.root, "primary")
+        self.assertEqual(reviewer.read(self.job)["primary"], "setup required")
+        self.assertFalse((self.root / "requests-primary").exists())
+        invoke.assert_not_called()
+        for call in run.call_args_list:
+            self.assertIn("--effort", call.args[0])
+            self.assertEqual(call.args[0][-1], "--help")
+        run.return_value = Mock(returncode=0, stdout="", stderr="")
+        invoke.return_value = self.data
+        with patch("reviewer.os.access", return_value=True):
+            reviewer.process(self.root, self.job, self.root, "primary")
+        self.assertEqual(reviewer.read(self.job)["primary"], "complete")
+        self.assertEqual(len(reviewer.read(self.root / "requests-primary/requests.json")), 1)
+        invoke.assert_called_once()
+
+    @patch("reviewer.subprocess.run")
+    def test_preflight_rejects_unavailable_login_and_missing_flags(self, run):
+        ok = Mock(returncode=0, stdout="", stderr="")
+        run.side_effect = [ok, Mock(returncode=1), ok, ok, ok]
+        with self.assertRaises(reviewer.SetupError):
+            reviewer.preflight("primary", "fixture")
+        with patch("reviewer.os.access", return_value=False), self.assertRaises(reviewer.SetupError):
+            reviewer.preflight("primary", "fixture")
+        with self.assertRaises(reviewer.SetupError):
+            reviewer.preflight("deep", "fixture")
 
     @patch("reviewer.subprocess.run")
     def test_cli_boundaries_and_high_effort(self, run):

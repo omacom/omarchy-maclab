@@ -56,28 +56,63 @@ def uncovered(info, selected):
     return sorted(missing)
 
 
+class SetupError(RuntimeError):
+    """Local CLI setup needs attention before an attempt can start."""
+
+
+def cli_command(stage, model, schema, result, prompt):
+    if stage == "primary":
+        cmd = ["codex", "exec", "--ignore-user-config", "--model", model, "--effort", "high",
+               "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check", "--no-subagents",
+               "--no-read-memories", "--web-search", "disabled", "--disable", "shell_tool",
+               "--disable", "unified_exec", "--disable", "apps", "--disable", "plugins",
+               "--color", "never", "--output-schema", str(schema), "--output-last-message", str(result), "-"]
+    else:
+        deny = [action + "(*)" for action in ("command", "read_file", "write_file", "read_url",
+                                              "execute_url", "mcp")]
+        cmd = ["agy", "--no-server", "--model", model, "--effort", "high", "--sandbox",
+               "--settings", json.dumps({"permissions": {"deny": deny}}), "--disable-slash-commands",
+               "--print-timeout", "660s", "--output-format", "json", "--json-schema", str(schema),
+               "--print", prompt]
+    return cmd
+
+
+def preflight(stage, model):
+    """Check local CLI capabilities without submitting any evidence."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,79}", model):
+        raise SetupError("invalid reviewer identifier")
+    cmd = cli_command(stage, model, "schema.json", "result.json", "")
+    with tempfile.TemporaryDirectory() as tmp:
+        def probe(args):
+            try:
+                run = subprocess.run(args, cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True,
+                                     text=True, timeout=15)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                raise SetupError("CLI unavailable") from error
+            if run.returncode:
+                raise SetupError("CLI options or login unavailable")
+            return run.stdout + run.stderr
+
+        if stage == "primary":
+            probe(cmd[:-1] + ["--help"])
+            probe([cmd[0], "login", "status"])
+            home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+            if not os.access(home, os.W_OK):
+                raise SetupError("login directory is not writable")
+        else:
+            help_text = probe([cmd[0], "--help"])
+            if any(flag not in help_text.split() for flag in cmd if flag.startswith("--")):
+                raise SetupError("CLI options unavailable")
+
+
 def invoke(stage, model, view, evidence):
     """Run a fixed command in an empty directory. Never execute returned text."""
-    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,79}", model):
-        raise ValueError("invalid reviewer identifier")
     prompt = advisor.PROMPT + "\n\n" + evidence
     with tempfile.TemporaryDirectory() as tmp:
         schema = Path(tmp) / "schema.json"
         schema.write_text(json.dumps(advisor.schema(view)))
-        if stage == "primary":
-            result = Path(tmp) / "result.json"
-            cmd = ["codex", "exec", "--ignore-user-config", "--model", model, "--effort", "high",
-                   "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check", "--no-subagents",
-                   "--no-read-memories", "--web-search", "disabled", "--disable", "shell_tool",
-                   "--disable", "unified_exec", "--disable", "apps", "--disable", "plugins",
-                   "--color", "never", "--output-schema", str(schema), "--output-last-message", str(result), "-"]
-        else:
-            deny = [action + "(*)" for action in ("command", "read_file", "write_file", "read_url",
-                                                  "execute_url", "mcp")]
-            cmd = ["agy", "--no-server", "--model", model, "--effort", "high", "--sandbox",
-                   "--settings", json.dumps({"permissions": {"deny": deny}}), "--disable-slash-commands",
-                   "--print-timeout", "660s", "--output-format", "json", "--json-schema", str(schema),
-                   "--print", prompt]
+        result = Path(tmp) / "result.json"
+        cmd = cli_command(stage, model, schema, result, prompt)
         run = subprocess.run(cmd, cwd=tmp, input=prompt if stage == "primary" else "",
                              text=True, capture_output=True, timeout=180 if stage == "primary" else 700)
         if run.returncode:
@@ -136,6 +171,7 @@ def process(root, job, config, stage):
         view, evidence = advisor.prepare(info)
         if not path.exists():
             model = (config / (stage + "-model")).read_text().strip()
+            preflight(stage, model)
             ledger = root / ("requests-" + stage)
             ledger.mkdir(exist_ok=True)
             advisor.reserve(ledger, ledger / f"{directory.name}-{previous}", int(time.time()))
@@ -155,6 +191,9 @@ def process(root, job, config, stage):
                 or result["previous"] != info["previous"]["SHA256"]):
             raise ValueError("changed review evidence")
         state[stage] = "complete"
+    except SetupError as error:
+        state[stage] = "setup required"
+        print(directory.name, stage, error, file=sys.stderr)
     except advisor.ReviewDeferred:
         state[stage] = "deferred"
     except advisor.AttemptsExhausted:
@@ -186,7 +225,7 @@ def run(root, config):
         for job in jobs:
             try:
                 process(root, job, config, stage)
-                if read(job).get(stage) == "failed":
+                if read(job).get(stage) in ("failed", "setup required"):
                     failed = True
             except Exception as error:
                 print(job.parent.name, stage, type(error).__name__, file=sys.stderr)
