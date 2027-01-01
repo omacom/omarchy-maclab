@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -76,7 +77,7 @@ type modelRow struct {
 	Installer       string                  `json:"installer,omitempty"`
 	DisplayEndpoint string                  `json:"display_endpoint,omitempty"`
 	BoardFile       *bool                   `json:"board_file,omitempty"`
-	Kernel          map[string]string       `json:"kernel,omitempty" jsonschema:"Per-node status in the selected channel package: enabled, startup (may enable at startup), startup-14 (requires 14.8.3 firmware), startup-hdmi (requires HDMI at boot), startup-25g83 (requires opt-in on 25G83), disabled, or absent"`
+	Kernel          map[string]string       `json:"kernel,omitempty" jsonschema:"Per-node status in the selected channel package: enabled, startup (may enable at startup), startup-14 (requires 14.8.3 firmware), startup-hdmi (requires HDMI at boot), startup-25g83 (requires opt-in on 25G83), disabled, absent (node missing), or unknown (no matching board file)"`
 	KnownGaps       []modelGap              `json:"known_gaps,omitempty" jsonschema:"Reviewed hardware gaps for this board in the selected channel package"`
 	Reports         int                     `json:"reports"`
 	Verified        int                     `json:"verified"`
@@ -217,7 +218,9 @@ func queryModels(ctx context.Context, c *client.Client, a modelArgs) (modelExpor
 		for _, c := range data.Channels {
 			if c.Channel == a.Channel && c.Version != "" && c.Kernel != "" {
 				release = &c
-				if c.Stale || !c.StartupRules || a.Date != data.Today {
+				d := c.Defaults
+				if c.Stale || !c.StartupRules || a.Date != data.Today || c.PolicyPackage == "" || c.PolicySHA256 == "" ||
+					d == nil || d.CatalogSHA256 == "" || d.Installer == "" || d.Image == "" {
 					release.Defaults = nil
 				}
 				out.Release = &modelRelease{
@@ -255,7 +258,7 @@ func queryModels(ctx context.Context, c *client.Client, a modelArgs) (modelExpor
 			return out, fmt.Errorf("this labd does not export configurations for %s", m.Board)
 		}
 		if !a.Configurations || len(m.Configurations) == 0 {
-			out.addRow(a, a.modelRow(m, family == "macbook", release), false)
+			out.addRow(a, a.modelRow(m, family == "macbook", release, 0), false)
 			continue
 		}
 		for _, config := range m.Configurations {
@@ -266,7 +269,7 @@ func queryModels(ctx context.Context, c *client.Client, a modelArgs) (modelExpor
 			if !config.BoardHistory {
 				subset.History, subset.Packages = config.History, config.Packages
 			}
-			row := a.modelRow(subset, family == "macbook", release)
+			row := a.modelRow(subset, family == "macbook", release, config.CPUCores)
 			row.CPUCores, row.GPUCores = config.CPUCores, config.GPUCores
 			out.addRow(a, row, config.Bin == "unknown")
 		}
@@ -301,7 +304,7 @@ func (out *modelExport) addRow(a modelArgs, row modelRow, unmatched bool) {
 
 // Mirror the Models page: package history is already qualified by labd.
 // Never combine a channel's current DTBs with other packages' passes.
-func (a modelArgs) modelRow(m api.ModelSupport, book bool, release *api.ChannelKernel) modelRow {
+func (a modelArgs) modelRow(m api.ModelSupport, book bool, release *api.ChannelKernel, cpu int) modelRow {
 	row := modelRow{Board: m.Board, Installer: m.Installer, Name: m.Name, SoC: m.SoC, Bin: m.Bin, Tests: map[string]modelCheck{}}
 	history := m.History
 	if release != nil {
@@ -312,22 +315,26 @@ func (a modelArgs) modelRow(m api.ModelSupport, book bool, release *api.ChannelK
 				break
 			}
 		}
-		if !a.Configurations {
-			var tree api.BoardFile
-			for _, t := range release.Trees {
-				if t.Board == m.Board && t.SoC == m.SoC {
-					tree = t
-					break
-				}
+		var tree api.BoardFile
+		for _, t := range release.Trees {
+			if t.Board == m.Board && t.SoC == m.SoC {
+				tree = t
+				break
 			}
-			found := tree.Board != ""
+		}
+		found := tree.Board != ""
+		if d := release.Defaults; d != nil && book && found && (a.Feature == "" || a.Feature == "deep" || a.Feature == "sleep") {
+			p := d.DeepSleep[m.Board]
+			if a.Configurations && p.State == "varies" {
+				p.State = p.ByCPU[strconv.Itoa(cpu)]
+			}
+			if p.SoC == tree.SoC && p.State != "" && p.Firmware != "" && p.Reason != "" && (p.State != "default" || tree.Sleep == "listed") {
+				row.Defaults = map[string]modelDefault{"deep": {State: p.State, Firmware: p.Firmware, Reason: p.Reason}}
+			}
+		}
+		if !a.Configurations {
 			row.BoardFile = &found
 			row.DisplayEndpoint = tree.DisplayEndpoint
-			if d := release.Defaults; d != nil && book && found && (a.Feature == "" || a.Feature == "deep" || a.Feature == "sleep") {
-				if p, ok := d.DeepSleep[m.Board]; ok && p.SoC == tree.SoC && (p.State != "default" || tree.Sleep == "listed") {
-					row.Defaults = map[string]modelDefault{"deep": {State: p.State, Firmware: p.Firmware, Reason: p.Reason}}
-				}
-			}
 			if len(tree.KnownGaps) > 0 {
 				row.KnownGaps = make([]modelGap, len(tree.KnownGaps))
 				for i, g := range tree.KnownGaps {
@@ -339,7 +346,9 @@ func (a modelArgs) modelRow(m api.ModelSupport, book bool, release *api.ChannelK
 				if a.Feature != "" && k != a.Feature {
 					continue
 				}
-				if v == "listed" {
+				if !found {
+					v = "unknown"
+				} else if v == "listed" {
 					v = "enabled"
 				} else if v == "" {
 					v = "absent"

@@ -308,7 +308,7 @@ test("Kernel view shows reviewed known gaps without marking an untested board as
 });
 
 const reviewed: Release = {
-  ...stable, Channel: "edge", PolicyPackage: "0.2.14-8",
+  ...stable, Channel: "edge", PolicyPackage: "0.2.14-8", PolicySHA256: "policy",
   Trees: [...stable.Trees!, { ...stable.Trees![0], Board: "j614s", SoC: "t6040" }],
   Defaults: {
     Installer: "2.5.0", Image: "reviewed-edge", CatalogSHA256: "digest",
@@ -351,6 +351,14 @@ test("only shipped defaults get a tick, with the same detail on focus and tap", 
   expect(root.textContent).toContain("Opt-in on 27.2.");
   await click(byText(root, "button", "Testing"));
   expect(root.textContent).not.toContain("✓");
+});
+
+test("incomplete release identity cannot advertise defaults", async () => {
+  for (const release of [{ ...reviewed, PolicySHA256: "" }, { ...reviewed, Defaults: { ...reviewed.Defaults!, CatalogSHA256: "" } }]) {
+    const root = await render(<Models models={[pro]} today={today} releases={[release]} agreement={2} initial={{}} />);
+    expect(root.textContent).not.toContain("✓");
+    expect(root.textContent).toContain("Sleep controller");
+  }
 });
 
 test("stale releases and historical dates cannot inherit stock ticks", async () => {

@@ -39,6 +39,9 @@ func TestStockSleepProfiles(t *testing.T) {
 		}
 	}
 	got := installDefaults(c, reviewedCatalog).DeepSleep
+	if cpu := got["j314s"].ByCPU; len(cpu) != 2 || cpu["8"] != "opt-in" || cpu["10"] != "off" {
+		t.Errorf("wrong J314S policy: %v", cpu)
+	}
 	if len(got) != 42 {
 		t.Fatalf("expected 42 MacBook profiles, got %d", len(got))
 	}

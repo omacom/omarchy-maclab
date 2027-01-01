@@ -50,7 +50,7 @@ function Controller({ row, id, label }: { row: Row; id: typeof declarations[numb
 
 const defaults: Record<string, [string, string]> = {
   default: ["✓", "On by default"], "opt-in": ["Opt-in", "Opt-in"], varies: ["Varies", "Varies by CPU"],
-  conditional: ["macOS 27+", "Requires macOS 27+"], off: ["Off", "Off"], absent: ["–", "No controller"], unknown: ["?", "Unknown"],
+  conditional: ["System FW 27+", "Requires system firmware from macOS 27+"], off: ["Off", "Off"], absent: ["–", "No controller"], unknown: ["?", "Unknown"],
 };
 
 function deepSleep({ tree, model, release }: Row) {
@@ -83,7 +83,7 @@ function provenance(row: Row, result?: Evidence) {
     (different("Aura") || different("UBoot")) && "Different loader from selected channel",
     different("BootPackage") && "Different omarchy-mac-boot package",
     sources.some(r => !r.Aura || !r.UBoot) && "Incomplete loader information",
-    result?.State === "logged" && "Timed wake recorded. Actual sleep depth is unconfirmed.",
+    result?.State === "logged" && "Timed wake recorded. Actual sleep depth and manual overrides are unknown.",
   ].filter(Boolean).join(" · ");
   return { sources, note };
 }

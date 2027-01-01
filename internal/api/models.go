@@ -52,6 +52,7 @@ type InstallDefaults struct {
 
 type SleepDefault struct {
 	SoC, Firmware, State, Reason string
+	ByCPU                        map[string]string `json:",omitempty"` // CPU core count to state when the board policy varies.
 }
 
 // ModelPoint is the end of one UTC upload day on one board. Retain the

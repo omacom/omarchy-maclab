@@ -11708,6 +11708,10 @@ components:
           type: string
         Reason:
           type: string
+        ByCPU:
+          type: object
+          additionalProperties:
+            type: string
       required:
         - SoC
         - Firmware

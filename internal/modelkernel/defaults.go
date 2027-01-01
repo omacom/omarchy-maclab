@@ -60,6 +60,7 @@ func stockSleep(tree BoardFile) api.SleepDefault {
 		set("t8103", "13.5", "conditional", "Requires system firmware from macOS 27.0 or later (20457.1.29 or newer). "+below)
 	case "j314s":
 		set("t6000", "13.5", "varies", "8 CPU cores allow opt-in. Both 10-core variants are blocked due to restarts. Unknown CPU count is unresolved.")
+		p.ByCPU = map[string]string{"8": "opt-in", "10": "off"}
 	case "j316s":
 		set("t6000", "13.5", "off", "Blocked due to restarts on 10-core M1 Pro Macs.")
 	case "j314c", "j316c":

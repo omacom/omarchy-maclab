@@ -63,7 +63,7 @@ export function Models({ signedIn = false, models, releases, today, agreement, i
   const deep = tested.filter(row => counts(at(row, day), "deep"));
   const visible = (row: typeof rows[number]) => !gaps || unavailable || !at(row, day);
   const profile = kernel && day === today && !release?.Stale && release?.StartupRules &&
-    release.PolicyPackage && release.Defaults?.Installer && release.Defaults.Image && release.Defaults.CatalogSHA256 &&
+    release.PolicyPackage && release.PolicySHA256 && release.Defaults?.Installer && release.Defaults.Image && release.Defaults.CatalogSHA256 &&
     release.Defaults.DeepSleep ? release.Defaults : undefined;
   const props = { showDefaults: !!profile, state: { ...state, channel, gaps }, change, day, unavailable };
   const showing = channel === "all" ? "all kernels" : channels[channel];
