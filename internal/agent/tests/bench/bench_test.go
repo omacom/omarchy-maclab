@@ -40,7 +40,8 @@ func TestTheRunnerRunsEveryMetricOfEverySetByItsId(t *testing.T) {
 // labd keeps the same list; bench.json carries no other reason.
 func TestTheRunnersReasonCodes(t *testing.T) {
 	want := []string{"no_build", "no_driver", "fell_back", "no_comparable_sensor", "not_run", "skipped", "error",
-		"disk_too_full", "not_on_ac", "not_idle", "software_renderer", "placeholder_file", "battery_charging"}
+		"disk_too_full", "not_on_ac", "not_idle", "software_renderer", "placeholder_file", "battery_charging",
+		"display_off"}
 	if got := runner(t, "--reasons"); !slices.Equal(got, want) {
 		t.Errorf("reason codes %v, want %v", got, want)
 	}

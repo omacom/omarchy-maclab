@@ -94,7 +94,7 @@ func TestAResultWithAFieldOutsideTheAllowlistIsRefused(t *testing.T) {
 }
 
 func TestEveryReasonCodeIsKnownAndNothingElse(t *testing.T) {
-	if len(Reasons) != 13 {
+	if len(Reasons) != 14 {
 		t.Fatalf("%d reason codes", len(Reasons))
 	}
 	for _, r := range Reasons {
@@ -122,6 +122,23 @@ func TestAnUploadCarriesOnlyAllowedConditionsAndBootedVersions(t *testing.T) {
 	c, err := Check(ok, set, SideOmarchy)
 	if err != nil || len(c.Entries) != 1 || c.Conditions != `{"cpu_busy_percent":4.2,"on_ac":true,"power_profile":"balanced"}` {
 		t.Fatalf("%+v %v", c, err)
+	}
+	// New display_on and PSTR cross-check condition fields are accepted.
+	ok2 := ok
+	ok2.Conditions = json.RawMessage(`{"on_ac":false,"display_on":true,"backlight_percent":50,"pstr_crosscheck_status":"ok","pstr_crosscheck_watts":4.1,"pstr_crosscheck_ratio":1.02}`)
+	if _, err := Check(ok2, set, SideOmarchy); err != nil {
+		t.Fatalf("power conditions rejected: %v", err)
+	}
+	// The display_off reason is accepted.
+	set5, err := sets.Load("bench-5")
+	if err != nil {
+		t.Fatalf("load bench-5: %v", err)
+	}
+	if _, err := CheckEntry(entry(func(m map[string]any) {
+		m["set"], m["metric"], m["category"], m["version"] = "bench-5", "power-idle", "Power", "2"
+		m["value"], m["spread"], m["unit"], m["higher_is_better"], m["api"], m["reason"] = nil, nil, "W", false, "smc-power", DisplayOff
+	}), set5, SideMacOS); err != nil {
+		t.Fatalf("display_off reason rejected: %v", err)
 	}
 	for name, edit := range map[string]func(u *Upload){
 		"a condition outside the list": func(u *Upload) { u.Conditions = json.RawMessage(`{"on_ac":true,"wifi":"HomeNet"}`) },

@@ -116,11 +116,30 @@ type fakeHost struct {
 	busy       float64
 	busies     []float64 // one per look; empty uses busy
 	lpm        bool
+	lpmBatt    bool
 	lpmSets    []bool
-	bright     float64
-	hasBright  bool
-	brightSets []float64
-	temps      []float64 // one per look; none is no sensor
+	lpmSources []bool // true=AC, false=Battery for each SetLowPowerMode call
+	bright            float64
+	hasBright         bool
+	brightSets        []float64
+	builtinBright     float64
+	hasBuiltinBright  *bool // nil mirrors hasBright; set explicitly to test external main + built-in panel
+	builtinBrightSets []float64
+	// Display-awake and battery-discharge knobs for power tests.
+	displayAsleep      bool
+	displayNoBright    bool
+	displayStates      []DisplayInfo // optional per-call sequence; overrides default
+	displayErr         error
+	keepAwakeErr       error
+	keepAwakeCalls     int
+	keepAwakeReleased  int
+	displayStateCalls  int
+	battDischargeW     float64
+	battDischargeSeq   []float64 // optional per-call sequence; overrides battDischargeW
+	battDischargeOK    bool
+	battDischargeErr   error
+	battDischargeCalls int
+	temps             []float64 // one per look; none is no sensor
 	total      uint64
 	free       uint64
 	version    string
@@ -161,15 +180,29 @@ func (h *fakeHost) CPUBusy(context.Context, time.Duration) (float64, error) {
 	}
 	return b, nil
 }
-func (h *fakeHost) LowPowerMode(context.Context) (bool, error) { return h.lpm, nil }
-func (h *fakeHost) SetLowPowerMode(_ context.Context, on bool) error {
+func (h *fakeHost) LowPowerMode(_ context.Context, onAC bool) (bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.lpm = on
+	if !onAC {
+		return h.lpmBatt, nil
+	}
+	return h.lpm, nil
+}
+func (h *fakeHost) SetLowPowerMode(_ context.Context, onAC bool, on bool) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !onAC {
+		h.lpmBatt = on
+	} else {
+		h.lpm = on
+	}
 	h.lpmSets = append(h.lpmSets, on)
+	h.lpmSources = append(h.lpmSources, onAC)
 	return nil
 }
 func (h *fakeHost) Brightness(context.Context) (float64, bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	return h.bright, h.hasBright, nil
 }
 func (h *fakeHost) SetBrightness(_ context.Context, v float64) error {
@@ -178,6 +211,76 @@ func (h *fakeHost) SetBrightness(_ context.Context, v float64) error {
 	h.bright = v
 	h.brightSets = append(h.brightSets, v)
 	return nil
+}
+func (h *fakeHost) BuiltinBrightness(context.Context) (float64, bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.hasBuiltinBright != nil {
+		return h.builtinBright, *h.hasBuiltinBright, nil
+	}
+	return h.bright, h.hasBright, nil
+}
+func (h *fakeHost) SetBuiltinBrightness(_ context.Context, v float64) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.hasBuiltinBright != nil {
+		h.builtinBright = v
+	} else {
+		h.bright = v
+	}
+	h.builtinBrightSets = append(h.builtinBrightSets, v)
+	return nil
+}
+func (h *fakeHost) KeepDisplayAwake(context.Context) (func() error, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.keepAwakeCalls++
+	if h.keepAwakeErr != nil {
+		return nil, h.keepAwakeErr
+	}
+	return func() error {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.keepAwakeReleased++
+		return nil
+	}, nil
+}
+func (h *fakeHost) DisplayState(context.Context) (DisplayInfo, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.displayStateCalls++
+	if h.displayErr != nil {
+		return DisplayInfo{}, h.displayErr
+	}
+	if len(h.displayStates) > 0 {
+		st := h.displayStates[0]
+		if len(h.displayStates) > 1 {
+			h.displayStates = h.displayStates[1:]
+		}
+		return st, nil
+	}
+	if !h.hasBright {
+		return DisplayInfo{HasBuiltin: false}, nil
+	}
+	return DisplayInfo{
+		HasBuiltin:    true,
+		Awake:         !h.displayAsleep,
+		HasBrightness: !h.displayNoBright,
+		Brightness:    h.bright,
+	}, nil
+}
+func (h *fakeHost) BatteryDischargeWatts(context.Context) (float64, bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.battDischargeCalls++
+	if len(h.battDischargeSeq) > 0 {
+		w := h.battDischargeSeq[0]
+		if len(h.battDischargeSeq) > 1 {
+			h.battDischargeSeq = h.battDischargeSeq[1:]
+		}
+		return w, true, h.battDischargeErr
+	}
+	return h.battDischargeW, h.battDischargeOK, h.battDischargeErr
 }
 func (h *fakeHost) Temperature(context.Context) (float64, bool) {
 	h.mu.Lock()
