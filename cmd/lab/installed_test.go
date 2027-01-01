@@ -19,6 +19,7 @@ import (
 // installedLabd answers the Release routes as labd does and keeps what it
 // was asked.
 type installedLabd struct {
+	at    time.Time
 	asked []string // "METHOD path body"
 }
 
@@ -27,7 +28,7 @@ const volunteersRefusal = "an Installed run is refused on vol-mac: it is a Volun
 func (l *installedLabd) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	l.asked = append(l.asked, r.Method+" "+r.URL.Path+" "+string(bytes.TrimSpace(body)))
-	at := time.Date(2026, time.November, 14, 3, 0, 0, 0, time.UTC)
+	at := l.at
 	rel := api.Release{Name: "12.0", FrozenBy: "grace", FrozenAt: at, Kernel: "7.1.12-aurora", State: api.ReleaseNoVerdict, Configurations: 2, Passed: 1,
 		Macs: []api.ReleaseMac{{Mac: "pro-a", Configuration: "j316s, 10 CPU and 16 GPU cores", Runs: 2, PassedRun: "j1114-0300-ab"}, {Mac: "air-b", Configuration: "j413, 8 CPU and 8 GPU cores"}}}
 	switch {
@@ -59,7 +60,7 @@ func (l *installedLabd) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func installedLab(t *testing.T) (*installedLabd, func(args ...string) (stdout, stderr string, err error)) {
 	t.Helper()
-	l := &installedLabd{}
+	l := &installedLabd{at: time.Date(2026, time.November, 14, 3, 0, 0, 0, time.UTC)}
 	srv := httptest.NewServer(l)
 	t.Cleanup(srv.Close)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -112,7 +113,8 @@ func TestInstalledVerdictShowsTheSentenceAndRecordsOnceConfirmed(t *testing.T) {
 	}
 	l.asked = nil
 	out, said, err := lab("installed", "verdict", "--release", "12.0", "qualified", "--note", "ok", "--yes")
-	if err != nil || !strings.Contains(said, "Warning: only 1 of 2") || !strings.Contains(out, "12.0  qualified 2026-11-14") {
+	want := "12.0  qualified " + l.at.Local().Format(time.DateOnly)
+	if err != nil || !strings.Contains(said, "Warning: only 1 of 2") || !strings.Contains(out, want) {
 		t.Fatalf("a confirmed verdict: %v; said %q; printed %q", err, said, out)
 	}
 	if len(l.asked) != 2 || !strings.Contains(l.asked[1], `"state":"qualified"`) || !strings.Contains(l.asked[1], `"note":"ok"`) || !strings.Contains(l.asked[1], `"confirm":true`) {
