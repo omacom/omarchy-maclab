@@ -14,7 +14,7 @@ from typing import Any
 ANNOTATIONS = {"$schema", "$id", "title", "description"}
 KEYWORDS = ANNOTATIONS | {
     "type", "properties", "required", "additionalProperties", "const", "enum",
-    "pattern", "minLength", "maxLength", "minimum", "maximum", "items", "minItems", "maxItems",
+    "pattern", "minLength", "maxLength", "minimum", "maximum", "items", "minItems", "maxItems", "uniqueItems",
 }
 
 
@@ -94,6 +94,12 @@ def errors(schema: dict, value: Any, path: str = "$") -> list[str]:
             found.append(f"{path}: fewer than {schema['minItems']} items")
         if "maxItems" in schema and len(value) > schema["maxItems"]:
             found.append(f"{path}: more than {schema['maxItems']} items")
+            return found
+        if schema.get("uniqueItems"):
+            for index, item in enumerate(value):
+                if any(_same(item, other) for other in value[:index]):
+                    found.append(f"{path}: repeated item")
+                    break
         if "items" in schema:
             for index, item in enumerate(value):
                 found += errors(schema["items"], item, f"{path}[{index}]")

@@ -29,6 +29,12 @@ Each helper is bounded to 40 seconds internally, 45 seconds by its supervisor, w
 
 CPU oracles, input generation, pipeline creation and readback validation are outside device timestamp scope. Seeds change to reject stale output. Additive blending makes every draw contribute; bounded integer contributions avoid saturation and opaque hidden-surface elimination. Graphics GPU timestamps end before image-to-buffer readback; CPU completion includes readback. The copy is logical transfer work, not a measurement of physical VRAM bandwidth. BO lifetime includes userspace allocation, driver calls, execution, synchronization and freeing; it is not isolated kernel VM teardown, pending-work destruction or multi-client coverage. One real GPU queue is used. No timeline semaphore, multiple queue or optional feature is implicitly enabled. Format/capability/API failures are explicit; absent timestamps remain unsupported.
 
+## Vulkan features
+
+The benchmark queries [the selected device](https://docs.vulkan.org/refpages/latest/refpages/source/vkGetPhysicalDeviceFeatures2.html) for all 114 core feature flags through Vulkan 1.2. Later Vulkan versions and extension-specific features remain outside the inventory. The local report lists the supported names once in `vulkan_features`. For example, `shaderFloat16` means the driver reports support for 16-bit floating-point shader arithmetic. The query enables no features and takes place outside the timed work. A change in the list between helpers stops the run with `conditions-changed`.
+
+`--gpu-compare` lists differences under `vulkan_features.left_only` and `vulkan_features.right_only`. A difference makes `comparable_stack` false. Older documents omit the list. When only one side has it, the comparison marks the stacks incomparable and omits the differences. Two older documents retain their previous comparison rules. Use the newer CLI to compare these reports because older versions reject unknown fields.
+
 ## Timing and statistics
 
 All raw per-run integers are retained in order, with workload/source/SPIR-V/helper/loaded implementation hashes. CPU `record_ns` measures command recording and finalization; `submit_wait_ns` covers fence reset, queue submission and completion wait. `thread_cpu_ns` is main-thread CPU time and excludes driver worker threads. None is pure GPU shader time or peak FLOPS.

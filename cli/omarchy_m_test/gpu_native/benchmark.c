@@ -201,6 +201,150 @@ static bool native_identity(const VkPhysicalDeviceProperties *properties,
   return native_base(properties) &&
          driver->driverID == BENCH_DRIVER_ID_MESA_HONEYKRISP;
 }
+// Query the entire core 1.2 feature set on the selected device. Passing the
+// chain to vkCreateDevice would enable it and change the workload.
+static void print_features(VkPhysicalDevice physical) {
+  VkPhysicalDeviceVulkan12Features v12 = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+  VkPhysicalDeviceVulkan11Features v11 = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
+      .pNext = &v12};
+  VkPhysicalDeviceFeatures2 features = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &v11};
+  vkGetPhysicalDeviceFeatures2(physical, &features);
+  const VkPhysicalDeviceFeatures v10 = features.features;
+
+  // Use the named members. Neither struct padding nor a driver-supplied
+  // string may become part of the inventory.
+#define FEATURE(group, name) {#name, group.name}
+  const struct {
+    const char *name;
+    VkBool32 supported;
+  } fields[] = {
+      FEATURE(v10, robustBufferAccess),
+      FEATURE(v10, fullDrawIndexUint32),
+      FEATURE(v10, imageCubeArray),
+      FEATURE(v10, independentBlend),
+      FEATURE(v10, geometryShader),
+      FEATURE(v10, tessellationShader),
+      FEATURE(v10, sampleRateShading),
+      FEATURE(v10, dualSrcBlend),
+      FEATURE(v10, logicOp),
+      FEATURE(v10, multiDrawIndirect),
+      FEATURE(v10, drawIndirectFirstInstance),
+      FEATURE(v10, depthClamp),
+      FEATURE(v10, depthBiasClamp),
+      FEATURE(v10, fillModeNonSolid),
+      FEATURE(v10, depthBounds),
+      FEATURE(v10, wideLines),
+      FEATURE(v10, largePoints),
+      FEATURE(v10, alphaToOne),
+      FEATURE(v10, multiViewport),
+      FEATURE(v10, samplerAnisotropy),
+      FEATURE(v10, textureCompressionETC2),
+      FEATURE(v10, textureCompressionASTC_LDR),
+      FEATURE(v10, textureCompressionBC),
+      FEATURE(v10, occlusionQueryPrecise),
+      FEATURE(v10, pipelineStatisticsQuery),
+      FEATURE(v10, vertexPipelineStoresAndAtomics),
+      FEATURE(v10, fragmentStoresAndAtomics),
+      FEATURE(v10, shaderTessellationAndGeometryPointSize),
+      FEATURE(v10, shaderImageGatherExtended),
+      FEATURE(v10, shaderStorageImageExtendedFormats),
+      FEATURE(v10, shaderStorageImageMultisample),
+      FEATURE(v10, shaderStorageImageReadWithoutFormat),
+      FEATURE(v10, shaderStorageImageWriteWithoutFormat),
+      FEATURE(v10, shaderUniformBufferArrayDynamicIndexing),
+      FEATURE(v10, shaderSampledImageArrayDynamicIndexing),
+      FEATURE(v10, shaderStorageBufferArrayDynamicIndexing),
+      FEATURE(v10, shaderStorageImageArrayDynamicIndexing),
+      FEATURE(v10, shaderClipDistance),
+      FEATURE(v10, shaderCullDistance),
+      FEATURE(v10, shaderFloat64),
+      FEATURE(v10, shaderInt64),
+      FEATURE(v10, shaderInt16),
+      FEATURE(v10, shaderResourceResidency),
+      FEATURE(v10, shaderResourceMinLod),
+      FEATURE(v10, sparseBinding),
+      FEATURE(v10, sparseResidencyBuffer),
+      FEATURE(v10, sparseResidencyImage2D),
+      FEATURE(v10, sparseResidencyImage3D),
+      FEATURE(v10, sparseResidency2Samples),
+      FEATURE(v10, sparseResidency4Samples),
+      FEATURE(v10, sparseResidency8Samples),
+      FEATURE(v10, sparseResidency16Samples),
+      FEATURE(v10, sparseResidencyAliased),
+      FEATURE(v10, variableMultisampleRate),
+      FEATURE(v10, inheritedQueries),
+      FEATURE(v11, storageBuffer16BitAccess),
+      FEATURE(v11, uniformAndStorageBuffer16BitAccess),
+      FEATURE(v11, storagePushConstant16),
+      FEATURE(v11, storageInputOutput16),
+      FEATURE(v11, multiview),
+      FEATURE(v11, multiviewGeometryShader),
+      FEATURE(v11, multiviewTessellationShader),
+      FEATURE(v11, variablePointersStorageBuffer),
+      FEATURE(v11, variablePointers),
+      FEATURE(v11, protectedMemory),
+      FEATURE(v11, samplerYcbcrConversion),
+      FEATURE(v11, shaderDrawParameters),
+      FEATURE(v12, samplerMirrorClampToEdge),
+      FEATURE(v12, drawIndirectCount),
+      FEATURE(v12, storageBuffer8BitAccess),
+      FEATURE(v12, uniformAndStorageBuffer8BitAccess),
+      FEATURE(v12, storagePushConstant8),
+      FEATURE(v12, shaderBufferInt64Atomics),
+      FEATURE(v12, shaderSharedInt64Atomics),
+      FEATURE(v12, shaderFloat16),
+      FEATURE(v12, shaderInt8),
+      FEATURE(v12, descriptorIndexing),
+      FEATURE(v12, shaderInputAttachmentArrayDynamicIndexing),
+      FEATURE(v12, shaderUniformTexelBufferArrayDynamicIndexing),
+      FEATURE(v12, shaderStorageTexelBufferArrayDynamicIndexing),
+      FEATURE(v12, shaderUniformBufferArrayNonUniformIndexing),
+      FEATURE(v12, shaderSampledImageArrayNonUniformIndexing),
+      FEATURE(v12, shaderStorageBufferArrayNonUniformIndexing),
+      FEATURE(v12, shaderStorageImageArrayNonUniformIndexing),
+      FEATURE(v12, shaderInputAttachmentArrayNonUniformIndexing),
+      FEATURE(v12, shaderUniformTexelBufferArrayNonUniformIndexing),
+      FEATURE(v12, shaderStorageTexelBufferArrayNonUniformIndexing),
+      FEATURE(v12, descriptorBindingUniformBufferUpdateAfterBind),
+      FEATURE(v12, descriptorBindingSampledImageUpdateAfterBind),
+      FEATURE(v12, descriptorBindingStorageImageUpdateAfterBind),
+      FEATURE(v12, descriptorBindingStorageBufferUpdateAfterBind),
+      FEATURE(v12, descriptorBindingUniformTexelBufferUpdateAfterBind),
+      FEATURE(v12, descriptorBindingStorageTexelBufferUpdateAfterBind),
+      FEATURE(v12, descriptorBindingUpdateUnusedWhilePending),
+      FEATURE(v12, descriptorBindingPartiallyBound),
+      FEATURE(v12, descriptorBindingVariableDescriptorCount),
+      FEATURE(v12, runtimeDescriptorArray),
+      FEATURE(v12, samplerFilterMinmax),
+      FEATURE(v12, scalarBlockLayout),
+      FEATURE(v12, imagelessFramebuffer),
+      FEATURE(v12, uniformBufferStandardLayout),
+      FEATURE(v12, shaderSubgroupExtendedTypes),
+      FEATURE(v12, separateDepthStencilLayouts),
+      FEATURE(v12, hostQueryReset),
+      FEATURE(v12, timelineSemaphore),
+      FEATURE(v12, bufferDeviceAddress),
+      FEATURE(v12, bufferDeviceAddressCaptureReplay),
+      FEATURE(v12, bufferDeviceAddressMultiDevice),
+      FEATURE(v12, vulkanMemoryModel),
+      FEATURE(v12, vulkanMemoryModelDeviceScope),
+      FEATURE(v12, vulkanMemoryModelAvailabilityVisibilityChains),
+      FEATURE(v12, shaderOutputViewportIndex),
+      FEATURE(v12, shaderOutputLayer),
+      FEATURE(v12, subgroupBroadcastDynamicId),
+  };
+#undef FEATURE
+  putchar('{');
+  for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
+    CHECK(fields[i].supported == VK_FALSE || fields[i].supported == VK_TRUE);
+    printf("%s\"%s\":%s", i ? "," : "", fields[i].name,
+           fields[i].supported ? "true" : "false");
+  }
+  putchar('}');
+}
 static void init(struct context *c) {
   memset(c, 0, sizeof *c);
   VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
@@ -292,11 +436,13 @@ static void init(struct context *c) {
          "name\":\"%s\","
          "\"driver_id\":%u,\"api_version\":%u,\"driver_version\":%u,"
          "\"timestamp_bits\":%u,\"timestamp_period_ps\":%" PRIu64
-         ",\"source_sha256\":\"%s\"}\n",
+         ",\"source_sha256\":\"%s\",\"vulkan_features\":",
          c->props.deviceName, c->props.vendorID, c->props.deviceID,
          c->props.deviceType, c->driver.driverName, c->driver.driverID,
          c->props.apiVersion, c->props.driverVersion, c->bits,
          (uint64_t)(c->period * 1000.0 + 0.5), GPU_SOURCE_SHA256);
+  print_features(c->physical);
+  puts("}");
   fflush(stdout);
   struct timespec grace = {.tv_nsec = 400000000};
   CHECK(!nanosleep(&grace, NULL));

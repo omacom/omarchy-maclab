@@ -36,6 +36,7 @@ def probe(work='compute',negative=False,timestamps=True):
         'gpu_timestamp_queries':(1 if negative else gpu.QUERIES[work]) if timestamps else 0,
         'gpu_timestamp_status':'supported' if timestamps else 'unsupported','bo_lifetime_ns':20000 if work=='bo-lifetime' else 0,
         'owned_bytes_peak':64*1024**2 if work=='copy' else 1024**2},
+      'vulkan_features':['multiview', 'shaderFloat16', 'shaderInt16'],
       'helper_sha256':HASH,'driver_libraries':[{'role':'implementation','sha256':HASH,'system_provider':True}],
       'before':HEALTH,'after':HEALTH,'samples':[HEALTH],'kernel_fault_log_available':True}
     return copy.deepcopy(result)
@@ -95,6 +96,16 @@ class ProtocolTests(unittest.TestCase):
             p=probe();p['identity'].update(update)
             self.assertEqual(gpu.parse_run(json.dumps(p),'compute')['status'],'fail',update)
 
+    def test_closed_feature_list(self):
+        for invalid in (None, 'multiview', [True], [[]], ['shaderInt16', 'shaderInt16'],
+                        ['multiview', '/home/private-owner'], {'multiview': True}):
+            raw = probe()
+            raw['vulkan_features'] = invalid
+            self.assertEqual(gpu.parse_run(json.dumps(raw), 'compute')['status'], 'fail', invalid)
+        raw = probe()
+        del raw['vulkan_features']
+        self.assertEqual(gpu.parse_run(json.dumps(raw), 'compute')['status'], 'fail')
+
     def test_unequal_dispatch_work_is_rejected(self):
         p=probe('submit-batched');p['result']['operations']=4096
         self.assertEqual(gpu.parse_run(json.dumps(p),'submit-batched')['status'],'fail')
@@ -148,6 +159,80 @@ class CliTests(unittest.TestCase):
             return value
         mac=Mac(fault=drift);self.assertEqual(main(['--gpu-benchmark','--accept-gpu-risk'],mac),2)
         self.assertEqual(json.loads(next(iter(mac.written.values())))['status'],'fail')
+
+    def test_m1_features_recorded_once_and_compared_by_name(self):
+        def m1(value, args):
+            value['identity'].update(device_name='Apple M1 Max (G13C B1)', device_id=6001)
+            value['vulkan_features'].reverse()
+            return value
+
+        class M1Max(Mac):
+            def read_file(self, path):
+                if path == '/proc/device-tree/model':
+                    return b'Apple MacBook Pro (16-inch, M1 Max, 2021)\0'
+                if path == '/proc/device-tree/compatible':
+                    return b'apple,j316c\0apple,t6001\0apple,arm-platform\0'
+                return super().read_file(path)
+
+        mac = M1Max(fault=m1)
+        self.assertEqual(main(['--gpu-benchmark', '--accept-gpu-risk'], mac), 0)
+        report = json.loads(next(iter(mac.written.values())))
+        self.assertEqual(report['machine']['board'], 'j316c')
+        self.assertEqual(report['vulkan_features'], ['multiview', 'shaderFloat16', 'shaderInt16'])
+        self.assertEqual(mac.signs[0][1].count(b'"vulkan_features"'), 1)
+        self.assertEqual(gpu_schema.errors(SCHEMA, report), [])
+        self.assertTrue(gpu.compare(report, report)['comparable_stack'])
+        other = copy.deepcopy(report)
+        other['vulkan_features'] = ['multiview', 'shaderInt16', 'timelineSemaphore']
+        result = gpu.compare(report, other)
+        self.assertFalse(result['comparable_stack'])
+        self.assertEqual(result['vulkan_features'], {'left_only': ['shaderFloat16'], 'right_only': ['timelineSemaphore']})
+        # Older documents have no inventory. Absence never means a feature was off.
+        del other['vulkan_features']
+        self.assertEqual(gpu_schema.errors(SCHEMA, other), [])
+        result = gpu.compare(report, other)
+        self.assertFalse(result['comparable_stack'])
+        self.assertNotIn('vulkan_features', result)
+        self.assertTrue(gpu.compare(other, other)['comparable_stack'])
+
+    def test_feature_drift_stops_controls_or_workloads(self):
+        for change_at in (2, 3, 17):
+            count = 0
+            def change(value, args):
+                nonlocal count
+                count += 1
+                if count == change_at:
+                    value['vulkan_features'].remove('shaderFloat16')
+                return value
+            doc = gpu.execute(Mac(fault=change))
+            self.assertEqual(count, change_at)
+            self.assertEqual(doc['status'], 'fail')
+            self.assertEqual(doc['cases'][0]['reason'], 'conditions-changed')
+            self.assertEqual(gpu_schema.errors(SCHEMA, doc), [])
+
+    def test_feature_names_are_checked_before_signing_and_comparison(self):
+        private = '/home/private-owner/display'
+        def bad(value, args):
+            value['vulkan_features'].append(private)
+            return value
+        mac = Mac(fault=bad)
+        self.assertEqual(main(['--gpu-benchmark', '--accept-gpu-risk'], mac), 2)
+        self.assertNotIn(private, mac.signs[0][1].decode())
+        self.assertNotIn('vulkan_features', json.loads(next(iter(mac.written.values()))))
+        report = gpu.execute(Mac())
+        for values in ([private], ['multiview'] * 2):
+            report['vulkan_features'] = values
+            self.assertTrue(gpu_schema.errors(SCHEMA, report))
+            mac.written['bad'] = json.dumps(report)
+            self.assertEqual(main(['--gpu-compare', 'bad', 'bad'], mac), 4)
+
+    def test_inventory_bounds_are_checked_before_expanding_schema_errors(self):
+        field = SCHEMA['properties']['vulkan_features']
+        names = field['items']['enum']
+        self.assertEqual(gpu_schema.errors(field, names), [])
+        self.assertEqual(gpu_schema.errors(field, ['unknown'] * (len(names) + 1)),
+                         [f"$: more than {len(names)} items"])
+
     def test_seeded_schedule_is_reproducible_and_not_grouped_by_workload(self):
         a=gpu.execute(Mac(),seed=42);b=gpu.execute(Mac(),seed=42)
         self.assertEqual(a['schedule'],b['schedule']);self.assertEqual(len(set(x['workload'] for x in a['schedule'][:7])),7)
@@ -331,6 +416,22 @@ class LauncherGuards(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('gpu_host_operation_fixture', path)
         cls.operation = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.operation)
+
+    def test_native_feature_query_and_schema_cover_the_same_fields(self):
+        import re
+        source = (self.operation.ROOT / 'benchmark.c').read_text()
+        fields = re.findall(r'FEATURE\((v1[012]), (\w+)\)', source)
+        self.assertEqual([sum(v == version for v, _ in fields) for version in ('v10', 'v11', 'v12')], [55, 12, 47])
+        names = [name for _, name in fields]
+        self.assertEqual(len(set(names)), len(names))
+        self.assertEqual(sorted(names), SCHEMA['properties']['vulkan_features']['items']['enum'])
+        flags = dict.fromkeys(names, False)
+        self.assertEqual(self.operation.supported_features(flags), [])
+        flags.update(shaderInt16=True, multiview=True, timelineSemaphore=True)
+        self.assertEqual(self.operation.supported_features(flags), ['multiview', 'shaderInt16', 'timelineSemaphore'])
+        for bad in (None, [], {}, {**flags, 'timelineSemaphore': 1}, {**flags, 'device': 'private'}):
+            with self.assertRaises(ValueError):
+                self.operation.supported_features(bad)
 
     def _write_supply(self, root, name, files):
         entry = Path(root) / name

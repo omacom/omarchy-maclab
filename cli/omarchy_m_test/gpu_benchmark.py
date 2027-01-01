@@ -5,6 +5,7 @@ This separately versioned document uses the existing machine-signing mechanism;
 it cannot be uploaded by this command. No scalar ranks unlike workloads.
 """
 from __future__ import annotations
+from functools import cache
 import gzip
 import hashlib
 import json
@@ -49,6 +50,11 @@ def health(value):
         if integer(value.get(key)):result[key]=value[key]
     return result
 
+@cache
+def feature_names():
+    schema = json.loads(bundled.gpu_document_schema())
+    return frozenset(schema['properties']['vulkan_features']['items']['enum'])
+
 def parse_run(text,workload,negative=False):
     """Fail closed on malformed/mis-sized/unverified or inconsistent probes."""
     failure={'status':'fail','reason':'invalid-host-response'}
@@ -62,6 +68,13 @@ def parse_run(text,workload,negative=False):
         samples=value.get('samples',[])
         if isinstance(samples,list):result['health_samples']=[health(x) for x in samples[:200]]
         if result['status']!='pass':return result
+        features = value['vulkan_features']
+        allowed = feature_names()
+        if not isinstance(features, list) or len(features) > len(allowed):
+            return failure
+        if any(name not in allowed for name in features) or len(set(features)) != len(features):
+            return failure
+        result['vulkan_features'] = sorted(features)
         identity=value['identity'];metrics=value['result']
         if not GPU_NAME.fullmatch(identity['device_name']) or not HASH.fullmatch(identity['source_sha256']):return failure
         if not all(integer(identity.get(k)) for k in IDENTITY_INTS):return failure
@@ -85,7 +98,7 @@ def parse_run(text,workload,negative=False):
                       helper_sha256=value['helper_sha256'],driver_libraries=sorted(libraries,key=lambda x:(x['role'],x['sha256'])),
                       kernel_fault_log_available=value.get('kernel_fault_log_available') is True)
         return result
-    except (KeyError,TypeError,ValueError,AttributeError):return failure
+    except (KeyError,TypeError,ValueError,AttributeError,OSError):return failure
 
 def quantile(values,numerator,denominator):
     """R7 interpolation rounded to integer units; no JSON/signature floats."""
@@ -182,8 +195,24 @@ def execute(host,block=1,seed=0,repetitions=7,machine=None,start=None):
     start=snapshot(host) if start is None else start
     target=min(60000,max(start.get('temperatures_mc',[55000]))+5000)
     controls=[];stable=None;stopped=None;runs={name:[] for name in WORKLOADS}
+    # Keep one inventory per document. Every fresh helper must agree with
+    # the first control, including the negative control and both warmups.
+    features = None
+
+    def probe(name, negative=False):
+        nonlocal features
+        args = [name, 'negative-control'] if negative else [name]
+        run = parse_run(host.run_bundled('gpu-benchmark', args).stdout, name, negative)
+        if run['status'] == 'pass':
+            current = run.pop('vulkan_features')
+            if features is None:
+                features = current
+            elif current != features:
+                return {'status': 'fail', 'reason': 'conditions-changed'}
+        return run
+
     for negative in (False,True):
-        run=parse_run(host.run_bundled('gpu-benchmark',['compute',*(['negative-control'] if negative else [])]).stdout,'compute',negative)
+        run = probe('compute', negative)
         controls.append({'negative':negative,**run})
         if run['status']!='pass':stopped=run;break
         if stable is None:stable=fingerprint(run)
@@ -195,7 +224,7 @@ def execute(host,block=1,seed=0,repetitions=7,machine=None,start=None):
                 order=list(WORKLOADS);randomizer.shuffle(order)
                 for name in order:
                     if not cooled(host,target):stopped={'status':'guard-inconclusive','reason':'cooldown-inconclusive'};break
-                    run=parse_run(host.run_bundled('gpu-benchmark',[name]).stdout,name)
+                    run = probe(name)
                     record={'phase':phase,'index':repetition,'sequence':len(ordered),**run};runs[name].append(record);ordered.append({'workload':name,'phase':phase,'index':repetition})
                     if run['status']!='pass':stopped=run;break
                     if fingerprint(run)!=stable:stopped={'status':'fail','reason':'conditions-changed'};break
@@ -216,6 +245,8 @@ def execute(host,block=1,seed=0,repetitions=7,machine=None,start=None):
              'cache_policy':'new-empty-private-cache-per-helper','quantiles':'R7-rounded-integer','uncertainty':'within-session-spread-only',
              'api_scope':'native-vulkan-1.2-offscreen','multi_queue':'not-tested','vm_teardown':'not-isolated','upload':'never'},
          'controls':controls,'schedule':ordered,'status':stopped['status'] if stopped else 'pass','cases':cases}
+    if features is not None:
+        doc['vulkan_features'] = features
     return doc
 
 def compare(left,right):
@@ -225,6 +256,14 @@ def compare(left,right):
     a=fingerprint(left['controls'][0]);b=fingerprint(right['controls'][0])
     same_implementation=all(a[k]==b[k] for k in ('helper_sha256','driver_libraries')) and a['identity']['source_sha256']==b['identity']['source_sha256']
     comparable=same_implementation and left['stack']==right['stack'] and left['machine']['kernel']==right['machine']['kernel'] and all(left['protocol'][key]==right['protocol'][key] for key in ('cache_policy','api_scope','warmups','repetitions','temperature_stop_mc'))
+    changes = {}
+    if 'vulkan_features' in left and 'vulkan_features' in right:
+        lfeatures, rfeatures = set(left['vulkan_features']), set(right['vulkan_features'])
+        changes['vulkan_features'] = {'left_only': sorted(lfeatures - rfeatures),
+                                      'right_only': sorted(rfeatures - lfeatures)}
+        comparable = comparable and lfeatures == rfeatures
+    elif 'vulkan_features' in left or 'vulkan_features' in right:
+        comparable = False
     rows=[]
     for l,r in zip(left['cases'],right['cases']):
         if [m['id'] for m in l['metrics']] != [m['id'] for m in r['metrics']]:
@@ -234,7 +273,7 @@ def compare(left,right):
             before=lm['statistics']['median'];after=rm['statistics']['median']
             rows.append({'workload':l['workload']['id'],'metric':lm['id'],'unit':lm['unit'],'direction':lm['direction'],
                          'left':lm['statistics'],'right':rm['statistics'],'median_change_ppm':((after-before)*1000000//before) if before else 0})
-    return {'document_type':'gpu-benchmark-comparison','suite':left['suite'],'comparable_stack':comparable,'metrics':rows,
+    return {**changes,'document_type':'gpu-benchmark-comparison','suite':left['suite'],'comparable_stack':comparable,'metrics':rows,
             'signature_verification':'not-performed-by-comparison',
             'conclusion':'Descriptive only. Independent boot blocks and workload-specific uncertainty are required for causal or small-change claims. No combined score.'}
 

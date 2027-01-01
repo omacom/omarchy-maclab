@@ -120,6 +120,16 @@ def terminate(p):
         try:p.wait(timeout=2)
         except subprocess.TimeoutExpired:p.kill();p.wait(timeout=2)
 
+def supported_features(flags):
+    """Accept one boolean per named core feature, with no driver text."""
+    schema = json.loads((ROOT / 'report.schema.json').read_bytes())
+    names = schema['properties']['vulkan_features']['items']['enum']
+    if not isinstance(flags, dict) or flags.keys() != set(names):
+        raise ValueError('incomplete Vulkan feature query')
+    if not all(isinstance(value, bool) for value in flags.values()):
+        raise ValueError('invalid Vulkan feature flag')
+    return [name for name in names if flags[name]]
+
 def run(workload,negative=False):
     binary=ROOT/'bin/gpu-benchmark-vulkan';manifest=ROOT/'bin/gpu-benchmark-build.json'
     if not binary.is_file() or not manifest.is_file():return {'status':'unsupported','reason':'helper-not-built'}
@@ -186,13 +196,14 @@ def run(workload,negative=False):
         if not any(x['role']=='implementation' for x in drivers) or any(not x['system_provider'] for x in drivers):raise ValueError('provider')
         expected=1 if negative else 0
         if code!=expected or result['mismatches']!=(1 if negative else 0):raise ValueError('correctness')
+        features = supported_features(identity['vulkan_features'])
         identity={k:identity[k] for k in ('protocol','suite','device_name','vendor_id','device_id','device_type','driver_id','api_version','driver_version','timestamp_bits','timestamp_period_ps','source_sha256')}
         numeric=('mismatches','width','height','operations','record_ns','submit_wait_ns','thread_cpu_ns','gpu_timestamp_ns','gpu_timestamp_queries','bo_lifetime_ns','owned_bytes_peak')
         result={**{k:result[k] for k in numeric},'gpu_timestamp_status':result['gpu_timestamp_status']}
         if any(not isinstance(result[k],int) or isinstance(result[k],bool) or result[k]<0 or result[k]>10**15 for k in numeric):raise ValueError('numeric')
-    except (KeyError,ValueError,TypeError,StopIteration,UnicodeError):return {'status':'fail','reason':'probe-protocol-or-correctness'}
+    except (KeyError,ValueError,TypeError,StopIteration,UnicodeError,OSError):return {'status':'fail','reason':'probe-protocol-or-correctness'}
     return {'status':'pass','reason':'negative-control-detected' if negative else 'completed',
-            'identity':identity,'result':result,'helper_sha256':sha,'driver_libraries':drivers,
+            'vulkan_features':features,'identity':identity,'result':result,'helper_sha256':sha,'driver_libraries':drivers,
             'before':before,'after':after,'samples':samples,'kernel_fault_log_available':start_faults['available'] and end_faults['available']}
 
 def main():
