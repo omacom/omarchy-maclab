@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -147,6 +148,15 @@ func (r *packageRepo) apart(channel, name string, keep bool) {
 	}
 }
 
+// unship takes away the channel's files of that suffix.
+func (r *packageRepo) unship(channel, suffix string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	maps.DeleteFunc(r.file, func(name string, _ []byte) bool {
+		return strings.HasPrefix(name, channel+"/") && strings.HasSuffix(name, suffix)
+	})
+}
+
 func (r *packageRepo) kernel(channel, board string) {
 	r.ship(channel, "linux-aurora", candidateKernel, tarZst(r.t, map[string]string{"usr/lib/modules/" + candidateKernel + "/dtbs/t8103-" + board + ".dtb": "tree"}))
 	r.ship(channel, "aurora-userpages", candidateKernel, []byte("user pages"))
@@ -236,6 +246,8 @@ func TestAChannelIsMeasuredOnAMacAsItShipsNow(t *testing.T) {
 	}
 	l.noMorePerf(1)
 
+	// The channel moves on, and takes the old file's signature with it.
+	repo.unship("edge", ".sig")
 	// Another Mesa is another snapshot, even on the same kernel.
 	repo.ship("edge", "mesa-aurora", "1:27.0-4", []byte("newer mesa"))
 	if next, _ := l.askChannel("edge", 200); next.Release == run.Release || next.Missing != len(all) {
@@ -301,9 +313,9 @@ func TestAChannelThatTheMacCannotBootIsRefused(t *testing.T) {
 	if _, body := l.askChannel("nightly", 400); !strings.Contains(body, "stable, rc, edge") {
 		t.Errorf("no such channel: %s", body)
 	}
-	l.askChannel("rc", 502) // nothing ships there
+	l.askChannel("rc", 503) // nothing ships there
 	repo.ship("rc", "linux-aurora", candidateKernel, []byte("a kernel"))
-	if _, body := l.askChannel("rc", 502); !strings.Contains(body, "carries no aurora-userpages") {
+	if _, body := l.askChannel("rc", 503); !strings.Contains(body, "carries no aurora-userpages") {
 		t.Errorf("a kernel without its user pages: %s", body)
 	}
 

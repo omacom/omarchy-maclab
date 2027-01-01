@@ -66,11 +66,20 @@ type channelSnapshot struct {
 func (s *Server) takeSnapshot(ctx context.Context, channel string) (*channelSnapshot, error) {
 	pkgs, err := s.cfg.packages.Packages(ctx, channel, snapshotHolds)
 	if err != nil {
-		return nil, refuse(http.StatusBadGateway, "reading Omarchy's %s channel: %v", channel, err)
+		return nil, refuse(http.StatusServiceUnavailable, "reading Omarchy's %s channel: %v", channel, err)
 	}
 	for _, name := range snapshotAlways {
 		if !slices.ContainsFunc(pkgs, func(p modelkernel.Package) bool { return p.Name == name }) {
-			return nil, refuse(http.StatusBadGateway, "Omarchy's %s channel carries no %s", channel, name)
+			return nil, refuse(http.StatusServiceUnavailable, "Omarchy's %s channel carries no %s", channel, name)
+		}
+	}
+	// A signature read now lasts as long as the snapshot; one that cannot be
+	// is looked for again when a Mac needs the package, and refused there.
+	for i, p := range pkgs {
+		if p.Signature == "" {
+			if p, err := s.cfg.packages.Signed(ctx, channel, p); err == nil {
+				pkgs[i] = p
+			}
 		}
 	}
 	// The kernel first: the snapshot is named by it.

@@ -152,6 +152,17 @@ func (r Repository) Open(ctx context.Context, channel string, p Package) (io.Rea
 	return r.get(ctx, channel, p.File)
 }
 
+// Signed is the package with its signature, which it reads from the file
+// beside the package's when the channel's database has none: a channel that
+// moves on takes that file away with the package's.
+func (r Repository) Signed(ctx context.Context, channel string, p Package) (Package, error) {
+	sig, err := r.signature(ctx, channel, p)
+	if err == nil {
+		p.Signature = base64.StdEncoding.EncodeToString(sig)
+	}
+	return p, err
+}
+
 // signature is the package's signature, from the channel's database or from
 // the file beside the package's.
 func (r Repository) signature(ctx context.Context, channel string, p Package) ([]byte, error) {
