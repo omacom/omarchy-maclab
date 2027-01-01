@@ -85,6 +85,7 @@ func loadDiskCache(file string) ([]ChannelKernel, bool) {
 	}
 	for k := range saved.Channels {
 		saved.Channels[k].Stale = true
+		saved.Channels[k].Defaults = nil
 	}
 	return saved.Channels, true
 }
@@ -164,6 +165,7 @@ func (i *Index) refresh(ctx context.Context, client *http.Client, base string, l
 				continue
 			}
 			prev.Stale = true
+			prev.Defaults = nil
 			out = append(out, prev)
 		} else {
 			if !release.StartupRules {
@@ -173,6 +175,19 @@ func (i *Index) refresh(ctx context.Context, client *http.Client, base string, l
 			release.Stale = false
 			release.Checked = time.Now().UTC().Format(time.RFC3339)
 			byHash[treeCacheKey(release)] = release
+			// Recheck even on a tree cache hit. The installer and policy
+			// package can ship independently of the kernel and loaders.
+			if reviewedPackages(release) {
+				catalog, err := fetchBytes(ctx, client, edgeCatalog, 1<<20)
+				if err != nil {
+					logger.Printf("Models installer catalog: %v", err)
+				} else {
+					release.Defaults = installDefaults(release, fmt.Sprintf("%x", sha256.Sum256(catalog)))
+					if release.Defaults == nil {
+						logger.Print("Models installer catalog changed, defaults need review")
+					}
+				}
+			}
 			out = append(out, release)
 		}
 	}
@@ -184,30 +199,31 @@ var (
 	treePattern    = regexp.MustCompile("^usr/lib/modules/([A-Za-z0-9.+_-]+)/dtbs/(t[0-9]+)-([a-z][a-z0-9]+)[.]dtb$")
 )
 
+func fetchBytes(ctx context.Context, client *http.Client, name string, limit int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, name, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("%s: %s", name, resp.Status)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%s too large", name)
+	}
+	return data, err
+}
+
 // Never unpack files on the host or run package scripts. The archive must
 // match the repository digest. Both input and decompression are bounded.
 func readChannel(ctx context.Context, client *http.Client, base string, cached map[cacheKey]ChannelKernel) (ChannelKernel, error) {
 	var c ChannelKernel
-	get := func(name string, limit int64) ([]byte, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+name, nil)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			return nil, err
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != 200 {
-			return nil, fmt.Errorf("%s: %s", name, resp.Status)
-		}
-		data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-		if int64(len(data)) > limit {
-			return nil, fmt.Errorf("%s too large", name)
-		}
-		return data, err
-	}
-	db, err := get("omarchy.db", 4<<20)
+	db, err := fetchBytes(ctx, client, base+"omarchy.db", 4<<20)
 	if err != nil {
 		return c, err
 	}
@@ -216,10 +232,10 @@ func readChannel(ctx context.Context, client *http.Client, base string, cached m
 		return c, err
 	}
 	if prev, ok := cached[treeCacheKey(c)]; ok && prev.Version == c.Version && prev.Kernel != "" && len(prev.Trees) > 0 && prev.Trees[0].Model != "" {
-		prev.BootPackage = c.BootPackage
-		return prev, nil
+		c.Kernel, c.Trees = prev.Kernel, prev.Trees
+		return c, nil
 	}
-	pkg, err := get("linux-aurora-"+c.Version+"-aarch64.pkg.tar.zst", 128<<20)
+	pkg, err := fetchBytes(ctx, client, base+"linux-aurora-"+c.Version+"-aarch64.pkg.tar.zst", 128<<20)
 	if err != nil {
 		return c, err
 	}
@@ -231,7 +247,7 @@ func channelPackages(db []byte) (ChannelKernel, startupProfile, error) {
 	var filename, auraSHA, ubootSHA string
 	seen := map[string]bool{}
 	err := members(db, 32<<20, func(name string, r io.Reader) error {
-		if (!strings.HasPrefix(name, "linux-aurora-") && !strings.HasPrefix(name, "aura-") && !strings.HasPrefix(name, "uboot-aurora-") && !strings.HasPrefix(name, "omarchy-mac-boot-")) || !strings.HasSuffix(name, "/desc") {
+		if (!strings.HasPrefix(name, "linux-aurora-") && !strings.HasPrefix(name, "aura-") && !strings.HasPrefix(name, "uboot-aurora-") && !strings.HasPrefix(name, "omarchy-mac-")) || !strings.HasSuffix(name, "/desc") {
 			return nil
 		}
 		data, err := io.ReadAll(io.LimitReader(r, 64<<10))
@@ -245,7 +261,7 @@ func channelPackages(db []byte) (ChannelKernel, startupProfile, error) {
 		}
 		pkgName := fields["%NAME%"]
 		switch pkgName {
-		case "linux-aurora", "aura", "uboot-aurora", "omarchy-mac-boot":
+		case "linux-aurora", "aura", "uboot-aurora", "omarchy-mac-boot", "omarchy-mac":
 		default:
 			return nil
 		}
@@ -261,7 +277,9 @@ func channelPackages(db []byte) (ChannelKernel, startupProfile, error) {
 		case "uboot-aurora":
 			c.UBoot, ubootSHA = fields["%VERSION%"], fields["%SHA256SUM%"]
 		case "omarchy-mac-boot":
-			c.BootPackage = fields["%VERSION%"]
+			c.BootPackage, c.BootSHA256 = fields["%VERSION%"], fields["%SHA256SUM%"]
+		case "omarchy-mac":
+			c.PolicyPackage, c.PolicySHA256 = fields["%VERSION%"], fields["%SHA256SUM%"]
 		}
 		return nil
 	})

@@ -13,6 +13,8 @@ export default async function ModelPage({ params, searchParams }: PageProps<"/mo
   const { board } = await params;
   const page = await load(board, await searchParams);
   if (!page) notFound();
+  // This page contains measured results only. Reserve ticks for defaults.
+  const pass = (glyph: string) => glyph === page.Legend.Works ? "Pass" : glyph;
   const configurations = page.Configurations ?? [];
   return (
     <>
@@ -67,7 +69,7 @@ export default async function ModelPage({ params, searchParams }: PageProps<"/mo
                   ))}
                   {(f.Cells ?? []).map((cell, i) => (
                     <td key={i} className={td}>
-                      <Result cell={cell} id={`m-${f.ID}-${i}`} />
+                      <Result cell={{ ...cell, Glyph: pass(cell.Glyph), Tip: { ...cell.Tip, Glyph: pass(cell.Tip.Glyph) } }} id={`m-${f.ID}-${i}`} />
                     </td>
                   ))}
                 </tr>
@@ -75,7 +77,10 @@ export default async function ModelPage({ params, searchParams }: PageProps<"/mo
             </tbody>
           </table>
         </Scroll>
-        <Legend legend={page.Legend} />
+        <Legend legend={{
+          ...page.Legend, Works: "Pass",
+          States: (page.Legend.States ?? []).map(s => ({ ...s, Glyph: pass(s.Glyph) })),
+        }} />
       </Section>
 
       {page.Scores?.length ? (

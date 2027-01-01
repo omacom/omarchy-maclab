@@ -21,6 +21,28 @@ var (
 	drainTime = regexp.MustCompile("asleep for ([0-9.]+ min)")
 )
 
+// The passive SEP check reads asahi,os-fw-version separately from system
+// firmware and GPU firmware. Only publish an unambiguous numeric version.
+var stubVersion = regexp.MustCompile(`^[0-9]{1,3}([.][0-9]{1,3}){1,2}$`)
+
+func (r *Run) ModelStartupFirmware() string {
+	var version string
+	for _, c := range r.Checks() {
+		if c.ID != "sep.attach" || c.Kind() != "automatic" {
+			continue
+		}
+		for _, line := range c.Evidence() {
+			if value, ok := strings.CutPrefix(line, "stub firmware (not running sepOS): "); ok {
+				if version != "" || !stubVersion.MatchString(value) {
+					return ""
+				}
+				version = value
+			}
+		}
+	}
+	return version
+}
+
 // ModelKernelVersion requires one package identity before attributing
 // evidence to a channel or labelling the source build.
 func (r *Run) ModelKernelVersion() string {

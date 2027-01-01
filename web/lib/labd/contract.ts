@@ -3,7 +3,7 @@
 
 // The contract this was written from: any change to it, a word included,
 // asks for this file to be written again.
-export const contractSHA256 = "b65e02e090af47db51169aad946d6abaf17a45a886e7ddb1442c25469c7f3c88";
+export const contractSHA256 = "1c48edf53664cf2339901e30114d78f44eb9a43b9b5effa81afb19ec143dae4e";
 
 // The shapes of labd's answers and of what it reads, by the names of its Go types.
 export type Schemas = {
@@ -413,6 +413,10 @@ export type Schemas = {
     Aura?: string;
     UBoot?: string;
     BootPackage?: string;
+    BootSHA256?: string;
+    PolicyPackage?: string;
+    PolicySHA256?: string;
+    Defaults?: Schemas["InstallDefaults"];
     StartupRules: boolean;
     Stale: boolean;
     Trees: Schemas["BoardFile"][] | null;
@@ -1080,6 +1084,14 @@ export type Schemas = {
     kernel: string;
     entry_path?: string;
     packages?: string[];
+  };
+  InstallDefaults: {
+    Installer: string;
+    Image: string;
+    CatalogSHA256: string;
+    DeepSleep: {
+      [member: string]: Schemas["SleepDefault"];
+    } | null;
   };
   InstalledResult: {
     release: string;
@@ -1959,6 +1971,7 @@ export type Schemas = {
     Reports: number;
   };
   ModelRun: {
+    StartupFirmware?: string;
     CPUCores?: number;
     GPUCores?: number;
     CPUSource?: string;
@@ -2884,6 +2897,15 @@ export type Schemas = {
   SitePause: {
     since: string;
     until?: string;
+  };
+  SleepDefault: {
+    SoC: string;
+    Firmware: string;
+    State: string;
+    Reason: string;
+    ByCPU?: {
+      [member: string]: string;
+    };
   };
   Source: {
     input: string;

@@ -123,7 +123,7 @@ test("Models lists the whole inventory, including gaps and per-board support", a
       expect(tr.textContent).toContain(model.ReferenceSince ? "Reference only" : "No Omarchy report");
       continue;
     }
-    expect(tr.querySelector('[title^="Graphics ·"]')?.getAttribute("data-state"))
+    expect(tr.querySelector('[aria-label^="Graphics ·"]')?.getAttribute("data-state"))
       .toBe(point.Evidence?.find(e => e.Feature === "gpu")?.State ?? "not-tested");
     await click(tr.querySelector("button"));
     expect(root.querySelector(`a[href="/models/${model.Board}"]`)).toBeTruthy();
@@ -178,7 +178,8 @@ test("a model keeps every expectation, result and run count", async () => {
   const { root, data } = await compare<"ModelPage">("models/j416c", Model, { board: "j416c" });
   for (const f of data.Features ?? []) {
     const row = root.querySelector(`#feature-${f.ID}`)!;
-    squares(row, f.Cells ?? []);
+    squares(row, (f.Cells ?? []).map(c => ({ ...c, Glyph: c.Glyph === data.Legend.Works ? "Pass" : c.Glyph })));
+    expect(row.textContent).not.toContain("✓");
     for (const e of f.Expected ?? []) expect(row.textContent).toContain(e.Words);
   }
   checkRuns(root, data.Reports!);

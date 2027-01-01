@@ -93,7 +93,7 @@ func TestModelsExport(t *testing.T) {
 	if raw, err := json.Marshal(row.KnownGaps); err != nil || string(raw) != `[{"area":"Speakers","detail":"Not supported yet.","source":"aurora-silicon/linux#7927"}]` {
 		t.Fatalf("known_gaps JSON must use lowercase field names: %s %v", raw, err)
 	}
-	if r := out.Models[1]; r.BoardFile == nil || *r.BoardFile || r.Kernel["gpu"] != "absent" {
+	if r := out.Models[1]; r.BoardFile == nil || *r.BoardFile || r.Kernel["gpu"] != "unknown" || r.matches(modelArgs{Gap: "kernel"}) {
 		t.Fatalf("wrong SoC matched %+v", r)
 	}
 	past := query(modelArgs{Channel: "all", Date: "2026-12-05", Details: true})
@@ -244,7 +244,7 @@ func TestModelsMCPAndCLISharePublicEvidence(t *testing.T) {
 				t.Errorf("lab_models description missing startup semantics: %q", tool.Description)
 			}
 			schemaJSON, _ := json.Marshal(tool.OutputSchema)
-			if !strings.Contains(string(schemaJSON), "startup-14") || !strings.Contains(string(schemaJSON), "startup-hdmi") || !strings.Contains(string(schemaJSON), "startup_rules") {
+			if !strings.Contains(string(schemaJSON), "defaults") || !strings.Contains(string(schemaJSON), "startup_firmware") || !strings.Contains(string(schemaJSON), "startup-14") || !strings.Contains(string(schemaJSON), "startup-hdmi") || !strings.Contains(string(schemaJSON), "startup_rules") {
 				t.Errorf("lab_models output schema missing startup docs: %s", schemaJSON)
 			}
 		}
@@ -262,5 +262,89 @@ func TestModelsMCPAndCLISharePublicEvidence(t *testing.T) {
 	}
 	if res.IsError || !reflect.DeepEqual(res.StructuredContent, want) {
 		t.Errorf("MCP %+v differs from CLI %s", res, body)
+	}
+}
+
+func TestModelsSeparatesInstallDefaultsFromTests(t *testing.T) {
+	channel := api.ChannelKernel{Channel: "edge", Version: "24", Kernel: "k", StartupRules: true, PolicyPackage: "0.2.14-8", PolicySHA256: "policy",
+		Trees: []api.BoardFile{{Board: "j614c", SoC: "t6041", Sleep: "listed"}},
+		Defaults: &api.InstallDefaults{Installer: "2.5.0", Image: "reviewed", CatalogSHA256: "catalog", DeepSleep: map[string]api.SleepDefault{
+			"j614c": {SoC: "t6041", Firmware: "26.6.2", State: "opt-in", Reason: "On by default with 27.2."},
+		}},
+	}
+	board := api.ModelSupport{Board: "j614c", SoC: "t6041", Name: "MacBook Pro",
+		Packages: []api.ModelPackage{{Version: "24", Kernel: "k", History: []api.ModelPoint{{
+			Day: "2026-12-30", Reports: 1, Latest: "test", Evidence: []api.ModelEvidence{{Feature: "deep", State: "logged", Sources: []string{"test"}}},
+		}}}},
+		Runs: []api.ModelRun{{ID: "test", StartupFirmware: "27.2", Day: "2026-12-30"}},
+	}
+	for _, tc := range []struct {
+		date  string
+		stale bool
+	}{
+		{"", false}, {"2026-12-30", false}, {"", true},
+	} {
+		channel.Stale = tc.stale
+		c := labAt(t, func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(api.ModelsData{Today: "2027-01-01", Channels: []api.ChannelKernel{channel}, Support: []api.ModelSupport{board}})
+		})
+		out, err := queryModels(t.Context(), c, modelArgs{Date: tc.date, Details: true})
+		if err != nil || len(out.Models) != 1 {
+			t.Fatalf("export: %+v %v", out, err)
+		}
+		row := out.Models[0]
+		if row.Kernel["sleep"] != "enabled" || row.Tests["deep"].State != "logged" || len(row.Runs) != 1 || row.Runs[0].StartupFirmware != "27.2" {
+			t.Fatalf("lost evidence %+v", row)
+		}
+		if tc.stale || tc.date != "" {
+			if row.Defaults != nil || out.Release.Image != "" {
+				t.Fatalf("stock policy leaked: %+v", out)
+			}
+		} else if out.Release.Image != "reviewed" || row.Defaults["deep"].State != "opt-in" || row.Defaults["deep"].Firmware != "26.6.2" {
+			t.Fatalf("wrong stock profile: %+v", out)
+		}
+	}
+}
+
+func TestModelsConfigurationDefaultsAndMissingProvenance(t *testing.T) {
+	channel := api.ChannelKernel{Channel: "edge", Version: "24", Kernel: "k", StartupRules: true, PolicyPackage: "version", PolicySHA256: "policy",
+		Trees: []api.BoardFile{{Board: "j314s", SoC: "t6000", Sleep: "listed"}},
+		Defaults: &api.InstallDefaults{Installer: "2.5.0", Image: "reviewed", CatalogSHA256: "catalog", DeepSleep: map[string]api.SleepDefault{
+			"j314s": {SoC: "t6000", Firmware: "13.5", State: "varies", Reason: "CPU dependent", ByCPU: map[string]string{"8": "opt-in", "10": "off"}},
+		}},
+	}
+	board := api.ModelSupport{Board: "j314s", Name: "MacBook Pro", SoC: "t6000", Bin: "mixed", Configurations: []api.ModelConfiguration{
+		{CPUCores: 8, GPUCores: 14, Bin: "binned"}, {CPUCores: 10, GPUCores: 14, Bin: "binned"}, {CPUCores: 10, GPUCores: 16, Bin: "full"},
+	}}
+	query := func(ch api.ChannelKernel, cpu int) []modelRow {
+		c := labAt(t, func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(api.ModelsData{Today: "2027-01-01", Channels: []api.ChannelKernel{ch}, Support: []api.ModelSupport{board}})
+		})
+		out, err := queryModels(t.Context(), c, modelArgs{CPUCores: cpu, Feature: "deep"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Models
+	}
+	for _, tc := range []struct {
+		cpu, n int
+		want   string
+	}{{0, 1, "varies"}, {8, 1, "opt-in"}, {10, 2, "off"}} {
+		rows := query(channel, tc.cpu)
+		if len(rows) != tc.n {
+			t.Fatalf("%d CPUs: %+v", tc.cpu, rows)
+		}
+		for _, r := range rows {
+			if r.Defaults["deep"].State != tc.want || (tc.cpu != 0 && r.BoardFile != nil) {
+				t.Errorf("wrong policy: %+v", r)
+			}
+		}
+	}
+	if r := (modelArgs{Configurations: true}).modelRow(board, true, &channel, 0); r.Defaults != nil {
+		t.Errorf("unknown CPU inherited a rule: %+v", r)
+	}
+	channel.Defaults.CatalogSHA256 = ""
+	if rows := query(channel, 8); len(rows) != 1 || rows[0].Defaults != nil {
+		t.Fatalf("missing catalogue: %+v", rows)
 	}
 }

@@ -16,6 +16,7 @@ export function SquareMark({ square, size = "size-7" }: { square: Square; size?:
       className={cn(
         "inline-flex shrink-0 items-center justify-center rounded-none border font-mono text-data",
         size,
+        square.glyph === "Pass" && "w-auto px-1 text-caption",
         t.ink,
         square.outlined || square.hidden
           ? cn("border-dashed bg-transparent", t.edge)

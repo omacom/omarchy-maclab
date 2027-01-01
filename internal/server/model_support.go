@@ -83,7 +83,7 @@ func modelInventory(p *reports.Published, channels []modelkernel.ChannelKernel) 
 		}
 		eligible[m.Board] = append(eligible[m.Board], r)
 		m.Runs = append(m.Runs, api.ModelRun{CoreEvidence: r.CoreEvidence(), ID: r.PublicID, Day: date, Kernel: r.Kernel(), Package: r.ModelKernelVersion(),
-			Aura: r.ModelPackageVersion("aura"), UBoot: r.ModelPackageVersion("uboot-aurora"), BootPackage: r.ModelPackageVersion("omarchy-mac-boot"),
+			StartupFirmware: r.ModelStartupFirmware(), Aura: r.ModelPackageVersion("aura"), UBoot: r.ModelPackageVersion("uboot-aurora"), BootPackage: r.ModelPackageVersion("omarchy-mac-boot"),
 			Omarchy: r.OmarchyVersion(), Tool: r.ToolVersion(), Verified: r.Verified})
 	}
 	for i := range list {
