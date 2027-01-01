@@ -5,38 +5,54 @@ import styles from "./models.module.css";
 // Render outside the horizontally scrolling table and sticky headings.
 export function CellMark({ state, glyph, label }: { state: string; glyph: string; label: string }) {
   const button = useRef<HTMLButtonElement>(null);
+  const tip = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<DOMRect>();
   const show = () => setAnchor(button.current?.getBoundingClientRect());
   const hide = () => setAnchor(undefined);
+  const open = !!anchor;
   useEffect(() => {
-    if (!anchor) return;
+    if (!open) return;
     const outside = (event: Event) => {
-      if (!button.current?.contains(event.target as Node)) hide();
+      const target = event.target as Node;
+      if (!button.current?.contains(target) && !tip.current?.contains(target)) hide();
     };
     const escape = (event: KeyboardEvent) => { if (event.key === "Escape") hide(); };
+    // Tabbing can scroll the table after focus has already opened the detail.
+    const reposition = () => {
+      const cell = button.current;
+      if (!cell || document.activeElement !== cell) return hide();
+      const rect = cell.getBoundingClientRect();
+      const viewport = cell.closest("table")?.parentElement?.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > window.innerHeight ||
+          (viewport && (rect.right < viewport.left || rect.left > viewport.right))) return hide();
+      setAnchor(rect);
+    };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", escape);
-    window.addEventListener("scroll", hide, true);
-    window.addEventListener("resize", hide);
+    window.addEventListener("scroll", reposition, true);
+    window.addEventListener("resize", reposition);
     return () => {
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", escape);
-      window.removeEventListener("scroll", hide, true);
-      window.removeEventListener("resize", hide);
+      window.removeEventListener("scroll", reposition, true);
+      window.removeEventListener("resize", reposition);
     };
-  }, [anchor]);
+  }, [open]);
 
   const above = anchor && anchor.top > window.innerHeight / 2;
-  return <>
+  return <span className={styles.trigger}
+    onMouseEnter={() => { if (!document.activeElement?.hasAttribute("data-mark-open")) show(); }}
+    onMouseLeave={() => { if (document.activeElement !== button.current) hide(); }}>
     <button ref={button} type="button" className={styles.mark} data-state={state} aria-label={label}
-      onFocus={show} onBlur={hide} onMouseEnter={show} onMouseLeave={hide}
-      onClick={event => { event.stopPropagation(); show(); }}>
+      data-mark-open={open || undefined} onFocus={show} onBlur={hide}
+      onClick={event => { event.stopPropagation(); event.currentTarget.focus({ preventScroll: true }); show(); }}>
       <span aria-hidden="true">{glyph}</span>
     </button>
     {anchor && createPortal(
-      <div role="tooltip" className={styles.tip} style={{
-        left: Math.max(10, Math.min(anchor.left + anchor.width / 2 - 160, window.innerWidth - 330)),
-        ...(above ? { bottom: window.innerHeight - anchor.top + 5 } : { top: anchor.bottom + 5 }),
-      }}>{label}</div>, document.body)}
-  </>;
+      <div ref={tip} role="tooltip" className={styles.tip} data-above={above}
+        onMouseDown={event => event.preventDefault()} onClick={event => event.stopPropagation()} style={{
+          left: Math.max(10, Math.min(anchor.left + anchor.width / 2 - 160, window.innerWidth - 330)),
+          ...(above ? { bottom: window.innerHeight - anchor.top + 5 } : { top: anchor.bottom + 5 }),
+        }}>{label}</div>, document.body)}
+  </span>;
 }

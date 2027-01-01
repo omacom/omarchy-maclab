@@ -126,12 +126,16 @@
 .model button.mark { justify-content: center; text-align: center; padding-inline: 0; cursor: help; }
 .mark:is([data-state=works], [data-state=conditional], [data-state=disabled], [data-state=off], [data-state=varies], [data-state=opt-in]) span { font: 550 12px/1.2 var(--font-sans); }
 .mark:is([data-state=conditional], [data-state=varies], [data-state=opt-in]) span { color: var(--text-primary); }
+.trigger { display: contents; }
 .tip {
-  white-space: pre-line; position: fixed; z-index: 100; pointer-events: none; width: min(320px, 100vw - 20px);
+  white-space: pre-line; position: fixed; z-index: 100; width: min(320px, 100vw - 20px);
   background: var(--surface-raised); color: var(--text-primary); border: 1px solid var(--rule-control);
   border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere;
   box-shadow: 0 6px 24px rgb(0 0 0 / .18);
 }
+/* Bridge the gap so the pointer can reach the detail without leaving the trigger. */
+.tip::before { content: ""; position: absolute; inset-inline: 0; bottom: 100%; height: 6px; }
+.tip[data-above=true]::before { top: 100%; bottom: auto; }
 .tip::first-line { font-weight: 600; }
 .headers .controller { width: 68px; }
 .table .headers th[data-sleep=true] { color: var(--link); background: var(--panel-results); }

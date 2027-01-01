@@ -353,6 +353,31 @@ test("only shipped defaults get a tick, with the same detail on focus and tap", 
   expect(root.textContent).not.toContain("✓");
 });
 
+test("a focused mark keeps its detail on pointer exit and follows the scrolling table", async () => {
+  const root = await render(<Models models={[pro]} today={today} releases={[reviewed]} agreement={2} initial={{ extended: "1" }} />);
+  const cell = root.querySelector<HTMLButtonElement>('#model-j614s [data-state="default"]')!;
+  const viewport = root.querySelector<HTMLElement>('[aria-label^="MacBook support"]')!;
+  const tip = () => document.querySelector<HTMLElement>('[role="tooltip"]');
+  let x = 600;
+  vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 900, 500));
+  vi.spyOn(cell, "getBoundingClientRect").mockImplementation(() => new DOMRect(x, 150, 80, 32));
+  await act(async () => { cell.focus(); });
+  await click(cell);
+  await act(async () => { cell.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body })); });
+  expect(tip()?.textContent).toBe(cell.getAttribute("aria-label"));
+  expect(tip()?.style.left).toBe("480px");
+  x = 200;
+  await act(async () => { viewport.dispatchEvent(new Event("scroll")); });
+  expect(tip()?.style.left).toBe("80px");
+  expect(document.activeElement).toBe(cell);
+  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+  await act(async () => { viewport.dispatchEvent(new Event("scroll")); });
+  expect(tip()).toBeNull();
+  await click(cell);
+  await act(async () => { cell.blur(); });
+  expect(tip()).toBeNull();
+});
+
 test("incomplete release identity cannot advertise defaults", async () => {
   for (const release of [{ ...reviewed, PolicySHA256: "" }, { ...reviewed, Defaults: { ...reviewed.Defaults!, CatalogSHA256: "" } }]) {
     const root = await render(<Models models={[pro]} today={today} releases={[release]} agreement={2} initial={{}} />);
