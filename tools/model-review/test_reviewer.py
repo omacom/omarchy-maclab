@@ -19,7 +19,7 @@ class RoutingTest(unittest.TestCase):
         self.old = package("disabled")
         self.new = package()
         for i, release in enumerate((self.old, self.new)):
-            release["Channel"].update(Kernel=str(i), SHA256=str(i))
+            release["Channel"].update(Kernel=str(i), SHA256=str(i), Version=f"7.3.0.aurora{i + 1}-1")
             release["RecipeSHA"] = "recipe"
             folder = self.root / watch.identity(release)
             folder.mkdir()
@@ -36,6 +36,45 @@ class RoutingTest(unittest.TestCase):
         for stage in ("primary", "deep"):
             (self.root / (stage + "-model")).write_text("fixture")
         (self.root / "openrouter.key").write_text("unused")
+
+    def test_replay_uses_release_order_and_keeps_implicit_absence(self):
+        key = "Compiled/j316c/SEP"
+        self.new["Compiled"]["j316c"]["SEP"] = ["/sep"]
+        newer = package()
+        newer["Channel"]["Version"] = "7.3.0.aurora10-1"
+        newer["Compiled"]["j316c"]["SEP"] = ["/sep"]
+        for folder, snap in ((self.directory, self.new), (self.root / self.previous, self.old)):
+            watch.save(folder / "snapshot.json", snap)
+            watch.save(folder / "advice-test.json",
+                       {"loaders": ["a1", "u1"], "observations": advisor.observations(snap, self.data["checks"])})
+        self.assertEqual(advisor.replay(self.root, self.old, exclude=self.root / self.previous), {})
+        drift = advisor.replay(self.root, newer, exclude=self.root / "later")
+        self.assertEqual(drift[key], ["absent", ["/sep"]])
+        self.assertEqual(drift["Raw/j316c/Sleep"], ["disabled", "listed"])
+
+    @patch("watch.CHANNELS", ("edge",))
+    @patch("builtins.print")
+    @patch("watch.snapshot")
+    @patch("watch.compare")
+    def test_source_retry_survives_new_release(self, compare, snapshot, log):
+        snapshot.return_value = (self.directory, self.new)
+        compare.side_effect = ValueError("missing recipe")
+        self.assertEqual(watch.run(self.root, None, None, self.root), 1)
+        marker = self.root / "edge.json"
+        self.assertEqual(reviewer.read(marker)["current"], self.previous)
+        later = dict(self.new, Channel=dict(self.new["Channel"], Version="7.3.0.aurora3-1", SHA256="3"))
+        folder = self.root / watch.identity(later)
+        folder.mkdir()
+        watch.save(folder / "snapshot.json", later)
+        snapshot.return_value = (folder, later)
+        compare.side_effect = lambda root, workspace, before, after: dict(
+            watch.detect(root, before, after), gate_changed=False, source_files=[], excerpts={},
+            current=dict(after["Channel"], commit="fixture"))
+        self.assertEqual(watch.run(self.root, None, None, self.root), 0)
+        self.assertTrue(self.job.exists())
+        self.assertTrue((folder / f"queue-{self.directory.name}.json").exists())
+        self.assertEqual(reviewer.read(marker)["current"], folder.name)
+        self.assertEqual(reviewer.read(marker)["previous"], self.directory.name)
 
     def poll(self):
         with patch("watch.snapshot", return_value=(self.directory, self.new)), \

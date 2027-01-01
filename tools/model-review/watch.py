@@ -25,7 +25,7 @@ SOURCE_PATHS = (GATE, "arch/arm64/boot/dts/apple", "drivers/gpu/drm/apple",
 
 def save(path, data):
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+    tmp.write_text(json.dumps(data, indent=2) + "\n")
     tmp.replace(path)
 
 
@@ -324,53 +324,82 @@ def summary(root, channel, directory, previous, error=None):
     tmp.replace(root / (channel + ".txt"))
 
 
+def verify_pair(root, workspace, directory, new, previous, queue_reviews):
+    old = json.loads((root / previous / "snapshot.json").read_text())
+    report = directory / ("comparison-" + previous + ".json")
+    detected = detect(root, old, new)
+    if queue_reviews:
+        save(directory / f"detection-{previous}.json", detected)
+    info = json.loads(report.read_text()) if report.exists() else {}
+    if ("compiled" not in info or info["exact_profile"] != new["Channel"]["StartupRules"]
+            or info["changes"] != detected["changes"]):
+        info = compare(root, workspace, old, new)
+        save(report, info)
+    elif info["shadow"] != detected["shadow"]:
+        # A review of an older release may have finished after
+        # this comparison was first saved. Reuse verified source.
+        info["shadow"] = detected["shadow"]
+        save(report, info)
+    proposal = candidates(info, old, new)
+    save(directory / ("decision-" + previous + ".json"), {
+        "status": "exact profile" if new["Channel"]["StartupRules"] else
+                  "candidate for manual review" if proposal else "requires investigation",
+        "candidate": None if new["Channel"]["StartupRules"] else proposal,
+        "changes_by_layer": {layer: sum(k.startswith(layer + "/") for k in info["changes"])
+                             for layer in ("Raw", "Projected", "Compiled")},
+        "control_drift": info["control_drift"],
+        "shadow_drift": [cell for cell, pair in info["shadow"].items() if pair[0] != pair[1]],
+    })
+    if queue_reviews:
+        queue = directory / f"queue-{previous}.json"
+        if not queue.exists():
+            save(queue, {"primary": "pending", "deep": "waiting for primary"})
+    return info
+
+
+def retry_sources(root, workspace, attempted):
+    # A newer promotion may already have displaced an unverified release.
+    # Finish its archived pair without moving any live channel pointer.
+    failed = []
+    for path in sorted(root.glob("*/detection-*.json")):
+        directory = path.parent
+        previous = path.stem.removeprefix("detection-")
+        if (directory, previous) in attempted or (directory / f"queue-{previous}.json").exists():
+            continue
+        try:
+            new = json.loads((directory / "snapshot.json").read_text())
+            verify_pair(root, workspace, directory, new, previous, True)
+        except Exception as error:
+            failed.append(directory.name)
+            print(f"Archived comparison {directory.name}: {error}", file=sys.stderr)
+    return failed
+
+
 def run(root, workspace, binary, config, *, queue_reviews=False):
     queue_reviews = queue_reviews or (config / "primary-model").exists()
     failures = []
+    attempted = set()
     for channel in CHANNELS:
         directory = previous = None
         try:
             directory, new = snapshot(root, binary, channel)
             marker = root / (channel + ".json")
             last = json.loads(marker.read_text()) if marker.exists() else {}
+            observed = root / (channel + "-observed.json")
+            if queue_reviews and observed.exists():
+                last = json.loads(observed.read_text())
             key = directory.name
             previous = last.get("previous") if last.get("current") == key else last.get("current")
             if not previous and not new["Channel"]["StartupRules"]:
                 raise ValueError("first observation has no reviewed baseline")
             if previous:
-                old = json.loads((root / previous / "snapshot.json").read_text())
-                report = directory / ("comparison-" + previous + ".json")
                 if queue_reviews:
-                    # Source retrieval and both reviewers can fail independently.
-                    detected = detect(root, old, new)
-                    save(directory / f"detection-{previous}.json", detected)
-                info = json.loads(report.read_text()) if report.exists() else {}
-                if ("compiled" not in info or info["exact_profile"] != new["Channel"]["StartupRules"]
-                        or info["changes"] != delta(old, new)):
-                    info = compare(root, workspace, old, new)
-                    save(report, info)
-                elif queue_reviews and info["shadow"] != detected["shadow"]:
-                    # A review of an older release may have finished after
-                    # this comparison was first saved. Reuse verified source.
-                    info["shadow"] = detected["shadow"]
-                    save(report, info)
-                proposal = candidates(info, old, new)
-                save(directory / ("decision-" + previous + ".json"), {
-                    "status": "exact profile" if new["Channel"]["StartupRules"] else
-                              "candidate for manual review" if proposal else "requires investigation",
-                    "candidate": None if new["Channel"]["StartupRules"] else proposal,
-                    "changes_by_layer": {layer: sum(k.startswith(layer + "/") for k in info["changes"])
-                                         for layer in ("Raw", "Projected", "Compiled")},
-                    "control_drift": info["control_drift"],
-                    "shadow_drift": [cell for cell, pair in info["shadow"].items() if pair[0] != pair[1]],
-                })
+                    save(observed, {"current": key, "previous": previous})
+                attempted.add((directory, previous))
+                info = verify_pair(root, workspace, directory, new, previous, queue_reviews)
             save(marker, {"current": key, "previous": previous, "version": new["Channel"]["Version"],
                           "checked": int(time.time()), "reviewed": new["Channel"]["StartupRules"]})
-            if previous and queue_reviews:
-                queue = directory / f"queue-{previous}.json"
-                if not queue.exists():
-                    save(queue, {"primary": "pending", "deep": "waiting for primary"})
-            elif previous:
+            if previous and not queue_reviews:
                 # Never attach an Edge comparison to a different Stable baseline.
                 path = directory / ("advice-" + previous + ".json")
                 if ((info["changes"] or info["excerpts"]) and not path.exists()
@@ -390,6 +419,8 @@ def run(root, workspace, binary, config, *, queue_reviews=False):
             if directory and (queue_reviews or not (directory / ("comparison-" + str(previous) + ".json")).exists()):
                 summary(root, channel, directory, previous, error)
             print(f"{channel}: {type(error).__name__}: {error}", file=sys.stderr)
+    if queue_reviews:
+        failures.extend(retry_sources(root, workspace, attempted))
     return int(bool(failures))
 
 

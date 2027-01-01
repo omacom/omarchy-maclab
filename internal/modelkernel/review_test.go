@@ -111,7 +111,7 @@ func TestReviewVariantsAndCompiledPrerequisites(t *testing.T) {
 			t.Fatalf("lost target or argument bytes: %+v", props)
 		}
 	}
-	if err := r.compare(tree(false, 4), BoardFile{Board: "j316c-fw27"}); err == nil {
+	if err := r.compare(tree(false, 4), &BoardFile{Board: "j316c-fw27"}); err == nil {
 		t.Fatal("accepted duplicate variant")
 	}
 }

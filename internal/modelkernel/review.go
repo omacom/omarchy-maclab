@@ -68,7 +68,7 @@ func (r *Review) readBuild(src io.Reader) error {
 	return scan.Err()
 }
 
-func (r *Review) compare(data []byte, f BoardFile) error {
+func (r *Review) compare(data []byte, f *BoardFile) error {
 	if r.Compiled == nil {
 		r.Compiled = make(map[string]declarations)
 	}
@@ -76,7 +76,7 @@ func (r *Review) compare(data []byte, f BoardFile) error {
 		return errors.New("ambiguous or excessive board trees")
 	}
 	props := declarations{"SoC": {f.SoC}}
-	facts, err := inspectTree(data, &f, props)
+	facts, err := inspectTree(data, f, props)
 	if err != nil {
 		return err
 	}
@@ -93,10 +93,14 @@ func (r *Review) compare(data []byte, f BoardFile) error {
 		}
 		return nil
 	}
-	r.Raw = append(r.Raw, f)
+	r.Raw = append(r.Raw, *f)
 	if r.KnownLoaders {
-		applyStartup(&f, facts, r.Channel.Aura)
-		r.Projected = append(r.Projected, f)
+		projected := *f
+		applyStartup(&projected, facts, r.Channel.Aura)
+		r.Projected = append(r.Projected, projected)
+		if r.Channel.StartupRules {
+			*f = projected
+		}
 	}
 	return nil
 }

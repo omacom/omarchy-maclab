@@ -71,17 +71,49 @@ def observations(snapshot, cells):
     return observed
 
 
+def release_order(snapshot):
+    # Compare the numeric kernel, Aurora release and package revision. A
+    # promotion or a delayed review may arrive out of order across channels.
+    version = snapshot["Channel"]["Version"]
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)\.aurora(\d+)-(\d+)", version)
+    if not match:
+        raise ValueError("unknown kernel version order")
+    return tuple(map(int, match.groups()))
+
+
 def replay(root, snapshot, *, exclude=None):
     tests = {}
     loaders = [snapshot["AuraSHA"], snapshot["UBootSHA"]]
-    for file in sorted(root.glob("*/advice-*.json"), key=lambda p: p.stat().st_mtime):
-        if file.parent == exclude:
+    earlier = []
+    for directory in root.iterdir():
+        if not directory.is_dir() or directory == exclude:
             continue
+        files = sorted(directory.glob("advice-*.json"))
+        if not files:
+            continue
+        # Standalone validation also accepts an isolated review fixture.
+        order = ()
+        if exclude is not None:
+            order = release_order(json.loads((directory / "snapshot.json").read_text()))
+            if order >= release_order(snapshot):
+                continue
+        earlier.extend((order, file) for file in files)
+    bound = set()
+    for _, file in sorted(earlier):
         data = json.loads(file.read_text())
-        if data["loaders"] == loaders:
-            # New advice cannot silently bless drift in an earlier check.
-            for cell, value in data["observations"].items():
-                tests.setdefault(cell, value)
+        if data["loaders"] != loaders:
+            continue
+        # The first complete property set binds implicit absence too. A
+        # later selection may still add raw or projected controller checks.
+        boards = set()
+        for cell, value in data["observations"].items():
+            layer, board, _ = cell.split("/")
+            if layer == "Compiled":
+                if board in bound:
+                    continue
+                boards.add(board)
+            tests.setdefault(cell, value)
+        bound.update(boards)
     current = observations(snapshot, tests)
     return {cell: [tests.get(cell, "absent"), current.get(cell, "absent")]
             for cell in sorted(tests.keys() | current.keys())}

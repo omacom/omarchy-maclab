@@ -10,7 +10,7 @@ import watch
 
 def package(status="listed"):
     trees = [{"Board": "j316c", "SoC": "t6001", "Sleep": status}]
-    return {"Channel": {"Version": "1", "SHA256": "k", "Aura": "a", "UBoot": "u",
+    return {"Channel": {"Version": "7.3.0.aurora1-1", "Kernel": "fixture", "SHA256": "k", "Aura": "a", "UBoot": "u",
                         "BootPackage": "b", "StartupRules": True}, "AuraSHA": "a1",
             "UBootSHA": "u1", "KnownLoaders": True, "Raw": trees, "Projected": trees,
             "Compiled": {"j316c": {"SoC": ["t6001"], "apple,sleep-ssps": ["/port1", "/port2"],
@@ -168,6 +168,12 @@ class ReviewTest(unittest.TestCase):
             self.assertEqual(view[field], info[field])
         self.assertEqual(original, json.dumps(info, separators=(",", ":")))
 
+    def test_saved_excerpt_order_survives_compaction(self):
+        path = self.root / "comparison.json"
+        watch.save(path, dict(self.info, excerpts={watch.GATE: "x" * 50000, "a.dts": "y" * 50000}))
+        view, _ = advisor.prepare(json.loads(path.read_text()))
+        self.assertEqual(list(view["excerpts"]), [watch.GATE])
+
     def test_compaction_preserves_drift_and_restricts_source_citations(self):
         key = "Compiled/j316c/apple,sleep-ssps"
         value = ["/port" * 9000]
@@ -213,13 +219,16 @@ class ReviewTest(unittest.TestCase):
     @patch("watch.advise")
     def test_same_build_served_twice_only_needs_one_review(self, advise, snapshot, compare, candidates, summary):
         self.info.update(shadow={}, control_drift={}, exact_profile=True)
+        current = dict(package(), RecipeSHA="recipe")
+        self.directory = self.root / watch.identity(current)
+        self.directory.mkdir()
         (self.root / "openrouter.key").touch()
         old = self.root / "baseline"
         old.mkdir()
-        watch.save(old / "snapshot.json", package("disabled"))
+        watch.save(old / "snapshot.json", dict(package("disabled"), RecipeSHA="recipe"))
         for channel in watch.CHANNELS:
             watch.save(self.root / (channel + ".json"), {"current": old.name})
-        snapshot.return_value = (self.directory, package())
+        snapshot.return_value = (self.directory, current)
         compare.return_value = self.info
         advise.side_effect = lambda *a: watch.save(a[2], {})
         with patch("builtins.print"):

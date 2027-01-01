@@ -306,15 +306,14 @@ func inspectPackage(c ChannelKernel, profile startupProfile, pkg []byte, review 
 		}
 		f := BoardFile{Board: m[3], SoC: m[2]}
 		if review != nil {
-			if err := review.compare(data, f); err != nil {
+			if err := review.compare(data, &f); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
 			if strings.Contains(f.Board, "-") {
 				// Alternative firmware images must never become separate Models rows.
 				return nil
 			}
-		}
-		if err := inspect(data, &f, auditedAura); err != nil {
+		} else if err := inspect(data, &f, auditedAura); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 		if profile.kernelAudited() {
