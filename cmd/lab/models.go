@@ -65,6 +65,7 @@ type modelRow struct {
 	DisplayEndpoint string                `json:"display_endpoint,omitempty"`
 	BoardFile       *bool                 `json:"board_file,omitempty"`
 	Kernel          map[string]string     `json:"kernel,omitempty" jsonschema:"Per-node status in the selected channel package: enabled, startup (may enable at startup), startup-14 (requires 14.8.3 firmware), startup-hdmi (requires HDMI at boot), startup-25g83 (requires opt-in on 25G83), disabled, or absent"`
+	KnownGaps       []modelGap            `json:"known_gaps,omitempty" jsonschema:"Reviewed hardware gaps for this board in the selected channel package"`
 	Reports         int                   `json:"reports"`
 	Verified        int                   `json:"verified"`
 	Latest          string                `json:"latest,omitempty"`
@@ -90,6 +91,12 @@ type modelSource struct {
 	Omarchy      string `json:"omarchy"`
 	Tool         string `json:"tool"`
 	Verified     bool   `json:"verified"`
+}
+
+type modelGap struct {
+	Area   string `json:"area"`
+	Detail string `json:"detail"`
+	Source string `json:"source,omitempty"`
 }
 
 type modelCheck struct {
@@ -292,6 +299,12 @@ func (a modelArgs) modelRow(m api.ModelSupport, book bool, release *api.ChannelK
 			found := tree.Board != ""
 			row.BoardFile = &found
 			row.DisplayEndpoint = tree.DisplayEndpoint
+			if len(tree.KnownGaps) > 0 {
+				row.KnownGaps = make([]modelGap, len(tree.KnownGaps))
+				for i, g := range tree.KnownGaps {
+					row.KnownGaps[i] = modelGap{Area: g.Area, Detail: g.Detail, Source: g.Source}
+				}
+			}
 			row.Kernel = map[string]string{}
 			for k, v := range map[string]string{"gpu": tree.GPU, "dcp": tree.Display, "wifi": tree.WiFi, "sleep": tree.Sleep} {
 				if a.Feature != "" && k != a.Feature {

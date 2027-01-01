@@ -181,6 +181,11 @@
 .sources a { overflow-wrap: anywhere; width: fit-content; text-decoration: none; }
 .sources a:hover { text-decoration: underline; }
 .technical { margin-top: 9px; border-top: 1px solid var(--rule-control); }
+.knownGaps { margin-top: 11px; padding-top: 9px; border-top: 1px solid var(--rule-control); }
+.knownGaps h3 { font-weight: 550; color: var(--text-primary); font-size: 13px; margin-bottom: 5px; }
+.knownGaps ul { display: grid; gap: 4px; padding-left: 16px; list-style: disc; }
+.knownGaps strong { color: var(--text-primary); font-weight: 550; }
+.gapSource { color: var(--text-quiet); font-family: var(--font-mono); font-size: 11px; }
 .technical summary { display: flex; gap: 6px; align-items: center; min-height: 32px; }
 .technical summary:hover { color: var(--text-primary); }
 .technical dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 4px 0 8px 19px; }

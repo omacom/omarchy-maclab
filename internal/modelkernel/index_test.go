@@ -251,6 +251,7 @@ type boardSpec struct {
 	gpuAlias                    bool
 	dcpAlias                    bool
 	disp0Alias                  bool
+	disp0PiodmaAlias            bool
 	gpuReservedNodes            []string
 	gpuStatus                   string
 	gpuCompat                   []string
@@ -280,7 +281,7 @@ func makeBoardDTB(opts boardSpec) []byte {
 	if opts.minimalBoot {
 		d.propEmpty("aurora,minimal-boot")
 	}
-	if opts.gpuAlias || opts.dcpAlias || opts.disp0Alias {
+	if opts.gpuAlias || opts.dcpAlias || opts.disp0Alias || opts.disp0PiodmaAlias {
 		d.begin("aliases")
 		if opts.gpuAlias {
 			d.propStrings("gpu", "/soc/gpu@1000")
@@ -290,6 +291,9 @@ func makeBoardDTB(opts boardSpec) []byte {
 		}
 		if opts.disp0Alias {
 			d.propStrings("disp0", "/display-subsystem")
+		}
+		if opts.disp0PiodmaAlias {
+			d.propStrings("disp0-piodma", "/soc/disp0-piodma@2200")
 		}
 		d.end()
 	}
@@ -802,12 +806,12 @@ func TestStartupEnablement(t *testing.T) {
 			wantGPU: "disabled", wantDisp: "disabled", wantWiFi: "listed", wantSleep: "",
 		},
 		{
-			name:  "m6 display needs aurora,minimal-boot",
+			name:  "m6 display needs aurora,minimal-boot and dcp/disp0/disp0-piodma aliases",
 			soc:   "t8152",
 			board: "j804",
 			tree: makeBoardDTB(boardSpec{
-				minimalBoot: true,
-				gpuStatus:   "okay", gpuCompat: []string{"apple,agx-t8152"},
+				minimalBoot: true, dcpAlias: true, disp0Alias: true, disp0PiodmaAlias: true,
+				gpuStatus: "okay", gpuCompat: []string{"apple,agx-t8152"},
 				dcpStatus: "disabled", dcpCompat: "apple,t8152-dcp", hasPanel: true,
 				ibootDisplay: true,
 			}),
@@ -818,8 +822,20 @@ func TestStartupEnablement(t *testing.T) {
 			soc:   "t8152",
 			board: "j804",
 			tree: makeBoardDTB(boardSpec{
-				minimalBoot: false,
-				gpuStatus:   "okay", gpuCompat: []string{"apple,agx-t8152"},
+				minimalBoot: false, dcpAlias: true, disp0Alias: true, disp0PiodmaAlias: true,
+				gpuStatus: "okay", gpuCompat: []string{"apple,agx-t8152"},
+				dcpStatus: "disabled", dcpCompat: "apple,t8152-dcp", hasPanel: true,
+				ibootDisplay: true,
+			}),
+			wantGPU: "listed", wantDisp: "disabled", wantWiFi: "listed", wantSleep: "",
+		},
+		{
+			name:  "m6 display without disp0-piodma alias stays disabled",
+			soc:   "t8152",
+			board: "j804",
+			tree: makeBoardDTB(boardSpec{
+				minimalBoot: true, dcpAlias: true, disp0Alias: true, disp0PiodmaAlias: false,
+				gpuStatus: "okay", gpuCompat: []string{"apple,agx-t8152"},
 				dcpStatus: "disabled", dcpCompat: "apple,t8152-dcp", hasPanel: true,
 				ibootDisplay: true,
 			}),
@@ -875,6 +891,7 @@ func TestReviewedHandoffs(t *testing.T) {
 			gpu = "apple,agx-g17c"
 		}
 		tree := makeBoardDTB(boardSpec{model: "Apple MacBook Pro", gpuStatus: "disabled", gpuCompat: []string{gpu}, gpuReservedNodes: allT6050GPUReserved, gpuAlias: true,
+			dcpAlias: true, disp0Alias: true, disp0PiodmaAlias: true,
 			dcpStatus: "disabled", dcpCompat: "apple," + tc.soc + "-dcp", hasPanel: true, minimalBoot: true})
 		if err := inspect(tree, &file, tc.aura); err != nil {
 			t.Fatal(err)
@@ -1064,5 +1081,127 @@ func TestDiskCacheRejectsChangedTree(t *testing.T) {
 	}
 	if _, ok := loadDiskCache(path); ok {
 		t.Fatal("accepted changed disk cache")
+	}
+}
+
+func TestKernel24ProfileAndJ804KnownGaps(t *testing.T) {
+	j804Tree := makeBoardDTB(boardSpec{
+		model: "Apple MacBook Pro (14-inch, M6)", chassisType: "laptop",
+		minimalBoot: true, dcpAlias: true, disp0Alias: true, disp0PiodmaAlias: true,
+		gpuStatus: "okay", gpuCompat: []string{"apple,agx-t8152"},
+		dcpStatus: "disabled", dcpCompat: "apple,t8152-dcp", hasPanel: true,
+	})
+	j815Tree := makeBoardDTB(boardSpec{
+		model: "Apple MacBook Air (15-inch, M5, 2026)", chassisType: "laptop",
+		gpuStatus: "okay", gpuCompat: []string{"apple,agx-t8142"},
+		dcpStatus: "disabled", dcpCompat: "apple,t8142-dcp", hasPanel: true,
+	})
+	pkg := archiveEntries(t, map[string][]byte{
+		"usr/lib/modules/7.3.0-24-1-ARCH/dtbs/t8152-j804.dtb": j804Tree,
+		"usr/lib/modules/7.3.0-24-1-ARCH/dtbs/t8142-j815.dtb": j815Tree,
+	})
+	sum := fmt.Sprintf("%x", sha256.Sum256(pkg))
+
+	k24Idx := -1
+	for i, p := range auditedProfiles {
+		if p.kernel == "7.3.0.aurora24-1" {
+			k24Idx = i
+			break
+		}
+	}
+	if k24Idx < 0 {
+		t.Fatal("missing audited profile for 7.3.0.aurora24-1")
+	}
+	original := auditedProfiles[k24Idx]
+	t.Cleanup(func() { auditedProfiles[k24Idx] = original })
+	auditedProfiles[k24Idx].kernelSHA = sum
+
+	db := archiveEntries(t, map[string][]byte{
+		"linux-aurora-7.3.0.aurora24-1/desc": []byte(
+			"%FILENAME%\nlinux-aurora-7.3.0.aurora24-1-aarch64.pkg.tar.zst\n\n%VERSION%\n7.3.0.aurora24-1\n\n%NAME%\nlinux-aurora\n\n%SHA256SUM%\n" + sum + "\n\n",
+		),
+		"aura-" + original.aura + "/desc": []byte(
+			"%NAME%\naura\n\n%VERSION%\n" + original.aura + "\n\n%SHA256SUM%\n" + original.auraSHA + "\n\n",
+		),
+		"uboot-aurora-" + original.uboot + "/desc": []byte(
+			"%NAME%\nuboot-aurora\n\n%VERSION%\n" + original.uboot + "\n\n%SHA256SUM%\n" + original.ubootSHA + "\n\n",
+		),
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/omarchy.db") {
+			w.Write(db)
+			return
+		}
+		w.Write(pkg)
+	}))
+	defer srv.Close()
+
+	c, err := readChannel(t.Context(), srv.Client(), srv.URL+"/edge/aarch64/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.StartupRules {
+		t.Fatalf("expected StartupRules=true for 7.3.0.aurora24-1, got %+v", c)
+	}
+	byBoard := map[string]BoardFile{}
+	for _, tree := range c.Trees {
+		byBoard[tree.Board] = tree
+	}
+	j804 := byBoard["j804"]
+	if j804.Display != "startup" || j804.DisplayEndpoint != "panel" || j804.GPU != "listed" {
+		t.Fatalf("j804 wrong state: %+v", j804)
+	}
+	wantAreas := []string{"Speakers", "Headphone jack", "Microphone", "Camera", "Built-in HDMI"}
+	if len(j804.KnownGaps) != len(wantAreas) {
+		t.Fatalf("j804 known gaps count = %d, want %d: %+v", len(j804.KnownGaps), len(wantAreas), j804.KnownGaps)
+	}
+	for i, area := range wantAreas {
+		if j804.KnownGaps[i].Area != area || j804.KnownGaps[i].Detail == "" || j804.KnownGaps[i].Source == "" {
+			t.Errorf("gap %d = %+v, want area %q with detail and source", i, j804.KnownGaps[i], area)
+		}
+		if i < 4 && !strings.Contains(j804.KnownGaps[i].Source, "aurora-silicon/linux#7927") {
+			t.Errorf("gap %d (%s) missing #7927 source: %+v", i, area, j804.KnownGaps[i])
+		}
+	}
+	if !strings.Contains(j804.KnownGaps[4].Source, "aurora-silicon/linux#8258") ||
+		!strings.Contains(j804.KnownGaps[4].Detail, "on hotplug") {
+		t.Errorf("HDMI gap missing #8258 source or hotplug wording: %+v", j804.KnownGaps[4])
+	}
+	// A loader rebuild drops the startup predictions but keeps the kernel's gaps.
+	// A rebuilt kernel drops both.
+	auditedProfiles[k24Idx].ubootSHA = strings.Repeat("0", 64)
+	rebuilt, err := readChannel(t.Context(), srv.Client(), srv.URL+"/edge/aarch64/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auditedProfiles[k24Idx].kernelSHA = strings.Repeat("0", 64)
+	unreviewed, err := readChannel(t.Context(), srv.Client(), srv.URL+"/edge/aarch64/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		release ChannelKernel
+		gaps    int
+	}{{"loader rebuild", rebuilt, len(wantAreas)}, {"kernel rebuild", unreviewed, 0}} {
+		if tc.release.StartupRules {
+			t.Errorf("%s kept the startup rules", tc.name)
+		}
+		for _, tree := range tc.release.Trees {
+			if tree.Board == "j804" && len(tree.KnownGaps) != tc.gaps {
+				t.Errorf("%s: j804 known gaps = %d, want %d", tc.name, len(tree.KnownGaps), tc.gaps)
+			}
+		}
+	}
+	j815 := byBoard["j815"]
+	if j815.Display != "startup" || len(j815.KnownGaps) != 0 {
+		t.Fatalf("j815 unexpected state or leaked gaps: %+v", j815)
+	}
+	// Earlier kernel versions do not inherit kernel-24 gaps.
+	var earlier BoardFile
+	earlier.Board = "j804"
+	applyKnownGaps(&earlier, "7.3.0.aurora23-1")
+	if len(earlier.KnownGaps) != 0 {
+		t.Fatalf("kernel 23 inherited kernel 24 gaps: %+v", earlier.KnownGaps)
 	}
 }

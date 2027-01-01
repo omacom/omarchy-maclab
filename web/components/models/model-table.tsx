@@ -191,6 +191,19 @@ function Detail({ row, point, kernel, day, unavailable }: { row: Row; point?: Po
           })}
         </div>
       ) : <p>No matching Omarchy test through {formatDate(day)}. Hardware support is unknown.</p>}
+      {kernel && !unavailable && tree?.KnownGaps?.length ? (
+        <div className={styles.knownGaps}>
+          <h3>Known gaps{row.release?.Version ? ` in linux-aurora ${row.release.Version}` : ""}</h3>
+          <ul>
+            {tree.KnownGaps.map(item => (
+              <li key={item.Area}>
+                <strong>{item.Area}:</strong> {item.Detail}
+                {item.Source && <span className={styles.gapSource}> ({item.Source})</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <details className={styles.technical}>
         <summary><ChevronRight size={13} aria-hidden />{run ? "Board and latest build" : "Board details"}</summary>
         <dl>

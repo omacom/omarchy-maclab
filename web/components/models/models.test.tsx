@@ -276,3 +276,33 @@ test("conditional handoffs and the sources behind a result stay distinct", async
   expect(root.querySelector('a[href="/results/reports/a"]')?.textContent).toContain("Aura b20");
   expect(root.textContent).toContain("Installer tier");
 });
+
+test("Kernel view shows reviewed known gaps without marking an untested board as tested", async () => {
+  const j804: Board = {
+    Board: "j804", Bin: "full", Name: "MacBook Pro (14-inch, M6, 2026)", SoC: "t8152",
+    ReferenceSince: "", Installer: "edge", Runs: [], History: [], Packages: [],
+  };
+  const edge: Release = {
+    ...stable, Channel: "edge", Version: "7.3.0.aurora24-1", Kernel: "7.3.0-24-1-ARCH",
+    Trees: [{
+      Board: "j804", Model: "MacBook Pro (14-inch, M6)", SoC: "t8152",
+      GPU: "listed", Display: "startup", DisplayEndpoint: "panel", WiFi: "listed", Sleep: "listed",
+      KnownGaps: [
+        { Area: "Speakers", Detail: "Not supported yet in kernel 24.", Source: "aurora-7.3.0-24 t8152-j804.dts; aurora-silicon/linux#7927" },
+        { Area: "Built-in HDMI", Detail: "Built-in HDMI port stays dark on boot and on hotplug (DPTX link fault 22 on hotplug).", Source: "aurora-silicon/linux#8258" },
+      ],
+    }],
+  };
+  const root = await render(<Models models={[j804]} today={today} releases={[edge]} agreement={2}
+    initial={{ channel: "edge", board: "j804" }} />);
+  expect(root.querySelector('#model-j804 [data-state="startup"]')?.textContent).toBe("↗");
+  expect(root.querySelector("#model-j804")?.textContent).toContain("No test");
+  expect(root.textContent).toContain("No matching Omarchy test");
+  expect(root.textContent).toContain("Known gaps in linux-aurora 7.3.0.aurora24-1");
+  expect(root.textContent).toContain("Speakers:");
+  expect(root.textContent).toContain("aurora-silicon/linux#7927");
+  expect(root.textContent).toContain("Built-in HDMI:");
+  expect(root.textContent).toContain("aurora-silicon/linux#8258");
+  await click(byText(root, "button", "Testing"));
+  expect(root.textContent).not.toContain("Known gaps in linux-aurora");
+});

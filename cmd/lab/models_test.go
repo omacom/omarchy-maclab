@@ -26,7 +26,9 @@ func modelsLab(t *testing.T) *client.Client {
 	data := api.ModelsData{Today: "2026-12-31", Agreement: 2,
 		Channels: []api.ChannelKernel{
 			{Channel: "edge", Version: "22", Kernel: "k", Aura: "1.0.0b21.3-1", StartupRules: true, Stale: true, Trees: []api.BoardFile{
-				{Board: "j313", SoC: "t8103", GPU: "disabled", Display: "startup", WiFi: "listed"},
+				{Board: "j313", SoC: "t8103", GPU: "disabled", Display: "startup", WiFi: "listed", KnownGaps: []api.BoardGap{
+					{Area: "Speakers", Detail: "Not supported yet.", Source: "aurora-silicon/linux#7927"},
+				}},
 				{Board: "j514m", SoC: "t6034", GPU: "startup-14", Display: "startup-14", WiFi: "listed", Sleep: "disabled"},
 				{Board: "j775c", SoC: "t6050", GPU: "startup", Display: "startup-hdmi", WiFi: "startup"},
 				{Board: "j293", SoC: "different", GPU: "listed"},
@@ -84,8 +86,12 @@ func TestModelsExport(t *testing.T) {
 	}
 	row := out.Models[0]
 	if row.Kernel["gpu"] != "disabled" || row.Kernel["dcp"] != "startup" || row.Kernel["wifi"] != "enabled" || row.Tests["gpu"].State != "works" ||
-		len(row.Tests) != 1 || len(row.Runs) != 1 || row.Runs[0].ID != "early" || row.Runs[0].CPUSource != "frequency-scaling" || row.Runs[0].GPUSource != "fleet" {
+		len(row.Tests) != 1 || len(row.Runs) != 1 || row.Runs[0].ID != "early" || row.Runs[0].CPUSource != "frequency-scaling" || row.Runs[0].GPUSource != "fleet" ||
+		len(row.KnownGaps) != 1 || row.KnownGaps[0].Area != "Speakers" || row.KnownGaps[0].Source != "aurora-silicon/linux#7927" {
 		t.Fatalf("device tree settings or package evidence mixed: %+v", row)
+	}
+	if raw, err := json.Marshal(row.KnownGaps); err != nil || string(raw) != `[{"area":"Speakers","detail":"Not supported yet.","source":"aurora-silicon/linux#7927"}]` {
+		t.Fatalf("known_gaps JSON must use lowercase field names: %s %v", raw, err)
 	}
 	if r := out.Models[1]; r.BoardFile == nil || *r.BoardFile || r.Kernel["gpu"] != "absent" {
 		t.Fatalf("wrong SoC matched %+v", r)

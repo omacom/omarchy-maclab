@@ -7,9 +7,10 @@ const (
 	legacyAuraVersion       = "1.0.0b18.r20261203-2"
 	startupRulesAuraVersion = "1.0.0b21.3-1"
 
-	// startupRulesRevision bumps whenever startup.go or tree.go interpretation
-	// changes for the same aura version, invalidating stale disk caches.
-	startupRulesRevision = 5
+	// startupRulesRevision bumps whenever startup.go, tree.go, or gaps.go
+	// interpretation changes for the same aura version, invalidating stale
+	// disk caches.
+	startupRulesRevision = 7
 
 	t6050GPUReservedAll = (1 << 6) - 1
 )
@@ -28,6 +29,11 @@ var auditedProfiles = [...]startupProfile{
 		auraSHA:   "fed8f2c675d99996cebd49d8ae98ef5b03ddbdc431f8d96e505de9b510c9baa6",
 		ubootSHA:  "6b3b922530a644b39c31b98fcba3bb389866795f37b2ef46331ebf5ddca45bce",
 	},
+	{kernel: "7.3.0.aurora24-1", aura: startupRulesAuraVersion, uboot: "2026.07.aurora13-1",
+		kernelSHA: "0cf930ff11385ad0e702f917c5b686bcc8d59ececc715ac9b3cd79ad0d810c90",
+		auraSHA:   "fed8f2c675d99996cebd49d8ae98ef5b03ddbdc431f8d96e505de9b510c9baa6",
+		ubootSHA:  "6b3b922530a644b39c31b98fcba3bb389866795f37b2ef46331ebf5ddca45bce",
+	},
 	{kernel: "7.3.0.aurora11-1", aura: legacyAuraVersion, uboot: "2026.07.aurora12-1",
 		kernelSHA: "f5fae80793cca26efcf8a29b3aa31d2df1986c19f3c56bbf8a4e6ac7477689d6",
 		auraSHA:   "dd0fabe896b1d55e0328b1e73484664c9d549133403610baa83202f70123c552",
@@ -36,6 +42,14 @@ var auditedProfiles = [...]startupProfile{
 }
 
 func (p startupProfile) audited() bool { return slices.Contains(auditedProfiles[:], p) }
+
+// kernelAudited ignores the loaders. Hardware missing from the kernel package
+// stays missing when only aura or U-Boot changes.
+func (p startupProfile) kernelAudited() bool {
+	return slices.ContainsFunc(auditedProfiles[:], func(a startupProfile) bool {
+		return a.kernel == p.kernel && a.kernelSHA == p.kernelSHA
+	})
+}
 
 // Only disabled nodes can have a predicted startup path. A handoff
 // depends on runtime checks even without a specific firmware, HDMI
@@ -156,8 +170,11 @@ func startupGPUState(soc, board string, facts treeFacts) string {
 //     boards=NULL, 14.7 row only) and gate_t6034 (drivers/soc/apple/display-gate.c:337-357).
 //     On 27.x aura does not publish the handoff and dcp.c refuses apple,t6034-dcp.
 //   - t8140 (dt_set_display_t8140), t8142 (ESP Stage 2 dt_set_display_t8142),
-//     t6050 (t6050_handoff), t8152 (dt_set_t8152_dcp_handoff with aurora,minimal-boot):
-//     aura sets status = "okay" directly on the panel DCP node.
+//     t6050 (t6050_handoff), t8152 (dt_set_t8152_dcp_handoff with aurora,minimal-boot
+//     and dcp, disp0, and disp0-piodma/disp0_piodma aliases; aura b31fa7f6
+//     src/kboot.c:10263-10267,10305-10307,10334-10336,10343-10349,16009-16018 and
+//     src/kboot_display_t8142.c:28-39): aura sets status = "okay" directly on the
+//     panel DCP, display-subsystem, disp0-piodma, and their DART nodes.
 //   - Panel-less desktop external DCP nodes (!facts.hasPanel):
 //   - t6050 desktops (j775c, j775d): requires chassis-type = "desktop", no
 //     dcp+disp0 aliases (which take the internal panel path), and a disabled
@@ -211,7 +228,8 @@ func startupDisplayState(soc, board string, facts treeFacts) string {
 				return "startup"
 			}
 		case "t8152":
-			if facts.minimalBoot && hasAny(compat, "apple,t8152-dcp") {
+			if facts.minimalBoot && facts.hasDCPAlias && facts.hasDisp0Alias && facts.hasDisp0PiodmaAlias &&
+				hasAny(compat, "apple,t8152-dcp") {
 				return "startup"
 			}
 		}

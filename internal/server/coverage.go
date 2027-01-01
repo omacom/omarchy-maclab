@@ -51,13 +51,19 @@ func (s *Server) coverageSnapshot(force bool) (api.CoverageQueue, error) {
 		return api.CoverageQueue{}, err
 	}
 	if force || c.queue.Reconciled == "" || c.generation != p.Generation() || !slices.EqualFunc(c.channels, channels, func(a, b api.ChannelKernel) bool {
-		return a.Channel == b.Channel && a.Checked == b.Checked && a.SHA256 == b.SHA256 && sameLoaders(a, b) && a.StartupRules == b.StartupRules && a.Stale == b.Stale && slices.Equal(a.Trees, b.Trees)
+		return a.Channel == b.Channel && a.Checked == b.Checked && a.SHA256 == b.SHA256 && sameLoaders(a, b) && a.StartupRules == b.StartupRules && a.Stale == b.Stale && slices.EqualFunc(a.Trees, b.Trees, sameBoardFile)
 	}) {
 		c.queue = reconcileCoverage(modelInventory(p, channels), channels)
 		c.queue.Reconciled = s.now().UTC().Format(time.RFC3339)
 		c.generation, c.channels = p.Generation(), channels
 	}
 	return c.queue, nil
+}
+
+func sameBoardFile(a, b api.BoardFile) bool {
+	return a.Board == b.Board && a.SoC == b.SoC && a.Model == b.Model &&
+		a.GPU == b.GPU && a.Display == b.Display && a.WiFi == b.WiFi && a.Sleep == b.Sleep &&
+		a.DisplayEndpoint == b.DisplayEndpoint && slices.Equal(a.KnownGaps, b.KnownGaps)
 }
 
 func sameLoaders(a, b api.ChannelKernel) bool {
@@ -84,7 +90,7 @@ func reconcileCoverage(models []api.ModelSupport, channels []api.ChannelKernel) 
 		}
 		c := channels[i]
 		g := slices.IndexFunc(groups, func(g group) bool {
-			return g.release.Version == c.Version && g.release.Kernel == c.Kernel && g.release.SHA256 == c.SHA256 && sameLoaders(g.release, c) && slices.Equal(g.release.Trees, c.Trees)
+			return g.release.Version == c.Version && g.release.Kernel == c.Kernel && g.release.SHA256 == c.SHA256 && sameLoaders(g.release, c) && slices.EqualFunc(g.release.Trees, c.Trees, sameBoardFile)
 		})
 		if g < 0 {
 			groups = append(groups, group{release: c, channels: []string{name}})
