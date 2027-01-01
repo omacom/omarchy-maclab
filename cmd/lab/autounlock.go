@@ -172,10 +172,12 @@ func defaultAutounlockEnv() autounlockEnv {
 	}
 }
 
+var newAutounlockEnv = defaultAutounlockEnv
+
 func labAutounlock(ctx context.Context, args []string) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return runLabAutounlock(ctx, args, defaultAutounlockEnv())
+	return runLabAutounlock(ctx, args, newAutounlockEnv())
 }
 
 func parseAutounlockArgs(args []string) (action string, yes bool, help bool, err error) {
