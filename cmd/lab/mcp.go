@@ -839,7 +839,7 @@ func newMCP(c *client.Client) *mcp.Server {
 		})
 	type perfRerunArg struct {
 		Mac     string `json:"mac"`
-		Release string `json:"release" jsonschema:"the Release's name, as lab_installed_list shows it, or the Channel snapshot's, as lab_perf_run does"`
+		Release string `json:"release" jsonschema:"the Release's name, as lab_installed_list shows it, or the Channel snapshot's, as lab_perf_run does; not the benchmarks with packages the lab adds (MLX, clpeak)"`
 	}
 	mcp.AddTool(s, &mcp.Tool{Name: "lab_perf_rerun", Description: "Run a Mac's Performance run of a Release again (a Maintainer, or the Mac's Lease holder), under your Lease, taken for you when you hold none: its values replace the last only if it succeeds. Answers the job; follow it with lab_wait."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, a perfRerunArg) (*mcp.CallToolResult, any, error) {

@@ -11,10 +11,12 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
@@ -86,7 +88,8 @@ func tarZst(t *testing.T, files map[string]string) []byte {
 		t.Fatal(err)
 	}
 	w := tar.NewWriter(z)
-	for name, body := range files {
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		body := files[name]
 		if err := w.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(body))}); err != nil {
 			t.Fatal(err)
 		}
@@ -101,10 +104,30 @@ func tarZst(t *testing.T, files map[string]string) []byte {
 	return b.Bytes()
 }
 
-// ship puts the package in the channel, signed over body by the
-// repository's key: what the channel serves of it is body unless served is
-// given.
-func (r *packageRepo) ship(channel, name, version string, body []byte, served ...[]byte) {
+// packed is a package file that holds the files.
+func packed(t *testing.T, name, version string, files map[string]string) []byte {
+	files = maps.Clone(files)
+	files[".PKGINFO"] = "pkgname = " + name + "\npkgver = " + version + "\narch = aarch64\n"
+	return tarZst(t, files)
+}
+
+// ship puts a package of that content in the channel, signed by the
+// repository's key: what the channel serves of it is that package unless the
+// content of another is given.
+func (r *packageRepo) ship(channel, name, version, content string, served ...string) {
+	r.t.Helper()
+	pack := func(content string) []byte {
+		return packed(r.t, name, version, map[string]string{"usr/share/it": content})
+	}
+	if len(served) > 0 {
+		r.shipFile(channel, name, version, pack(content), pack(served[0]))
+		return
+	}
+	r.shipFile(channel, name, version, pack(content))
+}
+
+// shipFile is ship for a package's whole file.
+func (r *packageRepo) shipFile(channel, name, version string, body []byte, served ...[]byte) {
 	r.t.Helper()
 	var sig bytes.Buffer
 	signed := body
@@ -158,8 +181,9 @@ func (r *packageRepo) unship(channel, suffix string) {
 }
 
 func (r *packageRepo) kernel(channel, board string) {
-	r.ship(channel, "linux-aurora", candidateKernel, tarZst(r.t, map[string]string{"usr/lib/modules/" + candidateKernel + "/dtbs/t8103-" + board + ".dtb": "tree"}))
-	r.ship(channel, "aurora-userpages", candidateKernel, []byte("user pages"))
+	r.shipFile(channel, "linux-aurora", candidateKernel, packed(r.t, "linux-aurora", candidateKernel, map[string]string{"usr/lib/modules/" + candidateKernel + "/dtbs/t8103-" + board + ".dtb": "tree"}))
+	r.ship(channel, "aurora-userpages", candidateKernel, "user pages")
+	r.ship(channel, "aura", "1.0-1", "aura")
 }
 
 // channelLab is perfLab with the repository's edge channel: a kernel for the
@@ -169,16 +193,16 @@ func channelLab(t *testing.T, set *sets.Set) (*lab, *packageRepo) {
 	t.Helper()
 	repo, from := newPackageRepo(t)
 	repo.kernel("edge", "j504")
-	repo.ship("edge", "mesa-aurora", "1:27.0-3", []byte("mesa"))
-	repo.ship("edge", "omarchy-mlx", "0.7-1", []byte("mlx"))
-	repo.ship("edge", "hyprland", "1-1", []byte("no package of the stack"))
+	repo.ship("edge", "mesa-aurora", "1:27.0-3", "mesa")
+	repo.ship("edge", "omarchy-mlx", "0.7-1", "mlx")
+	repo.ship("edge", "hyprland", "1-1", "no package of the stack")
 	l, _ := perfLab(t, labConfig{config: func(c *Config) {
 		c.packages = from
 		if set != nil {
 			c.benchSet = func() (*sets.Set, error) { return set, nil }
 		}
 	}}, func(l *lab) {
-		l.sim.SetStack(map[string]string{"linux-aurora": "7.2-1", "mesa-aurora": "1:26.3-1"})
+		l.sim.SetStack(map[string]string{"linux-aurora": "7.2-1", "aura": "1.0-1", "mesa-aurora": "1:26.3-1"})
 		l.sim.SetCompatible("apple,j504")
 	})
 	l.waitDevice(func(d api.Device) bool { return len(d.Facts.Compatible) > 0 && d.Facts.Stack["mesa-aurora"] != "" })
@@ -187,6 +211,15 @@ func channelLab(t *testing.T, set *sets.Set) (*lab, *packageRepo) {
 	v.d.Configuration = &api.Configuration{CPU: 8, GPU: 10}
 	v.mu.Unlock()
 	return l, repo
+}
+
+func (s *Server) snapshotNow(t *testing.T, channel string) *channelSnapshot {
+	t.Helper()
+	sn, err := s.takeSnapshot(t.Context(), channel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sn
 }
 
 func (l *lab) askChannel(channel string, code int) (api.PerfChannelRun, string) {
@@ -221,7 +254,7 @@ func TestAChannelIsMeasuredOnAMacAsItShipsNow(t *testing.T) {
 	if !strings.HasPrefix(run.Release, "edge-"+candidateKernel+"-") || run.Missing != len(all) || run.Waiting != "" {
 		t.Errorf("the answer: %+v, want %d missing", run, len(all))
 	}
-	want := []api.ReleasePackage{{Name: "linux-aurora", Version: candidateKernel}, {Name: "aurora-userpages", Version: candidateKernel}, {Name: "mesa-aurora", Version: "1:27.0-3"}}
+	want := []api.ReleasePackage{{Name: "linux-aurora", Version: candidateKernel}, {Name: "aura", Version: "1.0-1"}, {Name: "aurora-userpages", Version: candidateKernel}, {Name: "mesa-aurora", Version: "1:27.0-3"}}
 	if !slices.Equal(run.Packages, want) {
 		t.Errorf("the Mac boots %v, want %v", run.Packages, want)
 	}
@@ -250,7 +283,7 @@ func TestAChannelIsMeasuredOnAMacAsItShipsNow(t *testing.T) {
 	// The channel moves on, and takes the old file's signature with it.
 	repo.unship("edge", ".sig")
 	// Another Mesa is another snapshot, even on the same kernel.
-	repo.ship("edge", "mesa-aurora", "1:27.0-4", []byte("newer mesa"))
+	repo.ship("edge", "mesa-aurora", "1:27.0-4", "newer mesa")
 	if next, _ := l.askChannel("edge", 200); next.Release == run.Release || next.Missing != len(all) {
 		t.Errorf("after a new Mesa: %+v", next)
 	}
@@ -267,7 +300,7 @@ func TestAChannelIsMeasuredOnAMacAsItShipsNow(t *testing.T) {
 // none of their attempts; asked again, the lab tries again.
 func TestAChannelsFileThatIsNotSignedIsNeverStaged(t *testing.T) {
 	l, repo := channelLab(t, plainSet(t))
-	repo.ship("edge", "mesa-aurora", "1:27.0-3", []byte("mesa"), []byte("not what was signed"))
+	repo.ship("edge", "mesa-aurora", "1:27.0-3", "mesa", "not what was signed")
 	run, _ := l.askChannel("edge", 200)
 	j := l.nthPerfJob(1)
 	if j.Outcome != api.OutcomeStageFailed || !strings.Contains(j.Summary, "not signed by Omarchy's package key") {
@@ -294,14 +327,14 @@ func TestAChannelsFileThatIsNotSignedIsNeverStaged(t *testing.T) {
 	}
 
 	// The same file signed after all is the same snapshot, now measured.
-	repo.ship("edge", "mesa-aurora", "1:27.0-3", []byte("not what was signed"))
+	repo.ship("edge", "mesa-aurora", "1:27.0-3", "not what was signed")
 	if signed, _ := l.askChannel("edge", 200); signed.Release != run.Release {
 		t.Errorf("signed after all, it is %s, and was %s", signed.Release, run.Release)
 	}
 	l.expect(l.nthPerfJob(3), api.OutcomePass)
 
 	// A signature read once is kept when a later ask cannot read it.
-	repo.ship("edge", "mesa-aurora", "1:27.0-5", []byte("newer mesa"))
+	repo.ship("edge", "mesa-aurora", "1:27.0-5", "newer mesa")
 	repo.apart("edge", "mesa-aurora", true)
 	sn, err := l.s.takeSnapshot(t.Context(), "edge")
 	if err != nil {
@@ -312,11 +345,22 @@ func TestAChannelsFileThatIsNotSignedIsNeverStaged(t *testing.T) {
 		t.Errorf("the signature is lost: %v", err)
 	}
 
+	// Signed, but another version than the database says: pacman would
+	// install what is inside.
+	repo.shipFile("edge", "mesa-aurora", "1:27.0-6", packed(t, "mesa-aurora", "1:26.0-1", map[string]string{}))
+	l.askChannel("edge", 200)
+	if j := l.nthPerfJob(4); j.Outcome != api.OutcomeStageFailed || !strings.Contains(j.Summary, "the package inside is mesa-aurora-1:26.0-1-aarch64.pkg.tar.zst") {
+		t.Errorf("%s: %s", j.Outcome, j.Summary)
+	}
+	if p := l.s.snapshotNow(t, "edge").of("mesa-aurora"); l.s.setFilesStored(&api.PackageSet{Items: []api.SetItem{{SHA256: p.SHA256}}}) == nil {
+		t.Error("the artifact store holds a file labd refused")
+	}
+
 	// Signed nowhere, neither in the database nor beside the package.
-	repo.ship("edge", "mesa-aurora", "1:27.0-4", []byte("unsigned mesa"))
+	repo.ship("edge", "mesa-aurora", "1:27.0-4", "unsigned mesa")
 	repo.apart("edge", "mesa-aurora", false)
 	l.askChannel("edge", 200)
-	if j := l.nthPerfJob(4); j.Outcome != api.OutcomeStageFailed || !strings.Contains(j.Summary, "its signature") {
+	if j := l.nthPerfJob(5); j.Outcome != api.OutcomeStageFailed || !strings.Contains(j.Summary, "its signature") {
 		t.Errorf("%s: %s", j.Outcome, j.Summary)
 	}
 }
@@ -327,7 +371,7 @@ func TestAChannelThatTheMacCannotBootIsRefused(t *testing.T) {
 		t.Errorf("no such channel: %s", body)
 	}
 	l.askChannel("rc", 503) // nothing ships there
-	repo.ship("rc", "linux-aurora", candidateKernel, []byte("a kernel"))
+	repo.ship("rc", "linux-aurora", candidateKernel, "a kernel")
 	if _, body := l.askChannel("rc", 503); !strings.Contains(body, "carries no aurora-userpages") {
 		t.Errorf("a kernel without its user pages: %s", body)
 	}
@@ -341,7 +385,7 @@ func TestAChannelThatTheMacCannotBootIsRefused(t *testing.T) {
 
 	// Another boot loader on a Mac with no Sighting.
 	repo.kernel("stable", "j504")
-	repo.ship("stable", "m1n1-aurora", "1.6-2", []byte("m1n1"))
+	repo.ship("stable", "aura", "1.1-1", "newer aura")
 	l.sim.SetStack(map[string]string{"linux-aurora": "7.2-1", "m1n1-aurora": "1.6-1"})
 	l.waitDevice(func(d api.Device) bool { return d.Facts.Stack["m1n1-aurora"] != "" })
 	if _, body := l.askChannel("stable", 409); !strings.Contains(body, "no Sighting") {
@@ -366,7 +410,7 @@ func TestWhatTheLabAddsToAChannelIsTheChannels(t *testing.T) {
 	l.noMorePerf(2)
 
 	// The Mac has the package: the snapshot's own is in the set it boots.
-	l.sim.SetStack(map[string]string{"linux-aurora": "7.2-1", "omarchy-mlx": "0.6-1"})
+	l.sim.SetStack(map[string]string{"linux-aurora": "7.2-1", "aura": "1.0-1", "omarchy-mlx": "0.6-1"})
 	l.waitDevice(func(d api.Device) bool { return d.Facts.Stack["omarchy-mlx"] != "" })
 	if again, _ := l.askChannel("edge", 200); again.Release != run.Release || again.Missing != 1 {
 		t.Errorf("asked again: %+v", again)
@@ -382,5 +426,47 @@ func TestWhatTheLabAddsToAChannelIsTheChannels(t *testing.T) {
 	without, _ := l.askChannel("stable", 200)
 	if want := len(omarchyMetrics(set.List(sets.Full))) - 1; without.Missing != want {
 		t.Errorf("stable, which ships no omarchy-mlx: %+v, want %d missing", without, want)
+	}
+}
+
+// The artifact store holds a snapshot's files while an ask for it stands.
+func TestASnapshotsFilesStayWhileAnAskStands(t *testing.T) {
+	l, _ := channelLab(t, plainSet(t))
+	d := l.s.dev(l.name).snapshot()
+	sn := l.s.snapshotNow(t, "edge")
+	set, err := l.s.snapshotSet(sn, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := func() {
+		t.Helper()
+		for _, it := range set.Items {
+			path := l.s.artifactPath(it.SHA256)
+			if err := os.WriteFile(path, []byte("a file"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			old := time.Now().Add(-48 * time.Hour)
+			if err := os.Chtimes(path, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	store()
+	asked := func(at time.Time) {
+		t.Helper()
+		if _, err := l.s.store.db.Exec(`INSERT INTO perf_asks (snapshot, enrollment, account_id, asked_at) SELECT id, 'gone', 1, ? FROM perf_snapshots
+ON CONFLICT (snapshot, enrollment) DO UPDATE SET asked_at = excluded.asked_at`, at.UnixMicro()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asked(l.s.now())
+	l.s.gcArtifacts()
+	if err := l.s.setFilesStored(set); err != nil {
+		t.Errorf("while an ask stands: %v", err)
+	}
+	asked(l.s.now().Add(-snapshotAskedFor - time.Hour))
+	l.s.gcArtifacts()
+	if l.s.setFilesStored(set) == nil {
+		t.Error("the files stay after the last ask has ended")
 	}
 }

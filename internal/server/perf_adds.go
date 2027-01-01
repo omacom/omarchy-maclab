@@ -72,10 +72,11 @@ func addsSetName(base string, adds []string) string {
 }
 
 // keptAddsSet is the Package set base with the packages added, when a Mac
-// has resolved it before; nil when none has.
+// has resolved it before; nil when none has, or the artifact store has let
+// its files go since (a Channel snapshot's, once no ask for it stands).
 func (s *Server) keptAddsSet(base string, adds []string) *api.PackageSet {
 	set, err := s.packageSet(addsSetName(base, adds))
-	if err != nil {
+	if err != nil || s.setFilesStored(set) != nil {
 		return nil
 	}
 	return set
@@ -148,6 +149,12 @@ func (r *jobRun) perfAddsSet(ctx context.Context, pr *perfRelease, base *api.Pac
 	defer gcMu.Unlock()
 	for _, f := range got.Files {
 		if err := r.s.joinAddsFile(r.j.ID, f); err != nil {
+			return nil, err
+		}
+	}
+	if pr.snapshot != nil {
+		// In place of one whose files are gone.
+		if _, err := r.s.store.db.Exec(`DELETE FROM package_sets WHERE name = ?`, set.Name); err != nil {
 			return nil, err
 		}
 	}

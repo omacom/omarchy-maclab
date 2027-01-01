@@ -5,7 +5,8 @@
 -- database had them; sha256 is of the channel and those packages, so the
 -- same contents are the same snapshot.
 CREATE TABLE perf_snapshots (
-  name TEXT PRIMARY KEY,
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
   channel TEXT NOT NULL CHECK (channel IN ('stable', 'rc', 'edge')),
   sha256 TEXT NOT NULL UNIQUE,
   packages TEXT NOT NULL,
@@ -15,7 +16,7 @@ CREATE TABLE perf_snapshots (
 -- Which enrollment of a Mac was asked to measure which snapshot, by whom and
 -- when last: the scheduler measures it there, before any Release.
 CREATE TABLE perf_asks (
-  snapshot TEXT NOT NULL REFERENCES perf_snapshots(name),
+  snapshot INTEGER NOT NULL REFERENCES perf_snapshots(id),
   enrollment TEXT NOT NULL,
   account_id INTEGER NOT NULL,
   asked_at INTEGER NOT NULL,

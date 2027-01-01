@@ -43,7 +43,7 @@ func perfRunCmd(ctx context.Context, c *client.Client, args []string) error {
 func perfChannelWords(run *api.PerfChannelRun) string {
 	var b strings.Builder
 	if run.Missing == 0 {
-		fmt.Fprintf(&b, "%s has measured %s with %s already, each benchmark it can. Measure it again: lab perf rerun %s %s", run.Mac, run.Release, run.Bench, run.Mac, run.Release)
+		fmt.Fprintf(&b, "%s has measured %s with %s already, each benchmark it can. Measure it again, but for those with packages the lab adds: lab perf rerun %s %s", run.Mac, run.Release, run.Bench, run.Mac, run.Release)
 		return b.String()
 	}
 	fmt.Fprintf(&b, "%s: Omarchy's %s channel is %s, with %d of %s's benchmarks to measure\n", run.Mac, run.Channel, run.Release, run.Missing, run.Bench)

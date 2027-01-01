@@ -8,6 +8,7 @@ package modelkernel
 // package key.
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	_ "embed"
@@ -24,6 +25,7 @@ import (
 	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/klauspost/compress/zstd"
 )
 
 // Channels are the channels of Omarchy's package repository.
@@ -187,8 +189,10 @@ func (r Repository) signature(ctx context.Context, channel string, p Package) ([
 	return sig, nil
 }
 
-// Verify is why the file is not the channel's package as Omarchy signed it.
-func (r Repository) Verify(ctx context.Context, channel string, p Package, file io.Reader) error {
+// Verify is why the file is not the channel's package as Omarchy signed it:
+// its signature, and the name, version and architecture it says it has,
+// which are what pacman installs.
+func (r Repository) Verify(ctx context.Context, channel string, p Package, file io.ReadSeeker) error {
 	keys := r.Keys
 	if keys == nil {
 		keys = omarchyKeys
@@ -204,7 +208,47 @@ func (r Repository) Verify(ctx context.Context, channel string, p Package, file 
 	if _, err := openpgp.CheckDetachedSignature(ring, file, bytes.NewReader(sig), nil); err != nil {
 		return fmt.Errorf("%s: not signed by Omarchy's package key: %w", p.File, err)
 	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	is, err := nameInside(file)
+	if err != nil {
+		return fmt.Errorf("%s: %w", p.File, err)
+	}
+	if is != p.File {
+		return fmt.Errorf("%s: the package inside is %s", p.File, is)
+	}
 	return nil
+}
+
+// nameInside is the file name a package has by its own .PKGINFO.
+func nameInside(file io.Reader) (string, error) {
+	z, err := zstd.NewReader(file, zstd.WithDecoderMaxMemory(256<<20), zstd.WithDecoderConcurrency(1))
+	if err != nil {
+		return "", err
+	}
+	defer z.Close()
+	ar := tar.NewReader(z)
+	for {
+		h, err := ar.Next()
+		if err != nil {
+			return "", fmt.Errorf("reading its .PKGINFO: %w", err)
+		}
+		if h.Name != ".PKGINFO" {
+			continue
+		}
+		info, err := io.ReadAll(io.LimitReader(ar, 1<<20))
+		if err != nil {
+			return "", err
+		}
+		f := map[string]string{}
+		for line := range strings.Lines(string(info)) {
+			if k, v, ok := strings.Cut(line, "="); ok {
+				f[strings.TrimSpace(k)] = strings.TrimSpace(v)
+			}
+		}
+		return f["pkgname"] + "-" + f["pkgver"] + "-" + f["arch"] + ".pkg.tar.zst", nil
+	}
 }
 
 // KernelOf is what a linux-aurora package file boots: its kernel release and

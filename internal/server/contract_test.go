@@ -1350,6 +1350,8 @@ func theContractsLab(t *testing.T, marks []webRoute) map[string][]labdAnswer {
 	perf.perfRelease("7.3", perf.s.now(), []string{perf.name})
 	perf.expect(perf.nthPerfJob(1), api.OutcomePass)
 	perf.as(harnessToken, "POST", "/api/perf/rerun", api.PerfRerunRequest{Mac: perf.name, Release: "7.3"})
+	perf.sim.SetStack(map[string]string{"linux-aurora": "7.2-1", "aura": "1.0-1"})
+	perf.waitDevice(func(d api.Device) bool { return d.Facts.Stack["aura"] != "" })
 	perf.askChannel("edge", 200)
 	// A candidate set, in results of its own: the exports above keep theirs.
 	sets := newPublicLab(t, nil)
