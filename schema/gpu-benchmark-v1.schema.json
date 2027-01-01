@@ -57,7 +57,7 @@
         "board": {
           "description": "Board id from the device-tree compatible list, e.g. \"j416c\".",
           "type": "string",
-          "pattern": "^j[0-9]{3}[a-z]{0,2}$"
+          "pattern": "^(j[0-9]{3}[a-z]{0,2}|k11[46][sc])$"
         },
         "soc": {
           "description": "SoC id from the device-tree compatible list, e.g. \"t6021\".",

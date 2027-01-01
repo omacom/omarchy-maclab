@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, useState } from "react";
 import { expect, test, vi } from "vitest";
 import { byText, click, render } from "@/test/pages/render";
 import { Models } from "./models";
@@ -361,4 +361,47 @@ test("stale releases and historical dates cannot inherit stock ticks", async () 
     expect(root.textContent).toContain("Sleep controller");
     expect(root.textContent).toContain(stale ? "Refresh failed" : "Historical defaults are unknown");
   }
+});
+
+test("navigating to /models resets client state when initial search parameters change", async () => {
+  const edge = { ...stable, Channel: "edge" };
+  function Host() {
+    const [initial, setInitial] = useState<Record<string, string>>({ view: "testing", extended: "1" });
+    return (
+      <>
+        <button type="button" onClick={() => {
+          window.history.replaceState(null, "", "/models");
+          setInitial({});
+        }}>Nav Models</button>
+        <Models models={models} today={today} releases={[edge]} agreement={2} initial={initial} />
+      </>
+    );
+  }
+  window.history.replaceState(null, "", "/models?view=testing&extended=1");
+  const root = await render(<Host />);
+  const button = (label: string) => byText(root, "button", label);
+  const checkbox = () => root.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  const channel = () => root.querySelector<HTMLSelectElement>('[aria-label="Kernel channel"]')!;
+
+  // Initially Extended Testing.
+  expect(button("Testing")?.getAttribute("aria-pressed")).toBe("true");
+  expect(checkbox().checked).toBe(true);
+
+  // Navigating to /models resets to Kernel on Edge without stale state.
+  await click(button("Nav Models"));
+  expect(button("Kernel")?.getAttribute("aria-pressed")).toBe("true");
+  expect(channel().value).toBe("edge");
+  expect(checkbox().checked).toBe(false);
+
+  // Next control change writes only the new choice, not stale view=testing.
+  await click(checkbox());
+  expect(location.search).toBe("?extended=1");
+
+  // Switching to Testing via replaceState and clicking top-level Models resets again.
+  await click(button("Testing"));
+  expect(location.search).toContain("view=testing");
+  await click(button("Nav Models"));
+  expect(button("Kernel")?.getAttribute("aria-pressed")).toBe("true");
+  expect(channel().value).toBe("edge");
+  expect(checkbox().checked).toBe(false);
 });

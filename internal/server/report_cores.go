@@ -52,7 +52,13 @@ func (s *Server) backfillReportCores() {
 		if j.ID != r.Job || j.Result.OMT == nil || j.Result.OMT.ReportID != r.PublicID {
 			continue
 		}
-		s.recordReportCores(j, macs[j.DeviceID])
+		d := macs[j.DeviceID]
+		if r.LogOnly {
+			// A later fleet snapshot may come from a different, capped boot.
+			// Compare any recovered log with the evidence already stored.
+			d.Configuration = nil
+		}
+		s.recordReportCores(j, d)
 	}
 }
 
@@ -79,6 +85,7 @@ func (s *Server) recordReportCores(j *api.Job, d api.Device) {
 		c.LogCPU, c.LogGPU, c.Conflict = detect.ReportCoreCounts(log)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		s.log.Printf("reading boot core counts: %v", err)
+		return
 	}
 	if err := s.reports.SaveJobCores(reports.JobReport{PublicID: o.ReportID, Job: j.ID}, board, o.Kernel, c); err != nil {
 		s.log.Printf("saving core counts for published report: %v", err)

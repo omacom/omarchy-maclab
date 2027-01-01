@@ -16,9 +16,24 @@ type Props = {
   initial: Record<string, string>;
 };
 
+function sameSelection(a: Selection, b: Selection) {
+  return a.kernel === b.kernel && a.channel === b.channel && a.extended === b.extended &&
+    a.gaps === b.gaps && a.desktops === b.desktops && a.date === b.date &&
+    a.metric === b.metric && a.board === b.board && a.config === b.config;
+}
+
 export function Models({ signedIn = false, models, releases, today, agreement, initial }: Props) {
+  const [prevInitial, setPrevInitial] = useState(initial);
   const [state, setState] = useState(() => selection(initial));
   const [timelineOpen, setTimelineOpen] = useState(false);
+  if (prevInitial !== initial) {
+    setPrevInitial(initial);
+    const next = selection(initial);
+    if (!sameSelection(state, next)) {
+      setState(next);
+      setTimelineOpen(false);
+    }
+  }
   function change(patch: Partial<Selection>) {
     const next = { ...state, ...patch };
     if (!signedIn) next.gaps = false;
