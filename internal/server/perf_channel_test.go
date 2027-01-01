@@ -188,15 +188,15 @@ func (r *packageRepo) kernel(channel, board string) {
 
 // channelLab is perfLab with the repository's edge channel: a kernel for the
 // simulated Mac's board, its user pages, a Mesa newer than the Mac's and a
-// package the Mac has not installed.
-func channelLab(t *testing.T, set *sets.Set) (*lab, *packageRepo) {
+// package the Mac has not installed. The Mac is a Volunteer's when asked.
+func channelLab(t *testing.T, set *sets.Set, volunteer ...bool) (*lab, *packageRepo) {
 	t.Helper()
 	repo, from := newPackageRepo(t)
 	repo.kernel("edge", "j504")
 	repo.ship("edge", "mesa-aurora", "1:27.0-3", "mesa")
 	repo.ship("edge", "omarchy-mlx", "0.7-1", "mlx")
 	repo.ship("edge", "hyprland", "1-1", "no package of the stack")
-	l, _ := perfLab(t, labConfig{config: func(c *Config) {
+	l, _ := perfLab(t, labConfig{volunteer: len(volunteer) > 0, config: func(c *Config) {
 		c.packages = from
 		if set != nil {
 			c.benchSet = func() (*sets.Set, error) { return set, nil }
@@ -204,6 +204,9 @@ func channelLab(t *testing.T, set *sets.Set) (*lab, *packageRepo) {
 	}}, func(l *lab) {
 		l.sim.SetStack(map[string]string{"linux-aurora": "7.2-1", "aura": "1.0-1", "mesa-aurora": "1:26.3-1"})
 		l.sim.SetCompatible("apple,j504")
+		if len(volunteer) > 0 {
+			l.mustVolunteer("window", "add", "always")
+		}
 	})
 	l.waitDevice(func(d api.Device) bool { return len(d.Facts.Compatible) > 0 && d.Facts.Stack["mesa-aurora"] != "" })
 	v := l.s.dev(l.name)
@@ -409,20 +412,6 @@ func TestWhatTheLabAddsToAChannelIsTheChannels(t *testing.T) {
 	}
 	l.noMorePerf(2)
 
-	// A Volunteer's Mac never resolves them, so nothing is left for it.
-	v := l.s.dev(l.name)
-	kind := func(kind string, performance bool) {
-		v.mu.Lock()
-		defer v.mu.Unlock()
-		v.d.Kind, v.d.Performance = kind, performance
-	}
-	lab := v.snapshot().Kind
-	kind(api.KindVolunteer, true)
-	if none, _ := l.askChannel("edge", 200); none.Release != run.Release || none.Missing != 0 {
-		t.Errorf("asked of a Volunteer's Mac: %+v", none)
-	}
-	kind(lab, false)
-
 	// The Mac has the package: the snapshot's own is in the set it boots.
 	l.sim.SetStack(map[string]string{"linux-aurora": "7.2-1", "aura": "1.0-1", "omarchy-mlx": "0.6-1"})
 	l.waitDevice(func(d api.Device) bool { return d.Facts.Stack["omarchy-mlx"] != "" })
@@ -441,6 +430,33 @@ func TestWhatTheLabAddsToAChannelIsTheChannels(t *testing.T) {
 	if want := len(omarchyMetrics(set.List(sets.Full))) - 1; without.Missing != want {
 		t.Errorf("stable, which ships no omarchy-mlx: %+v, want %d missing", without, want)
 	}
+}
+
+// A Volunteer's Mac never resolves what the lab adds: whoever asks is told
+// what those benchmarks wait for, and the ask stands for them.
+func TestAChannelOnAVolunteersMacWaitsForWhatTheLabAdds(t *testing.T) {
+	set, added := addsSet(t, "omarchy-mlx")
+	set.Metrics = slices.DeleteFunc(slices.Clone(set.Metrics), func(m sets.Metric) bool { return m.AddsKey() != "" && m.ID != added })
+	l, _ := channelLab(t, set, true)
+	l.mustVolunteer("performance", "on")
+	l.mustVolunteer("access", "full")
+	l.waitDevice(func(d api.Device) bool { return d.Performance && d.AccessLevel == api.AccessFull && d.State == api.StateReady })
+	all := len(omarchyMetrics(set.List(sets.Full)))
+	if run, _ := l.askChannel("edge", 200); run.Missing != all || run.Waiting != "" {
+		t.Errorf("first asked: %+v, want %d missing", run, all)
+	}
+	l.expect(l.nthPerfJob(1), api.OutcomePass)
+	l.noMorePerf(1)
+	if _, err := l.s.store.db.Exec(`UPDATE perf_asks SET asked_at = 0`); err != nil {
+		t.Fatal(err)
+	}
+	if run, _ := l.askChannel("edge", 200); run.Missing != 1 || run.Waiting != "no Lab-owned Mac has resolved omarchy-mlx for it yet" {
+		t.Errorf("asked again: %+v", run)
+	}
+	if asked, err := l.s.snapshotsAsked(l.s.dev(l.name).snapshot().ID); err != nil || len(asked) != 1 {
+		t.Errorf("the ask does not stand: %v (%v)", asked, err)
+	}
+	l.noMorePerf(1)
 }
 
 // The artifact store holds a snapshot's files while an ask for it stands.

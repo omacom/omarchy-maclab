@@ -401,6 +401,10 @@ func (s *Server) askSnapshot(ctx context.Context, p actor, req api.PerfChannelRe
 	for _, it := range set.Items {
 		run.Packages = append(run.Packages, api.ReleasePackage{Name: it.Package, Version: it.Version})
 	}
+	// A Volunteer's Mac never resolves the packages the lab adds: what needs
+	// them waits for a Lab-owned Mac, and the ask with it.
+	var unresolved []string
+	ready := false
 	keys, groups := perfGroups(bench.List(pr.list))
 	for _, key := range keys {
 		adds := addsOf(key)
@@ -412,13 +416,15 @@ func (s *Server) askSnapshot(ctx context.Context, p actor, req api.PerfChannelRe
 		if len(missing) == 0 || !pr.carries(adds) {
 			continue
 		}
+		run.Missing += len(missing)
 		if len(adds) > 0 && d.IsVolunteer() && !pr.holds(set, adds) && s.keptAddsSet(pr, set.Name, adds) == nil {
-			continue // a Volunteer's Mac never resolves them
+			unresolved = append(unresolved, adds...)
+			continue
 		}
 		if err := s.benchFilesStored(bench, missing); err != nil {
 			return nil, refuse(409, "%v", err)
 		}
-		run.Missing += len(missing)
+		ready = true
 		// Asked again, it is tried again now.
 		s.addsWait.Delete(pr.waitKey(d, adds))
 	}
@@ -436,6 +442,9 @@ ON CONFLICT (snapshot, enrollment) DO UPDATE SET account_id = excluded.account_i
 	v.mu.Lock()
 	run.Waiting = v.perfIdleLocked(theLab(labPerfRun), length)
 	v.mu.Unlock()
+	if !ready {
+		run.Waiting = "no Lab-owned Mac has resolved " + strings.Join(unresolved, ", ") + " for it yet"
+	}
 	if run.Waiting == "" && s.drained() {
 		run.Waiting = jobsDrained
 	}
