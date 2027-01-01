@@ -52,7 +52,13 @@ func (s *Server) backfillReportCores() {
 		if j.ID != r.Job || j.Result.OMT == nil || j.Result.OMT.ReportID != r.PublicID {
 			continue
 		}
-		s.recordReportCores(j, macs[j.DeviceID])
+		d := macs[j.DeviceID]
+		if r.LogOnly {
+			// A later fleet snapshot may come from a different, capped boot.
+			// Compare any recovered log with the evidence already stored.
+			d.Configuration = nil
+		}
+		s.recordReportCores(j, d)
 	}
 }
 

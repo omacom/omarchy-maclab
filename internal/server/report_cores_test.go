@@ -215,6 +215,49 @@ func TestReportCoreBackfillRetriesRecoveredAndUnreadableBootLogs(t *testing.T) {
 	}
 }
 
+func TestBootLogRetryPreservesStoredAttribution(t *testing.T) {
+	l := newPublicLab(t, nil)
+	body := goldenDoc(t, "m2-max-image2")
+	m := body["machine"].(doc)
+	kernel := m["kernel"].(string)
+	delete(m, "cpu_cores")
+	delete(m, "gpu_cores")
+	body["checks"] = []any{}
+	id := l.add(body, "verified:retry")
+	d := api.Device{ID: "original", Name: "m2-max", Enrollment: api.Enrollment{Kind: api.KindLabOwned},
+		Facts: api.Facts{Compatible: []string{"apple,j416c"}}, Configuration: &api.Configuration{CPU: 10, GPU: 30}}
+	if err := l.s.store.retire(&d, leftByMaintainer, l.at, nil); err != nil {
+		t.Fatal(err)
+	}
+	j := &api.Job{ID: "retry", DeviceID: d.ID, State: api.JobDone, Spec: api.JobSpec{Device: d.Name},
+		Result: api.JobResult{Booted: true, BootKernel: kernel, OMT: &api.OMTResult{KnownGood: true, Kernel: kernel, ReportID: id}}}
+	if err := l.s.store.saveJob(j); err != nil {
+		t.Fatal(err)
+	}
+	// This report already has a CPU count from its boot and a fleet GPU
+	// count. A later fleet reading came from a CPU-limited boot.
+	l.exec("UPDATE reports SET lab_job=?, log_cpu_cores=12, fleet_gpu_cores=30 WHERE public_id=?", j.ID, id)
+	check := func(source string) {
+		t.Helper()
+		got := decodeInto[reportPage](t, l.export("/api/results/reports/"+id))
+		if got.CoreConflict || got.CPUCores != 12 || got.GPUCores != 30 || got.GPUSource != source {
+			t.Fatalf("expected 12/30 with GPU from %s, got %+v", source, got.CoreEvidence)
+		}
+	}
+	check("fleet")
+	l.s.backfillReportCores()
+	check("fleet")
+	dir := filepath.Join(l.s.jobDir(j.ID), "boot0")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "kernel.txt"), []byte("asahi 406400000.gpu:   Active cores: 30\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	l.s.backfillReportCores()
+	check("kernel-log")
+}
+
 func TestRetainedCappedFleetCPUAttributesValidReportAndPreservesConflicts(t *testing.T) {
 	l := newPublicLab(t, nil)
 	body := goldenDoc(t, "m2-max-image2")
