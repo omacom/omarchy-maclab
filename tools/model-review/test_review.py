@@ -103,6 +103,17 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual(set(watch.controls(new)), {"Projected/j615/GPU", "Projected/j615/Display",
                                                     "Projected/j716c/DisplayEndpoint"})
 
+    @patch("watch.urllib.request.build_opener")
+    def test_public_downloads_are_scoped_and_refuse_redirects(self, opener):
+        with self.assertRaises(ValueError):
+            watch.get("https://pkgs.omarchy.org.invalid/edge/aarch64/omarchy.db", 7)
+        opener.assert_not_called()
+        stream = opener.return_value.open.return_value.__enter__.return_value
+        stream.read.return_value = b"database"
+        with self.assertRaisesRegex(ValueError, "too large"):
+            watch.get("https://pkgs.omarchy.org/edge/aarch64/omarchy.db", 7)
+        opener.assert_called_once_with(advisor.NoRedirect)
+
     def test_private_key(self):
         key = self.root / "openrouter.key"
         key.write_text("example-for-fixtures")

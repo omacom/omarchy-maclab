@@ -12,7 +12,7 @@ import sys
 import time
 import urllib.request
 
-from advisor import advise, migrate, replay, validate
+from advisor import NoRedirect, advise, migrate, replay, validate
 
 CHANNELS = ("edge", "stable", "rc")
 FIELDS = ("GPU", "Display", "DisplayEndpoint", "WiFi", "Sleep")
@@ -30,7 +30,10 @@ def save(path, data):
 
 
 def get(url, limit):
-    with urllib.request.urlopen(url, timeout=60) as response:
+    if not url.startswith(("https://pkgs.omarchy.org/", "https://api.github.com/repos/omacom/",
+                           "https://raw.githubusercontent.com/omacom/")):
+        raise ValueError("unexpected public evidence URL")
+    with urllib.request.build_opener(NoRedirect).open(url, timeout=60) as response:
         data = response.read(limit + 1)
     if len(data) > limit:
         raise ValueError("download too large")
