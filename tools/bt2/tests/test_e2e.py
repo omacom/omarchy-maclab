@@ -177,7 +177,9 @@ class E2E(unittest.TestCase):
         self.assertTrue(inst['bootbin_unchanged'])
         self.assertTrue(os.path.lexists(mac.R('/etc/default/update-m1n1.pacnew')))
         # both phase gates measured the tight ESP that esp-prep planned for (reserve + PEAK after parking)
-        self.assertEqual(prep['peak'], -(-len(mac.uki) // 4096) * 4096 + (4 << 20))
+        cluster = os.statvfs(mac.R('/boot/efi')).f_frsize
+        self.assertEqual(prep['peak_basis']['cluster'], cluster)
+        self.assertEqual(prep['peak'], -(-len(mac.uki) // cluster) * cluster + (4 << 20))
         self.assertEqual(prep['peak_basis']['source'], 'measured')
         floor = mac.cfg['esp_reserve_bytes'] + prep['peak']
         self.assertLess(prep['esp_free_before'], prep['need_bytes'])
@@ -185,7 +187,7 @@ class E2E(unittest.TestCase):
             with open(mac.run + '/install/%s.0.intent.json' % tag) as f:
                 g = json.load(f)['gates']['esp_free']
             self.assertGreaterEqual(g, floor, tag)
-            self.assertLessEqual(abs(g - prep['esp_free_after']), 2 * 4096, (tag, g, prep['esp_free_after']))
+            self.assertLessEqual(abs(g - prep['esp_free_after']), 2 * cluster, (tag, g, prep['esp_free_after']))
         # the labd job: candidate boot and back; K6 survives the candidate boot thanks to the owned marker
         mac.job(fm.K7, installer_path=self.installer_path(inst))
         self.assertEqual([e for e in mac.events if e[0] == 'modules-cleanup'], [])

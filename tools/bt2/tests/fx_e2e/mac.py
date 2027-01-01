@@ -506,8 +506,10 @@ def m1_mac(name='m1'):
              'loader/random-seed': blob('seed', 32)})
     mac.systemd(WRITER_UNITS, BOOT_STATES)
     # ESP free just short of reserve + peak + fallback copy + 1 MiB: parking the first parkable (SF UKI) is needed
-    peak = -(-len(uki) // 4096) * 4096 + 4 * MiB   # esp-prep's measured peak: the replaced UKI + 4 MiB
-    need = 125829120 + peak + -(-len(uki) // 4096) * 4096 + MiB
+    cluster = os.statvfs(mac.R('/boot/efi')).f_frsize
+    allocated = -(-len(uki) // cluster) * cluster
+    peak = allocated + 4 * MiB   # esp-prep's measured peak: the replaced UKI + 4 MiB
+    need = 125829120 + peak + allocated + MiB
     mac.configure(cand, orig, test_esp_free=need - 64 * 1024)
     mac.cand_pkgs, mac.orig_pkgs = cand, orig
     return mac

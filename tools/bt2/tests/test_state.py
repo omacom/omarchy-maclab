@@ -248,7 +248,8 @@ class TestM3(Base):
 
 class TestEspPrepM1(Base):
     def need_bytes(self):
-        return 125829120 + 67108864 + -(-len(self.fx.uki) // 4096) * 4096 + B.MiB
+        cluster = os.statvfs(self.fx.P('/boot/efi')).f_frsize
+        return 125829120 + 67108864 + -(-len(self.fx.uki) // cluster) * cluster + B.MiB
 
     def test_fallback_copy_stanza_and_default_repoint(self):
         self.call('capture')

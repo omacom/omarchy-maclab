@@ -15,7 +15,8 @@ import fixture as fx  # noqa: E402
 import capture as tcap  # noqa: E402  (the target's own module, from fixture.TARGET)
 
 ETC = '/etc/systemd/system'
-ORIG_BB = b'm1n1 stage2 aurora20 + dtbs + u-boot ' + b'o' * 4963      # 5000 B: two 4 KiB clusters
+CLUSTER = os.statvfs('/dev/shm').f_frsize                            # the fixture ESP lives here
+ORIG_BB = b'm1n1 stage2 aurora20 + dtbs + u-boot ' + b'o' * CLUSTER   # two clusters
 CAND_BB = ORIG_BB + b'\n+candidate-dtbs\n'                            # what the fake update-m1n1 writes
 OLD_BB = b'm1n1 older (fc1d)'                                         # boot.bin.old before the run
 PART = '159ecdaa-1ad2-4307-a721-44d69c3cb159'
@@ -108,14 +109,14 @@ class InstallCheck(GuardBase):
 
     def test_esp_budget_short_after_install_is_restored_and_fails(self):
         lab = self.lab
-        peak = 8192
+        peak = 2 * CLUSTER
         grown = tcap.esp_usage(lab.R('/boot/efi')) - lab.state['esp']['usage']      # esp-prep's fallback copy
         # the install gate sees exactly reserve + peak; boot.bin.old then grows 1 -> 2 clusters during the install
         self.write_config(test_esp_free=125829120 + peak + grown, peak_bytes=peak)
         res = self.bad('install', 4, BT2_FAKE_BOOTBIN_CHANGES=1)
         # a failed install reports only its error (common.main); the budget is in it
         self.assertIn("ESP budget {'esp_free': %d, 'need': %d, 'rule': 'reserve+peak after install', 'ok': False}"
-                      % (125829120 + peak - 4096, 125829120 + peak), res['error'])
+                      % (125829120 + peak - CLUSTER, 125829120 + peak), res['error'])
         self.assertEqual(self.bb(), ORIG_BB)
         self.assertEqual(self.bb('m1n1/boot.bin.old'), OLD_BB)
 
