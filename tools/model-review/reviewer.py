@@ -143,7 +143,11 @@ def process(root, job, config, stage):
             watch.save(job, state)
             refresh(root, directory, previous)
             data = invoke(stage, model, view, evidence)
-            advisor.store_review(path, view, snap, data, model + ", high effort")
+            # Serialize publication with the poller's replay and decision
+            # write. The slow CLI invocation stays outside this lock.
+            with (root / "lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                advisor.store_review(path, view, snap, data, model + ", high effort")
         result = read(path)
         advisor.validate(result["review"], view)
         selected = advisor.observations(snap, result["review"]["checks"])
