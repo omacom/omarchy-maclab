@@ -1245,6 +1245,30 @@ class GpuTest(unittest.TestCase):
         self.assertEqual(driver["status"], "pass")
         self.assertEqual(driver["evidence"], [f"aurora-g16 driver bound to {', '.join(gpus)}"])
 
+    def test_drm_aurora_binding_counts_without_vulkaninfo(self):
+        """On a J714s the GPU binds to drm_aurora even with older Aurora drivers loaded."""
+        rec = copy.deepcopy(M2_MAX)
+        rec["dirs"]["/sys/bus/platform/drivers/asahi"] = None
+        rec["dirs"]["/usr/share/vulkan/icd.d"] = ["aurora_icd.aarch64.json"]
+        answer(rec, ["vulkaninfo", "--summary"], 127)
+        for path in hardware.AURORA_GPU_DRIVERS:
+            rec["dirs"][path] = ["bind", "uevent"]
+        driver = "/sys/bus/platform/drivers/drm_aurora"
+        rec["dirs"][driver] = ["bind", "uevent", "2300000000.gpu"]
+
+        _, _, report = run(rec)
+        found = results(report)
+        self.assertEqual(found["gpu.driver"]["status"], "pass")
+        self.assertEqual(found["gpu.driver"]["evidence"], ["drm_aurora driver bound to 2300000000.gpu"])
+        self.assertEqual(found["gpu.vulkan"]["status"], "pass")
+        self.assertEqual(found["gpu.vulkan"]["evidence"][0], "Aurora Vulkan driver installed (aurora_icd.aarch64.json)")
+
+        rec["dirs"][driver] = ["bind", "uevent"]
+        _, _, report = run(rec)
+        found = results(report)
+        self.assertEqual(found["gpu.driver"]["status"], "fail")
+        self.assertEqual(found["gpu.vulkan"]["status"], "fail")
+
     def test_a_loaded_driver_with_no_gpu_names_every_driver_read(self):
         rec = copy.deepcopy(M2_MAX)
         rec["dirs"]["/sys/bus/platform/drivers/asahi"] = ["bind", "uevent"]
