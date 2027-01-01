@@ -303,5 +303,67 @@ class HistoricalTest(unittest.TestCase):
         self.assertEqual(macos_reference.load("j616s")["metrics"]["ane"]["batch"], 1)
 
 
+class NeuralProcessorNodeTest(unittest.TestCase):
+    def test_neural_processor_dt_nodes_are_recognized_when_bound(self):
+        path = "/sys/class/accel/accel0/device"
+        for soc, addr in (("t6050", "508000000"), ("t8152", "418000000")):
+            with self.subTest(soc=soc, addr=addr):
+                driver = f"ane_{soc}"
+                host = FakeSysfs(
+                    {
+                        f"{path}/uevent": f"DRIVER={driver}\nOF_NAME=neural-processor\n",
+                        f"{path}/of_node/compatible": f"apple,{soc}-ane\0apple,ane\0",
+                        f"{path}/firmware_version": "2.0\n",
+                        f"{path}/power/runtime_status": "suspended\n",
+                        f"{path}/wedged": "0\n",
+                    },
+                    {
+                        "/sys/class/accel": ["accel0"],
+                        "/dev/accel": ["accel0"],
+                        "/sys/firmware/devicetree/base/soc": [f"neural-processor@{addr}", "soc-thing"],
+                    },
+                )
+
+                found = hwread.collect(host, "engines")
+
+                self.assertTrue(found["ane_node"])
+                self.assertNotIn("ane_probe", found)
+                self.assertEqual(len(found["ane"]), 1)
+                self.assertEqual(found["ane"][0]["driver"], driver)
+                self.assertTrue(found["ane"][0]["node_present"])
+                self.assertEqual(engines._status(found)["status"], "pass")
+
+    def test_neural_processor_dt_nodes_are_recognized_when_unbound(self):
+        for soc, addr in (("t6050", "508000000"), ("t8152", "418000000")):
+            with self.subTest(soc=soc, addr=addr):
+                driver = f"ane_{soc}"
+                fw = f"apple/ane/{soc}_ane0_fw.macho"
+                log = (
+                    f"Nov 01 host kernel: {driver} {addr}.neural-processor: Direct firmware load for {fw} failed with error -2\n"
+                    f"Nov 01 host kernel: {driver} {addr}.neural-processor: probe with driver {driver} failed with error -2\n"
+                )
+                host = FakeSysfs({}, {"/sys/firmware/devicetree/base/soc": [f"neural-processor@{addr}", "soc-thing"]})
+                host.run = lambda argv, **_: CommandResult(0, log, "")
+
+                found = hwread.collect(host, "engines")
+                status = engines._status(found)
+
+                self.assertTrue(found["ane_node"])
+                self.assertEqual(found["ane"], [])
+                self.assertEqual(found["ane_probe"], {"driver": driver, "error": -2, "firmware": fw, "firmware_error": -2})
+                self.assertEqual(status["status"], "fail")
+                self.assertIn("no accelerator device", status["evidence"][0])
+                self.assertIn(f"driver {driver} failed to probe, error -2", status["evidence"])
+
+    def test_non_matching_neural_processor_like_nodes_are_not_ane_nodes(self):
+        for node in ("neural-processor", "neural-processor-extra@508000000", "neural-engine@508000000", "processor@508000000", "soc-thing"):
+            with self.subTest(node=node):
+                host = FakeSysfs({}, {"/sys/firmware/devicetree/base/soc": [node]})
+                found = hwread.collect(host, "engines")
+
+                self.assertFalse(found["ane_node"])
+                self.assertNotIn("ane_probe", found)
+
+
 if __name__ == "__main__":
     unittest.main()
