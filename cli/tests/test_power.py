@@ -384,6 +384,34 @@ class SleepDrainTest(unittest.TestCase):
         self.assertNotIn(WATCH, host.commands_run)
         self.assertNotIn(power.PLUG_BACK, host.output)
 
+    def test_drain_records_deep_sleep_resume_count_or_veto_reason(self):
+        deep_drain = journal(
+            ("lid-closed", DRAIN_AT + 3.6),
+            ("logind-suspend", DRAIN_AT + 3.62),
+            ("suspend-entry", DRAIN_AT + 4.3, "deep"),
+            ("deep-resume", DRAIN_AT + 616.2, "6->7"),
+            ("wake-source", DRAIN_AT + 616.25),
+            ("suspend-exit", DRAIN_AT + 616.3),
+            ("lid-opened", DRAIN_AT + 616.4),
+        )
+        host = power_run(["y"], state=drain(journal=deep_drain))
+        result = check(host, power.SLEEP_DRAIN)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["evidence"][0], "asleep for 10.2 min (deep), on battery")
+        self.assertEqual(result["evidence"][1], "deep sleep: hardware resume count 6 -> 7, sleep controller recorded a wake source")
+
+        fallback_drain = journal(
+            ("lid-closed", DRAIN_AT + 3.6),
+            ("suspend-entry", DRAIN_AT + 4.3, "deep"),
+            ("deep-fallback", DRAIN_AT + 4.5),
+            ("suspend-exit", DRAIN_AT + 616.3),
+            ("lid-opened", DRAIN_AT + 616.4),
+        )
+        host_fb = power_run(["y"], state=drain(journal=fallback_drain))
+        res_fb = check(host_fb, power.SLEEP_DRAIN)
+        self.assertEqual(res_fb["evidence"][0], "asleep for 10.2 min (s2idle), on battery")
+        self.assertEqual(res_fb["evidence"][1], "deep sleep was refused after entry: kernel fell back to s2idle")
+
 
 class Stopped(LiveMac):
     """The run is stopped (the terminal closed) while the drain step watches the lid."""

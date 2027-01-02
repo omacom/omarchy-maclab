@@ -17,12 +17,19 @@ Each lid step, while the human closes and opens the lid:
     countdown on one line, and any key ends the wait (the step is skipped);
   - then the system log since the step began (JOURNAL_SCRIPT) is reduced on
     the Mac to event words and times: logind's lid and suspend lines, the
-    kernel's PM: suspend entry/exit, a failed suspend, Thunderbolt link
-    errors. No host name or message text leaves the Mac.
+    kernel's PM: suspend entry/exit, apple-sleep's hardware resume count,
+    wake source, dark wakes and deep-sleep vetoes (plus systemd-sleep's SD
+    card fallback), Secure Enclave and Bluetooth firmware sleep/wake lines,
+    a failed suspend, and Thunderbolt link errors. No host name or message
+    text leaves the Mac.
 
 Suspend (sleep.lid-suspend), with no external display: it passes when the
-kernel entered suspend after the lid closed; the evidence says how soon, in
-which mode (s2idle) and for how long. When logind is set not to sleep on
+kernel entered suspend after the lid closed (and, in deep sleep with a
+hardware resume counter, advanced that counter without a Secure Enclave or
+Bluetooth firmware failure); the evidence says how soon, in which mode, for
+how long, the deep-sleep resume count / wake source / dark wakes or veto
+fallback reason, and whether Bluetooth and the Secure Enclave returned. When
+logind is set not to sleep on
 external power (HandleLidSwitchExternalPower=ignore/lock, Omarchy's default
 since omarchy-settings 4.6.1) and the Mac is on AC power, the step waits up to
 UNPLUG_POWER_SECONDS for the charger to come out before watching the lid. No
@@ -141,19 +148,80 @@ while :; do
   fi
 done""".replace("@MONITORS@", MONITORS_SCRIPT)
 
-# Run as `sh -c SCRIPT sh SINCE` (Unix seconds): this boot's log since then, as event words and Unix times.
-JOURNAL_SCRIPT = r"""journalctl --boot=0 --since "@$1" --output=short-unix --no-pager 2>/dev/null | awk '
-  { t = $1 }
-  / systemd-logind\[[0-9]+\]: Lid closed\./ { print "lid-closed", t }
-  / systemd-logind\[[0-9]+\]: Lid opened\./ { print "lid-opened", t }
-  / systemd-logind\[[0-9]+\]: (Suspending\.\.\.|The system will suspend now!)/ { print "logind-suspend", t }
-  / kernel: PM: suspend entry \(/ { m = $0; sub(/.*suspend entry \(/, "", m); sub(/\).*/, "", m); print "suspend-entry", t, m }
-  / kernel: PM: suspend exit/ { print "suspend-exit", t }
-  / kernel: PM: Some devices failed to suspend/ || /: Failed to put system to sleep/ { print "suspend-failed", t }
-  / kernel: [^ ]*(thunderbolt|acio|atcphy)/ && /(error|disconnected|timeout|timed out)/ { print "thunderbolt-error", t }
+# Run as `sh -c SCRIPT sh SINCE` (Unix seconds): this boot's log since then, as fixed event words and Unix times.
+# `--no-hostname` puts the Unix timestamp in $1 and the unit/syslog tag in $2 (`kernel:`, `systemd-logind[N]:`,
+# `systemd-sleep[N]:`), so userspace messages containing "kernel:" cannot spoof kernel events, and no free-form
+# string from the journal (only fixed tokens and validated decimal resume counts) ever leaves the Mac.
+JOURNAL_SCRIPT = r"""journalctl --boot=0 --no-hostname --since "@$1" --output=short-unix --no-pager 2>/dev/null | awk '
+  {
+    t = $1
+    tag = $2
+    msg = $0
+    sub(/^[^ ]+ [^ ]+ /, "", msg)
+  }
+  tag ~ /^systemd-logind\[[0-9]+\]:$/ {
+    if (msg == "Lid closed.") print "lid-closed", t
+    else if (msg == "Lid opened.") print "lid-opened", t
+    else if (msg == "Suspending..." || msg == "The system will suspend now!") print "logind-suspend", t
+    next
+  }
+  tag ~ /^systemd-sleep\[[0-9]+\]:$/ {
+    if (msg ~ /^An SD card is in use, and deep sleep can disconnect it\./) print "deep-veto", t, "sd-card"
+    else if (msg ~ /^Failed to put system to sleep/) print "suspend-failed", t
+    next
+  }
+  tag == "kernel:" {
+    if (msg ~ /^PM: suspend entry \(/) {
+      m = msg; sub(/^PM: suspend entry \(/, "", m); sub(/\).*/, "", m)
+      if (m == "deep" || m == "s2idle" || m == "shallow" || m == "freeze") print "suspend-entry", t, m
+      else print "suspend-entry", t
+    } else if (msg == "PM: suspend exit") {
+      print "suspend-exit", t
+    } else if (msg ~ /^PM: Some devices failed to suspend/) {
+      print "suspend-failed", t
+    } else if (msg ~ /^PM: deep sleep refused \(-?[0-9]+\), falling back to s2idle$/) {
+      print "deep-fallback", t
+    } else if (msg ~ /^PM: dark wake: /) {
+      print "dark-wake", t
+    } else if (msg == "PM: deep sleep vetoed by the platform, suspending to idle") {
+      print "deep-veto", t, "platform"
+    } else if (msg ~ /^(apple-sleep|t6041-sleep) [^ ]+: deep sleep vetoed(:| by )/) {
+      k = "platform"
+      if (msg ~ /deep sleep vetoed: no host sets the PCIe ports/) k = "pcie"
+      else if (msg ~ /deep sleep vetoed: .*apple_sep/) k = "sep"
+      else if (msg ~ /deep sleep vetoed by /) {
+        v = msg; sub(/^.*deep sleep vetoed by /, "", v); sub(/[[:space:]].*/, "", v)
+        k = "device"
+        if (v ~ /\.usb$/) k = "usb"
+        else if (v ~ /\.pcie$/) k = "pcie"
+        else if (v ~ /\.dcp$/) k = "dcp"
+        else if (v ~ /\.sep$/) k = "sep"
+        else if (v ~ /\.nvme$/) k = "nvme"
+        else if (v ~ /\.mmc$/) k = "mmc"
+      }
+      print "deep-veto", t, k
+    } else if (msg ~ /^apple-sleep [^ ]+: back from sleep, boot object resumes (0|[1-9][0-9]*) -> (0|[1-9][0-9]*)$/) {
+      r = msg; sub(/^apple-sleep [^ ]+: back from sleep, boot object resumes /, "", r); gsub(/ /, "", r)
+      print "deep-resume", t, r
+    } else if (msg ~ /^(apple-sleep|t6041-sleep) [^ ]+: wake source: /) {
+      w = msg; sub(/^(apple-sleep|t6041-sleep) [^ ]+: wake source: /, "", w)
+      if (w ~ /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+( \([0-9]+\))?$/ || w ~ /^(0|[1-9][0-9]{0,9})$/)
+        print "wake-source", t
+    } else if (msg ~ /^apple_sep [^ ]+: the enclave is back from its sleep request$/) {
+      print "sep-back", t
+    } else if (msg ~ /^apple_sep [^ ]+: the enclave did not come back/ || msg ~ /^(apple-sleep|t6041-sleep) [^ ]+: refused(: .*SEP| before SEP SLEEP was sent)/) {
+      print "sep-failed", t
+    } else if (msg ~ /^Bluetooth: hci[0-9]+: firmware booted again after the sleep$/) {
+      print "bt-firmware-back", t
+    } else if (msg ~ /^Bluetooth: hci[0-9]+: (firmware not back after the sleep|resume after the sleep failed)/) {
+      print "bt-firmware-failed", t
+    } else if (msg ~ /^[^ ]*(thunderbolt|acio|atcphy)/ && msg ~ /(error|disconnected|timeout|timed out)/) {
+      print "thunderbolt-error", t
+    }
+  }
   END { print "lines", NR }'"""
 
-# Run as `sh -c SCRIPT`: the wall clock, Wi-Fi and Thunderbolt networking interfaces, Thunderbolt/USB4 devices.
+# Run as `sh -c SCRIPT`: the wall clock, Wi-Fi, Thunderbolt, Bluetooth controller/count and Secure Enclave state.
 LINKS_SCRIPT = r"""echo "time $(date +%s%N)"
 for d in /sys/class/net/*; do
   [ -e "$d" ] || continue
@@ -172,6 +240,46 @@ for d in /sys/bus/thunderbolt/devices/*; do
   case ${d##*/} in *-0|*[!0-9-]*) ;; [0-9]*-[0-9]*) n=$((n + 1)) ;; esac
 done
 echo "tbdevices $n"
+bthci=0
+btpw=""
+for d in /sys/class/bluetooth/hci*; do
+  [ -e "$d" ] || continue
+  i=${d##*/}
+  if [ "$bthci" = 0 ]; then
+    bthci=1
+    if timeout 3 bluetoothctl show 2>/dev/null | grep -q "Powered: yes"; then btpw=1; else btpw=0; fi
+  fi
+  s=down
+  if [ "$btpw" = 1 ]; then
+    s=up
+    for r in "$d"/rfkill*/soft "$d"/rfkill*/hard; do
+      if [ -r "$r" ] && [ "$(cat "$r" 2>/dev/null)" = 1 ]; then s=blocked; fi
+    done
+  fi
+  echo "bt $i $s"
+done
+if [ "$bthci" = 1 ]; then
+  echo "btdevices $(timeout 3 bluetoothctl devices Connected 2>/dev/null | grep -c '^Device ')"
+fi
+for d in /sys/bus/platform/drivers/apple_sep/*.sep; do
+  [ -e "$d" ] || continue
+  x=$(cat "$d/diag/xart" 2>/dev/null)
+  if [ "$x" = disabled ]; then
+    m=readonly
+  elif [ "$x" = enabled ]; then
+    m=touchid
+  elif [ "$(cat /sys/module/apple_sep/parameters/keystore_only 2>/dev/null)" = 1 ]; then
+    m=readonly
+  else
+    m=touchid
+  fi
+  a=$(cat "$d/diag/attach" 2>/dev/null)
+  case "$a" in attached|pending|failed) ;; *) a=unknown ;; esac
+  k=$(cat "$d/diag/keystore" 2>/dev/null)
+  case "$k" in open|closed|unknown) ;; *) k=unknown ;; esac
+  echo "sep $m $a $k"
+  break
+done
 """
 
 # Run as `sh -c SCRIPT sh SECONDS TTY LABEL` (TTY the terminal's width, 0 off one):
@@ -334,8 +442,18 @@ class Journal:
                 return t, extra
         return None
 
-    def count(self, word: str, after: float | None = None) -> int:
-        return sum(1 for kind, t, _ in self.events if kind == word and (after is None or t >= after))
+    def all(self, word: str, after: float | None = None, before: float | None = None) -> list[tuple[float, str]]:
+        return [
+            (t, extra) for kind, t, extra in self.events
+            if kind == word and (after is None or t >= after) and (before is None or t <= before)
+        ]
+
+    def count(self, word: str, after: float | None = None, before: float | None = None) -> int:
+        return sum(1 for kind, t, _ in self.events if kind == word and (after is None or t >= after) and (before is None or t <= before))
+
+
+_ALLOWED_EXTRAS = {"deep", "s2idle", "shallow", "freeze", "sd-card", "usb", "pcie", "dcp", "sep", "nvme", "mmc", "device", "platform"}
+_RESUME_EXTRA = re.compile(r"(0|[1-9][0-9]{0,8})->(0|[1-9][0-9]{0,8})")
 
 
 def parse_journal(stdout: str) -> Journal:
@@ -351,9 +469,16 @@ def parse_journal(stdout: str) -> Journal:
             t = float(parts[1])
         except ValueError:
             continue
-        extra = parts[2] if len(parts) > 2 and re.fullmatch(r"[a-z0-9]+", parts[2]) else ""
+        token = parts[2] if len(parts) > 2 else ""
+        extra = token if (token in _ALLOWED_EXTRAS or _RESUME_EXTRA.fullmatch(token)) else ""
         journal.events.append((parts[0], t, extra))
     return journal
+
+
+_SEP_MODES = {"touchid", "readonly"}
+_SEP_ATTACH = {"attached", "pending", "failed", "unknown"}
+_SEP_KEYSTORE = {"open", "closed", "unknown"}
+_HCI_NAME = re.compile(r"hci[0-9]{1,3}")
 
 
 @dataclass
@@ -364,6 +489,9 @@ class Links:
     wifi: dict[str, tuple[bool, int]] = field(default_factory=dict)  # interface: (up, IPv4 addresses)
     tbnet: dict[str, bool] = field(default_factory=dict)  # Thunderbolt networking interface: up
     tbdevices: int = 0
+    bt: dict[str, bool] = field(default_factory=dict)  # hciN: unblocked/up
+    btdevices: int = 0  # connected Bluetooth devices
+    sep: tuple[str, str, str] | None = None  # (mode, attach, keystore)
 
     def wifi_connected(self) -> list[str]:
         return [name for name, (up, addresses) in self.wifi.items() if up and addresses]
@@ -371,13 +499,56 @@ class Links:
     def tbnet_up(self) -> list[str]:
         return [name for name, up in self.tbnet.items() if up]
 
+    def bt_up(self) -> list[str]:
+        return [name for name, up in self.bt.items() if up]
+
+    def sep_ready(self) -> bool:
+        return self.sep is not None and self.sep[1] == "attached" and self.sep[2] == "open"
+
+    def sep_mode_label(self) -> str:
+        if self.sep is None:
+            return "unknown"
+        return "read-only" if self.sep[0] == "readonly" else "Touch ID"
+
+    def sep_summary(self) -> str:
+        if self.sep is None:
+            return "absent"
+        return f"attach={self.sep[1]}, keystore={self.sep[2]}"
+
     def to_json(self) -> dict[str, Any]:
-        return {"time": self.time, "wifi": {k: list(v) for k, v in self.wifi.items()}, "tbnet": self.tbnet, "tbdevices": self.tbdevices}
+        out: dict[str, Any] = {
+            "time": self.time,
+            "wifi": {k: list(v) for k, v in self.wifi.items()},
+            "tbnet": self.tbnet,
+            "tbdevices": self.tbdevices,
+        }
+        if self.bt or self.btdevices:
+            out["bt"] = self.bt
+            out["btdevices"] = self.btdevices
+        if self.sep is not None:
+            out["sep"] = list(self.sep)
+        return out
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> "Links":
-        return cls(data.get("time"), {k: (bool(v[0]), int(v[1])) for k, v in data.get("wifi", {}).items()},
-                   {k: bool(v) for k, v in data.get("tbnet", {}).items()}, int(data.get("tbdevices", 0)))
+        sep_raw = data.get("sep")
+        sep = (
+            (str(sep_raw[0]), str(sep_raw[1]), str(sep_raw[2]))
+            if isinstance(sep_raw, list) and len(sep_raw) == 3
+            and sep_raw[0] in _SEP_MODES and sep_raw[1] in _SEP_ATTACH and sep_raw[2] in _SEP_KEYSTORE
+            else None
+        )
+        bt_raw = data.get("bt", {})
+        bt = {str(k): bool(v) for k, v in bt_raw.items() if _HCI_NAME.fullmatch(str(k))} if isinstance(bt_raw, dict) else {}
+        return cls(
+            data.get("time"),
+            {k: (bool(v[0]), int(v[1])) for k, v in data.get("wifi", {}).items()},
+            {k: bool(v) for k, v in data.get("tbnet", {}).items()},
+            int(data.get("tbdevices", 0)),
+            bt,
+            int(data.get("btdevices", 0)),
+            sep,
+        )
 
 
 def parse_links(stdout: str) -> Links:
@@ -392,6 +563,15 @@ def parse_links(stdout: str) -> Links:
             links.tbnet[parts[1]] = parts[2] == "up"
         elif parts[:1] == ["tbdevices"] and len(parts) == 2 and parts[1].isdigit():
             links.tbdevices = int(parts[1])
+        elif parts[:1] == ["bt"] and len(parts) == 3 and _HCI_NAME.fullmatch(parts[1]):
+            links.bt[parts[1]] = parts[2] == "up"
+        elif parts[:1] == ["btdevices"] and len(parts) == 2 and parts[1].isdigit():
+            links.btdevices = int(parts[1])
+        elif (
+            parts[:1] == ["sep"] and len(parts) == 4
+            and parts[1] in _SEP_MODES and parts[2] in _SEP_ATTACH and parts[3] in _SEP_KEYSTORE
+        ):
+            links.sep = (parts[1], parts[2], parts[3])
     return links
 
 
@@ -540,7 +720,7 @@ def _suspend(ctx: Context, progress: dict, results: dict) -> None:
     _note_angle(ctx, lid)
     journal = read_journal(ctx, step.since)
     results[LID_SUSPEND] = judge_suspend(lid, journal, step.before.get("logind", {}))
-    _after_resume(ctx, results, step, _resumed(lid, journal))
+    _after_resume(ctx, results, step, lid, _resumed(lid, journal))
     _finish(ctx, progress)
     if unplugged:
         ui.text(PLUG_BACK)
@@ -569,7 +749,7 @@ def _clamshell(ctx: Context, progress: dict, results: dict) -> None:
     lid = watch_lid(ctx, "Clamshell")
     journal = read_journal(ctx, step.since)
     results[CLAMSHELL] = judge_clamshell(lid, journal, displays, step.before.get("logind", {}))
-    _after_resume(ctx, results, step, _resumed(lid, journal))
+    _after_resume(ctx, results, step, lid, _resumed(lid, journal))
     _finish(ctx, progress)
 
 
@@ -610,7 +790,7 @@ def _recover(ctx: Context, progress: dict, results: dict) -> None:
         results[check_id] = judge_suspend(Lid(), journal, step.before.get("logind", {}), stopped=True)
     else:
         results[check_id] = judge_clamshell(Lid(), journal, step.before.get("displays", {}), step.before.get("logind", {}), stopped=True)
-    _after_resume(ctx, results, step, _resumed(Lid(), journal))
+    _after_resume(ctx, results, step, Lid(), _resumed(Lid(), journal))
     _finish(ctx, progress)
 
 
@@ -636,6 +816,21 @@ def read_journal(ctx: Context, since: int) -> Journal | None:
 
 # -- judging ------------------------------------------------------------------------------
 
+_RESUME_PAIR = re.compile(r"([0-9]{1,9})->([0-9]{1,9})")
+_VETO_LABELS = {
+    "sd-card": "SD card in use",
+    "usb": "USB",
+    "pcie": "PCIe",
+    "dcp": "display controller",
+    "sep": "Secure Enclave",
+    "nvme": "NVMe",
+    "mmc": "SD/MMC",
+    "device": "device",
+    "platform": "platform",
+}
+_RECOVERED_EVIDENCE = "read from the system log: the run had stopped while the lid was closed"
+
+
 @dataclass
 class Sleep:
     closed: float | None  # Unix times
@@ -643,6 +838,25 @@ class Sleep:
     mode: str = ""
     exit: float | None = None
     failed: float | None = None
+    resumes: tuple[int, int] | None = None
+    wake_logged: bool = False
+    dark_wakes: int = 0
+    vetoes: list[str] = field(default_factory=list)
+    fallback_s2idle: bool = False
+    sep_back: bool = False
+    sep_failed: bool = False
+    bt_firmware_back: bool = False
+    bt_firmware_failed: bool = False
+    cycle_end: float | None = None
+    post_wake_end: float | None = None
+
+
+def _unique(items: list[str]) -> list[str]:
+    seen: list[str] = []
+    for item in items:
+        if item and item not in seen:
+            seen.append(item)
+    return seen
 
 
 def asleep(lid: Lid, journal: Journal, window_end: float | None = None) -> Sleep:
@@ -653,11 +867,75 @@ def asleep(lid: Lid, journal: Journal, window_end: float | None = None) -> Sleep
     entry = journal.first("suspend-entry", after=after, before=window_end)
     failed = journal.first("suspend-failed", after=after, before=window_end)
     found = Sleep(closed, failed=failed[0] if failed else None)
-    if entry:
-        found.entry, found.mode = entry[0], entry[1]
-        exit_ = journal.first("suspend-exit", after=entry[0])
-        found.exit = exit_[0] if exit_ else None
+    if entry is None:
+        found.vetoes = _unique([extra for _, extra in journal.all("deep-veto", after=after, before=window_end)])
+        found.sep_failed = journal.first("sep-failed", after=after, before=window_end) is not None
+        return found
+
+    found.entry, found.mode = entry[0], entry[1]
+    exit_ = journal.first("suspend-exit", after=entry[0])
+    found.exit = exit_[0] if exit_ else None
+    next_entry = journal.first("suspend-entry", after=(found.exit + 0.001) if found.exit is not None else (entry[0] + 0.001))
+    next_t = next_entry[0] - 0.001 if next_entry is not None else None
+    cycle_end = min(found.exit + 2.0, next_t) if (found.exit is not None and next_t is not None) else (
+        found.exit + 2.0 if found.exit is not None else next_t
+    )
+    post_wake_end = min(found.exit + RECOVERY_SECONDS, next_t) if (found.exit is not None and next_t is not None) else (
+        found.exit + RECOVERY_SECONDS if found.exit is not None else next_t
+    )
+    found.cycle_end = cycle_end
+    found.post_wake_end = post_wake_end
+    veto_end = found.exit if found.exit is not None else window_end
+    found.vetoes = _unique([extra for _, extra in journal.all("deep-veto", after=after, before=veto_end)])
+    found.fallback_s2idle = journal.first("deep-fallback", after=entry[0], before=veto_end) is not None
+
+    pairs: list[tuple[int, int]] = []
+    for _, extra in journal.all("deep-resume", after=entry[0], before=cycle_end):
+        m = _RESUME_PAIR.fullmatch(extra)
+        if m:
+            pairs.append((int(m[1]), int(m[2])))
+    if pairs:
+        found.resumes = (pairs[0][0], pairs[-1][1])
+
+    found.wake_logged = journal.first("wake-source", after=entry[0], before=cycle_end) is not None
+    found.dark_wakes = journal.count("dark-wake", after=entry[0], before=cycle_end)
+    found.sep_back = journal.first("sep-back", after=entry[0], before=cycle_end) is not None
+    found.sep_failed = journal.first("sep-failed", after=after, before=cycle_end) is not None
+    found.bt_firmware_back = journal.first("bt-firmware-back", after=entry[0], before=post_wake_end) is not None
+    found.bt_firmware_failed = journal.first("bt-firmware-failed", after=entry[0], before=post_wake_end) is not None
     return found
+
+
+def deep_sleep_notes(found: Sleep) -> list[str]:
+    """Scrubbed deep-sleep resume-counter, dark-wake, wake-source and veto-fallback evidence lines."""
+    notes: list[str] = []
+    if found.resumes is not None:
+        line = f"deep sleep: hardware resume count {found.resumes[0]} -> {found.resumes[1]}"
+        if found.dark_wakes:
+            line += f", with {found.dark_wakes} dark wake(s)"
+        if found.wake_logged:
+            line += ", sleep controller recorded a wake source"
+        notes.append(line)
+    elif found.mode == "deep" and not found.fallback_s2idle and (found.dark_wakes or found.wake_logged):
+        parts: list[str] = []
+        if found.dark_wakes:
+            parts.append(f"{found.dark_wakes} dark wake(s)")
+        if found.wake_logged:
+            parts.append("sleep controller recorded a wake source")
+        notes.append(f"deep sleep: {', '.join(parts)}")
+
+    if found.fallback_s2idle:
+        notes.append("deep sleep was refused after entry: kernel fell back to s2idle")
+    elif found.vetoes:
+        reasons = [r for r in found.vetoes if r != "platform"] or found.vetoes
+        if reasons == ["sd-card"]:
+            notes.append("deep sleep skipped: an SD card was in use, so systemd-sleep used s2idle")
+        elif reasons == ["usb"]:
+            notes.append("deep sleep vetoed by USB (a disk in use): kernel fell back to s2idle")
+        else:
+            labels = ", ".join(_VETO_LABELS.get(r, r) for r in reasons)
+            notes.append(f"deep sleep vetoed ({labels}): kernel fell back to s2idle")
+    return notes
 
 
 def _resumed(lid: Lid, journal: Journal | None) -> float | None:
@@ -689,14 +967,32 @@ def judge_suspend(lid: Lid, journal: Journal | None, logind: dict[str, str], sto
     if found.entry is None and journal.first("lid-closed") is None:
         return _result(LID_SUSPEND, "skip", [*evidence, f"skipped: {NO_LID_EVENTS}"])
     if found.entry is not None:
-        evidence.append(f"lid closed: the Mac went to sleep {max(found.entry - found.closed, 0):.2f} s later ({found.mode or 'mode not logged'})")
+        effective_mode = "s2idle" if found.fallback_s2idle else found.mode
+        evidence.append(f"lid closed: the Mac went to sleep {max(found.entry - found.closed, 0):.2f} s later ({effective_mode or 'mode not logged'})")
         if found.exit is not None:
             evidence.append(f"woke up after {found.exit - found.entry:.1f} s asleep" + (", when the lid opened" if journal.first("lid-opened", after=found.exit - 5) or lid.opened is not None else ""))
         else:
             evidence.append("the kernel logged no suspend exit, but the run carried on")
+        evidence += deep_sleep_notes(found)
+        problems: list[str] = []
+        if found.resumes is not None and found.exit is not None and found.resumes[1] <= found.resumes[0]:
+            problems.append(
+                f"deep sleep entered, but hardware resume count did not advance ({found.resumes[0]} -> {found.resumes[1]})"
+            )
+        if found.sep_failed:
+            problems.append("Secure Enclave: did not come back from sleep")
+        elif found.sep_back:
+            evidence.append("Secure Enclave: back from its sleep request")
+        if found.bt_firmware_failed:
+            problems.append("Bluetooth: controller firmware did not come back after sleep")
+        elif found.bt_firmware_back:
+            evidence.append("Bluetooth: controller firmware booted again after sleep")
+        evidence += problems
         if stopped:
-            evidence.append("read from the system log: the run had stopped while the lid was closed")
-        return _result(LID_SUSPEND, "pass", evidence)
+            evidence.append(_RECOVERED_EVIDENCE)
+        return _result(LID_SUSPEND, "fail" if problems else "pass", evidence)
+    if found.sep_failed:
+        return _result(LID_SUSPEND, "fail", [*evidence, "lid closed: deep sleep was refused because the Secure Enclave had no sleep request ready"])
     if found.failed is not None:
         return _result(LID_SUSPEND, "fail", [*evidence, "lid closed: the Mac tried to go to sleep and failed (the system log says a device failed to suspend)"])
     if stopped:
@@ -780,14 +1076,14 @@ def judge_clamshell(lid: Lid, journal: Journal | None, before: dict[str, bool], 
     return _result(CLAMSHELL, "fail" if problems else "pass", [*evidence, *problems])
 
 
-# -- Wi-Fi and Thunderbolt after resume --------------------------------------------------
+# -- Wi-Fi, Thunderbolt, Bluetooth and Secure Enclave after resume -----------------------
 
-def _after_resume(ctx: Context, results: dict, step: Step, resumed: float | None) -> None:
+def _after_resume(ctx: Context, results: dict, step: Step, lid: Lid, resumed: float | None) -> None:
     """After the first time the Mac woke up in this run: poll until what was up before is back."""
     if resumed is None or WIFI_AFTER in results:
         return
     before = step.links
-    wifi, tb = before.wifi_connected(), before.tbnet_up()
+    wifi = before.wifi_connected()
     what = _awaited(before)
     if what:
         _ui(ctx).text(RECOVERY_WAIT.format(what=what))
@@ -802,11 +1098,15 @@ def _after_resume(ctx: Context, results: dict, step: Step, resumed: float | None
         if state != seen:
             note(ctx.host, f"{max(elapsed, 0):.0f} s after waking up: {state}")
             seen = state
-        if (_wifi_back(now, wifi) and _tb_back(now, before)) or elapsed >= RECOVERY_SECONDS:
+        if (_wifi_back(now, wifi) and _tb_back(now, before) and _bt_back(now, before) and _sep_back(now, before)) or elapsed >= RECOVERY_SECONDS:
             break
         quiet.run(SLEEP_ONE)
+    journal = read_journal(ctx, step.since)
+    found = asleep(lid, journal) if journal is not None else None
     results[WIFI_AFTER] = judge_wifi(before, polls, resumed)
-    results[THUNDERBOLT_AFTER] = judge_thunderbolt(before, polls, resumed, _thunderbolt_errors(ctx, step.since, resumed))
+    results[THUNDERBOLT_AFTER] = judge_thunderbolt(before, polls, resumed, _journal_thunderbolt_errors(journal, resumed, found))
+    if step.name == "suspend" and LID_SUSPEND in results and (before.bt_up() or before.sep_ready()):
+        _update_suspend_recovery(results[LID_SUSPEND], before, polls, found, resumed)
 
 
 def _awaited(before: Links) -> str:
@@ -815,6 +1115,9 @@ def _awaited(before: Links) -> str:
     parts += [f"{name} (Thunderbolt networking)" for name in before.tbnet_up()]
     if before.tbdevices:
         parts.append(f"{before.tbdevices} Thunderbolt/USB4 device(s)")
+    parts += [f"{name} (Bluetooth)" for name in before.bt_up()]
+    if before.sep_ready():
+        parts.append(f"Secure Enclave ({before.sep_mode_label()})")
     return ", ".join(parts)
 
 
@@ -824,12 +1127,16 @@ def _state(now: Links, before: Links) -> str:
     parts += [f"{name} {'up' if name in now.tbnet_up() else 'down'}" for name in before.tbnet_up()]
     if before.tbdevices:
         parts.append(f"{now.tbdevices} of {before.tbdevices} Thunderbolt/USB4 device(s)")
+    if before.bt_up():
+        parts.append(f"Bluetooth {'up' if _bt_back(now, before) else 'down'}")
+    if before.sep_ready():
+        parts.append(f"Secure Enclave {'open' if _sep_back(now, before) else 'not open'}")
     return ", ".join(parts) or "nothing to wait for"
 
 
-def _thunderbolt_errors(ctx: Context, since: int, resumed: float) -> int:
-    journal = read_journal(ctx, since)
-    return journal.count("thunderbolt-error", after=resumed - 5) if journal else 0
+def _journal_thunderbolt_errors(journal: Journal | None, resumed: float, found: Sleep | None = None) -> int:
+    before = found.post_wake_end if found is not None else None
+    return journal.count("thunderbolt-error", after=resumed - 5, before=before) if journal else 0
 
 
 def _wifi_back(now: Links, wifi: list[str]) -> bool:
@@ -838,6 +1145,68 @@ def _wifi_back(now: Links, wifi: list[str]) -> bool:
 
 def _tb_back(now: Links, before: Links) -> bool:
     return all(name in now.tbnet_up() for name in before.tbnet_up()) and now.tbdevices >= before.tbdevices
+
+
+def _bt_back(now: Links, before: Links) -> bool:
+    needed = before.bt_up()
+    return not needed or len(now.bt_up()) >= len(needed)
+
+
+def _sep_back(now: Links, before: Links) -> bool:
+    return not before.sep_ready() or now.sep_ready()
+
+
+def _update_suspend_recovery(result: dict, before: Links, polls: list[Links], found: Sleep | None, resumed: float) -> None:
+    """Fold polled Secure Enclave and Bluetooth post-wake readiness into sleep.lid-suspend."""
+    if result.get("status") not in ("pass", "fail"):
+        return
+    evidence = list(result.get("evidence", []))
+    recovered = False
+    if evidence and evidence[-1] == _RECOVERED_EVIDENCE:
+        evidence.pop()
+        recovered = True
+
+    waited = _waited(polls, resumed)
+    last = polls[-1] if polls else Links()
+    failed = result["status"] == "fail"
+
+    if before.sep_ready():
+        mode = before.sep_mode_label()
+        sep_failed = found.sep_failed if found is not None else False
+        sep_logged = found.sep_back if found is not None else False
+        evidence = [line for line in evidence if not line.startswith("Secure Enclave:")]
+        t_sep = _first(polls, lambda now: _sep_back(now, before), resumed)
+        if sep_failed:
+            evidence.append(f"Secure Enclave ({mode}): did not come back from sleep")
+            failed = True
+        elif t_sep is not None:
+            note_back = ", back from its sleep request" if sep_logged else ""
+            evidence.append(f"Secure Enclave ({mode}): keystore open {t_sep:.1f} s after waking up{note_back}")
+        else:
+            evidence.append(f"Secure Enclave ({mode}): keystore not open {waited:.1f} s after waking up ({last.sep_summary()})")
+            failed = True
+
+    if before.bt_up():
+        bt_failed = found.bt_firmware_failed if found is not None else False
+        bt_logged = found.bt_firmware_back if found is not None else False
+        evidence = [line for line in evidence if not line.startswith("Bluetooth:")]
+        t_bt = _first(polls, lambda now: _bt_back(now, before), resumed)
+        if bt_failed:
+            evidence.append("Bluetooth: controller firmware did not come back after sleep")
+            failed = True
+        elif t_bt is not None:
+            fw_note = ", firmware booted again after sleep" if bt_logged else ""
+            dev_note = f", {last.btdevices} of {before.btdevices} connected device(s) back" if before.btdevices else ""
+            evidence.append(f"Bluetooth: controller up {t_bt:.1f} s after waking up{fw_note}{dev_note}")
+        else:
+            evidence.append(f"Bluetooth: controller not up {waited:.1f} s after waking up")
+            failed = True
+
+    if recovered:
+        evidence.append(_RECOVERED_EVIDENCE)
+    result["evidence"] = evidence
+    if failed:
+        result["status"] = "fail"
 
 
 def _first(polls: list[Links], back, resumed: float) -> float | None:
