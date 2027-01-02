@@ -65,14 +65,27 @@ def ns(t: float) -> int:
     return int(round(t * 1e9))
 
 
-def links(time: float, wifi: int | None = 1, tbnet: bool | None = None, tbdevices: int = 0) -> str:
-    """What LINKS_SCRIPT prints: wlan0 up with `wifi` addresses (down when 0, absent when None), thunderbolt0."""
+def links(
+    time: float,
+    wifi: int | None = 1,
+    tbnet: bool | None = None,
+    tbdevices: int = 0,
+    bt: bool | None = None,
+    btdevices: int = 0,
+    sep: tuple[str, str, str] | None = None,
+) -> str:
+    """What LINKS_SCRIPT prints: wlan0, thunderbolt0, and optionally hci0/btdevices and apple_sep state."""
     lines = [f"time {ns(time)}"]
     if wifi is not None:
         lines.append(f"wifi {WLAN} {'up' if wifi else 'down'} {wifi}")
     if tbnet is not None:
         lines.append(f"tbnet thunderbolt0 {'up' if tbnet else 'down'}")
     lines.append(f"tbdevices {tbdevices}")
+    if bt is not None:
+        lines.append(f"bt hci0 {'up' if bt else 'blocked'}")
+        lines.append(f"btdevices {btdevices}")
+    if sep is not None:
+        lines.append(f"sep {sep[0]} {sep[1]} {sep[2]}")
     return "\n".join(lines) + "\n"
 
 

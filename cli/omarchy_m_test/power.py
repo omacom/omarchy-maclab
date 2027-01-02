@@ -606,7 +606,8 @@ def judge_drain(lid: sleep.Lid, journal: sleep.Journal | None, before: Reading, 
         return _result(SLEEP_DRAIN, "skip", ["skipped: the Mac didn't go to sleep with the lid closed (sleep.lid-suspend checks why)"])
     woke = found.exit if found.exit is not None else after.time
     seconds = (woke or found.entry) - found.entry
-    evidence = [f"asleep for {seconds / 60:.1f} min ({found.mode or 'mode not logged'}), on battery"]
+    effective_mode = "s2idle" if found.fallback_s2idle else found.mode
+    evidence = [f"asleep for {seconds / 60:.1f} min ({effective_mode or 'mode not logged'}), on battery", *sleep.deep_sleep_notes(found)]
     if stopped:
         evidence.append("read from the system log and the battery: the run had stopped while the lid was closed")
     if seconds < DRAIN_MIN_SECONDS:

@@ -741,5 +741,243 @@ class PrivacyTest(unittest.TestCase):
         self.assertNotIn("<ssid>", text)
 
 
+# -- deep sleep, storage vetoes, dark wakes, Bluetooth and Secure Enclave ---------------------
+
+class DeepSleepAndRecoveryTest(unittest.TestCase):
+    def test_journal_awk_script_reduces_real_deep_sleep_veto_sep_and_bluetooth_lines_without_leaks(self):
+        import os, shutil, subprocess, tempfile
+
+        # `--no-hostname` output: $1 is Unix seconds, $2 is syslog identifier.
+        # Include a spoofed userspace message carrying `kernel:` and a hostname to prove it is ignored.
+        raw_log = "\n".join([
+            "1798851284.100000 systemd-logind[1398]: Lid closed.",
+            "1798851284.200000 systemd-logind[1398]: The system will suspend now!",
+            "1798851285.000000 logger[9999]: kestrels-mac kernel: apple-sleep 1.sleep: wake source: kestrels-mac",
+            "1798851287.000000 kernel: PM: suspend entry (deep)",
+            "1798851291.876000 kernel: apple-sleep 2a05c4000.sleep-controller: back from sleep, boot object resumes 4 -> 5",
+            "1798851291.900000 kernel: PM: dark wake: suspending again (deep)",
+            "1798851303.100000 kernel: apple-sleep 2a05c4000.sleep-controller: back from sleep, boot object resumes 5 -> 6",
+            "1798851303.110000 kernel: apple-sleep 2a05c4000.sleep-controller: wake source: NUB.SPMI0Sw3IRQ",
+            "1798851303.120000 kernel: apple_sep 38a400000.sep: the enclave is back from its sleep request",
+            "1798851303.200000 kernel: PM: suspend exit",
+            "1798851305.100000 kernel: hci_bcm4377 0000:01:00.1: restoring BD_ADDR 60:3e:5f:34:9a:1a after hardware reset",
+            "1798851305.150000 kernel: Bluetooth: hci0: firmware booted again after the sleep",
+            "1798851305.300000 systemd-logind[1398]: Lid opened.",
+            "1798851400.000000 kernel: apple-sleep 2a05c4000.sleep-controller: deep sleep vetoed by f02280000.usb",
+            "1798851400.010000 kernel: PM: deep sleep vetoed by the platform, suspending to idle",
+            "1798851450.000000 kernel: t6041-sleep 300700000.sleep-controller: deep sleep vetoed: apple_sep PM is not registered",
+            "1798851460.000000 kernel: PM: deep sleep refused (-16), falling back to s2idle",
+            "1798851470.000000 kernel: apple-sleep 300700000.sleep-controller: refused before SEP SLEEP was sent",
+            "1798851500.000000 systemd-sleep[64318]: An SD card is in use, and deep sleep can disconnect it. Using suspend-to-idle for this sleep.",
+        ]) + "\n"
+
+        with tempfile.TemporaryDirectory() as stubs:
+            log_path = os.path.join(stubs, "journal.txt")
+            with open(log_path, "w", encoding="utf-8") as f:
+                f.write(raw_log)
+            jctl = os.path.join(stubs, "journalctl")
+            with open(jctl, "w", encoding="utf-8") as f:
+                f.write(f"#!/bin/sh\ncase \"$*\" in *--no-hostname*) cat '{log_path}' ;; *) exit 1 ;; esac\n")
+            os.chmod(jctl, 0o755)
+            env = {**os.environ, "PATH": stubs + os.pathsep + os.environ["PATH"]}
+            argv = sleep.journal_argv(1798851280)
+            self.assertIsNone(refusal(argv))
+            self.assertIsNone(refusal(sleep.LINKS))
+            res = subprocess.run([shutil.which("sh") or "/bin/sh", *argv[1:]], capture_output=True, text=True, env=env, timeout=10)
+
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertNotIn("kestrels-mac", res.stdout)
+        self.assertNotIn("60:3e:5f:34:9a:1a", res.stdout)
+        self.assertNotIn("f02280000.usb", res.stdout)
+        self.assertNotIn("NUB.SPMI0Sw3IRQ", res.stdout)
+        parsed = sleep.parse_journal(res.stdout)
+        self.assertEqual(parsed.lines, 19)
+        kinds = [(k, extra) for k, _, extra in parsed.events]
+        self.assertEqual(kinds, [
+            ("lid-closed", ""),
+            ("logind-suspend", ""),
+            ("suspend-entry", "deep"),
+            ("deep-resume", "4->5"),
+            ("dark-wake", ""),
+            ("deep-resume", "5->6"),
+            ("wake-source", ""),
+            ("sep-back", ""),
+            ("suspend-exit", ""),
+            ("bt-firmware-back", ""),
+            ("lid-opened", ""),
+            ("deep-veto", "usb"),
+            ("deep-veto", "platform"),
+            ("deep-veto", "sep"),
+            ("deep-fallback", ""),
+            ("sep-failed", ""),
+            ("deep-veto", "sd-card"),
+        ])
+
+    def test_links_script_checks_bluez_powered_state_and_xart_over_immutable_keystore_only(self):
+        import os, shutil, subprocess, tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            sysfs = os.path.join(tmp, "sys")
+            os.makedirs(os.path.join(sysfs, "class", "bluetooth", "hci0"))
+            sep_dir = os.path.join(sysfs, "bus", "platform", "drivers", "apple_sep", "38a400000.sep", "diag")
+            os.makedirs(sep_dir)
+            param_dir = os.path.join(sysfs, "module", "apple_sep", "parameters")
+            os.makedirs(param_dir)
+            with open(os.path.join(param_dir, "keystore_only"), "w") as f:
+                f.write("1\n")
+            for name, val in (("xart", "enabled"), ("attach", "attached"), ("keystore", "open")):
+                with open(os.path.join(sep_dir, name), "w") as f:
+                    f.write(val + "\n")
+
+            btctl = os.path.join(tmp, "bluetoothctl")
+            with open(btctl, "w") as f:
+                f.write("#!/bin/sh\nif [ \"$1\" = show ]; then echo 'Controller <mac>\n\tPowered: no'; fi\n")
+            os.chmod(btctl, 0o755)
+            script = sleep.LINKS_SCRIPT.replace("/sys/", sysfs + "/")
+            env = {**os.environ, "PATH": tmp + os.pathsep + os.environ["PATH"]}
+            unpowered = subprocess.run([shutil.which("sh") or "/bin/sh", "-c", script], capture_output=True, text=True, env=env, timeout=10)
+            parsed_unpowered = sleep.parse_links(unpowered.stdout)
+            self.assertEqual(parsed_unpowered.bt, {"hci0": False})
+            # diag/xart=enabled wins over immutable keystore_only=1.
+            self.assertEqual(parsed_unpowered.sep, ("touchid", "attached", "open"))
+
+            with open(btctl, "w") as f:
+                f.write("#!/bin/sh\nif [ \"$1\" = show ]; then echo '\tPowered: yes'; elif [ \"$2\" = Connected ]; then echo 'Device AA:BB:CC:DD:EE:FF Mouse'; fi\n")
+            os.chmod(btctl, 0o755)
+            powered = subprocess.run([shutil.which("sh") or "/bin/sh", "-c", script], capture_output=True, text=True, env=env, timeout=10)
+            self.assertNotIn("AA:BB:CC:DD:EE:FF", powered.stdout)
+            parsed_powered = sleep.parse_links(powered.stdout)
+            self.assertEqual((parsed_powered.bt, parsed_powered.btdevices), ({"hci0": True}, 1))
+
+    def test_committed_deep_sleep_with_dark_wake_bluetooth_and_touchid_sep_passes(self):
+        deep_journal = journal(
+            ("lid-closed", SUSPEND_AT + 3.6),
+            ("logind-suspend", SUSPEND_AT + 3.62),
+            ("suspend-entry", SUSPEND_AT + 4.3, "deep"),
+            ("deep-resume", SUSPEND_AT + 9.1, "4->5"),
+            ("dark-wake", SUSPEND_AT + 9.2),
+            ("deep-resume", SUSPEND_AT + 16.3, "5->6"),
+            ("wake-source", SUSPEND_AT + 16.31),
+            ("sep-back", SUSPEND_AT + 16.35),
+            ("suspend-exit", SUSPEND_AT + 16.4),
+            ("bt-firmware-back", SUSPEND_AT + 18.2),
+            ("lid-opened", SUSPEND_AT + 16.5),
+            # A later sleep cycle's failure must not taint this earlier cycle's result.
+            ("suspend-entry", SUSPEND_AT + 200.0, "deep"),
+            ("bt-firmware-failed", SUSPEND_AT + 210.0),
+            ("sep-failed", SUSPEND_AT + 210.1),
+            ("suspend-exit", SUSPEND_AT + 211.0),
+        )
+        before = links(SUSPEND_AT, bt=True, btdevices=1, sep=("touchid", "attached", "open"))
+        after_1 = links(SUSPEND_AT + 17.4, wifi=0, bt=False, btdevices=0, sep=("touchid", "attached", "open"))
+        after_2 = links(SUSPEND_AT + 18.4, wifi=1, bt=True, btdevices=1, sep=("touchid", "attached", "open"))
+        host = sleep_run(["y", "n"], suspend_only(journal=deep_journal, links=[before, after_1, after_2]))
+
+        result = check(host, sleep.LID_SUSPEND)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["evidence"], [
+            "before: eDP-1 on",
+            "lid closed: the Mac went to sleep 0.70 s later (deep)",
+            "woke up after 12.1 s asleep, when the lid opened",
+            "deep sleep: hardware resume count 4 -> 6, with 1 dark wake(s), sleep controller recorded a wake source",
+            "Secure Enclave (Touch ID): keystore open 1.0 s after waking up, back from its sleep request",
+            "Bluetooth: controller up 2.0 s after waking up, firmware booted again after sleep, 1 of 1 connected device(s) back",
+        ])
+
+    def test_readonly_sep_mode_and_storage_or_post_entry_veto_fallbacks_are_reported_clearly(self):
+        usb_veto = journal(
+            ("lid-closed", SUSPEND_AT + 3.6),
+            ("logind-suspend", SUSPEND_AT + 3.62),
+            ("deep-veto", SUSPEND_AT + 4.25, "usb"),
+            ("deep-veto", SUSPEND_AT + 4.26, "platform"),
+            ("suspend-entry", SUSPEND_AT + 4.3, "s2idle"),
+            ("suspend-exit", SUSPEND_AT + 16.4),
+            ("lid-opened", SUSPEND_AT + 16.5),
+        )
+        before_ro = links(SUSPEND_AT, bt=True, btdevices=0, sep=("readonly", "attached", "open"))
+        after_ro = links(SUSPEND_AT + 17.4, wifi=1, bt=True, btdevices=0, sep=("readonly", "attached", "open"))
+        host_usb = sleep_run(["y", "n"], suspend_only(journal=usb_veto, links=[before_ro, after_ro]))
+        res_usb = check(host_usb, sleep.LID_SUSPEND)
+        self.assertEqual(res_usb["status"], "pass")
+        self.assertIn("deep sleep vetoed by USB (a disk in use): kernel fell back to s2idle", res_usb["evidence"])
+        self.assertIn("Secure Enclave (read-only): keystore open 1.0 s after waking up", res_usb["evidence"])
+
+        sd_veto = journal(
+            ("lid-closed", SUSPEND_AT + 3.6),
+            ("deep-veto", SUSPEND_AT + 3.9, "sd-card"),
+            ("suspend-entry", SUSPEND_AT + 4.3, "s2idle"),
+            ("suspend-exit", SUSPEND_AT + 16.4),
+            ("lid-opened", SUSPEND_AT + 16.5),
+        )
+        host_sd = sleep_run(["y", "n"], suspend_only(journal=sd_veto))
+        res_sd = check(host_sd, sleep.LID_SUSPEND)
+        self.assertEqual(res_sd["status"], "pass")
+        self.assertIn("deep sleep skipped: an SD card was in use, so systemd-sleep used s2idle", res_sd["evidence"])
+
+        refused_fallback = journal(
+            ("lid-closed", SUSPEND_AT + 3.6),
+            ("suspend-entry", SUSPEND_AT + 4.3, "deep"),
+            ("deep-fallback", SUSPEND_AT + 4.5),
+            ("suspend-exit", SUSPEND_AT + 16.4),
+            ("lid-opened", SUSPEND_AT + 16.5),
+        )
+        res_fb = check(sleep_run(["y", "n"], suspend_only(journal=refused_fallback)), sleep.LID_SUSPEND)
+        self.assertEqual(res_fb["status"], "pass")
+        self.assertIn("lid closed: the Mac went to sleep 0.70 s later (s2idle)", res_fb["evidence"])
+        self.assertIn("deep sleep was refused after entry: kernel fell back to s2idle", res_fb["evidence"])
+
+    def test_unchanged_resume_count_or_sep_or_bluetooth_failure_fails_suspend(self):
+        stalled_counter = journal(
+            ("lid-closed", SUSPEND_AT + 3.6),
+            ("suspend-entry", SUSPEND_AT + 4.3, "deep"),
+            ("deep-resume", SUSPEND_AT + 16.3, "3->3"),
+            ("suspend-exit", SUSPEND_AT + 16.4),
+            ("lid-opened", SUSPEND_AT + 16.5),
+        )
+        res_stalled = check(sleep_run(["y", "n"], suspend_only(journal=stalled_counter)), sleep.LID_SUSPEND)
+        self.assertEqual(res_stalled["status"], "fail")
+        self.assertIn("deep sleep entered, but hardware resume count did not advance (3 -> 3)", res_stalled["evidence"])
+
+        sep_refused_in_entry = journal(
+            ("lid-closed", SUSPEND_AT + 3.6),
+            ("suspend-entry", SUSPEND_AT + 4.3, "deep"),
+            ("sep-failed", SUSPEND_AT + 4.4),
+            ("suspend-exit", SUSPEND_AT + 16.4),
+            ("lid-opened", SUSPEND_AT + 16.5),
+        )
+        res_sep_entry = check(sleep_run(["y", "n"], suspend_only(journal=sep_refused_in_entry)), sleep.LID_SUSPEND)
+        self.assertEqual(res_sep_entry["status"], "fail")
+        self.assertIn("Secure Enclave: did not come back from sleep", res_sep_entry["evidence"])
+
+        sep_refused = journal(
+            ("lid-closed", SUSPEND_AT + 3.6),
+            ("sep-failed", SUSPEND_AT + 4.1),
+        )
+        res_refused = check(sleep_run(["y", "n"], suspend_only(journal=sep_refused)), sleep.LID_SUSPEND)
+        self.assertEqual(res_refused["status"], "fail")
+        self.assertIn("Secure Enclave had no sleep request ready", res_refused["evidence"][-1])
+
+        bt_and_sep_lost = journal(
+            ("lid-closed", SUSPEND_AT + 3.6),
+            ("suspend-entry", SUSPEND_AT + 4.3, "deep"),
+            ("deep-resume", SUSPEND_AT + 16.3, "0->1"),
+            ("sep-failed", SUSPEND_AT + 16.35),
+            ("suspend-exit", SUSPEND_AT + 16.4),
+            ("bt-firmware-failed", SUSPEND_AT + 18.0),
+            ("lid-opened", SUSPEND_AT + 16.5),
+        )
+        before = links(SUSPEND_AT, bt=True, btdevices=1, sep=("touchid", "attached", "open"))
+        lost = [links(SUSPEND_AT + 17.4 + i, wifi=1, bt=False, btdevices=0, sep=("touchid", "failed", "closed")) for i in range(35)]
+        res_lost = check(sleep_run(["y", "n"], suspend_only(journal=bt_and_sep_lost, links=[before, *lost])), sleep.LID_SUSPEND)
+        self.assertEqual(res_lost["status"], "fail")
+        self.assertIn("Secure Enclave (Touch ID): did not come back from sleep", res_lost["evidence"])
+        self.assertIn("Bluetooth: controller firmware did not come back after sleep", res_lost["evidence"])
+
+    def test_checkpoint_preserves_bluetooth_and_sep_links_across_resume(self):
+        before = sleep.parse_links(links(SUSPEND_AT, bt=True, btdevices=2, sep=("readonly", "attached", "open")))
+        restored = sleep.Links.from_json(before.to_json())
+        self.assertEqual((restored.bt_up(), restored.btdevices, restored.sep), (["hci0"], 2, ("readonly", "attached", "open")))
+
+
 if __name__ == "__main__":
     unittest.main()
